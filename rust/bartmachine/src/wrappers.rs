@@ -299,6 +299,9 @@ impl Results {
     pub fn get(&self, name: &str) -> Option<&NamedArray> {
         self.arrays.iter().find(|a| a.name == name)
     }
+    pub(crate) fn get_mut(&mut self, name: &str) -> Option<&mut NamedArray> {
+        self.arrays.iter_mut().find(|a| a.name == name)
+    }
     /// The names, in the engine's order
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.arrays.iter().map(|a| a.name.as_str())

@@ -180,7 +180,7 @@ def test_pickle_and_copy(data, model):
 
 def test_cross_validation(data):
     X, y = data
-    folds = np.arange(80) % 4 + 1
+    folds = np.arange(80) % 4  # from 0
     cv = bartmachine.cross_validate(X, y, {"k": [1, 2, 3], "num_trees": [5, 10]}, num_folds=4, folds=folds, **SMALL)
     assert len(cv.points) == 6 and cv.points[1] == {"k": 1, "num_trees": 10} and cv.predictions.shape == (80, 6)
     assert np.sqrt(((cv.predictions - y[:, None]) ** 2).mean(axis=0)).max() < y.std()
@@ -201,7 +201,9 @@ def test_cross_validation(data):
     with pytest.raises(ValueError, match="cannot be in the grid"):
         bartmachine.cross_validate(X, y, {"thin": [1]}, **SMALL)
     with pytest.raises(ValueError, match="fold must be"):
-        bartmachine.cross_validate(X, y, num_folds=4, folds=folds + 1, **SMALL)
+        bartmachine.cross_validate(X, y, num_folds=4, folds=folds + 1, **SMALL)  # 4 is not a fold
+    with pytest.raises(ValueError, match="fold must be"):
+        bartmachine.cross_validate(X, y, num_folds=4, folds=folds - 1, **SMALL)
 
 
 def test_permutation_test(data):

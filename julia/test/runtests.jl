@@ -296,6 +296,7 @@ end
     @test all(0 .<= cross_validate(X, LABELS; folds = 3, SMALL...).predictions .<= 1)
     @test occursin("num_folds", message(() -> cross_validate(X, Y; folds = 1, SMALL...)))
     @test occursin("fold", message(() -> cross_validate(X, Y; folds = [1, 2], SMALL...)))
+    @test_throws ArgumentError cross_validate(X, Y; folds = folds .- 1, SMALL...)  # fold labels are from 1, as Julia indexes
     @test occursin("grid", message(() -> cross_validate(X, Y; grid = (beta = [1],), SMALL...)))
 
     test = permutation_test(X, Y; columns = ["x1"], num_permutations = 19, SMALL...)

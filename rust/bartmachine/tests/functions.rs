@@ -253,7 +253,7 @@ fn many_models() {
     let out = options.cross_validate(&table, &d.y, &grid, &Folds::Random(4)).unwrap();
     assert_eq!((out.num_rows(), out.num_columns()), (N, 4));
     assert_ne!(out.column(0), out.column(1));
-    let folds = Folds::Given((0..N).map(|i| (i % 4) as i32 + 1).collect());
+    let folds = Folds::Given((0..N).map(|i| (i % 4) as i32).collect()); // folds 0 to 3, from 0 as Rust indexes
     let one = options.cross_validate(&table, &d.y, &Grid::new(), &folds).unwrap();
     // the grid's third point is (5, 5 trees): the same as setting the options
     let set = options.clone().k(5.0).num_trees(5).cross_validate(&table, &d.y, &Grid::new(), &folds).unwrap();
@@ -264,7 +264,9 @@ fn many_models() {
     let p = options.cross_validate(&table, classes.clone(), &Grid::new(), &folds).unwrap();
     assert!(p.as_slice().iter().all(|p| (0.0..=1.0).contains(p)));
     assert!(message(options.cross_validate(&table, &d.y, &grid, &Folds::Random(1))).contains("num_folds"));
-    assert!(message(options.cross_validate(&table, &d.y, &grid, &Folds::Given(vec![1, 2]))).contains("fold"));
+    assert!(message(options.cross_validate(&table, &d.y, &grid, &Folds::Given(vec![0, 1]))).contains("fold"));
+    let below = Folds::Given((0..N).map(|i| (i % 4) as i32 - 1).collect());
+    assert!(message(options.cross_validate(&table, &d.y, &grid, &below)).contains("from 0"));
 
     let test = options.permutation_test(&table, &d.y, &["x1"], 19).unwrap();
     assert!((test.p_value - 0.05).abs() < 1e-12 && test.fit > 0.9 && test.permuted_fits.len() == 19, "{test:?}");

@@ -20,7 +20,7 @@ DEFINITIONS: list[dict[str, Any]] = json.loads(files(__package__).joinpath("tool
 
 R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")'
 #: What only the R server has: tools, and arguments of tools
-NOT_HERE = frozenset({"linearity_test", "heteroskedasticity_test", "independence_test"})
+NOT_HERE = frozenset({"linearity_test", "check_assumption_homoskedasticity", "check_assumption_independence"})
 R_ARGUMENTS = {
     "fit_model": {
         "ordered_levels": "ordinal models", "ordinal_link": "ordinal models", "censored_column": "censored regression", "upper_column": "censored regression",

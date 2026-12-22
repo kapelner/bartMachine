@@ -8,6 +8,9 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- Every index counts from 0, as Swift does (README, "Indexing"): `Folds.given` takes the folds 0, ..., k - 1 (were 1, ..., k), and the
+  `rows:` of `convergenceDiagnostics` and the `row`, `rows` and `chains_f` of its values count from 0 (were from 1, as R). `nodeTable` and
+  `leaves` were already from 0; their documentation now says so.
 - `BartModel.convergenceDiagnostics(training:...)`: R's `bart_machine_convergence_diagnostics()` and its printed text, as a
   `ConvergenceDiagnostics` (the values and the text, its `description`). `Bart.linearityTest` (R's `linearity_test()`), `Bart.olsResiduals`,
   `Bart.permutationTest(..., stopAlpha:)` and `Bart.permutationStopAfter` (R's `stop_alpha`), `Bart.modelMatrix` (`dummify_data()`), and the

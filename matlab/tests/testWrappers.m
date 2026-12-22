@@ -110,7 +110,9 @@ for threads = [1 4]
     assert(numel(labels) == numel(want), 'the results of %s have %d names and the file %d', kind, numel(labels), numel(want));
     for i = 1:numel(want)
         assert(strcmp(labels{i}{1}, want(i).Label), 'result %d is %s and the file has %s', i, labels{i}{1}, want(i).Label);
-        assert(isequal(labels{i}{2}(:), want(i).Values), '%s of %s differs', want(i).Label, kind);  % exact
+        expected = want(i).Values;
+        if strcmp(want(i).Label, 'recurrent.record_subject'), expected = expected + 1; end  % the file counts the subjects from 0, MATLAB from 1
+        assert(isequal(labels{i}{2}(:), expected), '%s of %s differs', want(i).Label, kind);  % exact
     end
 end
 end
@@ -127,6 +129,7 @@ assert(numel(e.estimate) == 3);
 m = fitKind('survival', 1);
 s = m.fitResults();
 assert(isfield(s, 'record_y'));
+assert(s.record_subject(1) == 1 && max(s.record_subject) == 80 && s.record_time(1) == 1);  % subjects and times from 1
 path = [tempname() '.bart'];
 model.save(path);
 again = bartmachine.load(path);

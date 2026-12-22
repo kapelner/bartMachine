@@ -349,6 +349,8 @@ many_models_test_() ->
         ?assert(lists:all(fun(V) -> V >= 0 andalso V =< 1 end, P)),
         has(bartmachine:cross_validate(X, Y, With(#{folds => 1})), <<"num_folds">>),
         has(bartmachine:cross_validate(X, Y, With(#{folds => [1, 2]})), <<"fold">>),
+        %% fold labels are from 1
+        {error, {invalid, _}} = bartmachine:cross_validate(X, Y, With(#{folds => [F - 1 || F <- Folds]})),
         has(bartmachine:cross_validate(X, Y, With(#{grid => #{beta => [1]}})), <<"grid">>),
 
         {ok, #{p_value := PValue, fit := Fit, permuted_fits := Fits}} = bartmachine:permutation_test(X, Y, With(#{columns => [x1], num_permutations => 19})),

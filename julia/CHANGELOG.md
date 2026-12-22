@@ -15,6 +15,9 @@ and `q`; and the page Vignette of the manual, the counterpart of R's vignette, w
 
 Added since the first draft:
 
+- Every index is from 1, as Julia indexes (README, "Indexing"): `node_table` and `leaves` now number trees, nodes, daughters and split
+  features from 1 (the root is node 1; depth stays 0 at the root), and the `record_subject` of `fit_results` and `recurrent_events` is
+  from 1. Samples, convergence rows and fold labels were already from 1.
 - The vignette has R's section 6, "Models built on the fits" (causal effects, survival on `lung`, competing risks, recurrent events, hurdle, and
   prior weights, constraints and missing values), follows R's vignette of the 2.3.0 defaults, and is checked against its outputs.
 - The models built on the existing fits, of the engine of bartMachine 2.3.0: `fit_causal`, `fit_survival`, `fit_competing_risks`, `fit_recurrent`

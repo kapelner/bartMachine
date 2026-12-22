@@ -27,7 +27,11 @@ function same(actual, expected, what) {
 
 function sameResults(diagnostics, expected) {
   assert.deepEqual(Object.keys(diagnostics.results), Object.keys(expected));
-  for (const [name, numbers] of Object.entries(expected)) same(diagnostics.results[name], numbers, name);
+  for (const [name, numbers] of Object.entries(expected)) {
+    // R's (and the reference's) indexes are from 1, the package's from 0 (NaN stays NaN)
+    const wanted = ["row", "rows", "chains_f"].includes(name) ? numbers.map((v) => v - 1) : numbers;
+    same(diagnostics.results[name], wanted, name);
+  }
 }
 
 const first = (x, k) => Object.fromEntries(Object.entries(x).map(([name, values]) => [name, values.slice(0, k)]));
@@ -58,10 +62,16 @@ export function diagnosticsSuite(name, bart, { threaded }) {
         assert.equal(loaded.toString(), text("convergence_loaded.txt"));
         if (!ref.classification) {
           const rows = await model.convergenceDiagnostics(ref.x, {
-            rows: [5, 1, 60, 22, 37], rhatThreshold: 1.05, gewekeFrac1: 0.2, gewekeFrac2: 0.4, gewekeZThreshold: 1, numThreads: 1,
+            rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2, gewekeFrac2: 0.4, gewekeZThreshold: 1, numThreads: 1,
           });
           sameResults(rows, valuesFile(at("convergence_rows_values.txt")));
           assert.equal(rows.text(1), text("convergence_rows.txt"));
+          // indexes from 0: the rows asked for, the first row of f(x) and the chains; the text keeps R's numbers from 1
+          assert.deepEqual(Array.from(rows.results.rows), [4, 0, 59, 21, 36]);
+          assert.equal(rows.results.row[Array.from(rows.results.quantity).indexOf(3)], 4);
+          assert.equal(Math.min(...rows.results.chains_f), 0);
+          await rejects(model.convergenceDiagnostics(ref.x, { rows: [ref.y.length] }), /between 0 and/);
+          await rejects(model.convergenceDiagnostics(ref.x, { rows: [-1] }), /between 0 and/);
           const uneven = await bart.fit(ref.x, ref.y, { ...ref.options, numChains: 3, thin: 2, dispersedStarts: true, numThreads: 2 });
           const seven = await uneven.convergenceDiagnostics(ref.x, { numRows: 7, numThreads: 1 });
           sameResults(seven, valuesFile(at("convergence_uneven_values.txt")));
@@ -140,7 +150,13 @@ export function diagnosticsSuite(name, bart, { threaded }) {
           }
         }
         assert.equal(wrong, 0, "sameLeaf is where the leaves are the same");
-        for (const sample of [1, 40]) {
+        // numbered from 0: the first tree, the root, the leaves and the split features
+        const firstTree = await model.nodeTable(0);
+        assert.deepEqual([firstTree.tree[0], firstTree.node[0], firstTree.depth[0], leaves.data.reduce((a, b) => Math.min(a, b))], [0, 0, 0, 0]);
+        firstTree.split_feature.forEach((f, i) => {
+          assert.ok(firstTree.is_leaf[i] === 1 ? Number.isNaN(f) : f >= 0 && f < model.features.length, "split_feature from 0, NaN for a leaf");
+        });
+        for (const sample of [1, 40]) { // the reference's samples are R's, from 1; its tree, node, left and split_feature are from 0 as here
           const table = await model.nodeTable(sample - 1, ref.x);
           const prefix = `nodes_${sample}.`;
           const names = Object.keys(expected).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));

@@ -50,7 +50,8 @@ plot_file <- file.path("bartMachine", "inst", "scripts", "bartmachine_ggplot_tes
 grDevices::pdf(plot_file, width = 8, height = 6)
 on.exit(grDevices::dev.off(), add = TRUE)
 
-run_test("check_bart_error_assumptions", plot_fn("check_bart_error_assumptions")(bart_machine))
+run_test("check_assumption_error_normality", plot_fn("check_assumption_error_normality")(bart_machine))
+run_test("check_assumption_homoskedasticity", plot_fn("check_assumption_homoskedasticity")(bart_machine, tests = "white"))
 run_test("plot_y_vs_yhat_default", plot_fn("plot_y_vs_yhat")(bart_machine))
 run_test("plot_y_vs_yhat_credible", plot_fn("plot_y_vs_yhat")(bart_machine, credible_intervals = TRUE))
 run_test("get_sigsqs_plot", plot_fn("get_sigsqs")(bart_machine, plot_hist = TRUE))

@@ -312,7 +312,8 @@ final class WrapperModel
 
     /**
      * What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time
-     * records ("record_subject", from 0, "record_time", "record_y", ...). None after loading, and none for a hurdle model.
+     * records ("record_subject", from 0, "record_time", R's position in the grid of times, from 1, "record_y", ...). None after loading, and none
+     * for a hurdle model.
      */
     public function fitResults(): Results
     {

@@ -1,7 +1,7 @@
-# heteroskedasticity_test(): three tests of constant noise variance
+# check_assumption_homoskedasticity(): three tests of constant noise variance
 
 ## NEWS: New functions
-* `heteroskedasticity_test()` tests whether a regression model's noise has constant variance, with three tests that look for different
+* `check_assumption_homoskedasticity()` tests whether a regression model's noise has constant variance, with three tests that look for different
   kinds of non-constant variance: Koenker's studentized Breusch-Pagan test (the squared residuals on the predictors), the special form
   of White's test (on the fitted values and their squares: variance that grows with the mean) and a BART permutation test (a BART model of
   the squared residuals against permuted ones: variance that depends on the predictors nonlinearly, or on a predictor that is not in the
@@ -26,7 +26,7 @@
       Also fixed on the way: `var_importance_multiclass()` failed for a model with one predictor (a vapply collapsed to a vector).
 
 ## ROADMAP
-- Under "The other languages: what R does that they don't yet": **`heteroskedasticity_test` in every language**: the C interface
+- Under "The other languages: what R does that they don't yet": **`check_assumption_homoskedasticity` in every language**: the C interface
   (`bart_heteroskedasticity_score_test()`, `bart_white_special_test()`, on `bart::heteroskedasticity_score_test` and `white_special_test`)
   and the 13 packages, each tested against R's numbers (`bindings/reference/`); the BART test is their permutation test on a model of
   the squared residuals.

@@ -27,6 +27,9 @@ lines(Parts) ->
     [begin [Name | Values] = binary:split(Line, <<" ">>, [global]), {Name, [number(V) || V <- Values]} end
      || Line <- binary:split(Bin, <<"\n">>, [global, trim_all])].
 
+plus_one(nan) -> nan;
+plus_one(V) -> V + 1.
+
 %% the same numbers, NaN (nan) included
 same(A, B) -> length(A) =:= length(B) andalso lists:all(fun({X, Y}) -> X == Y end, lists:zip(A, B)).
 
@@ -72,9 +75,14 @@ convergence_test_() ->
             same_diagnostics(Kind, "convergence_fit", D),
             case Kind of
                 "regression" ->
-                    same_diagnostics(Kind, "convergence_rows",
-                                     bartmachine:convergence_diagnostics(Model, X, #{rows => [5, 1, 60, 22, 37], rhat_threshold => 1.05, geweke_frac1 => 0.2,
-                                                                                     geweke_frac2 => 0.4, geweke_z_threshold => 1, max_rows_shown => 1})),
+                    Rows = bartmachine:convergence_diagnostics(Model, X, #{rows => [5, 1, 60, 22, 37], rhat_threshold => 1.05, geweke_frac1 => 0.2,
+                                                                           geweke_frac2 => 0.4, geweke_z_threshold => 1, max_rows_shown => 1}),
+                    same_diagnostics(Kind, "convergence_rows", Rows),
+                    %% rows from 1 in and out, as the reference (R) has them: 60 is the last row
+                    {ok, #{results := #{row := RowOf, rows := RowsOut, chains_f := ChainsF}}} = Rows,
+                    ?assertEqual([1, 5, 22, 37, 60], lists:sort([round(R) || R <- RowOf, R =/= nan])),
+                    ?assertEqual([1, 5, 22, 37, 60], lists:sort([round(R) || R <- RowsOut])),
+                    ?assertEqual(1, round(lists:min(ChainsF))),
                     Uneven = fit(Kind, #{num_chains => 3, thin => 2, dispersed_starts => true}),
                     same_diagnostics(Kind, "convergence_uneven", bartmachine:convergence_diagnostics(Uneven, X, #{num_rows => 7}));
                 _ -> ok
@@ -109,7 +117,7 @@ check_nodes(Kind) ->
     ?assert(same([hd(Row) || Row <- WithOptions], element(2, lists:keyfind(<<"x1">>, 1, X)))),
 
     Model = fit(Kind, #{keep_leaf_y_avg => true}),
-    {ok, #{num_samples := G, num_trees := M}} = bartmachine:info(Model),
+    {ok, #{num_samples := G, num_trees := M, features := ModelFeatures}} = bartmachine:info(Model),
     N = 60,
     {ok, Weights} = bartmachine:projection_weights(Model, X, FirstK),
     ?assertEqual({K, N}, {length(Weights), length(hd(Weights))}),
@@ -133,11 +141,22 @@ check_nodes(Kind) ->
                           (element(1 + S + K * (Sample + G * T), LK) =:= element(1 + I + N * (Sample + G * T), LT)) =:= (At(S, Sample, T, I) =:= 1)
                       end, [{S, Sample, T, I} || S <- lists:seq(0, K - 1), Sample <- lists:seq(0, G - 1), T <- lists:seq(0, M - 1), I <- [0, 7, 59]])),
 
+    %% this package numbers trees, nodes and features from 1; the reference files (the engine's) from 0
+    FromZero = [tree, node, left, split_feature],
+    Shift = fun(Column, Values) -> case lists:member(Column, FromZero) of true -> [plus_one(V) || V <- Values]; false -> Values end end,
     lists:foreach(fun(Sample) ->
                       {ok, Nodes} = bartmachine:node_table(Model, X, Sample),
                       ?assertEqual(13, map_size(Nodes)),
-                      [?assert({Column, same(Values, E(<<"nodes_", (integer_to_binary(Sample))/binary, ".", (atom_to_binary(Column))/binary>>))} =:=
+                      [?assert({Column, same(Values, Shift(Column, E(<<"nodes_", (integer_to_binary(Sample))/binary, ".",
+                                                                     (atom_to_binary(Column))/binary>>)))} =:=
                                {Column, true}) || Column := Values <- Nodes],
+                      #{tree := Trees, node := NodeOf, depth := Depths, is_leaf := IsLeaf, split_feature := Features} = Nodes,
+                      ?assertEqual({1.0, 1.0, 0.0, float(M)}, {hd(Trees), hd(NodeOf), hd(Depths), lists:max(Trees)}),
+                      ?assert(lists:all(fun(F) -> F =:= nan orelse (F >= 1 andalso F =< length(ModelFeatures)) end, Features)),
+                      %% the leaves of leaves/2 are the leaf nodes of node_table/3
+                      LeafNodes = [{round(T), round(Nd)} || {T, Nd, 1.0} <- lists:zip3(Trees, NodeOf, IsLeaf)],
+                      ?assert(lists:all(fun({I, T}) -> lists:member({T, element(1 + I + N * ((Sample - 1) + G * (T - 1)), LT)}, LeafNodes) end,
+                                        [{I, T} || I <- lists:seq(0, N - 1), T <- lists:seq(1, M)])),
                       {ok, #{num_records := Records, posterior_variance := Variance, leaf_value := Values}} = bartmachine:node_table(Model, undefined, Sample),
                       ?assert(lists:all(fun(V) -> V =:= nan end, Records ++ Variance)),
                       ?assert(same(Values, maps:get(leaf_value, Nodes)))
@@ -151,6 +170,8 @@ check_nodes(Kind) ->
     {ok, #{num_records := LoadedRecords, leaf_value := LoadedValues, y_avg := YAvg, posterior_variance := LoadedVariance}} =
         bartmachine:node_table(Loaded, X, 40),
     ?assert(same(LoadedRecords, E(<<"nodes_40.num_records">>)) andalso same(LoadedValues, E(<<"nodes_40.leaf_value">>))),
+    {ok, #{node := LoadedNodes}} = bartmachine:node_table(Loaded, X, 40),
+    ?assert(same(LoadedNodes, [plus_one(V) || V <- E(<<"nodes_40.node">>)])),
     ?assert(lists:all(fun(V) -> V =:= nan end, YAvg ++ LoadedVariance)),
     {ok, LoadedWeights} = bartmachine:projection_weights(Loaded, X, FirstK),
     ?assertEqual(Weights, LoadedWeights),

@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Do the tests of independence_test() reject independent noise at their level, and how often do they find dependence along an order, within
+# Do the tests of check_assumption_independence() reject independent noise at their level, and how often do they find dependence along an order, within
 # groups and in space? Results and their reading: README.md in this folder.
 # Usage: Rscript calibration/independence/level_and_power.R <library> [null data sets = 200] [data sets per design = 30] [cores = 4]
 a <- commandArgs(TRUE)
@@ -29,7 +29,7 @@ for (n in c(200, 500)) for (design in names(noise)) {
     y <- 5 * X$x1 + 3 * X$x2 + noise[[design]](n, time, group, coords)
     fit <- bartMachine(X, y, seed = r, num_chains = 1)
     given <- if (design == "independent") c("order", "groups", "coordinates") else structure_of_design[[design]]
-    t <- independence_test(fit, order = if ("order" %in% given) time, groups = if ("groups" %in% given) group,
+    t <- check_assumption_independence(fit, order = if ("order" %in% given) time, groups = if ("groups" %in% given) group,
                            coordinates = if ("coordinates" %in% given) coords, num_permutations = 199, bart_permutations = 39, seed = r)
     rows[[length(rows) + 1]] <- data.frame(n = n, design = design, test = t$test, p_value = t$p_value)
   }

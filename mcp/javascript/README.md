@@ -35,5 +35,5 @@ WebAssembly works on one thread. For large data or many refits, the Python serve
 of a CSV file. The server reads and writes the files that the assistant names, with your permissions.
 
 They are the tools of bartMachine's R server, on the same engine, and model files pass between the two. Only the R server
-(`Rscript -e "bartMachine::mcp_serve()"`) has `linearity_test`, `heteroskedasticity_test`, `independence_test`, Bayesian causal forests, ordinal and
+(`Rscript -e "bartMachine::mcp_serve()"`) has `linearity_test`, `check_assumption_homoskedasticity`, `check_assumption_independence`, Bayesian causal forests, ordinal and
 censored regression, heteroskedastic noise, linear parts, random intercepts, RDS files and the convergence checks of f(x); asked for one of these, this server says so.

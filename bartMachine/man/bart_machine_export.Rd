@@ -63,7 +63,7 @@ What cannot, and needs the original model or a refit:
   \item everything that refits the model or needs the training data: \code{k_fold_cv}, \code{bartMachineCV},
     \code{var_selection_by_permute}, \code{var_selection_by_permute_cv}, \code{cov_importance_test},
     \code{investigate_var_importance}, \code{rmse_by_num_trees}, \code{bartMachineArr}, \code{pd_plot},
-    \code{plot_y_vs_yhat} and \code{check_bart_error_assumptions} (both plot against the training data);
+    \code{plot_y_vs_yhat}, \code{check_assumption_error_normality} and \code{check_assumption_homoskedasticity} (they need the training data);
   \item what uses the draws during burn-in or the Metropolis-Hastings acceptances: \code{plot_convergence_diagnostics},
     and \code{get_sigsqs(after_burn_in = FALSE)} (only the kept \eqn{\sigma^2} draws are written); and the part of
     \code{bart_machine_convergence_diagnostics} on \eqn{f(x)} at training rows (it can be computed at any rows given);

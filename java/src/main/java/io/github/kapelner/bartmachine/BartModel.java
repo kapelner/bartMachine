@@ -620,7 +620,9 @@ public final class BartModel implements SavedModel {
         return use(model -> {
             ConvergenceDiagnostics[] result = new ConvergenceDiagnostics[1];
             DataTable.Use run = (table, arena) -> {
-                MemorySegment rows = options.rows() == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, options.rows());
+                // rows from 0 here, from 1 in the engine (as R's)
+                MemorySegment rows = options.rows() == null ? MemorySegment.NULL
+                        : arena.allocateFrom(JAVA_INT, Arrays.stream(options.rows()).map(i -> i + 1).toArray());
                 int numRows = options.rows() == null ? options.numRows() : options.rows().length;
                 MemorySegment out = arena.allocate(ADDRESS);
                 Native.call(() -> (int) Native.CONVERGENCE_DIAGNOSTICS.invokeExact(model, table, numRows, rows, options.rhatThreshold(),
@@ -633,7 +635,7 @@ public final class BartModel implements SavedModel {
                     Results.take(results);
                     throw e;
                 }
-                result[0] = new ConvergenceDiagnostics(Results.take(results), text);
+                result[0] = new ConvergenceDiagnostics(Results.take(results).shifted(-1, "row", "rows", "chains_f"), text);
             };
             if (training == null) {
                 try (Arena arena = Arena.ofConfined()) {
@@ -648,7 +650,7 @@ public final class BartModel implements SavedModel {
 
     /**
      * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the {@code node} column of
-     * {@link #nodeTable}).
+     * {@link #nodeTable}), from 0 for the root.
      *
      * @param data rows with the model's columns
      * @return {@code rows x numDraws x numTrees} numbers, the leaf of row i, draw g and tree m at {@code i + rows * (g + numDraws * m)}
@@ -727,7 +729,8 @@ public final class BartModel implements SavedModel {
      * {@code depth}, {@code is_leaf}, {@code left} (the left daughter; the right one is next), {@code split_feature} (0-based, as
      * {@link #featureNames()}), {@code split_value}, {@code missing_right}, {@code leaf_value} (on the scale of the trees), {@code num_records},
      * {@code y_avg} (with {@link BartOptions.Builder#keepLeafYAvg}), {@code posterior_mean} and {@code posterior_variance} of a leaf value (need the
-     * training data, the mean also {@code y_avg}; NaN for a loaded model).
+     * training data, the mean also {@code y_avg}; NaN for a loaded model). Trees, nodes, daughters and features are numbered from 0, as every
+     * index of this package; {@code depth} counts from 0 at the root.
      *
      * @param training the data the model was fitted to, or null (no numbers of records, no posterior moments)
      * @param draw the posterior draw, from 0

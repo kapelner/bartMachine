@@ -10,15 +10,20 @@ module BartMachine
   # prints R's text.
   #
   # {#results} has an entry per result under R's names: per quantity (sigma^2, k, number of leaves, then the rows) "quantity" (0 sigma^2, 1 k,
-  # 2 number of leaves, 3 f(x)), "row" (the row number from 1, as R's; NaN but for f(x)), "rhat", "ess_bulk", "ess_tail", "flag",
+  # 2 number of leaves, 3 f(x)), "row" (the row number from 0; NaN but for f(x)), "rhat", "ess_bulk", "ess_tail", "flag",
   # "geweke_z_max", "geweke_flag", "geweke_z" (a row per quantity, a value per chain); and "max_rhat", "converged", "num_chains",
-  # "draws_per_chain", "thin", "draws_per_chain_f", "chains_f", "rows", "rhat_threshold", "geweke_frac", "geweke_z_threshold",
-  # "dispersed_starts", "classification". NaN is R's NA.
+  # "draws_per_chain", "thin", "draws_per_chain_f", "chains_f" (the chains used for f(x), from 0), "rows" (from 0), "rhat_threshold",
+  # "geweke_frac", "geweke_z_threshold", "dispersed_starts", "classification". NaN is R's NA. The printed text numbers the rows from 1, as
+  # R's does.
   class ConvergenceDiagnostics
+    # The results that are indexes: from 1 in the engine (as R's), from 0 here
+    INDEXES = %w[row rows chains_f].freeze
+    private_constant :INDEXES
+
     # @private
     def initialize(entries)
-      @entries = entries.freeze
-      @results = WrapperModel.results(entries).freeze
+      @entries = entries.freeze # as the engine gave them, for the text
+      @results = WrapperModel.results(entries).to_h { |name, values| [name, INDEXES.include?(name) ? values.map { |v| v - 1 } : values] }.freeze
     end
 
     # @return [Hash{String => Array}] the results by name: a vector is an Array of Floats, a matrix an Array of rows
@@ -27,7 +32,7 @@ module BartMachine
     # @return [Array] the result of that name
     def [](name) = @results.fetch(name.to_s)
 
-    # R's print() of the diagnostics, line for line.
+    # R's print() of the diagnostics, line for line (its row numbers are from 1, as R's).
     # @param max_rows_shown [Integer] rows of f(x) named among those flagged
     # @return [String]
     def text(max_rows_shown: 10) = Core.convergence_text(@entries, Integer(max_rows_shown))
@@ -98,12 +103,15 @@ module BartMachine
     # R's `bart_machine_convergence_diagnostics()`, with R's defaults; `puts` of the result prints R's text.
     # @param x the training data, needed to check f(x) at its rows (a model does not keep them); without them f(x) is not checked
     # @param num_rows [Integer, nil] so many evenly spaced rows of x to check (R's default 50, and 0 without x)
-    # @param rows [Array<Integer>, nil] the row numbers to check instead, from 1 as R's (and as in the results and the text)
+    # @param rows [Array<Integer>, nil] the row numbers to check instead, from 0 (as in the results; the printed text numbers them from 1, as R's)
     # @return [ConvergenceDiagnostics]
     def convergence_diagnostics(x = nil, num_rows: nil, rows: nil, rhat_threshold: 1.01, geweke_frac1: 0.1, geweke_frac2: 0.5, geweke_z_threshold: 1.96,
                                 num_threads: nil)
       data, n = x.nil? ? [nil, 0] : table(x)
       chosen = rows.nil? ? [] : rows.to_a.map { |r| Integer(r) }
+      if !x.nil? && chosen.any? { |r| !r.between?(0, n - 1) }
+        raise ArgumentError, "the rows must be between 0 and #{n - 1}, the last row of the training data"
+      end
       count = if rows.nil?
                 num_rows.nil? ? (x.nil? ? 0 : 50) : Integer(num_rows)
               else
@@ -111,12 +119,13 @@ module BartMachine
               end
       raise ArgumentError, "checking f(x) needs the training data x (or num_rows: 0)" if (count.positive? || !chosen.empty?) && x.nil?
 
-      entries = @core.convergence_diagnostics(data, n, count, chosen.pack("l*"), Float(rhat_threshold), Float(geweke_frac1), Float(geweke_frac2),
+      # the engine numbers the rows from 1
+      entries = @core.convergence_diagnostics(data, n, count, chosen.map { |r| r + 1 }.pack("l*"), Float(rhat_threshold), Float(geweke_frac1), Float(geweke_frac2),
                                               Float(geweke_z_threshold), BartMachine.threads(num_threads))
       ConvergenceDiagnostics.new(entries)
     end
 
-    # The leaf that every row of x reaches in every tree, by its position in the tree (that of {#node_table}).
+    # The leaf that every row of x reaches in every tree, by its position in the tree (the "node" of {#node_table}, from 0 at the root).
     # @return [Array<Array<Array<Integer>>>] [row][sample][tree]
     def leaves(x)
       data, rows = table(x)
@@ -143,8 +152,8 @@ module BartMachine
     end
 
     # R's `extract_raw_node_data()` of posterior sample `sample` (from 0): a row per node, the trees in order and the nodes of a tree root first,
-    # as columns "tree", "node", "depth", "is_leaf", "left" (the left daughter; the right is the next), "split_feature" (from 0, in {#features}),
-    # "split_value", "missing_right", "leaf_value", "num_records", "y_avg", "posterior_mean", "posterior_variance" (NaN where not defined). With
+    # as columns "tree" (from 0), "node" (the position in the tree, from 0 at the root), "depth" (0 at the root), "is_leaf", "left" (the node of
+    # the left daughter, NaN for a leaf; the right is the next), "split_feature" (from 0, in {#features}; NaN for a leaf), "split_value", "missing_right", "leaf_value", "num_records", "y_avg", "posterior_mean", "posterior_variance" (NaN where not defined). With
     # x_train, the data the model was fitted to, the numbers of records and the posterior moments of the leaves (the mean needs the option
     # keep_leaf_y_avg).
     # @return [Hash{String => Array<Float>}]

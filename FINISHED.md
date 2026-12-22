@@ -1706,6 +1706,44 @@ Details, numbers and the files: `changes/v2.3.0b-fixes.md`.
       coverage-builders, coverage-selection, convergence-diagnostics, summary-print, sampler-additions, multiclass, coverage-predict-misc)
       1109 passed, `bit-identity HEAD tree` ok (no difference).
 
+### Mixing of k in binary classification (`sample_k = TRUE`)
+
+- [x] **A better-mixing update of k** for probit models (`Chain::move_level_and_scale()` in `bart_chain.cpp`), after the inverse gamma draw: shifts of all leaf values
+      and joint scalings of the leaf values and their standard deviation, with the latent responses integrated out. The slice sampling steps use the
+      likelihood of the fits in 64 bins per class; one Metropolis-Hastings step with all records corrects for that. Not used in models with additions to the
+      sampler or multinomial models, whose likelihood is another. Bulk ESS with 4 x 250 draws, sim-friedman, 200 trees, `sparse = TRUE` (20 and 10
+      paired replicates; no change in the RMSE or the coverage of P(y = 1 | x) beyond its standard error):
+
+      | | ESS of k | R-hat of k | ESS of f(x) | 2.2.0's | with 1,500 draws |
+      |---|---|---|---|---|---|
+      | balanced, n 250 | 9 -> 100 | 1.52 -> 1.05 | 270 -> 336 | 444 | 460 |
+      | 7% positives, n 250 | 7 -> 83 | 1.78 -> 1.05 | 68 -> 161 | 216 | 228 |
+      | balanced, n 1000 | 8 -> 32 | 1.59 -> 1.13 | 162 -> 169 | 203 | 212 |
+      | 7% positives, n 1000 | 7 -> 28 | 1.79 -> 1.16 | 63 -> 103 | 128 | 145 |
+
+      (The last column has 20 and 12 replicates.) With 10,000 records it takes 13% (50 trees) to 19% (200) more time.
+    - Exact: two new cases of `calibration/stationarity/exact_check.R` ("probit with a sampled k"), and in long chains the mean of log(k) is that of the old sampler (n 300
+      and 20 trees: 0.757 and 0.755, standard errors 0.001 and 0.003; n 1,000 and 5 trees: 0.923 both; n 10,000 and 3 trees: 0.974 and 0.965, 0.013 and 0.017).
+    - With 50,000 records and 50 trees the old sampler was stuck: k stayed near 3.35 for 3,000 iterations, or near 4.0 if started there by the new move, which takes both to about 4.1.
+    - 2.2.0's interweaving scaled the leaf values given the latent responses, which hold the fits where they are: ESS of k 25 and 12 at n 250, against 95 and 36 with
+      them integrated out (8 replicates).
+    - Tried and dropped: keeping the best-informed directions of the leaf values (the level, the response) or the mean of f fixed while scaling (no better), and all steps with
+      the likelihood of all records (138% more time with 10,000 records and 50 trees).
+- [x] **The default length for binary classification with a sampled k: 1,500 draws** (`num_samples_of()` in `bart_options.h`). Burn-ins of 500 and 1,000 did not raise the ESS of
+      f(x) (7% positives, n 250: 145 and 124, against 149 with 250). Scripts and results: `calibration/investigate_samplek_mixing/` (local).
+
+### Variable selection with the sparse default
+
+- [x] Variable selection by permutation with the sparse default: the selection models now use uniform split probabilities, in the engine
+      (`with_uniform_splits()` in `bart_refits.cpp`, for `permuted_inclusion_proportions()` and `cross_validate_selection()`, which every
+      language reaches; test in `cpp_tests/test_refits.cpp`) and in R's `permutation_settings()`. New monthly study `calibration/inference/var_selection_study.R`
+      (`.github/workflows/var-selection-study.yml`). Local check, 25 null data sets and 10 per alternative at n 250 and 500: power
+      on Friedman's function 100% (local rule) and 86-98% (global rules), from 0-30% before; with no useful predictor the local rule
+      selected 2.4-4.0% of the useless predictors (promise 5%) and the global max rule none; results at the defaults now identical
+      to `sparse = FALSE`. CI run 50722003056 (50 data sets per setting): error rates within alpha (local 3.7-4.5%, global max 3-4% of null data
+      sets), power on Friedman's function 100% (local) and 89-99% (global rules); the same procedure with dbarts gave the same at 2-10 times the
+      CPU time. The help of the selection functions in every language notes that the global rules lose power for weak effects.
+
 ### Wrappers on the existing fits
 
 Common to all: the functions take the arguments of `bartMachine()` that set the prior and the chains through `...` (with its defaults;
@@ -2332,11 +2370,37 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
   before a bug fix and was then starved of compute slots for 80 minutes, so **no local BCF numbers are reported**; it runs in the
   CI matrix.
 
-### The other languages: what R does that they don't yet (the engine and C-interface part)
+### The other languages: what R does that they don't yet
 
-Done by three agents in worktrees (v230e-summaries, v230e-convergence, v230e-linnodes), merged into v2.3.0; the wrappers in the 13 languages
-stay open in ROADMAP.
+The engine and C-interface part was done by three agents in worktrees (v230e-summaries, v230e-convergence, v230e-linnodes), merged into
+v2.3.0; the wrappers in the 13 languages followed (the first three items).
 
+- [x] **Printed summaries of the other model kinds in every language**: R's `print()` of causal, survival, competing risks, recurrent events
+      and hurdle models (`bart_wrapper_summary_text()`) as `summary_text` in the language's casing (`summary` already gave the numbers), and R's
+      `summary()` of a multiclass model (`bart_multiclass_summary()`) as `summary`; Erlang's `summary/1` and `print/1` take every kind.
+      `print` / `puts` / `disp` / the Julia REPL show it, and Stata after a fit, `bartmachine_use` and the replay of three or more classes (Stata
+      has no recurrent-event models). Evidence: each package's tests compare the text of the fitted and the loaded model with
+      `bindings/reference/{wrappers,multiclass}/summary_*.txt`, whole, only the build time of a fitted multiclass model masked;
+      `scripts/dev/run test-lang` for each language, and also WebAssembly, MATLAB R2026b (59 tests) and real Stata (`stata_wrappers.do`).
+- [x] **The full convergence diagnostics, `linearity_test`, `stop_alpha`, the node functions and `dummify_data` in the 13 languages** (the wrappers
+      of the C functions below): `convergence_diagnostics` with R's numbers and printed text; `linearity_test`, the least-squares residuals and the
+      early stop of the permutation tests; the leaves, the rows that share a leaf, the projection weights, the node table and the model matrix,
+      each under its language's casing (every `CHANGELOG.md` names them). In Stata `bartmachine_convergence`, `_linearity`, `_nodes`, `_weights` and
+      `bartmachine_permtest, stopalpha(#)`, without the shared leaves and the model matrix. Evidence: each package's tests compare with
+      `bindings/reference/*/convergence_*` and `bindings/reference/nodes/`: on GitHub (`languages.yml`,
+      run 51033335454, commit 52f70d6) every language's jobs on every platform but Swift on Linux, whose job failed (Swift on macOS passes);
+      locally on that commit Octave (69 tests, 10 of these functions) and Erlang.
+      Still R only: the multiclass model's diagnostics and `regression_kludge` (ROADMAP).
+- [x] **The Stata package as a native one.** A Stata plugin (`stata/plugin/`, C++ on `bindings/c/bart.h`) replaces `bartmachine_stata.py`, Python, the
+      package `bartmachine` and `python set exec`. The commands, options, messages and results are the same. A plugin cannot create variables or
+      matrices nor read value labels, so a command says what it needs and one helper (`_bartmachine_run.ado`) provides it. Graphs are Stata's own, from the
+      engine's figures. `bartmachine.pkg` has a plugin per platform (Windows and Linux x86-64, macOS arm64 and x86-64), built and tested by
+      `.github/workflows/release-stata.yml`, which publishes them on the branch `stata-net` on a tag. The models outlive `clear all` and
+      `discard`, which unload a plugin, because it pins itself in memory; after an update the commands ask for a restart.
+      Evidence: in real Stata (StataNow 19.5 MP, Linux) every do-file of `stata/tests/` passes, the reference models exactly (bytes, predictions, R's
+      summary); the vignette's 72 numbers are digit for digit those of the package on Python with the same engine. Without Stata, 193 tests drive
+      the compiled plugin through a stand-in for Stata's plugin interface (`stata/tests/host.py`). Not tried: Stata 14 to 18, Windows, macOS
+      (`stata/TESTED.md`).
 - [x] **Printed summaries of the other model kinds in the C interface** (engine side of the item of "The other languages: what R does that
       they don't yet"). `bart_wrapper_summary_text(model, buffer, size)` gives R's `print()` of a model built on the fits, line for line,
       for every kind of the opaque `bart_wrapper`: `print.bartMachineCausal` (also R's `summary()`), `print.bartMachineSurvival` (survival,
@@ -2447,6 +2511,118 @@ stay open in ROADMAP.
       example all three reject, with the same predictors and constant noise none does (both outputs reproduced on a fresh install);
       Table `tab:heteroskedasticity_tests` with the level and power of their study (`calibration/heteroskedasticity/`); Koenker (1981) and
       White (1980) in `v70i04.bib`. Rebuilt: 75 pages, fresh, no unresolved references.
+- [x] The vignette on the merged tree (2026-12-22): every example rerun after a170e8b and the samplek-mixing merge (classification:
+      bartMachineCV now picks m = 200; the summaries, cv_stats, the prob_rule_class model, k_fold_cv, predictions and credible intervals;
+      the iris bartMachineCV table; every wrapper model), the prose made to agree (the age covariate test is now not significant, p = 8/101
+      ~ 0.079; 34.9% error; 11.0% model error; hurdle 0.745 / 0.192; binary models with sampled k keep 1,500 samples). "Assumption
+      Checking" split by concept (normality, constant variance with the heteroskedasticity tests, independence with
+      `check_assumption_independence()`, convergence), the `check_assumption_*` renames, the combined figure split in two
+      (`bart_normality_5`, `bart_heteroskedasticity_5`), and `linearity_test` moved to a new subsection "Tests" (texts from the
+      agent-friendliness session). Ljung1978, Durbin1950, Moran1950 in the .bib; `web_vignette.lua` leaves \paragraph headings
+      unnumbered. `bindings/vignette/r_outputs.txt` rewritten from the final run (106 blocks; the renamed blocks print what the old names
+      did). Rebuilt: 78 pages, fresh, no unresolved references.
+
+### One source for the languages' vignettes
+
+- [x] **One source for the vignettes of all twelve languages** (Go, Rust, Java, C#, PHP, Erlang, Ruby, JavaScript, Swift, Python, MATLAB,
+      Stata). Python, MATLAB and Stata got a Markdown file each, from which their own builders make the notebook (`python/docs/make_vignette.py`),
+      `Vignette.m` (`matlab/doc/make_vignette.py`) and the help template (`stata/tests/vignette_markdown.py`); each reproduced the native file
+      byte for byte before its prose was aligned. `vignette_source.py add LANG` adds a language to the source as it stands. Share of each
+      language's prose words that come from text shared with other languages: Rust 96%, Go 95%, Java, C#, PHP, Erlang and Swift 94%, Ruby and
+      JavaScript 90%, Python 83%, MATLAB 80%, Stata 75%.
+- [x] **The first nine:** `scripts/vignette/vignette_source.py`
+      writes each language's vignette from `bindings/vignette/vignette.src.md`: shared paragraphs once, `{{name}}` for API names (spelled per
+      language in `vignette_names.json`), `{{go rust: ...}}` spans for other words that differ, `<!-- only java -->` regions for code and for
+      paragraphs about one language; Ruby, JavaScript and Swift get inline math as Unicode text (YARD and DocC show no formulas). `check` fails on
+      a vignette edited by hand, and runs in `language-vignettes.yml`. First, the prose of the seven other vignettes was aligned to Go's wording
+      (code, outputs, R markers and figures unchanged, checked byte for byte). Checked: the vignettes without plain math render to the same HTML
+      as before the source was written, the comparisons with R pass (Java, C#, PHP, Swift: 46 blocks each), and the Go and Rust tests written from
+      the vignettes are unchanged. The Java, PHP and C# runners no longer move the theory's headings a level down (the vignettes' sections are `#`
+      now).
+- [x] **Errors in the vignettes, found by comparing them and fixed once in the source**: Java, C#, PHP, Swift, Ruby and JavaScript said the
+      Shapiro-Wilk test does not reject normality ($p = 0.06$) against their own outputs (0.049); five said the age test in the classification
+      part was not significant at $p = 0.0099$; Ruby and JavaScript quoted eight numbers that their outputs contradict (25 features, coverage,
+      p values, $\hat{R}$); Go, Rust and Erlang said R reads the engine's model file with `bart_machine_import()` (it is `bart_machine_load()`);
+      all misnamed the nine new predictors of the missing-data model (a level of `engine_location` and of `engine_type`, two of `fuel_system`);
+      the horsepower effect is R's \$2,180, not a log-price 0.17 or \$1,750; Tan et al. (2024) was cited as Tan and Roy, or Tan, Brooks and Roy;
+      the competing-risks models are now described as R documents them; three intros said version 2.2.0.
+- [x] **Content only some vignettes had, now in every one** (once, in the source, each fact checked against R's vignette, R's documentation or the
+      engine): the citation request, random forests and boosting (Breiman 2001, Friedman 2002), the list of what bartMachine offers, the data's
+      sources (Bache and Lichman 2013; Kibler, Aha and Albert 1989); why several chains beat one (Tan et al. 2024), slow mixing, R's convergence
+      numbers and what thinning costs; the legends of the interval and variable-selection plots (all languages draw them with the same engine
+      code); why `width` is not significant; the mean imputation behind the least-squares estimate of $\sigma^2$; the normalized covariate weights,
+      R's split probabilities and flexBART (Deshpande 2025); and the methods of the models built on the fits (Hill 2011; Hahn, Murray and Carvalho
+      2020; Hill and Su 2013; Sparapani et al. 2016 and 2020; Linero et al. 2020).
+- [x] **The numbered equations of the theory render on the web pages**: `bindings/vignette/make_theory.py` wrote `\tag{N}` inside `aligned`,
+      which MathJax (and LaTeX) refuse, so equations (3), (4), (5), (9) and three more showed as raw LaTeX; the tag now follows `\end{aligned}`,
+      and every language's copy of the theory was refreshed. `scripts/vignette/build_language_pages.py` loads MathJax from its CDN, as R's web
+      vignette does: pandoc's default differs between builds (Debian's points to a local file that a page opened elsewhere cannot load).
+- [x] **Stata's runner lists every observation** when `list` has no `in` or `if`, as Stata does: four tables of the help file had their header
+      only. **MATLAB's converter writes an escaped dollar amount** (`\$2,180`) as "2,180 dollars" (publishing reads `$...$` as LaTeX and has no
+      escape), so MATLAB shares those sentences. **Python's and Stata's vignettes were run again** with the engine's corrected variable selection
+      (uniform split probabilities): every number of Stata's equals R's new outputs.
+- [x] **Helper code collapsed on the web pages**: a code block after a line `<!-- helper -->` in the source (reading the data, frame
+      utilities, printing as R does, recording the numbers compared with R) is shown under "Show helpers" by
+      `scripts/vignette/build_language_pages.py`; the vignettes and their tests keep and run every block. In a notebook the line becomes the code
+      cell's tag `helper` (`python/docs/make_vignette.py`). Java's, PHP's and Swift's setup block was split in three (settings; the `Frame` and
+      `Report` helpers; the engine's version), the same program, so their helpers collapse as C#'s do. Not on MATLAB's page (`publish` drops the
+      line) or Stata's (its converter does not accept it).
+- [x] **`scripts/dev/run vignettes LANG...|all`** (`scripts/dev/vignettes.sh`): every language's vignette end to end on the machine, as the
+      jobs of `language-vignettes.yml` run them, from a copy, in compute slots on 4 threads, every number compared with R's; missing toolchains
+      are skipped, MATLAB needs `BARTMACHINE_USE_MATLAB=1`. First run, 2026-12-21: Python, JavaScript, Java, Ruby, C#, Rust, Go, PHP, Stata,
+      Erlang and Swift ok (MATLAB skipped); Go, Rust and Erlang only after refreshing the outputs their vignettes show, which predate the
+      engine's corrected variable selection.
+
+### Agents
+
+- [x] **The other languages for agents**: `bindings/LANGUAGES.md` (install, what every package has, what only R has, where the 13
+      differ, names), from a survey of the 13 packages' sources (2026-12-20). It found that ROADMAP's list of the languages whose
+      cross-validation picks the best grid point lacked Java and PHP, and a broken example in `erlang/README.md` (`summary/1` on a causal
+      model; now `wrapper_summary/1`). `scripts/dev/build_llms_txt.R` adds the 13 packages and the tools for agents to `llms.txt`, and
+      LANGUAGES.md to `llms-full.txt`; its "functions most tasks need" now list `bart_machine_save` / `bart_machine_load` and the
+      causal, survival, competing-risks and hurdle fits. A "For AI coding agents" section in the 13 READMEs. The skill
+      (`skills/bartmachine/`, plugin 0.2.0) has `references/recipes_python.md`, `recipes_julia.md` and `recipes_javascript.md`, the same
+      ten tasks as R's, each run by `test-lang` in the environment it builds (`scripts/dev/extract_recipes.py`).
+- [x] **`scripts/dev/run test-lang LANG|all`** (`scripts/dev/test_lang.sh`): a language's tests as CI runs them, from a copy of the
+      checkout (nothing is written into the working tree), under compute slots, then its recipes; a missing toolchain is skipped.
+      In a sandbox it uses a writable uv cache and Julia depot. AGENTS.md lists it, and its new section "Engine changes and the
+      bindings" says what an engine change must update in the 13 packages.
+- [x] **MCP server 0.2.0** (`mcp/bartmachine_mcp.R`): 19 tools, up from 10. `predict` dispatches on the kind of model
+      (regression, classification, multiclass, ordinal, censored regression with survival curves, causal, bcf, survival,
+      competing risks, recurrent, hurdle). Saving uses `bart_machine_save` / `bart_machine_load`; binary models' class labels are
+      returned by `save_model` and remembered in the session. Tools refuse kinds of models they don't take, naming the kinds they
+      do. `mcp/test_server.py` covers every tool, the round trip through the file for regression, classification, causal,
+      survival and hurdle models, and the refusals: `scripts/dev/run mcp-test` ok (private install of v2.3.0 at b83e18b plus the
+      working tree). `server.json`, the image tag and `SERVER_VERSION` raised to 0.2.0.
+- [x] **The server inside the R package** (ROADMAP 2.3.0, "The MCP server without R or a clone of the repository", first item): the
+      server's code moved from `mcp/bartmachine_mcp.R` to `bartMachine/inst/mcp/bartmachine_mcp.R`, run by the exported `mcp_serve(threads)`
+      (`R/bart_package_mcp.R`: checks jsonlite, sets `BARTMACHINE_MCP_THREADS`, `sys.source()`s the installed script). `mcp/bartmachine_mcp.R`
+      now only calls `bartMachine::mcp_serve()`, for configurations that name it. The plugin (0.3.0), the Dockerfile, `mcp/README.md`, the
+      README, the skill, `bindings/LANGUAGES.md`, `llms.txt`, the pkgdown home page and AGENTS.md start it by `mcp_serve()`.
+      `mcp/test_server.py` starts `bartMachine::mcp_serve()` (`MCP_TEST_SCRIPT=<file>` tests a script instead): `mcp-test` ok both ways.
+- [x] **MCP servers in Python and JavaScript** (ROADMAP 2.3.0, "The MCP server without R or a clone of the repository"): `mcp/python` (PyPI
+      `bartmachine-mcp`, on the package `bartmachine`) and `mcp/javascript` (npm `bartmachine-mcp`, carrying the WebAssembly build, so that nothing
+      compiles and the npm package `bartmachine` is not needed), 0.2.0, with 18 of the R server's 21 tools (not `linearity_test`, `check_assumption_homoskedasticity` and `check_assumption_independence`; what else only R has is
+      refused with a pointer to the R server). `mcp/build_mcpb.py` builds the Claude Desktop extensions (manifests valid by the MCPB schemas 0.3 and 0.4), the
+      workflow `release-mcp` everything. `scripts/dev/run mcp-test` tests the three servers with `mcp/test_server.py` and compares every pair with
+      `mcp/test_same_answers.py`: about 7,300 values per pair, 0 different, each server's model files read by the others. The npm tarball, both extensions
+      unpacked, the wheel by `uvx` and a session of the official MCP client library ran locally on Linux.
+- [x] **Part C of the agent-friendliness plan** (released by the 2.3.0 coordinator, done in the main checkout):
+      - quiet mode: `getOption("bartMachine.verbose", TRUE)` as the default of `verbose` in the 13 functions whose `verbose` only prints
+        messages (not in `print`, `summary`, the diagnostics or the plots, where it is the output), and in `.onAttach`; `?bartMachine`
+        section "Quiet mode"; the MCP server sets it;
+      - `summary.bartMachine` computes its numbers once, prints them and returns them (`convergence_summary_stats` split from
+        `convergence_summary_line`); the printed text is byte for byte the same (`test-print-every-object.R`, `test-quiet-summary-tidy.R`);
+      - `tidy.bartMachine` / `glance.bartMachine` (R/bart_package_tidy.R) from the engine's inclusion shares and split counts
+        (`bart_inclusion_shares_cpp`, `bart_count_splits_cpp`, `engine_col_sums`) and summary()'s list;
+      - error-message audit of the 160 `stop()` of the R layer (checkmate's assertions already name the argument): 29 rewritten,
+        tests in `test-error-messages.R` and the updated coverage tests;
+      - `test-fingerprints.R`: 13 results of seven seeded fits (regression, classification, missing data, interaction constraints, two
+        chains, thinning, sampled k) with the current defaults and fixed `num_chains`, compared with `fixtures/fingerprints.rds` bit
+        for bit, with 1 and 2 threads (the engine's seeded fits are also checked through `bindings/reference/` by the C tests and
+        `test-model-file.R`);
+      - `bit-identity HEAD tree`: DIFFERENT: none. The skill (rules 10 and 11, recipes 0 and 1) and the MCP server (`summarize_model`
+        returns summary()'s numbers and the shares of the splits) are updated.
 
 ### Releasing the other languages: the work done once
 
@@ -2469,6 +2645,8 @@ stay open in ROADMAP.
       eol=lf` with binary types and the byte-compared reference folders `-text`), Octave's package name on Ubuntu 26.04 (`octave-dev`)
       and its missing font, `cargo publish --dry-run --allow-dirty` for the vendored engine, a Go test fused by arm64 (the bindings
       session), Ruby's SIGUSR1 and PHP's preload tests on Windows, and the guides' variable-selection examples after the new cutoffs.
+- [x] **Rust and Erlang packaging checks** (the job `packaging` of `languages.yml`): `cargo publish --dry-run` of both crates and `rebar3 hex build`
+      pass on GitHub (runs 50873878467 and 50992177076).
 - [x] **Every language's vignette run on every site build** (`language-vignettes.yml`, called by `pkgdown.yaml`, and on pushes to the
       version branches that touch a vignette's sources): all 12 languages and the one-source check pass on GitHub (run 50873878465,
       commit a83b20b).
@@ -2545,3 +2723,75 @@ stay open in ROADMAP.
 - [x] R's Shapiro-Wilk subsample of more than 5000 residuals is the bindings' one (private `normality_sample()` in
   `bart_package_plots.R`: `es[floor((0 : 4999) * n / 5000) + 1]`, as `bart_summary()` and `plot_check_assumptions()`), so `summary()` is
   the same text in every language for any n; `sample()` had also advanced the user's random numbers on every print.
+- [x] **The engine's model file in every binding.** `bindings/cpp/bart.cpp` reads and writes through `bartMachine/src/bart_model_file.h`:
+      `bart_save()` / `bart_serialize()` write version 2 (compact trees), `bart_save_version()` / `bart_serialize_version()` version 1 or 2,
+      `bart_load()` reads both. `bindings/reference/{regression,classification}/model.bart` is version 2 and equals the files R's
+      `bart_machine_save()` writes for the same fits (the package's fixtures `tests/testthat/fixtures/engine_v2` are these files);
+      `model_v1.bart` beside it is the same fit in version 1, which every binding's tests load. Reference numbers are written as `%.17g`
+      (R's parser misreads some shortest decimals by 1 ulp).
+- [x] **The models built on the fits, in C, C++ and all 13 languages.** `bindings/cpp/bart_wrapper_models.{hpp,cpp}` (`bart::WrapperModel`)
+      and `bart_fit_causal()`, `bart_fit_events()` (survival, competing risks), `bart_fit_recurrent()`, `bart_fit_hurdle()`, `bart_wrapper_*()`,
+      `bart_kind_of()`, results as named arrays (`bart_results_*()`); saved as version 3, kinds 10-14. Evidence: `bindings/reference/wrappers/`
+      (one model of each kind with its predictions at 10 rows); `check_wrappers_in_r.R` (R's fit of each saves the same bytes, and R's
+      `predict()` of each file gives every number of the predictions file: all identical); `cpp_tests/test_c_wrappers.c` (ctest
+      `c_wrappers`); every package fits each kind to the file's bytes and reproduces every predicted number with `==`, with 1 and 4 threads.
+- [x] **Multiclass classification in C, C++ and all 13 languages.** `bart::Multiclass`, `bart_fit_multiclass()`, `bart_multiclass_*()`: the
+      three methods (probit_independent the default, as in R), class order, reference class, probabilities with draws, credible intervals,
+      in-sample errors; kinds 20-22 with the class labels in the file. A response with more than two classes in a plain fit gives a multiclass
+      model, as in R. Evidence: `bindings/reference/multiclass/` and `check_multiclass_in_r.R` (R's fits save the same bytes, labels,
+      probabilities, draws and intervals identical); each package's multiclass tests.
+- [x] **The 2.3.0 defaults in the C interface.** `bart_options_default()` takes `sparse`, `sample_k` (now -1/0/1) and `keep_leaf_y_avg` from the
+      engine; every binding leaves unset options to the engine (a three-valued `sample_k` where the language had a boolean).
+- [x] **Found by the bindings and fixed in the engine or the tools:** the average RMST summed in `long double` (R's `colMeans`; different bits
+      on every platform and inside MATLAB): now `EventCurves::average_rmst`, plain double in subject order; `build_multiclass` with an empty
+      progress function; `bart_multiclass_covariances()` for methods without covariances (refused); `scripts/vignette/run_examples.R` ran the
+      examples in its own environment, so the vignette's `b` and `time` overwrote its loop variable (88 empty blocks, the "incompatible
+      dimensions" error of the random-intercepts example); the vignette's sampler examples overwrote the automobile `X`, `y` of the save demo.
+- [x] **R's engine-side numbers in every binding, bit for bit.** The C interface gained what R computes in the engine and the bindings had
+      computed in their own language: `bart_reduce()` (the engine's `reduce_matrix`: R's means of variable importance, partial dependence,
+      `rmse_by_num_trees`, the sigma^2 draws and the tree shapes), `bart_regression_errors()` and `bart_classification_errors()` (R's
+      `bart_errors_cpp`: L1, L2, rmse, pseudo-R^2; counts, misclassification, Brier, log loss, in sample and in `k_fold_cv`),
+      `bart_average_prediction()` and `bart_replicates()` (R's `bartMachineArr` and `predict_bartMachineArr`). All 13 packages use them in
+      place of their own sums (numpy's pairwise mean, Java's compensated `average()`, Julia's pairwise `sum`, ...), each with a test that its
+      result `==` the engine's. Evidence: `bindings/reference/{regression,classification}/array_predictions.csv` (the reference fit and 2
+      replicates, averaged) equal R's `predict_bartMachineArr(bartMachineArr(bm, R = 3), X)` (identical, regression and classification with
+      missing values), and every package reproduces them with 1 and 4 threads; the vignettes' "Averaging Several Models" now gives R's numbers.
+      Still computed in each language, as R computes them outside the engine: the OLS sigma^2 estimate, the importance sd (`matrixStats::colSds`)
+      and the vignette's coverage shares. The C++ plot code's tree-shape means were sums of quotients; now R's sum then divide.
+- [x] **The vignettes of every language have the section "Models built on the fits"** (causal effects, survival on `lung`, downloaded like
+      `Pima.te`, competing risks, recurrent events, hurdle, prior weights / constraints / missing values), and every number they print equals
+      R's (`bindings/vignette/r_outputs.txt`, from the fixed `run_examples.R`); counts per language in each `TESTED.md`.
+- [x] **R's `summary()` / `print()` of a model in every language, line for line** (`bart_summary()`, `BartModel::summary()`): the version
+      line, the settings that are on, n and p, the build, the sigma^2 estimates, the split R-hat line, the in-sample statistics with the
+      Shapiro-Wilk and zero-mean p-values, or the confusion matrix; a loaded model says, as R, what a model file does not keep. A fitted model
+      keeps its in-sample fit (R's `run_in_sample = TRUE`), which changes no draw: every reference file regenerates byte-identical. R's text
+      of the reference fits and loaded models is in `bindings/reference/*/summary_*.txt` (`make_summary_reference.R`); the C text equals it
+      in all five, the build time left out. With more than 5000 residuals, R and the engine test the same 5000 evenly spaced ones
+      (`changes/v2.3.0-normality-sample.md`).
+      Java, C#, PHP and Swift: `summary()` / `Summary()` (optional class labels, `prob_rule`), the training row count, and a one-line
+      `__toString()` for PHP's model, which had none; reference tests compare the whole text with R's files (Java 80, C# 79, PHP 80,
+      Swift 47 tests pass), and the vignettes print R's four summary blocks through the package, equal to R's text. Their vignette builds
+      also rebuild the C# DocFX site and the Swift DocC archive (not on CI).
+      Python, Ruby, JavaScript (Node and WebAssembly), MATLAB/Octave and Stata: `summary()` (Python `print(model)`, Ruby `puts model`,
+      MATLAB `disp(model)`; Stata prints it at the end of `bartmachine`, its replay and `bartmachine_use`), with the binary model's own
+      class labels by default; the reference tests equal R's files and the vignettes' four summary blocks equal R's text (Python 299, Ruby
+      68, Node 68 and wasm 67, Octave and MATLAB R2026b 59 each, Stata 167 tests pass). Their vignette builds also rebuild Sphinx, YARD,
+      typedoc and the Octave-published vignette page (not on CI).
+      Rust (`summary`, `summary_with`), Go (`Summary`, `SummaryWith`, and a one-line `String()`, which it lacked), Julia (`summary_text`;
+      the REPL shows the summary through `show(io, MIME"text/plain", model)`) and Erlang (`summary/1,2`, `print/1`), with `num_rows`; the
+      reference tests equal R's files and the vignettes' summary blocks equal R's text (Rust 39 + 28 doc tests, Go 28 + 14 examples, Julia
+      856 checks, Erlang 33 of 34: `dying_caller_test` failed by time only while the slots were busy, and passes alone). Erlang's vignette
+      tool also rebuilds its ex_doc pages (not on CI).
+- [x] **The bindings' API reviewed and fixed before 2.3.0 freezes it until 3.0** (the user's decisions, 2026-12-19): the C and C++
+      interfaces and all 13 packages use R's 2.1.0 argument names, each in its language's casing: `conf_level` (was `coverage`, also the
+      field of `bart_wrapper_options`; the engine keeps `coverage`), `num_draws_per_row`, `num_replicates` (variable importance,
+      interactions, variable selection; `bart_replicates` keeps `num_models`, which counts models), `holdout_share`; `tree_counts` for
+      the tree counts of `rmse_by_num_trees` in every package; `prob_rule` for the classification cut-off everywhere (Stata `probrule()`,
+      `treecounts()`; it keeps its `level(#)` and names the held-out share `holdoutshare(#)`). Also: Go's `TestColumns` is `PermuteColumns`, Erlang's wrapper results
+      are `wrapper_summary/1`, `reduce` is internal in Ruby and JavaScript as in Python, and `replicates()` needs no options in C# and PHP
+      (9 more models by default, R's 10 with the model). Nothing was published, so the old names are gone without aliases. Every suite,
+      reference test and vignette check passes (Erlang's `dying_caller_test` fails by time only in full runs); the reference files
+      regenerate byte-identical.
+- [x] **Versions, before the first release on a registry**: `scripts/sync_version.py` copies the version of `bartMachine/DESCRIPTION` into every
+      package's manifest, and `--check` (part of `scripts/dev/run checks`) fails if one differs; every package went from 0.1.0 to 2.3.0, where its
+      `CHANGELOG.md` starts; Go's module path is `github.com/kapelner/bartMachine/go/v2`; every binding's public API was reviewed (above).

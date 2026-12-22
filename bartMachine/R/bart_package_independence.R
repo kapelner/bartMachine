@@ -4,7 +4,7 @@
 #' BART, like most regression models, assumes that the noise of different rows is independent. Whether it is cannot be tested without a
 #' structure along which rows could be dependent, which only the user knows: an \code{order} (rows measured in time, or in a sequence),
 #' \code{groups} (rows that share something unmeasured: repeated measures of a person, students of one school, a batch, a site, a family)
-#' or \code{coordinates} (rows near each other in space). \code{independence_test} runs every test that the structures given allow, on the
+#' or \code{coordinates} (rows near each other in space). \code{check_assumption_independence} runs every test that the structures given allow, on the
 #' residuals of a regression model:
 #' \describe{
 #'   \item{\code{"ljung_box"}}{(order) The Ljung-Box test of autocorrelation of the residuals in order, at lags 1 to \code{max_lag}:
@@ -25,7 +25,7 @@
 #'
 #' @details
 #' The permutation tests are exact under independence, since the residuals are then exchangeable along any structure. The tests use the
-#' model's in-sample residuals, as \code{\link{heteroskedasticity_test}} does (out-of-fold residuals make such tests reject too often).
+#' model's in-sample residuals, as \code{\link{check_assumption_homoskedasticity}} does (out-of-fold residuals make such tests reject too often).
 #' The calibration of the tests is in \code{calibration/independence/} in the repository.
 #'
 #' What to do if a test rejects: for groups, refit with \code{random_intercepts} (\code{\link{bartMachine}}); for an order or coordinates,
@@ -59,7 +59,7 @@
 #'
 #' Moran PAP (1950). Notes on Continuous Stochastic Phenomena. \emph{Biometrika}, 37(1/2), 17--23. \doi{10.2307/2332142}
 #'
-#' @seealso \code{\link{heteroskedasticity_test}}, \code{\link{check_bart_error_assumptions}}, \code{\link{bartMachine}}
+#' @seealso \code{\link{check_assumption_homoskedasticity}}, \code{\link{check_assumption_error_normality}}, \code{\link{bartMachine}}
 #'   (\code{random_intercepts})
 #' @author Adam Kapelner
 #' @examples
@@ -69,10 +69,10 @@
 #' X = data.frame(x1 = runif(300), x2 = runif(300))
 #' y = 3 * X$x1 + rnorm(30)[school] + rnorm(300)          #students of one school share a deviation
 #' fit = bartMachine(X, y, seed = 1, verbose = FALSE)
-#' independence_test(fit, groups = school, seed = 1)
+#' check_assumption_independence(fit, groups = school, seed = 1)
 #' }
 #' @export
-independence_test = function(bart_machine, order = NULL, groups = NULL, coordinates = NULL, tests = NULL, max_lag = NULL, k_neighbors = 8,
+check_assumption_independence = function(bart_machine, order = NULL, groups = NULL, coordinates = NULL, tests = NULL, max_lag = NULL, k_neighbors = 8,
 		num_permutations = 199, bart_permutations = 39, num_trees = 20, seed = NULL){
 	assert_class(bart_machine, "bartMachine")
 	all_tests = c("ljung_box", "durbin_watson", "bart_order", "groups", "bart_groups", "morans_i", "bart_coordinates")
@@ -85,15 +85,15 @@ independence_test = function(bart_machine, order = NULL, groups = NULL, coordina
 	assert_int(seed, null.ok = TRUE)
 	check_model(bart_machine)
 	if (bart_machine$pred_type != "regression"){
-		stop("independence_test() is for regression models.", call. = FALSE)
+		stop("check_assumption_independence() is for regression models.", call. = FALSE)
 	}
-	stop_if_sampler_additions(bart_machine, "independence_test()")
-	need_training_data(bart_machine, "independence_test()")
+	stop_if_sampler_additions(bart_machine, "check_assumption_independence()")
+	need_training_data(bart_machine, "check_assumption_independence()")
 	if (is.null(bart_machine$y_hat)){
 		stop("The model has no in-sample predictions: build it with run_in_sample = TRUE.", call. = FALSE)
 	}
 	if (is.null(order) && is.null(groups) && is.null(coordinates)){
-		stop("Give the structure along which rows could be dependent: order, groups or coordinates (see ?independence_test).", call. = FALSE)
+		stop("Give the structure along which rows could be dependent: order, groups or coordinates (see ?check_assumption_independence).", call. = FALSE)
 	}
 	n = bart_machine$n
 	X = bart_machine$X

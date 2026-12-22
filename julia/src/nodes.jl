@@ -31,8 +31,8 @@ checks none). R-hat above `rhat_threshold` and |z| above `geweke_z_threshold` fl
 
 Returns a [`ConvergenceDiagnostics`](@ref): its `text` is R's `print()` of the diagnostics, listing at most `max_rows_shown` flagged rows, and its
 `results` have one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)),
-`row`, `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (quantities × chains); and `max_rhat`, `converged`,
-`num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f`, `rows`, `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
+`row` (from 1, as `rows`; `NaN` but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (quantities × chains); and `max_rhat`, `converged`,
+`num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
 `dispersed_starts`, `classification`. `NaN` is R's `NA`.
 """
 function convergence_diagnostics(model::BartModel, X = nothing; num_rows::Integer = 50, rows = nothing, rhat_threshold::Real = 1.01,
@@ -73,8 +73,9 @@ with_optional_table(f, data) = data === nothing ? f(C_NULL) : with_table(f, data
 """
     leaves(model, X)
 
-The leaf that each row of `X` reaches in every tree of every posterior sample, by its position in the tree (the `node` of [`node_table`](@ref)): an
-array rows × samples × trees. Two rows share a leaf where their numbers are equal, as R's `node_prediction_training_data_indices()` tells.
+The leaf that each row of `X` reaches in every tree of every posterior sample, by its position in the tree (the `node` of [`node_table`](@ref), 1
+for the root, as Julia indexes): an array rows × samples × trees. Two rows share a leaf where their numbers are equal, as R's
+`node_prediction_training_data_indices()` tells.
 """
 function leaves(model::BartModel, X)
     data = Data(X, model)
@@ -84,6 +85,7 @@ function leaves(model::BartModel, X)
             ccall(sym(:bart_leaves), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Int32}), handle(model), table, out)
         end
     end
+    out .+= Int32(1)  # the engine numbers the nodes from 0
     return out
 end
 
@@ -136,9 +138,11 @@ end
 
 R's `extract_raw_node_data(model, g = sample)` as a table: a row per node of every tree of posterior sample `sample` (from 1), the trees in their
 order, each root first and the two daughters of a node next to each other. A `NamedTuple` of columns of one number per row (`NaN`: none): `tree`
-(from 0), `node` (the position in the tree, 0 for the root), `depth`, `is_leaf`, `left` (the left daughter; the right one is next), `split_feature`
-(from 0, as [`feature_names`](@ref)), `split_value`, `missing_right`, `leaf_value` (on the scale of the trees), `num_records` (the training rows in
-the node), `y_avg` (with the option `keep_leaf_y_avg`), `posterior_mean` and `posterior_variance` of a leaf value.
+(from 1), `node` (the position in the tree, 1 for the root), `depth` (a count: 0 for the root), `is_leaf`, `left` (the position of the left daughter;
+the right one is next; `NaN` for a leaf), `split_feature` (from 1, the position in [`feature_names`](@ref); `NaN` for a leaf), `split_value`,
+`missing_right`, `leaf_value` (on the scale of the trees), `num_records` (the training rows in the node), `y_avg` (with the option
+`keep_leaf_y_avg`), `posterior_mean` and `posterior_variance` of a leaf value. Every index is from 1, as Julia indexes (R's `string_id` is
+`"tree<tree>_node<node - 1>"`).
 
 `X`: the training data, for the numbers of records and the posterior moments; without it they are `NaN`.
 """
@@ -149,7 +153,9 @@ function node_table(model::BartModel, X = nothing; sample::Integer = 1)
             ccall(sym(:bart_node_table), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ref{Ptr{Cvoid}}), handle(model), table, int32(:sample, sample - 1), out)
         end
     end
-    return take_results(out[])
+    t = take_results(out[])
+    # the engine numbers trees, nodes and features from 0; NaN (none, for a leaf) stays NaN
+    return merge(t, (tree = t.tree .+ 1, node = t.node .+ 1, left = t.left .+ 1, split_feature = t.split_feature .+ 1))
 end
 
 """
@@ -223,6 +229,14 @@ end
 R's `linearity_test(X = X, y = y)`: [`permutation_test`](@ref) of all columns for a model of the residuals of the least-squares regression of `y` on
 `X` ([`ols_residuals`](@ref)), whose fit is better than that of models of permuted residuals if `y` is not linear in the data. `stop_alpha`: as for
 [`permutation_test`](@ref). Returns what `permutation_test` returns.
+
+Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
+bartMachine's calibration study (`calibration/inference/linearity_study.R`: 200 data sets per cell, 100 permutations, 50 trees), a response linear
+in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level and 17% at
+the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not exchangeable noise
+(non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the fitted
+values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100),
+which costs it power against small departures, especially with few records.
 """
 function linearity_test(X, y::AbstractVector{<:Real}; num_permutations::Integer = 100, stop_alpha = nothing, progress = nothing, stop = nothing, options...)
     return permutation_test(X, ols_residuals(X, y); num_permutations, stop_alpha, progress, stop, options...)

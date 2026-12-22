@@ -12,6 +12,9 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
+- Every index counts from 0, as Rust does (README, "Indexing"): `Folds::Given` takes the folds 0, ..., k - 1 (were 1, ..., k), and
+  `ConvergenceOptions::rows` and the `row`, `rows` and `chains_f` of the convergence diagnostics' results count from 0 (were from 1, as R). The
+  node table and `Model::leaves` were already from 0; their documentation now says so.
 - The models built on the existing fits, of the engine of bartMachine 2.3.0: `Options::fit_causal`, `fit_survival`, `fit_competing_risks`,
   `fit_recurrent` and `fit_hurdle` (also with a progress function, through `Options::progress`), with every option of `bart_wrapper_options` in
   `WrapperOptions`; `WrapperModel` with its summary, fit results, causal effects, event curves, hazard ratio, recurrent-event and hurdle

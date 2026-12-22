@@ -62,7 +62,7 @@ test_that("functions that need the training data say so for an imported model", 
   expect_error(bartMachineArr(im), "needs the training data")
   expect_error(pd_plot(im, 1), "needs the training data")
   expect_error(plot_y_vs_yhat(im), "needs the training data")
-  expect_error(check_bart_error_assumptions(im), "needs the training data")
+  expect_error(check_assumption_error_normality(im), "needs the training data")
   expect_error(bart_machine_convergence_diagnostics(im, verbose = FALSE), "needs the training data")
   expect_s3_class(bart_machine_convergence_diagnostics(im, num_rows = 0, verbose = FALSE), "bartMachine_convergence")
   expect_error(plot_convergence_diagnostics(im), "imported model")

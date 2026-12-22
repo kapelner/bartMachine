@@ -27,6 +27,8 @@ def same(actual, expected):
 def same_results(diagnostics, expected):
     assert list(diagnostics.results) == list(expected)
     for name, numbers in expected.items():
+        if name in ("row", "rows", "chains_f"):
+            numbers = [v - 1 for v in numbers]  # R's (and the reference's) indexes are from 1, the package's from 0 (NaN stays NaN)
         assert same(diagnostics[name], numbers), name
 
 
@@ -43,10 +45,15 @@ def test_convergence_diagnostics_are_rs(ref):
     same_results(loaded, values_file(folder / "convergence_loaded_values.txt"))
     assert str(loaded) == (folder / "convergence_loaded.txt").read_text()
     if not ref.classification:
-        rows = model.convergence_diagnostics(ref.X, rows=[5, 1, 60, 22, 37], rhat_threshold=1.05, geweke_frac1=0.2, geweke_frac2=0.4,
+        rows = model.convergence_diagnostics(ref.X, rows=[4, 0, 59, 21, 36], rhat_threshold=1.05, geweke_frac1=0.2, geweke_frac2=0.4,
                                              geweke_z_threshold=1, num_threads=1)
         same_results(rows, values_file(folder / "convergence_rows_values.txt"))
         assert rows.text(max_rows_shown=1) == (folder / "convergence_rows.txt").read_text()
+        # indexes from 0: the rows asked for, the first row of f(x) and the chains; the text keeps R's numbers from 1
+        assert rows["rows"].tolist() == [4, 0, 59, 21, 36] and rows["row"][rows["quantity"] == 3][0] == 4
+        assert rows["chains_f"].min() == 0
+        with pytest.raises(ValueError, match="between 0 and"):
+            model.convergence_diagnostics(ref.X, rows=[len(ref.y)])
         uneven = bartmachine.fit(ref.X, ref.y, num_threads=2, **{**ref.options, "num_chains": 3, "thin": 2, "dispersed_starts": True})
         diagnostics = uneven.convergence_diagnostics(ref.X, num_rows=7, num_threads=1)
         same_results(diagnostics, values_file(folder / "convergence_uneven_values.txt"))
@@ -99,7 +106,12 @@ def test_nodes_are_rs(ref, nodes):
     assert leaves.shape == (len(ref.y), model.num_samples, model.num_trees)
     assert np.array_equal(same_leaf, leaves[:9, :, :, None] == np.moveaxis(leaves, 0, -1)[None])
     assert np.array_equal(model.same_leaf(ref.X), leaves[:, :, :, None] == np.moveaxis(leaves, 0, -1)[None])
-    for sample in (1, 40):
+    # numbered from 0: the first tree, the root, the leaves and the split features
+    first_tree = model.node_table(0)
+    assert first_tree["tree"][0] == 0 and first_tree["node"][0] == 0 and first_tree["depth"][0] == 0 and leaves.min() == 0
+    splits = first_tree["split_feature"][first_tree["is_leaf"] == 0]
+    assert splits.min() >= 0 and splits.max() < len(model.features) and np.isnan(first_tree["split_feature"][first_tree["is_leaf"] == 1]).all()
+    for sample in (1, 40):  # the reference's samples are R's, from 1; its tree, node, left and split_feature are from 0 as here
         table = model.node_table(sample - 1, ref.X)
         names = [name.split(".", 1)[1] for name in expected if name.startswith(f"nodes_{sample}.")]
         assert list(table) == names

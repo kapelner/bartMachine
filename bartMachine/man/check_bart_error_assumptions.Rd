@@ -2,7 +2,7 @@
 % Please edit documentation in R/bart_package_plots.R
 \name{check_bart_error_assumptions}
 \alias{check_bart_error_assumptions}
-\title{Check BART Error Assumptions}
+\title{Check BART Error Assumptions (Deprecated)}
 \usage{
 check_bart_error_assumptions(
   bart_machine,
@@ -13,35 +13,23 @@ check_bart_error_assumptions(
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{hetero_plot}{If ``yhats'', the residuals are plotted against the fitted values of the response. If ``ys'', the residuals are plotted against the actual values of the response.}
+\item{hetero_plot}{If ``yhats'', the residuals are plotted against the fitted values of the response. If ``ys'', the residuals are plotted
+against the actual values of the response.}
 
 \item{verbose}{If TRUE, prints plots to the active device.}
 }
 \value{
-None.
+Invisibly, a list with the two plots, \code{qq_plot} and \code{hetero_plot}.
 }
 \description{
-Diagnostic tools to assess whether the errors of the BART model for regression are normally distributed and homoskedastic, as assumed by the model. This function generates a normal quantile plot of the residuals with a Shapiro-Wilks p-value as well as a residual plot.
-}
-\examples{
-\dontrun{
-#generate Friedman data
-set.seed(11)
-n  = 300
-p = 5
-X = data.frame(matrix(runif(n * p), ncol = p))
-y = 10 * sin(pi* X[ ,1] * X[,2]) +20 * (X[,3] -.5)^2 + 10 * X[ ,4] + 5 * X[,5] + rnorm(n)
-
-##build BART regression model
-bart_machine = bartMachine(X, y)
-
-#check error diagnostics
-check_bart_error_assumptions(bart_machine)
-}
+Renamed in 2.3.0 and split by assumption: use \code{\link{check_assumption_error_normality}} for the normal quantile plot and the
+Shapiro-Wilk test, and \code{\link{check_assumption_homoskedasticity}} for the residual plot and the tests of constant variance. The old
+name works, with a warning once per session, until 4.0.0, and draws and returns what it did.
 }
 \seealso{
-\code{\link{plot_convergence_diagnostics}}
+\code{\link{check_assumption_error_normality}}, \code{\link{check_assumption_homoskedasticity}}
 }
 \author{
 Adam Kapelner and Justin Bleich
 }
+\keyword{internal}

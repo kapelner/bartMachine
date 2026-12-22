@@ -286,12 +286,15 @@ end
 """
     fit_results(model::BartWrapperModel)
 
-What only fitting gives, at the training rows (causal: `cate_draws`, `cate_mean`, ...; survival and recurrent events: the person-time records); empty
-for a model read from a file.
+What only fitting gives, at the training rows (causal: `cate_draws`, `cate_mean`, ...; survival and recurrent events: the person-time records, whose
+`record_subject` is the row of the subject from 1 and `record_time` the position in the grid of times from 1); empty for a model read from a file.
 """
-fit_results(model::BartWrapperModel) = results(model) do m, _, out
+fit_results(model::BartWrapperModel) = subjects_from_one(results(model) do m, _, out
     ccall(sym(:bart_wrapper_fit_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out)
-end
+end)
+
+# The engine numbers the subjects of the person-time records from 0, Julia from 1 (record_time is already a position from 1 in the grid)
+subjects_from_one(r::NamedTuple) = haskey(r, :record_subject) ? merge(r, (record_subject = r.record_subject .+ 1,)) : r
 
 """
     causal_effects(model, X; propensity_scores = nothing, conf_level = 0.95)
@@ -347,17 +350,18 @@ end
 """
     recurrent_events(model, X, event_times, end_time; conf_level = 0.95)
 
-Recurrent events at new subjects with their histories (as for [`fit_recurrent`](@ref)): the person-time records (`record_subject`, `record_time`,
-...), the intensity and its cumulative sum per record, and the expected number of events per subject (`expected_mean`, ...).
+Recurrent events at new subjects with their histories (as for [`fit_recurrent`](@ref)): the person-time records (`record_subject`, the row of `X`
+from 1, `record_time`, the position in the grid from 1, ...), the intensity and its cumulative sum per record, and the expected number of events per
+subject (`expected_mean`, ...).
 """
 function recurrent_events(model::BartWrapperModel, X, event_times::AbstractVector, end_time::AbstractVector; conf_level::Real = 0.95)
     data = Data(X)
     offsets, times, ends = histories(event_times, end_time, data)
     with_table(data) do table
-        results(model) do m, threads, out
+        subjects_from_one(results(model) do m, threads, out
             ccall(sym(:bart_wrapper_recurrent), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Int32}, Ptr{Float64}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}),
                 m, table, offsets, times, ends, conf_level, threads, out)
-        end
+        end)
     end
 end
 

@@ -213,7 +213,8 @@ final class Bart
      *     the values to compare. In this order of the settings, the last one changes fastest. A list of such grids, which must all set the same
      *     settings, is their points in their order: points that differ only in nu and q share their models when they are in one grid (as in R's
      *     bartMachineCV), so R's default grid for regression, with the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is a list of three.
-     * @param int|list<int> $folds the number of random folds (with a seed, always the same ones), or the fold of every row, from 1
+     * @param int|list<int> $folds the number of random folds (with a seed, always the same ones), or the fold of every row, from 0 to the number of
+     *     folds - 1
      */
     public static function crossValidate(
         DataTable $data,
@@ -250,8 +251,12 @@ final class Bart
             if (count($folds) !== $data->rows) {
                 throw new \InvalidArgumentException('there must be one fold per row');
             }
-            $fold = Native::ints(array_values($folds));
-            $numFolds = max($folds);
+            if ($folds !== [] && min($folds) < 0) {
+                throw new \InvalidArgumentException('the folds are numbered from 0');
+            }
+            $fromOne = array_map(static fn (int $f): int => $f + 1, array_values($folds)); // folds from 0 here, from 1 in the engine (as R's)
+            $fold = Native::ints($fromOne);
+            $numFolds = $fromOne === [] ? 0 : max($fromOne);
         } else {
             $fold = null;
             $numFolds = $folds;
@@ -368,6 +373,14 @@ final class Bart
     /**
      * R's linearity_test(): whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model of the
      * residuals of olsResiduals(). A small p-value says that the response is not linear in the predictors.
+     *
+     * Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity.
+     * In bartMachine's calibration study (calibration/inference/linearity_study.R: 200 data sets per cell, 100 permutations, 50 trees), a response
+     * linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level
+     * and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not
+     * exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g.
+     * plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the
+     * 5% level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few records.
      *
      * @param DataTable $data the predictors, without missing values
      * @param list<int|float> $y the response

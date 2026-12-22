@@ -75,6 +75,12 @@
 // programs that read only that. [Load] reads both. [LoadAny] reads a model file of any kind, as [KindOfFile] tells it, and returns a *Model or a
 // *WrapperModel.
 //
+// # Indexing
+//
+// Every index the package takes or returns counts from 0, as Go does: samples, trees, nodes (0 is the root), features, leaves, the folds of
+// [Folds] and the rows and chains of [Model.ConvergenceDiagnostics]. The depth of a node is a count, 0 at the root. R's printed text of the
+// convergence diagnostics numbers rows from 1, as R does.
+//
 // # Models built on the fits
 //
 // The models of R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and

@@ -27,7 +27,11 @@ class TestDiagnostics < Minitest::Test
 
   def same_results(diagnostics, expected)
     assert_equal expected.keys, diagnostics.results.keys
-    expected.each { |name, numbers| assert same(diagnostics[name], numbers), name }
+    expected.each do |name, numbers|
+      # R's (and the reference's) indexes are from 1, the package's from 0 (NaN stays NaN)
+      numbers = numbers.map { |v| v - 1 } if %w[row rows chains_f].include?(name)
+      assert same(diagnostics[name], numbers), name
+    end
   end
 
   def first(x, k) = x.transform_values { |values| values.first(k) }
@@ -55,10 +59,15 @@ class TestDiagnostics < Minitest::Test
       assert_equal read.call("convergence_loaded"), loaded.to_s
       next if ref.classification
 
-      rows = model.convergence_diagnostics(ref.x, rows: [5, 1, 60, 22, 37], rhat_threshold: 1.05, geweke_frac1: 0.2, geweke_frac2: 0.4,
+      rows = model.convergence_diagnostics(ref.x, rows: [4, 0, 59, 21, 36], rhat_threshold: 1.05, geweke_frac1: 0.2, geweke_frac2: 0.4,
                                                   geweke_z_threshold: 1, num_threads: 1)
       same_results(rows, values.call("convergence_rows"))
       assert_equal read.call("convergence_rows"), rows.text(max_rows_shown: 1)
+      # indexes from 0: the rows asked for, the first row of f(x) and the chains; the text keeps R's numbers from 1
+      assert_equal [4, 0, 59, 21, 36], rows["rows"]
+      assert_equal 4, rows["row"][rows["quantity"].index(3)]
+      assert_equal 0, rows["chains_f"].min
+      assert_match(/between 0 and/, assert_raises(ArgumentError) { model.convergence_diagnostics(ref.x, rows: [ref.y.size]) }.message)
       uneven = BartMachine.fit(ref.x, ref.y, num_threads: 2, **ref.options.merge(num_chains: 3, thin: 2, dispersed_starts: true))
       diagnostics = uneven.convergence_diagnostics(ref.x, num_rows: 7, num_threads: 1)
       same_results(diagnostics, values.call("convergence_uneven"))
@@ -89,7 +98,13 @@ class TestDiagnostics < Minitest::Test
       by_leaves = ->(n) { Array.new(n) { |s| Array.new(model.num_samples) { |g| Array.new(model.num_trees) { |m| leaves.map { |row| row[g][m] == leaves[s][g][m] } } } } }
       assert_equal by_leaves.call(9), same_leaf
       assert_equal by_leaves.call(ref.y.size), model.same_leaf(ref.x)
-      [1, 40].each do |sample|
+      # numbered from 0: the first tree, the root, the leaves and the split features
+      first_tree = model.node_table(0)
+      assert_equal [0, 0, 0, 0], [first_tree["tree"][0], first_tree["node"][0], first_tree["depth"][0], leaves.flatten.min]
+      splits = first_tree["split_feature"].each_index.group_by { |i| first_tree["is_leaf"][i] == 1 }
+      assert splits[false].map { |i| first_tree["split_feature"][i] }.all? { |f| f.between?(0, model.features.size - 1) }
+      assert splits[true].all? { |i| first_tree["split_feature"][i].nan? }
+      [1, 40].each do |sample| # the reference's samples are R's, from 1; its tree, node, left and split_feature are from 0 as here
         table = model.node_table(sample - 1, ref.x)
         names = expected.keys.select { |name| name.start_with?("nodes_#{sample}.") }.map { |name| name.split(".", 2)[1] }
         assert_equal names, table.keys

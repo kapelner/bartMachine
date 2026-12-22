@@ -362,7 +362,7 @@ public sealed unsafe class BartModel : ISavedModel
     {
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
         ConvergenceOptions o = options ?? new ConvergenceOptions();
-        int[] rows = o.Rows?.ToArray() ?? [0];
+        int[] rows = o.Rows?.Select(i => i + 1).ToArray() ?? [0]; // rows from 0 here, from 1 in the engine (as R's)
         int numRows = training == null ? 0 : o.Rows?.Count ?? o.NumRows;
         int threads = Bart.Threads(numThreads);
         ConvergenceDiagnostics? result = null;
@@ -391,7 +391,7 @@ public sealed unsafe class BartModel : ISavedModel
                 Native.bart_results_free(results);
                 throw;
             }
-            result = new ConvergenceDiagnostics(new NamedArrays(results), text);
+            result = new ConvergenceDiagnostics(new NamedArrays(results).Shifted(-1, "row", "rows", "chains_f"), text);
         }
         if (training == null)
         {
@@ -405,7 +405,7 @@ public sealed unsafe class BartModel : ISavedModel
     }
 
     /// <summary>The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the "node" column of
-    /// <see cref="NodeTable"/>).</summary>
+    /// <see cref="NodeTable"/>), from 0 for the root.</summary>
     /// <param name="data">Rows with the model's columns.</param>
     /// <returns>The leaf of row i, draw g and tree m at [i, g, m].</returns>
     public int[,,] Leaves(BartData data)
@@ -519,7 +519,8 @@ public sealed unsafe class BartModel : ISavedModel
     /// of a tree root first. The columns, one number per node (NaN for none): "tree", "node" (the position in the tree, 0 for the root), "depth",
     /// "is_leaf", "left" (the left daughter; the right one is next), "split_feature" (0-based, as <see cref="FeatureNames"/>), "split_value",
     /// "missing_right", "leaf_value" (on the scale of the trees), "num_records", "y_avg" (with <see cref="BartOptions.KeepLeafYAvg"/>),
-    /// "posterior_mean" and "posterior_variance" of a leaf value (they need the training data, the mean also y_avg; NaN for a loaded model).</summary>
+    /// "posterior_mean" and "posterior_variance" of a leaf value (they need the training data, the mean also y_avg; NaN for a loaded model).
+    /// Trees, nodes, daughters and features are numbered from 0, as every index of this package; "depth" counts from 0 at the root.</summary>
     /// <param name="training">The data the model was fitted to, or null (no numbers of records, no posterior moments).</param>
     /// <param name="draw">The posterior draw, from 0.</param>
     /// <returns>The table.</returns>

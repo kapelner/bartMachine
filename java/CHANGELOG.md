@@ -8,6 +8,9 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- Every index counts from 0, as Java's do (README, Indexing): the rows of `ConvergenceOptions.withRows` and the `row`, `rows` and
+  `chains_f` of `convergenceDiagnostics` (they counted from 1, as R's), and the folds given to `Bart.crossValidate`, now 0 to k - 1 (they
+  were 1 to k). The node table and the leaves already counted trees, nodes and features from 0.
 - `BartModel.convergenceDiagnostics()` (and with the training data and `ConvergenceOptions`): R's `bart_machine_convergence_diagnostics()` and its
   printed text, as a `ConvergenceDiagnostics` (the values and the text). `Bart.linearityTest` (R's `linearity_test()`), `Bart.olsResiduals`,
   `Bart.permutationTest(..., stopAlpha, run)` and `Bart.permutationStopAfter` (R's `stop_alpha`), `Bart.modelMatrix` (`dummify_data()`), and

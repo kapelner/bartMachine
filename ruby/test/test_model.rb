@@ -109,18 +109,19 @@ class TestModel < Minitest::Test
   end
 
   def test_cross_validation
-    folds = Array.new(80) { |i| i % 4 + 1 }
+    folds = Array.new(80) { |i| i % 4 } # from 0
     cv = BartMachine.cross_validate(X, Y, { k: [1, 2, 3], num_trees: [5, 10] }, num_folds: 4, folds: folds, **SMALL)
     assert_equal [6, { k: 1, num_trees: 10 }, 80, 6], [cv.points.size, cv.points[1], cv.predictions.size, cv.predictions[0].size]
     one = BartMachine.cross_validate(X, Y, num_folds: 4, folds: folds, **SMALL, num_threads: 1)
     assert_equal [{}], one.points
     assert_equal cv.predictions.map { |row| row[3] }, one.predictions.map(&:first) # k = 2 and 10 trees are the options
     assert_match(/cannot be in the grid/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, { thin: [1] }) })
-    assert_match(/fold must be/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, num_folds: 3, folds: folds, **SMALL) })
+    assert_match(/fold must be/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, num_folds: 3, folds: folds, **SMALL) }) # 3 is not a fold
+    assert_match(/fold must be/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, num_folds: 4, folds: folds.map { |f| f + 1 }, **SMALL) })
   end
 
   def test_cross_validation_with_a_list_of_points
-    folds = Array.new(80) { |i| i % 4 + 1 }
+    folds = Array.new(80) { |i| i % 4 }
     grid = BartMachine.cross_validate(X, Y, { k: [1, 2, 3], num_trees: [5, 10] }, num_folds: 4, folds: folds, **SMALL)
     list = BartMachine.cross_validate(X, Y, grid.points, num_folds: 4, folds: folds, **SMALL)
     assert_equal grid.points, list.points

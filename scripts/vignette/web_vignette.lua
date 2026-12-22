@@ -23,6 +23,8 @@ local counts, appendix = {0, 0, 0}, false
 local function number_heading(h)
   if h.classes:includes("unnumbered") then return end
   local level = h.level
+  -- \paragraph (level 4 here) is not numbered in the PDF either (LaTeX's secnumdepth is 3)
+  if level > 3 then return end
   if level == 1 and not appendix and (numbers[h.identifier] or ""):match("^%u$") then
     appendix, counts = true, {0, 0, 0}
   end

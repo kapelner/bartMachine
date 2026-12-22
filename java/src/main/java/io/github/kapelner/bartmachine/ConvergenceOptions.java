@@ -5,7 +5,7 @@ package io.github.kapelner.bartmachine;
  * {@code bart_machine_convergence_diagnostics()} and of its {@code print()}.
  *
  * @param numRows the number of evenly spaced training rows at which f(x) is checked (R's {@code num_rows}); 0 not to check f(x)
- * @param rows the training rows to check instead, counted from 1; null for {@code numRows} evenly spaced ones
+ * @param rows the training rows to check instead, counted from 0; null for {@code numRows} evenly spaced ones
  * @param rhatThreshold R-hat above which a quantity is flagged (1.01)
  * @param gewekeFrac1 the share of the first draws of a chain in Geweke's test (0.1)
  * @param gewekeFrac2 the share of the last draws (0.5)
@@ -26,7 +26,7 @@ public record ConvergenceOptions(int numRows, int[] rows, double rhatThreshold, 
     /**
      * The same settings with f(x) checked at these rows.
      *
-     * @param rows training rows, counted from 1
+     * @param rows training rows, counted from 0
      * @return the settings
      */
     public ConvergenceOptions withRows(int... rows) {

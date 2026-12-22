@@ -54,6 +54,14 @@ To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with 
 
 MIT license.
 
+## Indexing
+
+Every index the crate takes or returns counts from 0, as Rust does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
+`split_feature` and other features, the leaves of `Model::leaves`, the fold labels of `Folds::Given` (0, 1, ..., k - 1), and the rows and chains
+of the convergence diagnostics (`ConvergenceOptions::rows`, and `row`, `rows`, `chains_f` in its results). Where R or the C interface counts from 1
+the crate converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The
+printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+
 ## For AI coding agents
 
 - This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model

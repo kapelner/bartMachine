@@ -103,6 +103,14 @@ hurdle.save("hurdle.bart"); bartmachine.load("hurdle.bart").predict(X_new)["prob
 `fit_competing_risks` takes event codes 1, 2, ... (0: censored); `fit_recurrent(X, event_times, end_time)` takes each subject's event times. No
 plots are offered for these models yet.
 
+## Indexing
+
+Indexes are from 0, as Python's: every index the package takes or returns (posterior samples, trees, nodes, leaves, features and columns by
+number, rows, chains, the folds of `cross_validate`). In `node_table` the first tree is 0, the root is node 0 and `split_feature` counts the
+columns of `features` from 0; `leaves` gives the same node numbers. `convergence_diagnostics` takes and returns rows (and `chains_f`) from 0,
+while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
+types of event) are labels, not indexes, and `record_time` of the person-time records is still the position in the grid from 1.
+
 ## For AI coding agents
 
 - This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model

@@ -217,14 +217,15 @@ export function suite(name, bart, { threaded }) {
     });
 
     test("cross-validation", async () => {
-      const folds = X.map((_, i) => (i % 4) + 1);
+      const folds = X.map((_, i) => i % 4); // from 0
       const cv = await bart.crossValidate(X, Y, { k: [1, 2, 3], numTrees: [5, 10] }, { ...SMALL, numFolds: 4, folds });
       assert.deepEqual([cv.points.length, cv.points[1], cv.predictions.rows, cv.predictions.columns], [6, { k: 1, numTrees: 10 }, 80, 6]);
       const one = await bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 4, folds, numThreads: 1 });
       assert.deepEqual(one.points, [{}]);
       assert.deepEqual(one.predictions.column(0), cv.predictions.column(3)); // k = 2 and 10 trees are the options
       await rejects(bart.crossValidate(X, Y, { thin: [1] }), /cannot be in the grid/);
-      await rejects(bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 3, folds }), /fold must be/);
+      await rejects(bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 3, folds }), /fold must be/); // 3 is not a fold
+      await rejects(bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 4, folds: folds.map((f) => f + 1) }), /fold must be/);
       // a list of points is the same as the product grid that has them, in any order
       const listed = await bart.crossValidate(X, Y, [{ numTrees: 10, k: 1 }, { k: 3, numTrees: 5 }], { ...SMALL, numFolds: 4, folds, numThreads: 1 });
       assert.deepEqual(listed.points, [{ numTrees: 10, k: 1 }, { k: 3, numTrees: 5 }]);

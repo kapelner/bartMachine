@@ -167,6 +167,13 @@ public struct Results: Sendable, RandomAccessCollection {
         }
     }
 
+    init(arrays: [NamedArray]) { self.arrays = arrays }
+
+    /// The same results with `by` added to every number of the arrays of these names (NaN stays NaN): converts the engine's numbers from 1.
+    func shifting(_ names: Set<String>, by: Double) -> Results {
+        Results(arrays: arrays.map { names.contains($0.name) ? NamedArray(name: $0.name, dims: $0.dims, values: $0.values.map { $0 + by }) : $0 })
+    }
+
     public var startIndex: Int { arrays.startIndex }
     public var endIndex: Int { arrays.endIndex }
     public subscript(position: Int) -> NamedArray { arrays[position] }

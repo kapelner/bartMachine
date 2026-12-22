@@ -80,8 +80,9 @@ classdef WrapperModel < handle
         function r = fitResults(obj)
             %FITRESULTS What only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws, cate_mean, cate_sd,
             %   cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity. Survival and recurrent: the
-            %   person-time records record_subject (from 0), record_time (from 1), record_y and, for recurrent events, record_num_previous, record_time_since.
-            r = bartmachine.internal.bartmex('wfit_results', obj.Id);
+            %   person-time records record_subject (the training row, from 1), record_time (the position in the grid of times, from 1), record_y
+            %   and, for recurrent events, record_num_previous, record_time_since.
+            r = bartmachine.WrapperModel.subjectsFromOne(bartmachine.internal.bartmex('wfit_results', obj.Id));
         end
 
         function e = estimates(obj)
@@ -102,7 +103,8 @@ classdef WrapperModel < handle
             %             median_lower, median_upper (Inf where a curve stays above 1/2); average_survival, average_incidence, average_hazard;
             %             rmst_mean, rmst_sd, rmst_lower, rmst_upper, average_rmst_mean, _sd, _lower, _upper, rmst_horizon, average_survival_mean,
             %             _lower, _upper and, for competing risks, average_incidence_mean, _lower, _upper
-            %   recurrent: r = predict(model, X, eventTimes, endTime): per record record_subject, record_time, record_y, record_num_previous,
+            %   recurrent: r = predict(model, X, eventTimes, endTime): per record record_subject (the row of X, from 1), record_time (from 1),
+            %             record_y, record_num_previous,
             %             record_time_since, intensity_mean, _sd, _lower, _upper, cumulative_mean, _lower, _upper; per subject expected_draws,
             %             expected_mean, _sd, _lower, _upper
             %   hurdle:   r = predict(model, X, 'Seed', s, 'KeepDraws', true): mean, sd, lower, upper of E(y | x); pi_lower, pi_upper; prob_zero;
@@ -121,7 +123,8 @@ classdef WrapperModel < handle
                     if numel(varargin) < 2, bartmachine.internal.fail('a recurrent model predicts with the event times and the ends of follow-up of the rows'); end
                     call = bartmachine.internal.ownOptions(varargin(3:end), struct('ConfLevel', [], 'NumThreads', []));
                     [offsets, times, ends] = bartmachine.internal.histories(varargin{1}, varargin{2}, numel(data{1}{2}));
-                    r = bartmachine.internal.bartmex('wrecurrent', obj.Id, data, call.NumThreads, offsets, times, ends, obj.confLevel(call));
+                    r = bartmachine.WrapperModel.subjectsFromOne(bartmachine.internal.bartmex('wrecurrent', obj.Id, data, call.NumThreads, offsets, ...
+                                                                                            times, ends, obj.confLevel(call)));
                 otherwise
                     call = bartmachine.internal.ownOptions(varargin, struct('Seed', [], 'KeepDraws', false, 'ConfLevel', [], 'NumThreads', []));
                     r = bartmachine.internal.bartmex('whurdle', obj.Id, data, call.NumThreads, obj.confLevel(call), double(call.Seed), double(call.KeepDraws));
@@ -178,6 +181,13 @@ classdef WrapperModel < handle
 
         function need(obj, kinds, what)
             if ~any(strcmp(obj.Kind, kinds)), bartmachine.internal.fail('%s is for %s models, and this one is %s', what, strjoin(kinds, ' and '), obj.Kind); end
+        end
+    end
+
+    methods (Static, Access = private)
+        function r = subjectsFromOne(r)
+            % the engine numbers the subjects of the person-time records from 0, MATLAB from 1 (record_time is already from 1)
+            if isfield(r, 'record_subject'), r.record_subject = r.record_subject + 1; end
         end
     end
 end

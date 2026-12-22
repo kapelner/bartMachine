@@ -335,11 +335,13 @@ final class ModelTest extends TestCase
         self::assertSame($cv->predictions->toArray(), Bart::crossValidate($r->data, $r->response, self::small(), $grid, 4, 4)->predictions->toArray());
 
         $c = self::$classification;
-        $folds = array_map(static fn (int $i) => 1 + $i % 3, range(0, 59));
+        $folds = array_map(static fn (int $i) => $i % 3, range(0, 59)); // folds from 0
         $given = Bart::crossValidate($c->data, $c->response, $c->options, ['q' => [0.9], 'nu' => [3], 'alpha' => [0.9, 0.95]], $folds);
         self::assertTrue($given->errors[0] < 0.5 && $given->errors[1] < 0.5);
         $invalid = \InvalidArgumentException::class;
         $this->assertThrows($invalid, 'one fold per row', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), $grid, [1, 2]));
+        $this->assertThrows($invalid, 'numbered from 0', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), $grid,
+            array_map(static fn (int $i) => $i % 3 - 1, range(0, 59))));
         $this->assertThrows($invalid, 'num_folds', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), $grid, 1));
         $this->assertThrows($invalid, 'no values of k', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), ['k' => []]));
         $this->assertThrows($invalid, 'not beta', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), ['beta' => [1]]));

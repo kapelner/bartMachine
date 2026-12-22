@@ -101,7 +101,7 @@ public struct Grid: Sendable {
 public enum Folds: Sendable {
     /// This many folds at random. With a seed, always the same ones.
     case random(Int)
-    /// The fold of every row, from 1.
+    /// The fold of every row, from 0 as Swift indexes: 0, 1, ..., k - 1.
     case given([Int])
 }
 
@@ -347,8 +347,11 @@ public enum Bart {
         case .random(let n): numFolds = int32(n)
         case .given(let fold):
             guard fold.count == data.rowCount else { throw BartError.invalidArgument("there must be one fold per row") }
-            given = fold.map(int32)
-            numFolds = int32(fold.max() ?? 0)
+            guard fold.allSatisfy({ $0 >= 0 && $0 < Int(Int32.max) }) else {
+                throw BartError.invalidArgument("a fold must be from 0 to the number of folds - 1")
+            }
+            given = fold.map { int32($0 + 1) }  // C numbers the folds from 1
+            numFolds = int32((fold.max() ?? -1) + 1)
         }
         let (k, q, nu, alpha) = (points.map(\.k), points.map(\.q), points.map(\.nu), points.map(\.alpha))
         let trees = points.map { int32($0.numTrees) }
@@ -425,6 +428,14 @@ public enum Bart {
 
     /// R's `linearity_test()`: whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model of the
     /// residuals of ``olsResiduals(_:_:)``. A small p-value says that the response is not linear in the predictors.
+    ///
+    /// Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for
+    /// non-linearity. In bartMachine's calibration study (`calibration/inference/linearity_study.R`: 200 data sets per cell, 100 permutations, 50
+    /// trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data
+    /// sets at the 5% level and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the
+    /// residuals are not exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the
+    /// residuals' spread, e.g. plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at
+    /// most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few records.
     /// - Parameters:
     ///   - data: the predictors, without missing values
     ///   - y: the response

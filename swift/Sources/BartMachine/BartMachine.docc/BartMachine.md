@@ -22,6 +22,10 @@ let mean = try model.predict(newData)
 With a seed and a number of chains, results are the same for any number of threads and on every platform, and the same as those of
 bartMachine's packages for other languages.
 
+Every index the package takes or returns counts from 0, as Swift does: draws, trees, nodes (0 is the root), features, leaves, the folds of
+``Folds`` and the rows and chains of convergence diagnostics. The depth of a node is a count, 0 at the root. R's printed text of the
+convergence diagnostics numbers rows from 1, as R does.
+
 ## Topics
 
 ### Start here

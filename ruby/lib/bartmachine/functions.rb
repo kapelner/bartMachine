@@ -179,7 +179,7 @@ module BartMachine
     # @param grid [Hash, Array<Hash>] Arrays of values for any of `k`, `q`, `nu`, `alpha` and `num_trees`, whose every combination is a point (the
     #   first name varying slowest), or an Array of points, each a Hash of such values (e.g. to pair `nu` and `q`, as R's `nu_q_cvs`); the others are as
     #   in the options
-    # @param folds [Array<Integer>, nil] the fold, 1, ..., num_folds, of every row; by default at random
+    # @param folds [Array<Integer>, nil] the fold, 0, ..., num_folds - 1, of every row; by default at random
     # @return [CrossValidation]
     def cross_validate(x, y, grid = {}, num_folds: 5, folds: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
       arguments, = problem(x, y, classification, positive_class, options)
@@ -200,8 +200,11 @@ module BartMachine
       raise ArgumentError, "#{unknown.first} cannot be in the grid: it can have k, q, nu, alpha and num_trees" unless unknown.empty?
       raise ArgumentError, "folds is empty" if folds && folds.empty?
 
+      folds = folds&.map { |f| Integer(f) }
+      raise ArgumentError, "fold must be 0, ..., num_folds - 1" if folds&.any? { |f| !f.between?(0, num_folds - 1) }
+
       columns = names.to_h { |name| [name.to_s, points.map { |p| p[name] }.pack(name == :num_trees ? "l*" : "d*")] }
-      result = Core.cross_validate(*arguments, columns, points.size, (folds || []).pack("l*"), num_folds, threads(num_threads), progress)
+      result = Core.cross_validate(*arguments, columns, points.size, (folds || []).map { |f| f + 1 }.pack("l*"), num_folds, threads(num_threads), progress)
       CrossValidation.new(points, Data.matrix(result, y.to_a.size))
     end
 
@@ -238,6 +241,14 @@ module BartMachine
 
     # R's linearity_test(X = x, y = y): whether y depends on x beyond a linear model. BART is fitted to the residuals of the least-squares
     # regression ({ols_residuals}), and the omnibus {permutation_test} of that model says whether the covariates explain them.
+    #
+    # Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity.
+    # In bartMachine's calibration study (calibration/inference/linearity_study.R: 200 data sets per cell, 100 permutations, 50 trees), a response
+    # linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level
+    # and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not
+    # exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g.
+    # plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5%
+    # level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few records.
     # @return [PermutationTest]
     def linearity_test(x, y, num_permutations: 100, stop_alpha: nil, num_threads: nil, progress: nil, **options)
       permutation_test(x, ols_residuals(x, y), num_permutations: num_permutations, stop_alpha: stop_alpha, classification: false,

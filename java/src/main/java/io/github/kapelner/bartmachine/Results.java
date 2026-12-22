@@ -65,6 +65,25 @@ public final class Results {
     }
 
     /**
+     * The same results with {@code by} added to every number of the named arrays that are present (NaN stays NaN): the engine numbers some
+     * indexes from 1, as R does, and this package numbers every index from 0.
+     */
+    Results shifted(double by, String... names) {
+        Map<String, Array> copy = new LinkedHashMap<>(arrays);
+        for (String name : names) {
+            Array a = copy.get(name);
+            if (a != null) {
+                double[] values = a.values().clone();
+                for (int i = 0; i < values.length; i++) {
+                    values[i] += by;
+                }
+                copy.put(name, new Array(name, a.dims(), values));
+            }
+        }
+        return new Results(copy);
+    }
+
+    /**
      * The names of the arrays, in the engine's order.
      *
      * @return the names

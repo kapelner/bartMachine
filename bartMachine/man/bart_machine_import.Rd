@@ -26,7 +26,7 @@ The file holds no training data, so these need the model to be built again: anyt
 data (\code{\link{k_fold_cv}}, \code{\link{var_selection_by_permute}}, \code{\link{cov_importance_test}},
 \code{\link{investigate_var_importance}}, \code{\link{interaction_investigator}} with new builds,
 \code{\link{rmse_by_num_trees}}, \code{\link{bartMachineArr}}, \code{\link{pd_plot}}, \code{\link{plot_y_vs_yhat}} without test
-data, \code{\link{check_bart_error_assumptions}}, \code{\link{node_prediction_training_data_indices}},
+data, \code{\link{check_assumption_error_normality}}, \code{\link{node_prediction_training_data_indices}},
 \code{\link{get_projection_weights}}, the diagnostics of \eqn{f(x)} at training rows) and what concerns the burn-in
 (\code{\link{plot_convergence_diagnostics}}, \code{get_sigsqs(after_burn_in = FALSE)}).
 \code{\link{extract_raw_node_data}} gives the trees without the numbers of training records in the nodes.

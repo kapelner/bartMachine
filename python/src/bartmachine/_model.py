@@ -114,22 +114,32 @@ class Convergence(NamedTuple):
     ess_tail: float  #: the same for the ends of intervals
 
 
+#: Results of the convergence diagnostics that are indexes: from 1 in the engine (as R's), from 0 here
+_CONVERGENCE_INDEXES = ("row", "rows", "chains_f")
+
+
+def _shift_indexes(results: Mapping[str, Floats], by: int) -> dict[str, Floats]:
+    """The results with their indexes moved by ``by`` (NaN stays NaN)"""
+    return {name: values + by if name in _CONVERGENCE_INDEXES else values for name, values in results.items()}
+
+
 @dataclass(frozen=True)
 class ConvergenceDiagnostics:
     """R's ``bart_machine_convergence_diagnostics()``: R-hat (rank-normalised split), bulk and tail ESS and Geweke z-scores of sigma^2
     (regression), k (if sampled), the number of leaves and f(x) at rows of the training data, with the flags. ``print()`` shows R's text.
 
     :attr:`results` has an entry per result under R's names: per quantity (sigma^2, k, number of leaves, then the rows) ``quantity`` (0 sigma^2,
-    1 k, 2 number of leaves, 3 f(x)), ``row`` (the row number from 1, as R's; NaN but for f(x)), ``rhat``, ``ess_bulk``, ``ess_tail``, ``flag``,
+    1 k, 2 number of leaves, 3 f(x)), ``row`` (the row number from 0; NaN but for f(x)), ``rhat``, ``ess_bulk``, ``ess_tail``, ``flag``,
     ``geweke_z_max``, ``geweke_flag``, ``geweke_z`` (quantities x chains); and ``max_rhat``, ``converged``, ``num_chains``, ``draws_per_chain``,
-    ``thin``, ``draws_per_chain_f``, ``chains_f``, ``rows``, ``rhat_threshold``, ``geweke_frac``, ``geweke_z_threshold``, ``dispersed_starts``,
-    ``classification``. NaN is R's NA."""
+    ``thin``, ``draws_per_chain_f``, ``chains_f`` (the chains used for f(x), from 0), ``rows`` (from 0), ``rhat_threshold``, ``geweke_frac``,
+    ``geweke_z_threshold``, ``dispersed_starts``, ``classification``. NaN is R's NA. The printed text numbers the rows from 1, as R's does."""
 
     results: dict[str, Floats]
 
     def text(self, max_rows_shown: int = 10) -> str:
-        """R's ``print()`` of the diagnostics, line for line; ``max_rows_shown``: rows of f(x) named among those flagged."""
-        return _core.convergence_text(list(self.results.items()), int(max_rows_shown))
+        """R's ``print()`` of the diagnostics, line for line (its row numbers are from 1, as R's); ``max_rows_shown``: rows of f(x) named among
+        those flagged."""
+        return _core.convergence_text(list(_shift_indexes(self.results, 1).items()), int(max_rows_shown))
 
     def __str__(self) -> str:
         return self.text()
@@ -255,10 +265,13 @@ class BartMachine:
 
         :param X: the training data, needed to check f(x) at its rows (a model does not keep them); without it f(x) is not checked.
         :param num_rows: so many evenly spaced rows of X to check (R's default 50, and 0 without X).
-        :param rows: the row numbers to check instead, from 1 as R's (and as in the results and the text)."""
+        :param rows: the row numbers to check instead, from 0 (as in the results; the printed text numbers them from 1, as R's)."""
         table, n = (None, 0) if X is None else self._table(X)
         if rows is not None:
             chosen = [int(r) for r in rows]
+            if X is not None and any(not 0 <= r < n for r in chosen):
+                raise ValueError(f"the rows must be between 0 and {n - 1}, the last row of the training data")
+            chosen = [r + 1 for r in chosen]  # the engine numbers them from 1
             count = len(chosen)
         else:
             chosen = []
@@ -267,11 +280,11 @@ class BartMachine:
             raise ValueError("checking f(x) needs the training data X (or num_rows=0)")
         out = self._core.convergence_diagnostics(table, n, count, chosen, float(rhat_threshold), float(geweke_frac1), float(geweke_frac2),
                                                  float(geweke_z_threshold), _threads(num_threads))
-        return ConvergenceDiagnostics(dict(out))
+        return ConvergenceDiagnostics(_shift_indexes(dict(out), -1))
 
     def leaves(self, X: Any) -> Ints:
-        """The leaf that every row reaches in every tree, by its position in the tree (that of :meth:`node_table`): rows x ``num_samples`` x
-        ``num_trees``."""
+        """The leaf that every row reaches in every tree, by its position in the tree (the ``node`` of :meth:`node_table`, from 0 at the root):
+        rows x ``num_samples`` x ``num_trees``."""
         return self._core.leaves(*self._table(X))
 
     def same_leaf(self, X_train: Any, X_new: Any = None) -> NDArray[np.bool_]:
@@ -291,8 +304,9 @@ class BartMachine:
 
     def node_table(self, sample: int = 0, X_train: Any = None) -> dict[str, Floats]:
         """R's ``extract_raw_node_data()`` of posterior sample ``sample`` (from 0): a row per node, the trees in order and the nodes of a tree
-        root first, as columns ``tree``, ``node``, ``depth``, ``is_leaf``, ``left`` (the left daughter; the right is the next), ``split_feature``
-        (from 0, in :attr:`features`), ``split_value``, ``missing_right``, ``leaf_value``, ``num_records``, ``y_avg``, ``posterior_mean``,
+        root first, as columns ``tree`` (from 0), ``node`` (the position in the tree, from 0 at the root), ``depth`` (0 at the root),
+        ``is_leaf``, ``left`` (the node of the left daughter, NaN for a leaf; the right is the next), ``split_feature`` (from 0, in
+        :attr:`features`; NaN for a leaf), ``split_value``, ``missing_right``, ``leaf_value``, ``num_records``, ``y_avg``, ``posterior_mean``,
         ``posterior_variance`` (NaN where not defined). With X_train, the data the model was fitted to, the numbers of records and the posterior
         moments of the leaves (the mean needs ``keep_leaf_y_avg``)."""
         training, n = (None, 0) if X_train is None else self._table(X_train)
@@ -567,7 +581,7 @@ def cross_validate(
     :param grid: lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
         name varies slowest), or a list of points, each a dict of such values (e.g. to pair ``nu`` and ``q``, as R's ``nu_q_cvs``); the others are as
         in the options.
-    :param folds: the fold, 1, ..., ``num_folds``, of every row; by default at random."""
+    :param folds: the fold, 0, ..., ``num_folds`` - 1, of every row; by default at random."""
     problem = _Problem(X, y, classification, positive_class, options)
     points: list[dict[str, float]]
     if grid is None or isinstance(grid, Mapping):
@@ -589,6 +603,9 @@ def cross_validate(
     fold = [] if folds is None else [int(f) for f in folds]
     if folds is not None and not fold:
         raise ValueError("folds is empty")
+    if any(not 0 <= f < num_folds for f in fold):
+        raise ValueError("fold must be 0, ..., num_folds - 1")
+    fold = [f + 1 for f in fold]  # the engine numbers the folds from 1
     predictions = _core.cross_validate(*problem.args, columns, len(points), fold, num_folds, _threads(num_threads), progress)
     return CrossValidation(points, predictions)
 
@@ -660,7 +677,16 @@ def linearity_test(
     **options: Unpack[Options],
 ) -> PermutationTest:
     """R's ``linearity_test(X = X, y = y)``: whether y depends on X beyond a linear model. BART is fitted to the residuals of the least-squares
-    regression (:func:`ols_residuals`), and the omnibus :func:`permutation_test` of that model says whether the covariates explain them."""
+    regression (:func:`ols_residuals`), and the omnibus :func:`permutation_test` of that model says whether the covariates explain them.
+
+    Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
+    bartMachine's calibration study (``calibration/inference/linearity_study.R``: 200 data sets per cell, 100 permutations, 50 trees), a response
+    linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level
+    and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not
+    exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted
+    against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0
+    to 1.5% at n = 100), which costs it power against small departures, especially with few records.
+    """
     return permutation_test(X, ols_residuals(X, y), num_permutations=num_permutations, stop_alpha=stop_alpha, classification=False,
                             num_threads=num_threads, progress=progress, **options)
 

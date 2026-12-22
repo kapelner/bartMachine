@@ -422,12 +422,15 @@ final class BartModelTests: XCTestCase {
                                            run: RunOptions(threads: 4))
         XCTAssertEqual(cv.predictions, again.predictions)
 
-        let folds = (0..<60).map { 1 + $0 % 3 }
+        let folds = (0..<60).map { $0 % 3 }  // folds 0 to 2, from 0 as Swift indexes
         let given = try Bart.crossValidate(classification.data, classification.response, options: classification.options,
                                            grid: Grid(q: [0.9], nu: [3], alpha: [0.9, 0.95]), folds: .given(folds), run: Self.one)
         XCTAssertTrue(given.errors.allSatisfy { $0 < 0.5 })
         assertInvalid("one fold per row") {
-            _ = try Bart.crossValidate(regression.data, regression.response, options: Self.small, grid: grid, folds: .given([1, 2]))
+            _ = try Bart.crossValidate(regression.data, regression.response, options: Self.small, grid: grid, folds: .given([0, 1]))
+        }
+        assertInvalid("from 0") {
+            _ = try Bart.crossValidate(regression.data, regression.response, options: Self.small, grid: grid, folds: .given(folds.map { $0 - 1 }))
         }
         assertInvalid("num_folds") { _ = try Bart.crossValidate(regression.data, regression.response, options: Self.small, grid: grid, folds: .random(1)) }
         assertInvalid("no points") { _ = try Bart.crossValidate(regression.data, regression.response, options: Self.small, grid: Grid(k: [])) }

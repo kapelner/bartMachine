@@ -257,7 +257,7 @@ public final class Bart {
      * @param response what to predict
      * @param options the settings that the grid does not change
      * @param grid the settings to compare
-     * @param folds the fold of every row, 1 to the number of folds
+     * @param folds the fold of every row, from 0 to the number of folds - 1
      * @param run the number of threads and the progress function
      * @return the predictions and their errors
      */
@@ -266,10 +266,15 @@ public final class Bart {
             throw new IllegalArgumentException("there must be one fold per row");
         }
         int numFolds = 0;
-        for (int f : folds) {
-            numFolds = Math.max(numFolds, f);
+        int[] fromOne = new int[folds.length]; // folds from 0 here, from 1 in the engine (as R's)
+        for (int i = 0; i < folds.length; i++) {
+            if (folds[i] < 0) {
+                throw new IllegalArgumentException("the folds are numbered from 0; row " + i + " has fold " + folds[i]);
+            }
+            fromOne[i] = folds[i] + 1;
+            numFolds = Math.max(numFolds, fromOne[i]);
         }
-        return crossValidate(data, response, options, grid, folds, numFolds, run);
+        return crossValidate(data, response, options, grid, fromOne, numFolds, run);
     }
 
     private static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, int numFolds,
@@ -395,6 +400,14 @@ public final class Bart {
     /**
      * R's {@code linearity_test()}: whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model of
      * the residuals of {@link #olsResiduals}. A small p-value says that the response is not linear in the predictors.
+     *
+     * <p>Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for
+     * non-linearity. In bartMachine's calibration study ({@code calibration/inference/linearity_study.R}: 200 data sets per cell, 100 permutations,
+     * 50 trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the
+     * data sets at the 5% level and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that
+     * the residuals are not exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the
+     * residuals' spread, e.g. plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at
+     * most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few records.
      *
      * @param data the predictors, without missing values
      * @param y the response

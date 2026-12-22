@@ -2,22 +2,37 @@
 
 # ---- error assumptions ---------------------------------------------------------------------------------
 
-test_that("check_bart_error_assumptions can plot residuals against the observed response", {
+test_that("check_assumption_homoskedasticity plots residuals against the fitted or the observed response", {
   m <- cov_reg_model()
-  plots <- check_bart_error_assumptions(m, hetero_plot = "ys", verbose = FALSE)
-  expect_s3_class(plots$hetero_plot, "ggplot")
-  expect_equal(plots$hetero_plot$labels$x, "Actual Values")
-  expect_equal(check_bart_error_assumptions(m, verbose = FALSE)$hetero_plot$labels$x, "Fitted Values")
-
+  t_ys <- check_assumption_homoskedasticity(m, tests = "white", hetero_plot = "ys", plot = FALSE)
+  expect_s3_class(attr(t_ys, "plot"), "ggplot")
+  expect_equal(attr(t_ys, "plot")$labels$x, "Actual Values")
+  expect_equal(attr(check_assumption_homoskedasticity(m, tests = "white", plot = FALSE), "plot")$labels$x, "Fitted Values")
   with_plot_device({
-    printed <- check_bart_error_assumptions(m, verbose = TRUE)
+    printed <- check_assumption_error_normality(m, plot = TRUE)
   })
-  expect_s3_class(printed$qq_plot, "ggplot")
+  expect_s3_class(attr(printed, "plot"), "ggplot")
+  expect_identical(printed$test, c("shapiro_wilk", "t_test_mean_zero"))
+  expect_equal(printed$p_value[2], t.test(m$residuals)$p.value)
 })
 
-test_that("check_bart_error_assumptions refuses classification and bad plot types", {
-  expect_error(check_bart_error_assumptions(cov_class_model(), verbose = FALSE), "no residuals to check")
-  expect_error(check_bart_error_assumptions(cov_reg_model(), hetero_plot = "nope", verbose = FALSE))
+test_that("the assumption checks refuse classification and bad plot types", {
+  expect_error(check_assumption_error_normality(cov_class_model(), plot = FALSE), "no residuals to check")
+  expect_error(check_assumption_homoskedasticity(cov_reg_model(), hetero_plot = "nope", plot = FALSE))
+})
+
+test_that("check_bart_error_assumptions(), renamed in 2.3.0, warns once per session and draws the plots of the two new checks", {
+  m <- cov_reg_model()
+  globals <- bartMachine:::bartMachine_globals
+  warned <- get0("WARNED_OLD_NAMES", envir = globals, inherits = FALSE)
+  assign("WARNED_OLD_NAMES", setdiff(warned, "check_bart_error_assumptions()"), globals)
+  on.exit(assign("WARNED_OLD_NAMES", warned, globals), add = TRUE)
+  expect_warning(old <- check_bart_error_assumptions(m, hetero_plot = "ys", verbose = FALSE), "renamed in bartMachine 2.3.0")
+  expect_silent(check_bart_error_assumptions(m, verbose = FALSE))   # once per session
+  expect_named(old, c("qq_plot", "hetero_plot"))
+  expect_identical(old$qq_plot$labels$title, attr(check_assumption_error_normality(m, plot = FALSE), "plot")$labels$title)
+  expect_identical(old$hetero_plot$data, attr(check_assumption_homoskedasticity(m, tests = "white", hetero_plot = "ys", plot = FALSE), "plot")$data)
+  expect_error(suppressWarnings(check_bart_error_assumptions(cov_class_model(), verbose = FALSE)), "no residuals to check")
 })
 
 test_that("large residual sets are subsampled for the Shapiro-Wilk test and the summary", {
@@ -27,8 +42,9 @@ test_that("large residual sets are subsampled for the Shapiro-Wilk test and the 
   y <- X$x1 + rnorm(n, sd = 0.1)
   m <- cov_fit(X, y, num_trees = 3, num_burn_in = 2, num_samples = 3)
   expect_gt(length(m$residuals), 5000)
-  plots <- check_bart_error_assumptions(m, verbose = FALSE)
-  expect_match(plots$qq_plot$labels$title, "shapiro-wilk")
+  normality <- check_assumption_error_normality(m, plot = FALSE)
+  expect_match(attr(normality, "plot")$labels$title, "shapiro-wilk")
+  expect_identical(normality$n[1], 5000L)
   out <- capture.output(summary(m))
   expect_true(any(grepl("shapiro-wilk", out)))
 })

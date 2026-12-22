@@ -101,7 +101,15 @@ fn same_diagnostics(kind: &str, file: &str, d: &bartmachine::ConvergenceDiagnost
     let expected = lines(folder(kind).join(format!("{file}_values.txt")));
     assert_eq!(d.results().len(), expected.len(), "{kind}/{file}: the number of results");
     for (name, values) in &expected {
-        same(&format!("{kind}/{file}: {name}"), &d.results()[name.as_str()].values, values);
+        // the reference counts the rows and chains from 1, as R does; Rust counts them from 0
+        let shifted: Vec<f64>;
+        let want = if ["row", "rows", "chains_f"].contains(&name.as_str()) {
+            shifted = values.iter().map(|v| v - 1.0).collect();
+            &shifted
+        } else {
+            values
+        };
+        same(&format!("{kind}/{file}: {name}"), &d.results()[name.as_str()].values, want);
     }
     let text = fs::read_to_string(folder(kind).join(format!("{file}.txt"))).unwrap();
     assert_eq!(d.text(max_rows_shown).unwrap(), text, "{kind}/{file}");
@@ -120,14 +128,20 @@ fn convergence_diagnostics_are_those_of_r() {
         same_diagnostics(kind, "convergence_fit", &d, 10);
         assert_eq!(d.converged(), Some(false));
         if kind == "regression" {
-            let rows = ConvergenceOptions::new().rows([5, 1, 60, 22, 37]).rhat_threshold(1.05).geweke_frac1(0.2).geweke_frac2(0.4).geweke_z_threshold(1.0);
-            same_diagnostics(kind, "convergence_rows", &model.convergence_diagnostics(Some(&training), &rows).unwrap(), 1);
+            // R's rows 5, 1, 60, 22, 37, from 0
+            let rows = ConvergenceOptions::new().rows([4, 0, 59, 21, 36]).rhat_threshold(1.05).geweke_frac1(0.2).geweke_frac2(0.4).geweke_z_threshold(1.0);
+            let d = model.convergence_diagnostics(Some(&training), &rows).unwrap();
+            same_diagnostics(kind, "convergence_rows", &d, 1);
+            // the base: the first f(x) entry is row 4 (R's 5), the rows checked include row 0 (R's 1), the chains used for f(x) start at 0
+            let (quantity, row) = (&d.results()["quantity"].values, &d.results()["row"].values);
+            let first = quantity.iter().position(|&q| q == 3.0).unwrap();
+            assert!(row[first] == 4.0 && row[0].is_nan() && d.results()["rows"].values.contains(&0.0) && d.results()["chains_f"].values[0] == 0.0);
             let uneven = r.fit(r.options().num_chains(3).thin(2).dispersed_starts(true));
             let d = uneven.convergence_diagnostics(Some(&training), &ConvergenceOptions::new().num_rows(7)).unwrap();
             same_diagnostics(kind, "convergence_uneven", &d, 10);
         }
-        // refusals: a row beyond the data, f(x) without the training data, thresholds out of range
-        assert!(model.convergence_diagnostics(Some(&training), &ConvergenceOptions::new().rows([61])).is_err());
+        // refusals: a row beyond the data (60 rows: 0 to 59), f(x) without the training data, thresholds out of range
+        assert!(model.convergence_diagnostics(Some(&training), &ConvergenceOptions::new().rows([60])).is_err());
         assert!(model.convergence_diagnostics(None, &ConvergenceOptions::new()).is_err());
         assert!(model.convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0).geweke_frac1(0.6)).is_err());
         assert!(model.convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0).rhat_threshold(0.99)).is_err());
@@ -189,6 +203,7 @@ fn check_nodes(kind: &'static str) {
     same("same_leaf_counts", &counts, &expected["same_leaf_counts"]);
     same("same_leaf_samples_1_2", &first_two, &expected["same_leaf_samples_1_2"]);
     let (leaves, leaves_k) = (model.leaves(&training).unwrap(), model.leaves(&first_k).unwrap());
+    assert!(leaves.iter().all(|&l| l >= 0), "a leaf below 0, the root");
     for i in 0..n {
         for t in 0..m {
             for s in 0..g {
@@ -203,6 +218,8 @@ fn check_nodes(kind: &'static str) {
     for sample in [0, 39] {
         let nodes = model.node_table(Some(&training), sample).unwrap();
         assert_eq!(nodes.len(), 13);
+        // the base: the first tree is 0, its root node 0 at depth 0 (as the reference, from 0 like Rust)
+        assert_eq!((nodes["tree"].values[0], nodes["node"].values[0], nodes["depth"].values[0]), (0.0, 0.0, 0.0));
         for column in nodes.iter() {
             let name = format!("nodes_{}.{}", sample + 1, column.name);
             same(&name, &column.values, &expected[&name]);

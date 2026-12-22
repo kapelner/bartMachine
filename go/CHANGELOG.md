@@ -15,6 +15,9 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- Every index counts from 0, as Go does (README, "Indexing"): `Folds.Of` takes the folds 0, ..., k - 1 (were 1, ..., k), and
+  `ConvergenceOptions.Rows` and the `row`, `rows` and `chains_f` of `ConvergenceDiagnostics.Results` count from 0 (were from 1, as R). The
+  node table and `Leaves` were already from 0; their documentation now says so.
 - The vignette has R's section 6, "Models built on the fits" (causal effects, survival on `lung`, competing risks, recurrent events, hurdle, and
   prior weights, constraints and missing values), follows R's vignette of the 2.3.0 defaults, and is checked against its outputs.
 - The models built on the existing fits, of the engine of bartMachine 2.3.0: `FitCausal`, `FitSurvival`, `FitCompetingRisks`, `FitRecurrent`

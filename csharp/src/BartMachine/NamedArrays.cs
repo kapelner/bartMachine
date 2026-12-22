@@ -57,6 +57,20 @@ public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>
         }
     }
 
+    /// <summary>Adds by to every number of the named arrays that are present (NaN stays NaN): the engine numbers some indexes from 1, as R does,
+    /// and this package numbers every index from 0.</summary>
+    internal NamedArrays Shifted(double by, params string[] shift)
+    {
+        foreach (string name in shift)
+        {
+            if (arrays.TryGetValue(name, out NamedArray? a))
+            {
+                arrays[name] = a with { Values = a.Values.Select(v => v + by).ToArray() };
+            }
+        }
+        return this;
+    }
+
     /// <summary>The array of a name.</summary>
     /// <param name="key">A name.</param>
     /// <returns>The array.</returns>

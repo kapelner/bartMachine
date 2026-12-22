@@ -211,10 +211,10 @@ The model is for regression because the response is numeric. `disp(model)` (or t
 `bart_machine`), line for line, from the engine, and `summary(model)` returns it as text; `showSummary` prints it:
 
 ```matlab
-showSummary(bart_machine, 599);
+showSummary(bart_machine, 633);
 ```
 
-<!-- R: 599 -->
+<!-- R: 633 -->
 
 Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
 the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based,
@@ -232,11 +232,11 @@ cv = bartmachine.crossValidate(X, y, struct(), 'NumFolds', 10, 'Seed', 1, 'NumCh
 oos = errorsOf(y, cv.Predictions(:, 1));
 fprintf('%.6f ', cv.Predictions(1:7, 1)); fprintf('...\n');
 fprintf('L1_err %.7g, L2_err %.7g, rmse %.7g, PseudoRsq %.7g\n', oos.L1_err, oos.L2_err, oos.rmse, oos.PseudoRsq);
-check(651, 'y_hat', cv.Predictions(:, 1)); check(651, 'L1_err', oos.L1_err); check(651, 'L2_err', oos.L2_err);
-check(651, 'rmse', oos.rmse); check(651, 'PseudoRsq', oos.PseudoRsq);
+check(685, 'y_hat', cv.Predictions(:, 1)); check(685, 'L1_err', oos.L1_err); check(685, 'L2_err', oos.L2_err);
+check(685, 'rmse', oos.rmse); check(685, 'PseudoRsq', oos.PseudoRsq);
 ```
 
-<!-- R: 651 -->
+<!-- R: 685 -->
 
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). Folds can
 also be given, as `'Folds'` (the fold of every row).
@@ -262,10 +262,10 @@ that differ only in $(\nu, q)$ share the models of their folds, whose draws are 
 ```matlab
 [bart_machine_cv, best, cvStats] = cvModel(X, y);
 fprintf('the winner: k = %g, nu = %g, q = %g, m = %d\n', best.K, best.Nu, best.Q, best.NumTrees);
-check(737, 'k', best.K); check(737, 'nu', best.Nu); check(737, 'q', best.Q); check(737, 'num_trees', best.NumTrees);
+check(771, 'k', best.K); check(771, 'nu', best.Nu); check(771, 'q', best.Q); check(771, 'num_trees', best.NumTrees);
 ```
 
-<!-- R: 737 -->
+<!-- R: 771 -->
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
 with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):
@@ -274,10 +274,10 @@ with the same folds (which favors it slightly, as its hyperparameters were chose
 cv = bartmachine.crossValidate(X, y, struct(), 'NumFolds', 10, 'Seed', 1, 'NumChains', 1, 'K', 2, 'Nu', 3, 'Q', 0.99, 'NumTrees', 200);
 oos = errorsOf(y, cv.Predictions(:, 1));
 fprintf('L1_err %.7g, L2_err %.7g, rmse %.7g, PseudoRsq %.7g\n', oos.L1_err, oos.L2_err, oos.rmse, oos.PseudoRsq);
-check(761, 'L1_err', oos.L1_err); check(761, 'L2_err', oos.L2_err); check(761, 'rmse', oos.rmse); check(761, 'PseudoRsq', oos.PseudoRsq);
+check(795, 'L1_err', oos.L1_err); check(795, 'L2_err', oos.L2_err); check(795, 'rmse', oos.rmse); check(795, 'PseudoRsq', oos.PseudoRsq);
 ```
 
-<!-- R: 761 -->
+<!-- R: 795 -->
 
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ (the columns of `cvStats` are $k$,
@@ -287,10 +287,10 @@ $\nu$, $q$, $m$, $\alpha$ and the RMSE) shows that the default wins:
 [~, ~, cvStatsAlpha] = cvModel(X, y, [0.5 0.95]);
 minima = [min(cvStatsAlpha(cvStatsAlpha(:, 5) == 0.5, 6)), min(cvStatsAlpha(cvStatsAlpha(:, 5) == 0.95, 6))];
 fprintf('alpha 0.5: %.7f   alpha 0.95: %.7f\n', minima);
-check(776, 'min_oos_error', minima);
+check(810, 'min_oos_error', minima);
 ```
 
-<!-- R: 776 -->
+<!-- R: 810 -->
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
 `sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The toolbox has the option `'SampleK'` of `bartmachine.fit` (by
@@ -301,26 +301,58 @@ Predictions are made with `predict`. For the first seven automobiles:
 ```matlab
 yHat = predict(bart_machine_cv, rowsOf(X, 1:7));
 fprintf('%.6f ', yHat); fprintf('\n');
-check(828, 'y_hat', yHat);
+check(862, 'y_hat', yHat);
 ```
 
-<!-- R: 828 -->
+<!-- R: 862 -->
 
 ## Assumption checking
 
+BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
+Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
+`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics`. This section takes them in turn on the model of the automobile
+data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model enough?*,
+below.)
+
+### Mean-zero and normal noise
+
 Whether the noise has mean zero is the $t$-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a
 plot of the residuals against the fitted values; the title of the first has the $p$ value of the Shapiro-Wilk test. `plotErrorAssumptions` draws both
-(R's `check_bart_error_assumptions`):
+(the plots of R's `check_assumption_error_normality` and `check_assumption_homoskedasticity`):
 
 ```matlab
 plotErrorAssumptions(bart_machine_cv, X, y);
 ```
 
-The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.049$); the QQ-plot shows a mild departure, mostly in the lower tail, and the
-residual plot shows little evidence of heteroskedasticity.
+The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.049$); the QQ-plot shows a mild departure, mostly in the lower tail. R's
+`check_assumption_error_normality` returns the Shapiro-Wilk test and the $t$-test of mean zero as a data frame. (R's `check_bart_error_assumptions`,
+which drew both plots before 2.3.0, still works, with a warning.)
+
+### Constant variance
+
+The spread of the residuals should not change with the fitted values, and in the second plot it does not visibly. A plot shows a fan plainly, but not
+every kind of non-constant variance. R's `check_assumption_homoskedasticity` draws that plot and tests constant variance in three ways, each looking
+for a different kind: Koenker's studentized form of the Breusch-Pagan test (the least-squares regression of the squared residuals on the predictors),
+the special form of White's test (the same with the fitted values and their squares in place of the predictors), and a permutation test of a BART
+model of the squared residuals on the predictors, which sees variance that depends on the predictors in any way. On the automobile data none of them
+finds evidence against constant variance in R's vignette ($p = 0.071$, $0.56$ and $0.49$). The toolbox does not have these tests yet.
+
+### Independence of the rows
+
+BART assumes that the noise of different rows is independent. That cannot be tested in general: it needs the structure along which rows could depend
+on each other, which only the user knows. R's `check_assumption_independence` takes three kinds: an order (the Ljung-Box test of the autocorrelation
+of the residuals and the Durbin-Watson statistic), groups (the intraclass correlation of the residuals) and coordinates (Moran's I on the nearest
+neighbours of each row), and for each also compares a BART model of the residuals on that structure with models of permuted residuals. The automobile
+data have no order, but cars of the same body style could share something that the predictors miss; with the body style as the groups, R's vignette
+finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores of students of 30 schools, on which both tests reject, and a random
+intercept for each school predicts much better. The toolbox does not have these tests yet.
+
+### Is a linear model enough?
+
+R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
 
 The toolbox can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Variable effects*) on it. Here that is two calls: the
+linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. Here that is two calls: the
 residuals of least squares on the model's features (`olsResiduals`), and `bartmachine.permutationTest` without `'Columns'`, which permutes the
 response. (R computes the residuals in its engine; `pinv` can differ from them in the last digits, which here changes no number that is shown.)
 
@@ -328,13 +360,15 @@ response. (R computes the residuals in its engine; `pinv` can differ from them i
 residuals = olsResiduals(bart_machine, X, y);
 linearity = bartmachine.permutationTest(X, residuals, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
 fprintf('p value: %.8f\n', linearity.PValue);
-check(891, 'pval', linearity.PValue);
+check(1655, 'pval', linearity.PValue);
 ```
 
-<!-- R: 891 -->
+<!-- R: 1655 -->
 
 None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value
 possible with 100 permutations): a linear model misses part of the relationship.
+
+### Convergence
 
 BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots, and so does `plotConvergenceDiagnostics`: the
 draws of $\sigma^2$ by iteration (top left: the burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the
@@ -366,17 +400,26 @@ bart_machine_fr = bartmachine.fit(X_fr, y_fr, 'NumChains', 4, 'DispersedStarts',
 c = convergence(bart_machine_fr);
 fprintf('4 chains of %d post burn-in draws each\nsigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n', bart_machine_fr.NumSamples / 4, ...
         c.Rhat, c.EssBulk, c.EssTail);
-check(972, 'sigsq_rhat', c.Rhat); check(972, 'sigsq_ess_bulk', c.EssBulk); check(972, 'sigsq_ess_tail', c.EssTail);
+check(1147, 'sigsq_rhat', c.Rhat); check(1147, 'sigsq_ess_bulk', c.EssBulk); check(1147, 'sigsq_ess_tail', c.EssTail);
 ```
 
-<!-- R: 972 -->
+<!-- R: 1147 -->
 
-R's `bart_machine_convergence_diagnostics` reports the same for the number of leaves and for the posterior draws of $f(\mathbf{x})$ at 50 training
-rows, and Geweke's $z$-scores of every chain. The toolbox computes these diagnostics for $\sigma^2$ only (for classification, for the number of
-leaves), so the rest is left out here.
+`convergenceDiagnostics`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each iteration
+and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep), and for each
+quantity the largest Geweke $|z|$ over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the mean of its
+last 50%, and so works even with a single chain. Its text is R's `print()` of them:
 
-In R's vignette the $\hat{R}$ of the number of leaves is 1.288, and that of $f(\mathbf{x})$ up to 1.790. The draws they come from are available:
-`treeNumNodes` gives the number of nodes of every tree in every draw, and `posterior` the draws of $f(\mathbf{x})$.
+```matlab
+diagnosticsFr = convergenceDiagnostics(bart_machine_fr, X_fr);
+disp(diagnosticsFr);
+frResults = diagnosticsFr.Results;
+frLeaves = frResults.quantity == 2;
+check(1147, 'num_leaves', [frResults.rhat(frLeaves), frResults.ess_bulk(frLeaves), frResults.ess_tail(frLeaves)]);
+check(1147, 'f_x_max_rhat', max(frResults.rhat(frResults.quantity == 3)));
+```
+
+<!-- R: 1147 -->
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
 above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
@@ -394,15 +437,28 @@ trees and the prediction time do not change:
 bart_machine_thin = bartmachine.fit(X_fr, y_fr, 'NumChains', 4, 'DispersedStarts', true, 'Thin', 20, 'Seed', 1);
 c = convergence(bart_machine_thin);
 fprintf('sigsq: rhat %.2f, ess_bulk %.2f, ess_tail %.2f\n', c.Rhat, c.EssBulk, c.EssTail);
-check(1086, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
+check(1261, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
 ```
 
-<!-- R: 1086 -->
+<!-- R: 1261 -->
 
-$\hat{R}$ hardly changed (from 1.18 to 1.17), though the tail effective sample size rose from 42 to 69, with the same 1,000 draws (in R's vignette the
-$\hat{R}$ of the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and thinning does not replace a longer burn-in. With
-`'NumWarmStart', 5`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and
-Hahn 2023), which can be a much faster way to a good start.
+The first two rows of its `convergenceDiagnostics`, as R's vignette shows them:
+
+```matlab
+diagnosticsThin = convergenceDiagnostics(bart_machine_thin, X_fr);
+thinResults = diagnosticsThin.Results;
+fprintf('             rhat ess_bulk ess_tail\n');
+fprintf('sigsq       %5.2f %8.2f %8.2f\n', thinResults.rhat(1), thinResults.ess_bulk(1), thinResults.ess_tail(1));
+fprintf('num_leaves  %5.2f %8.2f %8.2f\n', thinResults.rhat(2), thinResults.ess_bulk(2), thinResults.ess_tail(2));
+check(1261, 'num_leaves', [thinResults.rhat(2), thinResults.ess_bulk(2), thinResults.ess_tail(2)]);
+```
+
+<!-- R: 1261 -->
+
+The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
+1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
+thinning does not replace a longer burn-in. With `'NumWarmStart', 5`, the first 5 burn-in iterations instead draw every tree from the root down,
+scoring the split values of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
 
 ## Credible intervals and prediction intervals
 
@@ -415,10 +471,10 @@ distributions as there are samples, and the interval has its quantiles as ends. 
 ci = credibleIntervals(bart_machine_cv, rowsOf(X, 100), 'ConfLevel', 0.95);
 pi_ = predictionIntervals(bart_machine_cv, rowsOf(X, 100), 'ConfLevel', 0.95);
 fprintf('credible interval   %.2f %.2f\nprediction interval %.2f %.2f\n', ci, pi_);
-check(1136, 'ci', ci); check(1144, 'pi', pi_);
+check(1311, 'ci', ci); check(1319, 'pi', pi_);
 ```
 
-<!-- R: 1136 1144 -->
+<!-- R: 1311 1319 -->
 
 Both return a matrix with a row per row of the data and its lower and upper ends. The prediction interval is wider, as it has the noise too.
 `posterior` returns the draws themselves, a row per row of the data and a column per draw, from which any posterior summary can be computed.
@@ -435,10 +491,10 @@ ci = credibleIntervals(bart_machine_fr, X_test);
 pred = predictionIntervals(bart_machine_fr, X_test);
 coverage = [mean(ci(:, 1) <= f_test & f_test <= ci(:, 2)), mean(pred(:, 1) <= y_test & y_test <= pred(:, 2))];
 fprintf('credible intervals that contain f(x): %.4f\nprediction intervals that contain y: %.4f\n', coverage);
-check(1182, 'coverage', coverage(1)); check(1189, 'coverage', coverage(2));
+check(1357, 'coverage', coverage(1)); check(1364, 'coverage', coverage(2));
 ```
 
-<!-- R: 1182 1189 -->
+<!-- R: 1357 1364 -->
 
 The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
 response for 97.05%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$; a blue dot is a value inside its
@@ -478,14 +534,20 @@ vi = bartmachine.varImportance(X, y, 'CountTrees', true, 'NumReplicates', 5, mod
 for i = 1:5
     fprintf('%-12s %.3f\n', vi.Features{order(i)}, shares(i));
 end
-check(1312, 'props', shares(1:5)); check(1312, 'names', vi.Features(order(1:5)));
+check(1487, 'props', shares(1:5)); check(1487, 'names', vi.Features(order(1:5)));
 ```
 
-<!-- R: 1312 -->
+<!-- R: 1487 -->
 
 `splitCounts` gives the number of splits on each feature in each posterior draw, and `inclusionProportions` their shares.
 
-## Variable effects
+## Tests
+
+R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
+a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship (`linearity_test`,
+which this vignette runs above, with the checks of the residuals). (The checks of BART's own assumptions are in *Assumption checking*.)
+
+### Does a variable matter?
 
 Does $x_j$ affect the response, controlling for the other variables? We record the pseudo-$R^2$ of the model, then permute the column of $x_j$, which
 destroys any relationship between $x_j$ and $y$, build a model of the permuted data and record its "null" pseudo-$R^2$, and repeat. The $p$ value is
@@ -510,10 +572,10 @@ for i = 1:4
     pvals(i) = tests{i}.PValue;
     fprintf('%-22s p = %.3f\n', names{i}, pvals(i));
 end
-check(1415, 'pvals', pvals);
+check(1597, 'pvals', pvals);
 ```
 
-<!-- R: 1415 -->
+<!-- R: 1597 -->
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.52$) has a significant effect at
 the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
@@ -529,7 +591,11 @@ for i = 1:4
 end
 ```
 
-R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more; the toolbox always builds all the null models.
+R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more (the sequential $p$ value of Besag and Clifford
+1991); without an effect this saves most of the time. So can `bartmachine.permutationTest` with `'StopAlpha'`. The tests above build all the null
+models, as R's vignette does.
+
+
 
 ## Partial dependence
 
@@ -548,10 +614,10 @@ plotPartialDependence(bart_machine_cv, X, 'stroke', unique(quantile7(X.stroke, l
 % the means over the draws, as R's: by the engine, which adds in R's order
 prices = exp(bartmachine.internal.reduce(partialDependence(bart_machine_cv, X, 'horsepower', quantile7(X.horsepower, [0.05 0.95])), 2, true))';
 fprintf('price at the 5%% and 95%% quantiles of horsepower: %.0f and %.0f\n', round(prices / 10) * 10);
-check(1505, 'prices', prices);
+check(1712, 'prices', prices);
 ```
 
-<!-- R: 1505 -->
+<!-- R: 1712 -->
 
 Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
@@ -568,10 +634,10 @@ With `'MissingIndicators', true`, indicators of the missing values are added to 
 automobileAll = readCsv(fullfile(DATA, 'automobile.csv'));
 [X, y] = withoutField(automobileAll, 'log_price');
 bart_machine = bartmachine.fit(X, y, 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, 'NumThreads', 4);
-showSummary(bart_machine, 1562);
+showSummary(bart_machine, 1769);
 ```
 
-<!-- R: 1562 -->
+<!-- R: 1769 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
 value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -583,10 +649,10 @@ completeModel = bartmachine.fit(Xc, yc, 'NumSamples', 10, 'NumBurnIn', 10, 'Seed
 completeFeatures = completeModel.Features;
 newFeatures = bart_machine.Features(~ismember(bart_machine.Features, completeFeatures));
 disp(newFeatures)
-check(1592, 'names', newFeatures);
+check(1800, 'names', newFeatures);
 ```
 
-<!-- R: 1592 -->
+<!-- R: 1800 -->
 
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
@@ -599,10 +665,10 @@ x_star.curb_weight = NaN;
 x_star.symboling = NaN;
 after = credibleIntervals(bart_machine, x_star);
 fprintf('%.2f %.2f\n', before, after);
-check(1627, 'ci', before); check(1635, 'ci', after);
+check(1834, 'ci', before); check(1842, 'ci', after);
 ```
 
-<!-- R: 1627 1635 -->
+<!-- R: 1834 1842 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -619,7 +685,7 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 ```matlab
 vs = bartmachine.selectVariables(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 1});
 rules = {'Local', 'GlobalMax', 'GlobalSe'};
-ruleLines = [1665 1672 1678];
+ruleLines = [1872 1882 1888];
 for r = 1:3
     chosen = vs.(rules{r});
     [~, which] = ismember(chosen, vs.Features);
@@ -630,7 +696,7 @@ for r = 1:3
 end
 ```
 
-<!-- R: 1665 1672 1678 -->
+<!-- R: 1872 1882 1888 -->
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
 
@@ -673,10 +739,10 @@ rmseOf = @(model, X, y) getfield(bartmachine.regressionErrors(y, predict(model, 
 bart_machine = bartmachine.fit(X, y, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 bart_machine_informed = bartmachine.fit(X, y, 'CovPriorVec', prior, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_informed, Xtest, ytest));
-check(1811, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1820, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
+check(2024, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2033, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
 ```
 
-<!-- R: 1811 1820 -->
+<!-- R: 2024 2033 -->
 
 Both models turn off the sparse prior (`'Sparse', false`), which is on by default since bartMachine 2.3.0, so that the weights are the only prior
 information. A correctly informed prior improves the predictions substantially. Which predictors matter is often unknown; with `'Sparse', true` the
@@ -686,10 +752,10 @@ weights given as above are then their prior means:
 ```matlab
 bart_machine_sparse = bartmachine.fit(X, y, 'Sparse', true, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n', rmseOf(bart_machine_sparse, Xtest, ytest));
-check(1838, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
+check(2051, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 ```
 
-<!-- R: 1838 -->
+<!-- R: 2051 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
 and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the toolbox does not return them. Their inclusion proportions
@@ -736,10 +802,10 @@ compare with the default model on 1,000 test observations:
 [Xtest, ytest] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_test.csv')), 'y');
 bart_machine_constrained = bartmachine.fit(X, y, 'InteractionConstraints', {{'X1', 'X2'}, {'X3'}, {'X4'}, {'X5'}}, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_constrained, Xtest, ytest));
-check(1960, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1971, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
+check(2173, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2184, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
 ```
 
-<!-- R: 1960 1971 -->
+<!-- R: 2173 2184 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -756,10 +822,10 @@ linear effect (drawn by R with `set.seed(2)`):
 bart_machine_default = bartmachine.fit(Xh, yh, 'Seed', 2, 'NumChains', 4);
 bart_machine_grid = bartmachine.fit(Xh, yh, 'NumCuts', 100, 'Seed', 2, 'NumChains', 4);
 fprintf('%.5f\n%.5f\n', rmseOf(bart_machine_default, Xh_test, yh_test), rmseOf(bart_machine_grid, Xh_test, yh_test));
-check(1997, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2013, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
+check(2210, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2226, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
 ```
 
-<!-- R: 1997 2013 -->
+<!-- R: 2210 2226 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -784,10 +850,10 @@ bart_machine_arr = bartmachine.fitArray(Xarr, yarr, 10, 'Seed', 1, 'NumChains', 
 y_hat_arr = bartmachine.averagePrediction(bart_machine_arr, Xarr_test);
 rmseArr = sqrt(mean((y_hat_arr - yarr_test) .^ 2));
 fprintf('%.6f\n', rmseArr);
-check(2285, 'rmse', rmseArr);
+check(2613, 'rmse', rmseArr);
 ```
 
-<!-- R: 2285 -->
+<!-- R: 2613 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
@@ -808,10 +874,10 @@ yHat = predict(loaded, rowsOf(X, 1:4));
 fileInfo = dir(modelFile);
 sameBits = isequal(yHat, predict(bart_machine, rowsOf(X, 1:4)));
 fprintf('%.6f ', yHat); fprintf('\n%.5f %d\n', fileInfo.bytes / 1e6, sameBits);
-check(2319, 'y_hat', yHat'); check(2396, 'size', fileInfo.bytes / 1e6); check(2396, 'same', double(sameBits));
+check(2647, 'y_hat', yHat'); check(2724, 'size', fileInfo.bytes / 1e6); check(2724, 'same', double(sameBits));
 ```
 
-<!-- R: 2319 2396 -->
+<!-- R: 2647 2724 -->
 
 The training data are the Friedman data above ($n = 500$, $p = 10$); the file is that of R, byte for byte, and its size is R's. A loaded model
 predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the record of its sampler (the burn-in and the
@@ -828,10 +894,10 @@ bm4 = bartmachine.fit(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 4);
 bm1 = bartmachine.fit(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 1);
 same = isequal(predict(bm4, X), predict(bm1, X));
 disp(same)
-check(2480, 'same', same);
+check(2808, 'same', same);
 ```
 
-<!-- R: 2480 -->
+<!-- R: 2808 -->
 
 The seed also decides every random step of the functions that use it: the folds of `bartmachine.crossValidate`, the permutations of
 `bartmachine.permutationTest` and `bartmachine.selectVariables`, and the models of `bartmachine.varImportance` and `bartmachine.interactions`. Calling
@@ -854,36 +920,38 @@ A model for classification has the same settings except $q$ and $\nu$, as there 
 model; it predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. The toolbox's target
 is the second label in sorted order unless `'PositiveClass'` says otherwise, so we give `'PositiveClass', 'No'`. For classification, R's
 `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the 0/1
-outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`'SampleK'`), so R tries only $k = 2$, the start of
-every chain; the models of the folds have four chains here. `cvModelClassification` does this with `bartmachine.crossValidate` and `bartmachine.fit`:
+outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`'SampleK'`); its draws are more autocorrelated, so
+such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled, R
+tries only $k = 2$, the start of every chain; the models of the folds have four chains here. `cvModelClassification` does this with
+`bartmachine.crossValidate` and `bartmachine.fit`:
 
 ```matlab
 [bart_machine_cv, best, cvStats] = cvModelClassification(X, y, 'No');
 fprintf('the winner: k = %g, m = %d\n', best.K, best.NumTrees);
-check(2533, 'k', best.K); check(2533, 'num_trees', best.NumTrees);
+check(2861, 'k', best.K); check(2861, 'num_trees', best.NumTrees);
 ```
 
-<!-- R: 2533 -->
+<!-- R: 2861 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
 training data, with the error rates of the rows and of the columns:
 
 ```matlab
-showSummary(bart_machine_cv, 2544);
+showSummary(bart_machine_cv, 2872);
 ```
 
-<!-- R: 2544 -->
+<!-- R: 2872 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
 ```matlab
 fprintf('k = %.1f, m = %3d: %.4f\n', cvStats');
-check(2571, 'table', reshape(cvStats', 1, []));
+check(2899, 'table', reshape(cvStats', 1, []));
 ```
 
-<!-- R: 2571 -->
+<!-- R: 2899 -->
 
-With $k$ drawn in every model, the grid compares only the numbers of trees: 50 trees win on these data, by a little. A numeric response is a
+With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little. A numeric response is a
 regression unless `'Classification', true` is given; cellstr, string, categorical and logical responses are classes.
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
@@ -892,12 +960,12 @@ predicts more "Yes" (`'ProbRule'` of `predictClass`, R's `prob_rule_class`). As 
 
 ```matlab
 bart_machine_07 = bartmachine.fit(X, y, 'PositiveClass', 'No', 'Seed', 1, 'NumThreads', 4);
-showSummary(bart_machine_07, 2609, 0.7);
+showSummary(bart_machine_07, 2939, 0.7);
 ```
 
-<!-- R: 2609 -->
+<!-- R: 2939 -->
 
-This lowers the error for "Yes" to 12%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
+This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
 ```matlab
@@ -908,10 +976,10 @@ confusion = confusionTable(oos.counts, {'No', 'Yes'});
 brier = oos.brier_score;
 logLoss = oos.log_loss;
 fprintf('\nbrier_score %.7f, log_loss %.7f\n', brier, logLoss);
-check(2639, 'table', reshape(confusion', 1, [])); check(2649, 'brier_score', brier); check(2649, 'log_loss', logLoss);
+check(2969, 'table', reshape(confusion', 1, [])); check(2979, 'brier_score', brier); check(2979, 'log_loss', logLoss);
 ```
 
-<!-- R: 2639 2649 -->
+<!-- R: 2969 2979 -->
 
 Probabilities of "No" and class labels:
 
@@ -920,25 +988,26 @@ prob = predict(bart_machine_cv, rowsOf(X, 1:2));
 labels = predictClass(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', prob);
 fprintf('%s %s\n', labels{:});
-check(2670, 'prob', prob); check(2676, 'labels', labels);
+check(3000, 'prob', prob); check(3006, 'labels', labels);
 ```
 
-<!-- R: 2670 2676 -->
+<!-- R: 3000 3006 -->
 
-In the permutation tests of *Variable effects*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the share of
-samples, again counting the model itself, with a *lower or equal* error. For `age`:
+In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
+share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
 ```matlab
 ageTest = bartmachine.permutationTest(X, y, 'Columns', 'age', 'PositiveClass', 'No', 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, ...
     'NumChains', 4);
 fprintf('p = %.3f\n', ageTest.PValue);
-check(2698, 'pval', ageTest.PValue);
+check(3029, 'pval', ageTest.PValue);
 bartmachine.plot(ageTest);
 ```
 
-<!-- R: 2698 -->
+<!-- R: 3029 -->
 
-Its p-value is about 0.01, so its effect is significant at the 5% level. (R compares the errors after rounding them to three decimals, the toolbox
+Its effect, controlling for the other predictors, is not significant at the 5% level ($p = 8/101 \approx 0.079$): 7 of the 100 null samples, built
+without the information in `age`, classify at least as well as the model. (R compares the errors after rounding them to three decimals, the toolbox
 without rounding; they agree here.) Partial dependence is on the probit scale of the probability of "No", which falls with glucose roughly linearly:
 
 ```matlab
@@ -950,10 +1019,10 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 ```matlab
 ci = credibleIntervals(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', ci');
-check(2746, 'ci', ci');
+check(3077, 'ci', ci');
 ```
 
-<!-- R: 2746 -->
+<!-- R: 3077 -->
 
 `posterior` returns the draws of the probabilities.
 
@@ -994,10 +1063,10 @@ fprintf('overlap rule "sd" flags %d units\n', s.num_flagged);
 estimates = [s.estimates, s.num_averaged(:)];   % ATE, ATT, ATC: estimate, sd, lower, upper, n
 names = {'ATE', 'ATT', 'ATC'};
 for i = 1:3, fprintf('%s %8.3f %8.4f %8.3f %8.3f %4d\n', names{i}, estimates(i, :)); end
-check(2927, 'estimates', reshape(estimates', 1, [])); check(2927, 'treated', s.num_treated); check(2927, 'flagged', s.num_flagged);
+check(3258, 'estimates', reshape(estimates', 1, [])); check(3258, 'treated', s.num_treated); check(3258, 'flagged', s.num_flagged);
 ```
 
-<!-- R: 2927 -->
+<!-- R: 3258 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits;
 `estimates(causal)` gives them as a table (a struct in Octave), here printed with broom's names:
@@ -1005,10 +1074,10 @@ The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy
 ```matlab
 fprintf('%-4s %10s %10s %10s %10s %4s\n', 'term', 'estimate', 'std.error', 'conf.low', 'conf.high', 'n');
 for i = 1:3, fprintf('%-4s %10.7g %10.7g %10.7g %10.7g %4d\n', names{i}, estimates(i, :)); end
-check(2960, 'tidy', reshape(estimates', 1, []));
+check(3291, 'tidy', reshape(estimates', 1, []));
 ```
 
-<!-- R: 2960 -->
+<!-- R: 3291 -->
 
 `predict(causal, X)` gives the individual effects at new rows, and `fitResults(causal)` those at the training rows (`cate_mean`, `cate_lower`, ...)
 and their draws (`cate_draws`).
@@ -1037,10 +1106,10 @@ surv = bartmachine.fitSurvival(lungX, lung.time(keep), double(lung.status(keep) 
 curves = predict(surv, struct('age', [62; 62], 'sex', [1; 2], 'ph_ecog', [1; 1]), 'Horizon', 365);
 fprintf('%7g', curves.times(1:6)); fprintf('\n');
 fprintf('%7.3f%7.3f%7.3f%7.3f%7.3f%7.3f\n', curves.survival_mean(1:6, :));
-check(3008, 'times', curves.times(1:6)); check(3008, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
+check(3339, 'times', curves.times(1:6)); check(3339, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
 ```
 
-<!-- R: 3008 -->
+<!-- R: 3339 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -1048,20 +1117,20 @@ grid:
 ```matlab
 medianSurvival = [curves.median_estimate, curves.median_lower, curves.median_upper];
 disp(medianSurvival)
-check(3023, 'median', reshape(medianSurvival', 1, []));
+check(3354, 'median', reshape(medianSurvival', 1, []));
 ```
 
-<!-- R: 3023 -->
+<!-- R: 3354 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
 ```matlab
 rmst = [curves.rmst_mean, curves.rmst_sd, curves.rmst_lower, curves.rmst_upper];
 disp(round(10 * rmst) / 10)
-check(3031, 'rmst', reshape(rmst', 1, []));
+check(3362, 'rmst', reshape(rmst', 1, []));
 ```
 
-<!-- R: 3031 -->
+<!-- R: 3362 -->
 
 The hazard ratio of women to men (`hazardRatio`) compares the average hazard over all patients as women with that over all patients as men, at every
 time of the grid and over the whole grid (the last row, R's row "average", shown here):
@@ -1072,10 +1141,10 @@ men = lungX; men.sex(:) = 1;
 hr = hazardRatio(surv, women, men);
 average = [hr.mean(end), hr.median(end), hr.lower(end), hr.upper(end)];
 disp(average)
-check(3050, 'average', average);
+check(3381, 'average', average);
 ```
 
-<!-- R: 3050 -->
+<!-- R: 3381 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -1099,10 +1168,10 @@ event1 = pred.incidence_mean(at, 1:2)';   % rows of the new data x grid times
 event2 = pred.incidence_mean(at, 3:4)';
 fprintf('event_1\n'); disp(round(1000 * event1) / 1000)
 fprintf('event_2\n'); disp(round(1000 * event2) / 1000)
-check(3072, 'times', pred.times(at)); check(3072, 'event_1', reshape(event1', 1, [])); check(3072, 'event_2', reshape(event2', 1, []));
+check(3403, 'times', pred.times(at)); check(3403, 'event_1', reshape(event1', 1, [])); check(3403, 'event_2', reshape(event2', 1, []));
 ```
 
-<!-- R: 3072 -->
+<!-- R: 3403 -->
 
 ## Recurrent events
 
@@ -1124,10 +1193,10 @@ observed = cellfun(@numel, eventTimes);
 recurrentTable = [subjects.x(1:3), subjects.end_time(1:3), observed(1:3), expected.expected_mean(1:3), expected.expected_sd(1:3), ...
     expected.expected_lower(1:3), expected.expected_upper(1:3)];
 disp(round(1000 * recurrentTable) / 1000)
-check(3109, 'table', reshape(recurrentTable', 1, []));
+check(3440, 'table', reshape(recurrentTable', 1, []));
 ```
 
-<!-- R: 3109 -->
+<!-- R: 3440 -->
 
 ## Responses with many zeros
 
@@ -1147,12 +1216,12 @@ h = predict(hurdle, struct('x1', [0.1; 0.9], 'x2', [0.5; 0.5]));
 hurdleTable = [h.mean, h.lower, h.upper, h.pi_lower, h.pi_upper, h.prob_zero, h.positive_mean];
 fprintf('y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean\n');
 disp(round(1000 * hurdleTable) / 1000)
-check(3143, 'summary', reshape(hurdleTable', 1, []));
+check(3474, 'summary', reshape(hurdleTable', 1, []));
 fprintf(['y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for ' ...
          'both rows, which have a zero with probability %.3f and %.3f.\n'], h.prob_zero);
 ```
 
-<!-- R: 3143 -->
+<!-- R: 3474 -->
 
 ## Prior weights, constraints and missing values
 
@@ -1175,13 +1244,13 @@ causal = bartmachine.fitCausal(struct('x1', optionsData.x1, 'x2', optionsData.x2
 s = summary(causal);
 estimates = [s.estimates, s.num_averaged(:)];
 disp(estimates)
-check(3186, 'estimates', reshape(estimates', 1, []));
+check(3517, 'estimates', reshape(estimates', 1, []));
 f = fitResults(causal);
 fprintf('%.7g %.7g\n', min(f.cate_mean), max(f.cate_mean));
-check(3204, 'range', [min(f.cate_mean), max(f.cate_mean)]);
+check(3535, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 ```
 
-<!-- R: 3186 3204 -->
+<!-- R: 3517 3535 -->
 
 ## Interoperability with other languages
 
@@ -1202,20 +1271,20 @@ fclose(out);
 demo = bartmachine.load(modelFile);   % the file of bart_machine_save, from R or any other language
 yNew = predict(demo, readCsv(csvFile));
 fprintf('%.6f ', yNew); fprintf('\n');
-check(3373, 'y_hat', yNew');
+check(3704, 'y_hat', yNew');
 delete(csvFile); delete(modelFile);
 ```
 
-<!-- R: 3373 -->
+<!-- R: 3704 -->
 
 # Discussion
 
 The toolbox brings the engine of the R package to MATLAB and Octave, with the same models, the same numbers and the same files. What R adds on top of
 the engine is mostly a few lines of MATLAB, as this page shows; what the toolbox does not have yet are the searches for hyperparameters, the
-cross-validated choice of a variable selection rule, the diagnostics of convergence beyond $\sigma^2$, the posterior weights of the sparse prior,
-early stopping of the permutation tests, a Shapiro-Wilk test of its own (its $p$ value is in the title of the QQ plot, to three decimals), and the
-additions to the sampler of R's version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian
-causal forests).
+cross-validated choice of a variable selection rule, the posterior weights of the sparse prior, the tests of constant variance and of independence of
+R's `check_assumption_homoskedasticity` and `check_assumption_independence`, a Shapiro-Wilk test of its own (its $p$ value is in the title of the QQ
+plot, to three decimals), and the additions to the sampler of R's version 2.3.0 (a linear part and random intercepts, censored and ordinal responses,
+heteroskedastic BART, Bayesian causal forests).
 
 The numbers of this vignette are written for `check_vignette.py` when the environment variable `BARTMACHINE_VIGNETTE_NUMBERS` names a file:
 

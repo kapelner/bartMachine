@@ -1,4 +1,4 @@
-# independence_test(): the statistics against R (Box.test, anova(lm()), Moran's I by hand), and the tests on dependent and independent noise
+# check_assumption_independence(): the statistics against R (Box.test, anova(lm()), Moran's I by hand), and the tests on dependent and independent noise
 
 set.seed(305)
 n_ind = 200
@@ -12,7 +12,7 @@ fit_dependent = do.call(bartMachine, c(list(X_ind, 3 * X_ind$x1 + ar_ind[time_in
 fit_independent = do.call(bartMachine, c(list(X_ind, 3 * X_ind$x1 + rnorm(n_ind)), ind_args))
 
 test_that("the statistics are those of Box.test, the Durbin-Watson formula, anova(lm()) and Moran's I", {
-	t = independence_test(fit_dependent, order = time_ind, groups = school_ind, coordinates = coords_ind, tests = c("ljung_box",
+	t = check_assumption_independence(fit_dependent, order = time_ind, groups = school_ind, coordinates = coords_ind, tests = c("ljung_box",
 		"durbin_watson", "groups", "morans_i"), max_lag = 5, k_neighbors = 6, seed = 1)
 	expect_identical(t$test, c("ljung_box", "durbin_watson", "groups", "morans_i"))
 	expect_identical(t$structure, c("order", "order", "groups", "coordinates"))
@@ -38,25 +38,25 @@ test_that("the statistics are those of Box.test, the Durbin-Watson formula, anov
 })
 
 test_that("dependence along an order and within groups is found, and independent noise passes", {
-	dep = independence_test(fit_dependent, order = time_ind, groups = school_ind, bart_permutations = 19, seed = 1)
+	dep = check_assumption_independence(fit_dependent, order = time_ind, groups = school_ind, bart_permutations = 19, seed = 1)
 	expect_identical(dep$test, c("ljung_box", "durbin_watson", "bart_order", "groups", "bart_groups"))
 	expect_true(all(dep$p_value[dep$test %in% c("ljung_box", "durbin_watson", "groups")] < 0.01))
-	ind = independence_test(fit_independent, order = time_ind, groups = school_ind, coordinates = coords_ind, bart_permutations = 19, seed = 1)
+	ind = check_assumption_independence(fit_independent, order = time_ind, groups = school_ind, coordinates = coords_ind, bart_permutations = 19, seed = 1)
 	expect_true(all(ind$p_value > 0.01))
 })
 
 test_that("the structure can be named columns of the training data, and the results are reproducible with a seed", {
 	X_named = data.frame(X_ind, school = factor(school_ind))
 	fit_named = do.call(bartMachine, c(list(X_named, 3 * X_ind$x1 + rnorm(n_ind)), ind_args))
-	a = independence_test(fit_named, groups = "school", tests = "groups", seed = 4)
-	b = independence_test(fit_named, groups = school_ind, tests = "groups", seed = 4)
+	a = check_assumption_independence(fit_named, groups = "school", tests = "groups", seed = 4)
+	b = check_assumption_independence(fit_named, groups = school_ind, tests = "groups", seed = 4)
 	expect_identical(a, b)
 })
 
-test_that("independence_test() says what it needs", {
-	expect_error(independence_test(fit_independent), "Give the structure")
-	expect_error(independence_test(fit_independent, groups = school_ind[-1]), "must have a value for each of the 200 training rows")
-	expect_error(independence_test(fit_independent, groups = "school"), "names no column")
-	expect_error(independence_test(fit_independent, order = time_ind, tests = "groups"), "need groups")
-	expect_error(independence_test(fit_independent, groups = rep(1, n_ind)), "at least two groups")
+test_that("check_assumption_independence() says what it needs", {
+	expect_error(check_assumption_independence(fit_independent), "Give the structure")
+	expect_error(check_assumption_independence(fit_independent, groups = school_ind[-1]), "must have a value for each of the 200 training rows")
+	expect_error(check_assumption_independence(fit_independent, groups = "school"), "names no column")
+	expect_error(check_assumption_independence(fit_independent, order = time_ind, tests = "groups"), "need groups")
+	expect_error(check_assumption_independence(fit_independent, groups = rep(1, n_ind)), "at least two groups")
 })

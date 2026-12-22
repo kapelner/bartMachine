@@ -640,6 +640,14 @@ permutations(Columns, Problem, Opts) ->
 R's `linearity_test(X = X, y = Y)`: `permutation_test/3` of all columns for a model of the residuals of the least-squares regression of `Y` on `X`
 (`ols_residuals/2`), whose fit is better than that of models of permuted residuals if `Y` is not linear in the data. Options: those of
 `permutation_test/3` but `columns` and `target`.
+
+Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
+bartMachine's calibration study (`calibration/inference/linearity_study.R`: 200 data sets per cell, 100 permutations, 50 trees), a response linear
+in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level and 17% at
+the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not exchangeable noise
+(non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the fitted
+values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100),
+which costs it power against small departures, especially with few records.
 """.
 -spec linearity_test(table(), [number()], options()) -> result(#{fit := float(), permuted_fits := [float()], p_value := float()}).
 linearity_test(X, Y, Opts) ->
@@ -710,9 +718,10 @@ above which a quantity is flagged; `geweke_frac1` (0.1) and `geweke_frac2` (0.5)
 `max_rows_shown` (10), the most flagged rows that the text lists; `stop`.
 
 Returns `#{results, text}`: `text` is R's `print()` of the diagnostics, line for line (`print_convergence_diagnostics/1` prints it), and `results` has
-one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), `row`, `rhat`,
+one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), `row` (from 1;
+`nan` but for f(x)), `rhat`,
 `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (a row per quantity, a column per chain); and `max_rhat`, `converged`,
-`num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f`, `rows`, `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
+`num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
 `dispersed_starts`, `classification`. `nan` is R's `NA`.
 """.
 -spec convergence_diagnostics(model(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
@@ -738,24 +747,25 @@ convergence_diagnostics(Model, Training, Opts) ->
 print_convergence_diagnostics(#{text := Text}) -> io:put_chars(Text).
 
 -doc """
-The leaf that each row of `X` reaches in every tree of every posterior sample, by its position in the tree (the `node` of `node_table/3`): a flat list,
-element (i, g, t) (from 0) at position i + rows * (g + num_samples * t) (from 0). Two rows share a leaf where their numbers are equal, as R's
-`node_prediction_training_data_indices()` tells.
+The leaf that each row of `X` reaches in every tree of every posterior sample, by its position in the tree (the `node` of `node_table/3`, 1 for the
+root): a flat list, element (i, g, t) (row, sample, tree, each from 1) at `lists:nth(i + rows * ((g - 1) + num_samples * (t - 1)), Leaves)`. Two
+rows share a leaf where their numbers are equal, as R's `node_prediction_training_data_indices()` tells.
 """.
--spec leaves(model(), table()) -> result([non_neg_integer()]).
+-spec leaves(model(), table()) -> result([pos_integer()]).
 leaves(Model, X) ->
     guarded(fun() ->
         {Columns, N, _} = table_for(Model, X),
         case model_call(Model, {leaves, {Columns, N}}, #{}) of
-            {ok, Bin} -> {ok, ints(Bin)};
+            {ok, Bin} -> {ok, [L + 1 || L <- ints(Bin)]};  % the engine numbers the nodes from 0
             Error -> Error
         end
     end).
 
 -doc """
 R's `node_prediction_training_data_indices()`: whether row s of `NewData` (`undefined`: the training data) and training row i reach the same leaf of
-tree t of sample g, as a binary of a byte, 1 or 0, per element (s, g, t, i) (from 0) at position s + new rows * (g + num_samples * (t + num_trees *
-i)). `leaves/2` tells the same in far less memory. `Training`: the data the model was fitted to, which it does not keep.
+tree t of sample g, as a binary of a byte, 1 or 0, per element (s, g, t, i) (each from 1) at `binary:at(Same, (s - 1) + new rows * ((g - 1) +
+num_samples * ((t - 1) + num_trees * (i - 1))))` (`binary:at/2` counts bytes from 0). `leaves/2` tells the same in far less memory.
+`Training`: the data the model was fitted to, which it does not keep.
 """.
 -spec same_leaf(model(), table(), table() | undefined) -> result(binary()).
 same_leaf(Model, Training, NewData) ->
@@ -781,10 +791,12 @@ projection_weights(Model, Training, NewData) ->
 
 -doc """
 R's `extract_raw_node_data(Model, g = Sample)` as a table: a row per node of every tree of posterior sample `Sample` (from 1, as R's `g`), the trees in
-their order, each root first and the two daughters of a node next to each other. A map of columns of a number per row (`nan`: none): `tree` (from 0),
-`node` (the position in the tree, 0 for the root), `depth`, `is_leaf`, `left` (the left daughter; the right one is next), `split_feature` (from 0, as
-`feature_names/1`), `split_value`, `missing_right`, `leaf_value` (on the scale of the trees), `num_records` (the training rows in the node), `y_avg`
-(with the option `keep_leaf_y_avg`), `posterior_mean` and `posterior_variance` of a leaf value.
+their order, each root first and the two daughters of a node next to each other. A map of columns of a number per row (`nan`: none): `tree` (from 1),
+`node` (the position in the tree, 1 for the root), `depth` (a count: 0 for the root), `is_leaf`, `left` (the position of the left daughter; the right
+one is next; `nan` for a leaf), `split_feature` (from 1, the position in `feature_names/1`; `nan` for a leaf), `split_value`, `missing_right`,
+`leaf_value` (on the scale of the trees), `num_records` (the training rows in the node), `y_avg` (with the option `keep_leaf_y_avg`),
+`posterior_mean` and `posterior_variance` of a leaf value. Every index is from 1, as `lists:nth/2` counts (R's `string_id` is
+`"tree<tree>_node<node - 1>"`).
 
 `Training`: the data the model was fitted to, for the numbers of records and the posterior moments; with `undefined` they are `nan`.
 """.
@@ -792,10 +804,22 @@ their order, each root first and the two daughters of a node next to each other.
 node_table(Model, Training, Sample) ->
     guarded(fun() ->
         case model_call(Model, {node_table, optional_table(Model, Training), int(sample, Sample) - 1}, #{}) of
-            {ok, Items} -> {ok, results_of(Items)};
+            {ok, Items} -> {ok, from_one(results_of(Items), [tree, node, left, split_feature])};
             Error -> Error
         end
     end).
+
+%% The engine numbers trees, nodes, features and subjects from 0, this package from 1; nan (none) stays nan
+from_one(Results, Keys) ->
+    maps:map(fun(Key, Values) ->
+                 case lists:member(Key, Keys) of
+                     true -> [case V of _ when is_number(V) -> V + 1; _ -> V end || V <- Values];
+                     false -> Values
+                 end
+             end, Results).
+
+subjects_from_one({ok, Results}) -> {ok, from_one(Results, [record_subject])};
+subjects_from_one(Error) -> Error.
 
 optional_table(_, undefined) -> undefined;
 optional_table(Model, X) ->
@@ -1455,9 +1479,12 @@ lists of numbers, and matrices to lists of rows.
 -spec wrapper_summary(wrapper()) -> result(results()).
 wrapper_summary(W) -> wrapper_call(W, summary, #{}, []).
 
--doc "What only fitting gives, at the training rows; empty for a model from a file.".
+-doc """
+What only fitting gives, at the training rows (survival and recurrent events: the person-time records, whose `record_subject` is the training row
+from 1 and `record_time` the position in the grid of times from 1); empty for a model from a file.
+""".
 -spec fit_results(wrapper()) -> result(results()).
-fit_results(W) -> wrapper_call(W, fit_results, #{}, []).
+fit_results(W) -> subjects_from_one(wrapper_call(W, fit_results, #{}, [])).
 
 -doc """
 Causal: the effects at the rows of `X`: `cate_draws` (a row per row, of the draws), `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`,
@@ -1497,16 +1524,17 @@ hazard_ratio(W, X1, X0, Opts) ->
     end, Opts, [event, conf_level]).
 
 -doc """
-Recurrent events at new subjects with their histories (as for `fit_recurrent/4`): the person-time records (`record_subject`, ...), the intensity
+Recurrent events at new subjects with their histories (as for `fit_recurrent/4`): the person-time records (`record_subject`, the row of `X` from
+1, `record_time`, the position in the grid from 1, ...), the intensity
 and its cumulative sum per record, and the expected number of events per subject. Options: `conf_level` (0.95), `stop`.
 """.
 -spec recurrent_events(wrapper(), table(), [[number()]], [number()], options()) -> result(results()).
 recurrent_events(W, X, EventTimes, EndTime, Opts) ->
-    wrapper_call(W, fun(Training) ->
+    subjects_from_one(wrapper_call(W, fun(Training) ->
         {Columns, N, _} = table_for_columns(Training, X),
         {Offsets, Times, Ends} = histories(EventTimes, EndTime, N),
         {recurrent, Columns, N, Offsets, Times, Ends, number(conf_level, maps:get(conf_level, Opts, 0.95))}
-    end, Opts, [conf_level]).
+    end, Opts, [conf_level])).
 
 -doc """
 Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and, with the

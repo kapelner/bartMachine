@@ -36,6 +36,12 @@
 //! | plots | [`plot`], [`Figure`] |
 //! | long calls | [`Options::progress`], [`Stop`] |
 //!
+//! # Indexing
+//!
+//! Every index the crate takes or returns counts from 0, as Rust does: samples, trees, nodes (0 is the root), features, leaves, the folds of
+//! [`Folds::Given`] and the rows and chains of [`Model::convergence_diagnostics`]. The depth of a node is a count, 0 at the root. R's printed text
+//! of the convergence diagnostics numbers rows from 1, as R does.
+//!
 //! # Features
 //!
 //! - `openmp` (default): several threads, if the C++ compiler has OpenMP. Without it every call uses one thread; the results are the same.

@@ -44,6 +44,15 @@ file holds its class labels.
 - The classes have PHPDoc; `phpdoc -d src -t docs/api` (phpDocumentor) makes pages of it.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Indexing
+
+Every index this package takes or returns counts from 0, as PHP's lists do: rows (the `rows` of `Model::convergenceDiagnostics()` and the
+`row`, `rows` and `chains_f` of its results), folds (the folds given to `Bart::crossValidate()` are 0 to k - 1), posterior draws, trees,
+nodes, daughters, features (`nodeTable()`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves()`) and points of a grid. The
+depth of a node is a count, 0 at the root. R's printed texts (`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1, and so does
+one result of the survival models: `record_time` of `WrapperModel::fitResults()`, R's position in the grid of times, from 1. Event types
+are codes (1, 2, ...), not indexes.
+
 ## Requirements and installing
 
 PHP 8.1 or later with the extension `ffi`; `gd` only for `Figure::image()`, OPcache only for preloading on a web server.

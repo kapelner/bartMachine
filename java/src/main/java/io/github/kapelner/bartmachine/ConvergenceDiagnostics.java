@@ -6,6 +6,8 @@ package io.github.kapelner.bartmachine;
  * The names and meanings of the {@link #values()} are listed at {@code bart_convergence_diagnostics()} in {@code bindings/c/bart.h}: a value
  * per quantity ({@code quantity}, {@code row}, {@code rhat}, {@code ess_bulk}, {@code ess_tail}, {@code flag}, {@code geweke_z_max},
  * {@code geweke_flag}, {@code geweke_z}) and the summaries {@code max_rhat}, {@code converged}, {@code num_chains}, ...
+ * As every index of this package, {@code row}, {@code rows} and {@code chains_f} count from 0 (NaN in {@code row} for a quantity that is not
+ * f(x)); the {@link #text()}, R's print(), numbers rows from 1 as R does.
  *
  * @param values the numbers
  * @param text R's printed text, line for line

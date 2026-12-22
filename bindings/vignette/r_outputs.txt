@@ -1,18 +1,18 @@
-##### line 505 (0.0 s) same
+##### line 539 (0.0 s) same
 library("bartMachine")
 set_bart_machine_num_cores(4)
 ----- vignette
 bartMachine now using 4 cores.
 ----- now
 bartMachine now using 4 cores.
-##### line 548 (0.0 s) same
+##### line 582 (0.0 s) same
 data("automobile", package = "bartMachine")
 automobile <- na.omit(automobile)
 y <- automobile$log_price
 X <- automobile; X$log_price <- NULL
 ----- vignette
 ----- now
-##### line 580 (0.1 s)
+##### line 614 (0.1 s)
 bart_machine <- bartMachine(X, y, seed = 1)
 ----- vignette
 bartMachine initializing with 50 trees...
@@ -23,7 +23,7 @@ evaluating in sample data...done
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. 
 evaluating in sample data...done
-##### line 599 (0.0 s)
+##### line 633 (0.0 s)
 bart_machine
 ----- vignette
 bartMachine v2.3.0 for regression
@@ -61,7 +61,7 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.03686 
 p-val for zero-mean noise: 0.98717 
 
-##### line 651 (0.5 s)
+##### line 685 (0.6 s)
 k_fold_cv(X, y, k_folds = 10, seed = 1)
 ----- vignette
 $L1_err
@@ -122,7 +122,7 @@ $folds
 [116]  5 10  4  8  9  1  2  7  8  1 10  8 10  1  8  2  9  8  1  3  3  3  6
 [139]  3  6  9  5  6  1 10  5  5 10  5  7  4  5  5  1  8  4  6 10  3 10
 
-##### line 690 (2277.3 s)
+##### line 725 (2277.3 s)
 rmses <- rmse_by_num_trees(bart_machine, num_trees = c(5, 10, 20, 30, 40,
     50, 100, 200, 500, 1000, 2000, 5000), num_replicates = 200)
 attr(rmses, "plot") + ggplot2::scale_x_log10()
@@ -177,7 +177,7 @@ num_trees = 5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000
 ..................................................
 ..................................................
 ..................................................
-##### line 737 (2.3 s)
+##### line 771 (2.6 s)
 bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 ----- vignette
 ...
@@ -206,7 +206,7 @@ bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 bartMachine initializing with 200 trees...
 Now building bartMachine for regression...Covariate importance prior ON. 
 evaluating in sample data...done
-##### line 761 (1.2 s)
+##### line 795 (1.3 s)
 k_fold_cv(X, y, k_folds = 10, k = 2, nu = 3, q = 0.99, num_trees = 200,
     seed = 1)
 ----- vignette
@@ -257,7 +257,7 @@ $folds
 [116]  5 10  4  8  9  1  2  7  8  1 10  8 10  1  8  2  9  8  1  3  3  3  6
 [139]  3  6  9  5  6  1 10  5  5 10  5  7  4  5  5  1  8  4  6 10  3 10
 
-##### line 776 (4.1 s) same
+##### line 810 (4.6 s) same
 bart_machine_alpha <- bartMachineCV(X, y, alpha_cvs = c(0.5, 0.95),
     seed = 1)
 cv_stats <- bart_machine_alpha$cv_stats
@@ -268,34 +268,76 @@ tapply(cv_stats[, "oos_error"], cv_stats[, "alpha"], min)
 ----- now
       0.5      0.95 
 0.1362750 0.1283312 
-##### line 828 (0.1 s) same
+##### line 862 (0.1 s) same
 predict(bart_machine_cv, X[1:7, ])
 ----- vignette
 [1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260
 ----- now
 [1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260
-##### line 851 (0.2 s) same
-check_bart_error_assumptions(bart_machine_cv)
+##### line 893 (0.4 s) same
+check_assumption_error_normality(bart_machine_cv)
 ----- vignette
 ----- now
-##### line 891 (4.8 s)
-linearity_test(X = X, y = y, seed = 1)$pval
+##### line 950 (0.6 s) same
+check_assumption_homoskedasticity(bart_machine_cv, seed = 1)
 ----- vignette
-[1] 0.00990099
+           test  statistic df    p_value   n
+1 breusch_pagan 45.5803200 33 0.07127775 160
+2         white  1.1537656  2 0.56164641 160
+3          bart  0.2003305 NA 0.49019608 160
 ----- now
-bartMachine initializing with 50 trees...
-Now building bartMachine for regression...Covariate importance prior ON. 
-evaluating in sample data...done
-bartMachine omnibus test for covariate importance
-..................................................
-..................................................
-p_val =  0.00990099 
-[1] 0.00990099
-##### line 911 (2.2 s) same
+           test  statistic df    p_value   n
+1 breusch_pagan 45.5803200 33 0.07127775 160
+2         white  1.1537656  2 0.56164641 160
+3          bart  0.2003305 NA 0.49019608 160
+##### line 1025 (0.3 s) same
+check_assumption_independence(bart_machine_cv, groups = "body_style", seed = 1)
+----- vignette
+         test structure    statistic df p_value   n
+1      groups    groups -0.000748279 NA   0.390 160
+2 bart_groups    groups  0.019265876 NA   0.575 160
+----- now
+         test structure    statistic df p_value   n
+1      groups    groups -0.000748279 NA   0.390 160
+2 bart_groups    groups  0.019265876 NA   0.575 160
+##### line 1039 (0.5 s) same
+set.seed(7)
+school <- rep(1 : 30, each = 10)
+X_students <- data.frame(hours = runif(300), prior = runif(300))
+score <- 10 * X_students$hours + 5 * X_students$prior +
+    rnorm(30, 0, 2)[school] + rnorm(300)
+students <- bartMachine(X_students, score, seed = 7, num_chains = 1,
+    verbose = FALSE)
+check_assumption_independence(students, groups = school, seed = 7)
+----- vignette
+         test structure statistic df p_value   n
+1      groups    groups 0.7593042 NA   0.005 300
+2 bart_groups    groups 0.7672892 NA   0.025 300
+----- now
+         test structure statistic df p_value   n
+1      groups    groups 0.7593042 NA   0.005 300
+2 bart_groups    groups 0.7672892 NA   0.025 300
+##### line 1061 (0.2 s) same
+X_school <- data.frame(X_students, school = factor(school))
+held_in <- rep(c(TRUE, TRUE, TRUE, TRUE, FALSE), 60)
+plain_s <- bartMachine(X_students[held_in, ], score[held_in], seed = 7,
+    num_chains = 1, verbose = FALSE)
+ri_s <- bartMachine(X_school[held_in, ], score[held_in], seed = 7,
+    random_intercepts = "school", num_chains = 1, verbose = FALSE)
+rmse <- function(m, newX) sqrt(mean((score[!held_in] - predict(m, newX[!held_in, ]))^2))
+round(c(plain = rmse(plain_s, X_students),
+    random_intercepts = rmse(ri_s, X_school)), 3)
+----- vignette
+            plain random_intercepts 
+            2.616             1.234 
+----- now
+            plain random_intercepts 
+            2.616             1.234 
+##### line 1087 (2.4 s) same
 plot_convergence_diagnostics(bart_machine_cv)
 ----- vignette
 ----- now
-##### line 972 (0.1 s)
+##### line 1147 (0.1 s)
 set.seed(12)
 X_fr <- data.frame(matrix(runif(500 * 10), ncol = 10))
 y_fr <- 10 * sin(pi * X_fr$X1 * X_fr$X2) + 20 * (X_fr$X3 - .5)^2 +
@@ -333,7 +375,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
 WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
-##### line 1086 (0.7 s)
+##### line 1261 (0.7 s)
 bart_machine_thin <- bartMachine(X_fr, y_fr, num_chains = 4,
     dispersed_starts = TRUE, thin = 20, seed = 1)
 diagnostics <- bart_machine_convergence_diagnostics(bart_machine_thin,
@@ -350,7 +392,7 @@ evaluating in sample data...done
   rhat ess_bulk ess_tail
 1 1.17    16.20    68.51
 2 1.05    63.85   596.95
-##### line 1136 (0.1 s) same
+##### line 1311 (0.1 s) same
 round(calc_credible_intervals(bart_machine_cv, X[100, ], 
     conf_level = 0.95), 2)
 ----- vignette
@@ -359,7 +401,7 @@ round(calc_credible_intervals(bart_machine_cv, X[100, ],
 ----- now
      ci_lower ci_upper
 [1,]     8.75     8.99
-##### line 1144 (0.1 s) same
+##### line 1319 (0.1 s) same
 round(calc_prediction_intervals(bart_machine_cv, X[100, ], 
     conf_level = 0.95), 2)
 ----- vignette
@@ -368,7 +410,7 @@ round(calc_prediction_intervals(bart_machine_cv, X[100, ],
 ----- now
      pi_lower pi_upper
 [1,]     8.66     9.07
-##### line 1175 (0.0 s) same
+##### line 1350 (0.0 s) same
 set.seed(13)
 X_test <- data.frame(matrix(runif(10000 * 10), ncol = 10))
 f_test <- 10 * sin(pi * X_test$X1 * X_test$X2) +
@@ -376,33 +418,33 @@ f_test <- 10 * sin(pi * X_test$X1 * X_test$X2) +
 y_test <- f_test + rnorm(10000)
 ----- vignette
 ----- now
-##### line 1182 (0.1 s) same
+##### line 1357 (0.2 s) same
 ci <- calc_credible_intervals(bart_machine_fr, X_test)
 mean(ci[, 1] <= f_test & f_test <= ci[, 2])
 ----- vignette
 [1] 0.9733
 ----- now
 [1] 0.9733
-##### line 1189 (0.4 s) same
+##### line 1364 (0.5 s) same
 pred <- calc_prediction_intervals(bart_machine_fr, X_test)
 mean(pred[, 1] <= y_test & y_test <= pred[, 2])
 ----- vignette
 [1] 0.9705
 ----- now
 [1] 0.9705
-##### line 1196 (0.7 s) same
+##### line 1371 (0.8 s) same
 plot_y_vs_yhat(bart_machine_fr, X_test[1:500, ], f_test[1:500],
     credible_intervals = TRUE)
 plot_y_vs_yhat(bart_machine_fr, X_test[1:500, ], y_test[1:500],
     prediction_intervals = TRUE)
 ----- vignette
 ----- now
-##### line 1283 (0.6 s)
+##### line 1458 (0.7 s)
 investigate_var_importance(bart_machine_cv, num_replicates = 20)
 ----- vignette
 ----- now
 ....................
-##### line 1312 (0.2 s)
+##### line 1487 (0.2 s)
 vi <- investigate_var_importance(bart_machine_cv, type = "trees",
     num_replicates = 5, plot = FALSE)
 round(head(vi$avg_var_props, 5), 3)
@@ -413,7 +455,7 @@ round(head(vi$avg_var_props, 5), 3)
 .....
  horsepower curb_weight       width    city_mpg      length 
       0.089       0.089       0.074       0.067       0.061 
-##### line 1415 (64.2 s)
+##### line 1597 (75.4 s)
 cov_importance_test(bart_machine_cv, covariates = "width")
 cov_importance_test(bart_machine_cv, covariates = "body_style")
 cov_importance_test(bart_machine_cv, covariates = c("width",
@@ -438,12 +480,25 @@ bartMachine omnibus test for covariate importance
 ..................................................
 ..................................................
 p_val =  0.00990099 
-##### line 1505 (0.6 s) same
+##### line 1655 (7.4 s)
+linearity_test(X = X, y = y, seed = 1)$pval
+----- vignette
+[1] 0.00990099
+----- now
+bartMachine initializing with 50 trees...
+Now building bartMachine for regression...Covariate importance prior ON. 
+evaluating in sample data...done
+bartMachine omnibus test for covariate importance
+..................................................
+..................................................
+p_val =  0.00990099 
+[1] 0.00990099
+##### line 1712 (0.9 s) same
 pd_plot(bart_machine_cv, j = "horsepower")
 pd_plot(bart_machine_cv, j = "stroke")
 ----- vignette
 ----- now
-##### line 1549 (0.1 s)
+##### line 1756 (0.1 s)
 data("automobile", package = "bartMachine")
 y <- automobile$log_price
 X <- automobile; X$log_price <- NULL
@@ -454,7 +509,7 @@ bart_machine <- bartMachine(X, y, use_missing_data = TRUE,
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. Missing data feature ON. Missingness used as covariates. 
 evaluating in sample data...done
-##### line 1562 (0.0 s)
+##### line 1769 (0.1 s)
 bart_machine
 ----- vignette
 bartMachine v2.3.0 for regression
@@ -494,14 +549,14 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.22953 
 p-val for zero-mean noise: 0.94426 
 
-##### line 1616 (0.1 s)
+##### line 1823 (0.1 s)
 bart_machine <- bartMachine(X, y, use_missing_data = TRUE, seed = 1)
 ----- vignette
 ----- now
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. Missing data feature ON. 
 evaluating in sample data...done
-##### line 1627 (0.0 s) same
+##### line 1834 (0.0 s) same
 x_star <- X[20, ]
 round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- vignette
@@ -510,7 +565,7 @@ round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- now
      ci_lower ci_upper
 [1,]     8.62      8.9
-##### line 1635 (0.0 s) same
+##### line 1842 (0.0 s) same
 is.na(x_star[c("curb_weight", "symboling")]) <- TRUE
 round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- vignette
@@ -519,7 +574,7 @@ round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- now
      ci_lower ci_upper
 [1,]     8.61     9.31
-##### line 1665 (1.8 s)
+##### line 1872 (2.1 s)
 vs <- var_selection_by_permute(bart_machine, bottom_margin = 10)
 vs$important_vars_local_names
 ----- vignette
@@ -535,19 +590,19 @@ vs$important_vars_local_names
 [3] "city_mpg"               "wheel_base"            
 [5] "width"                  "body_style_convertible"
 [7] "engine_type_ohc"        "engine_type_l"         
-##### line 1672 (0.0 s) same
+##### line 1882 (0.0 s) same
 vs$important_vars_global_max_names
 ----- vignette
 [1] "horsepower"  "curb_weight"
 ----- now
 [1] "horsepower"  "curb_weight"
-##### line 1678 (0.0 s) same
+##### line 1888 (0.0 s) same
 vs$important_vars_global_se_names
 ----- vignette
 [1] "horsepower"             "body_style_convertible"
 ----- now
 [1] "horsepower"             "body_style_convertible"
-##### line 1725 (8.4 s)
+##### line 1935 (7.9 s)
 var_selection_by_permute_cv(bart_machine)
 ----- vignette
 cross-validation of the selection rules in 5 folds
@@ -586,13 +641,13 @@ $important_vars_cv
 [5] "horsepower"             "length"                
 [7] "peak_rpm"               "width"                 
 
-##### line 1773 (0.0 s) same
+##### line 1986 (0.0 s) same
 p <- 5
 p0 <- 95
 prior <- c(rep(10, times = p), rep(1, times = p0))
 ----- vignette
 ----- now
-##### line 1784 (0.0 s) same
+##### line 1997 (0.0 s) same
 gen_friedman_data = function(n, p, sigma){
     if (p < 5){stop("p must be greater than or equal to 5")}
     X <- matrix(runif(n * p), nrow = n, ncol = p)
@@ -612,7 +667,7 @@ Xtest <- fr_data[, 2:101]
 ytest <- fr_data$y
 ----- vignette
 ----- now
-##### line 1811 (0.1 s)
+##### line 2024 (0.1 s)
 bart_machine <- bartMachine(X, y, sparse = FALSE, seed = 1)
 bart_machine_informed <- bartMachine(X, y, cov_prior_vec = prior,
     sparse = FALSE, seed = 1)
@@ -627,13 +682,13 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. 
 evaluating in sample data...done
 [1] 1.570589
-##### line 1820 (0.0 s) same
+##### line 2033 (0.0 s) same
 bart_predict_for_test_data(bart_machine_informed, Xtest, ytest)$rmse
 ----- vignette
 [1] 1.247462
 ----- now
 [1] 1.247462
-##### line 1838 (0.1 s)
+##### line 2051 (0.1 s)
 bart_machine_sparse <- bartMachine(X, y, sparse = TRUE, seed = 1)
 bart_predict_for_test_data(bart_machine_sparse, Xtest, ytest)$rmse
 ----- vignette
@@ -643,7 +698,7 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 [1] 1.230399
-##### line 1845 (0.0 s) same
+##### line 2058 (0.0 s) same
 round(sort(bart_machine_sparse$fit$split_probs, decreasing = TRUE)[1:7], 3)
 ----- vignette
    X1    X2    X4    X3    X5   X14    X7 
@@ -651,7 +706,7 @@ round(sort(bart_machine_sparse$fit$split_probs, decreasing = TRUE)[1:7], 3)
 ----- now
    X1    X2    X4    X3    X5   X14    X7 
 0.284 0.253 0.158 0.142 0.089 0.007 0.007 
-##### line 1897 (0.7 s)
+##### line 2110 (0.8 s)
 set.seed(12)
 fr_data <- gen_friedman_data(500, 10, sigma)
 y <- fr_data$y
@@ -665,7 +720,7 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 .........................
-##### line 1960 (0.1 s)
+##### line 2173 (0.1 s)
 fr_data <- gen_friedman_data(1000, 10, sigma)
 Xtest <- fr_data[, 2:11]
 ytest <- fr_data$y
@@ -679,13 +734,13 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 [1] 1.218388
-##### line 1971 (0.0 s) same
+##### line 2184 (0.0 s) same
 bart_predict_for_test_data(bart_machine_constrained, Xtest, ytest)$rmse
 ----- vignette
 [1] 1.181743
 ----- now
 [1] 1.181743
-##### line 1997 (0.1 s)
+##### line 2210 (0.1 s)
 set.seed(2)
 gen_heavy_tailed_data <- function(n) {
     X <- data.frame(matrix(exp(2 * rnorm(n * 3)), ncol = 3))
@@ -707,13 +762,13 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Split point grid ON (num_cuts = 100). 
 evaluating in sample data...done
 [1] 42.26121
-##### line 2013 (0.0 s) same
+##### line 2226 (0.0 s) same
 bart_predict_for_test_data(bart_machine_grid, test$X, test$y)$rmse
 ----- vignette
 [1] 36.35189
 ----- now
 [1] 36.35189
-##### line 2043 (0.1 s) same
+##### line 2256 (0.1 s) same
 set.seed(1)
 n <- 300
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n),
@@ -731,13 +786,13 @@ quantile(lp$beta[, "x1"], c(0.025, 0.5, 0.975))
 ----- now
     2.5%      50%    97.5% 
 2.806565 2.961763 3.117467 
-##### line 2060 (0.0 s) same
+##### line 2273 (0.0 s) same
 round(cor(b, colMeans(lp$random_intercepts)), 3)
 ----- vignette
 [1] 0.999
 ----- now
 [1] 0.999
-##### line 2083 (0.3 s) same
+##### line 2296 (0.2 s) same
 set.seed(2)
 n <- 400
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -761,7 +816,7 @@ naive 1.12 1.85 2.29
 truth 1.20 2.00 2.80
 aft   1.11 2.03 2.80
 naive 1.12 1.85 2.29
-##### line 2115 (0.0 s) same
+##### line 2328 (0.0 s) same
 curves <- bart_machine_aft_survival(aft, grid, times = c(5, 10, 20, 40))
 round(curves$survival, 3)
 ----- vignette
@@ -774,7 +829,7 @@ round(curves$survival, 3)
 [1,] 0.058 0.000 0.000 0.000
 [2,] 0.907 0.192 0.001 0.000
 [3,] 1.000 0.940 0.273 0.003
-##### line 2125 (0.0 s) same
+##### line 2338 (0.0 s) same
 curves$median_survival
 ----- vignette
    estimate     lower     upper
@@ -786,7 +841,7 @@ curves$median_survival
 1  3.049146  2.490416  3.664041
 2  7.581713  6.354699  9.220342
 3 16.441463 13.348138 20.547744
-##### line 2165 (0.4 s) same
+##### line 2378 (0.5 s) same
 set.seed(3)
 n <- 500
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -803,7 +858,7 @@ round(predict(ord, data.frame(x1 = c(0.1, 0.9), x2 = 0.5)), 3)
      poor  fair  good excellent
 [1,] 0.44 0.364 0.166     0.030
 [2,] 0.01 0.082 0.290     0.618
-##### line 2180 (0.0 s) same
+##### line 2393 (0.0 s) same
 round(colMeans(get_cutpoints(ord)), 2)
 ----- vignette
  c_1  c_2  c_3 
@@ -811,7 +866,7 @@ round(colMeans(get_cutpoints(ord)), 2)
 ----- now
  c_1  c_2  c_3 
 0.00 1.05 2.12 
-##### line 2203 (0.9 s) same
+##### line 2416 (1.0 s) same
 set.seed(4)
 n <- 500
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -824,7 +879,7 @@ round(bart_machine_get_sd_posterior(het, new)$sd_hat, 2)
 [1] 0.16 0.60 0.96
 ----- now
 [1] 0.16 0.60 0.96
-##### line 2216 (0.0 s) same
+##### line 2429 (0.0 s) same
 round(calc_prediction_intervals(het, new), 2)
 ----- vignette
      pi_lower pi_upper
@@ -836,7 +891,73 @@ round(calc_prediction_intervals(het, new), 2)
 [1,]     1.50     2.73
 [2,]     0.83     3.45
 [3,]     0.16     4.13
-##### line 2245 (0.6 s) same
+##### line 2450 (1.0 s) same
+set.seed(6)
+f <- function(X) 5 * X$x1 + 3 * X$x2
+s <- function(X) 0.05 + 2.5 * X$x1^2
+X_train <- data.frame(x1 = runif(500), x2 = runif(500), x3 = runif(500))
+X_test <- data.frame(x1 = runif(2000), x2 = runif(2000), x3 = runif(2000))
+y_train <- f(X_train) + rnorm(500, 0, s(X_train))
+y_test <- f(X_test) + rnorm(2000, 0, s(X_test))
+plain <- bartMachine(X_train, y_train, seed = 6, num_chains = 1,
+    verbose = FALSE)
+het <- bartMachine(X_train, y_train, heteroskedastic = TRUE, seed = 6,
+    num_chains = 1, verbose = FALSE)
+----- vignette
+----- now
+##### line 2491 (0.2 s) same
+error <- function(m) sqrt(mean((f(X_test) - predict(m, X_test))^2))
+round(c(plain = error(plain), heteroskedastic = error(het)), 3)
+----- vignette
+          plain heteroskedastic
+          0.504           0.302
+----- now
+          plain heteroskedastic 
+          0.504           0.302 
+##### line 2506 (4.0 s) same
+noise <- cut(s(X_test), quantile(s(X_test), 0:3 / 3),
+    include.lowest = TRUE, labels = c("low", "middle", "high"))
+coverage <- function(m){
+    pi <- calc_prediction_intervals(m, X_test)
+    tapply(y_test >= pi[, "pi_lower"] & y_test <= pi[, "pi_upper"], noise, mean)
+  }
+round(rbind(plain = coverage(plain), heteroskedastic = coverage(het)), 3)
+----- vignette
+                  low middle  high
+plain           1.000  0.992 0.711
+heteroskedastic 0.946  0.973 0.906
+----- now
+                  low middle  high
+plain           1.000  0.992 0.711
+heteroskedastic 0.946  0.973 0.906
+##### line 2529 (0.5 s) same
+check_assumption_homoskedasticity(plain, seed = 6)
+----- vignette
+           test  statistic df      p_value   n
+1 breusch_pagan 98.6986820  3 2.959951e-21 500
+2         white 74.8543705  2 5.566471e-17 500
+3          bart  0.5242429 NA 1.960784e-02 500
+----- now
+           test  statistic df      p_value   n
+1 breusch_pagan 98.6986820  3 2.959951e-21 500
+2         white 74.8543705  2 5.566471e-17 500
+3          bart  0.5242429 NA 1.960784e-02 500
+##### line 2543 (0.6 s) same
+y_flat <- f(X_train) + rnorm(500, 0, 1)
+plain_flat <- bartMachine(X_train, y_flat, seed = 6, num_chains = 1,
+    verbose = FALSE)
+check_assumption_homoskedasticity(plain_flat, seed = 6)
+----- vignette
+           test statistic df   p_value   n
+1 breusch_pagan 1.1065051  3 0.7755040 500
+2         white 2.0114700  2 0.3657757 500
+3          bart 0.1661536 NA 0.5098039 500
+----- now
+           test statistic df   p_value   n
+1 breusch_pagan 1.1065051  3 0.7755040 500
+2         white 2.0114700  2 0.3657757 500
+3          bart 0.1661536 NA 0.5098039 500
+##### line 2573 (1.2 s) same
 set.seed(5)
 n <- 500
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -852,14 +973,14 @@ round(quantile(bcf$ate_draws, c(0.025, 0.5, 0.975)), 2)
 ----- now
  2.5%   50% 97.5% 
  1.87  1.96  2.05 
-##### line 2260 (0.0 s) same
+##### line 2588 (0.0 s) same
 round(bcf_effects(bcf, data.frame(x1 = 0.5, x2 = c(0.1, 0.9)),
     propensity = c(0.5, 0.5))$cate, 2)
 ----- vignette
 [1] 1.00 2.75
 ----- now
 [1] 1.00 2.75
-##### line 2285 (0.6 s) same
+##### line 2613 (1.2 s) same
 bart_machine_arr <- bartMachineArr(bart_machine, R = 10)
 y_hat_arr <- predict_bartMachineArr(bart_machine_arr, Xtest)
 sqrt(mean((y_hat_arr - ytest)^2))
@@ -867,7 +988,7 @@ sqrt(mean((y_hat_arr - ytest)^2))
 [1] 1.187795
 ----- now
 [1] 1.187795
-##### line 2309 (0.1 s)
+##### line 2637 (0.3 s)
 bart_machine <- bartMachine(X, y, seed = 1)
 saveRDS(bart_machine, "bart_demo.rds")
 ----- vignette
@@ -875,7 +996,7 @@ saveRDS(bart_machine, "bart_demo.rds")
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
-##### line 2319 (0.0 s) same
+##### line 2647 (0.0 s) same
 library("bartMachine")
 bart_machine <- readRDS("bart_demo.rds")
 predict(bart_machine, X[1:4, ])
@@ -883,7 +1004,7 @@ predict(bart_machine, X[1:4, ])
 [1] 11.793451 22.800002 17.371068  4.943553
 ----- now
 [1] 11.793451 22.800002 17.371068  4.943553
-##### line 2342 (0.2 s) same
+##### line 2670 (0.4 s) same
 bart_machine_export(bart_machine, "bart_demo_export.rds")
 str(readRDS("bart_demo_export.rds"), max.level = 1)
 ----- vignette
@@ -912,7 +1033,7 @@ List of 11
  $ samples       :'data.frame':	1000 obs. of  2 variables:
  $ in_sample     :List of 6
  $ settings      :List of 27
-##### line 2396 (0.1 s) same
+##### line 2724 (0.2 s) same
 bart_machine_save(bart_machine, "bart_demo.bart")
 file.size("bart_demo.bart") / 1e6
 loaded <- bart_machine_load("bart_demo.bart")
@@ -923,7 +1044,7 @@ identical(predict(loaded, X[1:4, ]), predict(bart_machine, X[1:4, ]))
 ----- now
 [1] 1.29143
 [1] TRUE
-##### line 2480 (0.2 s)
+##### line 2808 (0.3 s)
 set_bart_machine_num_cores(4)
 bm4 <- bartMachine(X, y, num_chains = 4, seed = 1)
 set_bart_machine_num_cores(1)
@@ -941,7 +1062,7 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 [1] TRUE
-##### line 2533 (1.3 s)
+##### line 2861 (3.4 s)
 set_bart_machine_num_cores(4)
 data("Pima.te", package = "MASS")
 X <- data.frame(Pima.te[, -8])
@@ -949,133 +1070,133 @@ y <- Pima.te[, 8]
 bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 ----- vignette
 ...
-  bartMachine CV win: k: 2 m: 50 
+  bartMachine CV win: k: 2 m: 200 
 ----- now
 bartMachine now using 4 cores.
   bartMachine CV try: k: 2 m: 50 
   bartMachine CV try: k: 2 m: 200 
 ..........
-  bartMachine CV win: k: 2 m: 50 
-bartMachine initializing with 50 trees...
+  bartMachine CV win: k: 2 m: 200 
+bartMachine initializing with 200 trees...
 Now building bartMachine for classification where "No" is considered the target level...
 evaluating in sample data...done
-##### line 2544 (0.0 s)
+##### line 2872 (0.0 s)
 bart_machine_cv
 ----- vignette
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
+split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
 ----- now
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
 
-##### line 2571 (0.0 s) same
+##### line 2899 (0.0 s) same
 round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
 ----- vignette
      k num_trees oos_error
-[1,] 2        50    0.1559
-[2,] 2       200    0.1569
+[1,] 2       200    0.1577
+[2,] 2        50    0.1580
 ----- now
      k num_trees oos_error
-[1,] 2        50    0.1559
-[2,] 2       200    0.1569
-##### line 2609 (0.1 s)
+[1,] 2       200    0.1577
+[2,] 2        50    0.1580
+##### line 2939 (0.2 s)
 bartMachine(X, y, prob_rule_class = 0.7, seed = 1)
 ----- vignette
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
+split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       177.000        46.000        0.206
-actual Yes       13.000        96.000        0.119
-use errors        0.068         0.324        0.178
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
 ----- now
 bartMachine initializing with 50 trees...
 Now building bartMachine for classification where "No" is considered the target level...
 evaluating in sample data...done
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       177.000        46.000        0.206
-actual Yes       13.000        96.000        0.119
-use errors        0.068         0.324        0.178
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
 
-##### line 2639 (0.6 s) same
+##### line 2969 (1.6 s) same
 oos_stats <- k_fold_cv(X, y, k_folds = 10, seed = 1)
 oos_stats$confusion_matrix
 ----- vignette
            predicted No predicted Yes model errors
-actual No       199.000        24.000        0.108
-actual Yes       46.000        63.000        0.422
-use errors        0.188         0.276        0.211
+actual No       197.000        26.000        0.117
+actual Yes       49.000        60.000        0.450
+use errors        0.199         0.302        0.226
 ----- now
            predicted No predicted Yes model errors
-actual No       199.000        24.000        0.108
-actual Yes       46.000        63.000        0.422
-use errors        0.188         0.276        0.211
-##### line 2649 (0.0 s)
+actual No       197.000        26.000        0.117
+actual Yes       49.000        60.000        0.450
+use errors        0.199         0.302        0.226
+##### line 2979 (0.0 s)
 oos_stats[c("brier_score", "log_loss")]
 ----- vignette
 $brier_score
-[1] 0.1504092
+[1] 0.148596
 
 $log_loss
-[1] 0.4653977
+[1] 0.4595751
 ----- now
 $brier_score
-[1] 0.1504092
+[1] 0.148596
 
 $log_loss
-[1] 0.4653977
+[1] 0.4595751
 
-##### line 2670 (0.0 s)
+##### line 3000 (0.1 s)
 round(predict(bart_machine_cv, X[1 : 2, ], type = "prob"), 3)
 ----- vignette
-[1] 0.410 0.892
+[1] 0.363 0.902
 ----- now
 predicting probabilities where "No" is considered the target level...
-[1] 0.410 0.892
-##### line 2676 (0.0 s) same
+[1] 0.363 0.902
+##### line 3006 (0.0 s) same
 predict(bart_machine_cv, X[1:2, ], type = "class")
 ----- vignette
 [1] Yes No 
@@ -1083,29 +1204,29 @@ Levels: No Yes
 ----- now
 [1] Yes No 
 Levels: No Yes
-##### line 2698 (6.5 s)
+##### line 3029 (51.6 s)
 cov_importance_test(bart_machine_cv, covariates = "age")
 ----- vignette
 ----- now
 bartMachine test for importance of covariate(s): age 
 ..................................................
 ..................................................
-p_val =  0.00990099 
-##### line 2720 (0.2 s) same
+p_val =  0.07920792 
+##### line 3051 (0.3 s) same
 pd_plot(bart_machine_cv, j = "glu")
 ----- vignette
 ----- now
-##### line 2746 (0.0 s) same
+##### line 3077 (0.1 s) same
 round(calc_credible_intervals(bart_machine_cv, X[1:2, ]), 3)
 ----- vignette
      ci_lower ci_upper
-[1,]    0.136    0.737
-[2,]    0.712    0.990
+[1,]    0.106    0.697
+[2,]    0.698    0.990
 ----- now
      ci_lower ci_upper
-[1,]    0.136    0.737
-[2,]    0.712    0.990
-##### line 2789 (0.2 s) same
+[1,]    0.106    0.697
+[2,]    0.698    0.990
+##### line 3120 (0.2 s) same
 set.seed(1)
 train = sample(150, 100)
 mc = bartMachine(iris[train, 1:4], iris$Species[train],
@@ -1122,7 +1243,7 @@ round(predict(mc, iris[-train, 1:4][c(1, 20, 40), ]), 3)
 [1,]  0.967      0.032     0.001
 [2,]  0.024      0.916     0.060
 [3,]  0.007      0.060     0.933
-##### line 2803 (0.0 s) same
+##### line 3134 (0.0 s) same
 test = bart_predict_for_test_data(mc, iris[-train, 1:4],
     iris$Species[-train])
 round(unlist(test[c("misclassification_error", "brier_score",
@@ -1133,24 +1254,24 @@ misclassification_error             brier_score                log_loss
 ----- now
 misclassification_error             brier_score                log_loss 
                   0.040                   0.059                   0.142 
-##### line 2852 (8.7 s) same
+##### line 3183 (11.0 s) same
 cv = bartMachineCV(iris[train, 1:4], iris$Species[train],
     num_trees_cvs = c(20, 50), k_cvs = c(1, 2), k_folds = 3, seed = 1,
     num_chains = 1, verbose = FALSE)
 round(cv$cv_stats[, c("k", "num_trees", "brier_score", "log_loss")], 3)
 ----- vignette
      k num_trees brier_score log_loss
-[1,] 1        50       0.090    0.177
-[2,] 2        50       0.094    0.192
-[3,] 1        20       0.106    0.189
-[4,] 2        20       0.114    0.217
+[1,] 1        50       0.093    0.180
+[2,] 2        50       0.099    0.201
+[3,] 1        20       0.111    0.191
+[4,] 2        20       0.113    0.215
 ----- now
      k num_trees brier_score log_loss
-[1,] 1        50       0.090    0.177
-[2,] 2        50       0.094    0.192
-[3,] 1        20       0.106    0.189
-[4,] 2        20       0.114    0.217
-##### line 2865 (3.6 s) same
+[1,] 1        50       0.093    0.180
+[2,] 2        50       0.099    0.201
+[3,] 1        20       0.111    0.191
+[4,] 2        20       0.113    0.215
+##### line 3196 (3.3 s) same
 mc = bartMachine(iris[train, 1:4], iris$Species[train], seed = 1,
     num_chains = 1, verbose = FALSE)
 pd = pd_plot(mc, j = "Petal.Length", levs = c(0.1, 0.5, 0.9),
@@ -1166,7 +1287,7 @@ round(pd$bart_avg_predictions_by_quantile, 3)
 [1,]  0.378      0.421     0.201
 [2,]  0.323      0.475     0.202
 [3,]  0.276      0.142     0.582
-##### line 2878 (20.4 s) same
+##### line 3209 (19.4 s) same
 imp = cov_importance_test(mc, covariates = "Petal.Width",
     num_permutations = 20, plot = FALSE, verbose = FALSE)
 imp$pval
@@ -1174,7 +1295,7 @@ imp$pval
 [1] 0.04761905
 ----- now
 [1] 0.04761905
-##### line 2927 (0.2 s) same
+##### line 3258 (0.2 s) same
 set.seed(1)
 n <- 500
 X <- data.frame(x1 = rnorm(n), x2 = runif(n))
@@ -1185,55 +1306,55 @@ causal
 ----- vignette
 bartMachine causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 7 units
+overlap rule "sd" flags 11 units
 
  estimand estimate     sd lower_95 upper_95   n
-      ATE    1.299 0.1027    1.092    1.498 500
-      ATT    1.307 0.1097    1.089    1.517 263
-      ATC    1.290 0.1082    1.081    1.509 237
+      ATE    1.285 0.1055    1.086    1.484 500
+      ATT    1.303 0.1133    1.080    1.522 263
+      ATC    1.265 0.1114    1.050    1.477 237
 ----- now
 bartMachine causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 7 units
+overlap rule "sd" flags 11 units
 
  estimand estimate     sd lower_95 upper_95   n
-      ATE    1.299 0.1027    1.092    1.498 500
-      ATT    1.307 0.1097    1.089    1.517 263
-      ATC    1.290 0.1082    1.081    1.509 237
-##### line 2960 (0.0 s) same
+      ATE    1.285 0.1055    1.086    1.484 500
+      ATT    1.303 0.1133    1.080    1.522 263
+      ATC    1.265 0.1114    1.050    1.477 237
+##### line 3291 (0.0 s) same
 generics::tidy(causal)
 ----- vignette
   term estimate std.error conf.low conf.high   n
-1  ATE 1.298856 0.1027012 1.091851  1.498197 500
-2  ATT 1.307159 0.1096629 1.089061  1.516982 263
-3  ATC 1.289643 0.1081605 1.080963  1.509333 237
+1  ATE 1.284945 0.1055155 1.085628  1.484092 500
+2  ATT 1.302571 0.1133435 1.079901  1.521823 263
+3  ATC 1.265386 0.1114281 1.050448  1.477195 237
 ----- now
   term estimate std.error conf.low conf.high   n
-1  ATE 1.298856 0.1027012 1.091851  1.498197 500
-2  ATT 1.307159 0.1096629 1.089061  1.516982 263
-3  ATC 1.289643 0.1081605 1.080963  1.509333 237
-##### line 2978 (0.7 s)
+1  ATE 1.284945 0.1055155 1.085628  1.484092 500
+2  ATT 1.302571 0.1133435 1.079901  1.521823 263
+3  ATC 1.265386 0.1114281 1.050448  1.477195 237
+##### line 3309 (0.8 s)
 bart_machine_causal(X, z, y, method = "bcf", seed = 1)
 ----- vignette
 bartMachine causal effects of a binary treatment by a Bayesian causal
 forest (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 22 units
+overlap rule "sd" flags 33 units
 
- estimand estimate     sd lower_95 upper_95   n
-      ATE    1.270 0.1068    1.064    1.478 500
-      ATT    1.286 0.1161    1.054    1.518 263
-      ATC    1.252 0.1130    1.042    1.473 237
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.283 0.09757    1.094    1.473 500
+      ATT    1.302 0.10416    1.094    1.506 263
+      ATC    1.261 0.11016    1.054    1.480 237
 ----- now
 bartMachine causal effects of a binary treatment by a Bayesian causal forest (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 22 units
+overlap rule "sd" flags 33 units
 
- estimand estimate     sd lower_95 upper_95   n
-      ATE    1.270 0.1068    1.064    1.478 500
-      ATT    1.286 0.1161    1.054    1.518 263
-      ATC    1.252 0.1130    1.042    1.473 237
-##### line 3008 (0.3 s) same
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.283 0.09757    1.094    1.473 500
+      ATT    1.302 0.10416    1.094    1.506 263
+      ATC    1.261 0.11016    1.054    1.480 237
+##### line 3339 (0.4 s) same
 lung <- survival::lung
 lung <- na.omit(lung[, c("time", "status", "age", "sex", "ph.ecog")])
 X <- lung[, c("age", "sex", "ph.ecog")]
@@ -1244,42 +1365,42 @@ curves <- predict(surv, new, rmst_horizon = 365)
 round(curves$survival[, 1:6], 3)
 ----- vignette
         53    81   107   145   167   181
-[1,] 0.939 0.881 0.828 0.775 0.724 0.679
-[2,] 0.970 0.939 0.911 0.880 0.851 0.824
+[1,] 0.937 0.880 0.824 0.771 0.722 0.677
+[2,] 0.969 0.938 0.907 0.877 0.849 0.822
 ----- now
         53    81   107   145   167   181
-[1,] 0.939 0.881 0.828 0.775 0.724 0.679
-[2,] 0.970 0.939 0.911 0.880 0.851 0.824
-##### line 3023 (0.0 s) same
+[1,] 0.937 0.880 0.824 0.771 0.722 0.677
+[2,] 0.969 0.938 0.907 0.877 0.849 0.822
+##### line 3354 (0.0 s) same
 curves$median_survival
 ----- vignette
   estimate lower upper
 1      284   210   363
-2      457   332   624
+2      457   301   624
 ----- now
   estimate lower upper
 1      284   210   363
-2      457   332   624
-##### line 3031 (0.0 s) same
+2      457   301   624
+##### line 3362 (0.0 s) same
 round(curves$rmst, 1)
 ----- vignette
   estimate   sd lower upper
-1    257.5 15.6 226.9 287.0
-2    301.4 14.5 271.4 328.3
+1    256.0 15.2 224.5 286.2
+2    300.7 15.4 267.9 327.9
 ----- now
   estimate   sd lower upper
-1    257.5 15.6 226.9 287.0
-2    301.4 14.5 271.4 328.3
-##### line 3050 (0.3 s) same
+1    256.0 15.2 224.5 286.2
+2    300.7 15.4 267.9 327.9
+##### line 3381 (0.4 s) same
 hr <- bart_machine_hazard_ratio(surv, transform(X, sex = 2), transform(X, sex = 1))
 tail(hr, 1)
 ----- vignette
       time  estimate    median     lower     upper
-21 average 0.6878696 0.6786875 0.5031516 0.9258533
+21 average 0.6695904 0.6610069 0.5015585 0.8777568
 ----- now
       time  estimate    median     lower     upper
-21 average 0.6878696 0.6786875 0.5031516 0.9258533
-##### line 3072 (0.6 s)
+21 average 0.6695904 0.6610069 0.5015585 0.8777568
+##### line 3403 (0.9 s)
 set.seed(2)
 n <- 400
 X <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1295,28 +1416,28 @@ round(pred$incidence[, c(5, 10, 15), ], 3)
 , , event_1
 
       0.6254741  1.6173695 12.7674382
-[1,]      0.324      0.660      0.846
-[2,]      0.132      0.235      0.303
+[1,]      0.332      0.633      0.814
+[2,]      0.120      0.223      0.291
 
 , , event_2
 
       0.6254741  1.6173695 12.7674382
-[1,]      0.054      0.099      0.144
-[2,]      0.297      0.546      0.689
+[1,]      0.062      0.112      0.169
+[2,]      0.267      0.531      0.700
 ----- now
 , , event_1
 
       0.6254741  1.6173695 12.7674382
-[1,]      0.324      0.660      0.846
-[2,]      0.132      0.235      0.303
+[1,]      0.332      0.633      0.814
+[2,]      0.120      0.223      0.291
 
 , , event_2
 
       0.6254741  1.6173695 12.7674382
-[1,]      0.054      0.099      0.144
-[2,]      0.297      0.546      0.689
+[1,]      0.062      0.112      0.169
+[2,]      0.267      0.531      0.700
 
-##### line 3109 (0.9 s) same
+##### line 3440 (1.2 s) same
 set.seed(3)
 n <- 200
 X <- data.frame(x = runif(n))
@@ -1329,15 +1450,15 @@ round(head(cbind(x = X$x, end_time, observed = lengths(event_times),
     expected), 3), 3)
 ----- vignette
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.883 0.165 0.545 1.198
-2 0.808       29        2    3.689 0.297 3.131 4.301
-3 0.385       42        1    2.184 0.335 1.459 2.857
+1 0.168       23        1    0.828 0.161 0.499 1.133
+2 0.808       29        2    3.651 0.377 2.955 4.391
+3 0.385       42        1    2.121 0.393 1.281 2.857
 ----- now
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.883 0.165 0.545 1.198
-2 0.808       29        2    3.689 0.297 3.131 4.301
-3 0.385       42        1    2.184 0.335 1.459 2.857
-##### line 3143 (0.1 s) same
+1 0.168       23        1    0.828 0.161 0.499 1.133
+2 0.808       29        2    3.651 0.377 2.955 4.391
+3 0.385       42        1    2.121 0.393 1.281 2.857
+##### line 3474 (0.2 s) same
 set.seed(4)
 n <- 500
 X <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1346,13 +1467,13 @@ hurdle <- bart_machine_hurdle(X, y, seed = 1)
 round(predict(hurdle, data.frame(x1 = c(0.1, 0.9), x2 = 0.5))$summary, 3)
 ----- vignette
   y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1 1.407    0.632    2.599        0    9.076     0.741         5.417
-2 3.351    2.293    4.765        0    9.533     0.183         4.102
+1 1.379    0.589    2.453        0    9.013     0.745         5.417
+2 3.309    2.354    4.550        0    9.544     0.192         4.102
 ----- now
   y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1 1.407    0.632    2.599        0    9.076     0.741         5.417
-2 3.351    2.293    4.765        0    9.533     0.183         4.102
-##### line 3186 (0.2 s) same
+1 1.379    0.589    2.453        0    9.013     0.745         5.417
+2 3.309    2.354    4.550        0    9.544     0.192         4.102
+##### line 3517 (0.3 s) same
 set.seed(5)
 n <- 500
 X <- data.frame(x1 = rnorm(n), x2 = runif(n))
@@ -1365,21 +1486,21 @@ causal <- bart_machine_causal(X, z, y, seed = 1, use_missing_data = TRUE,
 causal$estimates
 ----- vignette
   estimand estimate        sd    lower    upper   n
-1      ATE 1.463629 0.1083797 1.245276 1.684756 500
-2      ATT 1.463629 0.1083797 1.245276 1.684756 247
-3      ATC 1.463629 0.1083797 1.245276 1.684756 253
+1      ATE 1.476154 0.1073488 1.269804 1.679612 500
+2      ATT 1.476154 0.1073488 1.269804 1.679612 247
+3      ATC 1.476154 0.1073488 1.269804 1.679612 253
 ----- now
   estimand estimate        sd    lower    upper   n
-1      ATE 1.463629 0.1083797 1.245276 1.684756 500
-2      ATT 1.463629 0.1083797 1.245276 1.684756 247
-3      ATC 1.463629 0.1083797 1.245276 1.684756 253
-##### line 3204 (0.0 s) same
+1      ATE 1.476154 0.1073488 1.269804 1.679612 500
+2      ATT 1.476154 0.1073488 1.269804 1.679612 247
+3      ATC 1.476154 0.1073488 1.269804 1.679612 253
+##### line 3535 (0.0 s) same
 range(causal$cate$estimate)
 ----- vignette
-[1] 1.463629 1.463629
+[1] 1.476154 1.476154
 ----- now
-[1] 1.463629 1.463629
-##### line 3373 (0.1 s) same
+[1] 1.476154 1.476154
+##### line 3704 (0.1 s) same
 bart_machine_save(bart_machine, "bart_demo.bart")
 write.csv(bart_machine$X[1:4, ], "x_new.csv", row.names = FALSE)
 predict(bart_machine, read.csv("x_new.csv"))
@@ -1387,7 +1508,7 @@ predict(bart_machine, read.csv("x_new.csv"))
 [1] 11.786411 22.810381 17.655042  4.929971
 ----- now
 [1] 11.786411 22.810381 17.655042  4.929971
-##### line 3462 (0.2 s)
+##### line 3797 (0.2 s)
 library("bartMachine"); library("bartMan"); library("bartXViz")
 set.seed(1)
 n <- 200
@@ -1401,7 +1522,7 @@ bm <- bartMachine(X, y, num_trees = 20, num_burn_in = 200,
 bartMachine initializing with 20 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
-##### line 3485 (12.4 s)
+##### line 3820 (12.5 s)
 trees <- extractTreeData(model = bm, data = X)
 head(trees$structure[, c("var", "splitValue", "terminal", "leafValue",
     "iteration", "treeNum")])
@@ -1416,8 +1537,632 @@ head(trees$structure[, c("var", "splitValue", "terminal", "leafValue",
 5 <NA>      NA     TRUE       -0.124          1       1
 6 x4         0.858 FALSE      NA              1       2
 ----- now
-  |                                                                         |                                                                 |   0%  |                                                                         |                                                                 |   1%  |                                                                         |=                                                                |   1%  |                                                                         |=                                                                |   2%  |                                                                         |==                                                               |   2%  |                                                                         |==                                                               |   3%  |                                                                         |==                                                               |   4%  |                                                                         |===                                                              |   4%  |                                                                         |===                                                              |   5%  |                                                                         |====                                                             |   6%  |                                                                         |====                                                             |   7%  |                                                                         |=====                                                            |   7%  |                                                                         |=====                                                            |   8%  |                                                                         |======                                                           |   9%  |                                                                         |======                                                           |  10%  |                                                                         |=======                                                          |  10%  |                                                                         |=======                                                          |  11%  |                                                                         |========                                                         |  12%  |                                                                         |========                                                         |  13%  |                                                                         |=========                                                        |  13%  |                                                                         |=========                                                        |  14%  |                                                                         |==========                                                       |  15%  |                                                                         |==========                                                       |  16%  |                                                                         |===========                                                      |  16%  |                                                                         |===========                                                      |  17%  |                                                                         |===========                                                      |  18%  |                                                                         |============                                                     |  18%  |                                                                         |============                                                     |  19%  |                                                                         |=============                                                    |  19%  |                                                                         |=============                                                    |  20%  |                                                                         |=============                                                    |  21%  |                                                                         |==============                                                   |  21%  |                                                                         |==============                                                   |  22%  |                                                                         |===============                                                  |  22%  |                                                                         |===============                                                  |  23%  |                                                                         |===============                                                  |  24%  |                                                                         |================                                                 |  24%  |                                                                         |================                                                 |  25%  |                                                                         |=================                                                |  26%  |                                                                         |=================                                                |  27%  |                                                                         |==================                                               |  27%  |                                                                         |==================                                               |  28%  |                                                                         |===================                                              |  29%  |                                                                         |===================                                              |  30%  |                                                                         |====================                                             |  30%  |                                                                         |====================                                             |  31%  |                                                                         |=====================                                            |  32%  |                                                                         |=====================                                            |  33%  |                                                                         |======================                                           |  33%  |                                                                         |======================                                           |  34%  |                                                                         |=======================                                          |  35%  |                                                                         |=======================                                          |  36%  |                                                                         |========================                                         |  36%  |                                                                         |========================                                         |  37%  |                                                                         |========================                                         |  38%  |                                                                         |=========================                                        |  38%  |                                                                         |=========================                                        |  39%  |                                                                         |==========================                                       |  39%  |                                                                         |==========================                                       |  40%  |                                                                         |==========================                                       |  41%  |                                                                         |===========================                                      |  41%  |                                                                         |===========================                                      |  42%  |                                                                         |============================                                     |  42%  |                                                                         |============================                                     |  43%  |                                                                         |============================                                     |  44%  |                                                                         |=============================                                    |  44%  |                                                                         |=============================                                    |  45%  |                                                                         |==============================                                   |  46%  |                                                                         |==============================                                   |  47%  |                                                                         |===============================                                  |  47%  |                                                                         |===============================                                  |  48%  |                                                                         |================================                                 |  49%  |                                                                         |================================                                 |  50%  |                                                                         |=================================                                |  50%  |                                                                         |=================================                                |  51%  |                                                                         |==================================                               |  52%  |                                                                         |==================================                               |  53%  |                                                                         |===================================                              |  53%  |                                                                         |===================================                              |  54%  |                                                                         |====================================                             |  55%  |                                                                         |====================================                             |  56%  |                                                                         |=====================================                            |  56%  |                                                                         |=====================================                            |  57%  |                                                                         |=====================================                            |  58%  |                                                                         |======================================                           |  58%  |                                                                         |======================================                           |  59%  |                                                                         |=======================================                          |  59%  |                                                                         |=======================================                          |  60%  |                                                                         |=======================================                          |  61%  |                                                                         |========================================                         |  61%  |                                                                         |========================================                         |  62%  |                                                                         |=========================================                        |  62%  |                                                                         |=========================================                        |  63%  |                                                                         |=========================================                        |  64%  |                                                                         |==========================================                       |  64%  |                                                                         |==========================================                       |  65%  |                                                                         |===========================================                      |  66%  |                                                                         |===========================================                      |  67%  |                                                                         |============================================                     |  67%  |                                                                         |============================================                     |  68%  |                                                                         |=============================================                    |  69%  |                                                                         |=============================================                    |  70%  |                                                                         |==============================================                   |  70%  |                                                                         |==============================================                   |  71%  |                                                                         |===============================================                  |  72%  |                                                                         |===============================================                  |  73%  |                                                                         |================================================                 |  73%  |                                                                         |================================================                 |  74%  |                                                                         |=================================================                |  75%  |                                                                         |=================================================                |  76%  |                                                                         |==================================================               |  76%  |                                                                         |==================================================               |  77%  |                                                                         |==================================================               |  78%  |                                                                         |===================================================              |  78%  |                                                                         |===================================================              |  79%  |                                                                         |====================================================             |  79%  |                                                                         |====================================================             |  80%  |                                                                         |====================================================             |  81%  |                                                                         |=====================================================            |  81%  |                                                                         |=====================================================            |  82%  |                                                                         |======================================================           |  82%  |                                                                         |======================================================           |  83%  |                                                                         |======================================================           |  84%  |                                                                         |=======================================================          |  84%  |                                                                         |=======================================================          |  85%  |                                                                         |========================================================         |  86%  |                                                                         |========================================================         |  87%  |                                                                         |=========================================================        |  87%  |                                                                         |=========================================================        |  88%  |                                                                         |==========================================================       |  89%  |                                                                         |==========================================================       |  90%  |                                                                         |===========================================================      |  90%  |                                                                         |===========================================================      |  91%  |                                                                         |============================================================     |  92%  |                                                                         |============================================================     |  93%  |                                                                         |=============================================================    |  93%  |                                                                         |=============================================================    |  94%  |                                                                         |==============================================================   |  95%  |                                                                         |==============================================================   |  96%  |                                                                         |===============================================================  |  96%  |                                                                         |===============================================================  |  97%  |                                                                         |===============================================================  |  98%  |                                                                         |================================================================ |  98%  |                                                                         |================================================================ |  99%  |                                                                         |=================================================================|  99%  |                                                                         |=================================================================| 100%
-  |                                                                         |                                                                 |   0%  |                                                                         |                                                                 |   1%  |                                                                         |=                                                                |   1%  |                                                                         |=                                                                |   2%  |                                                                         |==                                                               |   2%  |                                                                         |==                                                               |   3%  |                                                                         |==                                                               |   4%  |                                                                         |===                                                              |   4%  |                                                                         |===                                                              |   5%  |                                                                         |====                                                             |   5%  |                                                                         |====                                                             |   6%  |                                                                         |====                                                             |   7%  |                                                                         |=====                                                            |   7%  |                                                                         |=====                                                            |   8%  |                                                                         |======                                                           |   8%  |                                                                         |======                                                           |   9%  |                                                                         |======                                                           |  10%  |                                                                         |=======                                                          |  10%  |                                                                         |=======                                                          |  11%  |                                                                         |=======                                                          |  12%  |                                                                         |========                                                         |  12%  |                                                                         |========                                                         |  13%  |                                                                         |=========                                                        |  13%  |                                                                         |=========                                                        |  14%  |                                                                         |=========                                                        |  15%  |                                                                         |==========                                                       |  15%  |                                                                         |==========                                                       |  16%  |                                                                         |===========                                                      |  16%  |                                                                         |===========                                                      |  17%  |                                                                         |===========                                                      |  18%  |                                                                         |============                                                     |  18%  |                                                                         |============                                                     |  19%  |                                                                         |=============                                                    |  19%  |                                                                         |=============                                                    |  20%  |                                                                         |=============                                                    |  21%  |                                                                         |==============                                                   |  21%  |                                                                         |==============                                                   |  22%  |                                                                         |===============                                                  |  22%  |                                                                         |===============                                                  |  23%  |                                                                         |===============                                                  |  24%  |                                                                         |================                                                 |  24%  |                                                                         |================                                                 |  25%  |                                                                         |=================                                                |  25%  |                                                                         |=================                                                |  26%  |                                                                         |=================                                                |  27%  |                                                                         |==================                                               |  27%  |                                                                         |==================                                               |  28%  |                                                                         |===================                                              |  28%  |                                                                         |===================                                              |  29%  |                                                                         |===================                                              |  30%  |                                                                         |====================                                             |  30%  |                                                                         |====================                                             |  31%  |                                                                         |====================                                             |  32%  |                                                                         |=====================                                            |  32%  |                                                                         |=====================                                            |  33%  |                                                                         |======================                                           |  33%  |                                                                         |======================                                           |  34%  |                                                                         |======================                                           |  35%  |                                                                         |=======================                                          |  35%  |                                                                         |=======================                                          |  36%  |                                                                         |========================                                         |  36%  |                                                                         |========================                                         |  37%  |                                                                         |========================                                         |  38%  |                                                                         |=========================                                        |  38%  |                                                                         |=========================                                        |  39%  |                                                                         |==========================                                       |  39%  |                                                                         |==========================                                       |  40%  |                                                                         |==========================                                       |  41%  |                                                                         |===========================                                      |  41%  |                                                                         |===========================                                      |  42%  |                                                                         |============================                                     |  42%  |                                                                         |============================                                     |  43%  |                                                                         |============================                                     |  44%  |                                                                         |=============================                                    |  44%  |                                                                         |=============================                                    |  45%  |                                                                         |==============================                                   |  45%  |                                                                         |==============================                                   |  46%  |                                                                         |==============================                                   |  47%  |                                                                         |===============================                                  |  47%  |                                                                         |===============================                                  |  48%  |                                                                         |================================                                 |  48%  |                                                                         |================================                                 |  49%  |                                                                         |================================                                 |  50%  |                                                                         |=================================                                |  50%  |                                                                         |=================================                                |  51%  |                                                                         |=================================                                |  52%  |                                                                         |==================================                               |  52%  |                                                                         |==================================                               |  53%  |                                                                         |===================================                              |  53%  |                                                                         |===================================                              |  54%  |                                                                         |===================================                              |  55%  |                                                                         |====================================                             |  55%  |                                                                         |====================================                             |  56%  |                                                                         |=====================================                            |  56%  |                                                                         |=====================================                            |  57%  |                                                                         |=====================================                            |  58%  |                                                                         |======================================                           |  58%  |                                                                         |======================================                           |  59%  |                                                                         |=======================================                          |  59%  |                                                                         |=======================================                          |  60%  |                                                                         |=======================================                          |  61%  |                                                                         |========================================                         |  61%  |                                                                         |========================================                         |  62%  |                                                                         |=========================================                        |  62%  |                                                                         |=========================================                        |  63%  |                                                                         |=========================================                        |  64%  |                                                                         |==========================================                       |  64%  |                                                                         |==========================================                       |  65%  |                                                                         |===========================================                      |  65%  |                                                                         |===========================================                      |  66%  |                                                                         |===========================================                      |  67%  |                                                                         |============================================                     |  67%  |                                                                         |============================================                     |  68%  |                                                                         |=============================================                    |  68%  |                                                                         |=============================================                    |  69%  |                                                                         |=============================================                    |  70%  |                                                                         |==============================================                   |  70%  |                                                                         |==============================================                   |  71%  |                                                                         |==============================================                   |  72%  |                                                                         |===============================================                  |  72%  |                                                                         |===============================================                  |  73%  |                                                                         |================================================                 |  73%  |                                                                         |================================================                 |  74%  |                                                                         |================================================                 |  75%  |                                                                         |=================================================                |  75%  |                                                                         |=================================================                |  76%  |                                                                         |==================================================               |  76%  |                                                                         |==================================================               |  77%  |                                                                         |==================================================               |  78%  |                                                                         |===================================================              |  78%  |                                                                         |===================================================              |  79%  |                                                                         |====================================================             |  79%  |                                                                         |====================================================             |  80%  |                                                                         |====================================================             |  81%  |                                                                         |=====================================================            |  81%  |                                                                         |=====================================================            |  82%  |                                                                         |======================================================           |  82%  |                                                                         |======================================================           |  83%  |                                                                         |======================================================           |  84%  |                                                                         |=======================================================          |  84%  |                                                                         |=======================================================          |  85%  |                                                                         |========================================================         |  85%  |                                                                         |========================================================         |  86%  |                                                                         |========================================================         |  87%  |                                                                         |=========================================================        |  87%  |                                                                         |=========================================================        |  88%  |                                                                         |==========================================================       |  88%  |                                                                         |==========================================================       |  89%  |                                                                         |==========================================================       |  90%  |                                                                         |===========================================================      |  90%  |                                                                         |===========================================================      |  91%  |                                                                         |===========================================================      |  92%  |                                                                         |============================================================     |  92%  |                                                                         |============================================================     |  93%  |                                                                         |=============================================================    |  93%  |                                                                         |=============================================================    |  94%  |                                                                         |=============================================================    |  95%  |                                                                         |==============================================================   |  95%  |                                                                         |==============================================================   |  96%  |                                                                         |===============================================================  |  96%  |                                                                         |===============================================================  |  97%  |                                                                         |===============================================================  |  98%  |                                                                         |================================================================ |  98%  |                                                                         |================================================================ |  99%  |                                                                         |=================================================================|  99%  |                                                                         |=================================================================| 100%
+
+  |                                                                       
+  |                                                                 |   0%
+  |                                                                       
+  |                                                                 |   1%
+  |                                                                       
+  |=                                                                |   1%
+  |                                                                       
+  |=                                                                |   2%
+  |                                                                       
+  |==                                                               |   2%
+  |                                                                       
+  |==                                                               |   3%
+  |                                                                       
+  |==                                                               |   4%
+  |                                                                       
+  |===                                                              |   4%
+  |                                                                       
+  |===                                                              |   5%
+  |                                                                       
+  |====                                                             |   6%
+  |                                                                       
+  |====                                                             |   7%
+  |                                                                       
+  |=====                                                            |   7%
+  |                                                                       
+  |=====                                                            |   8%
+  |                                                                       
+  |======                                                           |   9%
+  |                                                                       
+  |======                                                           |  10%
+  |                                                                       
+  |=======                                                          |  10%
+  |                                                                       
+  |=======                                                          |  11%
+  |                                                                       
+  |========                                                         |  12%
+  |                                                                       
+  |========                                                         |  13%
+  |                                                                       
+  |=========                                                        |  13%
+  |                                                                       
+  |=========                                                        |  14%
+  |                                                                       
+  |==========                                                       |  15%
+  |                                                                       
+  |==========                                                       |  16%
+  |                                                                       
+  |===========                                                      |  16%
+  |                                                                       
+  |===========                                                      |  17%
+  |                                                                       
+  |===========                                                      |  18%
+  |                                                                       
+  |============                                                     |  18%
+  |                                                                       
+  |============                                                     |  19%
+  |                                                                       
+  |=============                                                    |  19%
+  |                                                                       
+  |=============                                                    |  20%
+  |                                                                       
+  |=============                                                    |  21%
+  |                                                                       
+  |==============                                                   |  21%
+  |                                                                       
+  |==============                                                   |  22%
+  |                                                                       
+  |===============                                                  |  22%
+  |                                                                       
+  |===============                                                  |  23%
+  |                                                                       
+  |===============                                                  |  24%
+  |                                                                       
+  |================                                                 |  24%
+  |                                                                       
+  |================                                                 |  25%
+  |                                                                       
+  |=================                                                |  26%
+  |                                                                       
+  |=================                                                |  27%
+  |                                                                       
+  |==================                                               |  27%
+  |                                                                       
+  |==================                                               |  28%
+  |                                                                       
+  |===================                                              |  29%
+  |                                                                       
+  |===================                                              |  30%
+  |                                                                       
+  |====================                                             |  30%
+  |                                                                       
+  |====================                                             |  31%
+  |                                                                       
+  |=====================                                            |  32%
+  |                                                                       
+  |=====================                                            |  33%
+  |                                                                       
+  |======================                                           |  33%
+  |                                                                       
+  |======================                                           |  34%
+  |                                                                       
+  |=======================                                          |  35%
+  |                                                                       
+  |=======================                                          |  36%
+  |                                                                       
+  |========================                                         |  36%
+  |                                                                       
+  |========================                                         |  37%
+  |                                                                       
+  |========================                                         |  38%
+  |                                                                       
+  |=========================                                        |  38%
+  |                                                                       
+  |=========================                                        |  39%
+  |                                                                       
+  |==========================                                       |  39%
+  |                                                                       
+  |==========================                                       |  40%
+  |                                                                       
+  |==========================                                       |  41%
+  |                                                                       
+  |===========================                                      |  41%
+  |                                                                       
+  |===========================                                      |  42%
+  |                                                                       
+  |============================                                     |  42%
+  |                                                                       
+  |============================                                     |  43%
+  |                                                                       
+  |============================                                     |  44%
+  |                                                                       
+  |=============================                                    |  44%
+  |                                                                       
+  |=============================                                    |  45%
+  |                                                                       
+  |==============================                                   |  46%
+  |                                                                       
+  |==============================                                   |  47%
+  |                                                                       
+  |===============================                                  |  47%
+  |                                                                       
+  |===============================                                  |  48%
+  |                                                                       
+  |================================                                 |  49%
+  |                                                                       
+  |================================                                 |  50%
+  |                                                                       
+  |=================================                                |  50%
+  |                                                                       
+  |=================================                                |  51%
+  |                                                                       
+  |==================================                               |  52%
+  |                                                                       
+  |==================================                               |  53%
+  |                                                                       
+  |===================================                              |  53%
+  |                                                                       
+  |===================================                              |  54%
+  |                                                                       
+  |====================================                             |  55%
+  |                                                                       
+  |====================================                             |  56%
+  |                                                                       
+  |=====================================                            |  56%
+  |                                                                       
+  |=====================================                            |  57%
+  |                                                                       
+  |=====================================                            |  58%
+  |                                                                       
+  |======================================                           |  58%
+  |                                                                       
+  |======================================                           |  59%
+  |                                                                       
+  |=======================================                          |  59%
+  |                                                                       
+  |=======================================                          |  60%
+  |                                                                       
+  |=======================================                          |  61%
+  |                                                                       
+  |========================================                         |  61%
+  |                                                                       
+  |========================================                         |  62%
+  |                                                                       
+  |=========================================                        |  62%
+  |                                                                       
+  |=========================================                        |  63%
+  |                                                                       
+  |=========================================                        |  64%
+  |                                                                       
+  |==========================================                       |  64%
+  |                                                                       
+  |==========================================                       |  65%
+  |                                                                       
+  |===========================================                      |  66%
+  |                                                                       
+  |===========================================                      |  67%
+  |                                                                       
+  |============================================                     |  67%
+  |                                                                       
+  |============================================                     |  68%
+  |                                                                       
+  |=============================================                    |  69%
+  |                                                                       
+  |=============================================                    |  70%
+  |                                                                       
+  |==============================================                   |  70%
+  |                                                                       
+  |==============================================                   |  71%
+  |                                                                       
+  |===============================================                  |  72%
+  |                                                                       
+  |===============================================                  |  73%
+  |                                                                       
+  |================================================                 |  73%
+  |                                                                       
+  |================================================                 |  74%
+  |                                                                       
+  |=================================================                |  75%
+  |                                                                       
+  |=================================================                |  76%
+  |                                                                       
+  |==================================================               |  76%
+  |                                                                       
+  |==================================================               |  77%
+  |                                                                       
+  |==================================================               |  78%
+  |                                                                       
+  |===================================================              |  78%
+  |                                                                       
+  |===================================================              |  79%
+  |                                                                       
+  |====================================================             |  79%
+  |                                                                       
+  |====================================================             |  80%
+  |                                                                       
+  |====================================================             |  81%
+  |                                                                       
+  |=====================================================            |  81%
+  |                                                                       
+  |=====================================================            |  82%
+  |                                                                       
+  |======================================================           |  82%
+  |                                                                       
+  |======================================================           |  83%
+  |                                                                       
+  |======================================================           |  84%
+  |                                                                       
+  |=======================================================          |  84%
+  |                                                                       
+  |=======================================================          |  85%
+  |                                                                       
+  |========================================================         |  86%
+  |                                                                       
+  |========================================================         |  87%
+  |                                                                       
+  |=========================================================        |  87%
+  |                                                                       
+  |=========================================================        |  88%
+  |                                                                       
+  |==========================================================       |  89%
+  |                                                                       
+  |==========================================================       |  90%
+  |                                                                       
+  |===========================================================      |  90%
+  |                                                                       
+  |===========================================================      |  91%
+  |                                                                       
+  |============================================================     |  92%
+  |                                                                       
+  |============================================================     |  93%
+  |                                                                       
+  |=============================================================    |  93%
+  |                                                                       
+  |=============================================================    |  94%
+  |                                                                       
+  |==============================================================   |  95%
+  |                                                                       
+  |==============================================================   |  96%
+  |                                                                       
+  |===============================================================  |  96%
+  |                                                                       
+  |===============================================================  |  97%
+  |                                                                       
+  |===============================================================  |  98%
+  |                                                                       
+  |================================================================ |  98%
+  |                                                                       
+  |================================================================ |  99%
+  |                                                                       
+  |=================================================================|  99%
+  |                                                                       
+  |=================================================================| 100%
+
+  |                                                                       
+  |                                                                 |   0%
+  |                                                                       
+  |                                                                 |   1%
+  |                                                                       
+  |=                                                                |   1%
+  |                                                                       
+  |=                                                                |   2%
+  |                                                                       
+  |==                                                               |   2%
+  |                                                                       
+  |==                                                               |   3%
+  |                                                                       
+  |==                                                               |   4%
+  |                                                                       
+  |===                                                              |   4%
+  |                                                                       
+  |===                                                              |   5%
+  |                                                                       
+  |====                                                             |   5%
+  |                                                                       
+  |====                                                             |   6%
+  |                                                                       
+  |====                                                             |   7%
+  |                                                                       
+  |=====                                                            |   7%
+  |                                                                       
+  |=====                                                            |   8%
+  |                                                                       
+  |======                                                           |   8%
+  |                                                                       
+  |======                                                           |   9%
+  |                                                                       
+  |======                                                           |  10%
+  |                                                                       
+  |=======                                                          |  10%
+  |                                                                       
+  |=======                                                          |  11%
+  |                                                                       
+  |=======                                                          |  12%
+  |                                                                       
+  |========                                                         |  12%
+  |                                                                       
+  |========                                                         |  13%
+  |                                                                       
+  |=========                                                        |  13%
+  |                                                                       
+  |=========                                                        |  14%
+  |                                                                       
+  |=========                                                        |  15%
+  |                                                                       
+  |==========                                                       |  15%
+  |                                                                       
+  |==========                                                       |  16%
+  |                                                                       
+  |===========                                                      |  16%
+  |                                                                       
+  |===========                                                      |  17%
+  |                                                                       
+  |===========                                                      |  18%
+  |                                                                       
+  |============                                                     |  18%
+  |                                                                       
+  |============                                                     |  19%
+  |                                                                       
+  |=============                                                    |  19%
+  |                                                                       
+  |=============                                                    |  20%
+  |                                                                       
+  |=============                                                    |  21%
+  |                                                                       
+  |==============                                                   |  21%
+  |                                                                       
+  |==============                                                   |  22%
+  |                                                                       
+  |===============                                                  |  22%
+  |                                                                       
+  |===============                                                  |  23%
+  |                                                                       
+  |===============                                                  |  24%
+  |                                                                       
+  |================                                                 |  24%
+  |                                                                       
+  |================                                                 |  25%
+  |                                                                       
+  |=================                                                |  25%
+  |                                                                       
+  |=================                                                |  26%
+  |                                                                       
+  |=================                                                |  27%
+  |                                                                       
+  |==================                                               |  27%
+  |                                                                       
+  |==================                                               |  28%
+  |                                                                       
+  |===================                                              |  28%
+  |                                                                       
+  |===================                                              |  29%
+  |                                                                       
+  |===================                                              |  30%
+  |                                                                       
+  |====================                                             |  30%
+  |                                                                       
+  |====================                                             |  31%
+  |                                                                       
+  |====================                                             |  32%
+  |                                                                       
+  |=====================                                            |  32%
+  |                                                                       
+  |=====================                                            |  33%
+  |                                                                       
+  |======================                                           |  33%
+  |                                                                       
+  |======================                                           |  34%
+  |                                                                       
+  |======================                                           |  35%
+  |                                                                       
+  |=======================                                          |  35%
+  |                                                                       
+  |=======================                                          |  36%
+  |                                                                       
+  |========================                                         |  36%
+  |                                                                       
+  |========================                                         |  37%
+  |                                                                       
+  |========================                                         |  38%
+  |                                                                       
+  |=========================                                        |  38%
+  |                                                                       
+  |=========================                                        |  39%
+  |                                                                       
+  |==========================                                       |  39%
+  |                                                                       
+  |==========================                                       |  40%
+  |                                                                       
+  |==========================                                       |  41%
+  |                                                                       
+  |===========================                                      |  41%
+  |                                                                       
+  |===========================                                      |  42%
+  |                                                                       
+  |============================                                     |  42%
+  |                                                                       
+  |============================                                     |  43%
+  |                                                                       
+  |============================                                     |  44%
+  |                                                                       
+  |=============================                                    |  44%
+  |                                                                       
+  |=============================                                    |  45%
+  |                                                                       
+  |==============================                                   |  45%
+  |                                                                       
+  |==============================                                   |  46%
+  |                                                                       
+  |==============================                                   |  47%
+  |                                                                       
+  |===============================                                  |  47%
+  |                                                                       
+  |===============================                                  |  48%
+  |                                                                       
+  |================================                                 |  48%
+  |                                                                       
+  |================================                                 |  49%
+  |                                                                       
+  |================================                                 |  50%
+  |                                                                       
+  |=================================                                |  50%
+  |                                                                       
+  |=================================                                |  51%
+  |                                                                       
+  |=================================                                |  52%
+  |                                                                       
+  |==================================                               |  52%
+  |                                                                       
+  |==================================                               |  53%
+  |                                                                       
+  |===================================                              |  53%
+  |                                                                       
+  |===================================                              |  54%
+  |                                                                       
+  |===================================                              |  55%
+  |                                                                       
+  |====================================                             |  55%
+  |                                                                       
+  |====================================                             |  56%
+  |                                                                       
+  |=====================================                            |  56%
+  |                                                                       
+  |=====================================                            |  57%
+  |                                                                       
+  |=====================================                            |  58%
+  |                                                                       
+  |======================================                           |  58%
+  |                                                                       
+  |======================================                           |  59%
+  |                                                                       
+  |=======================================                          |  59%
+  |                                                                       
+  |=======================================                          |  60%
+  |                                                                       
+  |=======================================                          |  61%
+  |                                                                       
+  |========================================                         |  61%
+  |                                                                       
+  |========================================                         |  62%
+  |                                                                       
+  |=========================================                        |  62%
+  |                                                                       
+  |=========================================                        |  63%
+  |                                                                       
+  |=========================================                        |  64%
+  |                                                                       
+  |==========================================                       |  64%
+  |                                                                       
+  |==========================================                       |  65%
+  |                                                                       
+  |===========================================                      |  65%
+  |                                                                       
+  |===========================================                      |  66%
+  |                                                                       
+  |===========================================                      |  67%
+  |                                                                       
+  |============================================                     |  67%
+  |                                                                       
+  |============================================                     |  68%
+  |                                                                       
+  |=============================================                    |  68%
+  |                                                                       
+  |=============================================                    |  69%
+  |                                                                       
+  |=============================================                    |  70%
+  |                                                                       
+  |==============================================                   |  70%
+  |                                                                       
+  |==============================================                   |  71%
+  |                                                                       
+  |==============================================                   |  72%
+  |                                                                       
+  |===============================================                  |  72%
+  |                                                                       
+  |===============================================                  |  73%
+  |                                                                       
+  |================================================                 |  73%
+  |                                                                       
+  |================================================                 |  74%
+  |                                                                       
+  |================================================                 |  75%
+  |                                                                       
+  |=================================================                |  75%
+  |                                                                       
+  |=================================================                |  76%
+  |                                                                       
+  |==================================================               |  76%
+  |                                                                       
+  |==================================================               |  77%
+  |                                                                       
+  |==================================================               |  78%
+  |                                                                       
+  |===================================================              |  78%
+  |                                                                       
+  |===================================================              |  79%
+  |                                                                       
+  |====================================================             |  79%
+  |                                                                       
+  |====================================================             |  80%
+  |                                                                       
+  |====================================================             |  81%
+  |                                                                       
+  |=====================================================            |  81%
+  |                                                                       
+  |=====================================================            |  82%
+  |                                                                       
+  |======================================================           |  82%
+  |                                                                       
+  |======================================================           |  83%
+  |                                                                       
+  |======================================================           |  84%
+  |                                                                       
+  |=======================================================          |  84%
+  |                                                                       
+  |=======================================================          |  85%
+  |                                                                       
+  |========================================================         |  85%
+  |                                                                       
+  |========================================================         |  86%
+  |                                                                       
+  |========================================================         |  87%
+  |                                                                       
+  |=========================================================        |  87%
+  |                                                                       
+  |=========================================================        |  88%
+  |                                                                       
+  |==========================================================       |  88%
+  |                                                                       
+  |==========================================================       |  89%
+  |                                                                       
+  |==========================================================       |  90%
+  |                                                                       
+  |===========================================================      |  90%
+  |                                                                       
+  |===========================================================      |  91%
+  |                                                                       
+  |===========================================================      |  92%
+  |                                                                       
+  |============================================================     |  92%
+  |                                                                       
+  |============================================================     |  93%
+  |                                                                       
+  |=============================================================    |  93%
+  |                                                                       
+  |=============================================================    |  94%
+  |                                                                       
+  |=============================================================    |  95%
+  |                                                                       
+  |==============================================================   |  95%
+  |                                                                       
+  |==============================================================   |  96%
+  |                                                                       
+  |===============================================================  |  96%
+  |                                                                       
+  |===============================================================  |  97%
+  |                                                                       
+  |===============================================================  |  98%
+  |                                                                       
+  |================================================================ |  98%
+  |                                                                       
+  |================================================================ |  99%
+  |                                                                       
+  |=================================================================|  99%
+  |                                                                       
+  |=================================================================| 100%
 # A tibble: 6 × 6
   var   splitValue terminal leafValue iteration treeNum
   <chr>      <dbl> <lgl>        <dbl>     <dbl>   <dbl>
@@ -1427,7 +2172,7 @@ head(trees$structure[, c("var", "splitValue", "terminal", "leafValue",
 4 <NA>      NA     TRUE        0.0136         1       1
 5 <NA>      NA     TRUE       -0.124          1       1
 6 x4         0.858 FALSE      NA              1       2
-##### line 3510 (0.6 s)
+##### line 3845 (0.5 s)
 vimpBart(trees, type = "prop")
 vivi <- viviBart(trees, out = "vivi")
 vivi$Vimp[, c("variable", "propMean", "lowerQ", "median", "upperQ")]
@@ -1739,7 +2484,7 @@ x1       x1 0.37863574 0.3435268 0.3823529 0.41666667
 x2       x2 0.36629772 0.3235294 0.3611111 0.40540541
 x3       x3 0.23386632 0.2000000 0.2285714 0.25714286
 x4       x4 0.02120021 0.0000000 0.0000000 0.02857143
-##### line 3522 (0.0 s)
+##### line 3857 (0.0 s)
 vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
 ----- vignette
 # A tibble: 10 x 5
@@ -1769,13 +2514,13 @@ vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
  8 x3:x3 0.0316   0      0.0312 0.0491
  9 x3:x4 0.00842  0      0      0     
 10 x4:x4 0.000574 0      0      0     
-##### line 3548 (3.2 s) same
+##### line 3883 (3.4 s) same
 plotTrees(trees, iter = 300)
 vimpPlot(trees, plotType = "point")
 viviBartPlot(viviBartMatrix(trees, type = "vsup", metric = "propMean"))
 ----- vignette
 ----- now
-##### line 3621 (0.3 s) same
+##### line 3956 (0.3 s) same
 pfun <- function(object, newdata)
     bart_machine_get_posterior(object, newdata)$y_hat_posterior_samples
 set.seed(1)

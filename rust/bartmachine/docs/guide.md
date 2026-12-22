@@ -255,7 +255,8 @@ assert_eq!(linearity.p_value, 0.05);
 
 # The trees and their nodes
 
-The functions of R on the nodes of the trees take the training data again, as a model does not keep them.
+The functions of R on the nodes of the trees take the training data again, as a model does not keep them. Their indexes count from 0, as every
+index of the crate does: the samples, the trees, the nodes (0 is the root), the features and the leaves; the depth of a node is 0 at the root.
 [`Model::node_table`](crate::Model::node_table) is R's `extract_raw_node_data()`: a row per node of every tree of a posterior sample;
 [`Model::projection_weights`](crate::Model::projection_weights) is R's `get_projection_weights()`, the weights that the training responses get in a
 prediction; [`Model::leaves`](crate::Model::leaves) gives the leaf of every row in every tree (and [`Model::same_leaf`](crate::Model::same_leaf) R's

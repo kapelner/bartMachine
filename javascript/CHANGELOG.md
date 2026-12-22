@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- Indexes are from 0 everywhere, as JavaScript's (README, "Indexing"): `convergenceDiagnostics(x, { rows })` takes rows from 0 and its results
+  `row`, `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `crossValidate`'s `folds`
+  are 0, ..., `numFolds` - 1 (were 1, ..., `numFolds`). `nodeTable` and `leaves` were and are from 0.
 - Option names follow R's 2.1.0 scheme: `confLevel` (was `coverage`) in the intervals, plots and wrapper models (and the getter
   `WrapperModel.confLevel`, was `coverage`), `numDrawsPerRow` (was `drawsPerRow`), `treeCounts` in `rmseByNumTrees` (the argument and the
   result's field, was `numTrees`), and `probRule` in `predictClass` (was `threshold`). `reduce` is no longer exported.
@@ -13,8 +16,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `summaryText()` of the models built on the fits: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle),
   and `MulticlassModel`'s `summary()`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine.
 - `model.convergenceDiagnostics(x, { numRows, rows, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold })`: R's
-  `bart_machine_convergence_diagnostics()` with R's defaults (rows numbered from 1, as R's), a `ConvergenceDiagnostics` whose `results` are R's
-  numbers and whose `text(maxRowsShown)` / `String()` is R's `print()`, line for line.
+  `bart_machine_convergence_diagnostics()` with R's defaults, a `ConvergenceDiagnostics` whose `results` are R's numbers (rows and chains
+  numbered from 0, see below) and whose `text(maxRowsShown)` / `String()` is R's `print()`, line for line.
 - The nodes: `model.leaves(x)`, `model.sameLeaf(xTrain, xNew)` (R's `node_prediction_training_data_indices()`), `model.projectionWeights(xTrain,
   xNew)` (R's `get_projection_weights()`) and `model.nodeTable(sample, xTrain)` (R's `extract_raw_node_data()`, `sample` from 0), with the option
   `keepLeafYAvg` for the posterior means of the leaves (it changes neither a draw nor the model's bytes).

@@ -11,7 +11,7 @@ use std::ops::ControlFlow;
 pub enum Folds {
     /// So many folds of random rows, the same for the same seed
     Random(usize),
-    /// The fold of every row: 1, 2, ..., the largest
+    /// The fold of every row, from 0 as Rust indexes: 0, 1, ..., the largest
     Given(Vec<i32>),
 }
 
@@ -330,10 +330,20 @@ impl Run<'_> {
             alpha: pointer(&alpha),
             num_trees: if num_trees.is_empty() { std::ptr::null() } else { num_trees.as_ptr() },
         };
+        // C numbers the folds from 1
+        let given = match folds {
+            Folds::Random(_) => Vec::new(),
+            Folds::Given(fold) if fold.len() == data.num_rows() => {
+                if fold.iter().any(|&f| f < 0 || f == i32::MAX) {
+                    return invalid("a fold must be from 0 to the number of folds - 1");
+                }
+                fold.iter().map(|&f| f + 1).collect()
+            }
+            Folds::Given(_) => return invalid("there must be one fold per row"),
+        };
         let (fold, num_folds) = match folds {
             Folds::Random(n) => (std::ptr::null(), int("the number of folds", *n)?),
-            Folds::Given(fold) if fold.len() == data.num_rows() => (fold.as_ptr(), fold.iter().copied().max().unwrap_or(0)),
-            Folds::Given(_) => return invalid("there must be one fold per row"),
+            Folds::Given(_) => (given.as_ptr(), given.iter().copied().max().unwrap_or(0)),
         };
         let mut out = vec![0.0; data.num_rows() * points.len()];
         with_progress(&mut self.progress, |progress, user| unsafe {

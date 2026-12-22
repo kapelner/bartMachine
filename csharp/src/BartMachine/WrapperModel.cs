@@ -418,7 +418,8 @@ public sealed unsafe class WrapperModel : ISavedModel
 
     /// <summary>
     /// What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time records
-    /// ("record_subject", from 0, "record_time", "record_y", ...). None after loading, and none for a hurdle model.
+    /// ("record_subject", from 0, "record_time", R's position in the grid of times, from 1, "record_y", ...). None after loading, and none for a
+    /// hurdle model.
     /// </summary>
     /// <returns>The results.</returns>
     public NamedArrays FitResults() => Take(result => Native.bart_wrapper_fit_results(model, result));

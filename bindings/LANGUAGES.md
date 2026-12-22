@@ -41,7 +41,7 @@ allows). Stata has most of these through its commands: see its row below.
 - Ordinal models and the additions to the sampler: a linear part, random intercepts, censored and interval-censored regression (and the
   survival curves of an accelerated failure time model), heteroskedastic noise.
 - Bayesian causal forests (`bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`).
-- `linearity_test`, `heteroskedasticity_test` and `independence_test` (2.3.0), and the early stop of permutation tests (`stop_alpha`).
+- `linearity_test`, `check_assumption_homoskedasticity` and `check_assumption_independence` (2.3.0), and the early stop of permutation tests (`stop_alpha`).
 - The full convergence diagnostics (`bart_machine_convergence_diagnostics`: Geweke z, the number of leaves, f(x) at chosen rows, the flags,
   and its printout). The other languages give R-hat and ESS only.
 - The printed summaries of the causal, survival, competing-risks, recurrent and hurdle models, and of multiclass models: the other languages

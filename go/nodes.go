@@ -15,7 +15,7 @@ import (
 type ConvergenceOptions struct {
 	// NumRows evenly spaced rows of the training data at which f(x) is checked (R's num_rows, 50; 0: f(x) is not checked)
 	NumRows int
-	// Rows (from 1) at which f(x) is checked instead, if not nil (R's rows)
+	// Rows (from 0, as Go indexes) at which f(x) is checked instead, if not nil (R's rows, which count from 1)
 	Rows []int
 	// RhatThreshold: R-hat above it flags a quantity (1.01)
 	RhatThreshold float64
@@ -38,9 +38,10 @@ type ConvergenceDiagnostics struct {
 	// Results has one entry per quantity checked (sigma^2, k, the number of leaves, then f(x) at each row): quantity (0 sigma^2, 1 k, 2 number of
 	// leaves, 3 f(x)), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag, geweke_z (quantities x chains); and max_rhat, converged,
 	// num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f, rows, rhat_threshold, geweke_frac, geweke_z_threshold, dispersed_starts,
-	// classification. NaN is R's NA.
+	// classification. NaN is R's NA. row, rows (the training rows checked) and chains_f (the chains used for f(x)) count from 0, as Go indexes;
+	// row is NaN but for f(x).
 	Results Results
-	// Text is R's print() of the diagnostics, line for line.
+	// Text is R's print() of the diagnostics, line for line; like R, it numbers the rows from 1.
 	Text string
 }
 
@@ -89,7 +90,7 @@ func (m *Model) ConvergenceDiagnostics(ctx context.Context, training *Table, opt
 				return err
 			}
 			for _, r := range opts.Rows {
-				row, err := int32Of("a row", r)
+				row, err := int32Of("a row", r+1) // C counts the rows from 1
 				if err != nil {
 					return err
 				}
@@ -114,6 +115,14 @@ func (m *Model) ConvergenceDiagnostics(ctx context.Context, training *Table, opt
 			return C.bart_convergence_text(r, shown, buffer, size)
 		})
 		d.Results = takeResults(r)
+		// C counts the rows and chains from 1, Go from 0 (NaN, the row of a quantity other than f(x), stays NaN)
+		for _, name := range []string{"row", "rows", "chains_f"} {
+			if a := d.Results.Get(name); a != nil {
+				for i := range a.Values {
+					a.Values[i]--
+				}
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -126,7 +135,8 @@ func (m *Model) cells(rows int) (int, error) {
 	return rows * m.draws() * int(C.bart_num_trees(m.model)), nil
 }
 
-// Leaves returns the leaf that each row of x reaches in every tree of every posterior sample, by its position in the tree (the node of NodeTable):
+// Leaves returns the leaf that each row of x reaches in every tree of every posterior sample, by its position in the tree from 0 (0 is the root;
+// the node of NodeTable):
 // element (i, g, m) at i + rows * (g + NumSamples * m). Two rows share a leaf where their numbers are equal, as R's
 // node_prediction_training_data_indices() tells.
 func (m *Model) Leaves(ctx context.Context, x *Table) ([]int32, error) {
@@ -228,7 +238,8 @@ func (m *Model) ProjectionWeights(ctx context.Context, training, newData *Table)
 
 // NodeTable returns R's extract_raw_node_data(model, g = sample + 1) as a table: a row per node of every tree of posterior sample `sample` (from
 // 0), the trees in their order, each root first and the two daughters of a node next to each other. Its columns, of one number per row (NaN: none):
-// tree, node (the position in the tree, 0 for the root), depth, is_leaf, left (the left daughter; the right one is next), split_feature (from 0, as
+// tree (from 0), node (the position in the tree, 0 for the root), depth (0 at the root: a count, not an index), is_leaf, left (the position of the
+// left daughter; the right one is next; NaN for a leaf), split_feature (from 0, as
 // FeatureNames), split_value, missing_right, leaf_value (on the scale of the trees), num_records (the training rows in the node), y_avg (with the
 // option KeepLeafYAvg), posterior_mean and posterior_variance of a leaf value. training: the data the model was fitted to, for the numbers of
 // records and the posterior moments; nil leaves them NaN.
@@ -332,6 +343,14 @@ func PermuteColumnsWithStop(ctx context.Context, x *Table, y Response, opts *Opt
 // LinearityTest is R's linearity_test(X = x, y = y): the test of all columns for a model of the residuals of the least-squares regression of y
 // on x (OLSResiduals), whose fit is better than that of models of permuted residuals if y is not linear in the data. stopAlpha: as
 // PermuteColumnsWithStop, NaN for no stop.
+//
+// Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
+// bartMachine's calibration study (calibration/inference/linearity_study.R: 200 data sets per cell, 100 permutations, 50 trees), a response linear
+// in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level and 17% at
+// the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not exchangeable noise
+// (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the fitted
+// values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100),
+// which costs it power against small departures, especially with few records.
 func LinearityTest(ctx context.Context, x *Table, y []float64, opts *Options, numPermutations int, stopAlpha float64) (*PermutationTest, error) {
 	residuals, err := OLSResiduals(x, y)
 	if err != nil {

@@ -107,9 +107,12 @@ predictions(D, H, Kind, W, Names) ->
     length(Names) =:= map_size(All) orelse error({names, Names, maps:keys(All)}),
     [{Name, maps:get(Name, All)} || Name <- Names].
 
+%% the file numbers the subjects from 0 (the engine's), this package from 1
 expected(Kind) ->
-    [begin [Name | Values] = binary:split(L, <<" ">>, [global, trim_all]), {Name, nums(Values)} end
-     || L <- lines(file(["wrappers", atom_to_list(Kind) ++ "_predictions.txt"]))].
+    [begin
+         [Name | Values] = binary:split(L, <<" ">>, [global, trim_all]),
+         {Name, case Name of <<"recurrent.record_subject">> -> [V + 1 || V <- nums(Values)]; _ -> nums(Values) end}
+     end || L <- lines(file(["wrappers", atom_to_list(Kind) ++ "_predictions.txt"]))].
 
 bytes(Kind) -> {ok, B} = file:read_file(file(["wrappers", atom_to_list(Kind) ++ ".bart"])), B.
 
@@ -122,7 +125,12 @@ fitted_bytes_test_() ->
              ?assert(bartmachine:to_binary(W) =:= {ok, bytes(Kind)}),
              ?assertEqual(file:read_file(file(["wrappers", "summary_" ++ atom_to_list(Kind) ++ "_fit.txt"])), bartmachine:summary(W)),
              {ok, Fitted} = bartmachine:fit_results(W),
-             ?assertEqual(Kind =:= hurdle, map_size(Fitted) =:= 0)
+             ?assertEqual(Kind =:= hurdle, map_size(Fitted) =:= 0),
+             %% the subjects of the person-time records from 1: the first training row first, the last 80
+             case maps:find(record_subject, Fitted) of
+                 {ok, Subjects} -> ?assertEqual({1, 80}, {round(hd(Subjects)), round(lists:max(Subjects))});
+                 error -> ok
+             end
          end || Kind <- kinds()],
         %% 4 threads give the same
         [begin

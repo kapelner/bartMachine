@@ -44,6 +44,15 @@ holds its class labels.
 - The API documentation is the XML documentation of the assembly; `docfx docs/docfx.json` makes a site of it and the guide.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Indexing
+
+Every index this package takes or returns counts from 0, as C#'s arrays do: rows (the `Rows` of `ConvergenceOptions`, and the `row`,
+`rows` and `chains_f` of `ConvergenceDiagnostics`), folds (the folds given to `Bart.CrossValidate` are 0 to k - 1), posterior draws, trees,
+nodes, daughters, features (`NodeTable`'s `tree`, `node`, `left`, `split_feature`; the leaves of `Leaves`) and points of a grid. The depth
+of a node is a count, 0 at the root. R's printed texts (`ConvergenceDiagnostics.Text`) keep R's row numbers, from 1, and so does one result
+of the survival models: `record_time` of `WrapperModel.FitResults()`, R's position in the grid of times, from 1. Event types are codes
+(1, 2, ...), not indexes.
+
 ## Requirements and installing
 
 .NET 8 or later (the package targets `net8.0`). No dependencies.

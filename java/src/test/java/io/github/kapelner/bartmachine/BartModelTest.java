@@ -298,13 +298,19 @@ class BartModelTest {
 
         int[] folds = new int[60];
         for (int i = 0; i < 60; i++) {
-            folds[i] = 1 + i % 3;
+            folds[i] = i % 3; // folds from 0
         }
         CrossValidation given = Bart.crossValidate(classification.data, classification.response, classification.options,
                 Grid.builder().q(0.9).nu(3).alpha(0.9, 0.95).build(), folds, RUN);
         assertTrue(given.errors()[0] < 0.5 && given.errors()[1] < 0.5);
         assertThrows(IllegalArgumentException.class,
                 () -> Bart.crossValidate(regression.data, regression.response, SMALL, grid, new int[] {1, 2}, RUN));
+        int[] fromOne = new int[60];
+        for (int i = 0; i < 60; i++) {
+            fromOne[i] = -1 + i % 3; // -1 is no fold
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> Bart.crossValidate(regression.data, regression.response, SMALL, grid, fromOne, RUN));
         assertThrows(IllegalArgumentException.class, () -> Bart.crossValidate(regression.data, regression.response, SMALL, grid, 1, RUN));
     }
 

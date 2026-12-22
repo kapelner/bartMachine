@@ -48,12 +48,12 @@ test_that("interaction constraints are enforced with mem_cache_for_speed = FALSE
   expect_true(sum(counts) - sum(diag(counts)) > 0)
 })
 
-test_that("the QQ-plot of check_bart_error_assumptions() draws its reference line as qqline() does", {
+test_that("the QQ-plot of check_assumption_error_normality() draws its reference line as qqline() does", {
   d <- cov_data(n = 60)
   m <- cov_fit(d$X, d$y, seed = 1)
   plots <- NULL
-  withr::with_pdf(tempfile(fileext = ".pdf"), plots <- check_bart_error_assumptions(m, verbose = FALSE))
-  line <- plots$qq_plot$layers[[2]]$data
+  plots <- check_assumption_error_normality(m, plot = FALSE)
+  line <- attr(plots, "plot")$layers[[2]]$data
   es <- m$residuals
   q_y <- quantile(es, c(0.25, 0.75), names = FALSE)
   slope <- diff(q_y) / diff(qnorm(c(0.25, 0.75)))

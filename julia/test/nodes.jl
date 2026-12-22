@@ -33,6 +33,9 @@ end
         d = convergence_diagnostics(model, X; rows = [5, 1, 60, 22, 37], rhat_threshold = 1.05, geweke_frac1 = 0.2, geweke_frac2 = 0.4,
             geweke_z_threshold = 1, max_rows_shown = 1)
         same_diagnostics(name, "convergence_rows", d)
+        # rows from 1 in and out, as the reference (R) has them: 60 is the last row
+        @test Set(filter(!isnan, d.results.row)) == Set([5, 1, 60, 22, 37]) && Set(d.results.rows) == Set([5, 1, 60, 22, 37])
+        @test minimum(d.results.chains_f) == 1
         uneven = fit(BartModel, X, y; node_options(name)..., num_chains = 3, thin = 2, dispersed_starts = true)
         same_diagnostics(name, "convergence_uneven", convergence_diagnostics(uneven, X; num_rows = 7))
     end
@@ -72,10 +75,16 @@ end
     @test size(L) == (n, G, M)
     @test all((L_k[s, g, t] == L[i, g, t]) == same[s, g, t, i] for s in 1:K, g in 1:G, t in 1:M, i in 1:n)
 
+    # Julia numbers trees, nodes and features from 1; the reference files (the engine's) from 0
+    from_zero = (:tree, :node, :left, :split_feature)
     for sample in (1, 40)
         nodes = node_table(model, X; sample)
         @test length(nodes) == 13
-        @test all(same_numbers(nodes[c], expected["nodes_$sample.$c"]) for c in keys(nodes))
+        @test all(same_numbers(nodes[c], expected["nodes_$sample.$c"] .+ (c in from_zero)) for c in keys(nodes))
+        @test nodes.tree[1] == 1 && nodes.node[1] == 1 && nodes.depth[1] == 0 && maximum(nodes.tree) == M
+        @test all(isnan(f) || 1 <= f <= length(feature_names(model)) for f in nodes.split_feature)
+        # the leaves of leaves() are the leaf nodes of node_table()
+        @test all(t -> issubset(L[:, sample, t], nodes.node[(nodes.tree .== t) .& (nodes.is_leaf .== 1)]), 1:M)
         without = node_table(model; sample)
         @test all(isnan, without.num_records) && all(isnan, without.posterior_variance)
         @test same_numbers(without.leaf_value, nodes.leaf_value)
@@ -87,6 +96,7 @@ end
     loaded = BartModel(bytes(model); num_threads = 2)
     nodes = node_table(loaded, X; sample = 40)
     @test same_numbers(nodes.num_records, expected["nodes_40.num_records"]) && same_numbers(nodes.leaf_value, expected["nodes_40.leaf_value"])
+    @test same_numbers(nodes.node, expected["nodes_40.node"] .+ 1)
     @test all(isnan, nodes.y_avg) && all(isnan, nodes.posterior_variance)
     @test same_numbers(vec(projection_weights(loaded, X, first_k)), expected["projection_weights"])
 

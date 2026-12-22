@@ -1,70 +1,106 @@
 
 ##check BART error assumptions via plot
-#' Check BART Error Assumptions
+#' Check that the Noise Is Normal with Mean Zero
 #'
 #' @description
-#' Diagnostic tools to assess whether the errors of the BART model for regression are normally distributed and homoskedastic, as assumed by the model. This function generates a normal quantile plot of the residuals with a Shapiro-Wilks p-value as well as a residual plot.
+#' BART for regression assumes that the noise is normal with mean zero. This tests both on the residuals of a regression model and draws
+#' their normal quantile plot: the Shapiro-Wilk test of normality (on up to 5000 evenly spaced residuals, as \proglang{R}'s
+#' \code{shapiro.test} allows) and the one-sample \eqn{t}-test of mean zero that \code{\link{summary.bartMachine}} prints.
+#'
+#' @param bart_machine A regression model of class ``bartMachine'' that has its training data.
+#' @param plot If \code{TRUE}, draws the normal quantile plot (with the Shapiro-Wilk \eqn{p}-value in its title) on the active device.
+#'
+#' @return Invisibly, a data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
+#'   \code{statistic}, \code{p_value} and \code{n}, with the attribute \code{"plot"}, the quantile plot (a \pkg{ggplot2} object).
+#'
+#' @seealso \code{\link{check_assumption_homoskedasticity}}, \code{\link{check_assumption_independence}}, \code{\link{plot_convergence_diagnostics}}
+#' @author Adam Kapelner and Justin Bleich
+#' @examples
+#' \dontrun{
+#' set.seed(11)
+#' X = data.frame(matrix(runif(300 * 5), ncol = 5))
+#' y = 10 * sin(pi * X[, 1] * X[, 2]) + 20 * (X[, 3] - 0.5)^2 + 10 * X[, 4] + 5 * X[, 5] + rnorm(300)
+#' bart_machine = bartMachine(X, y)
+#' check_assumption_error_normality(bart_machine)
+#' }
+#' @export
+check_assumption_error_normality = function(bart_machine, plot = TRUE){
+	assert_class(bart_machine, "bartMachine")
+	assert_flag(plot)
+	check_model(bart_machine)
+	need_training_data(bart_machine, "check_assumption_error_normality()")
+	if (bart_machine$pred_type != "regression"){
+		stop("check_assumption_error_normality() is for regression models: a classification model has no residuals to check.", call. = FALSE)
+	}
+	es = bart_machine$residuals
+	sample_es = normality_sample(es)
+	shapiro = shapiro.test(sample_es)
+	centered = t.test(es)
+	qq_plot = residual_qq_plot(es, shapiro$p.value)
+	if (plot){
+		print(qq_plot)
+	}
+	out = data.frame(test = c("shapiro_wilk", "t_test_mean_zero"), statistic = c(unname(shapiro$statistic), unname(centered$statistic)),
+		p_value = c(shapiro$p.value, centered$p.value), n = c(length(sample_es), length(es)), stringsAsFactors = FALSE)
+	attr(out, "plot") = qq_plot
+	invisible(out)
+}
+
+#' Check BART Error Assumptions (Deprecated)
+#'
+#' @description
+#' Renamed in 2.3.0 and split by assumption: use \code{\link{check_assumption_error_normality}} for the normal quantile plot and the
+#' Shapiro-Wilk test, and \code{\link{check_assumption_homoskedasticity}} for the residual plot and the tests of constant variance. The old
+#' name works, with a warning once per session, until 4.0.0, and draws and returns what it did.
+#'
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param hetero_plot If ``yhats'', the residuals are plotted against the fitted values of the response. If ``ys'', the residuals are plotted against the actual values of the response.
+#' @param hetero_plot If ``yhats'', the residuals are plotted against the fitted values of the response. If ``ys'', the residuals are plotted
+#'   against the actual values of the response.
 #' @param verbose If TRUE, prints plots to the active device.
 #'
 #' @return
-#' None.
+#' Invisibly, a list with the two plots, \code{qq_plot} and \code{hetero_plot}.
 #'
 #' @seealso
-#' \code{\link{plot_convergence_diagnostics}}
+#' \code{\link{check_assumption_error_normality}}, \code{\link{check_assumption_homoskedasticity}}
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich
-#'
-#' @examples
-#' \dontrun{
-#' #generate Friedman data
-#' set.seed(11)
-#' n  = 300
-#' p = 5
-#' X = data.frame(matrix(runif(n * p), ncol = p))
-#' y = 10 * sin(pi* X[ ,1] * X[,2]) +20 * (X[,3] -.5)^2 + 10 * X[ ,4] + 5 * X[,5] + rnorm(n)
-#' 
-#' ##build BART regression model
-#' bart_machine = bartMachine(X, y)
-#' 
-#' #check error diagnostics
-#' check_bart_error_assumptions(bart_machine)
-#' }
+#' @keywords internal
 #' @export
 check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", verbose = TRUE){
-  assert_class(bart_machine, "bartMachine")
-  assert_choice(hetero_plot, c("yhats", "ys"))
-  assert_flag(verbose)
-
+	assert_class(bart_machine, "bartMachine")
+	assert_choice(hetero_plot, c("yhats", "ys"))
+	assert_flag(verbose)
+	warn_old_function("check_bart_error_assumptions", "use check_assumption_error_normality() and check_assumption_homoskedasticity()")
 	check_model(bart_machine)
 	need_training_data(bart_machine, "check_bart_error_assumptions()")
-	
-	if (!(hetero_plot %in% c("ys", "yhats"))){
-		stop("You must specify the parameter \"hetero_plot\" as \"ys\" or \"yhats\"")
-	}
 	if (bart_machine$pred_type == "classification"){
 		stop("check_bart_error_assumptions() is for regression models: a classification model has no residuals to check.", call. = FALSE)
-	}	
+	}
 	es = bart_machine$residuals
-	y_hat = bart_machine$y_hat
-	
-	#plot/test for normality
-	normal_p_val = shapiro.test(normality_sample(es))$p.value
+	qq_plot = residual_qq_plot(es, shapiro.test(normality_sample(es))$p.value)
+	hetero_plot_obj = residual_plot(bart_machine, hetero_plot)
+	if (verbose){
+		print(qq_plot)
+		print(hetero_plot_obj)
+	}
+	invisible(list(qq_plot = qq_plot, hetero_plot = hetero_plot_obj))
+}
 
+##private: the normal quantile plot of the residuals, with the Shapiro-Wilk p-value in its title. The dashed reference line passes through
+##the first and third quartiles, as qqline() draws it (the residuals are not standardized, so a line y = x would be meaningless).
+residual_qq_plot = function(es, normal_p_val){
 	n = length(es)
 	qq_df = data.frame(
 		theoretical = qnorm(ppoints(n)),
 		sample = sort(es)
 	)
-	#reference line through the first and third quartiles, as qqline() draws it (the residuals are not standardized,
-	#so the line y = x drawn before was meaningless)
 	qq_y = quantile(es, c(0.25, 0.75), names = FALSE)
 	qq_x = qnorm(c(0.25, 0.75))
 	qq_slope = diff(qq_y) / diff(qq_x)
 	qq_intercept = qq_y[1] - qq_slope * qq_x[1]
-	qq_plot = ggplot2::ggplot(qq_df, ggplot2::aes(x = theoretical, y = sample)) +
+	ggplot2::ggplot(qq_df, ggplot2::aes(x = theoretical, y = sample)) +
 		ggplot2::geom_point(color = "blue") +
 		ggplot2::geom_abline(slope = qq_slope, intercept = qq_intercept, linetype = "dashed") +
 		ggplot2::labs(
@@ -72,15 +108,19 @@ check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", ver
 			x = "Theoretical Quantiles",
 			y = "Sample Quantiles"
 		)
-	
+}
+
+##private: the residuals against the fitted values ("yhats") or the actual values ("ys")
+residual_plot = function(bart_machine, hetero_plot){
+	es = bart_machine$residuals
 	if (hetero_plot == "yhats"){
-		hetero_df = data.frame(x = y_hat, residual = es)
+		hetero_df = data.frame(x = bart_machine$y_hat, residual = es)
 		x_label = "Fitted Values"
 	} else {
 		hetero_df = data.frame(x = bart_machine$y, residual = es)
 		x_label = "Actual Values"
 	}
-	hetero_plot_obj = ggplot2::ggplot(hetero_df, ggplot2::aes(x = x, y = residual)) +
+	ggplot2::ggplot(hetero_df, ggplot2::aes(x = x, y = residual)) +
 		ggplot2::geom_point(color = "blue") +
 		ggplot2::geom_hline(yintercept = 0, color = "black") +
 		ggplot2::labs(
@@ -88,12 +128,6 @@ check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", ver
 			x = x_label,
 			y = "Residuals"
 		)
-	
-	if (verbose){
-		print(qq_plot)
-		print(hetero_plot_obj)
-	}
-	invisible(list(qq_plot = qq_plot, hetero_plot = hetero_plot_obj))
 }
 
 ##private function for plotting tree depths

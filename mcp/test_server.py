@@ -92,17 +92,17 @@ err, s = tool("summarize_model", model_id=fit["model_id"])
 check(not err and s["kind"] == "regression" and len(s["printed_summary"]) > 0 and s["summary"]["rmse"] == fit["training_rmse"]
       and s["inclusion"][0]["term"] == "x1", "summarize_model")
 if R_SERVER:
-    err, ht = tool("heteroskedasticity_test", model_id=fit["model_id"], num_permutations=9)
+    err, ht = tool("check_assumption_homoskedasticity", model_id=fit["model_id"], num_permutations=9)
     check(not err and [t["test"] for t in ht["tests"]] == ["breusch_pagan", "white", "bart"] and all(0 < t["p_value"] <= 1 for t in ht["tests"]),
-          "heteroskedasticity_test")
+          "check_assumption_homoskedasticity")
 else:
-    only_in_r("heteroskedasticity_test", "heteroskedasticity_test", model_id=fit["model_id"])
+    only_in_r("check_assumption_homoskedasticity", "check_assumption_homoskedasticity", model_id=fit["model_id"])
 if R_SERVER:   # groups of 6 rows given as labels, and an order
-    err, it = tool("independence_test", model_id=fit["model_id"], groups=[i // 6 for i in range(60)], order=list(range(60)))
+    err, it = tool("check_assumption_independence", model_id=fit["model_id"], groups=[i // 6 for i in range(60)], order=list(range(60)))
     check(not err and {t["structure"] for t in it["tests"]} == {"order", "groups"} and all(0 < t["p_value"] <= 1 for t in it["tests"]),
-          "independence_test")
+          "check_assumption_independence")
 else:
-    only_in_r("independence_test", "independence_test", model_id=fit["model_id"], order=list(range(60)))
+    only_in_r("check_assumption_independence", "check_assumption_independence", model_id=fit["model_id"], order=list(range(60)))
 err, ea = tool("error_assumptions", model_id=fit["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and len(ea["residual_sd_by_fitted"]) > 1, "error_assumptions")
 err, it = tool("importance_test", model_id=fit["model_id"], predictors=["x1"], num_permutations=5)

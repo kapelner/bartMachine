@@ -551,15 +551,14 @@ TOOLS <- list(
     }),
 
   error_assumptions = list(
-    description = "Check the regression model's error assumptions (check_bart_error_assumptions): the Shapiro-Wilk p-value for normal residuals, and the residuals' spread by decile of the fitted values for heteroskedasticity.",
+    description = "Check the regression model's error assumptions (check_assumption_error_normality): the Shapiro-Wilk p-value for normal residuals, and the residuals' spread by decile of the fitted values for heteroskedasticity (check_assumption_homoskedasticity tests it).",
     inputSchema = schema("model_id", model_id_prop),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, "regression", "error_assumptions")
-      grDevices::pdf(NULL); on.exit(grDevices::dev.off())
-      quietly(check_bart_error_assumptions(fit, verbose = FALSE))   # refuses models without their training data
+      normality <- quietly(check_assumption_error_normality(fit, plot = FALSE))   # refuses models without their training data
       es <- fit$residuals
-      normal_p <- stats::shapiro.test(utils::getFromNamespace("normality_sample", "bartMachine")(es))$p.value
+      normal_p <- normality$p_value[normality$test == "shapiro_wilk"]
       bins <- cut(fit$y_hat, unique(stats::quantile(fit$y_hat, seq(0, 1, 0.1))), include.lowest = TRUE)
       spread <- data.frame(fitted_decile = levels(bins), mean_fitted = as.numeric(tapply(fit$y_hat, bins, mean)),
                            residual_sd = as.numeric(tapply(es, bins, stats::sd)), n = as.integer(table(bins)))
@@ -567,8 +566,8 @@ TOOLS <- list(
            note = "a small normality_pval suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity (fit_model heteroskedastic)")
     }),
 
-  heteroskedasticity_test = list(
-    description = paste("Test whether a regression model's noise has constant variance (heteroskedasticity_test): Koenker's Breusch-Pagan",
+  check_assumption_homoskedasticity = list(
+    description = paste("Test whether a regression model's noise has constant variance (check_assumption_homoskedasticity): Koenker's Breusch-Pagan",
                         "test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART",
                         "permutation test (variance that depends on the predictors in any way, also on one that is not in the mean).",
                         "A small p_value suggests refitting with fit_model heteroskedastic true."),
@@ -578,16 +577,16 @@ TOOLS <- list(
       seed = list(type = "integer", description = "Default 1."))),
     run = function(a) {
       fit <- get_model(a$model_id)
-      need_kind(fit, "regression", "heteroskedasticity_test")
+      need_kind(fit, "regression", "check_assumption_homoskedasticity")
       tests <- if (length(a$tests)) as.character(unlist(a$tests)) else c("breusch_pagan", "white", "bart")
-      t <- quietly(heteroskedasticity_test(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
+      t <- quietly(check_assumption_homoskedasticity(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
                                            seed = as.integer(a$seed %||% 1L)))
       attr(t, "residuals") <- NULL
       list(tests = t, note = "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart")
     }),
 
-  independence_test = list(
-    description = paste("Test whether a regression model's noise is independent across rows (independence_test), along a structure that only",
+  check_assumption_independence = list(
+    description = paste("Test whether a regression model's noise is independent across rows (check_assumption_independence), along a structure that only",
                         "the caller knows: an order (time; Ljung-Box, Durbin-Watson), groups (rows sharing something unmeasured, such as a",
                         "person, school, batch or site; an intraclass-correlation permutation test) or coordinates (Moran's I), each also",
                         "with a BART permutation test. If groups reject, refit with fit_model random_intercepts; for an order or",
@@ -601,14 +600,14 @@ TOOLS <- list(
       seed = list(type = "integer", description = "Default 1."))),
     run = function(a) {
       fit <- get_model(a$model_id)
-      need_kind(fit, "regression", "independence_test")
+      need_kind(fit, "regression", "check_assumption_independence")
       one <- function(v) if (is.null(v)) NULL else if (is.character(v) && length(v) == 1) v else unlist(v)
       coords <- a$coordinates
       if (!is.null(coords)) {
         coords <- if (all(vapply(coords, function(c) is.character(c) && length(c) == 1, TRUE))) as.character(unlist(coords))
                   else do.call(rbind, lapply(coords, function(r) as.numeric(unlist(r))))
       }
-      t <- quietly(independence_test(fit, order = one(a$order), groups = one(a$groups), coordinates = coords,
+      t <- quietly(check_assumption_independence(fit, order = one(a$order), groups = one(a$groups), coordinates = coords,
                                      max_lag = if (is.null(a$max_lag)) NULL else as.integer(a$max_lag),
                                      k_neighbors = as.integer(a$k_neighbors %||% 8L), seed = as.integer(a$seed %||% 1L)))
       attr(t, "residuals") <- NULL

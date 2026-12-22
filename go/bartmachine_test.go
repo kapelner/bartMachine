@@ -355,7 +355,7 @@ func TestManyModels(t *testing.T) {
 	x, y := d.table(), Values(d.y)
 	fold := make([]int32, n)
 	for i := range fold {
-		fold[i] = int32(i%4) + 1
+		fold[i] = int32(i % 4) // folds 0 to 3, from 0 as Go indexes
 	}
 	given := Folds{Of: fold}
 	grid := must(CrossValidate(background, x, y, small(), []GridPoint{{}, {K: 5, NumTrees: 5}, {Q: 0.99}, {Nu: 10}, {Alpha: 0.5}}, given))(t)
@@ -379,8 +379,12 @@ func TestManyModels(t *testing.T) {
 	}
 	_, err := CrossValidate(background, x, y, small(), nil, Folds{Num: 1})
 	wantError(t, err, "num_folds")
-	_, err = CrossValidate(background, x, y, small(), nil, Folds{Of: []int32{1, 2}})
+	_, err = CrossValidate(background, x, y, small(), nil, Folds{Of: []int32{0, 1}})
 	wantError(t, err, "fold")
+	fold[0] = -1
+	_, err = CrossValidate(background, x, y, small(), nil, Folds{Of: fold})
+	wantError(t, err, "from 0")
+	fold[0] = 0
 
 	test := must(PermuteColumns(background, x, y, small(), []string{"x1"}, 19))(t)
 	if math.Abs(test.PValue-0.05) > 1e-12 || test.Fit < 0.9 || len(test.PermutedFits) != 19 {

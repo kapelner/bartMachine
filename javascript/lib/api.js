@@ -352,13 +352,17 @@ export function createApi(core, io) {
   }
 
   // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.convergenceDiagnostics}); its text is R's print()
+  // The results of the convergence diagnostics that are indexes: from 1 in the core (as R's), from 0 here
+  const CONVERGENCE_INDEXES = ["row", "rows", "chains_f"];
+
   class ConvergenceDiagnostics {
     #entries;
     constructor(entries) {
-      this.#entries = entries;
-      this.results = Object.freeze(results(entries));
+      this.#entries = entries; // as the core gave them, for the text
+      const shifted = entries.map(([name, dim, values]) => [name, dim, CONVERGENCE_INDEXES.includes(name) ? values.map((v) => v - 1) : values]);
+      this.results = Object.freeze(results(shifted));
     }
-    // R's print() of the diagnostics, line for line; maxRowsShown: rows of f(x) named among those flagged
+    // R's print() of the diagnostics, line for line (its row numbers are from 1, as R's); maxRowsShown: rows of f(x) named among those flagged
     text(maxRowsShown = 10) {
       if (!Number.isInteger(maxRowsShown) || maxRowsShown < 0) throw invalid("maxRowsShown must be a whole number, at least 0");
       return guardedCore(() => core.convergence_text(this.#entries, maxRowsShown));
@@ -479,7 +483,7 @@ export function createApi(core, io) {
       };
     }
     // R's bart_machine_convergence_diagnostics(), with R's defaults. x: the training data, needed to check f(x) at its rows (a model does not keep
-    // them); numRows evenly spaced rows of them (50; 0 without x) or the rows numbered from 1 (as R's, the results and the text)
+    // them); numRows evenly spaced rows of them (50; 0 without x) or the rows numbered from 0 (as in the results; the text numbers them from 1, as R's)
     async convergenceDiagnostics(x = null, options = {}) {
       const coreModel = this.#alive();
       const given = x !== null && x !== undefined;
@@ -494,11 +498,13 @@ export function createApi(core, io) {
       }
       if (count > 0 && !given) throw invalid("checking f(x) needs the training data x (or numRows: 0)");
       const [table, n] = given ? newTable(x, this.columns) : [null, 0];
+      if (chosen.some((r) => r < 0 || r >= n)) throw invalid(`the rows must be between 0 and ${n - 1}, the last row of the training data`);
+      chosen = chosen.map((r) => r + 1); // the core numbers the rows from 1
       const thresholds = [rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold].map(Number);
       const entries = await run(options, () => coreModel.convergence_diagnostics(table, n, count, chosen, ...thresholds, threads(options)));
       return new ConvergenceDiagnostics(entries);
     }
-    // The leaf of every row of x in every tree, by its position in the tree (that of nodeTable): rows x numSamples x numTrees
+    // The leaf of every row of x in every tree, by its position in the tree (the node of nodeTable, from 0 at the root): rows x numSamples x numTrees
     async leaves(x, options = {}) {
       const coreModel = this.#alive();
       const [table, rows] = newTable(x, this.columns);
@@ -1044,8 +1050,12 @@ export function createApi(core, io) {
     }
     const columns = Object.fromEntries(names.map((name) => [snake(name), (name === "numTrees" ? Int32Array : Float64Array).from(points, (point) => point[name])]));
     if (options.folds && options.folds.length === 0) throw invalid("folds is empty");
-    const folds = Int32Array.from(options.folds ?? []);
-    const predictions = await run(options, (report) => core.cross_validate(...p.args, report, columns, points.length, folds, options.numFolds ?? 5));
+    const numFolds = options.numFolds ?? 5;
+    const folds = Int32Array.from(options.folds ?? [], (f) => {
+      if (!Number.isInteger(f) || f < 0 || f >= numFolds) throw invalid("fold must be 0, ..., numFolds - 1");
+      return f + 1; // the core numbers the folds from 1
+    });
+    const predictions = await run(options, (report) => core.cross_validate(...p.args, report, columns, points.length, folds, numFolds));
     return { points, predictions: new Matrix(predictions, p.rows, points.length) };
   }
 

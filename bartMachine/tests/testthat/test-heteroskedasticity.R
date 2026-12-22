@@ -1,4 +1,4 @@
-# heteroskedasticity_test(): the score tests against R's lm and pchisq, and the three tests on data with and without heteroskedasticity
+# check_assumption_homoskedasticity(): the score tests against R's lm and pchisq, and the three tests on data with and without heteroskedasticity
 
 set.seed(304)
 n_het = 200
@@ -11,7 +11,7 @@ fit_fan = do.call(bartMachine, c(list(X_het, y_fan), het_args))
 fit_flat = do.call(bartMachine, c(list(X_het, y_flat), het_args))
 
 test_that("the score tests are n R^2 of lm() of the squared residuals, with pchisq() p-values", {
-	t = heteroskedasticity_test(fit_fan, tests = c("breusch_pagan", "white"), residuals = "in_sample")
+	t = check_assumption_homoskedasticity(fit_fan, tests = c("breusch_pagan", "white"), residuals = "in_sample")
 	expect_identical(t$test, c("breusch_pagan", "white"))
 	u = attr(t, "residuals")^2
 	expect_equal(attr(t, "residuals"), fit_fan$y - fit_fan$y_hat)
@@ -27,27 +27,27 @@ test_that("the score tests are n R^2 of lm() of the squared residuals, with pchi
 })
 
 test_that("the three tests find the heteroskedasticity of a fan and not where there is none", {
-	fan = heteroskedasticity_test(fit_fan, num_permutations = 19, seed = 1)
+	fan = check_assumption_homoskedasticity(fit_fan, num_permutations = 19, seed = 1)
 	expect_named(fan, c("test", "statistic", "df", "p_value", "n"))
 	expect_identical(fan$test, c("breusch_pagan", "white", "bart"))
 	expect_true(all(fan$p_value[1 : 2] < 0.01))   #small, short fits: in-sample residuals of 20 trees
 	expect_identical(fan$p_value[3], 1 / 20)   #the smallest p-value with 19 permutations
-	flat = heteroskedasticity_test(fit_flat, num_permutations = 19, seed = 1)
+	flat = check_assumption_homoskedasticity(fit_flat, num_permutations = 19, seed = 1)
 	expect_true(all(flat$p_value > 0.05))
 })
 
 test_that("out-of-fold residuals are reproducible with a seed and differ from the in-sample ones", {
-	a = heteroskedasticity_test(fit_fan, tests = "white", residuals = "out_of_fold", seed = 2)
-	b = heteroskedasticity_test(fit_fan, tests = "white", residuals = "out_of_fold", seed = 2)
+	a = check_assumption_homoskedasticity(fit_fan, tests = "white", residuals = "out_of_fold", seed = 2)
+	b = check_assumption_homoskedasticity(fit_fan, tests = "white", residuals = "out_of_fold", seed = 2)
 	expect_identical(a, b)
 	expect_false(isTRUE(all.equal(attr(a, "residuals"), fit_fan$y - fit_fan$y_hat)))
 })
 
-test_that("heteroskedasticity_test() refuses what it cannot test", {
+test_that("check_assumption_homoskedasticity() refuses what it cannot test", {
 	y_class = factor(ifelse(y_flat > median(y_flat), "a", "b"))
 	cfit = do.call(bartMachine, c(list(X_het, y_class), het_args))
-	expect_error(heteroskedasticity_test(cfit), "for regression models")
-	expect_error(heteroskedasticity_test(fit_fan, tests = "levene"), "tests")
-	expect_error(heteroskedasticity_test(fit_fan, residuals = "out_of_fold", k_folds = 500), "k_folds must be at most")
-	expect_equal(attr(heteroskedasticity_test(fit_fan, tests = "white"), "residuals"), fit_fan$y - fit_fan$y_hat)   #in-sample by default
+	expect_error(check_assumption_homoskedasticity(cfit), "for regression models")
+	expect_error(check_assumption_homoskedasticity(fit_fan, tests = "levene"), "tests")
+	expect_error(check_assumption_homoskedasticity(fit_fan, residuals = "out_of_fold", k_folds = 500), "k_folds must be at most")
+	expect_equal(attr(check_assumption_homoskedasticity(fit_fan, tests = "white"), "residuals"), fit_fan$y - fit_fan$y_hat)   #in-sample by default
 })

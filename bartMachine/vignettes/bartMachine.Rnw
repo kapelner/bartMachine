@@ -873,70 +873,212 @@ out-of-sample error metrics when the test outcomes are known.
 
 \subsection{Assumption Checking}\label{subsec:assumption_checking}
 
+BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results
+need a Gibbs sampler that has converged. The package has a function for each: \code{check\_assumption\_error\_normality},
+\code{check\_assumption\_homoskedasticity}, \code{check\_assumption\_independence} and, for the sampler,
+\code{plot\_convergence\_diagnostics}. This section takes them in turn on the model of the automobile data. (Whether a linear model would
+have been enough is a question about the linear model, not an assumption of BART: Section~\ref{subsubsec:linearity}.)
+
+\subsubsection{Mean-zero and normal noise}\label{subsubsec:normality}
+
 The package includes features that assess the plausibility of the BART
 model assumptions. Checking the mean-centeredness of the noise is
 addressed in the summary output of
 Section~\ref{subsec:model_building},
 page~\pageref{code:default_bart_summary} and is simply a one-sample
 $t$-test of the average residual value against a null hypothesis of
-true mean zero. We assess both normality and heteroskedasticity via:
+true mean zero. Normality is assessed via:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> check_bart_error_assumptions(bart_machine_cv)
+R> check_assumption_error_normality(bart_machine_cv)
 \end{CodeInput}
 \end{CodeChunk}
 %
-This will display a plot similar to
-Figure~\ref{fig:bart_normality_heteroskedasticity} which contains a
-QQ-plot (to assess normality) as well as a residual-by-predicted plot
-(to assess homoskedasticity). The Shapiro-Wilk test just rejects
+This draws the QQ-plot of the residuals in
+Figure~\ref{fig:bart_normality} and returns, invisibly, the Shapiro-Wilk
+test and the $t$-test of mean zero as a data frame. The Shapiro-Wilk test just rejects
 normality at the 5\% level ($p = 0.049$); the QQ-plot shows a mild
-departure, mostly in the lower tail, and the residual plot
-shows little evidence of heteroskedasticity. (The dashed line of the
+departure, mostly in the lower tail. (The dashed line of the
 QQ-plot passes through the quartiles, as \proglang{R}'s \code{qqline}
-does.)
+does. \code{check\_bart\_error\_assumptions}, which drew this plot and the residual plot of the next section before 2.3.0, still works,
+with a warning.)
 
 %R> auto_cv <- bartMachineCV(auto_X, auto_y, seed = 1, verbose = FALSE)
 %
-%R> fig("bart_normality_heteroskedasticity_5", {
-%R>   checks <- check_bart_error_assumptions(auto_cv, verbose = FALSE)
-%R>   grid::grid.newpage()
-%R>   grid::pushViewport(grid::viewport(layout = grid::grid.layout(2, 1)))
-%R>   print(checks$qq_plot, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
-%R>   print(checks$hetero_plot, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
-%R>   invisible()
-%R> }, width = 5.4, height = 8)
+%R> fig("bart_normality_5", print(attr(check_assumption_error_normality(auto_cv, plot = FALSE), "plot")), width = 5.4, height = 4)
 \begin{figure}[!htb]
 \centering
-\includegraphics[width=0.5\textwidth]{bart_normality_heteroskedasticity_5.png}
-\caption{Test of normality of errors using QQ-plot and the Shapiro-Wilk test (top), residual plot to assess heteroskedasticity (bottom).}
-\label{fig:bart_normality_heteroskedasticity}
+\includegraphics[width=0.5\textwidth]{bart_normality_5.png}
+\caption{QQ-plot of the residuals of the cross-validated model, with the $p$-value of the Shapiro-Wilk test of normality.}
+\label{fig:bart_normality}
 \end{figure}
 
-The package can also check an assumption of the \textit{linear} model,
-that the response is a linear function of the predictors. The function
-\code{linearity\_test} fits a linear model, builds a \pkg{bartMachine}
-model on its residuals and runs the omnibus test of
-Section~\ref{subsec:variable_effects} on that model: if the residuals
-can be predicted from the predictors, the relationship is not linear.
+\subsubsection{Constant variance}\label{subsubsec:constant_variance}
+
+\code{check\_assumption\_homoskedasticity} plots the residuals against the fitted values (Figure~\ref{fig:bart_heteroskedasticity}): their
+spread should not change with the fitted values, and here it does not visibly.
+
+%R> fig("bart_heteroskedasticity_5", print(attr(check_assumption_homoskedasticity(auto_cv, tests = "white", plot = FALSE), "plot")), width = 5.4, height = 4)
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.5\textwidth]{bart_heteroskedasticity_5.png}
+\caption{Residuals against fitted values of the cross-validated model: a spread that grows or shrinks along the fitted values would show
+non-constant variance.}
+\label{fig:bart_heteroskedasticity}
+\end{figure}
+ A plot shows a fan plainly (Figure~\ref{fig:heteroskedastic_residuals} in
+Section~\ref{subsec:heteroskedastic}), but not every kind of non-constant variance. \code{check\_assumption\_homoskedasticity} tests constant variance
+in three ways, each looking for a different kind:
+%
+\begin{itemize}
+\item \code{"breusch\_pagan"}, Koenker's studentized form of the Breusch-Pagan test \citep{Koenker1981}: $nR^2$ of the least-squares
+regression of the squared residuals on the predictors, $\chi^2$ with as many degrees of freedom as predictors under constant variance. It
+sees variance that changes linearly with the predictors, and is robust to non-normal noise.
+\item \code{"white"}, the special form of White's test \citep{White1980}: the same with the fitted values and their squares in place of the
+predictors, $\chi^2_2$. It sees variance that follows the mean, as a fan does.
+\item \code{"bart"}, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-$R^2$, with the
+same model fitted to permuted squared residuals (\code{cov\_importance\_test} without covariates, Section~\ref{subsec:variable_effects}). It sees
+variance that depends on the predictors in any way, also on a predictor that is not in the mean, at the cost of \code{num\_permutations}
+short fits.
+\end{itemize}
+%
+\noindent On the automobile data none of them finds evidence against constant variance, in agreement with the plot (\code{df} is the
+number of predictors after the factors are made dummies):
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> linearity_test(X = X, y = y, seed = 1)$pval
+R> check_assumption_homoskedasticity(bart_machine_cv, seed = 1)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.00990099
+           test  statistic df    p_value   n
+1 breusch_pagan 45.5803200 33 0.07127775 160
+2         white  1.1537656  2 0.56164641 160
+3          bart  0.2003305 NA 0.49019608 160
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent None of the 100 models built on permuted residuals predicted
-them as well as the model built on the actual residuals, which gives the
-smallest $p$ value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the
-automobile features and the log price. A fitted linear model can be
-passed instead of \code{X} and \code{y} (argument \code{lin\_mod}), and
-other arguments are passed to \code{bartMachine}.
+\noindent Section~\ref{subsec:heteroskedastic} shows all three rejecting on data whose noise grows with a predictor, and the model that
+follows that noise.
 
+The tests use the model's in-sample residuals. We first expected out-of-fold residuals (\code{residuals = "out\_of\_fold"}, from models of
+the other folds with the model's settings) to be better, since in-sample residuals of BART are shrunk toward zero. A study of their error
+rates showed the opposite (Table~\ref{tab:heteroskedasticity_tests}; \code{calibration/heteroskedasticity/} in the repository): under
+constant variance, in-sample residuals keep the tests at their level, while out-of-fold residuals reject too often, at 8 to 13.5\% for a 5\%
+test, because the fold models predict worse at the edges of the data, so that the variance of their residuals changes with the predictors
+even when the noise's does not. The out-of-fold option remains, documented as liberal. The same study measured how often each test finds
+three kinds of non-constant variance. Each test earns its place: Breusch-Pagan and White find variance that changes linearly or with the
+mean, and only the BART test finds a variance that depends on a predictor that is not in the mean.
+%
+\begin{table}[!htb]
+\centering
+\begin{tabular}{lccc}
+\hline
+& Breusch-Pagan & White & BART \\
+\hline
+\multicolumn{4}{l}{\emph{Constant variance: rejections at 5\% (should be about 5\%), in-sample residuals}} \\
+$n = 200$ & 5.0\% & 6.5\% & 4.3\% \\
+$n = 500$ & 4.5\% & 7.5\% & \\
+\multicolumn{4}{l}{\emph{Non-constant variance: power at 5\%, $n = 200$ / $n = 500$}} \\
+fan ($\sigma = 0.05 + 2.5x_1^2$, the example above) & 100 / 100\% & 100 / 100\% & 83 / 100\% \\
+linear in $x_1$ ($\sigma = 0.5 + x_1$) & 100 / 100\% & 90 / 100\% & 47 / 63\% \\
+U-shaped in $x_3$, not in the mean ($\sigma = 0.2 + 2|x_3 - 0.5|$) & 7 / 7\% & 0 / 3\% & 67 / 87\% \\
+\hline
+\end{tabular}
+\caption{Error rates and power of the three tests of \code{check\_assumption\_homoskedasticity}, with the mean $5x_1 + 3x_2$ and $x_1, x_2, x_3$
+uniform, on plain bartMachine fits (default settings, one chain) and 39 permutations for the BART test: 200 data sets for each $n$ under
+constant variance (400 for the BART test, $n = 200$ only), 30 for each design and $n$ otherwise.}
+\label{tab:heteroskedasticity_tests}
+\end{table}
+
+Choosing \code{heteroskedastic = TRUE} because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a
+moderate heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever
+prediction intervals matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the
+two models' intervals differ.
+
+\subsubsection{Independence of the rows}\label{subsubsec:independence}
+
+BART assumes that the noise of different rows is independent. That cannot be tested in general: it needs the structure along which rows
+could depend on each other, which only the user knows. \code{check\_assumption\_independence} takes three kinds, each as a vector with a value per
+training row or as names of columns of the training data:
+%
+\begin{itemize}
+\item an \code{order}, a time or a sequence number: the Ljung-Box test of the autocorrelation of the residuals in that order
+\citep{Ljung1978} and the Durbin-Watson statistic \citep{Durbin1950};
+\item \code{groups}, rows that share something unmeasured: repeated measures of a person, the students of a school, a batch, a site, a
+family. The statistic is the intraclass correlation of the residuals, whether residuals of one group are more alike than residuals of
+different groups;
+\item \code{coordinates}, rows near each other in space: Moran's I on the nearest neighbours of each row \citep{Moran1950}.
+\end{itemize}
+%
+\noindent For each structure it also fits a BART model of the residuals on it (the time, the group, the coordinates) and compares it with
+the same model fitted to permuted residuals, which finds dependence of any shape: a drift in time, groups that differ, a smooth surface in
+space. The tests other than Ljung-Box are permutation tests, exact under independence since the residuals are then exchangeable along any
+structure; on independent noise all seven rejected at 1.5 to 6.5\% at the 5\% level, and they found an autocorrelation of 0.5, an
+intraclass correlation of 0.2 and a spatial Gaussian process in 97 to 100\% of data sets (\code{calibration/independence/} in the
+repository).
+
+The automobile data have no order, but cars of the same body style could share something that the predictors miss. A column of the
+training data names the groups:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> check_assumption_independence(bart_machine_cv, groups = "body_style", seed = 1)
+\end{CodeInput}
+\begin{CodeOutput}
+         test structure    statistic df p_value   n
+1      groups    groups -0.000748279 NA   0.390 160
+2 bart_groups    groups  0.019265876 NA   0.575 160
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent There is no evidence of it. A group need not be a predictor: here the scores of 300 students of 30 schools are simulated with a
+deviation for each school, and the schools are given only to the test, as a vector:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(7)
+R> school <- rep(1 : 30, each = 10)
+R> X_students <- data.frame(hours = runif(300), prior = runif(300))
+R> score <- 10 * X_students$hours + 5 * X_students$prior +
++    rnorm(30, 0, 2)[school] + rnorm(300)
+R> students <- bartMachine(X_students, score, seed = 7, num_chains = 1,
++    verbose = FALSE)
+R> check_assumption_independence(students, groups = school, seed = 7)
+\end{CodeInput}
+\begin{CodeOutput}
+         test structure statistic df p_value   n
+1      groups    groups 0.7593042 NA   0.005 300
+2 bart_groups    groups 0.7672892 NA   0.025 300
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent Both tests reject, each with the smallest $p$-value its permutations allow. The remedy is a random intercept for each school
+(\code{random\_intercepts}, Section~\ref{subsec:linear_part}), which needs the school as a column of the training data. On every fifth
+student, held out, it predicts much better:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> X_school <- data.frame(X_students, school = factor(school))
+R> held_in <- rep(c(TRUE, TRUE, TRUE, TRUE, FALSE), 60)
+R> plain_s <- bartMachine(X_students[held_in, ], score[held_in], seed = 7,
++    num_chains = 1, verbose = FALSE)
+R> ri_s <- bartMachine(X_school[held_in, ], score[held_in], seed = 7,
++    random_intercepts = "school", num_chains = 1, verbose = FALSE)
+R> rmse <- function(m, newX) sqrt(mean((score[!held_in] - predict(m, newX[!held_in, ]))^2))
+R> round(c(plain = rmse(plain_s, X_students),
++    random_intercepts = rmse(ri_s, X_school)), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+            plain random_intercepts 
+            2.616             1.234 
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent For an order or coordinates, adding the time or the coordinates as predictors lets the model follow a drift or a surface;
+\pkg{bartMachine} has no model of autocorrelated noise.
+
+\subsubsection{Convergence}\label{subsubsec:convergence}
 
 In addition to the model assumptions, BART requires convergence of its
 Gibbs sampler which can be investigated via:
@@ -979,7 +1121,6 @@ these are the subject of Section~\ref{subsec:chains}.
   vertical gray lines).}
 \label{fig:convergence_diagnostics}
 \end{figure}
-
 
 \subsection{Multiple Chains and Convergence Diagnostics}\label{subsec:chains}
 
@@ -1365,9 +1506,16 @@ Section~\ref{subsec:variable_selection}, examples are provided in
 Section~\ref{subsec:variable_selection_regression} but for full
 treatment of this feature, please see \citet{Bleich2014}.
 
-\subsection{Variable Effects}\label{subsec:variable_effects}
+\subsection{Tests}\label{subsec:tests}
 
-It is also natural to ask: does $\x_j$ affect the response,
+The package tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART
+model: whether one variable, a set of variables or any variable matters (\code{cov\_importance\_test}), and whether a linear model would
+have captured the relationship (\code{linearity\_test}). (The checks of BART's own assumptions are in
+Section~\ref{subsec:assumption_checking}.)
+
+\subsubsection{Does a variable matter?}\label{subsec:variable_effects}
+
+\paragraph{One variable.} It is natural to ask: does $\x_j$ affect the response,
 controlling for other variables in the model? This is roughly
 analogous to the $t$-test in ordinary least squares regression of no
 linear effect of $\x_j$ on $\y$ while controlling for all other
@@ -1390,7 +1538,7 @@ $p = (b + 1) / (B + 1)$, which is never zero \citep{Phipson2010}.
 and its selected priors being true, similar to the assumptions of the
 linear model.
 
-If we wish to test if a set of covariates
+\paragraph{A set of variables.} If we wish to test if a set of covariates
 $A \subset \braces{\x_{1}, \ldots, \x_{p}}$ affect the response after
 controlling for other variables, we repeat the procedure outlined in
 the above paragraph by permuting the predictors in $A$ in every null
@@ -1400,14 +1548,14 @@ permuted each covariate separately.) This is roughly
 analogous to the partial $F$-test in ordinary least squares
 regression.
 
-If we wish to test if \textit{any} of the covariates matter in
+\paragraph{Any variable.} If we wish to test if \textit{any} of the covariates matter in
 predicting $\y$, we simply permute $\y$ during the null sampling. This
 procedure breaks the relationship between the response and the
 predictors but does not alter the existing associations between
 predictors. This is roughly analogous to the omnibus $F$-test in
 ordinary least squares regression.
 
-At $\alpha = 0.05$, Figure~\ref{fig:cov_test_width} demonstrates an
+\paragraph{Results.} At $\alpha = 0.05$, Figure~\ref{fig:cov_test_width} demonstrates an
 insignificant effect of the variable \texttt{width} of car on
 price ($p = 0.98$). Even though \texttt{width} is among the \qu{most
   important} variables as measured by proportions of splits in the
@@ -1493,6 +1641,31 @@ R> cov_importance_test(bart_machine_cv)
 \caption{Tests of covariate importance conditional on the cross-validated \pkg{bartMachine} model. The bars show the Pseudo-$R^2$ of 100 null samples and the blue line that of the model itself. The $p$ value is the share of samples, the null ones and the model itself, at or to the right of the line, so a line at the far right is evidence of an effect and one at the left is not.}
 \label{fig:cov_tests}
 \end{figure}
+
+\subsubsection{Is a linear model enough?}\label{subsubsec:linearity}
+
+The package can also check an assumption of the \textit{linear} model,
+that the response is a linear function of the predictors. The function
+\code{linearity\_test} fits a linear model, builds a \pkg{bartMachine}
+model on its residuals and runs the omnibus test of
+Section~\ref{subsec:variable_effects} on that model: if the residuals
+can be predicted from the predictors, the relationship is not linear.
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> linearity_test(X = X, y = y, seed = 1)$pval
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 0.00990099
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent None of the 100 models built on permuted residuals predicted
+them as well as the model built on the actual residuals, which gives the
+smallest $p$ value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the
+automobile features and the log price. A fitted linear model can be
+passed instead of \code{X} and \code{y} (argument \code{lin\_mod}), and
+other arguments are passed to \code{bartMachine}.
 
 \subsection{Partial Dependence}\label{subsec:partial_dependence}
 
@@ -2299,7 +2472,7 @@ noise had one variance.
 %R>   X_train <- data.frame(x1 = runif(500), x2 = runif(500), x3 = runif(500))
 %R>   y_train <- 5 * X_train$x1 + 3 * X_train$x2 + rnorm(500, 0, 0.05 + 2.5 * X_train$x1^2)
 %R>   plain <- bartMachine(X_train, y_train, seed = 6, num_chains = 1, verbose = FALSE)
-%R>   print(check_bart_error_assumptions(plain, hetero_plot = "yhats", verbose = FALSE)$hetero_plot)
+%R>   print(attr(check_assumption_homoskedasticity(plain, tests = "white", plot = FALSE), "plot"))
 %R> }, width = 5.4, height = 4)
 \begin{figure}[!htb]
 \centering
@@ -2348,27 +2521,13 @@ heteroskedastic 0.946  0.973 0.906
 
 \subsubsection{Testing for heteroskedasticity}\label{subsubsec:heteroskedasticity_test}
 
-A residual plot shows a fan like that of Figure~\ref{fig:heteroskedastic_residuals}, but not every kind of non-constant variance shows so
-plainly. \code{heteroskedasticity\_test} tests constant variance in three ways, each looking for a different kind:
-%
-\begin{itemize}
-\item \code{"breusch\_pagan"}, Koenker's studentized form of the Breusch-Pagan test \citep{Koenker1981}: $nR^2$ of the least-squares
-regression of the squared residuals on the predictors, $\chi^2$ with as many degrees of freedom as predictors under constant variance. It
-sees variance that changes linearly with the predictors, and is robust to non-normal noise.
-\item \code{"white"}, the special form of White's test \citep{White1980}: the same with the fitted values and their squares in place of the
-predictors, $\chi^2_2$. It sees variance that follows the mean, as a fan does.
-\item \code{"bart"}, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-$R^2$, with the
-same model fitted to permuted squared residuals (\code{cov\_importance\_test} without covariates, Section~\ref{subsec:variable_effects}). It sees
-variance that depends on the predictors in any way, also on a predictor that is not in the mean, at the cost of \code{num\_permutations}
-short fits.
-\end{itemize}
-%
+The three tests of \code{check\_assumption\_homoskedasticity} are described, with their error rates, in Section~\ref{subsubsec:constant_variance}.
 \noindent On the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations
 allow:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> heteroskedasticity_test(plain, seed = 6)
+R> check_assumption_homoskedasticity(plain, seed = 6)
 \end{CodeInput}
 \begin{CodeOutput}
            test  statistic df      p_value   n
@@ -2385,7 +2544,7 @@ R> heteroskedasticity_test(plain, seed = 6)
 R> y_flat <- f(X_train) + rnorm(500, 0, 1)
 R> plain_flat <- bartMachine(X_train, y_flat, seed = 6, num_chains = 1,
 +    verbose = FALSE)
-R> heteroskedasticity_test(plain_flat, seed = 6)
+R> check_assumption_homoskedasticity(plain_flat, seed = 6)
 \end{CodeInput}
 \begin{CodeOutput}
            test statistic df   p_value   n
@@ -2394,41 +2553,6 @@ R> heteroskedasticity_test(plain_flat, seed = 6)
 3          bart 0.1661536 NA 0.5098039 500
 \end{CodeOutput}
 \end{CodeChunk}
-
-The tests use the model's in-sample residuals. We first expected out-of-fold residuals (\code{residuals = "out\_of\_fold"}, from models of
-the other folds with the model's settings) to be better, since in-sample residuals of BART are shrunk toward zero. A study of their error
-rates showed the opposite (Table~\ref{tab:heteroskedasticity_tests}; \code{calibration/heteroskedasticity/} in the repository): under
-constant variance, in-sample residuals keep the tests at their level, while out-of-fold residuals reject too often, at 8 to 13.5\% for a 5\%
-test, because the fold models predict worse at the edges of the data, so that the variance of their residuals changes with the predictors
-even when the noise's does not. The out-of-fold option remains, documented as liberal. The same study measured how often each test finds
-three kinds of non-constant variance. Each test earns its place: Breusch-Pagan and White find variance that changes linearly or with the
-mean, and only the BART test finds a variance that depends on a predictor that is not in the mean.
-%
-\begin{table}[!htb]
-\centering
-\begin{tabular}{lccc}
-\hline
-& Breusch-Pagan & White & BART \\
-\hline
-\multicolumn{4}{l}{\emph{Constant variance: rejections at 5\% (should be about 5\%), in-sample residuals}} \\
-$n = 200$ & 5.0\% & 6.5\% & 4.3\% \\
-$n = 500$ & 4.5\% & 7.5\% & \\
-\multicolumn{4}{l}{\emph{Non-constant variance: power at 5\%, $n = 200$ / $n = 500$}} \\
-fan ($\sigma = 0.05 + 2.5x_1^2$, the example above) & 100 / 100\% & 100 / 100\% & 83 / 100\% \\
-linear in $x_1$ ($\sigma = 0.5 + x_1$) & 100 / 100\% & 90 / 100\% & 47 / 63\% \\
-U-shaped in $x_3$, not in the mean ($\sigma = 0.2 + 2|x_3 - 0.5|$) & 7 / 7\% & 0 / 3\% & 67 / 87\% \\
-\hline
-\end{tabular}
-\caption{Error rates and power of the three tests of \code{heteroskedasticity\_test}, with the mean $5x_1 + 3x_2$ and $x_1, x_2, x_3$
-uniform, on plain bartMachine fits (default settings, one chain) and 39 permutations for the BART test: 200 data sets for each $n$ under
-constant variance (400 for the BART test, $n = 200$ only), 30 for each design and $n$ otherwise.}
-\label{tab:heteroskedasticity_tests}
-\end{table}
-
-Choosing \code{heteroskedastic = TRUE} because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a
-moderate heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever
-prediction intervals matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the
-two models' intervals differ.
 
 \subsection{Bayesian Causal Forests}\label{subsec:bcf}
 
@@ -2743,7 +2867,7 @@ R> bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 \end{CodeInput}
 \begin{CodeOutput}
 ...
-  bartMachine CV win: k: 2 m: 50 
+  bartMachine CV win: k: 2 m: 200 
 \end{CodeOutput}
 \begin{CodeInput}
 R> bart_machine_cv
@@ -2751,19 +2875,19 @@ R> bart_machine_cv
 \begin{CodeOutput}
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
+split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2777,14 +2901,16 @@ R> round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
 \end{CodeInput}
 \begin{CodeOutput}
      k num_trees oos_error
-[1,] 2        50    0.1559
-[2,] 2       200    0.1569
+[1,] 2       200    0.1577
+[2,] 2        50    0.1580
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent Since version 2.3.0 a classification model draws $k$ along with the
 trees by default (\code{sample\_k}, Section~\ref{subsec:model_building}; the summary
-above gives the posterior mean of its draws), so \code{bartMachineCV} no longer
+above gives the posterior mean of its draws). Its draws are more autocorrelated, so such
+a model keeps 1,500 posterior samples by default instead of 1,000 (\code{num\_samples}),
+about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled, \code{bartMachineCV} no longer
 cross-validates $k$ for classification: the default grid is $m \in \braces{50, 200}$
 with $k = 2$, the start of the chains. With \code{sample\_k = FALSE} the grid for $k$ is
 $\braces{0.5, 1, 2}$ (since version 1.4.5; a smaller $k$ shrinks the probabilities
@@ -2805,7 +2931,7 @@ response factor (here ``No''; the package prints a message saying
 which level it is) and all probabilities returned are probabilities of
 the target level. We can see above that the \pkg{bartMachine} at
 times predicts ``No'' for true ``Yes'' outcomes and we suffer from a
-33.0\% error rate for this outcome. We can try to mitigate this error
+34.9\% error rate for this outcome. We can try to mitigate this error
 by \textit{raising} the threshold for predicting ``No'', which
 increases the number of ``Yes'' labels predicted:
 %
@@ -2816,23 +2942,23 @@ R> bartMachine(X, y, prob_rule_class = 0.7, seed = 1)
 \begin{CodeOutput}
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
+split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       177.000        46.000        0.206
-actual Yes       13.000        96.000        0.119
-use errors        0.068         0.324        0.178
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
 \end{CodeOutput}
 \end{CodeChunk}
 %
-This lowers the model error to 11.9\% for the ``Yes'' class, but at the
+This lowers the model error to 11.0\% for the ``Yes'' class, but at the
 expense of increasing the error rate for the ``No'' class. We
 encourage the user to cross-validate this rule based on an appropriate
 objective function for the problem at hand.
@@ -2846,19 +2972,19 @@ R> oos_stats$confusion_matrix
 \end{CodeInput}
 \begin{CodeOutput}
            predicted No predicted Yes model errors
-actual No       199.000        24.000        0.108
-actual Yes       46.000        63.000        0.422
-use errors        0.188         0.276        0.211
+actual No       197.000        26.000        0.117
+actual Yes       49.000        60.000        0.450
+use errors        0.199         0.302        0.226
 \end{CodeOutput}
 \begin{CodeInput}
 R> oos_stats[c("brier_score", "log_loss")]
 \end{CodeInput}
 \begin{CodeOutput}
 $brier_score
-[1] 0.1504092
+[1] 0.148596
 
 $log_loss
-[1] 0.4653977
+[1] 0.4595751
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2875,7 +3001,7 @@ observations:
 R> round(predict(bart_machine_cv, X[1 : 2, ], type = "prob"), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.410 0.892
+[1] 0.363 0.902
 \end{CodeOutput}
 \begin{CodeInput}
 R> predict(bart_machine_cv, X[1:2, ], type = "class")
@@ -2895,8 +3021,9 @@ model itself, with \textit{lower or equal} misclassification error. (Equal error
 and count since version 2.1.0; leaving them out made the test reject too
 often.) Figure~\ref{fig:covariate_test_age} illustrates the test
 for the predictor \texttt{age}: its effect on the prediction of
-\texttt{Diabetes}, controlling for other predictors, is significant
-($p = 1/101 \approx 0.0099$, the smallest value possible with 100 null samples). The code is:
+\texttt{Diabetes}, controlling for the other predictors, is not significant
+at the 5\% level ($p = 8/101 \approx 0.079$): 7 of the 100 null samples, built without the
+information in \texttt{age}, classify at least as well as the model. The code is:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -2952,8 +3079,8 @@ R> round(calc_credible_intervals(bart_machine_cv, X[1:2, ]), 3)
 \end{CodeInput}
 \begin{CodeOutput}
      ci_lower ci_upper
-[1,]    0.136    0.737
-[2,]    0.712    0.990
+[1,]    0.106    0.697
+[2,]    0.698    0.990
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -3061,10 +3188,10 @@ R> round(cv$cv_stats[, c("k", "num_trees", "brier_score", "log_loss")], 3)
 \end{CodeInput}
 \begin{CodeOutput}
      k num_trees brier_score log_loss
-[1,] 1        50       0.090    0.177
-[2,] 2        50       0.094    0.192
-[3,] 1        20       0.106    0.189
-[4,] 2        20       0.114    0.217
+[1,] 1        50       0.093    0.180
+[2,] 2        50       0.099    0.201
+[3,] 1        20       0.111    0.191
+[4,] 2        20       0.113    0.215
 \end{CodeOutput}
 \begin{CodeInput}
 R> mc = bartMachine(iris[train, 1:4], iris$Species[train], seed = 1,
@@ -3140,12 +3267,12 @@ R> causal
 \begin{CodeOutput}
 bartMachine causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 7 units
+overlap rule "sd" flags 11 units
 
  estimand estimate     sd lower_95 upper_95   n
-      ATE    1.299 0.1027    1.092    1.498 500
-      ATT    1.307 0.1097    1.089    1.517 263
-      ATC    1.290 0.1082    1.081    1.509 237
+      ATE    1.285 0.1055    1.086    1.484 500
+      ATT    1.303 0.1133    1.080    1.522 263
+      ATC    1.265 0.1114    1.050    1.477 237
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -3166,9 +3293,9 @@ R> generics::tidy(causal)
 \end{CodeInput}
 \begin{CodeOutput}
   term estimate std.error conf.low conf.high   n
-1  ATE 1.298856 0.1027012 1.091851  1.498197 500
-2  ATT 1.307159 0.1096629 1.089061  1.516982 263
-3  ATC 1.289643 0.1081605 1.080963  1.509333 237
+1  ATE 1.284945 0.1055155 1.085628  1.484092 500
+2  ATT 1.302571 0.1133435 1.079901  1.521823 263
+3  ATC 1.265386 0.1114281 1.050448  1.477195 237
 \end{CodeOutput}
 \end{CodeChunk}
 
@@ -3186,12 +3313,12 @@ R> bart_machine_causal(X, z, y, method = "bcf", seed = 1)
 bartMachine causal effects of a binary treatment by a Bayesian causal
 forest (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 22 units
+overlap rule "sd" flags 33 units
 
- estimand estimate     sd lower_95 upper_95   n
-      ATE    1.270 0.1068    1.064    1.478 500
-      ATT    1.286 0.1161    1.054    1.518 263
-      ATC    1.252 0.1130    1.042    1.473 237
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.283 0.09757    1.094    1.473 500
+      ATT    1.302 0.10416    1.094    1.506 263
+      ATC    1.261 0.11016    1.054    1.480 237
 \end{CodeOutput}
 \end{CodeChunk}
 
@@ -3221,8 +3348,8 @@ R> round(curves$survival[, 1:6], 3)
 \end{CodeInput}
 \begin{CodeOutput}
         53    81   107   145   167   181
-[1,] 0.939 0.881 0.828 0.775 0.724 0.679
-[2,] 0.970 0.939 0.911 0.880 0.851 0.824
+[1,] 0.937 0.880 0.824 0.771 0.722 0.677
+[2,] 0.969 0.938 0.907 0.877 0.849 0.822
 \end{CodeOutput}
 \begin{CodeInput}
 R> curves$median_survival
@@ -3230,15 +3357,15 @@ R> curves$median_survival
 \begin{CodeOutput}
   estimate lower upper
 1      284   210   363
-2      457   332   624
+2      457   301   624
 \end{CodeOutput}
 \begin{CodeInput}
 R> round(curves$rmst, 1)
 \end{CodeInput}
 \begin{CodeOutput}
   estimate   sd lower upper
-1    257.5 15.6 226.9 287.0
-2    301.4 14.5 271.4 328.3
+1    256.0 15.2 224.5 286.2
+2    300.7 15.4 267.9 327.9
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -3257,7 +3384,7 @@ R> tail(hr, 1)
 \end{CodeInput}
 \begin{CodeOutput}
       time  estimate    median     lower     upper
-21 average 0.6878696 0.6786875 0.5031516 0.9258533
+21 average 0.6695904 0.6610069 0.5015585 0.8777568
 \end{CodeOutput}
 \end{CodeChunk}
 
@@ -3290,14 +3417,14 @@ R> round(pred$incidence[, c(5, 10, 15), ], 3)
 , , event_1
 
       0.6254741  1.6173695 12.7674382
-[1,]      0.324      0.660      0.846
-[2,]      0.132      0.235      0.303
+[1,]      0.332      0.633      0.814
+[2,]      0.120      0.223      0.291
 
 , , event_2
 
       0.6254741  1.6173695 12.7674382
-[1,]      0.054      0.099      0.144
-[2,]      0.297      0.546      0.689
+[1,]      0.062      0.112      0.169
+[2,]      0.267      0.531      0.700
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -3324,9 +3451,9 @@ R> round(head(cbind(x = X$x, end_time, observed = lengths(event_times),
 \end{CodeInput}
 \begin{CodeOutput}
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.883 0.165 0.545 1.198
-2 0.808       29        2    3.689 0.297 3.131 4.301
-3 0.385       42        1    2.184 0.335 1.459 2.857
+1 0.168       23        1    0.828 0.161 0.499 1.133
+2 0.808       29        2    3.651 0.377 2.955 4.391
+3 0.385       42        1    2.121 0.393 1.281 2.857
 \end{CodeOutput}
 \end{CodeChunk}
 
@@ -3354,14 +3481,14 @@ R> round(predict(hurdle, data.frame(x1 = c(0.1, 0.9), x2 = 0.5))$summary, 3)
 \end{CodeInput}
 \begin{CodeOutput}
   y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1 1.407    0.632    2.599        0    9.076     0.741         5.417
-2 3.351    2.293    4.765        0    9.533     0.183         4.102
+1 1.379    0.589    2.453        0    9.013     0.745         5.417
+2 3.309    2.354    4.550        0    9.544     0.192         4.102
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \code{y\_hat} is the posterior mean of $E(y \mid \x)$ with its credible
 interval; the prediction interval of a new response starts at zero for
-both rows, which have a zero with probability 0.741 and 0.183.
+both rows, which have a zero with probability 0.745 and 0.192.
 
 \subsection{Prior Weights, Constraints and Missing Values}\label{subsec:wrapper_options}
 
@@ -3401,15 +3528,15 @@ R> causal$estimates
 \end{CodeInput}
 \begin{CodeOutput}
   estimand estimate        sd    lower    upper   n
-1      ATE 1.463629 0.1083797 1.245276 1.684756 500
-2      ATT 1.463629 0.1083797 1.245276 1.684756 247
-3      ATC 1.463629 0.1083797 1.245276 1.684756 253
+1      ATE 1.476154 0.1073488 1.269804 1.679612 500
+2      ATT 1.476154 0.1073488 1.269804 1.679612 247
+3      ATC 1.476154 0.1073488 1.269804 1.679612 253
 \end{CodeOutput}
 \begin{CodeInput}
 R> range(causal$cate$estimate)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.463629 1.463629
+[1] 1.476154 1.476154
 \end{CodeOutput}
 \end{CodeChunk}
 

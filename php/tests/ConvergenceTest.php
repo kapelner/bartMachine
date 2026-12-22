@@ -20,6 +20,11 @@ final class ConvergenceTest extends TestCase
         $expected = array_keys($values);
         sort($expected);
         self::assertSame($expected, $names, $name);
+        foreach (['row', 'rows', 'chains_f'] as $key) { // R's reference numbers these from 1, this package from 0 (NAN stays NAN)
+            if (isset($values[$key])) {
+                $values[$key] = array_map(static fn (float $v): float => $v - 1, $values[$key]);
+            }
+        }
         foreach ($values as $key => $numbers) {
             NodesTest::same($values, $key, $d->values->values($key));
         }
@@ -39,13 +44,25 @@ final class ConvergenceTest extends TestCase
         $model = $r->fit(1);
         self::check($r, 'fit', $model->convergenceDiagnostics($r->data, numThreads: 2));
         if ($kind === 'regression') {
-            self::check($r, 'rows', $model->convergenceDiagnostics($r->data, rows: [5, 1, 60, 22, 37], rhatThreshold: 1.05, gewekeFrac1: 0.2,
+            self::check($r, 'rows', $model->convergenceDiagnostics($r->data, rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2,
                 gewekeFrac2: 0.4, gewekeZThreshold: 1.0, maxRowsShown: 1));
             $three = Model::fit($r->data, $r->response, $r->options->with(numChains: 3, thin: 2, dispersedStarts: true), 2);
             self::check($r, 'uneven', $three->convergenceDiagnostics($r->data, numRows: 7));
         }
         self::check($r, 'loaded', Model::load("{$r->directory}/model.bart")->convergenceDiagnostics());
-        $this->expectException(\InvalidArgumentException::class);
-        $model->convergenceDiagnostics($r->data, rows: [61]);
+        $first = $model->convergenceDiagnostics($r->data, rows: [0, 59]);
+        $at = array_search(3.0, $first->values->values('quantity'), true);
+        self::assertSame(0.0, $first->values->values('row')[$at]); // rows count from 0: the first training row is row 0
+        self::assertSame(59.0, $first->values->values('row')[$at + 1]);
+        self::assertSame([0.0, 59.0], $first->values->values('rows'));
+        self::assertSame(0.0, min($first->values->values('chains_f')));
+        foreach ([[60], [-1]] as $rows) {
+            try {
+                $model->convergenceDiagnostics($r->data, rows: $rows);
+                self::fail('row ' . $rows[0] . ' was accepted');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
     }
 }

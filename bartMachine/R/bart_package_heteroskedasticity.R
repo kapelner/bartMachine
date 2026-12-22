@@ -8,8 +8,8 @@
 #'     squared residuals on the predictors (after dummification), \eqn{\chi^2} with as many degrees of freedom as predictors under constant
 #'     variance. It is robust to non-normal noise, and it sees variance that changes linearly with the predictors.}
 #'   \item{\code{"white"}}{The special form of White's test: the same with the fitted values and their squares in place of the predictors,
-#'     \eqn{\chi^2_2}. It sees variance that grows or shrinks with the mean, such as a fan in the residual plot of
-#'     \code{\link{check_bart_error_assumptions}}, and stays cheap with many predictors.}
+#'     \eqn{\chi^2_2}. It sees variance that grows or shrinks with the mean, such as a fan in the residual plot (\code{plot = TRUE}),
+#'     and stays cheap with many predictors.}
 #'   \item{\code{"bart"}}{A permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-\eqn{R^2}, with
 #'     the same model fitted to permuted squared residuals (\code{\link{cov_importance_test}} without covariates). It sees variance that
 #'     depends on the predictors nonlinearly or through interactions, which the first two can miss, and costs \code{num_permutations} fits.}
@@ -33,11 +33,14 @@
 #' @param num_permutations For the \code{"bart"} test: the number of permuted fits.
 #' @param num_trees For the \code{"bart"} test: the number of trees of the models of the squared residuals.
 #' @param seed The seed of the folds and of the \code{"bart"} test; \code{NULL} draws one from \proglang{R}'s random number generator.
+#' @param hetero_plot The residual plot: against the fitted values (\code{"yhats"}, the default) or the actual values (\code{"ys"}).
+#' @param plot If \code{TRUE}, draws the residual plot on the active device: a spread that grows or shrinks along it is the plain sign
+#'   of non-constant variance.
 #' @param verbose If \code{TRUE}, prints progress.
 #'
 #' @return A data frame with a row per test and the columns \code{test}, \code{statistic} (\eqn{nR^2}, or the pseudo-\eqn{R^2} of the BART
 #'   model of the squared residuals), \code{df} (\code{NA} for \code{"bart"}), \code{p_value} and \code{n} (the rows used), with the
-#'   attribute \code{"residuals"}, the residuals tested. A small \code{p_value} is evidence that the variance is not constant, and that
+#'   attributes \code{"residuals"}, the residuals tested, and \code{"plot"}, the residual plot (a \pkg{ggplot2} object). A small \code{p_value} is evidence that the variance is not constant, and that
 #'   \code{heteroskedastic = TRUE} may give better intervals.
 #'
 #' @references
@@ -47,7 +50,7 @@
 #' White H (1980). A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity.
 #' \emph{Econometrica}, 48(4), 817--838. \doi{10.2307/1912934}
 #'
-#' @seealso \code{\link{check_bart_error_assumptions}}, \code{\link{cov_importance_test}}, \code{\link{bartMachine}} (\code{heteroskedastic})
+#' @seealso \code{\link{check_assumption_error_normality}}, \code{\link{check_assumption_independence}}, \code{\link{cov_importance_test}}, \code{\link{bartMachine}} (\code{heteroskedastic})
 #' @author Adam Kapelner
 #' @examples
 #' \dontrun{
@@ -55,11 +58,11 @@
 #' X = data.frame(x1 = runif(300), x2 = runif(300))
 #' y = 3 * X$x1 + rnorm(300, 0, 0.1 + 2 * X$x1)
 #' fit = bartMachine(X, y, seed = 1, verbose = FALSE)
-#' heteroskedasticity_test(fit, num_permutations = 50, seed = 1)
+#' check_assumption_homoskedasticity(fit, num_permutations = 50, seed = 1)
 #' }
 #' @export
-heteroskedasticity_test = function(bart_machine, tests = c("breusch_pagan", "white", "bart"), residuals = "in_sample", k_folds = 5,
-		num_permutations = 50, num_trees = 20, seed = NULL, verbose = FALSE){
+check_assumption_homoskedasticity = function(bart_machine, tests = c("breusch_pagan", "white", "bart"), residuals = "in_sample", k_folds = 5,
+		num_permutations = 50, num_trees = 20, seed = NULL, hetero_plot = "yhats", plot = TRUE, verbose = FALSE){
 	assert_class(bart_machine, "bartMachine")
 	assert_subset(tests, c("breusch_pagan", "white", "bart"), empty.ok = FALSE)
 	assert_choice(residuals, c("out_of_fold", "in_sample"))
@@ -67,13 +70,15 @@ heteroskedasticity_test = function(bart_machine, tests = c("breusch_pagan", "whi
 	assert_int(num_permutations, lower = 1)
 	assert_int(num_trees, lower = 1)
 	assert_int(seed, null.ok = TRUE)
+	assert_choice(hetero_plot, c("yhats", "ys"))
+	assert_flag(plot)
 	assert_flag(verbose)
 	check_model(bart_machine)
 	if (bart_machine$pred_type != "regression"){
-		stop("heteroskedasticity_test() is for regression models.", call. = FALSE)
+		stop("check_assumption_homoskedasticity() is for regression models.", call. = FALSE)
 	}
-	stop_if_sampler_additions(bart_machine, "heteroskedasticity_test()")
-	need_training_data(bart_machine, "heteroskedasticity_test()")
+	stop_if_sampler_additions(bart_machine, "check_assumption_homoskedasticity()")
+	need_training_data(bart_machine, "check_assumption_homoskedasticity()")
 	seed = seed_or_from_r(seed)
 	y = bart_machine$y
 	if (residuals == "in_sample"){
@@ -122,5 +127,9 @@ heteroskedasticity_test = function(bart_machine, tests = c("breusch_pagan", "whi
 	out = do.call(rbind, unname(rows[intersect(c("breusch_pagan", "white", "bart"), tests)]))
 	rownames(out) = NULL
 	attr(out, "residuals") = e
+	attr(out, "plot") = residual_plot(bart_machine, hetero_plot)
+	if (plot){
+		print(attr(out, "plot"))
+	}
 	out
 }

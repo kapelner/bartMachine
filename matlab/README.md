@@ -85,6 +85,15 @@ nodes = nodeTable(model, X, 'Sample', 1);                    % a struct of 13 co
 w = projectionWeights(model, X, X(1:5, :));                  % 5 x 200: the weight of each training row
 ```
 
+## Indexing
+
+Every index the toolbox takes or returns is from 1, as MATLAB indexes: posterior samples (`'Sample'`), the trees, nodes, daughters and split
+features of `nodeTable` (the root of the first tree is tree 1, node 1), the leaf numbers of `leaves`, features and columns given by number
+(`partialDependence`, `'Columns'` of `bartmachine.permutationTest`), the rows of `convergenceDiagnostics` (`'Rows'`, and `row`, `rows`, `chains_f` of
+its results), the fold labels of `bartmachine.crossValidate` (1, ..., `NumFolds`), the subjects of the person-time records (`record_subject`) and
+the positions in the grid of times (`record_time`). `NaN` marks none (the `left` and `split_feature` of a leaf). The depth of a node is a count,
+not an index: 0 at the root.
+
 ## MATLAB and Octave
 
 The same code runs in both. The MEX file uses the classic C interface of MEX (`mex.h`), which Octave has, and the helpers are in the subpackage

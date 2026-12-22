@@ -49,12 +49,12 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     `verbose = FALSE`. Error messages say which argument to change and how: read them before retrying.
 11. **Results as data** (2.3.0): `summary(fit, verbose = FALSE)` returns the printed numbers as a list; `generics::glance(fit)` gives
     one row (size, fit, R-hat) and `generics::tidy(fit)` a row per predictor (share of the splits).
-12. **Constant noise variance** (2.3.0): `heteroskedasticity_test(fit)` tests it three ways (Breusch-Pagan: variance linear in the
+12. **Constant noise variance** (2.3.0): `check_assumption_homoskedasticity(fit)` tests it three ways (Breusch-Pagan: variance linear in the
     predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in the mean). If one
-    rejects, or the residual plot of `check_bart_error_assumptions(fit)` fans out, refit with `heteroskedastic = TRUE` for honest
+    rejects, or its residual plot fans out (`check_assumption_error_normality(fit)` checks normal noise), refit with `heteroskedastic = TRUE` for honest
     prediction intervals.
 13. **Independent rows** (2.3.0): BART assumes independent noise. If rows have an order (time), groups (repeated measures, students of
-    a school, batches, sites) or coordinates, test it: `independence_test(fit, order = ..., groups = ..., coordinates = ...)` (a vector
+    a school, batches, sites) or coordinates, test it: `check_assumption_independence(fit, order = ..., groups = ..., coordinates = ...)` (a vector
     per training row, or column names). If the group tests reject, refit with `random_intercepts = "<group column>"`; for an order or
     coordinates, add the time or the coordinates as predictors.
 

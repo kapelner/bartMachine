@@ -47,6 +47,14 @@ as R's `bartMachine()` does, and `FitMulticlass` takes `MulticlassOptions` (meth
 The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2>. The
 [vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is the test `vignette_test.go` (build tag `vignette`).
 
+## Indexing
+
+Every index the package takes or returns counts from 0, as Go does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
+`split_feature` and other features, the leaves of `Leaves`, the fold labels of `Folds.Of` (0, 1, ..., k - 1), and the rows and chains of
+`ConvergenceDiagnostics` (`Rows`, and `row`, `rows`, `chains_f` in its results). Where R or the C interface counts from 1 the package converts.
+The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The printed text of
+the convergence diagnostics is R's, so it numbers rows from 1.
+
 ## For AI coding agents
 
 - This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model

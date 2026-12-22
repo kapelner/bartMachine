@@ -166,12 +166,11 @@ $threads = (int) (getenv('BARTMACHINE_THREADS') ?: 4);
 $data = '../../bindings/vignette/data';   // in the repository
 $figures = 'vignette-figures';
 is_dir($figures) || mkdir($figures);
-
-/** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
 ```
 
 <!-- helper -->
 ```php
+/** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
 final class Frame
 {
     /** @param array<string, list<?string>> $columns */
@@ -382,7 +381,7 @@ The model is for regression because
 `$y` is numbers. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for line, made by the engine; `echo $bartMachine`
 gives the one line above:
 
-<!-- R: 599 -->
+<!-- R: 633 -->
 ```php
 echo $bartMachine->summary();
 ```
@@ -391,7 +390,7 @@ echo $bartMachine->summary();
 bartMachine v2.3.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -418,7 +417,7 @@ Out-of-sample statistics show how much a model overfits. `Bart::crossValidate` g
 `k_fold_cv` adds the errors, which `Bart::regressionErrors` computes as R does. The folds are drawn from the seed, as in R. For regression, the models
 of the folds have one chain each, as in R:
 
-<!-- R: 651 -->
+<!-- R: 685 -->
 ```php
 $tenFold = Bart::crossValidate($x, $y, new Options(numChains: 1, seed: 1), ['k' => [2]], 10, $threads);
 $oos = Report::errors($y, $tenFold->predictions->column(0));
@@ -458,7 +457,7 @@ list of grids, each of which holds every combination of the values it is given, 
 lines. The models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose
 draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
 
-<!-- R: 737 -->
+<!-- R: 771 -->
 ```php
 $regressionGrid = [
     ['k' => [2, 3, 5], 'q' => [0.9], 'nu' => [3], 'numTrees' => [50, 200]],
@@ -492,7 +491,7 @@ in sample: L1 7.3, L2 0.56, pseudo-R^2 0.982
 
 Out of sample, by 10-fold cross-validation with its settings:
 
-<!-- R: 761 -->
+<!-- R: 795 -->
 ```php
 $tenFoldCv = Bart::crossValidate($x, $y, $cvOptions->with(numChains: 1), ['k' => [2]], 10, $threads);
 $outOfSample = Report::errors($y, $tenFoldCv->predictions->column(0));
@@ -509,7 +508,7 @@ PseudoRsq 0.922973
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
 
-<!-- R: 776 -->
+<!-- R: 810 -->
 ```php
 $alphaGrid = [
     ['k' => [2, 3, 5], 'q' => [0.9], 'nu' => [3], 'alpha' => [0.5, 0.95], 'numTrees' => [50, 200]],
@@ -538,7 +537,7 @@ inverse gamma prior. On real classification data this lowered the Brier score ab
 regression it made little difference. Predictions are made with `predict`. For the first seven automobiles:
 
 
-<!-- R: 828 -->
+<!-- R: 862 -->
 ```php
 $firstSeven = $bartMachineCv->predict($xFrame->selectRows(range(0, 6))->table());
 echo implode(' ', array_map(static fn (float $v): string => Report::round($v, 6), $firstSeven)), "\n";
@@ -551,6 +550,14 @@ echo implode(' ', array_map(static fn (float $v): string => Report::round($v, 6)
 New data are matched to the training columns by name, and their factors by the names of the levels.
 
 ## Assumption checking
+
+BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
+Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
+`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics`. This section takes them in turn on the model of the automobile
+data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model enough?*,
+in *Tests*.)
+
+### Mean-zero and normal noise
 
 Whether the noise has mean zero is the $t$-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a
 plot of the residuals against the fitted values; the title of the first has the $p$ value of the Shapiro-Wilk test. The figures of the package are
@@ -569,14 +576,30 @@ Shapiro-Wilk p = 0.05
 
 ![QQ-plot of the residuals](vignette-figures/residuals_qq.png) ![Residuals by prediction](vignette-figures/residuals_vs_fitted.png)
 
-The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.05$); the QQ-plot shows a mild departure, mostly in the lower tail, and the
-residual plot shows little evidence of heteroskedasticity.
+The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.05$); the QQ-plot shows a mild departure, mostly in the lower tail. R's
+`check_assumption_error_normality` returns the Shapiro-Wilk test and the $t$-test of mean zero as a data frame. (R's `check_bart_error_assumptions`,
+which drew both plots before 2.3.0, still works, with a warning.)
 
-The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Variable effects*) on it. The package has the test
-(`Bart::permutationTest` with no columns) but not the linear model, which is more than a few lines of PHP, so it is left out. In R, none of the 100
-models built on permuted residuals predicted them as well as the model of the actual residuals ($p = 1/101$): a linear model misses part of the
-relationship.
+### Constant variance
+
+The spread of the residuals should not change with the fitted values, and in the second plot it does not visibly. A plot shows a fan plainly, but not
+every kind of non-constant variance. R's `check_assumption_homoskedasticity` draws that plot and tests constant variance in three ways, each looking
+for a different kind: Koenker's studentized form of the Breusch-Pagan test (the least-squares regression of the squared residuals on the predictors),
+the special form of White's test (the same with the fitted values and their squares in place of the predictors), and a permutation test of a BART
+model of the squared residuals on the predictors, which sees variance that depends on the predictors in any way. On the automobile data none of them
+finds evidence against constant variance in R's vignette ($p = 0.071$, $0.56$ and $0.49$). The package does not have these tests yet.
+
+### Independence of the rows
+
+BART assumes that the noise of different rows is independent. That cannot be tested in general: it needs the structure along which rows could depend
+on each other, which only the user knows. R's `check_assumption_independence` takes three kinds: an order (the Ljung-Box test of the autocorrelation
+of the residuals and the Durbin-Watson statistic), groups (the intraclass correlation of the residuals) and coordinates (Moran's I on the nearest
+neighbours of each row), and for each also compares a BART model of the residuals on that structure with models of permuted residuals. The automobile
+data have no order, but cars of the same body style could share something that the predictors miss; with the body style as the groups, R's vignette
+finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores of students of 30 schools, on which both tests reject, and a random
+intercept for each school predicts much better. The package does not have these tests yet.
+
+### Convergence
 
 BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots; the package has each of them: the draws of
 $\sigma^2$ by iteration (the burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted
@@ -607,7 +630,7 @@ draws among several chains lowers the RMSE and improves the coverage of credible
 We illustrate with the Friedman function (equation (8) below) with $n = 500$ and $p = 10$ predictors, five of which are noise. `convergence()` gives
 the rank-normalized split $\hat{R}$ and the bulk and tail effective sample sizes (Vehtari et al. 2021) of the draws of $\sigma^2$:
 
-<!-- R: 972 -->
+<!-- R: 1147 -->
 ```php
 $friedman = Frame::read("$data/friedman_chains.csv");
 $xFr = $friedman->without('y')->table();
@@ -624,12 +647,28 @@ printf("  sigsq       R-hat %.3f  ESS bulk %d  ESS tail %d\n", $fr->rhat, round(
   sigsq       R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
 
-R's `bart_machine_convergence_diagnostics` reports the same for the number of leaves and for the posterior draws of $f(\mathbf{x})$ at 50 training
-rows, and Geweke's $z$-scores of every chain. The package computes these diagnostics for $\sigma^2$ only (for classification, for the number of
-leaves), so the rest is left out here.
+`convergenceDiagnostics()`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each
+iteration and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep), and
+for each quantity the largest Geweke $|z|$ over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the
+mean of its last 50%, and so works even with a single chain. Its text is R's `print()` of them:
 
-In R's vignette the $\hat{R}$ of the number of leaves is 1.288, and that of $f(\mathbf{x})$ up to 1.790. The draws they come from are available:
-`treeNumNodes()` gives the number of nodes of every tree in every draw, and `posterior()` the draws of $f(\mathbf{x})$.
+<!-- R: 1147 -->
+```php
+echo $bartMachineFr->convergenceDiagnostics($xFr, numThreads: $threads);
+```
+
+```text
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, started from trees drawn from the prior
+  sigsq        R-hat   1.177  ESS bulk      16  ESS tail      42  Geweke max|z| 10.60  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.288  ESS bulk      11  ESS tail      50  Geweke max|z|  5.59  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 50 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.314, max 1.790;  ESS bulk: min 6;  ESS tail: min 14
+    50 of 50 rows with R-hat > 1.01: 480 (1.790), 21 (1.766), 235 (1.723), 327 (1.720), 32 (1.574), 469 (1.544), 276 (1.521), 72 (1.511), 11 (1.497), 82 (1.480), ...
+    Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+```
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
 above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
@@ -645,7 +684,7 @@ Successive draws of a chain are strongly autocorrelated. With `thin: 20`, a chai
 that the same number of draws covers a longer stretch of the chain. The sampling after burn-in takes about 20 times as long, but the memory for the
 trees and the prediction time do not change:
 
-<!-- R: 1086 -->
+<!-- R: 1261 -->
 ```php
 $bartMachineThin = Model::fit($xFr, $yFr, new Options(numChains: 4, dispersedStarts: true, thin: 20, seed: 1), $threads);
 $thin = $bartMachineThin->convergence();
@@ -656,10 +695,28 @@ printf("sigsq: rhat %s ess_bulk %s ess_tail %s\n", Report::round($thin->rhat, 2)
 sigsq: rhat 1.17 ess_bulk 16.2 ess_tail 68.51
 ```
 
-$\hat{R}$ hardly changed (from 1.18 to 1.17), though the tail effective sample size rose from 42 to 69, with the same 1,000 draws (in R's vignette the
-$\hat{R}$ of the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and thinning does not replace a longer burn-in. With
-`numWarmStart: 5`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn
-2023), which can be a much faster way to a good start.
+The first two rows of its `convergenceDiagnostics()`, as R's vignette shows them:
+
+<!-- R: 1261 -->
+```php
+$diagnostics = $bartMachineThin->convergenceDiagnostics($xFr, numThreads: $threads)->values;
+[$rhat, $essBulk, $essTail] = [$diagnostics->values('rhat'), $diagnostics->values('ess_bulk'), $diagnostics->values('ess_tail')];
+echo "  rhat ess_bulk ess_tail\n";
+for ($i = 0; $i < 2; $i++) {
+    printf("%d %s %s %s\n", $i + 1, Report::round($rhat[$i], 2), Report::round($essBulk[$i], 2), Report::round($essTail[$i], 2));
+}
+```
+
+```text
+  rhat ess_bulk ess_tail
+1 1.17 16.2 68.51
+2 1.05 63.85 596.95
+```
+
+The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
+1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
+thinning does not replace a longer burn-in. With `numWarmStart: 5`, the first 5 burn-in iterations instead draw every tree from the root down, scoring
+the split values of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
 
 ## Credible intervals and prediction intervals
 
@@ -668,7 +725,7 @@ If we believe the priors and the model, the posterior draws give the approximate
 response is normal around its prediction with that sample's $\sigma^2$, so the posterior predictive distribution is a mixture of as many normal
 distributions as there are samples, and the interval has its quantiles as ends. For the 100th automobile:
 
-<!-- R: 1136 -->
+<!-- R: 1311 -->
 ```php
 $row100 = $xFrame->selectRows([99])->table();
 $credible = $bartMachineCv->credibleIntervals($row100, 0.95);
@@ -680,7 +737,7 @@ ci_lower ci_upper
 8.75 8.99
 ```
 
-<!-- R: 1144 -->
+<!-- R: 1319 -->
 ```php
 $prediction = $bartMachineCv->predictionIntervals($row100, 0.95);
 echo "pi_lower pi_upper\n", Report::round($prediction->lower[0], 2), ' ', Report::round($prediction->upper[0], 2), "\n";
@@ -698,7 +755,7 @@ How often do the intervals contain their target? When $f$ is known this can be c
 $f(\mathbf{x})$, a prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and
 10,000 new observations (drawn by R with `set.seed(13)`):
 
-<!-- R: 1182 -->
+<!-- R: 1357 -->
 ```php
 $test = Frame::read("$data/friedman_intervals_test.csv");
 $xTest = $test->without('y', 'f')->table();
@@ -713,7 +770,7 @@ echo $covered / count($fTest), "\n";
 0.9733
 ```
 
-<!-- R: 1189 -->
+<!-- R: 1364 -->
 ```php
 $pred = $bartMachineFr->predictionIntervals($xTest, 0.95);
 $covered = count(array_filter(array_keys($yTest), static fn (int $i): bool => $pred->lower[$i] <= $yTest[$i] && $yTest[$i] <= $pred->upper[$i]));
@@ -789,7 +846,13 @@ width 0.074, city_mpg 0.067, length 0.061).
 
 `splitCounts()` gives the number of splits on each feature in each posterior draw, and `inclusionProportions()` their shares.
 
-## Variable effects
+## Tests
+
+R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
+a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship
+(`linearity_test`). (The checks of BART's own assumptions are in *Assumption checking*.)
+
+### Does a variable matter?
 
 Does $x_j$ affect the response, controlling for the other variables? We record the pseudo-$R^2$ of the model, then permute the column of $x_j$, which
 destroys any relationship between $x_j$ and $y$, build a model of the permuted data and record its "null" pseudo-$R^2$, and repeat. The $p$ value is
@@ -800,7 +863,7 @@ permuted instead. The models of the null samples have the settings of the model,
 
 `Bart::permutationTest` takes the names of the columns to permute, none for the test of all covariates:
 
-<!-- R: 1415 -->
+<!-- R: 1597 -->
 ```php
 $covariateSets = ['width' => ['width'], 'body_style' => ['body_style'], 'top_10' => ['width', 'curb_weight', 'city_mpg', 'length', 'horsepower',
     'body_style', 'engine_size', 'highway_mpg', 'peak_rpm', 'wheel_base'], 'omnibus' => []];
@@ -829,7 +892,29 @@ of all covariates is extremely significant ($p < 0.01$), as it should be. The pl
 ![width](vignette-figures/cov_test_width.png) ![body_style](vignette-figures/cov_test_body_style.png) ![The 10 most split-on
 variables](vignette-figures/cov_test_top_10.png) ![All covariates](vignette-figures/cov_test_omnibus.png)
 
-R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more; the package always builds all the null models.
+R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more (the sequential $p$ value of Besag and Clifford
+1991); without an effect this saves most of the time. So can `Bart::permutationTest` with `stopAlpha`. The tests above build all the null models, as
+R's vignette does.
+
+### Is a linear model enough?
+
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. `Bart::linearityTest()`, R's
+`linearity_test`, fits a linear model, builds a model of its residuals and runs the test of all covariates of *Does a variable matter?* on that model:
+if the residuals can be predicted from the predictors, the relationship is not linear.
+
+<!-- R: 1655 -->
+```php
+$linearity = Bart::linearityTest($x, $y, new Options(numChains: 4, seed: 1), 100, null, $threads);
+echo 'p_val = ', Report::signif($linearity->pValue, 7), "\n";
+```
+
+```text
+p_val = 0.00990099
+```
+
+None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
+value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
+price.
 
 ## Partial dependence
 
@@ -880,7 +965,7 @@ $xAll = $xAllFrame->table();
 $bartMachineMissing = Model::fit($xAll, $yAll, new Options(seed: 1, useMissingData: true, missingIndicators: true), $threads);
 ```
 
-<!-- R: 1562 -->
+<!-- R: 1769 -->
 ```php
 echo $bartMachineMissing->summary();
 ```
@@ -890,7 +975,7 @@ bartMachine v2.3.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -924,7 +1009,7 @@ and the last five indicate missing values of the five predictors that have them.
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
-<!-- R: 1627 -->
+<!-- R: 1834 -->
 ```php
 $bartMachineMissing2 = Model::fit($xAll, $yAll, new Options(numChains: 4, seed: 1, useMissingData: true), $threads);
 $xStar = $xAllFrame->selectRows([19]);
@@ -937,7 +1022,7 @@ ci_lower ci_upper
 8.62 8.9
 ```
 
-<!-- R: 1635 -->
+<!-- R: 1842 -->
 ```php
 $after = $bartMachineMissing2->credibleIntervals($xStar->withMissing('curb_weight', 'symboling')->table(), 0.95);
 echo "ci_lower ci_upper\n", Report::round($after->lower[0], 2), ' ', Report::round($after->upper[0], 2), "\n";
@@ -1006,7 +1091,7 @@ $$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \q
 with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
-<!-- R: 1811 -->
+<!-- R: 2024 -->
 ```php
 $informedTrain = Frame::read("$data/friedman_informed_train.csv");
 $informedTest = Frame::read("$data/friedman_informed_test.csv");
@@ -1024,7 +1109,7 @@ echo Report::signif(Report::errors($yInfTest, $bartMachineDefault->predict($xInf
 1.570589
 ```
 
-<!-- R: 1820 -->
+<!-- R: 2033 -->
 ```php
 echo Report::signif(Report::errors($yInfTest, $bartMachineInformed->predict($xInfTest))[2], 7), "\n";
 ```
@@ -1038,7 +1123,7 @@ informed prior improves the predictions substantially. Which predictors matter i
 the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given as above are then
 their prior means:
 
-<!-- R: 1838 -->
+<!-- R: 2051 -->
 ```php
 $bartMachineSparse = Model::fit($xInf, $yInf, new Options(numChains: 4, seed: 1, sparse: true), $threads);
 echo Report::signif(Report::errors($yInfTest, $bartMachineSparse->predict($xInfTest))[2], 7), "\n";
@@ -1099,7 +1184,7 @@ splits on predictors of the groups, a node may only split on a predictor that sh
 unconstrained. A group of one predictor makes its effect additive. In the Friedman function only $x_1$ and $x_2$ interact, so we allow that
 interaction alone, and compare with the default model on 1,000 test observations:
 
-<!-- R: 1960 -->
+<!-- R: 2173 -->
 ```php
 $interTest = Frame::read("$data/friedman_interactions_test.csv");
 $xItTest = $interTest->without('y')->table();
@@ -1112,7 +1197,7 @@ echo Report::signif(Report::errors($yItTest, $bartMachineIt->predict($xItTest))[
 1.218388
 ```
 
-<!-- R: 1971 -->
+<!-- R: 2184 -->
 ```php
 echo Report::signif(Report::errors($yItTest, $bartMachineConstrained->predict($xItTest))[2], 7), "\n";
 ```
@@ -1130,7 +1215,7 @@ By default the value of a splitting rule is drawn from the distinct values of th
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with `set.seed(2)`):
 
-<!-- R: 1997 -->
+<!-- R: 2210 -->
 ```php
 $heavyTrain = Frame::read("$data/heavy_tailed_train.csv");
 $heavyTest = Frame::read("$data/heavy_tailed_test.csv");
@@ -1147,7 +1232,7 @@ echo Report::signif(Report::errors($yHeavyTest, $bartMachineHeavy->predict($xHea
 42.26121
 ```
 
-<!-- R: 2013 -->
+<!-- R: 2226 -->
 ```php
 echo Report::signif(Report::errors($yHeavyTest, $bartMachineGrid->predict($xHeavyTest))[2], 7), "\n";
 ```
@@ -1171,7 +1256,7 @@ several models averages over such modes. R's `bartMachineArr` builds 9 more mode
 model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Bart::replicates()` builds R's 9 models with the options of the model,
 and `Bart::averagePrediction()` averages the predictions as R does:
 
-<!-- R: 2285 -->
+<!-- R: 2613 -->
 ```php
 $bartMachineArr = [$bartMachineIt, ...Bart::replicates($xIt, $yIt, $itOptions, 9, $threads)];
 $yHatArr = Bart::averagePrediction($bartMachineArr, $xItTest, $threads);
@@ -1193,7 +1278,7 @@ nor the names of the two classes of a classification model (give them to `Model:
 As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first four
 rows:
 
-<!-- R: 2319 -->
+<!-- R: 2647 -->
 ```php
 $saved = tempnam(sys_get_temp_dir(), 'bart_demo');
 $bartMachineIt->save($saved);
@@ -1210,7 +1295,7 @@ unlink($saved);
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
 
-<!-- R: 2396 -->
+<!-- R: 2724 -->
 ```php
 $demo = tempnam(sys_get_temp_dir(), 'bart_demo');
 $bartMachineIt->save($demo);
@@ -1255,6 +1340,7 @@ The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the respo
 pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
 repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette:
 
+<!-- helper -->
 ```php
 $pimaFile = "$data/downloaded/Pima.te.csv";
 $url = 'https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv';
@@ -1272,6 +1358,9 @@ if ($sha256 !== $expected) {
     throw new RuntimeException("$url has the SHA-256 $sha256, not $expected: the numbers below are R's only for those data");
 }
 $pima = Frame::read($pimaFile)->without('rownames');
+```
+
+```php
 $xPima = $pima->without('type')->table();
 $diabetes = $pima->texts('type');
 echo $xPima->rows, ' rows, columns ', implode(', ', $xPima->names()), ', ', count(array_keys($diabetes, 'Yes', true)), " with diabetes\n";
@@ -1287,10 +1376,11 @@ in sorted order unless it is told otherwise, so we tell it "No".
 A model for classification has the same settings except $q$ and $\nu$, as there is no $\sigma^2$. A response of two classes makes a classification
 model; it predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. For classification,
 R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the
-0/1 outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`sampleK`), so R tries only $k = 2$, the start
-of every chain; the models of the folds have four chains here:
+0/1 outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`sampleK`); its draws are more autocorrelated,
+so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled,
+R tries only $k = 2$, the start of every chain; the models of the folds have four chains here:
 
-<!-- R: 2533 -->
+<!-- R: 2861 -->
 ```php
 $diabetesResponse = Response::classes($diabetes, 'No');
 $pimaCv = Bart::crossValidate($xPima, $diabetesResponse, new Options(numChains: 4, seed: 1), ['k' => [2], 'numTrees' => [50, 200]], 5, $threads);
@@ -1306,7 +1396,7 @@ printf("  bartMachine CV win: k: %s m: %d\n", Report::round($pimaOptions->k, 2),
 ```
 
 ```text
-  bartMachine CV win: k: 2 m: 50
+  bartMachine CV win: k: 2 m: 200
 ```
 
 (`$pimaCv->errors` is the misclassification rate for classification, R's `loss_function = "misclassification"`; the Brier score and the log loss are computed from the out-of-fold probabilities.)
@@ -1315,7 +1405,7 @@ R's summary of a classification model gives the split $\hat{R}$ of the number of
 training data, with the error rates of the rows and of the columns. `Report::confusion`, above, makes the same table of other predictions (the
 out-of-fold ones below):
 
-<!-- R: 2544 -->
+<!-- R: 2872 -->
 ```php
 echo $bartMachinePima->summary();
 ```
@@ -1323,24 +1413,24 @@ echo $bartMachinePima->summary();
 ```text
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.5 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
 
 ```
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
-<!-- R: 2571 -->
+<!-- R: 2899 -->
 ```php
 echo "  k num_trees oos_error\n";
 asort($brier);
@@ -1351,17 +1441,17 @@ foreach ($brier as $g => $score) {
 
 ```text
   k num_trees oos_error
-2 50 0.1559
-2 200 0.1569
+2 200 0.1577
+2 50 0.158
 ```
 
-With $k$ drawn in every model, the grid compares only the numbers of trees: 50 trees win on these data, by a little.
+With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
 threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRule` of `classify` and of
 `summary()`:
-<!-- R: 2609 -->
+<!-- R: 2939 -->
 ```php
 $bartMachinePimaDefault = Model::fit($xPima, $diabetesResponse, new Options(seed: 1), $threads);
 echo $bartMachinePimaDefault->summary(probRule: 0.7);
@@ -1370,25 +1460,25 @@ echo $bartMachinePimaDefault->summary(probRule: 0.7);
 ```text
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       177.000        46.000        0.206
-actual Yes       13.000        96.000        0.119
-use errors        0.068         0.324        0.178
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
 
 ```
 
-This lowers the error for "Yes" to 11.9%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits
+This lowers the error for "Yes" to 11.0%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits
 the problem. Out-of-sample statistics, from 10-fold cross-validation:
 
-<!-- R: 2639 -->
+<!-- R: 2969 -->
 ```php
 $pimaTenFold = Bart::crossValidate($xPima, $diabetesResponse, new Options(numChains: 4, seed: 1), ['k' => [2]], 10, $threads);
 $oosProbabilities = $pimaTenFold->predictions->column(0);
@@ -1397,32 +1487,32 @@ Report::confusion($diabetes, $oosProbabilities, 0.5, ['No', 'Yes']);
 
 ```text
            predicted No predicted Yes model errors
-actual No       199.000        24.000        0.108
-actual Yes       46.000        63.000        0.422
-use errors        0.188         0.276        0.211
+actual No       197.000        26.000        0.117
+actual Yes       49.000        60.000        0.450
+use errors        0.199         0.302        0.226
 ```
 
-<!-- R: 2649 -->
+<!-- R: 2979 -->
 ```php
 $oosErrors = Bart::classificationErrors($isNo, $oosProbabilities);
 echo 'brier_score ', Report::signif($oosErrors->brier, 7), "\nlog_loss ", Report::signif($oosErrors->logLoss, 7), "\n";
 ```
 
 ```text
-brier_score 0.1504092
-log_loss 0.4653977
+brier_score 0.148596
+log_loss 0.4595751
 ```
 
 Probabilities of "No" and class labels:
 
-<!-- R: 2670 -->
+<!-- R: 3000 -->
 ```php
 $firstTwo = $pima->without('type')->selectRows([0, 1])->table();
 echo implode(' ', array_map(static fn (float $v): string => Report::round($v, 3), $bartMachinePima->predict($firstTwo))), "\n";
 ```
 
 ```text
-0.41 0.892
+0.363 0.902
 ```
 
 ```php
@@ -1433,10 +1523,10 @@ echo implode(' ', $bartMachinePima->classify($firstTwo, 0.5)), "\n";
 Yes No
 ```
 
-In the permutation tests of *Variable effects*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the share of
-samples, again counting the model itself, with a *lower or equal* error. For `age`:
+In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
+share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
-<!-- R: 2698 -->
+<!-- R: 3029 -->
 ```php
 $ageTest = Bart::permutationTest($xPima, $diabetesResponse, $pimaOptions, ['age'], 100, $threads);
 echo 'p = ', Report::signif($ageTest->pValue, 7), "\n";
@@ -1444,12 +1534,13 @@ Plots::permutationTest($ageTest, true, $xPima->rows, 'bartMachine test for impor
 ```
 
 ```text
-p = 0.00990099
+p = 0.07920792
 ```
 
 ![Test of age](vignette-figures/cov_test_age.png)
 
-Its p-value is about 0.01, so its effect is significant at the 5% level. Partial dependence is on the probit scale of the probability of "No", which
+Its effect, controlling for the other predictors, is not significant at the 5% level ($p = 8/101 \approx 0.079$): 7 of the 100 null samples, built
+without the information in `age`, classify at least as well as the model. Partial dependence is on the probit scale of the probability of "No", which
 falls with glucose roughly linearly:
 
 ```php
@@ -1461,7 +1552,7 @@ Plots::partialDependence($bartMachinePima, $xPima, 'glu', $gluAt, 0.95)->savePng
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
-<!-- R: 2746 -->
+<!-- R: 3077 -->
 ```php
 $pimaIntervals = $bartMachinePima->credibleIntervals($firstTwo, 0.95);
 echo "ci_lower ci_upper\n";
@@ -1472,8 +1563,8 @@ foreach ([0, 1] as $i) {
 
 ```text
 ci_lower ci_upper
-0.136 0.737
-0.712 0.99
+0.106 0.697
+0.698 0.99
 ```
 
 `posterior()` returns the draws of the probabilities.
@@ -1503,7 +1594,7 @@ A binary treatment $z$ whose effect grows with $x_2$, and a confounder $x_1$ tha
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):
 
-<!-- R: 2927 -->
+<!-- R: 3258 -->
 ```php
 $causalData = Frame::read("$data/causal.csv");
 $wrapperFits = new Options(numChains: 4, seed: 1);
@@ -1528,18 +1619,18 @@ foreach ($estimands as $i => $estimand) {
 ```text
 causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 7 units
+overlap rule "sd" flags 11 units
 
  estimand estimate     sd lower_95 upper_95   n
-      ATE    1.299 0.1027    1.092    1.498 500
-      ATT    1.307 0.1097    1.089    1.517 263
-      ATC     1.29 0.1082    1.081    1.509 237
+      ATE    1.285 0.1055    1.086    1.484 500
+      ATT    1.303 0.1133     1.08    1.522 263
+      ATC    1.265 0.1114     1.05    1.477 237
 ```
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
 
-<!-- R: 2960 -->
+<!-- R: 3291 -->
 ```php
 echo "term  estimate std.error  conf.low conf.high   n\n";
 foreach ($estimands as $i => $estimand) {
@@ -1550,9 +1641,9 @@ foreach ($estimands as $i => $estimand) {
 
 ```text
 term  estimate std.error  conf.low conf.high   n
-ATE   1.298856 0.1027012  1.091851  1.498197 500
-ATT   1.307159 0.1096629  1.089061  1.516982 263
-ATC   1.289643 0.1081605  1.080963  1.509333 237
+ATE   1.284945 0.1055155  1.085628  1.484092 500
+ATT   1.302571 0.1133435  1.079901  1.521823 263
+ATC   1.265386 0.1114281  1.050448  1.477195 237
 ```
 
 `causalEffects()` gives the individual effects at new rows, and `fitResults()` those at the training rows (`cate_mean`, `cate_lower`, ...).
@@ -1573,7 +1664,7 @@ The survival times of 227 patients with advanced lung cancer, `lung` of the R pa
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
 probit model on a grid of 20 times, with the time as a covariate:
 
-<!-- R: 3008 -->
+<!-- helper -->
 ```php
 $lungFile = "$data/downloaded/lung.csv";
 $lungUrl = 'https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv';
@@ -1592,6 +1683,10 @@ if ($lungSha256 !== $lungExpected) {
 }
 $lungAll = Frame::read($lungFile);
 $lung = (new Frame(array_intersect_key($lungAll->columns, array_flip(['time', 'status', 'age', 'sex', 'ph.ecog']))))->completeRows(); // na.omit()
+```
+
+<!-- R: 3339 -->
+```php
 $lungX = $lung->without('time', 'status')->table();
 $died = array_map(static fn (float $s): int => $s === 2.0 ? 1 : 0, $lung->numbers('status'));
 $surv = WrapperModel::fitSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits, new WrapperOptions(numTimePoints: 20), $threads);
@@ -1607,14 +1702,14 @@ for ($i = 0; $i < 2; $i++) {
 
 ```text
          53    81   107   145   167   181
-[1,]  0.939 0.881 0.828 0.775 0.724 0.679
-[2,]   0.97 0.939 0.911  0.88 0.851 0.824
+[1,]  0.937  0.88 0.824 0.771 0.722 0.677
+[2,]  0.969 0.938 0.907 0.877 0.849 0.822
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
 
-<!-- R: 3023 -->
+<!-- R: 3354 -->
 ```php
 echo "estimate lower upper\n";
 for ($i = 0; $i < 2; $i++) {
@@ -1626,12 +1721,12 @@ for ($i = 0; $i < 2; $i++) {
 ```text
 estimate lower upper
      284   210   363
-     457   332   624
+     457   301   624
 ```
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
-<!-- R: 3031 -->
+<!-- R: 3362 -->
 ```php
 echo "estimate   sd lower upper\n";
 for ($i = 0; $i < 2; $i++) {
@@ -1642,14 +1737,14 @@ for ($i = 0; $i < 2; $i++) {
 
 ```text
 estimate   sd lower upper
-   257.5 15.6 226.9   287
-   301.4 14.5 271.4 328.3
+     256 15.2 224.5 286.2
+   300.7 15.4 267.9 327.9
 ```
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
 
-<!-- R: 3050 -->
+<!-- R: 3381 -->
 ```php
 $women = new Frame(array_merge($lung->columns, ['sex' => array_fill(0, $lung->rows(), '2')]));
 $men = new Frame(array_merge($lung->columns, ['sex' => array_fill(0, $lung->rows(), '1')]));
@@ -1661,7 +1756,7 @@ printf("average %s %s %s %s\n", Report::signif($hr['mean'][count($hr['mean']) - 
 
 ```text
    time estimate   median     lower     upper
-average 0.6878696 0.6786875 0.5031516 0.9258533
+average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
 
 Women die at about two thirds of the rate of men.
@@ -1675,7 +1770,7 @@ With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$
 subjects at risk who had none of the events of causes $1, \ldots, c - 1$ there (as R's `bart_machine_competing_risks`); the cumulative incidence of
 each cause follows. 400 subjects with two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with `set.seed(2)`):
 
-<!-- R: 3072 -->
+<!-- R: 3403 -->
 ```php
 $risksData = Frame::read("$data/competing_risks.csv");
 $risks = WrapperModel::fitCompetingRisks($risksData->without('time', 'cause')->table(), $risksData->numbers('time'),
@@ -1698,14 +1793,14 @@ for ($c = 0; $c < 2; $c++) {
 , , event_1
 
        0.6254741  1.6173695 12.7674382
-[1,]       0.324       0.66      0.846
-[2,]       0.132      0.235      0.303
+[1,]       0.332      0.633      0.814
+[2,]        0.12      0.223      0.291
 
 , , event_2
 
        0.6254741  1.6173695 12.7674382
-[1,]       0.054      0.099      0.144
-[2,]       0.297      0.546      0.689
+[1,]       0.062      0.112      0.169
+[2,]       0.267      0.531        0.7
 
 ```
 
@@ -1719,7 +1814,7 @@ can depend on the history. Its running sum over the records of a subject is the 
 in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
 time since the last as covariates; the expected numbers of events per subject follow:
 
-<!-- R: 3109 -->
+<!-- R: 3440 -->
 ```php
 $subjects = Frame::read("$data/recurrent.csv");
 $events = Frame::read("$data/recurrent_events.csv");
@@ -1742,9 +1837,9 @@ for ($i = 0; $i < 3; $i++) {
 
 ```text
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.883 0.165 0.545 1.198
-2 0.808       29        2    3.689 0.297 3.131 4.301
-3 0.385       42        1    2.184 0.335 1.459 2.857
+1 0.168       23        1    0.828 0.161 0.499 1.133
+2 0.808       29        2    3.651 0.377 2.955 4.391
+3 0.385       42        1    2.121 0.393 1.281 2.857
 ```
 
 ## Responses with many zeros
@@ -1758,7 +1853,7 @@ $1 - p(\mathbf{x})$ and log-normal otherwise.
 
 500 rows whose response is 0 with a probability that falls with $x_1$ (drawn by R with `set.seed(4)`):
 
-<!-- R: 3143 -->
+<!-- R: 3474 -->
 ```php
 $hurdleData = Frame::read("$data/hurdle.csv");
 $hurdle = WrapperModel::fitHurdle($hurdleData->without('y')->table(), $hurdleData->numbers('y'), $wrapperFits, numThreads: $threads);
@@ -1772,12 +1867,12 @@ for ($i = 0; $i < 2; $i++) {
 
 ```text
   y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1    1.407    0.632    2.599        0    9.076    0.741    5.417
-2    3.351    2.293    4.765        0    9.533    0.183    4.102
+1    1.379    0.589    2.453        0    9.013    0.745    5.417
+2    3.309    2.354     4.55        0    9.544    0.192    4.102
 ```
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
-rows. The probability of a zero falls from 0.741 to 0.183 between the two rows.
+rows. The probability of a zero falls from 0.745 to 0.192 between the two rows.
 
 ## Prior weights, constraints and missing values
 
@@ -1791,7 +1886,7 @@ The options of the forests apply to every forest of a model: missing values in t
 name the columns that the model adds (here `propensity_score` and `treatment`). 500 rows with a constant effect of 1.5, of which a quarter miss $x_2$
 (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
 
-<!-- R: 3186 -->
+<!-- R: 3517 -->
 ```php
 $optionsData = Frame::read("$data/wrapper_options.csv");
 $constrained = WrapperModel::fitCausal($optionsData->without('z', 'y')->table(), $optionsData->numbers('z'), $optionsData->numbers('y'),
@@ -1811,30 +1906,30 @@ foreach ($estimands as $i => $estimand) {
 
 ```text
   estimand estimate        sd    lower    upper   n
-1      ATE 1.463629 0.1083797 1.245276 1.684756 500
-2      ATT 1.463629 0.1083797 1.245276 1.684756 247
-3      ATC 1.463629 0.1083797 1.245276 1.684756 253
+1      ATE 1.476154 0.1073488 1.269804 1.679612 500
+2      ATT 1.476154 0.1073488 1.269804 1.679612 247
+3      ATC 1.476154 0.1073488 1.269804 1.679612 253
 ```
 
 The individual effects are all the same:
 
-<!-- R: 3204 -->
+<!-- R: 3535 -->
 ```php
 $cate = $constrained->fitResults()['cate_mean'];
 echo Report::signif(min($cate), 7), ' ', Report::signif(max($cate), 7), "\n";
 ```
 
 ```text
-1.463629 1.463629
+1.476154 1.476154
 ```
 
 # Discussion
 
 The package brings the engine of the R package to PHP, with the same models, the same numbers and the same files. What R adds on top of the engine is
 mostly a few lines of PHP, as this page shows; what the package does not have yet are the searches for hyperparameters, the cross-validated choice of
-a variable selection rule, the diagnostics of convergence beyond $\sigma^2$, the posterior weights of the sparse prior, the prior's estimate of
-$\sigma^2$, early stopping of the permutation tests, and the additions to the sampler of R's version 2.3.0 (a linear part and random intercepts,
-censored and ordinal responses, heteroskedastic BART, Bayesian causal forests).
+a variable selection rule, the posterior weights of the sparse prior, the tests of constant variance and of independence of R's
+`check_assumption_homoskedasticity` and `check_assumption_independence`, the prior's estimate of $\sigma^2$, and the additions to the sampler of R's
+version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests).
 
 <!-- theory part 2 -->
 

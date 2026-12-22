@@ -325,7 +325,7 @@ public final class BartModel: @unchecked Sendable {
     /// - Parameters:
     ///   - training: the data the model was fitted to (a model does not keep them), to check f(x) at training rows; `nil` not to
     ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)
-    ///   - rows: the training rows to check instead, counted from 1
+    ///   - rows: the training rows to check instead, counted from 0 as Swift indexes (R's `rows` count from 1)
     ///   - rhatThreshold: R-hat above which a quantity is flagged
     ///   - gewekeFrac1: the share of the first draws of a chain in Geweke's test
     ///   - gewekeFrac2: the share of the last draws
@@ -336,7 +336,7 @@ public final class BartModel: @unchecked Sendable {
                                        gewekeFrac1: Double = 0.1, gewekeFrac2: Double = 0.5, gewekeZThreshold: Double = 1.96, maxRowsShown: Int = 10,
                                        threads: Int? = nil) throws -> ConvergenceDiagnostics {
         let n = try Self.threadCount(threads)
-        let at = (rows ?? []).map { Int32(clamping: $0) } + [0]
+        let at = (rows ?? []).map { Int32(clamping: $0) &+ 1 } + [0]  // C counts the rows from 1 (Int32.max wraps below 1: refused)
         let count = training == nil ? 0 : Int32(clamping: rows?.count ?? numRows)
         var out: OpaquePointer?
         func run(_ table: OpaquePointer?) throws {
@@ -352,10 +352,11 @@ public final class BartModel: @unchecked Sendable {
             bart_results_free(results)
             throw error
         }
-        return ConvergenceDiagnostics(values: Results(taking: results), text: text)
+        // C counts the rows and chains from 1, Swift from 0 (NaN, the row of a quantity other than f(x), stays NaN)
+        return ConvergenceDiagnostics(values: Results(taking: results).shifting(["row", "rows", "chains_f"], by: -1), text: text)
     }
 
-    /// The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the `node` column of
+    /// The leaf that every row reaches in every tree of every posterior draw, by its position in the tree from 0 (0 is the root; the `node` column of
     /// ``nodeTable(training:draw:)``): `rows x numDraws x numTrees` numbers, that of row i, draw g and tree m at `i + rows * (g + numDraws * m)`.
     public func leaves(_ data: DataTable) throws -> [Int] {
         var out = [Int32](repeating: 0, count: max(1, data.rowCount * numDraws * numTrees))
@@ -402,8 +403,9 @@ public final class BartModel: @unchecked Sendable {
     }
 
     /// R's `extract_raw_node_data()` of one posterior draw as a table: a row per node of every tree, the trees in their order and the nodes of a tree
-    /// root first. The columns, one number per node (NaN for none): `tree`, `node` (the position in the tree, 0 for the root), `depth`, `is_leaf`,
-    /// `left` (the left daughter; the right one is next), `split_feature` (0-based, as ``featureNames``), `split_value`, `missing_right`,
+    /// root first. Every index counts from 0, as Swift does. The columns, one number per node (NaN for none): `tree` (from 0), `node` (the position
+    /// in the tree, 0 for the root), `depth` (0 at the root: a count, not an index), `is_leaf`, `left` (the position of the left daughter; the right
+    /// one is next; NaN for a leaf), `split_feature` (from 0, as ``featureNames``), `split_value`, `missing_right`,
     /// `leaf_value` (on the scale of the trees), `num_records`, `y_avg` (with ``BartOptions/keepLeafYAvg``), `posterior_mean` and
     /// `posterior_variance` of a leaf value (they need the training data, the mean also `y_avg`; NaN for a loaded model).
     /// - Parameters:

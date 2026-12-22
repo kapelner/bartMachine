@@ -73,6 +73,14 @@ Results do not depend on the way: the same seed gives the same model for any num
 Because the package links the engine when it is built, the environment variable `BARTMACHINE_LIBRARY`, which the packages for other languages
 read at run time, has no meaning here.
 
+## Indexing
+
+Every index the package takes or returns counts from 0, as Swift does: posterior draws, trees, nodes (0 is the root) and their `left`
+daughters, `split_feature` and other features, the leaves of `BartModel.leaves`, the fold labels of `Folds.given` (0, 1, ..., k - 1), and the
+rows and chains of `BartModel.convergenceDiagnostics` (its `rows:`, and `row`, `rows`, `chains_f` in its values). Where R or the C interface
+counts from 1 the package converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a
+leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+
 ## For AI coding agents
 
 - This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model

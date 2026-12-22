@@ -249,11 +249,13 @@ public class BartModelTests(Models models) : IClassFixture<Models>
         CrossValidation again = Bart.CrossValidate(regression.Data, regression.Response, Small, grid, 4, 1);
         Assert.Equal(cv.Predictions, again.Predictions);
 
-        int[] folds = Enumerable.Range(0, 60).Select(i => 1 + i % 3).ToArray();
+        int[] folds = Enumerable.Range(0, 60).Select(i => i % 3).ToArray(); // folds from 0
         CrossValidation given = Bart.CrossValidate(classification.Data, classification.Response, classification.Options,
             new Grid { Q = [0.9], Nu = [3], Alpha = [0.9, 0.95] }, folds, 1);
         Assert.All(given.Errors, e => Assert.True(e < 0.5));
         Assert.Throws<ArgumentException>(() => Bart.CrossValidate(regression.Data, regression.Response, Small, grid, [1, 2]));
+        Assert.Throws<ArgumentException>(() => Bart.CrossValidate(regression.Data, regression.Response, Small, grid,
+            Enumerable.Range(0, 60).Select(i => i % 3 - 1).ToArray())); // -1 is no fold
         Assert.Throws<ArgumentException>(() => Bart.CrossValidate(regression.Data, regression.Response, Small, grid, 1));
         Assert.Throws<ArgumentException>(() => Bart.CrossValidate(regression.Data, regression.Response, Small, new Grid { K = [] }, 3));
     }

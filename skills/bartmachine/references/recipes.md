@@ -34,7 +34,7 @@ if (packageVersion("bartMachine") >= "2.3.0" && requireNamespace("generics", qui
   print(head(generics::tidy(fit)))            # a row per predictor: share of the splits
 }
 if (packageVersion("bartMachine") >= "2.3.0") {
-  print(heteroskedasticity_test(fit, num_permutations = 19, seed = 1))   # Breusch-Pagan, White, BART: a small p_value -> heteroskedastic = TRUE
+  print(check_assumption_homoskedasticity(fit, num_permutations = 19, seed = 1))   # Breusch-Pagan, White, BART: a small p_value -> heteroskedastic = TRUE
 }
 ```
 

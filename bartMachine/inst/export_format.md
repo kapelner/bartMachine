@@ -282,7 +282,7 @@ The posterior means are the means of these draws. `inst/export/reference_predict
   `get_projection_weights()` and the number of training rows per node of `extract_raw_node_data()` cannot be computed
   from the file, nor anything that refits the model or plots against the training data (`k_fold_cv()`,
   `bartMachineCV()`, `var_selection_by_permute()`, `cov_importance_test()`, `investigate_var_importance()`,
-  `rmse_by_num_trees()`, `bartMachineArr()`, `pd_plot()`, `plot_y_vs_yhat()`, `check_bart_error_assumptions()`).
+  `rmse_by_num_trees()`, `bartMachineArr()`, `pd_plot()`, `plot_y_vs_yhat()`, `check_assumption_error_normality()`, `check_assumption_homoskedasticity()`, `check_assumption_independence()`).
 - The burn-in draws, the draws of the last chain beyond the kept samples, and the Metropolis-Hastings acceptances
   (`plot_convergence_diagnostics()`, `get_sigsqs(after_burn_in = FALSE)`).
 - The state of the random number generators, so the random draws of `calc_prediction_intervals()` cannot be repeated

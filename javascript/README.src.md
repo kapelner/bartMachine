@@ -116,7 +116,8 @@ console.log(model.convergence());
 ```
 
 `convergenceDiagnostics` is R's `bart_machine_convergence_diagnostics()`: R-hat, bulk and tail ESS and Geweke z-scores of sigma^2, the number of
-leaves and f(x) at rows of the training data (which a model does not keep, so they are given again; rows are numbered from 1, as R's). Its text is
+leaves and f(x) at rows of the training data (which a model does not keep, so they are given again; rows are numbered from 0, and from 1 in
+the text, as R's). Its text is
 R's `print()`, and `results` has every number by R's name.
 
 ```js
@@ -448,6 +449,14 @@ Please cite the article that describes the method and its implementation:
 
 and, for the method, Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian Additive Regression Trees. *The Annals of Applied
 Statistics*, 4(1), 266-298.
+
+## Indexing
+
+Indexes are from 0, as JavaScript's: every index the package takes or returns (posterior samples, trees, nodes, leaves, features and columns by
+number, rows, chains, the folds of `crossValidate`). In `nodeTable` the first tree is 0, the root is node 0 and `split_feature` counts the
+columns of `features` from 0; `leaves` gives the same node numbers. `convergenceDiagnostics` takes and returns rows (and `chains_f`) from 0,
+while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
+types of event) are labels, not indexes, and `record_time` of the person-time records is still the position in the grid from 1.
 
 ## For AI coding agents
 

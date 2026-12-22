@@ -1,6 +1,6 @@
-# Do the tests of `heteroskedasticity_test()` keep their level, and what do they find?
+# Do the tests of `check_assumption_homoskedasticity()` keep their level, and what do they find?
 
-`level_and_power.R` applies the three tests of `heteroskedasticity_test()` (2.3.0) to data whose noise has constant variance and to data with
+`level_and_power.R` applies the three tests of `check_assumption_homoskedasticity()` (2.3.0) to data whose noise has constant variance and to data with
 four kinds of non-constant variance: the mean is `5 x1 + 3 x2`, x1, x2, x3 uniform, and the noise standard deviation is 1 (constant),
 `0.5 + x1` (linear), `0.05 + 2.5 x1^2` (fan, the vignette's example), `0.2 + 2 |x1 - 0.5|` (U-shaped in x1, which is also in the mean) or
 `0.2 + 2 |x3 - 0.5|` (U-shaped in x3, which is not). Plain bartMachine fits at the defaults, one chain; the BART test with 39 permutations.

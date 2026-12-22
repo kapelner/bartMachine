@@ -56,7 +56,9 @@ end
 
 expected_predictions(kind) = map(readlines(joinpath(WRAPPERS, "$(kind)_predictions.txt"))) do line
     fields = split(line)
-    (String(fields[1]), Float64[parse(Float64, f) for f in fields[2:end]])  # exact, and reads "inf"
+    values = Float64[parse(Float64, f) for f in fields[2:end]]  # exact, and reads "inf"
+    # the file numbers the subjects from 0 (the engine's), Julia from 1
+    (String(fields[1]), fields[1] == "recurrent.record_subject" ? values .+ 1 : values)
 end
 
 @testset "models built on the fits" begin
@@ -73,6 +75,9 @@ end
         @test sprint(show, MIME("text/plain"), model) == rstrip(text, '\n')
         @test isempty(fit_results(model)) == (kind == "hurdle")
         kind == "causal" && @test size(fit_results(model).cate_draws) == (80, 100)
+        if kind in ("survival", "competing_risks", "recurrent")  # subjects from 1, the first training row first
+            @test fit_results(model).record_subject[1] == 1 && maximum(fit_results(model).record_subject) == 80
+        end
         path = joinpath(mktempdir(), "w.bart")
         write(path, model)
         @test read(path) == want

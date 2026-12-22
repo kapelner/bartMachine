@@ -900,6 +900,17 @@ warn_old_name = function(old, advice){
 	}
 }
 
+##private: the warning, once per session for each, of a function renamed in 2.3.0 that still works until 4.0.0
+warn_old_function = function(old, advice){
+	warned = get0("WARNED_OLD_NAMES", envir = bartMachine_globals, inherits = FALSE)
+	key = paste0(old, "()")
+	if (!key %in% warned){
+		assign("WARNED_OLD_NAMES", c(warned, key), bartMachine_globals)
+		warning(old, "() was renamed in bartMachine 2.3.0 and will be an error in 4.0.0: ", advice, ". This warning is shown once per session.",
+			call. = FALSE)
+	}
+}
+
 ##private: the arguments and options of 1.x that only meant something to the Java engine, with their defaults. They are still
 ##accepted (for this release) and ignored; setting one to another value warns, once per session for each. Not listed:
 ##flush_indices_to_save_RAM and serialize are accepted without a warning, as every model now does what they asked for, and

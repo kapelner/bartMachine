@@ -13,8 +13,9 @@ final class ConvergenceDiagnostics implements \Stringable
 {
     /**
      * @param Results $values the numbers, named as at bart_convergence_diagnostics() in bindings/c/bart.h: a value per quantity (quantity, row,
-     *     rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag, geweke_z) and the summaries max_rhat, converged, num_chains, ...
-     * @param string $text R's printed text, line for line
+     *     rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag, geweke_z) and the summaries max_rhat, converged, num_chains, ... As every
+     *     index of this package, row, rows and chains_f count from 0 (row is NAN for a quantity that is not f(x)).
+     * @param string $text R's printed text, line for line, which numbers rows from 1 as R does
      */
     public function __construct(public readonly Results $values, public readonly string $text)
     {

@@ -52,7 +52,7 @@ type GridPoint struct {
 type Folds struct {
 	// Num folds of random rows, the same for the same seed
 	Num int
-	// Of is the fold of every row, 1, 2, ..., instead of random ones
+	// Of is the fold of every row, 0, 1, ..., from 0 as Go indexes, instead of random ones
 	Of []int32
 }
 
@@ -67,8 +67,16 @@ func CrossValidate(ctx context.Context, x *Table, y Response, opts *Options, gri
 	if folds.Of != nil && len(folds.Of) != x.numRows {
 		return nil, invalid("there must be one fold per row")
 	}
-	for _, fold := range folds.Of {
-		folds.Num = max(folds.Num, int(fold))
+	var fold []int32 // C numbers the folds from 1
+	if folds.Of != nil {
+		fold = make([]int32, len(folds.Of))
+		for i, f := range folds.Of {
+			if f < 0 || f == math.MaxInt32 {
+				return nil, invalid("a fold must be from 0 to the number of folds - 1")
+			}
+			fold[i] = f + 1
+			folds.Num = max(folds.Num, int(fold[i]))
+		}
 	}
 	var out *Matrix[float64]
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
@@ -99,7 +107,7 @@ func CrossValidate(ctx context.Context, x *Table, y Response, opts *Options, gri
 		c := &C.bart_grid{num_points: C.int32_t(n), k: s.numbers(k), q: s.numbers(q), nu: s.numbers(nu), alpha: s.numbers(alpha), num_trees: s.integers(numTrees)}
 		out = newMatrix[float64](x.numRows, n)
 		return s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_cross_validate(p.table, p.y, p.options, c, s.integers(folds.Of), numFolds, p.numThreads, progress, user, s.numbers(out.Data))
+			return C.bart_cross_validate(p.table, p.y, p.options, c, s.integers(fold), numFolds, p.numThreads, progress, user, s.numbers(out.Data))
 		})
 	})
 	if err != nil {

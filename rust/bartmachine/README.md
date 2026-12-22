@@ -27,6 +27,14 @@ The [guide](https://docs.rs/bartmachine/latest/bartmachine/guide/index.html) goe
 
 Features: `openmp` (default; several threads if the compiler has OpenMP), `ndarray` (tables from arrays), `image` (plots as `image::RgbaImage`).
 
+## Indexing
+
+Every index the crate takes or returns counts from 0, as Rust does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
+`split_feature` and other features, the leaves of `Model::leaves`, the fold labels of `Folds::Given` (0, 1, ..., k - 1), and the rows and chains
+of the convergence diagnostics (`ConvergenceOptions::rows`, and `row`, `rows`, `chains_f` in its results). Where R or the C interface counts from 1
+the crate converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The
+printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+
 To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
 70(4). doi:10.18637/jss.v070.i04
 

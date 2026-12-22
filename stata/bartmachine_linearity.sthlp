@@ -36,6 +36,15 @@ the least-squares regression of the response on the predictors (factors as indic
 predictors of that model ({helpb bartmachine_permtest}) says whether they explain the residuals, that is whether the linear model misses
 something. The observations are those of the estimation sample or, with {it:if} or {it:in}, those.
 
+{pstd}
+Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
+bartMachine's calibration study ({cmd:calibration/inference/linearity_study.R}: 200 data sets per cell, 100 permutations, 50 trees), a response
+linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level and
+17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not exchangeable
+noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the
+fitted values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0 to 1.5% at
+n = 100), which costs it power against small departures, especially with few records.
+
 
 {title:Examples}
 

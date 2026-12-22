@@ -44,6 +44,14 @@ holds its class labels.
 - The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.3.0-javadoc.jar` (and its pages under `target/`).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Indexing
+
+Every index this package takes or returns counts from 0, as Java's arrays do: rows (the rows checked by `convergenceDiagnostics`, its `row`,
+`rows` and `chains_f`), folds (the folds given to `Bart.crossValidate` are 0 to k - 1), posterior draws, trees, nodes, daughters, features
+(`nodeTable`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves`) and points of a grid. The depth of a node is a count, 0 at
+the root. R's printed texts (`ConvergenceDiagnostics.text()`) keep R's row numbers, from 1, and so does one result of the survival models:
+`record_time` of `WrapperModel.fitResults()`, R's position in the grid of times, from 1. Event types are codes (1, 2, ...), not indexes.
+
 ## Requirements
 
 - Java 22 or later (the Foreign Function and Memory API is final since Java 22). No other dependency.

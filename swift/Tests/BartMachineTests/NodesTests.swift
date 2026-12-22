@@ -49,6 +49,7 @@ final class NodesTests: XCTestCase {
             let same = try model.sameLeaf(training: r.data, newData: first)
             var counts = [Double](repeating: 0, count: k * g * m), firstTwo = [Double](repeating: 0, count: k * 2 * m * n)
             let leaf = try model.leaves(r.data), leafStar = try model.leaves(first)
+            XCTAssertGreaterThanOrEqual(leaf.min() ?? -1, 0, "a leaf below 0, the root")
             var agree = true
             for i in 0..<n {
                 for t in 0..<m {
@@ -68,6 +69,8 @@ final class NodesTests: XCTestCase {
             for sample in [0, 39] {
                 let nodes = try model.nodeTable(training: r.data, draw: sample)
                 XCTAssertEqual(nodes.count, 13)
+                // the base: the first tree is 0, its root node 0 at depth 0 (as the reference, from 0 like Swift)
+                XCTAssertEqual([try nodes.vector("tree")[0], try nodes.vector("node")[0], try nodes.vector("depth")[0]], [0, 0, 0])
                 for column in nodes.arrays { assertSame(reference, "nodes_\(sample + 1).\(column.name)", column.values) }
                 let without = try model.nodeTable(training: nil, draw: sample)
                 XCTAssertTrue(try without.vector("num_records").allSatisfy(\.isNaN))
@@ -124,7 +127,10 @@ final class ConvergenceTests: XCTestCase {
     private func check(_ r: Reference, _ name: String, _ d: ConvergenceDiagnostics, file: StaticString = #filePath, line: UInt = #line) throws {
         let values = try numbersOf(r.directory.appendingPathComponent("convergence_\(name)_values.txt"))
         XCTAssertEqual(Set(values.keys), Set(d.values.arrays.map(\.name)), name, file: file, line: line)
-        for (key, _) in values { assertSame(values, key, try d.values.vector(key), file: file, line: line) }
+        // the reference counts the rows and chains from 1, as R does; Swift counts them from 0
+        var shifted = values
+        for key in ["row", "rows", "chains_f"] { shifted[key] = values[key]?.map { $0 - 1 } }
+        for (key, _) in values { assertSame(shifted, key, try d.values.vector(key), file: file, line: line) }
         XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("convergence_\(name).txt"), encoding: .utf8), d.text, name,
                        file: file, line: line)
         XCTAssertEqual(d.description, d.text)
@@ -136,8 +142,17 @@ final class ConvergenceTests: XCTestCase {
             let model = try r.fit(threads: 1)
             try check(r, "fit", try model.convergenceDiagnostics(training: r.data, threads: 2))
             if kind == "regression" {
-                try check(r, "rows", try model.convergenceDiagnostics(training: r.data, rows: [5, 1, 60, 22, 37], rhatThreshold: 1.05, gewekeFrac1: 0.2,
-                                                                       gewekeFrac2: 0.4, gewekeZThreshold: 1, maxRowsShown: 1, threads: 1))
+                // R's rows 5, 1, 60, 22, 37, from 0
+                let rows = try model.convergenceDiagnostics(training: r.data, rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2,
+                                                            gewekeFrac2: 0.4, gewekeZThreshold: 1, maxRowsShown: 1, threads: 1)
+                try check(r, "rows", rows)
+                // the base: the first f(x) entry is row 4 (R's 5), the rows checked include row 0 (R's 1), the chains used for f(x) start at 0
+                let quantity = try rows.values.vector("quantity"), row = try rows.values.vector("row")
+                let first = try XCTUnwrap(quantity.firstIndex(of: 3))
+                XCTAssertEqual(row[first], 4)
+                XCTAssertTrue(row[0].isNaN)
+                XCTAssertTrue(try rows.values.vector("rows").contains(0))
+                XCTAssertEqual(try rows.values.vector("chains_f").first, 0)
                 var uneven = r.options
                 uneven.numChains = 3
                 uneven.thin = 2
@@ -145,7 +160,9 @@ final class ConvergenceTests: XCTestCase {
                 let three = try BartModel.fit(r.data, r.response, options: uneven, run: RunOptions(threads: 2))
                 try check(r, "uneven", try three.convergenceDiagnostics(training: r.data, numRows: 7, threads: 1))
             }
-            XCTAssertThrowsError(try model.convergenceDiagnostics(training: r.data, rows: [61], threads: 1))
+            // a row beyond the data (60 rows: 0 to 59) or before it
+            XCTAssertThrowsError(try model.convergenceDiagnostics(training: r.data, rows: [60], threads: 1))
+            XCTAssertThrowsError(try model.convergenceDiagnostics(training: r.data, rows: [-1], threads: 1))
             let loaded = try BartModel(contentsOf: r.directory.appendingPathComponent("model.bart"))
             try check(r, "loaded", try loaded.convergenceDiagnostics())
         }

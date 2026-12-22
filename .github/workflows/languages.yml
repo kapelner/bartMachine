@@ -1035,6 +1035,12 @@ jobs:
           ls "$RUNNER_TEMP/mingw"
       - name: Install the dependencies
         run: julia --project=julia -e 'using Pkg; Pkg.instantiate()'
+      # without bartMachine: the reproduction for a report to Julia (exceptions in tasks on several threads while garbage is collected)
+      - name: The same crash without bartMachine (julia/dev/gc_exceptions_repro.jl)
+        id: repro
+        continue-on-error: true
+        run: |
+          for attempt in 1 2 3; do julia -t2 julia/dev/gc_exceptions_repro.jl || echo "attempt $attempt: exit code $?"; done
       - name: Threads with the engine of MSVC
         id: msvc
         continue-on-error: true

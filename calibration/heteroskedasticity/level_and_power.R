@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Do the tests of heteroskedasticity_test() reject constant variance at their level, and how often do they find each kind of non-constant
+# Do the tests of check_assumption_homoskedasticity() reject constant variance at their level, and how often do they find each kind of non-constant
 # variance? Results and their reading: README.md in this folder.
 # Usage: Rscript calibration/heteroskedasticity/level_and_power.R <library> [null data sets = 200] [data sets per design = 30] [cores = 4]
 a <- commandArgs(TRUE)
@@ -25,7 +25,7 @@ for (n in c(200, 500)) for (design in names(sds)) {
     y <- 5 * X$x1 + 3 * X$x2 + rnorm(n, 0, sds[[design]](X))
     fit <- bartMachine(X, y, seed = r, num_chains = 1)
     for (residuals in if (design == "constant") c("in_sample", "out_of_fold") else "in_sample") {
-      t <- heteroskedasticity_test(fit, residuals = residuals, num_permutations = B, seed = r)
+      t <- check_assumption_homoskedasticity(fit, residuals = residuals, num_permutations = B, seed = r)
       rows[[length(rows) + 1]] <- data.frame(n = n, design = design, residuals = residuals, test = t$test, p_value = t$p_value)
     }
   }

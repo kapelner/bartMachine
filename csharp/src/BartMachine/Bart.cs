@@ -242,7 +242,7 @@ public static unsafe class Bart
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings that the grid does not change.</param>
     /// <param name="grid">The settings to compare.</param>
-    /// <param name="folds">The fold of every row, 1 to the number of folds.</param>
+    /// <param name="folds">The fold of every row, from 0 to the number of folds - 1.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
@@ -254,7 +254,12 @@ public static unsafe class Bart
         {
             throw new ArgumentException("there must be one fold per row", nameof(folds));
         }
-        return CrossValidate(data, response, options, grid, folds, folds.Max(), numThreads, progress, cancellationToken);
+        if (folds.Any(f => f < 0))
+        {
+            throw new ArgumentException("the folds are numbered from 0", nameof(folds));
+        }
+        int[] fromOne = folds.Select(f => f + 1).ToArray(); // folds from 0 here, from 1 in the engine (as R's)
+        return CrossValidate(data, response, options, grid, fromOne, fromOne.Length == 0 ? 0 : fromOne.Max(), numThreads, progress, cancellationToken);
     }
 
     private static CrossValidation CrossValidate(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
@@ -363,6 +368,14 @@ public static unsafe class Bart
 
     /// <summary>R's <c>linearity_test()</c>: whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model
     /// of the residuals of <see cref="OlsResiduals"/>. A small p-value says that the response is not linear in the predictors.</summary>
+    /// <remarks>Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for
+    /// non-linearity. In bartMachine's calibration study (<c>calibration/inference/linearity_study.R</c>: 200 data sets per cell, 100 permutations,
+    /// 50 trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the
+    /// data sets at the 5% level and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that
+    /// the residuals are not exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the
+    /// residuals' spread, e.g. plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at
+    /// most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few
+    /// records.</remarks>
     /// <param name="data">The predictors, without missing values.</param>
     /// <param name="y">The response.</param>
     /// <param name="options">The settings of the models; null for the defaults.</param>

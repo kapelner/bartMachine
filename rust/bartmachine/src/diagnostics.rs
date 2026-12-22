@@ -15,7 +15,7 @@ use std::ptr::NonNull;
 pub struct ConvergenceOptions {
     /// The rows of the training data at which f(x) is checked: so many evenly spaced rows (R's `num_rows`, 50; 0: f(x) is not checked)
     pub num_rows: usize,
-    /// The rows themselves (from 1), in place of `num_rows` evenly spaced ones (R's `rows`)
+    /// The rows themselves (from 0, as Rust indexes; R's `rows` count from 1), in place of `num_rows` evenly spaced ones
     pub rows: Option<Vec<usize>>,
     /// R-hat above this flags a quantity (1.01)
     pub rhat_threshold: f64,
@@ -47,7 +47,7 @@ impl ConvergenceOptions {
         Self::default()
     }
     setters!(num_rows: usize, rhat_threshold: f64, geweke_frac1: f64, geweke_frac2: f64, geweke_z_threshold: f64);
-    /// Check f(x) at these rows of the training data (from 1)
+    /// Check f(x) at these rows of the training data (from 0)
     pub fn rows(mut self, rows: impl Into<Vec<usize>>) -> Self {
         self.rows = Some(rows.into());
         self
@@ -75,11 +75,13 @@ impl ConvergenceDiagnostics {
     /// The numbers by R's names, one entry per quantity checked (sigma^2, k, the number of leaves, then f(x) at each row): `quantity` (0
     /// sigma^2, 1 k, 2 number of leaves, 3 f(x)), `row`, `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z`
     /// (quantities x chains), and `max_rhat`, `converged`, `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f`, `rows`,
-    /// `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`. NaN is R's `NA`.
+    /// `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`. NaN is R's `NA`. `row`, `rows` (the training
+    /// rows checked) and `chains_f` (the chains used for f(x)) count from 0, as Rust indexes; `row` is NaN but for f(x).
     pub fn results(&self) -> &Results {
         &self.results
     }
-    /// R's `print()` of the diagnostics, line for line, listing at most `max_rows_shown` flagged rows (R's default 10)
+    /// R's `print()` of the diagnostics, line for line, listing at most `max_rows_shown` flagged rows (R's default 10); like R, it numbers the
+    /// rows from 1
     pub fn text(&self, max_rows_shown: usize) -> Result<String> {
         let shown = int("max_rows_shown", max_rows_shown)?;
         text_of(|buffer, size| unsafe { ffi::bart_convergence_text(self.pointer.as_ptr(), shown, buffer, size) })
@@ -125,7 +127,8 @@ impl Model {
     pub fn convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
         let table = optional_table(training)?;
         let rows = match &options.rows {
-            Some(rows) => Some(rows.iter().map(|&r| int("a row", r)).collect::<Result<Vec<i32>>>()?),
+            // C counts the rows from 1
+            Some(rows) => Some(rows.iter().map(|&r| int("a row", r.saturating_add(1))).collect::<Result<Vec<i32>>>()?),
             None => None,
         };
         let (num_rows, rows_pointer) = match &rows {
@@ -150,11 +153,17 @@ impl Model {
         })?;
         let pointer = NonNull::new(out).ok_or_else(|| Error::Failed("the engine gave no diagnostics".into()))?;
         // a copy of the numbers; the engine's results stay for the text
-        let results = unsafe { Results::copy_raw(pointer.as_ptr()) };
+        let mut results = unsafe { Results::copy_raw(pointer.as_ptr()) };
+        // C counts the rows and chains from 1, Rust from 0 (NaN, the row of a quantity other than f(x), stays NaN)
+        for name in ["row", "rows", "chains_f"] {
+            if let Some(array) = results.get_mut(name) {
+                array.values.iter_mut().for_each(|v| *v -= 1.0);
+            }
+        }
         Ok(ConvergenceDiagnostics { pointer, results })
     }
 
-    /// The leaf that each row of `data` reaches in every tree of every posterior sample, by its position in the tree (the `node` of
+    /// The leaf that each row of `data` reaches in every tree of every posterior sample, by its position in the tree from 0 (0 is the root; the `node` of
     /// [`Model::node_table`]): element (i, g, m) at `i + num_rows * (g + num_samples * m)`. Two rows share a leaf where their numbers are equal, as
     /// R's `node_prediction_training_data_indices()` tells.
     pub fn leaves(&self, data: &Table<'_>) -> Result<Vec<i32>> {
@@ -189,8 +198,9 @@ impl Model {
     }
 
     /// R's `extract_raw_node_data(model, g = sample + 1)` as a table: a row per node of every tree of posterior sample `sample` (from 0), the trees
-    /// in their order, each root first and the two daughters of a node next to each other. Its columns, of one number per row (NaN: none): `tree`,
-    /// `node` (the position in the tree, 0 for the root), `depth`, `is_leaf`, `left` (the left daughter; the right one is next), `split_feature`
+    /// in their order, each root first and the two daughters of a node next to each other. Every index counts from 0, as Rust does. Its columns,
+    /// of one number per row (NaN: none): `tree` (from 0), `node` (the position in the tree, 0 for the root), `depth` (0 at the root: a count, not an
+    /// index), `is_leaf`, `left` (the position of the left daughter; the right one is next; NaN for a leaf), `split_feature`
     /// (from 0, as [`Model::feature_names`]), `split_value`, `missing_right`, `leaf_value` (on the scale of the trees), `num_records` (the training
     /// rows in the node), `y_avg` (with the option `keep_leaf_y_avg`), `posterior_mean` and `posterior_variance` of a leaf value.
     ///
@@ -261,6 +271,14 @@ impl Options {
     /// R's `linearity_test(X = data, y = y)`: a test of all columns of a model of the residuals of the least-squares regression of `y` on the data
     /// ([`ols_residuals`]), whose fit is better than that of models of permuted residuals if `y` is not linear in the data. `stop_alpha`: as
     /// [`Options::permutation_test_with_stop`], `None` for no stop.
+    ///
+    /// Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for
+    /// non-linearity. In bartMachine's calibration study (`calibration/inference/linearity_study.R`: 200 data sets per cell, 100 permutations, 50
+    /// trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data
+    /// sets at the 5% level and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the
+    /// residuals are not exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the
+    /// residuals' spread, e.g. plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at
+    /// most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few records.
     pub fn linearity_test(&self, data: &Table<'_>, y: &[f64], num_permutations: usize, stop_alpha: Option<f64>) -> Result<PermutationTest> {
         self.run().linearity_test(data, y, num_permutations, stop_alpha)
     }

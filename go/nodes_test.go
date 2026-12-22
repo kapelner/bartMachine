@@ -68,7 +68,15 @@ func sameDiagnostics(t *testing.T, kind, file string, d *ConvergenceDiagnostics)
 		t.Fatalf("%s/%s: %d results, R %d", kind, file, len(d.Results), len(names))
 	}
 	for _, name := range names {
-		sameNumbers(t, kind+"/"+file+": "+name, d.Results.Values(name), values[name])
+		want := values[name]
+		if name == "row" || name == "rows" || name == "chains_f" {
+			// the reference counts the rows and chains from 1, as R does; Go counts them from 0
+			want = slices.Clone(want)
+			for i := range want {
+				want[i]--
+			}
+		}
+		sameNumbers(t, kind+"/"+file+": "+name, d.Results.Values(name), want)
 	}
 	if want := string(referenceFile(t, kind, file+".txt")); d.Text != want || d.String() != want {
 		t.Fatalf("%s/%s: the text\n%s\nR's\n%s", kind, file, d.Text, want)
@@ -86,8 +94,16 @@ func TestConvergenceDiagnosticsAreThoseOfR(t *testing.T) {
 			t.Fatal("the reference models have not converged")
 		}
 		if kind == "regression" {
-			o := &ConvergenceOptions{Rows: []int{5, 1, 60, 22, 37}, RhatThreshold: 1.05, GewekeFrac1: 0.2, GewekeFrac2: 0.4, GewekeZThreshold: 1, MaxRowsShown: 1}
-			sameDiagnostics(t, kind, "convergence_rows", must(model.ConvergenceDiagnostics(background, training, o))(t))
+			// R's rows 5, 1, 60, 22, 37, from 0
+			o := &ConvergenceOptions{Rows: []int{4, 0, 59, 21, 36}, RhatThreshold: 1.05, GewekeFrac1: 0.2, GewekeFrac2: 0.4, GewekeZThreshold: 1, MaxRowsShown: 1}
+			rows := must(model.ConvergenceDiagnostics(background, training, o))(t)
+			sameDiagnostics(t, kind, "convergence_rows", rows)
+			// the base: the first f(x) entry is row 4 (R's 5), the rows checked start at row 0 (R's 1), and the chains used for f(x) at 0
+			quantity, row := rows.Results.Values("quantity"), rows.Results.Values("row")
+			first := slices.Index(quantity, 3)
+			if first < 0 || row[first] != 4 || !math.IsNaN(row[0]) || !slices.Contains(rows.Results.Values("rows"), 0) || rows.Results.Values("chains_f")[0] != 0 {
+				t.Fatal("rows and chains are not counted from 0:", row, rows.Results.Values("rows"), rows.Results.Values("chains_f"))
+			}
 			opts, y := referenceProblem(t, kind, 2)
 			opts.NumChains, opts.Thin, opts.DispersedStarts = 3, 2, true
 			uneven := must(Fit(background, training, y, opts))(t)
@@ -96,9 +112,10 @@ func TestConvergenceDiagnosticsAreThoseOfR(t *testing.T) {
 			o.NumRows = 7
 			sameDiagnostics(t, kind, "convergence_uneven", must(uneven.ConvergenceDiagnostics(background, training, o))(t))
 		}
-		// refusals: a row beyond the data, f(x) without the training data, thresholds out of range
+		// refusals: a row beyond the data (60 rows: 0 to 59) or before it, f(x) without the training data, thresholds out of range
 		for _, o := range []*ConvergenceOptions{
-			{Rows: []int{61}, RhatThreshold: 1.01, GewekeFrac1: 0.1, GewekeFrac2: 0.5, GewekeZThreshold: 1.96},
+			{Rows: []int{60}, RhatThreshold: 1.01, GewekeFrac1: 0.1, GewekeFrac2: 0.5, GewekeZThreshold: 1.96},
+			{Rows: []int{-1}, RhatThreshold: 1.01, GewekeFrac1: 0.1, GewekeFrac2: 0.5, GewekeZThreshold: 1.96},
 			{NumRows: 0, RhatThreshold: 1.01, GewekeFrac1: 0.6, GewekeFrac2: 0.5, GewekeZThreshold: 1.96},
 			{NumRows: 0, RhatThreshold: 0.99, GewekeFrac1: 0.1, GewekeFrac2: 0.5, GewekeZThreshold: 1.96},
 		} {
@@ -182,6 +199,9 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 		sameNumbers(t, "same_leaf_counts", counts, expected["same_leaf_counts"])
 		sameNumbers(t, "same_leaf_samples_1_2", firstTwo, expected["same_leaf_samples_1_2"])
 		leaves, leavesK := must(model.Leaves(background, training))(t), must(model.Leaves(background, firstK))(t)
+		if slices.Min(leaves) < 0 {
+			t.Fatal("a leaf below 0, the root")
+		}
 		for i := range n {
 			for tree := range m {
 				for sample := range g {
@@ -198,6 +218,10 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 			nodes := must(model.NodeTable(training, sample))(t)
 			if len(nodes) != 13 {
 				t.Fatal(nodes.Names())
+			}
+			// the base: the first tree is 0, its root node 0 at depth 0 (as the reference, from 0 like Go)
+			if nodes.Values("tree")[0] != 0 || nodes.Values("node")[0] != 0 || nodes.Values("depth")[0] != 0 {
+				t.Fatal("the nodes are not counted from 0")
 			}
 			for _, column := range nodes {
 				name := "nodes_" + strconv.Itoa(sample+1) + "." + column.Name

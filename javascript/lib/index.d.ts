@@ -146,12 +146,13 @@ export class ConvergenceDiagnostics {
   private constructor();
   /**
    * By R's names, a {@link Matrix} for a matrix: per quantity (sigma^2, k, number of leaves, then the rows) `quantity` (0 sigma^2, 1 k, 2 number of
-   * leaves, 3 f(x)), `row` (the row number from 1, as R's; NaN but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`,
-   * `geweke_z` (quantities x chains); and `max_rhat`, `converged`, `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f`, `rows`,
-   * `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`. NaN is R's NA.
+   * leaves, 3 f(x)), `row` (the row number from 0; NaN but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`,
+   * `geweke_z` (quantities x chains); and `max_rhat`, `converged`, `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the
+   * chains used for f(x), from 0), `rows` (from 0), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`.
+   * NaN is R's NA. The printed text numbers the rows from 1, as R's does.
    */
   readonly results: Readonly<Results>;
-  /** R's `print()` of the diagnostics, line for line; maxRowsShown (10): the rows of f(x) named among those flagged */
+  /** R's `print()` of the diagnostics, line for line (its row numbers are from 1, as R's); maxRowsShown (10): the rows of f(x) named among those flagged */
   text(maxRowsShown?: number): string;
   /** The text with R's defaults */
   toString(): string;
@@ -161,7 +162,7 @@ export class ConvergenceDiagnostics {
 export interface ConvergenceOptions extends CallOptions {
   /** So many evenly spaced rows of the training data are checked: 50 with the data, 0 without */
   numRows?: number;
-  /** The rows to check instead, numbered from 1 as R's (and as in the results and the text) */
+  /** The rows to check instead, numbered from 0 (as in the results; the printed text numbers them from 1, as R's) */
   rows?: ArrayLike<number>;
   /** 1.01 */
   rhatThreshold?: number;
@@ -177,14 +178,15 @@ export interface ConvergenceOptions extends CallOptions {
 export interface NodeTable {
   /** 0, ..., numTrees - 1 */
   tree: Float64Array;
-  /** The position in the tree: 0 for the root (that of {@link BartMachine.leaves}) */
+  /** The position in the tree, from 0: 0 for the root (that of {@link BartMachine.leaves}) */
   node: Float64Array;
+  /** Not an index: 0 at the root */
   depth: Float64Array;
   /** 1 or 0 */
   is_leaf: Float64Array;
-  /** The position of the left daughter; the right one is the next */
+  /** The position (node) of the left daughter, NaN for a leaf; the right one is the next */
   left: Float64Array;
-  /** The feature split on, a number from 0 in `features` */
+  /** The feature split on, a number from 0 in `features`; NaN for a leaf */
   split_feature: Float64Array;
   /** Records with a value at most this go left */
   split_value: Float64Array;
@@ -231,7 +233,7 @@ export class BartMachine {
    * them); without it (null) f(x) is not checked. `String()` of the result is R's `print()`.
    */
   convergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
-  /** The leaf that every row of x reaches in every tree, by its position in the tree (that of {@link nodeTable}): rows x numSamples x numTrees */
+  /** The leaf that every row of x reaches in every tree, by its position in the tree (the `node` of {@link nodeTable}, from 0 at the root): rows x numSamples x numTrees */
   leaves(x: Data, options?: CallOptions): Promise<ArrayOf<Int32Array, 3>>;
   /**
    * R's `node_prediction_training_data_indices()`: 1 where a row of xNew (null: the training data) and a training row reach the same leaf of a tree,
@@ -600,7 +602,7 @@ export interface CrossValidation {
 }
 /**
  * Out-of-fold predictions for every combination of the values in the grid (the first name varying slowest), or for every point of a list of points
- * (e.g. to pair nu and q, as R's nu_q_cvs), for a comparison by any loss. folds: the fold, 1, ..., numFolds (5), of every row; by default at random.
+ * (e.g. to pair nu and q, as R's nu_q_cvs), for a comparison by any loss. folds: the fold, 0, ..., numFolds - 1 (numFolds: 5), of every row; by default at random.
  */
 export function crossValidate(
   x: Data,
@@ -755,6 +757,14 @@ export function olsResiduals(x: Data, y: ArrayLike<number>): Float64Array;
  * R's `linearity_test(X = x, y = y)`: whether y depends on x beyond a linear model. BART is fitted to the residuals of the least-squares regression
  * ({@link olsResiduals}), and the omnibus {@link permutationTest} of that model (numPermutations 100, stopAlpha as there) says whether the covariates
  * explain them.
+ *
+ * Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
+ * bartMachine's calibration study (`calibration/inference/linearity_study.R`: 200 data sets per cell, 100 permutations, 50 trees), a response
+ * linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level and
+ * 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not exchangeable
+ * noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the
+ * fitted values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0 to 1.5% at
+ * n = 100), which costs it power against small departures, especially with few records.
  */
 export function linearityTest(
   x: Data,

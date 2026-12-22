@@ -12,7 +12,8 @@
 #
 # Every data set has 5 predictors, U[0, 1] (independent, or AR(1)-correlated with rho 0.7 in the -correlated scenarios),
 # n in {100, 500}, and N(0, 1) noise. The response is a linear part plus delta times a non-linear part scaled to sd 1 over
-# the predictors' distribution, so delta is the size of the departure from linearity in units of the noise sd:
+# the predictors' distribution after taking out its linear part (its residual on the predictors), so delta is the size of the departure from
+# linearity in units of the noise sd:
 #   null (delta = 0): linear, linear-correlated, linear-hetero (noise sd from 0.5 to 1.5 along x1: linear in mean, so
 #        still the null, but the residuals are not exchangeable)
 #   alternatives, delta in {0.25, 0.5, 1}: quadratic (x1^2), interaction (x1 x2), step (a jump in x1 at 0.5),
@@ -50,8 +51,15 @@ SCENARIOS <- list(
   "interaction" = list(g = "interaction", correlated = FALSE),
   "step" = list(g = "step", correlated = FALSE),
   "friedman" = list(g = "friedman", correlated = FALSE))
-# sd of a non-linear part over the predictors' distribution, from a large draw (fixed seed)
-g_sd <- function(g, correlated) { set.seed(1); sd(nonlinear[[g]](gen_X(2e5, correlated))) }
+# The part of a non-linear term that a linear fit cannot capture: its residual on (1, X) over the predictors' distribution, scaled to sd 1, from
+# a large draw (fixed seed). delta times it is then the departure from linearity in noise sds. (Scaling the term itself overstated it: on
+# [0, 1], x1^2 is almost linear in x1, correlation 0.97, so only about a quarter of its sd was non-linear, and the linear fit absorbed the rest.)
+orthogonal_part <- function(g, correlated) {
+  set.seed(1)
+  Xb <- gen_X(2e5, correlated)
+  fit <- lm.fit(cbind(1, Xb), nonlinear[[g]](Xb))
+  list(beta = fit$coefficients, sd = sd(fit$residuals))
+}
 
 run <- function() {
   suppressMessages(library(bartMachine))
@@ -64,7 +72,7 @@ run <- function() {
   is_null <- is.null(sc$g)
   reps <- as.integer(if (is_null) arg("reps-null", "200") else arg("reps-alt", "100"))
   deltas <- if (is_null) 0 else DELTAS
-  scale <- if (is_null) 1 else g_sd(sc$g, sc$correlated)
+  orth <- if (is_null) NULL else orthogonal_part(sc$g, sc$correlated)
   rows <- list()
   t_start <- proc.time()[["elapsed"]]
   for (n in NS) for (delta in deltas) for (r in seq_len(reps)) {
@@ -72,7 +80,7 @@ run <- function() {
     set.seed(seed)
     X <- gen_X(n, sc$correlated)
     noise_sd <- if (isTRUE(sc$hetero)) 0.5 + X[, 1] else 1
-    f <- linear_part(X) + if (is_null) 0 else delta * nonlinear[[sc$g]](X) / scale
+    f <- linear_part(X) + if (is_null) 0 else delta * as.vector(nonlinear[[sc$g]](X) - cbind(1, X) %*% orth$beta) / orth$sd
     y <- f + noise_sd * rnorm(n)
     t0 <- proc.time()[["elapsed"]]
     pval <- tryCatch(linearity_test(X = data.frame(X), y = y, plot = FALSE, verbose = FALSE, seed = seed)$pval,
@@ -101,7 +109,7 @@ report <- function() {
   emit("")
   emit("Size on linear responses (the null) and power on non-linear ones, at the package's defaults (`num_permutations = 100`,",
     " 50 trees, 250 burn-in, 1000 draws). Five U[0, 1] predictors, N(0, 1) noise; the response is 2 x1 - x2 + 0.5 x3 plus",
-    " delta times a non-linear part scaled to sd 1, so delta is the departure from linearity in noise sds. `linear-hetero`",
+    " delta times the part of a non-linear term that a linear fit cannot capture, scaled to sd 1, so delta is the departure from linearity in noise sds. `linear-hetero`",
     " is linear with noise sd from 0.5 to 1.5 along x1 (still the null). Cells: share of p-values at or below the level,",
     " ± its binomial standard error; `ks_p` is the Kolmogorov-Smirnov p-value of the null p-values against U(0, 1) (with",
     " 101 possible values it is approximate).")

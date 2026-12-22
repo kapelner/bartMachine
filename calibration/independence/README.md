@@ -1,6 +1,6 @@
-# Do the tests of `independence_test()` keep their level, and do they find dependence?
+# Do the tests of `check_assumption_independence()` keep their level, and do they find dependence?
 
-`level_and_power.R` applies the seven tests of `independence_test()` (2.3.0) to the residuals of plain bartMachine fits (default settings, one
+`level_and_power.R` applies the seven tests of `check_assumption_independence()` (2.3.0) to the residuals of plain bartMachine fits (default settings, one
 chain) of the mean `5 x1 + 3 x2`, with x1, x2, x3 uniform, the rows in a random time order, in groups of 10 and at coordinates in the unit
 square. The noise is independent N(0, 1), or dependent with variance 1: AR(1) with coefficient 0.5 in time; a group effect with intraclass
 correlation 0.2; or a Gaussian process on the coordinates (exponential covariance, range 0.2) for half of the variance. Under independence

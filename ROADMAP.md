@@ -53,13 +53,19 @@ outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still ho
       - R-CMD-check on Windows (release and devel): the crash at the first `bartMachine()` with threads is found (the "windows kernels"
         job of run 50917586215: the AVX2 kernels crash under Rtools' GCC, GCC bug 54412) and fixed in `bart_kernels.cpp` (AVX2 left out
         of GCC builds on Windows). On a170e8b (run 50992279737) the windows-kernels job passes without AVX2, but every job failed on one
-        WARNING: `heteroskedasticity_test.Rd` documented an old default (regenerated, codoc clean; not yet pushed). Open until
+        WARNING: `heteroskedasticity_test.Rd` documented an old default (regenerated; pushed in 52f70d6). Open until
         R-CMD-check passes on every platform.
-      - `cpp-checks` (sanitizers, valgrind, fuzzing): never run on GitHub. It now also runs on pushes to the version branches that touch
-        the engine or the tests, so the next such push runs it.
+      - `cpp-checks` (sanitizers, valgrind, fuzzing): runs on pushes to the version branches that touch the engine or the
+        tests. On 52f70d6 (run 51033335531) the static checks, GCC, clang, macOS, asan-ubsan and the R package under asan and valgrind
+        pass; the jobs `engine (tsan)` and `engine (fuzz)` fail in their step Test (cause not looked at yet).
+      - `languages.yml`: on 52f70d6 (run 51033335454) every job passes but `swift (ubuntu-latest)`, which fails in the step "Tests with
+        coverage" (cause not looked at yet), and with it the summary job.
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
       Then merge the branch into `master`.
+- [ ] Rebuild the vignettes with the new sampler of `k` and the 1,500 draws of binary classification: `bindings/vignette/r_outputs.txt`, the R
+      vignette (and its copy under docs/articles) and the languages' vignettes, whose comparison with R fails on GitHub since a170e8b
+      (run 50992177046: 11 languages; Swift's job was cancelled).
 - [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
       in `calibration/inference/README.md`.
 - [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them
@@ -118,85 +124,46 @@ release, is here; accounts, tokens and the first uploads stay the maintainer's (
 - [ ] **Go:** a workflow that makes the release branch (never merged back) with the output of `go/vendor_engine.py` committed, and tags
       `go/vX.Y.Z` on it.
       Workflow written, not yet run (`release-go.yml`); open until its first run on GitHub passes.
-- [ ] **Rust and Erlang:** a check that `cargo publish --dry-run` (both crates) and `rebar3 hex build` succeed, since they compile on users'
-      machines and nothing else tests the packaged sources.
-      Workflow written, not yet run (the job `packaging` of `languages.yml`); open until its first run on GitHub passes.
 
 ### The other languages: what R does that they don't yet
 
-Found by a survey of R's exports against `bindings/c/bart.h` and the packages (December 2026). R's `summary()` / `print()` of a model is done
-(`bart_summary()`, `changes/bindings-2.3.0-kinds.md`). Most of the rest is already in the engine and only needs the C interface and a wrapper
-per language.
+Found by a survey of R's exports against `bindings/c/bart.h` and the packages (December 2026). Done in the languages since (FINISHED.md, 2.3.0):
+the printed summaries of every kind of model, the full convergence diagnostics, `linearity_test`, `stop_alpha`, the node functions,
+`dummify_data` and the native Stata package. Most of the rest is already in the engine and only needs the C interface and a wrapper per language.
 
-- [ ] **Printed summaries of the other model kinds** in the 13 languages: causal effects (`print.bartMachineCausal`), survival, competing
-      risks, recurrent events and hurdle (`print.bartMachineSurvival`, `print.bartMachineHurdle`) and multiclass (`summary_multiclass`).
-      The C functions exist: `bart_wrapper_summary_text()` and `bart_multiclass_summary()`, tested against R's text in
-      `bindings/reference/{wrappers,multiclass}/summary_*.txt`; what is left is a `summary()` / `print` method per language that calls
-      them and a test that compares with those files, as for `bart_summary()`.
-- [ ] **Full convergence diagnostics in every language**: wrap `bart_convergence_diagnostics()` (R-hat, bulk / tail ESS and Geweke z of
-      sigma^2, k, the number of leaves and f(x) at chosen rows, with the flags) and `bart_convergence_text()` (R's
-      `print.bartMachine_convergence`, line for line) in the 13 packages, each tested against `bindings/reference/*/convergence_*`. Still
-      R only: the multiclass model's diagnostics (the leaves of every forest and the class probabilities at the rows).
 - [ ] **R's messages during a fit and its warnings**, which the other languages don't print. Examples: "Now building bartMachine for
       classification where "No" is considered the target level…" and "Missing data feature ON"; too few permutations for the chosen alpha;
       extra columns ignored, and rows dropped for missing values. Make them shared text from the options, shown behind a verbose flag.
-- [ ] **Cross-validation that behaves the same everywhere**: C#, Swift and Stata pick the best grid point, but Python, Ruby, Julia and Rust
-      only return the out-of-fold predictions. Every language should return R's `k_fold_cv` error metrics (rmse, L1, L2, pseudo R^2, or the
-      confusion matrix), and `bartMachineCV`'s best point and refit.
-- [ ] **`linearity_test` and the early stop of permutation tests (`stop_alpha`) in every language**: the C interface has them (2.3.0):
-      `bart_ols_residuals()` (the residuals the test models), `bart_permutation_stop_after()` (R's `stop_alpha` to a count) and
-      `bart_permutation_test_ex()` (`stop_after`, and the number of permuted fits made). Each language wraps them: `linearity_test(X, y,
-      stop_alpha)` is `bart_ols_residuals()`, a model of those, then `bart_permutation_test_ex()` with no columns; reference
-      `bindings/reference/nodes/linearity.txt`.
-- [ ] **The node functions and `dummify_data` in every language**: the C interface has them (2.3.0): `bart_model_matrix()` (`dummify_data`),
-      `bart_leaves()` and `bart_same_leaf()` (`node_prediction_training_data_indices`), `bart_projection_weights()` and `bart_node_table()`
-      (`extract_raw_node_data`, a `bart_results` table). The language's model must hold on to its training table (or ask for it) to pass it.
-      `regression_kludge` of `get_projection_weights` (a slope from R's `lm()`) is not in the C interface. Reference
-      `bindings/reference/nodes/{regression,classification}.txt`.
+- [ ] **Cross-validation that behaves the same everywhere**: C#, Java, PHP, Swift and Stata pick the best grid point, but Python, Julia,
+      JavaScript, MATLAB, Ruby, Rust, Go and Erlang only return the out-of-fold predictions. Every language should return R's `k_fold_cv`
+      error metrics (rmse, L1, L2, pseudo R^2, or the confusion matrix), and `bartMachineCV`'s best point and refit.
 - [ ] **Cross-validated hyperparameter search** (random, halving, Bayesian optimization) and **`var_selection_by_permute_cv`**: both
       already in the engine.
 - [ ] **Smaller gaps found while writing the vignettes** (each vignette says where it leaves one out): inclusion counted by trees for a
       fitted model (`count_splits(..., true)`) and the split probabilities of the sparse prior.
-- [ ] **Rewrite the Stata package as a native one**: a Stata C plugin calling the C library (`bindings/c/bart.h`) directly, so that it no
-      longer needs Python, the `bartmachine` Python package or `python set exec`, the setup that most Stata users' questions would be about.
-      One `net install` with a plugin per platform (`.pkg` platform lines; the five `libbart` builds of `native-libraries.yml` are the
-      start), plotting with Stata's own graphs from the C interface's plot data, and the same commands and results as today (the
-      real-Stata tests of `stata/tests/run_in_stata.py` and the reference models). Also works before Stata 16.
+- [ ] **What is left of the diagnostics and the nodes**: the multiclass model's convergence diagnostics (the leaves of every forest and the
+      class probabilities at the rows) and `regression_kludge` of `get_projection_weights` (a slope from R's `lm()`) are R only; Stata has
+      no command for the leaves shared by rows (`node_prediction_training_data_indices`) or for `dummify_data` (its own `xi` and `i.` make
+      indicators).
+- [ ] **Recipes for the other ten languages** in `skills/bartmachine/references/` (Python, Julia and JavaScript have them), each run by
+      `scripts/dev/run test-lang`.
+- [ ] **Stata's leftovers from the native package**: run `stata/tests/run_in_stata.py` in Stata 14 to 18, on Windows and on macOS (only
+      StataNow 19.5 on Linux was tried).
 - [ ] **The largest pieces: Bayesian causal forests, then the sampler additions** (the engine saves them, model file code 30: a linear part
       and random intercepts, censored and ordinal responses, heteroskedastic BART). The vignettes leave their subsections out with a
       sentence each. Stata does not offer recurrent events or the competing risks' cumulative incidence.
 
 ### The MCP server without R or a clone of the repository
 
-The MCP server (`mcp/`, 0.2.0) is one R script: today it needs R, bartMachine and the script from a clone. MCP clients expect a one-line
-launch with nothing to set up (`uvx ...`, `npx ...`). From the smallest step to the largest:
+The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python and JavaScript (`mcp/python`, `mcp/javascript`), so MCP clients
+can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents"):
 
-- [ ] **The server inside the R package**: `mcp/bartmachine_mcp.R` moves to `inst/mcp/`, started by an exported `mcp_serve()`, so that
-      `install.packages("bartMachine")` is the whole setup (`"command": "Rscript", "args": ["-e", "bartMachine::mcp_serve()"]`) and the
-      server always matches the installed version. jsonlite in Suggests; `mcp-test`, the plugin manifest, `server.json`, the Dockerfile
-      and `mcp/README.md` follow.
 - [ ] **Publish the container image** `ghcr.io/kapelner/bartmachine-mcp` (the `mcp-image` workflow and `server.json` are written): no R
       and no clone, but Docker. Then publish to the MCP registry (`mcp-publisher publish` in `mcp/`).
-- [ ] **A Python MCP server on the `bartmachine` package** (`uvx bartmachine-mcp`): the usual way MCP servers are installed, also as a
-      one-click Claude Desktop extension (`.mcpb`) and in the MCP registry. The same tools and tool names as the R server, on the same
-      engine, so model files pass between the two; `mcp/test_server.py` run against both. Needs the wheels on PyPI first (the Python
-      item of "Releasing the other languages"). Missing or reduced until the Python package has them (see `bindings/LANGUAGES.md`):
-      Bayesian causal forests, ordinal and censored models, `linearity_test`, the full convergence diagnostics.
-- [ ] **A JavaScript MCP server on the `bartmachine` npm package** (`npx bartmachine-mcp`), on the WebAssembly build so that nothing
-      compiles on the user's machine; the same tools and tests as the Python server. Needs the npm release first.
-
-### Mixing of k with `sample_k = TRUE` (the default for binary classification)
-
-The calibration study of 2.3.0 (run 50508582737) found binary classification mixing worse than in 2.2.0. On sim-friedman classification
-(20 replicates, the study's settings) k itself has the largest R-hat in 159 of 160 fits with `sample_k = TRUE` (1.4-1.85; every other
-quantity stays under about 1.1), and the median bulk ESS of f(x) falls from 445 to 270 (balanced, n 250) and from 216 to 68 (about 7%
-positives), `sample_k` and `sparse` each costing part of it; accuracy and coverage of P(y = 1 | x) are unharmed. Script and results:
-`calibration/investigate_samplek_mixing/` (local).
-
-- [ ] Give k a better-mixing update (engine work): e.g. a joint move of k with the leaf values, or an update of k on a transformed scale,
-      checked with `calibration/stationarity/exact_check.R` and kept only if the ESS of k and of f(x) rise at no cost to accuracy.
-- [ ] For binary classification with `sample_k = TRUE`, a longer default burn-in or more draws, sized so that the ESS of f(x) is back near
-      2.2.0's on the imbalanced simulations; documented in `bartMachine()` and NEWS.md.
+- [ ] **Publish the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`; both built and tested): run the workflow
+      `release-mcp` by hand first, do the setup in its header, then push the tag `mcp-v0.2.0`. The Python one after `bartmachine` is on PyPI;
+      the JavaScript one needs nothing first. Then add the three packages to `mcp/server.json` and publish it (`mcp/README.md`,
+      "Publishing"). Not tried yet: the workflow itself, and the extensions in Claude Desktop.
 
 ### Last: the R package moves to `R/`
 
@@ -284,15 +251,8 @@ Neither adds a model or changes what an R user gets by default. The two are inde
 **Versions.** Every language's package carries the engine's major.minor version: the packages of 2.3.x hold the engine of 2.3, give the same
 bits for the same seed and share its model file. A change to the engine or to the model file raises the minor version, and every package,
 R's included, is released with it. The patch number is each package's own, so a fix to one language's layer alone is released in that
-language only, without empty releases of the others (and of R on CRAN). The version is written once, in `bartMachine/DESCRIPTION`. To do
-before the first release on a registry:
-- [x] `scripts/sync_version.py` copies the version into every package's manifest (`pyproject.toml`, `package.json`, `pom.xml`, `Cargo.toml`,
-  the `.csproj`, `Project.toml`, the gemspec, `composer.json`, `rebar.config`/`.app.src`, `Package.swift`, the Stata `.pkg`/`.ado`), and
-  `--check` fails if the major.minor of one differs.
-- [x] Every package goes from 0.1.0 to 2.3.0, and its `CHANGELOG.md` starts there.
-- [x] Go's module path becomes `github.com/kapelner/bartMachine/go/v2` (Go requires the major version in the path from 2 on), before anyone
-  installs it.
-- [x] Review each binding's public API before it is released as 2.3.0: from then on it is kept until 3.0.
+language only, without empty releases of the others (and of R on CRAN). The version is written once, in `bartMachine/DESCRIPTION`. The four
+steps before the first release on a registry are done (FINISHED.md, 2.5.0).
 
 ### GPU backend (CUDA, portable to AMD and Intel)
 
@@ -392,15 +352,15 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 | Go | C, through cgo |
 | Julia | C, through `ccall`, with a JLL package from Yggdrasil |
 | Erlang | C, in a NIF on dirty schedulers; serves Elixir too |
-| Stata | the Python package, through Stata's Python integration (16 or later); a beta from GitHub until it has run in Stata |
+| Stata | C, in a Stata plugin (Stata 14.1 or later); a beta from GitHub |
 
 - [ ] The first releases, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
       Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
 - [ ] As each package is published, link its registry page in the vignette: its row of Table `tab:languages` in the introduction of
       `bartMachine.Rnw` (now registry names only, "None is published yet"), as the introduction links CRAN for R; and the same in the
       README.
-- [ ] What could not be run here (each package's `TESTED.md` lists it): every platform but Linux x86-64, older versions of the languages, the
-      browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, the Stata commands in Stata, drawing with Plots.jl in Julia, DocFX,
+- [ ] What could not be run here (each package's `TESTED.md` lists it): older versions of the languages (macOS and
+      Windows run in `languages.yml` since run 50873878467), the browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, drawing with Plots.jl in Julia, DocFX,
       phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
 - [ ] Class labels in the model file of a binary classification model (multiclass files hold them since 2.3.0); until then every package lets
       the user set them after loading.

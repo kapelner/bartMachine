@@ -10,6 +10,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   R's numbers. `linearity_test(X, y, num_permutations=, stop_alpha=)` and `ols_residuals`; `permutation_test(..., stop_alpha=)` (R's early
   stop). The nodes: `leaves`, `same_leaf` (R's `node_prediction_training_data_indices()`), `projection_weights` (`get_projection_weights()`),
   `node_table` (`extract_raw_node_data()`), given the training data; `model_matrix` (`dummify_data()`); the option `keep_leaf_y_avg`.
+- Indexes are from 0 everywhere, as Python's (README, "Indexing"): `convergence_diagnostics(rows=)` takes rows from 0 and its results `row`,
+  `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `cross_validate(folds=)` takes
+  folds 0, ..., `num_folds` - 1 (was 1, ..., `num_folds`). `node_table` and `leaves` were and are from 0.
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`) in the intervals, plots and wrapper models, `num_draws_per_row`
   (was `draws_per_row`), `num_replicates` in `select_variables` (was `num_for_average`), `tree_counts` (was `sizes`; the attribute of the
   result was `num_trees`) in `rmse_by_num_trees`, and `prob_rule` in `predict_class` (was `threshold`).

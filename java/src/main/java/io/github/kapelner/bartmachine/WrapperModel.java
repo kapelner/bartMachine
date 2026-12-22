@@ -444,7 +444,8 @@ public final class WrapperModel implements SavedModel {
 
     /**
      * What only fitting gives, at the training rows: causal {@code cate_draws}, {@code cate_mean}, ... and {@code flagged}; survival and the
-     * others the person-time records ({@code record_subject}, from 0, {@code record_time}, {@code record_y}, ...). None after loading.
+     * others the person-time records ({@code record_subject}, from 0, {@code record_time}, R's position in the grid of times, from 1,
+     * {@code record_y}, ...). None after loading.
      *
      * @return the results, empty for a model that was loaded
      */

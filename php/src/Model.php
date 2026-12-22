@@ -375,7 +375,7 @@ final class Model
      *
      * @param ?DataTable $training the data the model was fitted to (a model does not keep them), to check f(x) at training rows; null not to
      * @param int $numRows the number of evenly spaced training rows checked (R's num_rows)
-     * @param ?list<int> $rows the training rows to check instead, counted from 1
+     * @param ?list<int> $rows the training rows to check instead, counted from 0
      * @param int $maxRowsShown the most flagged rows that the text lists
      */
     public function convergenceDiagnostics(
@@ -391,7 +391,8 @@ final class Model
     ): ConvergenceDiagnostics {
         $model = $this->handle();
         $ffi = $this->ffi;
-        $at = $rows === null ? null : Native::ints(array_values($rows));
+        // rows from 0 here, from 1 in the engine (as R's)
+        $at = $rows === null ? null : Native::ints(array_map(static fn (int $i): int => $i + 1, array_values($rows)));
         $count = $training === null ? 0 : ($rows === null ? $numRows : count($rows));
         $out = $ffi->new('bart_results*');
         $run = static function (?CData $table) use ($ffi, $model, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold, $numThreads,
@@ -410,11 +411,12 @@ final class Model
             new Results($out);
             throw $e;
         }
-        return new ConvergenceDiagnostics(new Results($out), $text);
+        return new ConvergenceDiagnostics((new Results($out))->shifted(-1, 'row', 'rows', 'chains_f'), $text);
     }
 
     /**
-     * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the node column of nodeTable()).
+     * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the node column of nodeTable()), from 0
+     * for the root.
      *
      * @return list<int> rows x numDraws x numTrees numbers: that of row i, draw g and tree m at i + rows * (g + numDraws * m)
      */
@@ -476,7 +478,8 @@ final class Model
      * first. The columns, one number per node (NAN for none): tree, node (the position in the tree, 0 for the root), depth, is_leaf, left (the left
      * daughter; the right one is next), split_feature (0-based, as $featureNames), split_value, missing_right, leaf_value (on the scale of the trees),
      * num_records, y_avg (with Options::$keepLeafYAvg), posterior_mean and posterior_variance of a leaf value (they need the training data, the mean
-     * also y_avg; NAN for a loaded model).
+     * also y_avg; NAN for a loaded model). Trees, nodes, daughters and features are numbered from 0, as every index of this package; depth counts
+     * from 0 at the root.
      *
      * @param ?DataTable $training the data the model was fitted to, or null (no numbers of records, no posterior moments)
      * @param int $draw the posterior draw, from 0

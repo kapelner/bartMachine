@@ -27,9 +27,9 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `variable_selection` | Permutation-based selection, with three thresholds |
 | `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`) |
 | `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`). R only |
-| `heteroskedasticity_test` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART. R only |
-| `independence_test` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test. R only |
-| `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_bart_error_assumptions`) |
+| `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART. R only |
+| `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test. R only |
+| `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
 | `convergence_diagnostics` | R-hat and effective sample sizes (for models fit with `num_chains` >= 2). Python and JavaScript check sigma^2 or the number of leaves only, R also f(x) at training rows |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
 | `cross_validate` | k-fold out-of-sample error |

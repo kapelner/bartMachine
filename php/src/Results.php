@@ -41,6 +41,23 @@ final class Results implements \ArrayAccess, \Countable, \IteratorAggregate
         }
     }
 
+    /**
+     * @internal the same results with $by added to every number of the named arrays that are present (NAN stays NAN): the engine numbers some
+     *     indexes from 1, as R does, and this package numbers every index from 0
+     */
+    public function shifted(float $by, string ...$names): self
+    {
+        $copy = clone $this;
+        foreach ($names as $name) {
+            if (isset($copy->arrays[$name])) {
+                [$dims, $bytes] = $copy->arrays[$name];
+                $values = array_map(static fn (float $v): float => $v + $by, Native::unpackDoubles($bytes));
+                $copy->arrays[$name] = [$dims, $values === [] ? '' : pack('d*', ...$values)];
+            }
+        }
+        return $copy;
+    }
+
     /** @return list<string> the names, in the engine's order */
     public function names(): array
     {

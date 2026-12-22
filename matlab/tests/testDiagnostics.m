@@ -70,6 +70,9 @@ if ~ref.classification
     rows = model.convergenceDiagnostics(ref.X, 'Rows', [5 1 60 22 37], 'RhatThreshold', 1.05, 'GewekeFrac1', 0.2, 'GewekeFrac2', 0.4, ...
                                         'GewekeZThreshold', 1, 'NumThreads', 1);
     sameResults(rows, valuesFile(at('convergence_rows_values.txt')));
+    % rows from 1 in and out, as the reference (R) has them: 60 is the last row
+    given = rows.Results.row(~isnan(rows.Results.row));
+    assert(isequal(sort(given(:))', [1 5 22 37 60]) && isequal(sort(rows.Results.rows(:))', [1 5 22 37 60]) && min(rows.Results.chains_f) == 1);
     assert(strcmp(rows.text('MaxRowsShown', 1), fileread(at('convergence_rows.txt'))));
     uneven = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumChains', 3, 'Thin', 2, 'DispersedStarts', true, 'NumThreads', 2);
     d = uneven.convergenceDiagnostics(ref.X, 'NumRows', 7, 'NumThreads', 1);
@@ -139,6 +142,7 @@ for sample = [1 40]
         if any(strcmp(names{i}, fromOne)), want = want + 1; end
         assert(iscolumn(t.(names{i})) && same(t.(names{i}), want), 'the column %s of sample %d is not R''s', names{i}, sample);
     end
+    assert(t.tree(1) == 1 && t.node(1) == 1 && t.depth(1) == 0 && max(t.tree) == model.NumTrees);  % the root of the first tree
     % every leaf that leaves gives is a leaf of the table in its tree
     leafOf = squeeze(leaves(:, sample, :));
     for m = 1:model.NumTrees
