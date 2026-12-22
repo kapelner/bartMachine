@@ -10,6 +10,10 @@ The C++ engine is compiled with the headers of these R packages (LinkingTo); non
 - BH (Boost: the Boost Software License 1.0)
 - Rcpp (GPL-2 or later)
 
+A compiled bartMachine contains code of these headers. Eigen is used unchanged; its source code, under the Mozilla Public License 2.0
+(https://www.mozilla.org/MPL/2.0/), is in the R package RcppEigen (https://cran.r-project.org/package=RcppEigen) and at
+https://gitlab.com/libeigen/eigen. The full texts of the licenses are in the file bindings/LICENSES of https://github.com/kapelner/bartMachine.
+
 Algorithms written from published sources (src/bart_math.cpp, src/bart_rng.cpp):
 
 - the normal distribution function: W. J. Cody (1969), Rational Chebyshev approximations for the error function

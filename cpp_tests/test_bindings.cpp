@@ -63,8 +63,14 @@ TEST_CASE("the Shapiro-Wilk test gives the numbers of shapiro.test()") {
     same_as_r(sample(r.n, heavy), r.heavy_w, r.heavy_p);
   }
   same_as_r({1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 9}, 0.76007301337804867, 0.003411544151504956);
-  same_as_r({0, 1e-5, 1}, 0.75000749999999927, 1.6539949557597135e-05);
   same_as_r({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1e4}, 0.34588407356339856, 2.2974262958939551e-08);
+}
+
+TEST_CASE("the p-value of three numbers keeps its digits when it is small") {
+  // Exact values (60 digits, from W = 3 / (4 (1 - e + e^2)) for the numbers 0, e and 1). R's differ from them by up to 5e-15, a relative
+  // 3e-10 for the first and 3e-8 for the second.
+  CHECK_THAT(shapiro_wilk({0, 1e-5, 1}).p_value, Catch::Matchers::WithinRel(1.6539949561988073e-05, 1e-10));
+  CHECK_THAT(shapiro_wilk({0, 1e-7, 1}).p_value, Catch::Matchers::WithinAbs(1.6539867689647103e-07, 1e-15));
 }
 
 TEST_CASE("the Shapiro-Wilk test does not depend on order, sign, location and scale") {

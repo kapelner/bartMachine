@@ -8,8 +8,12 @@ CMakeLists.txt (targets bart_cpp and bart), VERSION and LICENSES. --check compil
 
 Only the files that the compiler opens are copied: Eigen/Core (MPL 2.0), Boost.Random and what it includes (BSL 1.0), and
 xoshiro.h, which its authors dedicated to the public domain. The rest of the R package dqrng is under the AGPL, so nothing else of it may be
-copied: the mystdint.h that xoshiro.h includes is written here. The plot renderer's font (cpp/bart_font.h) is made from DejaVu Sans, whose
-license (bindings/plot/LICENSE_DEJAVU) must be in every copy: it goes into LICENSES, and nothing is vendored without it. See LICENSES."""
+copied: the mystdint.h that xoshiro.h includes is written here.
+
+LICENSES is a copy of bindings/LICENSES, the one file with the full texts of all the licenses, which every package ships, as source code or compiled.
+check_licenses() stops if a copied file has a license that is not in it. A DEST beside a pyproject.toml also gets LICENSES_WHEELS, for the
+libraries that the wheels carry."""
+import hashlib
 import os
 import re
 import shutil
@@ -20,6 +24,37 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "bartMachine" / "src"
 FONT_LICENSE = ROOT / "bindings" / "plot" / "LICENSE_DEJAVU"
+LICENSES = ROOT / "bindings" / "LICENSES"
+LICENSES_WHEELS = ROOT / "bindings" / "LICENSES_WHEELS"
+# the start of each section's title in LICENSES, and license_hash() of its text: a text changes only on purpose, here too
+LICENSE_HASHES = {
+    "Eigen: Mozilla Public License 2.0": "ddbad8f9ca559096",
+    "Eigen, interfaces to Intel MKL": "e4db6649c4a4d6f8",
+    "Eigen, interface to LAPACK": "194c00c78f601250",
+    "Eigen, conversions in arch/Default/Half.h": "0ea370ebfa5f3384",
+    "Eigen, arch/Default/BFloat16.h: Apache License 2.0": "c53a94202431a964",
+    "Boost: Boost Software License 1.0": "a796d5730b603370",
+    "DejaVu Sans, the font in cpp/bart_font.h": "311c66cbfd405fef",
+    "Apache License 2.0": "0ffddef9e48f8a09",
+    "LLVM's exceptions to the Apache License 2.0": "da3d4038196f6143",
+    "LLVM's libc++, libc++abi, libunwind and compiler-rt: their older licenses": "1c485e746602dcc5",
+    "MinGW-w64 runtime": "9d0b36786e6181ce",
+    "winpthreads": "90259f31ea04b2f9",
+    "pybind11: BSD 3-clause": "2afba0ce475b7faa",
+    "node-addon-api: MIT": "3ebe8ad61b8f5557",
+    "node-gyp: MIT": "beed789f9350770b",
+    "Emscripten: MIT or NCSA": "b00ff36f4684dec0",
+    "musl: MIT": "2854653f3d621500",
+}
+LICENSE_HASHES_WHEELS = {
+    "GCC Runtime Library Exception 3.1": "5303f8f10d5f395d",
+    "GNU General Public License 3": "972a178adadacfbd",
+}
+# what a file of others says of its license, when it names one whose text is in LICENSES, or CC0 (the last), which asks for nothing
+KNOWN_LICENSES = (
+    "Mozilla Public License v. 2.0", "Boost Software License, Version 1.0", "Apache License, Version 2.0",
+    "dedicated all copyright and related and neighboring rights to this software to the public domain",
+)
 
 
 def include_dirs():
@@ -34,26 +69,66 @@ def include_dirs():
     return [Path(d) for d in dirs]
 
 
-def licenses():
-    """The text of LICENSES"""
-    mit = (ROOT / "LICENSE").read_text(encoding="utf-8") if (ROOT / "LICENSE").exists() else ""
-    return LICENSES + mit + "\n" + "-" * 80 + "\nThe license of DejaVu Sans, for cpp/bart_font.h\n\n" + FONT_LICENSE.read_text(encoding="utf-8")
+def words(text):
+    """The text without comment signs, line breaks and indentation"""
+    return " ".join(re.sub(r"^[ \t]*(//+|/\*+|\*+/?|#+)", "", text, flags=re.M).split())
 
 
-def check_font_license(dest):
-    """Stops if DEST has a font whose license is not complete in its LICENSES, or in the font's own file"""
-    def words(text):
-        return " ".join(re.sub(r"^//", "", text, flags=re.M).split())
+def license_hash(text):
+    return hashlib.sha256(words(text).encode()).hexdigest()[:16]
 
-    wanted = words(FONT_LICENSE.read_text(encoding="utf-8"))
-    if not all(part in wanted for part in ("Bitstream Vera Fonts Copyright", "Arev Fonts Copyright", "this permission notice shall")):
+
+def license_sections(text):
+    """title -> text, for LICENSES and LICENSES_WHEELS"""
+    parts = re.split(r"^={76}\n(.+)\n\(.+\)\n={76}\n", text, flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def check_license_file(text, wheels=False):
+    """Stops if a text of LICENSES (or of LICENSES_WHEELS) is missing or not complete"""
+    sections = license_sections(text)
+    for start, wanted in (LICENSE_HASHES_WHEELS if wheels else LICENSE_HASHES).items():
+        if [license_hash(s) for title, s in sections.items() if title.startswith(start)] != [wanted]:
+            sys.exit(f"LICENSES: the text of \"{start}\" is missing or changed (LICENSE_HASHES in bindings/vendor.py)")
+    if not wheels and words((ROOT / "LICENSE").read_text(encoding="utf-8")) not in words(text):
+        sys.exit("LICENSES lacks the text of bartMachine's own LICENSE")
+
+
+def check_licenses(dest):
+    """Stops if DEST has a file whose license is not in full in its LICENSES, a file of others that does not say its license, or an incomplete LICENSES"""
+    text = (dest / "LICENSES").read_text(encoding="utf-8")
+    check_license_file(text)
+    text = words(text)
+    font = words(FONT_LICENSE.read_text(encoding="utf-8"))
+    if not all(part in font for part in ("Bitstream Vera Fonts Copyright", "Arev Fonts Copyright", "this permission notice shall")):
         sys.exit(f"{FONT_LICENSE} is not the license of DejaVu")
-    for f in sorted(p for part in ("src", "cpp", "c") for p in (dest / part).glob("*") if p.is_file()):
-        text = f.read_text(encoding="utf-8")
-        if "font" in f.name.lower() or "Bitstream" in text:
-            for name, where in ((f, text), (dest / "LICENSES", (dest / "LICENSES").read_text(encoding="utf-8"))):
-                if wanted not in words(where):
-                    sys.exit(f"{f} holds a font, but {name} lacks its license ({FONT_LICENSE})")
+    for f in sorted(p for part in ("src", "cpp", "c", "include") for p in (dest / part).rglob("*") if p.is_file()):
+        name = f.relative_to(dest).as_posix()
+        raw = f.read_text(encoding="utf-8", errors="replace")
+        says = words(raw)
+        if "font" in f.name.lower() or "Bitstream" in says:
+            for where, there in ((name, says), ("LICENSES", text)):
+                if font not in there:
+                    sys.exit(f"{name} holds a font, but {where} lacks its license ({FONT_LICENSE})")
+            continue
+        if re.search(r"\b[AL]?GPL|General Public License", says) and name.startswith("include/"):
+            sys.exit(f"{name} names the GPL: its license does not fit")
+        known = any(sign in says for sign in KNOWN_LICENSES)
+        # a license written out in the file (BSD, MIT and the like) must be in LICENSES word for word, with the lines that name its owners
+        for notice in re.findall(r"(?:Redistribution and use in|Permission is hereby|Permission to use).*?(?:SUCH DAMAGE|DEALINGS IN THE SOFTWARE|$)", says):
+            known = True
+            if notice not in text:
+                sys.exit(f"{name} has a license that is not in bindings/LICENSES: {notice[:80]}...")
+            for line in raw.splitlines():
+                if re.search(r"copyright (\(c\)|©|\d)", line, re.I) and "Mozilla" not in says and words(line) not in text:
+                    sys.exit(f"{name}: bindings/LICENSES lacks the line \"{words(line)}\"")
+        if known or name == "include/mystdint.h":
+            continue
+        if re.search(r"licen[cs]e|copyright|\(c\) ?\d|public domain|permission to", says, re.I):
+            sys.exit(f"{name} has a license or an owner that bindings/vendor.py does not know: add it to bindings/LICENSES and KNOWN_LICENSES")
+        # a few headers of Eigen say nothing: Eigen's license holds for them. A new project must say its license
+        if name.startswith("include/") and not name.startswith("include/Eigen/"):
+            sys.exit(f"{name} does not say its license")
 
 
 def main():
@@ -104,8 +179,11 @@ def main():
 
     (dest / "VERSION").write_text(version + "\n")
     (dest / "CMakeLists.txt").write_text(CMAKE.replace("@VERSION@", version))
-    (dest / "LICENSES").write_text(licenses(), encoding="utf-8")
-    check_font_license(dest)
+    shutil.copy(LICENSES, dest)
+    check_licenses(dest)
+    if (dest.parent / "pyproject.toml").exists():
+        check_license_file(LICENSES_WHEELS.read_text(encoding="utf-8"), wheels=True)
+        shutil.copy(LICENSES_WHEELS, dest)
     n = sum(1 for f in dest.rglob("*") if f.is_file())
     size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file())
     print(f"engine {version}: {n} files, {size / 1e6:.1f} MB in {dest}")
@@ -142,18 +220,6 @@ set_target_properties(bart PROPERTIES CXX_VISIBILITY_PRESET hidden)
 target_compile_definitions(bart PRIVATE BART_BUILD BART_VERSION="${PROJECT_VERSION}")
 target_include_directories(bart PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/c)
 target_link_libraries(bart PRIVATE bart_cpp)
-"""
-
-LICENSES = """The engine of bartMachine (src/, cpp/, c/) is under the MIT license below. include/ holds parts of other projects, unchanged:
-
-Eigen/            Eigen, Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/ ; source: https://gitlab.com/libeigen/eigen
-boost/            Boost, Boost Software License 1.0, https://www.boost.org/LICENSE_1_0.txt
-xoshiro.h         by D. Blackman, S. Vigna and R. Stubner, dedicated to the public domain (CC0 1.0), as its header says
-mystdint.h        of bartMachine
-
-cpp/bart_font.h holds bitmaps of the printable ASCII glyphs of the font DejaVu Sans (Bitstream Vera license, (c) Bitstream and Tavmjong Bah),
-which every library compiled from this engine contains. Its license, at the end of this file, must accompany them.
-
 """
 
 if __name__ == "__main__":

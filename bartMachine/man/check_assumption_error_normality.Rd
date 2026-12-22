@@ -20,6 +20,15 @@ BART for regression assumes that the noise is normal with mean zero. This tests 
 their normal quantile plot: the Shapiro-Wilk test of normality (on up to 5000 evenly spaced residuals, as \proglang{R}'s
 \code{shapiro.test} allows) and the one-sample \eqn{t}-test of mean zero that \code{\link{summary.bartMachine}} prints.
 }
+\details{
+The assumption is about the noise, not about the response: a skewed or bimodal response can have normal noise. With many rows the test also
+rejects departures too small to matter, so look at the plot too.
+
+A small \eqn{p}-value does not say which remedy helps. Two to try are \code{heteroskedastic = TRUE}, since noise whose variance changes also
+looks non-normal, and, for a positive, right-skewed response, a model of \code{log(y)}. The section "If the variance is not constant" of
+\code{\link{check_assumption_homoskedasticity}} says when each helps, how to compare them and how to return to the scale of \code{y}. A
+model that predicts better can still fail this test, so choose by out-of-sample performance and not by the \eqn{p}-value.
+}
 \examples{
 \dontrun{
 set.seed(11)

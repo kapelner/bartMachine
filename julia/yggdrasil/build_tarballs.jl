@@ -30,7 +30,7 @@ cmake --build build --parallel ${nproc} --target bart
 rm -f build/libbart.dll.a   # MinGW's import library, which the glob below would install beside the DLL
 install -Dvm 755 build/libbart.${dlext}* -t ${libdir}
 install -Dvm 644 bartMachine/bindings/c/bart.h -t ${includedir}
-install_license bartMachine/LICENSE bartMachine/bindings/plot/LICENSE_DEJAVU   # the latter: of the font in the library
+install_license bartMachine/LICENSE bartMachine/bindings/LICENSES   # the latter: with those of the code of others in the library
 """
 
 # the C++ standard library is linked, so there is a build for each of its two string ABIs

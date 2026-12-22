@@ -62,12 +62,12 @@ The workflow fails when a null cell rejects significantly more often than 5% or 
 function, Friedman's function with correlated predictors and with 100 predictors, and binary classification. For each rule it reports the share of
 useless predictors selected, the share of data sets with any false selection, the share of useful predictors found and of exact recoveries. Every data
 set is also run through the same procedure with dbarts' fits (same model and rules), with runtime, CPU time and peak memory for both. The workflow fails when, with no useful predictor, the local rule
-selects a predictor or the global max rule selects anything significantly more often than 5%.
+selects a predictor or a global rule (max or SE) selects anything significantly more often than 5%.
 
 ## The other inference and interpretation functions
 
 `function_study.R` (run monthly and by hand by `.github/workflows/function-study.yml`, one job per component) covers the functions the main study
-does not reach: `cov_importance_test()` (size and power, regression and classification), `pd_plot()` (against the true partial dependence, and
+does not reach: `cov_importance_test()` (size and power, for regression, binary, multiclass and ordinal responses), `pd_plot()` (against the true partial dependence, and
 against dbarts' and BayesTree's `pdbart`), `bart_machine_hazard_ratio()` (against the true hazard ratio, and against the same ratio from
 `BART::surv.bart`), `bart_machine_aft_survival()` (against the true survival curves, and against `BART::abart`), `interaction_investigator()`
 (how highly it ranks the true interacting pairs), `investigate_var_importance()` (how highly it ranks the useful predictors, and against the same

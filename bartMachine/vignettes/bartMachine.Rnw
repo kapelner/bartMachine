@@ -891,11 +891,17 @@ true mean zero. Normality is assessed via:
 \begin{CodeInput}
 R> check_assumption_error_normality(bart_machine_cv)
 \end{CodeInput}
+\begin{CodeOutput}
+              test   statistic    p_value   n
+1     shapiro_wilk  0.98316047 0.04885482 160
+2 t_test_mean_zero -0.02000836 0.98406179 160
+\end{CodeOutput}
 \end{CodeChunk}
 %
-This draws the QQ-plot of the residuals in
-Figure~\ref{fig:bart_normality} and returns, invisibly, the Shapiro-Wilk
-test and the $t$-test of mean zero as a data frame. The Shapiro-Wilk test just rejects
+\noindent This draws the QQ-plot of the residuals in
+Figure~\ref{fig:bart_normality} and returns the Shapiro-Wilk
+test and the $t$-test of mean zero as a data frame. The mean of the residuals is not
+significantly different from zero ($p = 0.98$), and the Shapiro-Wilk test just rejects
 normality at the 5\% level ($p = 0.049$); the QQ-plot shows a mild
 departure, mostly in the lower tail. (The dashed line of the
 QQ-plot passes through the quartiles, as \proglang{R}'s \code{qqline}
@@ -2620,6 +2626,58 @@ R> check_assumption_homoskedasticity(plain_flat, seed = 6)
 3          bart 0.1661536 NA 0.5098039 500
 \end{CodeOutput}
 \end{CodeChunk}
+
+\paragraph{A model of the logarithm instead.}\label{subsubsec:log_response}
+
+For a positive, right-skewed response there is a second remedy: a model of $\log y$. If the effects and the noise are multiplicative,
+$y = \exp{f(\x) + \errorrv}$ with $\errorrv \sim \normnot{0}{\sigsq}$, the logarithm makes the noise constant and often the mean simpler, which
+the variance forest cannot do. Predictions have to be brought back to the scale of $y$. The exponential of the predicted $\log y$ estimates the
+conditional median of $y$; the conditional mean is $\exp{f(\x) + \sigsq / 2}$, averaged over the posterior draws. The ends of a prediction
+interval need only the exponential:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(8)
+R> y_mult <- exp(1 + 2 * X_train$x1 + X_train$x2 + rnorm(500, 0, 0.5))
+R> log_fit <- bartMachine(X_train, log(y_mult), seed = 8, num_chains = 1,
++    verbose = FALSE)
+R> f_draws <- bart_machine_get_posterior(log_fit,
++    X_test)$y_hat_posterior_samples
+R> sigsq_draws <- get_sigsqs(log_fit, verbose = FALSE)
+R> y_hat <- rowMeans(exp(sweep(f_draws, 2, sigsq_draws / 2, "+")))
+R> y_interval <- exp(calc_prediction_intervals(log_fit, X_test))
+\end{CodeInput}
+\end{CodeChunk}
+%
+\noindent Table~\ref{tab:log_or_heteroskedastic} compares the three models on two simulations in which the spread of $y$ grows with its mean.
+Where the effects are multiplicative, the model of $\log y$ had the smallest error in all 20 data sets. Where the mean is
+additive on the scale of $y$, it had a larger error than the heteroskedastic model in all 20.
+%
+\begin{table}[!htb]
+\centering
+\begin{tabular}{lrrr}
+\hline
+Model & RMSE of the mean & Coverage of $y$ & Width \\
+\hline
+\multicolumn{4}{l}{\emph{Multiplicative: $y = \exp{0.7 u(\x) + \errorrv}$, $\errorrv \sim \normnot{0}{0.5^2}$}} \\
+one $\sigsq$ & 0.561 (0.020) & 89.2 & 2.81 \\
+heteroskedastic & 0.538 (0.010) & 89.4 & 2.59 \\
+model of $\log y$ & 0.308 (0.009) & 89.3 & 2.45 \\
+\multicolumn{4}{l}{\emph{Additive: $y = g(\x) + \errorrv$, $\errorrv \sim \normnot{0}{(0.25\, g(\x))^2}$}} \\
+one $\sigsq$ & 1.248 (0.023) & 89.6 & 12.89 \\
+heteroskedastic & 1.156 (0.016) & 89.3 & 12.54 \\
+model of $\log y$ & 1.582 (0.025) & 90.2 & 13.84 \\
+\hline
+\end{tabular}
+\caption{A model of $\log y$ against heteroskedastic BART and one $\sigsq$: the RMSE of the estimated $E(y \mid \x)$ against the true one (standard error in parentheses), and the coverage (\%) and mean width of the 90\% prediction intervals, on the scale of $y$. $g$ is the Friedman function (Equation~\ref{eq:friedman}) of 10 uniform predictors and $u = (g - 14.4) / 4.9$. Means over 20 data sets with $n = 1{,}000$ and 1{,}000 test rows, default settings, one chain.}
+\label{tab:log_or_heteroskedastic}
+\end{table}
+
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one $\sigsq$ in all 40 data
+sets. Therefore try \code{heteroskedastic = TRUE} first, since it keeps the scale of $y$; for a positive, right-skewed response fit
+the model of $\log y$ too, and keep the one that predicts better out of sample, with both errors on the scale of $y$. For a response with zeros,
+Section~\ref{subsec:hurdle} has a model of its own (compared with a model of $\log(1 + y)$ in Table~\ref{tab:results_additions}). With a model
+of $\log y$, variable importance, interactions and covariate tests are about $\log y$.
 
 \subsection{Averaging Several Models}\label{subsec:bart_arrays}
 

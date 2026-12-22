@@ -5,7 +5,7 @@
     {applications, [kernel, stdlib]},
     {env, []},
     {modules, []},
-    {licenses, ["MIT"]},
+    {licenses, ["MIT", "MPL-2.0", "BSL-1.0", "CC0-1.0"]},
     {links, [{"GitHub", "https://github.com/kapelner/bartMachine"}, {"R package", "https://kapelner.github.io/bartMachine/"}]},
     {files, ["src", "c_src/Makefile", "c_src/bartmachine_nif.cpp", "c_src/bart_c.cpp", "c_src/engine", "guides", "rebar.config", "README.md", "CHANGELOG.md", "LICENSE"]},
     {exclude_patterns, ["c_src/obj", "engine_version\\.h$"]}
