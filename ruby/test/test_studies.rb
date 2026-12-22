@@ -96,10 +96,16 @@ class TestStudies < Minitest::Test
     end
 
     define_method("test_the_messages_of_#{kind}_are_rs") do
-      out, = said { BartMachine.fit_cv(ref.x, ref.y, **grid, num_threads: THREADS, verbose: true, **arguments) }
-      same_text("#{kind}.cv", out)
-      out, = said { BartMachine.fit_cv(ref.x, ref.y, **grid, **more, search: "random", search_budget: 3, num_threads: THREADS, verbose: true, **arguments) }
-      same_text("#{kind}.cv_random", out)
+      { "cv" => {}, "cv_random" => { **more, search: "random", search_budget: 3 } }.each do |name, given|
+        result = nil
+        out, = said { result = BartMachine.fit_cv(ref.x, ref.y, **grid, **given, num_threads: THREADS, verbose: true, **arguments) }
+        # then the messages of the model that is built, as those of a fit with the chosen numbers of trees and cuts
+        best = { num_trees: result.cv_stats["num_trees"][0], num_cuts: result.cv_stats["num_cuts"][0] || 0 }
+        fitting, = said { BartMachine.fit(ref.x, ref.y, num_threads: THREADS, verbose: true, **arguments, **best) }
+        assert_match(/initializing with #{best[:num_trees]} trees/, fitting)
+        same_text("#{kind}.#{name}", out.delete_suffix(fitting))
+        assert out.end_with?(fitting)
+      end
       model = nil
       out, err = said { model = BartMachine.fit(ref.x, ref.y, num_threads: THREADS, verbose: true, **arguments) }
       same_text("#{kind}.fit", out)
@@ -253,7 +259,7 @@ class TestStudies < Minitest::Test
     [1, 3].each do |threads|
       result = nil
       out, = said { result = BartMachine.fit_cv(MULTI_X, MULTI_Y, **grid, **MULTI, num_threads: threads, verbose: true) }
-      same_text("multiclass.cv", out)
+      assert_equal TEXTS["multiclass.cv"] + TEXTS["multiclass.fit"], out
       assert_instance_of BartMachine::MulticlassModel, result.model
       assert_equal MULTI_Y.uniq.sort, result.model.classes
       same_cv("multiclass", "cv", result, result.model.predict(first(MULTI_X, 9)))

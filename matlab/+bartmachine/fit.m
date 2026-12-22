@@ -42,7 +42,8 @@ function model = fit(X, y, varargin)
 %     'KeepLeafYAvg'        keep the average response in every leaf, for the posterior means of BartMachine.nodeTable; changes no draw
 %
 %   If y has more than two classes (texts, or numbers with 'Classification', true), the result is a bartmachine.MulticlassModel, as from
-%   bartmachine.fitMulticlass, whose options ('Method', 'ClassOrder', ...) fit then takes.
+%   bartmachine.fitMulticlass, whose options ('Method', 'ClassOrder', ...) fit then takes; if y is an ordinal categorical of more than two categories, it
+%   is a bartmachine.ExtendedModel, as from bartmachine.fitOrdinal (as R's ordered factors).
 %
 %   With 'Seed' and 'NumChains' the model is the same on every machine, in every language and for any number of threads. Ctrl+C stops a fit.
 %
@@ -51,16 +52,15 @@ function model = fit(X, y, varargin)
 %       model = bartmachine.fit(X, y, 'Seed', 1, 'NumChains', 4);
 %       yhat = predict(model, X);
 %
-%   See also bartmachine.BartMachine, bartmachine.defaultOptions, bartmachine.fitCv, bartmachine.load.
-if bartmachine.internal.isMulticlass(y, varargin)
+%   See also bartmachine.BartMachine, bartmachine.defaultOptions, bartmachine.fitCv, bartmachine.fitExtended, bartmachine.load.
+if isa(y, 'categorical') && isordinal(y) && numel(categories(y)) > 2
+    model = bartmachine.fitOrdinal(X, y, varargin{:});
+    return
+elseif bartmachine.internal.isMulticlass(y, varargin)
     model = bartmachine.fitMulticlass(X, y, varargin{:});
     return
 end
 [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, struct());
-if call.Verbose
-    target = '1';
-    if ~isempty(classes), target = bartmachine.internal.labelText(classes(2)); end
-    bartmachine.internal.printText(bartmachine.internal.bartmex('fit_messages', columns, numbers, engine, target, isinteger(y)));
-end
+if call.Verbose, bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y)); end
 model = bartmachine.BartMachine(bartmachine.internal.bartmex('fit', columns, numbers, engine), classes);
 end

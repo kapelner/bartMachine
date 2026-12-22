@@ -94,7 +94,7 @@ def stata_options(kind, extra_line=None, without=()):
 
 
 def masked(text):
-    return re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)
+    return re.sub(r"built in (?:[0-9.e-]+|<time>) (secs|mins)", "built in TIME", text)
 
 
 def summary_in_log(log, reference):
@@ -198,17 +198,38 @@ def same_leaf_equals(kind, sample, tree):
     check(right and len(want) == 18 * trees * len(got[0]), f"r(same_leaf) of sample {sample} and tree {tree} is R's")
 
 
-def lines_in_log(log, name):
-    """The text `name` of studies/messages.txt is in the log, line for line"""
-    want, inside = [], False
-    for line in (REFERENCE / "studies" / "messages.txt").read_text(encoding="utf-8").splitlines():
+def message(folder, name):
+    """The lines of the text `name` of <folder>/messages.txt, the time of a build masked"""
+    out, inside = [], False
+    for line in (REFERENCE / folder / "messages.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("== "):
             inside = line == f"== {name}"
         elif inside:
-            want.append(line.rstrip())
-    shown = [line.rstrip() for line in Path(log).read_text(encoding="utf-8").splitlines()]
+            out.append(masked(line.rstrip()))
+    while out and folder != "studies" and not out[-1]:  # an empty line before the next name
+        out.pop()
+    return out
+
+
+def lines_in_log(log, name, folder="studies"):
+    """The text `name` of <folder>/messages.txt is in the log, line for line (the time of a build masked)"""
+    want = message(folder, name)
+    shown = [masked(line.rstrip()) for line in Path(log).read_text(encoding="utf-8").splitlines()]
     found = any(shown[i:i + len(want)] == want for i in range(len(shown)))
-    check(bool(want) and found, f"{log} has the text {name} of studies/messages.txt")
+    check(bool(want) and found, f"{log} has the text {name} of {folder}/messages.txt")
+
+
+def has_md5(file, folder, name):
+    """The MD5 sum of the file is the text `name` of <folder>/messages.txt"""
+    import hashlib
+
+    check([hashlib.md5(Path(file).read_bytes()).hexdigest()] == message(folder, name), f"{file} has the MD5 sum {name} of {folder}/messages.txt")
+
+
+def csv_equals(file, columns, path, name):
+    """The columns of a CSV file, one after the other, equal a result of a values file exactly"""
+    got = read_csv(file)
+    check(_same([v for c in columns.split() for v in got[c]], reference_values(path)[name]), f"{file}: {columns} equals {path}:{name} exactly")
 
 
 def scalar_equals(scalar, path, name):

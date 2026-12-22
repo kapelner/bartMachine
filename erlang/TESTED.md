@@ -1,5 +1,22 @@
 # What was run
 
+## Models with additions to the sampler, causal forests, the checks of the noise and R's summary as numbers, 2026-12-22
+
+`scripts/dev/test_lang.sh erlang` (a copy of the tree of branch `lang-parity`, Erlang/OTP 27, rebar3, g++ 15.2.0 with OpenMP): **ok**, and the program of
+`skills/bartmachine/references/recipes_erlang.md` ran to its end. New tests:
+
+- `bartmachine_extended_tests`: every number of `bindings/reference/extended` with `==`, its files byte for byte and its texts: a linear part, random intercepts, censored,
+  interval and ordinal responses (both links), heteroskedastic noise, causal forests with estimated and given scores; refusals; stopping.
+- `bartmachine_checks_tests`: `bindings/reference/checks`: the three checks of the assumptions (1 and 3 threads, in-sample and out-of-fold residuals), the numbers of
+  `summary()`, `glance`, `tidy`, `augment` of a causal model, and what a verbose fit of the extended models prints; with `==`, but the statistics and
+  p-values of R's own `shapiro.test()` and `t.test()` (1e-9); the texts include those of an interval response, the cloglog link and
+  the options with a message, and nothing is printed without verbose. Also the normality check of a regression with additions to the sampler (its residuals to 1e-12), the plots of
+  the normality and homoskedasticity checks (on, off, of out-of-fold residuals, against the response),
+  `tidy` of a causal forest that leaves flagged units out, and the importance, the partial dependence and the permutation test (1 and 2 threads) of the three
+  multiclass methods with their plots, of a fitted and of a loaded model.
+
+Not run again: the vignette; `rebar3 ex_doc` and the hex steps.
+
 ## Messages, cross-validation, the searches, tree counts, split probabilities and multiclass diagnostics, 2026-12-22
 
 Erlang/OTP 27, rebar3, g++ 15.2.0 with OpenMP, on Linux (WSL 2), against the engine of this tree (branch lang-parity, on commit 207b577 with uncommitted

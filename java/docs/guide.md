@@ -413,7 +413,7 @@ try (Stream<Path> files = Files.list(folder)) {
 [fit.png, sigsqs.png, x3.png]
 ```
 
-`Plots` has the residual plots (`residuals`), the plots of the sampler (`sigsqs`, `acceptance`, `treeNumNodes`, `treeDepths`), `yVsYhat`,
+`Plots` has the residual plots (`residualsQq`, `residualsVs`; `checkAssumptionErrorNormality` and `checkAssumptionHomoskedasticity` make them too), the plots of the sampler (`sigsqs`, `acceptance`, `treeNumNodes`, `treeDepths`), `yVsYhat`,
 `sigsqHistogram`, `variableImportance`, `interactions`, `partialDependence`, `rmseByNumTrees`, `permutationTest` and `variableSelection`.
 
 ## Saving a model, and sharing it with other languages

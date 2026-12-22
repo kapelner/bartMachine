@@ -165,10 +165,12 @@ md("""
 The four plots are those of R's `plot_convergence_diagnostics`: $\\sigma^2$ by iteration (burn-in and chains are marked), the share of the proposals
 that were accepted, and the sizes and depths of the trees.
 
-The assumptions about the errors, normality and equal variance, are checked with the residuals:
+The assumptions about the errors, normality and equal variance, are checked with the residuals: each check returns its tests and draws the plot of R's function.
 """)
 
-code("figure = model.plot_error_assumptions(X[train], y[train])")
+code("print(model.check_assumption_error_normality())")
+
+code("print(model.check_assumption_homoskedasticity(X[train], num_permutations=19, seed=1))")
 
 code("figure = model.plot_sigsqs_histogram()")
 

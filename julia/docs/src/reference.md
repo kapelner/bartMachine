@@ -75,10 +75,38 @@ kind_of
 load_model
 ```
 
+## Models whose sampler does more than the trees
+
+```@docs
+BartExtendedModel
+fit_extended
+fit_ordinal
+extended_predictions
+linear_part
+cutpoints
+aft_survival
+tree_model
+linear_covariates
+random_intercepts
+is_censored
+is_heteroskedastic
+```
+
+## Bayesian causal forests
+
+```@docs
+BartBcfModel
+fit_bcf
+default_bcf_options
+num_effect_trees
+estimated_propensity
+```
+
 ## Three or more classes
 
 ```@docs
 BartMulticlassModel
+var_importance
 default_multiclass_options
 multiclass_method
 class_order
@@ -86,6 +114,24 @@ reference_class
 class_probabilities
 classification_errors
 covariances
+```
+
+## The assumptions about the noise
+
+```@docs
+check_assumption_homoskedasticity
+check_assumption_independence
+check_assumption_error_normality
+```
+
+## The numbers of R's `summary()`, and the generics of broom
+
+```@docs
+summary_values
+tidy
+glance
+augment
+build_info
 ```
 
 ## The nodes of the trees

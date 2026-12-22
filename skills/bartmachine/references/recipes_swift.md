@@ -74,6 +74,9 @@ var few = options
 few.numTrees = 20
 let multi = try MulticlassModel.fit(train, try Response.classes(level), options: few, run: run)
 check(abs(try multi.probabilities(test).row(0).reduce(0, +) - 1) < 1e-9)
+check(try multi.partialDependence(train, feature: "x1", values: [0.1, 0.5, 0.9])["low"]!.rowCount == 3)   // Plots.partialDependence draws a panel per class
+check(try multi.variableImportance().mean.count == multi.featureNames.count)   // the average share over the forests
+check(try Bart.permutationTest(train, try Response.classes(level), options: few, columns: ["x1"], numPermutations: 4, run: run).pValue > 0)
 ```
 
 ## 3. Tuning by cross-validation
@@ -134,6 +137,13 @@ if c.rhat > 1.05 {
     print("not converged: raise numBurnIn and numSamples")
 }
 print(try chains.convergenceDiagnostics(training: train).text)    // R's text; a MulticlassModel has it too
+print(try chains.glance())                           // size, fit and convergence; summaryValues() has R's summary() list
+for t in try chains.checkAssumptionHomoskedasticity(training: train, numPermutations: 19, seed: 1, run: run).tests {   // constant variance? .figure is the plot
+    print(t.test, t.pValue)                          // small ones: ExtendedOptions.heteroskedastic
+}
+let inTime = (0..<train.rowCount).map(Double.init)     // rows in time; also groups: and coordinates:
+print(try chains.checkAssumptionIndependence(order: inTime, tests: ["ljung_box", "durbin_watson"], run: run).tests)
+check(try chains.checkAssumptionErrorNormality()["shapiro_wilk"]!.pValue <= 1)
 ```
 
 ## 6. Partial dependence
@@ -204,4 +214,36 @@ let amount = (0..<150).map { i in rng.uniform() < 1 / (1 + exp(-2 * (2 * x1[i] -
 let hurdle = try WrapperModel.fitHurdle(train, y: amount, options: options, run: run)
 let h = try hurdle.hurdle(test)                      // mean = E(y | x) with intervals, prob_zero, positive_mean
 check(try h.vector("prob_zero").allSatisfy { (0...1).contains($0) })
+```
+
+## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+
+```swift
+var parts = ExtendedOptions()
+(parts.linearCovariates, parts.randomIntercepts) = (["x3"], "g")                 // the trees split on neither
+let mixed = try ExtendedModel.fit(train, yTrain, options: options, extendedOptions: parts, run: run)
+let at = try mixed.predict(test)                     // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+print(mixed.groups, try mixed.linearPart().matrix("beta").columnMeans()[0], try at.vector("sd_mean")[0])
+var censoring = ExtendedOptions()
+censoring.censored = event.map { $0 == 0 }           // right censored: an accelerated failure time model
+let aft = try ExtendedModel.fit(x, .numeric(time.map { log($0) }), options: options, extendedOptions: censoring, run: run)
+let curves = try aft.aftSurvival(test, times: [5, 10, 20], logScale: true)       // names as eventCurves
+let ordinal = try ExtendedModel.fitOrdinal(train, level, labels: ["low", "mid", "high"], options: options, run: run)
+let labels = try ordinal.classify(test)              // also ordinal.cutpoints() and class_probs of predict
+check(labels.count == test.rowCount)
+check(try curves.matrix("survival_mean").rowCount == 3)
+```
+
+## 13. Bayesian causal forests
+
+R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
+
+```swift
+var muOptions = BcfModel.defaultOptions              // R's defaults, not those of a plain model
+(muOptions.numTrees, muOptions.seed, muOptions.numChains) = (50, 1, 2)
+let bcf = try BcfModel.fit(x, treatment: z, y: yObserved, options: muOptions, run: run)
+print(try bcf.summaryText())                         // R's print()
+let estimates = try bcf.results().matrix("estimates")                            // ATE, ATT, ATC by mean, sd, lower, upper
+check(estimates[0, 2] < estimates[0, 3])
+check(try bcf.causalEffects(test).vector("cate_mean").count == test.rowCount)
 ```

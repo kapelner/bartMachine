@@ -168,6 +168,7 @@ public final class MulticlassModel: @unchecked Sendable {
                 let built = Result {
                     let model = try MulticlassModel(handle!)
                     try printMessages(run.verbose) { bart_multiclass_cv_messages(o, m, cv, found, $0, $1) }
+                    try printMessages(run.verbose) { bart_multiclass_fit_messages(numClasses, m, $0, $1) }
                     return model
                 }
                 let results = Results(taking: found)  // frees them, also when the message failed
@@ -268,6 +269,39 @@ public final class MulticlassModel: @unchecked Sendable {
         })
     }
 
+    /// Partial dependence of the class probabilities on a feature (R's `pd_plot()`): the averages over the rows of the data when the feature has each of the
+    /// values. ``Plots/partialDependence(_:data:feature:values:confLevel:threads:)`` draws them.
+    /// - Parameters:
+    ///   - data: the data to average over, such as the training data
+    ///   - feature: one of ``featureNames``
+    ///   - values: the values
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - stop: stops the call from elsewhere
+    /// - Returns: by class, a matrix with a row per value and a column per draw
+    public func partialDependence(_ data: DataTable, feature: String, values: [Double], threads: Int? = nil, stop: StopFlag? = nil) throws -> [String: Matrix] {
+        guard let at = featureNames.firstIndex(of: feature) else {
+            throw BartError.invalidArgument("the model has no feature \"\(feature)\"; it has \(featureNames.joined(separator: ", "))")
+        }
+        let n = try RunOptions(threads: threads).threadCount(), block = values.count * numDraws
+        let all = try results(data, count: block * classLabels.count, stop: stop) {
+            bart_multiclass_partial_dependence(self.model, $0, Int32(at), values + [0], Int32(values.count), n, $1)
+        }
+        return Dictionary(uniqueKeysWithValues: classLabels.enumerated().map { k, label in
+            (label, Matrix(rowCount: values.count, columnCount: numDraws, values: Array(all[(block * k)..<(block * (k + 1))])))
+        })
+    }
+
+    /// How much every forest of the model uses each feature (R's `investigate_var_importance()` of a multiclass model, which fits no other models). A loaded model
+    /// has it too.
+    /// - Parameter countTrees: whether to count the trees that use a feature instead of the splits on it
+    public func variableImportance(countTrees: Bool = false) throws -> MulticlassImportance {
+        var out: OpaquePointer?
+        try check(bart_multiclass_inclusion(model, countTrees ? 1 : 0, &out))
+        let r = Results(taking: out!), suffix = method == .sequential ? " vs later" : ""
+        return MulticlassImportance(featureNames: featureNames, forests: try r.integers("forest_class").map { classLabels[$0] + suffix },
+                                    byForest: try r.matrix("by_forest"), mean: try r.vector("mean"))
+    }
+
     /// Central intervals of the probability of every class: by class, an interval per row.
     public func credibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil,
                                   verbose: Bool = false) throws -> [String: Intervals] {
@@ -362,4 +396,42 @@ extension MulticlassModel: CustomStringConvertible {
     public var description: String {
         "MulticlassModel(\(kind.label), classes \(classLabels.joined(separator: ", ")), \(numTrees) trees, \(numDraws) draws)"
     }
+}
+
+extension MulticlassModel {
+    /// R's `cov_importance_test()` for three or more classes: compares the in-sample multiclass Brier score of the model of the data with those of models of
+    /// permuted data. R has no early stop here.
+    /// - Parameters:
+    ///   - data: the predictors
+    ///   - response: three or more classes (``Response/classes(_:positive:)``)
+    ///   - options: the settings of the fits
+    ///   - multiclassOptions: the method and its settings
+    ///   - columns: the columns whose rows are permuted together; empty to permute the response instead
+    ///   - numPermutations: the number of models of permuted data
+    ///   - run: the threads and the progress function
+    /// - Returns: the scores and the p-value; the smaller a score, the better the fit
+    public static func permutationTest(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(),
+                                       multiclassOptions: MulticlassOptions = MulticlassOptions(), columns: [String] = [], numPermutations: Int = 100,
+                                       run: RunOptions = RunOptions()) throws -> PermutationTest {
+        let at = try columns.map(data.index(of:)) + [0] // never empty, so that there is an address
+        var fit = 0.0, pValue = 0.0
+        var permuted = [Double](repeating: 0, count: max(1, numPermutations))
+        try build(data, response, options, multiclassOptions, run) { table, y, labels, k, o, m, progress, user in
+            try check(bart_multiclass_permutation_test(table, y, labels, k, o, m, at, Int32(columns.count), int32(numPermutations), try run.threadCount(),
+                                                       progress, user, &fit, &permuted, &pValue))
+        }
+        return PermutationTest(fit: fit, permutedFits: permuted, pValue: pValue)
+    }
+}
+
+/// The result of ``MulticlassModel/variableImportance(countTrees:)``: how much the forests of a multiclass model use each feature.
+public struct MulticlassImportance: Sendable {
+    /// The features, in the order of the model.
+    public let featureNames: [String]
+    /// The class of every forest; of a sequential model followed by `" vs later"`.
+    public let forests: [String]
+    /// The share of every feature (columns) in every forest (rows).
+    public let byForest: Matrix
+    /// The average share of every feature over the forests, by which R sorts the features.
+    public let mean: [Double]
 }

@@ -1,5 +1,6 @@
 -module(bartmachine_tests).
 -include_lib("eunit/include/eunit.hrl").
+-export([reference_data/1, fit_reference/2]).  % for bartmachine_checks_tests
 
 -define(REFERENCE, "../bindings/reference").
 -define(N, 120).
@@ -369,13 +370,17 @@ many_models_test_() ->
         ?assertEqual(Local, [F || {F, I, C} <- lists:zip3(Features, Inclusion, Cutoffs), I > C]),
 
         {ok, #{features := Features, shares := Shares, mean := Mean, sd := SD}} = bartmachine:replicate_inclusion(X, Y, With(#{num_replicates => 3})),
+        ?assertEqual(bartmachine:replicate_inclusion(X, Y, (With(#{}))#{num_trees => 20}),  % R's defaults: 5 models of 20 trees
+                     bartmachine:replicate_inclusion(X, Y, maps:remove(num_trees, With(#{})))),
         ?assertEqual({3, 5, 5, 5}, {length(Shares), length(hd(Shares)), length(Mean), length(SD)}),
         ?assert(abs(lists:sum(hd(Shares)) - 1) < 1.0e-9),
         {ok, #{mean := [[_, M12 | _], [M21 | _] | _]}} = bartmachine:replicate_interactions(X, Y, With(#{num_replicates => 3})),
         ?assert(M12 >= 0),
         ?assertEqual(nan, M21),
         Numbers = [{x1, element(2, hd(X))}, {x2, element(2, lists:nth(2, X))}],
-        {ok, #{rmse := [R2, R10], in_sample := true}} = bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => [2, 10], num_replicates => 3})),
+        {ok, #{rmse := [R2, R10], in_sample := true}} = bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => [2, 10], num_replicates => 3, in_sample => true})),
+        ?assertEqual(bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates => 4, holdout_share => 0.3})),
+                     bartmachine:rmse_by_num_trees(Numbers, Y, With(#{}))),
         ?assert(length(R2) =:= 3 andalso lists:all(fun(V) -> V > 0 end, R2 ++ R10)),
         {ok, #{rmse := [H2, _], in_sample := false}} = bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => [2, 10], num_replicates => 3, holdout_share => 0.25})),
         ?assert(H2 =/= R2),

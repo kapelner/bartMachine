@@ -17,12 +17,17 @@ report what fails, and what works, at
 {p 8 20 2}
 {cmd:bartmachine_errors} {depvar} {it:prediction} {ifin} [{cmd:,} {it:options}]
 
+{p 8 20 2}
+{cmd:bartmachine_errors} {depvar} {it:pr1 pr2 pr3 ...} {ifin}{cmd:, classification} [{opth outcomes(numlist)}]    (three or more classes)
+
 {synoptset 24 tabbed}{...}
 {synopthdr}
 {synoptline}
 {synopt:{opt classification}}{it:prediction} is the probability that {depvar} is {opt positive()}{p_end}
 {synopt:{opt positive(#)}}with {opt classification}: the value of {depvar} whose probability {it:prediction} is; default 1{p_end}
 {synopt:{opt probrule(#)}}with {opt classification}: the class is predicted where its probability is above this (R's {cmd:prob_rule_class}); default 0.5{p_end}
+{synopt:{opth outcomes(numlist)}}three or more classes: the values of {depvar} whose probabilities the variables are, in their order; default those of the model fitted last, in the order in which
+{cmd:predict} {it:pr1 pr2 pr3 ...}{cmd:, pr} makes them{p_end}
 {synoptline}
 
 
@@ -55,6 +60,7 @@ Not run in Stata (see the note at the top).{p_end}
 {synoptset 28 tabbed}{...}
 {p2col 5 28 32 2: Scalars}{p_end}
 {synopt:{cmd:r(N)}}number of observations{p_end}
+{synopt:{cmd:r(num_classes)}}classification: the number of classes{p_end}
 {synopt:{cmd:r(L1_err)}}regression: the sum of the absolute errors{p_end}
 {synopt:{cmd:r(L2_err)}}regression: the sum of the squared errors{p_end}
 {synopt:{cmd:r(rmse)}}regression: the root mean squared error{p_end}
@@ -63,7 +69,7 @@ Not run in Stata (see the note at the top).{p_end}
 {synopt:{cmd:r(brier_score)}}classification: the mean squared difference between the probability and the 0/1 outcome{p_end}
 {synopt:{cmd:r(log_loss)}}classification: the log loss{p_end}
 {p2col 5 28 32 2: Matrices}{p_end}
-{synopt:{cmd:r(counts)}}classification: actual (rows) by predicted (columns), the class of {opt positive()} first{p_end}
+{synopt:{cmd:r(counts)}}classification: actual (rows) by predicted (columns), the class of {opt positive()} first; three or more classes: in the order of the variables{p_end}
 
 
 {title:Also see}

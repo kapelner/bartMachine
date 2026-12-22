@@ -9,7 +9,8 @@ as one script that starts with `require 'vendor/autoload.php'`, by `scripts/dev/
 ## 0. Setup and example data
 
 ```php
-use Kapelner\BartMachine\{Bart, CvOptions, DataTable, Model, MulticlassModel, Options, Response, WrapperModel, WrapperOptions};
+use Kapelner\BartMachine\{Bart, BcfModel, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Model, MulticlassModel, Options, Response, WrapperModel,
+    WrapperOptions};
 
 mt_srand(1);
 $uniform = static fn (): float => mt_rand() / (mt_getrandmax() + 1);
@@ -56,6 +57,9 @@ $check(min($pHigh) >= 0 && max($pHigh) <= 1 && array_diff($classifier->classify(
 $level = array_map(static fn (float $v): string => $v < 1 / 3 ? 'low' : ($v < 2 / 3 ? 'mid' : 'high'), array_slice($columns['x1'], 0, 150));
 $multi = MulticlassModel::fit($train, $level, $options->with(numTrees: 20), numThreads: 2);
 $check(abs(array_sum($multi->probabilities($test)->row(0)) - 1) < 1e-9);
+$check($multi->partialDependence($train, 'x1', [0.1, 0.5, 0.9])['low']->rows === 3);   // Plots::partialDependence() draws a panel per class
+$check(count($multi->variableImportance()->mean) === count($multi->featureNames));     // the average share over the forests
+$check(Bart::permutationTest($train, $level, $options, ['x1'], 4, numThreads: 2)->pValue > 0);
 ```
 
 ## 3. Tuning by cross-validation
@@ -109,6 +113,13 @@ if ($c->rhat > 1.05) {
     echo "not converged: raise numBurnIn and numSamples\n";
 }
 echo $chains->convergenceDiagnostics($train);                                    // R's text; a MulticlassModel has it too
+printf("rmse %.2f, pseudo-R^2 %.2f\n", $chains->glance()->rmse, $chains->glance()->rSquared);   // R's glance(); summaryValues(): its summary() list
+foreach ($chains->checkAssumptionHomoskedasticity($train, numPermutations: 19, seed: 1)->tests as $t) {   // constant variance? ->figure is the plot
+    printf("%s p = %.3f\n", $t->test, $t->pValue);                                // small ones: ExtendedOptions(heteroskedastic: true)
+}
+$time = range(1, $train->rows);                                                  // rows in time; also groups: and coordinates:
+printf("ljung_box p = %.3f\n", $chains->checkAssumptionIndependence(order: $time, tests: ['ljung_box'])->tests[0]->pValue);
+$check($chains->checkAssumptionErrorNormality()->test('shapiro_wilk')->pValue <= 1);
 ```
 
 ## 6. Partial dependence
@@ -183,4 +194,31 @@ $amount = array_map(static fn (float $v, float $w): float => $uniform() < 1 / (1
 $hurdle = WrapperModel::fitHurdle($train, $amount, $options, numThreads: 2);
 $h = $hurdle->hurdle($test);                                                     // mean = E(y | x) with intervals, prob_zero, positive_mean
 $check(min($h['prob_zero']) >= 0 && max($h['prob_zero']) <= 1);
+```
+
+## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+
+```php
+$parts = new ExtendedOptions(linearCovariates: ['x3'], randomIntercepts: 'g');   // the trees split on neither
+$mixed = ExtendedModel::fit($train, $yTrain, $options, $parts, numThreads: 2);
+$at = $mixed->predict($test);                                                    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+$slope = $mixed->linearPart()['beta']->columnMeans()[0];                         // of x3; random_intercepts are by $mixed->groups
+echo implode(', ', $mixed->groups), ": $slope; noise {$at['sd_mean'][0]}\n";
+$censoring = new ExtendedOptions(censored: array_map(static fn (int $e): bool => $e === 0, $event));
+$aft = ExtendedModel::fit($x, array_map(log(...), $time), $options, $censoring, numThreads: 2);   // an accelerated failure time model
+$curves = $aft->aftSurvival($test, [5, 10, 20], logScale: true);                 // names as eventCurves()
+$ordinal = ExtendedModel::fitOrdinal($train, $level, ['low', 'mid', 'high'], $options, numThreads: 2);
+$check(count($ordinal->classify($test)) === $test->rows && $curves['survival_mean']->rows === 3);   // also $ordinal->cutpoints()
+```
+
+## 13. Bayesian causal forests
+
+R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
+
+```php
+$muOptions = BcfModel::defaultOptions()->with(numTrees: 50, seed: 1, numChains: 2);   // R's defaults, not those of a plain model
+$bcf = BcfModel::fit($x, $z, $yObserved, $muOptions, numThreads: 2);
+echo $bcf->summaryText();                                                        // R's print()
+$estimates = $bcf->results()['estimates'];                                       // ATE, ATT, ATC by mean, sd, lower, upper
+$check(count($bcf->causalEffects($test)['cate_mean']) === $test->rows && $estimates->get(0, 2) < $estimates->get(0, 3));
 ```

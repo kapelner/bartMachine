@@ -40,7 +40,7 @@ final class PlotsTest extends TestCase
     }
 
     /** That a figure is one: a PNG file of the right size, pixels with something drawn on them, and a description with a text of it. */
-    private static function check(Figure $figure, string $inTheDescription): void
+    public static function check(Figure $figure, string $inTheDescription): void
     {
         $png = $figure->png(400, 300);
         self::assertSame("\x89PNG\r\n\x1a\n", substr($png, 0, 8));
@@ -81,9 +81,10 @@ final class PlotsTest extends TestCase
     public function testEveryPlotOfAModel(): void
     {
         $r = self::$regression;
-        $residuals = Plots::residuals(self::$model, $r->data, self::y());
-        self::check($residuals['qq'], 'p-val');
-        self::check($residuals['vsFitted'], 'Fitted Values');
+        $fitted = self::$model->predict($r->data);
+        $residuals = array_map(static fn (float $a, float $b): float => $a - $b, self::y(), $fitted);
+        self::check(Plots::residualsQq($residuals), 'p-val');
+        self::check(Plots::residualsVs($fitted, $residuals), 'Fitted Values');
         self::check(Plots::residualsVs(self::y(), array_fill(0, 60, 0.0), false), 'Actual Values');
         self::check(Plots::sigsqs(self::$model), 'points');
         self::check(Plots::acceptance(self::$model), 'layers');
@@ -110,7 +111,7 @@ final class PlotsTest extends TestCase
         self::assertEqualsWithDelta(array_sum($importance->inclusion->column(0)) / 3, $importance->mean()[0], 1e-15);
         self::assertGreaterThan(0, $importance->sd()[0]);
         self::check(Plots::variableImportance($importance), 'x1');
-        $one = Bart::variableImportance($r->data, $r->response, self::small(), 1, true);
+        $one = Bart::variableImportance($r->data, $r->response, self::small(), 1, countTrees: true);
         self::assertNan($one->sd()[0]);
         self::check(Plots::variableImportance($one, 3), 'x1');
 
@@ -129,6 +130,14 @@ final class PlotsTest extends TestCase
         self::check(Plots::rmseByNumTrees($treeCounts, Bart::rmseByNumTrees($r->data, $r->response, self::small(), $treeCounts, 2, true), true), 'layers');
         $c = self::$classification;
         $this->assertThrows(\InvalidArgumentException::class, static fn () => Bart::rmseByNumTrees($c->data, $c->response, $c->options, $treeCounts, 2, true));
+
+        // R's defaults: 20 trees whatever the options say; 9 numbers of trees, 4 replicates, 30% held out
+        self::assertSame(Bart::variableImportance($r->data, $r->response, self::small(), 5, 20)->inclusion->bytes(),
+            Bart::variableImportance($r->data, $r->response, self::small())->inclusion->bytes());
+        self::assertSame(Bart::interactions($r->data, $r->response, self::small(), 5, 20)->mean->bytes(),
+            Bart::interactions($r->data, $r->response, self::small())->mean->bytes());
+        self::assertSame(Bart::rmseByNumTrees($r->data, $r->response, self::small(), [5, 10, 20, 30, 40, 50, 100, 150, 200], 4, false, 0.3)->bytes(),
+            Bart::rmseByNumTrees($r->data, $r->response, self::small())->bytes());
 
         $test = Bart::permutationTest($r->data, $r->response, self::small(), ['x1'], 9);
         self::check(Plots::permutationTest($test, false, 60, 'a test of x1'), 'a test of x1');

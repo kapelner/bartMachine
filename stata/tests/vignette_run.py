@@ -837,7 +837,7 @@ def record_all(interp, block, numbers, data=None):
         data = {name: column(name) for name in visible()} if state().obs else {}
     out = "\n".join(interp.block_out)
 
-    if block in ("633", "1769", "2872", "2939"):
+    if block in ("633", "1794", "2817", "2884"):
         # R's print(model): the summary that the output of the fit, or of its replay, ends with
         lines = list(interp.last_summary)
         while lines and not lines[0].strip():
@@ -848,7 +848,7 @@ def record_all(interp, block, numbers, data=None):
         if block == "685":
             values["y_hat"] = data["oof1"]
         check(block, **values)
-    elif block in ("771", "2861"):
+    elif block in ("771", "2754"):
         best = dict(re.findall(r"(\w+)\(([^)]*)\)", interp.locals["best"]))
         if block == "771":
             check(block, k=float(best["k"]), nu=float(best["nu"]), q=float(best["q"]), num_trees=float(best["trees"]))
@@ -896,11 +896,11 @@ def record_all(interp, block, numbers, data=None):
         check(1897, names=by_share(4))
         check(1907, names=by_share(5))
         check(1913, names=by_share(6))
-    elif block in ("2024", "2033", "2051", "2173", "2184", "2210", "2226", "2613"):
+    elif block in ("2053", "2062", "2080", "2202", "2213", "2239", "2255", "2555"):
         check(block, rmse=interp.last_rmse)
     elif block == "2593":
         check(block, y_hat=data["yhat_demo"][:4])
-    elif block == "2616":
+    elif block == "2670":
         check(block, size=interp.filelen / 1e6, same=float(interp.r["N"] == 0))
     elif block == "540":
         check(block, same=float(interp.r["N"] == 0))
@@ -924,7 +924,7 @@ def record_all(interp, block, numbers, data=None):
         check(block, pval=interp.r["p"])
     elif block == "3022":
         check(block, ci=[data["lo"][0], data["hi"][0], data["lo"][1], data["hi"][1]])
-    elif block in ("3258", "3517"):
+    elif block in ("3253", "3555"):
         m = interp.e["estimates"]["values"]
         check(block, estimates=m)
         if block == "3253":

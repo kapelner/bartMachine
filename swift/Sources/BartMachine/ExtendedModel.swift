@@ -1,0 +1,327 @@
+import CBart
+import Foundation
+
+/// What an ``ExtendedModel`` has besides its trees, R's arguments `linear_covariates`, `random_intercepts`, `censored`, `y_upper`, `heteroskedastic` and
+/// `ordinal_link` of `bartMachine()`. The parts can be combined, but censoring and heteroskedastic noise need a regression, and the cloglog link takes
+/// neither a linear part nor random intercepts. The engine checks them.
+public struct ExtendedOptions: Sendable {
+    /// The link of an ordinal model.
+    public enum OrdinalLink: Int32, Sendable {
+        /// The cumulative probit (the default).
+        case probit = 0
+        /// The cumulative complementary log-log.
+        case cloglog = 1
+    }
+
+    /// The names of columns of numbers that enter linearly; the trees do not split on them.
+    public var linearCovariates: [String] = []
+    /// The name of a factor whose levels are groups with random intercepts; the trees do not split on it.
+    public var randomIntercepts: String?
+    /// A flag per row: whether the response is right censored, only known to be at least the value given. Regression only.
+    public var censored: [Bool]?
+    /// The upper ends of responses known to lie in an interval, whose lower ends are the response: equal to it where it was observed exactly, infinite where
+    /// it is right censored. Regression only.
+    public var yUpper: [Double]?
+    /// Whether the standard deviation of the noise depends on the predictors, by a forest of its own. Regression only.
+    public var heteroskedastic: Bool
+    /// The number of trees of the forest of the variance.
+    public var numVarianceTrees: Int
+    /// The link of an ordinal model.
+    public var ordinalLink: OrdinalLink
+    /// The probability above which the confusion matrix of ``ExtendedModel/summary()`` predicts the positive class. Classification only.
+    public var probRule: Double
+
+    private static func defaults() -> bart_extended_options {
+        var e = bart_extended_options()
+        bart_extended_options_default(&e, MemoryLayout<bart_extended_options>.size)
+        return e
+    }
+
+    /// None of the parts, with the engine's other defaults: enough for an ordinal response.
+    public init() {
+        let e = Self.defaults()
+        heteroskedastic = e.heteroskedastic != 0
+        numVarianceTrees = Int(e.num_variance_trees)
+        ordinalLink = OrdinalLink(rawValue: e.ordinal_link) ?? .probit
+        probRule = e.prob_rule
+    }
+
+    /// Makes the struct for a call with this response, `nil` if it is not one of a regression.
+    func withCOptions<R>(y: [Double]?, rows: Int, _ body: (UnsafePointer<bart_extended_options>) throws -> R) throws -> R {
+        var upper = yUpper
+        if let censored {
+            guard yUpper == nil else { throw BartError.invalidArgument("give censored or yUpper, not both") }
+            guard let y else { throw BartError.invalidArgument("censoring needs a regression") }
+            guard censored.count == rows, y.count == rows else {
+                throw BartError.invalidArgument("censored has \(censored.count) values, the data \(rows) rows")
+            }
+            upper = zip(y, censored).map { $1 ? .infinity : $0 }
+        }
+        if let upper, upper.count != rows { throw BartError.invalidArgument("yUpper has \(upper.count) values, the data \(rows) rows") }
+        var e = Self.defaults()
+        e.heteroskedastic = heteroskedastic ? 1 : 0
+        e.num_variance_trees = Int32(clamping: numVarianceTrees)
+        e.ordinal_link = ordinalLink.rawValue
+        e.prob_rule = probRule
+        let count = linearCovariates.count, hasGroups = randomIntercepts != nil, hasUpper = upper != nil
+        return try withCStrings(linearCovariates + (randomIntercepts.map { [$0] } ?? [])) { names in
+            try ((upper ?? []) + [0]).withUnsafeBufferPointer { ends in
+                e.linear_covariates = count > 0 ? names : nil
+                e.num_linear_covariates = Int32(count)
+                e.random_intercepts = hasGroups ? names[count] : nil
+                e.y_upper = hasUpper ? ends.baseAddress : nil
+                return try withUnsafePointer(to: &e, body)
+            }
+        }
+    }
+}
+
+/// A model whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
+/// `heteroskedastic`, or an ordered factor of three or more levels as the response: see ``ExtendedOptions``. Several threads and tasks can use it at
+/// once; its memory is freed with the object.
+///
+/// Results are ``Results``, listed in `bindings/c/bart.h` at `bart_extended_predict()` and the functions after it. The model is saved as version 3 of the
+/// model file, which R reads.
+public final class ExtendedModel: @unchecked Sendable {
+    let model: OpaquePointer
+
+    /// Which kind of model it is, the first that applies of ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+    public let kind: ModelKind
+    /// Whether the model is one of two classes; `false` for regression and ordinal models.
+    public let isClassification: Bool
+    /// Whether responses were censored.
+    public let isCensored: Bool
+    /// Whether the standard deviation of the noise depends on the predictors.
+    public let isHeteroskedastic: Bool
+    /// The number of posterior draws.
+    public let numDraws: Int
+    /// The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.
+    public let labels: [String]
+    /// The covariates that enter linearly, in the order of the columns of `beta` of ``linearPart()``.
+    public let linearCovariates: [String]
+    /// The column whose levels have random intercepts, or `nil`.
+    public let randomIntercepts: String?
+    /// The groups, in the order of the columns of `random_intercepts` of ``linearPart()``.
+    public let groups: [String]
+
+    init(_ model: OpaquePointer) throws {
+        self.model = model
+        guard let kind = ModelKind(rawValue: bart_extended_kind(model)) else {
+            bart_extended_free(model)
+            throw BartError.invalidArgument("the model is of a kind that this version of the package does not know")
+        }
+        self.kind = kind
+        isClassification = bart_extended_is_classification(model) != 0
+        isCensored = bart_extended_is_censored(model) != 0
+        isHeteroskedastic = bart_extended_is_heteroskedastic(model) != 0
+        numDraws = Int(bart_extended_num_samples(model))
+        labels = (0..<bart_extended_num_labels(model)).map { String(cString: bart_extended_label(model, $0)) }
+        linearCovariates = (0..<bart_extended_num_linear_covariates(model)).map { String(cString: bart_extended_linear_covariate(model, $0)) }
+        randomIntercepts = bart_extended_random_intercepts(model).map { String(cString: $0) }
+        groups = (0..<bart_extended_num_groups(model)).map { String(cString: bart_extended_group(model, $0)) }
+    }
+
+    deinit {
+        bart_extended_free(model)
+    }
+
+    /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``.
+    /// - Parameters:
+    ///   - data: the predictors, with the linear covariates and the groups among them
+    ///   - response: numbers or two classes, one value per row
+    ///   - options: the settings of the trees and the sampler; weights and interaction constraints are by the columns of the data
+    ///   - extendedOptions: the parts
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func fit(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions,
+                           run: RunOptions = RunOptions()) throws -> ExtendedModel {
+        var model: OpaquePointer?
+        let labels = response.classLabels.map { [$0.positive, $0.negative] }
+        try extendedOptions.withCOptions(y: labels == nil ? response.values : nil, rows: data.rowCount) { e in
+            try withCStrings(labels ?? []) { names in
+                try Bart.build(data, response, options, run) { table, y, o, progress, user in
+                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 0, response.classLabels?.positive, 0, $0, $1) }
+                    try check(bart_fit_extended(table, y, labels == nil ? nil : names, o, e, try run.threadCount(), progress, user, &model))
+                }
+            }
+        }
+        return try ExtendedModel(model!)
+    }
+
+    /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.
+    /// - Parameters:
+    ///   - data: the predictors
+    ///   - response: the label of every row
+    ///   - labels: the labels from the lowest to the highest, at least three, each of which occurs
+    ///   - options: the settings of the trees and the sampler
+    ///   - extendedOptions: the link, and a linear part or random intercepts, if any
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func fitOrdinal(_ data: DataTable, _ response: [String], labels: [String], options: BartOptions = BartOptions(),
+                                  extendedOptions: ExtendedOptions = ExtendedOptions(), run: RunOptions = RunOptions()) throws -> ExtendedModel {
+        guard response.count == data.rowCount else {
+            throw BartError.invalidArgument("the response has \(response.count) values, the data \(data.rowCount) rows")
+        }
+        let level = try response.map { v -> Int32 in
+            guard let at = labels.firstIndex(of: v) else { throw BartError.invalidArgument("\"\(v)\" is not one of the labels") }
+            return Int32(at)
+        }
+        let threads = try run.threadCount()
+        var model: OpaquePointer?
+        try data.withTable { table in
+            try options.withCOptions(for: data, classification: false) { o in
+                try extendedOptions.withCOptions(y: nil, rows: data.rowCount) { e in
+                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 1, nil, 0, $0, $1) }
+                    try withCStrings(labels) { names in
+                        try run.run { progress, user in
+                            try check(bart_fit_ordinal(table, level, names, Int32(labels.count), o, e, threads, progress, user, &model))
+                        }
+                    }
+                }
+            }
+        }
+        return try ExtendedModel(model!)
+    }
+
+    /// Reads a model that this or any other package of bartMachine's engine, or R's `bart_machine_save()`, saved. ``Bart/load(contentsOf:)`` reads any
+    /// kind.
+    public convenience init(contentsOf url: URL) throws {
+        try self.init(serialized: Data(contentsOf: url))
+    }
+
+    /// Reads a model from the bytes that ``serialized()`` gives.
+    public convenience init(serialized data: Data) throws {
+        try self.init(try deserialized(data) { bart_extended_deserialize($0, $1, &$2) })
+    }
+
+    /// Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.
+    public func write(to url: URL) throws {
+        try serialized().write(to: url)
+    }
+
+    /// The content of the file that ``write(to:)`` writes.
+    public func serialized() throws -> Data {
+        try bytesOf { bart_extended_serialize(model, $0, $1) }
+    }
+
+    private func take(_ call: (inout OpaquePointer?) -> bart_status) throws -> Results {
+        var results: OpaquePointer?
+        try check(call(&results))
+        return Results(taking: results!)
+    }
+
+    private func take(_ data: DataTable, _ stop: StopFlag?, _ verbose: Bool, _ call: (OpaquePointer, inout OpaquePointer?) -> bart_status) throws -> Results {
+        var results: OpaquePointer?
+        try data.withTable { table in
+            try printWarning(verbose) { bart_extended_new_data_warning(model, table, $0, $1) }
+            try RunOptions(threads: 1, stop: stop).run { _, _ in try check(call(table, &results)) }
+        }
+        return Results(taking: results!)
+    }
+
+    /// Predictions at rows of data: `mean` (the response, the probability of the positive class, or the latent mean of an ordinal model), `lower` and `upper`
+    /// (its credible interval); regression: `prediction_lower`, `prediction_upper` (the interval of a new response) and `sd_mean` (the standard deviation of
+    /// the noise); ordinal: `class_probs` (rows x labels) and `class` (the place of the most probable label in ``labels``, from 0). With `keepDraws` also
+    /// `draws` (rows x draws), `sd_draws`, `class_draws` (rows x (draws * labels), label after label). A group that the training data did not have has the
+    /// intercept 0 and the variance of the intercepts as further noise.
+    /// - Parameters:
+    ///   - data: new data with every column of the training data
+    ///   - confLevel: the probability of the intervals
+    ///   - keepDraws: whether to return the draws too
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
+    public func predict(_ data: DataTable, confLevel: Double = 0.95, keepDraws: Bool = false, threads: Int? = nil, stop: StopFlag? = nil,
+                        verbose: Bool = false) throws -> Results {
+        let n = try RunOptions(threads: threads).threadCount()
+        return try take(data, stop, verbose) { bart_extended_predict(model, $0, confLevel, keepDraws ? 1 : 0, n, &$1) }
+    }
+
+    /// The most probable label of every row, of an ordinal model.
+    /// - Parameters:
+    ///   - data: new data
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
+    public func classify(_ data: DataTable, threads: Int? = nil, verbose: Bool = false) throws -> [String] {
+        guard kind == .ordinal else {
+            throw BartError.invalidArgument("only an ordinal model gives the most probable label; for two classes compare the mean of predict() with a cutoff")
+        }
+        return try predict(data, threads: threads, verbose: verbose).integers("class").map { labels[$0] }
+    }
+
+    /// R's `get_linear_part()`: what the model has of `beta` (draws x linear covariates, per unit of each), `random_intercepts` (draws x groups) and `tau_sq`
+    /// (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
+    public func linearPart() throws -> Results {
+        try take { bart_extended_linear_part(model, &$0) }
+    }
+
+    /// R's `get_cutpoints()` of an ordinal model: a row per draw and a column per cutpoint, one less than labels.
+    public func cutpoints() throws -> Matrix {
+        try take { bart_extended_cutpoints(model, &$0) }.matrix("cutpoints")
+    }
+
+    /// R's `bart_machine_aft_survival()`: survival curves of a censored model of a time or of its logarithm (an accelerated failure time model), with the
+    /// names of the curves of a ``WrapperModel``: `survival_mean` (times x rows), `median_estimate`, `rmst_mean`, ...
+    /// - Parameters:
+    ///   - data: new data
+    ///   - times: increasing times
+    ///   - logScale: whether the response is the logarithm of the time
+    ///   - horizon: the end of the restricted mean survival time; `nil` for the last of the times
+    ///   - confLevel: the probability of the intervals
+    ///   - keepDraws: whether to return the draws of the median and of the restricted mean too
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
+    public func aftSurvival(_ data: DataTable, times: [Double], logScale: Bool = true, horizon: Double? = nil, confLevel: Double = 0.95,
+                            keepDraws: Bool = false, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
+        let n = try RunOptions(threads: threads).threadCount(), at = times + [0] // never empty, so that there is an address
+        return try take(data, stop, verbose) {
+            bart_extended_aft_survival(model, $0, at, Int32(times.count), logScale ? 1 : 0, horizon ?? .nan, confLevel, keepDraws ? 1 : 0, n, &$1)
+        }
+    }
+
+    /// What only fitting gives (none after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0) and `misclassification_error`.
+    public func fitResults() throws -> Results {
+        try take { bart_extended_fit_results(model, &$0) }
+    }
+
+    /// The trees as a model of its own, for what is asked about trees: features, split counts and inclusion proportions, tree shapes, the draws of sigma^2,
+    /// the record of the sampler. Its predictions leave the other parts of this model out.
+    public func trees() throws -> BartModel {
+        var trees: OpaquePointer?
+        try check(bart_extended_trees(model, &trees))
+        return BartModel(trees!, classLabels: isClassification ? ClassLabels(negative: labels[1], positive: labels[0]) : nil)
+    }
+
+    /// The text R's `summary()` and `print()` show for the model, line for line, ending in a newline. ``description`` stays one line.
+    public func summary() throws -> String {
+        try textOf { bart_extended_summary(model, $0, $1) }
+    }
+}
+
+extension ExtendedModel: CustomStringConvertible {
+    /// The kind and the parts.
+    public var description: String {
+        let linear = linearCovariates.isEmpty ? "" : ", linear covariates \(linearCovariates.joined(separator: ", "))"
+        let groups = randomIntercepts.map { ", random intercepts of \($0)" } ?? ""
+        return "ExtendedModel(\(kind.label)\(linear)\(groups), \(numDraws) draws)"
+    }
+}
+
+/// The content of a model file by a call that writes it into a buffer or, without one, its size.
+func bytesOf(_ call: (UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<Int>) -> bart_status) throws -> Data {
+    var size = 0
+    try check(call(nil, &size))
+    var bytes = [UInt8](repeating: 0, count: max(1, size))
+    try check(call(&bytes, &size))
+    return Data(bytes.prefix(size))
+}
+
+/// The model that `call` makes of the content of a model file.
+func deserialized(_ data: Data, _ call: (UnsafePointer<UInt8>, Int, inout OpaquePointer?) -> bart_status) throws -> OpaquePointer {
+    var model: OpaquePointer?
+    var none: UInt8 = 0
+    try data.withUnsafeBytes { bytes in
+        let first = bytes.bindMemory(to: UInt8.self).baseAddress
+        try withUnsafePointer(to: &none) { try check(call(first ?? $0, data.count, &model)) }
+    }
+    return model!
+}

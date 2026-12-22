@@ -16,7 +16,7 @@
 
 use crate::engine::{check, int};
 use crate::error::{invalid, Error, Result};
-use crate::{Interval, Matrix, Model, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, SelectedVariables};
+use crate::{Interval, Matrix, Model, MulticlassImportance, NamedArray, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, SelectedVariables};
 use bartmachine_sys as ffi;
 use std::ffi::CString;
 use std::ptr::NonNull;
@@ -188,6 +188,59 @@ pub fn permutation_test(test: &PermutationTest, classification: bool, num_rows: 
     Figure::new(|out| unsafe {
         ffi::bart_plot_permutation_test(test.fit, test.permuted_fits.as_ptr(), n, test.p_value, classification.into(), rows, title.as_ptr(), out)
     })
+}
+
+/// Partial dependence of the class probabilities, a panel per class with one scale: `averages` is the result of
+/// [`MulticlassModel::partial_dependence`](crate::MulticlassModel::partial_dependence) for `feature` at `values`, and `class_labels` the model's.
+pub fn multiclass_partial_dependence<S: AsRef<str>>(
+    values: &[f64],
+    averages: &NamedArray,
+    class_labels: &[S],
+    conf_level: f64,
+    feature: &str,
+) -> Result<Figure> {
+    let &[rows, draws, classes] = averages.dims.as_slice() else {
+        return invalid("the averages must have the dimensions values x draws x classes");
+    };
+    let n = same_length(values.len(), rows)?;
+    let k = same_length(class_labels.len(), classes)?;
+    same_length(averages.values.len(), rows * draws * classes)?;
+    let labels: Vec<String> = class_labels.iter().map(|l| l.as_ref().to_string()).collect();
+    let names = c_names(&labels)?;
+    let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
+    let feature = CString::new(feature).map_err(|_| Error::Invalid("a name has a zero byte".into()))?;
+    let draws = int("the number of draws", draws)?;
+    Figure::new(|out| unsafe {
+        ffi::bart_plot_multiclass_partial_dependence(
+            values.as_ptr(),
+            n,
+            averages.values.as_ptr(),
+            draws,
+            pointers.as_ptr(),
+            k,
+            conf_level,
+            feature.as_ptr(),
+            out,
+        )
+    })
+}
+
+/// The average shares over the forests of a multiclass model of the `num_plot` most used features
+pub fn multiclass_var_importance(importance: &MulticlassImportance, num_plot: usize) -> Result<Figure> {
+    let names = c_names(&importance.features)?;
+    let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
+    let p = same_length(names.len(), importance.mean.len())?;
+    let shown = int("num_plot", num_plot)?;
+    Figure::new(|out| unsafe { ffi::bart_plot_multiclass_var_importance(pointers.as_ptr(), importance.mean.as_ptr(), p, shown, out) })
+}
+
+/// The multiclass Brier scores of the permuted models and that of the model itself, of
+/// [`Options::multiclass_permutation_test`](crate::Options::multiclass_permutation_test). `title` is, for example, "bartMachine omnibus test for covariate
+/// importance (multiclass)".
+pub fn multiclass_permutation_test(test: &PermutationTest, title: &str) -> Result<Figure> {
+    let title = CString::new(title).map_err(|_| Error::Invalid("the title has a zero byte".into()))?;
+    let n = int("num_permutations", test.permuted_fits.len())?;
+    Figure::new(|out| unsafe { ffi::bart_plot_multiclass_permutation_test(test.fit, test.permuted_fits.as_ptr(), n, test.p_value, title.as_ptr(), out) })
 }
 
 /// The local and the global procedures of a variable selection, for the `num_plot` most used features

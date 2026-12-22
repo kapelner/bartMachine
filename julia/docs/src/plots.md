@@ -47,6 +47,9 @@ residuals = y .- fitted
 shapiro_wilk(residuals)
 ```
 
+[`check_assumption_error_normality`](@ref) and [`check_assumption_homoskedasticity`](@ref) make the first two of these plots themselves, of the residuals of the
+model at its training data, as the `figure` of their result.
+
 ```@example plots
 inclusion = replicate_inclusion(X, y; num_replicates = 3, options..., num_samples = 200)
 plot_var_importance(inclusion)

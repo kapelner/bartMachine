@@ -27,6 +27,18 @@ enum ModelKind: int
     case MulticlassProbitIndependent = 21;
     /** MulticlassModel: the multinomial probit with correlated utilities */
     case MulticlassProbit = 22;
+    /** ExtendedModel with covariates that enter linearly */
+    case LinearPart = 30;
+    /** ExtendedModel with random intercepts of groups */
+    case RandomIntercepts = 31;
+    /** ExtendedModel of an ordinal response */
+    case Ordinal = 32;
+    /** ExtendedModel whose noise depends on the predictors */
+    case Heteroskedastic = 33;
+    /** BcfModel: a Bayesian causal forest (R's bart_machine_bcf()) */
+    case Bcf = 34;
+    /** ExtendedModel of censored responses */
+    case Censored = 35;
 
     /** The engine's name of the kind, which is R's, such as "competing_risks". */
     public function label(): string

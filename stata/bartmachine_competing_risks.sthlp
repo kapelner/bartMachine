@@ -49,8 +49,11 @@ The output ends with what R's {cmd:print()} shows of the model, line for line, f
 
 {title:Postestimation}
 
-{phang}{cmd:predict} takes the options of {helpb bartmachine_survival}: {cmd:rmst}, {cmd:credible}, {cmd:median}, {cmd:survival(#)}.
-The cumulative incidence of each type of event is not offered by {cmd:predict}; the Python package {cmd:bartmachine} has it.{p_end}
+{phang}{cmd:predict} takes the options of {helpb bartmachine_survival}: {cmd:rmst}, {cmd:credible}, {cmd:median}, {cmd:survival(#)}.{p_end}
+{phang}{cmd:predict} {newvar}{cmd:, incidence(#)} [{opt cause(#)}]: the cumulative incidence of a cause (default 1) up to the #th time of the grid{p_end}
+{phang}{cmd:predict} {it:lower upper}{cmd:, credible survival(#)} or {cmd:credible incidence(#)} [{opt cause(#)}]: the credible interval of either{p_end}
+{phang}{helpb bartmachine_curves}: all curves, of the observations and on average{p_end}
+{phang}{helpb bartmachine_hazard_ratio}: the hazard ratio of two sets of observations{p_end}
 
 
 {title:Examples}

@@ -14,6 +14,14 @@ Also: `cross_validate/3` takes a grid as a list of its points (`[#{nu => 3, q =>
 
 Added since the first draft:
 
+- Multiclass models: `partial_dependence/4,5` (R's `pd_plot()`), `var_importance/1,2` (`investigate_var_importance()`) and `permutation_test/3`
+  (`cov_importance_test()`, for a response of more than two classes), with their plots by `plot_partial_dependence/4`, `plot_var_importance/2` and
+  `plot_permutation_test/2`. `check_assumption_error_normality/1` also of a regression of `fit_extended/3`.
+- R's checks of the assumptions about the noise: `check_assumption_homoskedasticity/2,3`, `check_assumption_independence/2` and
+  `check_assumption_error_normality/1,2`. The first and the last give R's plot as `figure` unless the option `plot` is `false`.
+- `summary_values/1,2`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance/1` and `tidy/1,2` of R's generics, `tidy/1,2`
+  and `augment/2` of a causal model; `build_info/0` (`bart_machine_build_info()`).
+- With `verbose => true`, `fit_extended/3`, `fit_ordinal/4` and `fit_bcf/4` print R's messages too.
 - Every index is from 1, as Erlang counts (README, "Indexing"): `node_table/3` and `leaves/2` now number trees, nodes, daughters and split
   features from 1 (the root is node 1; depth stays 0 at the root), and the `record_subject` of `fit_results/1` and `recurrent_events/5` is from
   1. Samples, convergence rows and fold labels were already from 1.
@@ -67,3 +75,10 @@ Added since the first draft:
 - `split_counts/2` and `inclusion_proportions/2` with `count_trees`; `split_probabilities/1` and `split_concentrations/1` of the sparse prior;
   `projection_weights/4` with `regression_kludge`. Changed: `inclusion_proportions/1` of a model without any split gives `nan`, as in R, not 0.
 - `convergence_diagnostics/2,3` also of a multiclass model, with the class of every quantity and R's text.
+- `fit_extended/3` and `fit_ordinal/4`:
+  the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
+  `heteroskedastic`, or an ordered factor (probit or cumulative cloglog): `extended_info/1`, `extended_predictions/3`, `extended_classes/3`,
+  `linear_part/1`, `cutpoints/1`, `aft_survival/4`, `extended_trees/1`, `extended_fit_results/1`.
+- Bayesian causal forests, R's `bart_machine_bcf()`: `fit_bcf/4` with `default_bcf_options/0`, `bcf_info/1`, `bcf_summary/1`, `bcf_fit_results/1`,
+  `bcf_effects/3`. `load_any/1`, `kind/1`, `summary/1`, `print/1`, `save/2` and `to_binary/1` take both (kinds 30 to 35 of the model file).
+- `fit_cv/3` with `verbose => true` also prints what R prints of the model that it builds with the chosen setting.

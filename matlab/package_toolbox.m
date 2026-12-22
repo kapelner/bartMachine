@@ -1,11 +1,11 @@
 function file = package_toolbox(outputFolder)
-%PACKAGE_TOOLBOX Packages the bartmachine toolbox into bartmachine-<version>.mltbx for File Exchange (MATLAB R2023a or later).
+%PACKAGE_TOOLBOX Packages the bartmachine toolbox into bartmachine-<version>.mltbx for the GitHub release (MATLAB R2023a or later).
 %   FILE = PACKAGE_TOOLBOX writes build/bartmachine-<version>.mltbx; PACKAGE_TOOLBOX(FOLDER) writes it into FOLDER. The version is that of
 %   +bartmachine/version.m. The engine must have been copied first (python3 ../bindings/vendor.py engine).
 %
-%   The toolbox holds sources only: File Exchange refuses toolboxes that contain MEX or other binary files, so users run make once after
-%   installing (a C++17 compiler is needed). The prebuilt MEX files go to the GitHub release as separate zips
-%   (.github/workflows/release-matlab.yml). In it: +bartmachine (no MEX file), make.m, src/, engine/, tests/, doc/GettingStarted.m,
+%   The toolbox holds sources only, one file for every platform, so users run make once after installing (a C++17 compiler is needed). It is
+%   published only as a GitHub release of the repository (tag matlab-vX.Y.Z, .github/workflows/release-matlab.yml), to which the prebuilt MEX
+%   files go as separate zips. In it: +bartmachine (no MEX file), make.m, src/, engine/, tests/, doc/GettingStarted.m,
 %   Contents.m, README.md, CHANGELOG.md, TESTED.md and LICENSE. Not in it: the vignette and its helpers (they need the repository), build/.
 %
 %   The identifier below was generated once (2026-12-18) and must never change: it is how MATLAB knows that a new .mltbx is a new version

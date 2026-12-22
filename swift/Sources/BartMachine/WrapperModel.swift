@@ -23,6 +23,18 @@ public enum ModelKind: Int32, Sendable, CaseIterable {
     case multiclassProbitIndependent = 21
     /// ``MulticlassModel``: the multinomial probit with correlated utilities.
     case multiclassProbit = 22
+    /// ``ExtendedModel`` with covariates that enter linearly.
+    case linearPart = 30
+    /// ``ExtendedModel`` with random intercepts of groups.
+    case randomIntercepts = 31
+    /// ``ExtendedModel`` of an ordinal response.
+    case ordinal = 32
+    /// ``ExtendedModel`` whose noise depends on the predictors.
+    case heteroskedastic = 33
+    /// ``BcfModel``: a Bayesian causal forest (R's `bart_machine_bcf()`).
+    case bcf = 34
+    /// ``ExtendedModel`` of censored responses.
+    case censored = 35
 
     /// The engine's name of the kind, which is R's, such as `competing_risks`.
     public var label: String { String(cString: bart_kind_name(rawValue)) }
@@ -219,6 +231,10 @@ public enum SavedModel {
     case wrapper(WrapperModel)
     /// Three or more classes.
     case multiclass(MulticlassModel)
+    /// More than trees: a linear part, random intercepts, censored or ordinal responses, heteroskedastic noise.
+    case extended(ExtendedModel)
+    /// A Bayesian causal forest.
+    case bcf(BcfModel)
 
     /// Which kind of model it is.
     public var kind: ModelKind {
@@ -226,6 +242,8 @@ public enum SavedModel {
         case .bart(let model): return model.kind
         case .wrapper(let model): return model.kind
         case .multiclass(let model): return model.kind
+        case .extended(let model): return model.kind
+        case .bcf(let model): return model.kind
         }
     }
 }

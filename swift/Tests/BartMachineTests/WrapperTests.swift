@@ -344,6 +344,60 @@ final class MulticlassTests: XCTestCase {
         }
     }
 
+    func testTheSummaryValuesAreRs() throws {
+        for method in Self.methods {
+            let model = try MulticlassModel.fit(try r.table(0..<r.rows), try Response.classes(y), options: r.options, multiclassOptions: options(method),
+                                                run: RunOptions(threads: 2))
+            let summary = try model.summaryValues()
+            try sameSummary(try checksNumbers("multiclass"), "summary_\(method)", summary)
+            XCTAssertEqual([summary.predType, summary.multiclassMethod], ["multiclass", method])
+            XCTAssertEqual(summary.classes, ["hi", "lo", "mid"])
+        }
+    }
+
+    /// pd_plot(), investigate_var_importance() and cov_importance_test() of a multiclass model, against bindings/reference/checks/multiclass.txt
+    func testTheStudiesAreRs() throws {
+        let want = try checksNumbers("multiclass"), data = try r.table(0..<r.rows), response = try Response.classes(y), two = RunOptions(threads: 2)
+        func drawn(_ figure: Figure, _ text: String) throws {
+            XCTAssertGreaterThan(try figure.png(width: 400, height: 300).count, 1000)
+            XCTAssertTrue(try figure.json().contains(text), text)
+        }
+        func same(_ name: String, _ got: PermutationTest) {
+            XCTAssertEqual(want["\(name).fit"], [got.fit], name)
+            XCTAssertEqual(want["\(name).permuted_fits"], got.permutedFits, name)
+            XCTAssertEqual(want["\(name).p_value"], [got.pValue], name)
+        }
+        for (method, forests) in [("sequential", ["lo vs later", "mid vs later"]), ("probit_independent", ["hi", "lo", "mid"]), ("probit", ["hi", "mid"])] {
+            let values = try XCTUnwrap(want["pd_\(method).values"])
+            let model = try MulticlassModel.fit(data, response, options: r.options, multiclassOptions: options(method), run: two)
+            for (threads, m) in [(1, model), (3, try MulticlassModel(serialized: try model.serialized()))] {
+                let averages = try m.partialDependence(data, feature: "x1", values: values, threads: threads)
+                XCTAssertEqual(m.classLabels.flatMap { averages[$0]!.values }, want["pd_\(method).draws"], method)
+                for trees in [false, true] {
+                    let name = (trees ? "importance_trees_" : "importance_") + method, importance = try m.variableImportance(countTrees: trees)
+                    let order = try XCTUnwrap(want["\(name).term"]).map { Int($0) }
+                    XCTAssertEqual(order.count, importance.featureNames.count)
+                    XCTAssertEqual(order.map { importance.mean[$0] }, want["\(name).mean"], name)
+                    XCTAssertEqual(order.flatMap { j in forests.indices.map { importance.byForest[$0, j] } }, want["\(name).by_forest"], name)
+                    XCTAssertEqual(importance.forests, forests)
+                    try drawn(try Plots.variableImportance(importance, numPlot: 2), importance.featureNames[order[0]])
+                }
+            }
+            try drawn(try Plots.partialDependence(model, data: data, feature: "x1", values: values, confLevel: 0.9, threads: 2), "mid")
+            XCTAssertThrowsError(try model.partialDependence(data, feature: "x9", values: values))
+            let one = try MulticlassModel.permutationTest(data, response, options: r.options, multiclassOptions: options(method), columns: ["g"],
+                                                          numPermutations: 7, run: two)
+            same("test_g_\(method)", one)
+            same("test_all_\(method)", try MulticlassModel.permutationTest(data, response, options: r.options, multiclassOptions: options(method),
+                                                                          numPermutations: 7, run: RunOptions(threads: 1)))
+            if method == "probit_independent" { // the default method
+                same("test_g_\(method)", try Bart.permutationTest(data, response, options: r.options, columns: ["g"], numPermutations: 7, run: two))
+                XCTAssertThrowsError(try Bart.permutationTest(data, response, options: r.options, columns: ["g"], numPermutations: 7, stopAlpha: 0.05, run: two))
+            }
+            try drawn(try Plots.multiclassPermutationTest(one, title: "a test of g"), "a test of g")
+        }
+    }
+
     func testPlainFitsOfMoreClassesAreMulticlass() throws {
         XCTAssertEqual(MulticlassOptions().method, .probitIndependent)
         guard case .multiclass(let model) = try Bart.fit(try r.table(0..<r.rows), try Response.classes(y), options: r.options, run: RunOptions(threads: 1)) else {

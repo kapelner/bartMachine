@@ -17,6 +17,8 @@ classdef MulticlassModel < handle
     %     predictClass       - the most probable class of each row
     %     posterior          - every draw of the probabilities: rows x draws x classes
     %     credibleIntervals  - rows x 2 x classes
+    %     partialDependence, plotPartialDependence - the average probability of every class as a feature varies
+    %     varImportance      - the share of the splits of every forest on each feature
     %     convergenceDiagnostics - R-hat, ESS and Geweke z of the leaves and of the class probabilities
     %     errors             - counts, misclassified, brier and log_loss of probabilities for classes
     %     summary            - R's summary() text of the model (disp shows it)
@@ -98,6 +100,47 @@ classdef MulticlassModel < handle
             ends = bartmachine.internal.bartmex('mintervals', obj.Id, bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose), call.NumThreads, call.ConfLevel);
         end
 
+        function draws = partialDependence(obj, X, feature, values, varargin)
+            %PARTIALDEPENDENCE The average probability of every class over the rows of X if a feature had each of the values in all of them.
+            %   draws = PARTIALDEPENDENCE(model, X, feature, values) is numel(values) x NumSamples x classes, as R's pd_plot() of such a model has them.
+            %   feature is a name or a number (from 1) of Features. 'NumThreads'.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', []));
+            which = bartmachine.internal.columnNumbers(feature, obj.Features, 'feature');
+            if ~isscalar(which), bartmachine.internal.fail('one feature must be given'); end
+            if ~(isnumeric(values) && isreal(values)), error('bartmachine:type', 'the values must be numbers'); end
+            draws = bartmachine.internal.bartmex('mpartial', obj.Id, bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, which, double(values(:)));
+        end
+
+        function [fig, ax] = plotPartialDependence(obj, X, feature, values, varargin)
+            %PLOTPARTIALDEPENDENCE The partial dependence of the class probabilities on a feature (R: pd_plot), a panel per class.
+            %   PLOTPARTIALDEPENDENCE(model, X, feature, values) draws the average probability over the rows of X at each of the values, with a
+            %   credible interval ('ConfLevel', 0.95 by default). 'NumThreads'. R takes quantiles of the feature as the values:
+            %       values = unique(quantile(x, [0.05 0.1:0.1:0.9 0.95]));
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95));
+            draws = obj.partialDependence(X, feature, values, 'NumThreads', call.NumThreads);
+            which = bartmachine.internal.columnNumbers(feature, obj.Features, 'feature');
+            a = struct('values', double(values(:)), 'averages', draws(:), 'num_samples', obj.NumSamples, 'conf_level', call.ConfLevel, ...
+                       'feature', obj.Features{which}, 'class_labels', {classTexts(obj)});
+            json = bartmachine.internal.utf8text(bartmachine.internal.bartmex('figure', 'multiclass_partial_dependence', a));
+            [fig, ax] = bartmachine.internal.drawFigure({json}, 1);
+        end
+
+        function result = varImportance(obj, varargin)
+            %VARIMPORTANCE How much of the splits each feature gets (R: investigate_var_importance of a model of more than two classes).
+            %   result = VARIMPORTANCE(model) gives result.Features, result.ByForest (forests x features: the share of each feature among the splits of
+            %   every forest), their average result.Mean, and result.Forests, the name of every forest: its class, followed by " vs later" for the
+            %   sequential method. As in R no models are fitted again, so there is no standard deviation; a loaded model works too.
+            %   'CountTrees', true counts the trees that use a feature and not its splits. bartmachine.plot(result) draws the averages, largest first.
+            call = bartmachine.internal.ownOptions(varargin, struct('CountTrees', false));
+            r = bartmachine.internal.bartmex('minclusion', obj.Id, logical(call.CountTrees));
+            count = numel(obj.Features);
+            names = classTexts(obj);
+            forests = names(r.forest_class + 1);
+            if strcmp(obj.Method, 'sequential'), forests = strcat(forests, {' vs later'}); end
+            result = struct('Features', {obj.Features}, 'Forests', {reshape(forests, [], 1)}, 'ByForest', reshape(r.by_forest, [], count), ...
+                            'Mean', reshape(r.mean, 1, []), 'Plot', struct('Kind', 'multiclass_var_importance'));
+        end
+
         function e = errors(obj, y, probabilities)
             %ERRORS The errors of probabilities (rows x classes) for the classes y: counts (actual by predicted), misclassified, brier, log_loss.
             if iscell(obj.Classes)
@@ -127,6 +170,14 @@ classdef MulticlassModel < handle
             %   the training data, the time it took and the in-sample confusion matrix. A loaded model has no in-sample information, as in R.
             %   disp(model), and typing the model's name, show it.
             text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('msummary', obj.Id));
+        end
+
+        function s = summaryValues(obj)
+            %SUMMARYVALUES The numbers of summary as a struct with the names of the list that R's summary() returns: version, pred_type, multiclass_method,
+            %   classes, n, num_trees, num_burn_in, num_samples, time_to_build (seconds) and, of a model that was not loaded, confusion_matrix (actual by
+            %   predicted, the shares of errors in the margins). NaN: a loaded model does not know it.
+            s = bartmachine.internal.summaryList(bartmachine.internal.bartmex('msummary_values', obj.Id), 'pred_type', 'multiclass', ...
+                                                 'multiclass_method', obj.Method, 'classes', {obj.Classes});
         end
 
         function r = fitResults(obj)
@@ -163,6 +214,17 @@ classdef MulticlassModel < handle
                 return
             end
             fprintf('%s', obj.summary());
+        end
+    end
+
+    methods (Access = private)
+        function names = classTexts(obj)
+            % The classes as texts, as R prints them
+            if iscell(obj.Classes)
+                names = reshape(obj.Classes, [], 1);
+            else
+                names = arrayfun(@(v) bartmachine.internal.labelText(v), reshape(obj.Classes, [], 1), 'UniformOutput', false);
+            end
         end
     end
 

@@ -34,6 +34,10 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 Gives the average prediction over the observations if {it:feature} had each of several values in all of them, with a credible interval, as R's pd_plot(). For a classification it is on the probit scale. {it:feature} is one of {cmd:e(features)}: a numeric predictor, or the indicator of a level of a factor ({it:varname}{cmd:_}{it:level}).
 
 {pstd}
+After a model of three or more classes the averages are of the probability of every class, and {cmd:r(pd)} has the rows of the first class, then those of the second, ...
+with the column {cmd:class}, the number of the class in {cmd:e(classes)}; {cmd:bartmachine_graph pd} draws a graph per class.
+
+{pstd}
 Without {opt values()}, a numeric predictor is evaluated at its quantiles 5%, 10%, 20%, ..., 90%, 95% in these observations (as R does) and an indicator at 0 and 1. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used. Observations that the model cannot predict (a missing predictor, without {opt usemissing}) are left out.
 
 {pstd}
@@ -62,7 +66,7 @@ Not run in Stata (see the note at the top).{p_end}
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:r(feature)}}the feature{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
-{synopt:{cmd:r(pd)}}values by {cmd:value}, {cmd:mean}, {cmd:lower}, {cmd:upper}{p_end}
+{synopt:{cmd:r(pd)}}values by {cmd:value}, {cmd:mean}, {cmd:lower}, {cmd:upper} (and {cmd:class}){p_end}
 
 
 {title:Also see}

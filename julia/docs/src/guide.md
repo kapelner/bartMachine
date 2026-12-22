@@ -379,6 +379,15 @@ sequential = fit(BartMulticlassModel, X, level; method = :sequential, class_orde
 class_order(sequential), round(fit_results(sequential).misclassified[1]; digits = 3)
 ```
 
+[`var_importance`](@ref) of such a model is the share of every feature in the splits of each forest, [`partial_dependence`](@ref) gives the probability of
+every class along a feature, and [`permutation_test`](@ref) takes a response of several classes too (its fits are Brier scores).
+
+```@example guide
+importance = var_importance(multi)
+draws = partial_dependence(multi, X, "x1", [0.2, 0.5, 0.8])        # values × draws × classes
+plot_partial_dependence([0.2, 0.5, 0.8], draws, "x1"; classes = class_names(multi))
+```
+
 ## Speed, threads and stopping
 
 - The chains run in parallel on the engine's own threads, `num_threads` of them: by default as many as the machine has, whatever `julia --threads`

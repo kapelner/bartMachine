@@ -45,6 +45,8 @@ assert set(labels) <= {"high", "low"} and np.all((0 <= p_high) & (p_high <= 1))
 y3 = np.array(["low", "mid", "high"])[np.minimum(2, (3 * X.x1).astype(int))]
 fit3 = bartmachine.fit(X.iloc[train], y3[train], seed=1, num_trees=20)
 assert np.allclose(fit3.predict(X.iloc[test]).sum(axis=1), 1)
+print(fit3.var_importance().mean)                          # which features split; .figure() / .plot() draws it
+fit3.partial_dependence(X.iloc[train], "x1", [0.2, 0.8])   # values x draws x classes; plot_partial_dependence draws it
 ```
 
 ## 3. Tuning by cross-validation
@@ -95,6 +97,16 @@ print(c)
 if c.rhat > 1.05:
     print("not converged: raise num_burn_in and num_samples")
 print(fit_chains.convergence_diagnostics(X.iloc[train]))     # R's text; a model of three or more classes has it too
+```
+
+The assumptions about the noise (R's `check_assumption_*()`), where a small p-value speaks against them, and the numbers of R's `summary()`, `tidy()` and `glance()`:
+
+```python
+print(fit_chains.check_assumption_homoskedasticity(X.iloc[train], num_permutations=19, seed=1))         # constant variance
+print(fit_chains.check_assumption_independence(groups=X.g.iloc[train], bart_permutations=19, seed=1))   # also order= and coordinates=
+print(fit_chains.check_assumption_error_normality().p_values)
+print(fit_chains.summary_values()["rmse"], fit_chains.glance()["r.squared"])
+print(pd.DataFrame(fit_chains.tidy()).head(3))
 ```
 
 ## 6. Partial dependence
@@ -164,4 +176,29 @@ amount = np.where(rng.uniform(size=n) < 1 / (1 + np.exp(-(2 * X.x1 - 1) * 2)), n
 hurdle = bartmachine.fit_hurdle(X.iloc[train], amount[train], seed=1, num_trees=50)
 hp = hurdle.predict(X.iloc[test])                  # E(y | x) with intervals, prob_zero, the positive mean
 assert np.all((0 <= hp["prob_zero"]) & (hp["prob_zero"] <= 1))
+```
+
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
+
+R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
+
+```python
+grouped = bartmachine.fit(X.iloc[train], y[train], linear_covariates=["x2"], random_intercepts="g", seed=1, num_trees=50)
+print(grouped.linear_part()["beta"].mean(axis=0))              # the coefficient of x2; also random_intercepts and tau_sq
+gp = grouped.predict(X.iloc[test])                             # mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+assert np.all(gp["prediction_lower"] <= gp["lower"])
+aft = bartmachine.fit(X, np.log(obs_time), censored=event == 0, seed=1, num_trees=50)       # an accelerated failure time model
+assert aft.aft_survival(X.iloc[test], [5, 10, 20])["survival_mean"].shape == (3, len(test))
+ordered = bartmachine.fit_ordinal(X.iloc[train], y3[train], ["low", "mid", "high"], seed=1, num_trees=50)   # the levels from the lowest
+assert np.allclose(ordered.predict(X.iloc[test])["class_probs"].sum(axis=1), 1) and ordered.cutpoints().shape[1] == 2
+print(ordered.predict_class(X.iloc[test[:5]]))                 # fit() does the same with an ordered pandas categorical
+```
+
+## 13. A Bayesian causal forest
+
+```python
+forest = bartmachine.fit_bcf(X, z, y_obs, seed=1, num_trees=50, num_effect_trees=20, num_burn_in=250)   # defaults: 200 and 50 trees, 500
+print(forest)                                                  # R's print() of a bart_machine_bcf
+print(forest.estimates)                                        # ATE, ATT, ATC: estimate, sd, lower, upper, n
+assert len(forest.predict(X.iloc[test])["cate_mean"]) == len(test)
 ```

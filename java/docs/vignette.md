@@ -775,7 +775,7 @@ draws of the trees, that split on it; `inclusionProportions()` gives them for on
 builds. `Plots.variableImportance` draws the averages with 95% confidence intervals:
 
 ```java
-VariableImportance replicates = Bart.variableImportance(x, Response.numeric(y), cvOptions, 19, false, run);
+VariableImportance replicates = Bart.variableImportance(x, Response.numeric(y), cvOptions, 19, cvOptions.numTrees(), false, run);
 double[][] shares = new double[20][];
 shares[0] = bartMachineCv.inclusionProportions();
 for (int r = 0; r < 19; r++) {
@@ -792,7 +792,7 @@ predictor, the trees that use it in at least one splitting rule, a predictor tha
 once:
 
 ```java
-VariableImportance byTrees = Bart.variableImportance(x, Response.numeric(y), cvOptions, 5, true, run);
+VariableImportance byTrees = Bart.variableImportance(x, Response.numeric(y), cvOptions, 5, cvOptions.numTrees(), true, run);
 double[] meanByTrees = byTrees.mean();
 IntStream.range(0, meanByTrees.length).boxed().sorted((a, b) -> Double.compare(meanByTrees[b], meanByTrees[a])).limit(5)
         .forEach(j -> System.out.print(byTrees.featureNames().get(j) + " " + Report.round(meanByTrees[j], 3) + "  "));
@@ -1141,7 +1141,7 @@ DataTable xIt = interTrain.without("y").table();
 double[] yIt = interTrain.numbers("y");
 BartOptions itOptions = BartOptions.builder().numChains(4).seed(1).build();
 BartModel bartMachineIt = BartModel.fit(xIt, Response.numeric(yIt), itOptions, run);
-Interactions others = Bart.interactions(xIt, Response.numeric(yIt), itOptions, 24, run);
+Interactions others = Bart.interactions(xIt, Response.numeric(yIt), itOptions, 24, itOptions.numTrees(), run);
 int[][] own = bartMachineIt.interactionCounts();
 int p = own.length;
 double[][] mean = new double[p][p], sd = new double[p][p];

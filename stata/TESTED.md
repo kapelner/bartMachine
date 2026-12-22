@@ -17,6 +17,7 @@ these sessions only for the tests, to compare numbers.
 | `wrappers` | causal, survival, competing risks and hurdle models of `bindings/reference/wrappers`: the bytes of each `.bart`, and `predict` equal to its `_predictions.txt`; saved and used again |
 | `diagnostics` | convergence diagnostics, the early stop of the permutation test, the linearity test, the nodes and the projection weights, equal to `bindings/reference/nodes` and R's `print()` |
 | `studies` | `bartmachine_fit_cv` over the grid and by each search, `bartmachine_cv`, `bartmachine_select_cv`, the shares of trees and the split probabilities, the scaled projection weights (to 1e-10), `bartmachine_leaves`, `bartmachine_dummify`, and the diagnostics and cross-validation of three classes, equal to `bindings/reference/studies` and `nodes`; the texts of `verbose` |
+| `extended` | the models with more than trees and causal forests of `bindings/reference/extended`, recurrent events and the curves of `wrappers`, and `bartmachine_hazard_ratio` |
 | `recipes` | the recipes of the Agent Skill (`skills/bartmachine/references/recipes_stata.md`) from start to end |
 | `native` | what a plugin has to show: models outlive `clear all`, `discard` and `program drop _all`; value labels, strings, strLs and `.a` to `.z`; `if` and `in`; no variable is left behind; 1,200 new variables and a 200 x 200 matrix; the return codes of errors |
 | `setup`, `setup_missing` | `bartmachine, setup` with the plugin, and what the commands say without it (r(601)) |
@@ -25,9 +26,8 @@ these sessions only for the tests, to compare numbers.
 | `vignette` | `bartmachine_vignette.do` from start to end, its numbers compared with R's by `vignette_run.py --compare-dump` |
 
 All pass, last run on 2026-12-22. The vignette runs to its end, and all 72 of its compared numbers equal R's (`bindings/vignette/r_outputs.txt`). It downloads a data
-set. `scripts/dev/run test-lang stata` runs it from a copy of the checkout without `scripts/vignette`, which its comparison imports, so there the comparison
-fails: it was made in the checkout, from the numbers that Stata wrote in that run, and the last run of `test-lang` left the vignette out
-(`BARTMACHINE_STATA_SKIP=vignette`).
+set. `scripts/dev/run test-lang stata` runs all of them, on a machine with Stata. `bartmachine_check`, `bartmachine_summary` and `generate()` of `bartmachine_causal` are
+compared with `bindings/reference/checks` without Stata (`test_checks.py`); in Stata the first two run in `example` and `recipes`.
 
 ## Run without Stata
 

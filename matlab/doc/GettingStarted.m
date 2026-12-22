@@ -116,7 +116,8 @@ plotConvergenceDiagnostics(model);
 %%
 % The assumptions about the errors, normality and equal variance, are checked with the residuals:
 
-plotErrorAssumptions(model, X(train, :), y(train));
+normality = checkAssumptionErrorNormality(model);
+variance = checkAssumptionHomoskedasticity(model, X(train, :), 'Tests', {'breusch_pagan', 'white'});
 
 %%
 

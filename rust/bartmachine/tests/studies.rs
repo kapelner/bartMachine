@@ -395,8 +395,26 @@ fn verbose_prints_what_r_prints() {
         };
         (between(output.stdout), between(output.stderr))
     };
-    for what in ["regression.fit", "regression.cv", "regression.cv_random", "classification.fit", "classification.cv", "classification.cv_random", "multiclass.fit", "multiclass.cv"] {
+    for what in ["regression.fit", "classification.fit", "multiclass.fit"] {
         assert_eq!(said(what, true), (texts[what].clone(), String::new()), "{what}");
+    }
+    // after the lines of the cross-validation, those of the model that is built with the chosen setting (that of cv has the 10 trees of the reference's fit)
+    for (what, trees, cuts) in [
+        ("regression.cv", 10, 0),
+        ("regression.cv_random", 8, 0),
+        ("classification.cv", 5, 0),
+        ("classification.cv_random", 5, 20),
+        ("multiclass.cv", 10, 0),
+    ] {
+        let (kind, _) = what.split_once('.').unwrap();
+        let fit = if kind == "multiclass" {
+            texts["multiclass.fit"].clone()
+        } else {
+            let case = Case::new(kind);
+            let options = case.options().num_trees(trees).num_cuts(cuts);
+            options.fit_messages(&case.table(case.rows()), case.response()).unwrap().trim_end_matches('\n').to_string()
+        };
+        assert_eq!(said(what, true), (format!("{}\n{fit}", texts[what]), String::new()), "{what}");
     }
     for what in ["regression.new_data", "classification.new_data"] {
         assert_eq!(said(what, true), (String::new(), texts[what].clone()), "{what}");

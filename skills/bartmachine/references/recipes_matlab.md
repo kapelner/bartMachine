@@ -47,6 +47,10 @@ three = {'low'; 'mid'; 'high'};
 three = three(min(3, 1 + floor(3 * X.x1)));
 multi = bartmachine.fit(Xtr, three(train), 'Seed', 1, 'NumTrees', 20);
 assert(all(abs(sum(predict(multi, Xte), 2) - 1) < 1e-9))
+importance = varImportance(multi);                                           % importance.Mean: the shares of the splits, averaged over the forests
+pd = partialDependence(multi, Xtr, 'x1', [0.1 0.5 0.9]);                      % values x draws x classes; plotPartialDependence draws it
+tested = bartmachine.permutationTest(Xtr, three(train), 'Columns', 'x1', 'NumPermutations', 9, 'Seed', 1, 'NumTrees', 20);   % tested.PValue
+assert(abs(sum(importance.Mean) - 1) < 1e-9 && size(pd, 3) == 3 && tested.PValue <= 1)
 ```
 
 ## 3. Tuning by cross-validation
@@ -94,6 +98,16 @@ chains = bartmachine.fit(Xtr, y(train), 'Seed', 1, 'NumChains', 4);
 c = convergence(chains);                                                     % R-hat and effective sample sizes
 if c.Rhat > 1.05, disp('not converged: raise NumBurnIn and NumSamples'), end
 disp(convergenceDiagnostics(chains, Xtr))                                    % R's text; a model of three or more classes has it too
+```
+
+The assumptions about the noise (R's `check_assumption_*()`), where a small p-value speaks against them, and the numbers of R's `summary()`, `tidy()` and `glance()`:
+
+```matlab
+check = checkAssumptionHomoskedasticity(chains, Xtr, 'NumPermutations', 19, 'Seed', 1, 'Plot', false);  disp(check.Table)     % constant variance
+check = checkAssumptionIndependence(chains, 'Groups', Xtr.g, 'BartPermutations', 19, 'Seed', 1);  disp(check.Table)   % also 'Order', 'Coordinates'
+check = checkAssumptionErrorNormality(chains, 'Plot', false);  disp(check.Table.p_value)   % by default this and the first draw the residuals
+values = summaryValues(chains);  row = glance(chains);  used = tidy(chains);
+fprintf('%g %g %s\n', values.rmse, row.r_squared, used.term{1});
 ```
 
 ## 6. Partial dependence
@@ -164,4 +178,31 @@ amount = (rand(n, 1) < 1 ./ (1 + exp(-2 * (2 * X.x1 - 1)))) .* exp(1 + X.x2 + 0.
 hurdle = bartmachine.fitHurdle(Xtr, amount(train), 'Seed', 1, 'NumTrees', 50);
 h = predict(hurdle, Xte);                                                    % E(y | x) with intervals, prob_zero, the positive mean
 assert(all(h.prob_zero >= 0 & h.prob_zero <= 1))
+```
+
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
+
+R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
+
+```matlab
+grouped = bartmachine.fitExtended(Xtr, y(train), 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', 'Seed', 1, 'NumTrees', 50);
+part = linearPart(grouped);
+fprintf('coefficient of x2: %.2f\n', mean(part.beta));                         % also random_intercepts and tau_sq
+r = predict(grouped, Xte);                                                    % mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+assert(all(r.prediction_lower <= r.lower))
+aft = bartmachine.fitExtended(X, log(observedTime), 'Censored', event == 0, 'Seed', 1, 'NumTrees', 50);      % an accelerated failure time model
+curves = aftSurvival(aft, Xte, [5 10 20]);
+assert(isequal(size(curves.survival_mean), [3 numel(test)]))
+ordered = bartmachine.fitOrdinal(Xtr, three(train), 'Levels', {'low', 'mid', 'high'}, 'Seed', 1, 'NumTrees', 50);   % from the lowest to the highest
+r = predict(ordered, Xte);
+assert(all(abs(sum(r.class_probs, 2) - 1) < 1e-9) && size(cutpoints(ordered), 2) == 2)
+```
+
+## 13. A Bayesian causal forest
+
+```matlab
+forest = bartmachine.fitBcf(X, z, observed, 'Seed', 1, 'NumTrees', 50, 'NumEffectTrees', 20, 'NumBurnIn', 250);  % defaults: 200 and 50 trees, 500
+disp(estimates(forest))                                                       % ATE, ATT, ATC: estimate, sd, lower, upper, n (R's bart_machine_bcf)
+effects = predict(forest, Xte);
+assert(numel(effects.cate_mean) == numel(test))
 ```

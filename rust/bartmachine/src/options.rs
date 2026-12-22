@@ -98,6 +98,13 @@ impl Default for Options {
         // SAFETY: all its members are numbers and pointers, for which zero is a value
         let mut o: ffi::bart_options = unsafe { std::mem::zeroed() };
         unsafe { ffi::bart_options_default(&mut o, std::mem::size_of::<ffi::bart_options>()) };
+        Options::from_raw(&o)
+    }
+}
+
+impl Options {
+    /// Defaults that the engine gave
+    pub(crate) fn from_raw(o: &ffi::bart_options) -> Self {
         let size = |v: i32| v.max(0) as usize;
         Options {
             num_trees: size(o.num_trees),

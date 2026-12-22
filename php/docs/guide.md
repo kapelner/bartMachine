@@ -383,7 +383,7 @@ echo implode(', ', array_map(basename(...), glob("$folder/*.png"))), "\n";
 fit.png, x3.png
 ```
 
-`Plots` has the residual plots (`residuals()`), the plots of the sampler (`sigsqs()`, `acceptance()`, `treeNumNodes()`, `treeDepths()`),
+`Plots` has the residual plots (`residualsQq()`, `residualsVs()`; `checkAssumptionErrorNormality()` and `checkAssumptionHomoskedasticity()` make them too), the plots of the sampler (`sigsqs()`, `acceptance()`, `treeNumNodes()`, `treeDepths()`),
 `yVsYhat()`, `sigsqHistogram()`, `variableImportance()`, `interactions()`, `partialDependence()`, `rmseByNumTrees()`, `permutationTest()` and
 `variableSelection()`. In a web application, send `$figure->png(...)` with the header `Content-Type: image/png`.
 

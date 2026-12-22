@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_leaves} {ifin} [{cmd:,} {opt sample(#)} {opt same} {opt tree(#)} {opt generate(stub)}]
+{cmd:bartmachine_leaves} {ifin} [{cmd:using} {it:filename}] [{cmd:,} {opt sample(#)} {opt same} {opt tree(#)} {opt generate(stub)} {opt replace}]
 
 {synoptset 30}{...}
 {synopthdr}
@@ -24,6 +24,7 @@ report what fails, and what works, at
 {synopt:{opt same}}also which training observations are in the same leaf{p_end}
 {synopt:{opt tree(#)}}with {opt same}: of this tree only, from 1{p_end}
 {synopt:{opt generate(stub)}}keep the leaf in tree j in the new variable {it:stub}j{p_end}
+{synopt:{opt replace}}with {cmd:using}: overwrite the file{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
@@ -39,7 +40,8 @@ so a tree without splits has 0 everywhere); tree # here is the one with tree #-1
 {pstd}
 With {opt same}, {cmd:r(same_leaf)} has a row per observation and a column per training observation (the estimation sample of a fit in this session): the number of
 trees of the sample in which the two are in the same leaf or, with {opt tree(#)}, 1 if they are in that tree and else 0, which is what R's
-{cmd:node_prediction_training_data_indices()} says for that sample and tree.
+{cmd:node_prediction_training_data_indices()} says for that sample and tree. A matrix has at most 800 rows and columns: with {cmd:using} this table is
+written to a CSV file of the same rows and columns (t1, t2, ...), of any size, to be read with {cmd:import delimited}, and not to {cmd:r(same_leaf)}.
 
 {pstd}
 Observations with a missing predictor are left out if the model was fitted without {opt usemissing}; the variables of {opt generate()} are missing there.
@@ -64,6 +66,8 @@ Observations with a missing predictor are left out if the model was fitted witho
 {synopt:{cmd:r(sample)}}the posterior sample{p_end}
 {synopt:{cmd:r(num_rows)}}number of observations{p_end}
 {synopt:{cmd:r(num_trees)}}number of trees{p_end}
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:r(filename)}}with {cmd:using}: the file that was written{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
 {synopt:{cmd:r(leaves)}}the leaves (not stored if there are more than 800 rows or trees){p_end}
 {synopt:{cmd:r(same_leaf)}}with {opt same} (at most 800 rows and columns){p_end}

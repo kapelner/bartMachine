@@ -244,6 +244,44 @@ func (t *PermutationTest) Plot(classification bool, numRows int, title string) (
 	})
 }
 
+// PlotMulticlassPartialDependence draws what MulticlassModel.PartialDependence returned for feature at values, a panel per class with one scale.
+// classLabels are the model's ClassLabels.
+func PlotMulticlassPartialDependence(values []float64, averages NamedArray, classLabels []string, confLevel float64, feature string) (*Figure, error) {
+	d := averages.Dims
+	if len(d) != 3 || len(averages.Values) != d[0]*d[1]*d[2] {
+		return nil, invalid("the averages must have the dimensions values x draws x classes")
+	}
+	if err := sameLength(len(values), d[0]); err != nil {
+		return nil, err
+	}
+	if err := sameLength(len(classLabels), d[2]); err != nil {
+		return nil, err
+	}
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_multiclass_partial_dependence(s.numbers(values), C.int32_t(d[0]), s.numbers(averages.Values), C.int32_t(d[1]),
+			s.names(classLabels), C.int32_t(d[2]), C.double(confLevel), *s.names([]string{feature}), out))
+	})
+}
+
+// Plot draws the average shares over the forests of the numPlot most used features.
+func (v *MulticlassImportance) Plot(numPlot int) (*Figure, error) {
+	if err := sameLength(len(v.Features), len(v.Mean)); err != nil {
+		return nil, err
+	}
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_multiclass_var_importance(s.names(v.Features), s.numbers(v.Mean), C.int32_t(len(v.Features)), C.int32_t(numPlot), out))
+	})
+}
+
+// PlotMulticlass is Plot for the result of PermuteColumnsMulticlass. title is, for example, "bartMachine omnibus test for covariate importance
+// (multiclass)".
+func (t *PermutationTest) PlotMulticlass(title string) (*Figure, error) {
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_multiclass_permutation_test(C.double(t.Fit), s.numbers(t.PermutedFits), C.int32_t(len(t.PermutedFits)), C.double(t.PValue),
+			*s.names([]string{title}), out))
+	})
+}
+
 // Plot draws the local and the global procedures of the selection, for the numPlot most used features.
 func (v *SelectedVariables) Plot(numPlot int) (*Figure, error) {
 	if v.chosen == nil {

@@ -15,12 +15,13 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_weights} {ifin} [{cmd:,} {opt regressionkludge} {opt threads(#)}]
+{cmd:bartmachine_weights} {ifin} [{cmd:using} {it:filename}] [{cmd:,} {opt regressionkludge} {opt replace} {opt threads(#)}]
 
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
 {synopt:{opt regressionkludge}}R's regression_kludge: see below{p_end}
+{synopt:{opt replace}}with {cmd:using}: overwrite the file{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synoptline}
 
@@ -30,7 +31,8 @@ report what fails, and what works, at
 {pstd}
 R's {cmd:get_projection_weights()}: the weight of every training observation (the estimation sample of a fit in this session) in the
 prediction at each observation of {it:if} and {it:in} (by default the estimation sample), in {cmd:r(weights)}, a row per observation and a column
-per training observation. Each row sums to 1.
+per training observation. Each row sums to 1. A matrix has at most 800 rows and columns: with {cmd:using} the weights are written to a CSV file of the same rows and columns
+(t1, t2, ...), of any size, to be read with {cmd:import delimited}, and not to {cmd:r(weights)}.
 
 {pstd}
 {opt regressionkludge} multiplies the weights by the slope of the least-squares line of the predictions at these observations on the averages of the
@@ -51,6 +53,8 @@ training responses with the weights, as R's {cmd:regression_kludge = TRUE} (regr
 {synoptset 24 tabbed}{...}
 {p2col 5 24 28 2: Scalars}{p_end}
 {synopt:{cmd:r(num_rows)}}number of observations weighed{p_end}
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:r(filename)}}with {cmd:using}: the file that was written{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
 {synopt:{cmd:r(weights)}}the weights (at most 800 rows and columns){p_end}
 

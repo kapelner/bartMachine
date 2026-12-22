@@ -792,7 +792,7 @@ func (m *WrapperModel) Hurdle(ctx context.Context, x *Table, confLevel float64, 
 	})
 }
 
-// AnyModel is what LoadAny returns: a *Model (regression, classification), a *MulticlassModel or a *WrapperModel (the other kinds).
+// AnyModel is what LoadAny returns: a *Model (regression, classification), *MulticlassModel, *ExtendedModel, *BCFModel or *WrapperModel (the other kinds).
 type AnyModel interface {
 	Kind() Kind
 	Save(path string) error
@@ -800,7 +800,7 @@ type AnyModel interface {
 	Close() error
 }
 
-// LoadAny reads a model file of any kind, as KindOf tells it: a *Model, a *MulticlassModel or a *WrapperModel.
+// LoadAny reads a model file of any kind, as KindOf tells it, into the type of its kind (see AnyModel).
 func LoadAny(path string) (AnyModel, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -817,6 +817,20 @@ func UnmarshalAny(data []byte) (AnyModel, error) {
 	}
 	if kind == KindMulticlassSequential || kind == KindMulticlassProbitIndependent || kind == KindMulticlassProbit {
 		m := new(MulticlassModel)
+		if err := m.UnmarshalBinary(data); err != nil {
+			return nil, err
+		}
+		return m, nil
+	}
+	if kind == KindLinearPart || kind == KindRandomIntercepts || kind == KindOrdinal || kind == KindHeteroskedastic || kind == KindCensored {
+		m := new(ExtendedModel)
+		if err := m.UnmarshalBinary(data); err != nil {
+			return nil, err
+		}
+		return m, nil
+	}
+	if kind == KindBCF {
+		m := new(BCFModel)
 		if err := m.UnmarshalBinary(data); err != nil {
 			return nil, err
 		}

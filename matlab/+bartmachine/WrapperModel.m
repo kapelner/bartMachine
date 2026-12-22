@@ -88,10 +88,23 @@ classdef WrapperModel < handle
         function e = estimates(obj)
             %ESTIMATES Causal: R's $estimates, a struct with estimand (ATE, ATT, ATC), estimate, sd, lower, upper and n (a table in MATLAB).
             obj.need({'causal'}, 'estimates');
-            s = obj.summary();
-            e = struct('estimand', {{'ATE'; 'ATT'; 'ATC'}}, 'estimate', s.estimates(:, 1), 'sd', s.estimates(:, 2), 'lower', s.estimates(:, 3), ...
-                       'upper', s.estimates(:, 4), 'n', s.num_averaged(:));
-            if ~exist('OCTAVE_VERSION', 'builtin'), e = struct2table(e); end
+            e = bartmachine.internal.estimatesOf(obj.summary());
+        end
+
+        function t = tidy(obj, varargin)
+            %TIDY Causal: R's tidy(), the estimates under the names of broom (their dots are underscores): term, estimate, std_error, conf_low, conf_high and
+            %   n (a table in MATLAB). 'ConfLevel' is that of the intervals, by default the model's.
+            obj.need({'causal'}, 'tidy');
+            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', []));
+            t = bartmachine.internal.tidyEffects(obj.summary(), obj.confLevel(call));
+        end
+
+        function data = augment(obj, X, treatment)
+            %AUGMENT Causal: R's augment(), the training data X and treatment, which the model does not keep, with its results at each row.
+            %   The columns of X, then treatment, fitted (the mean of the unit's own arm), mu_0, mu_1, cate, cate_sd, cate_lower, cate_upper and
+            %   flagged (no overlap); R writes these with a dot before them. A table in MATLAB, in Octave a struct of columns. An error for a loaded model.
+            obj.need({'causal'}, 'augment');
+            data = bartmachine.internal.augmentEffects(obj.fitResults(), X, treatment);
         end
 
         function r = predict(obj, X, varargin)

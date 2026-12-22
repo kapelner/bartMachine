@@ -72,8 +72,12 @@ class ExtendedModel {
   // rmst_horizon; average_survival_mean, _lower, _upper (T); and with keep_draws median and rmst (n x num_samples). horizon: NaN for the last time.
   Results aft_survival(const Table& data, const std::vector<double>& times, bool log_scale, double horizon, double conf_level, bool keep_draws,
                        int num_threads) const;
+  // What R prints before the sampler starts, as bart::fit_messages(); ordinal: of fit_ordinal()
+  static std::string fit_messages(const Table& data, const ExtendedFitOptions& options, bool ordinal, const std::string& target_level = "1",
+                                  bool integer_response = false);
   // R's summary() (and print()) of the model
   std::string summary(const std::string& version) const;
+  Results summary_values() const;  // the numbers of the list that R's summary() returns, as BartModel::summary_values(); ordinal: misclassification_error
   std::string new_data_warning(const Table& data) const;
   // In the program that built the model (else empty): in_sample_mean (n) and, ordinal, class_probs (n x K), class (n), misclassification_error
   const Results& fit_results() const;
@@ -107,6 +111,7 @@ class BcfModel {
   // treatment: 0 or 1 per row, both present; the covariates must not miss values
   static BcfModel fit(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
                       const ShareDone& progress = nullptr);
+  static std::string fit_messages(const BcfFitOptions& options);  // what R prints when it is fitted; "": nothing
   std::vector<unsigned char> serialize() const;
   static BcfModel deserialize(const unsigned char* bytes, std::size_t size);
 
@@ -115,7 +120,8 @@ class BcfModel {
   int num_effect_trees() const;
   bool estimated_propensity() const;
   const std::vector<TrainingColumn>& columns() const;  // of the covariates
-  // num_units, num_treated, ate_draws (num_samples; the mean of b(x) over the training rows); and in the program that built the model what
+  // num_units, num_treated, ate_draws (num_samples; the mean of b(x) over the training rows); and in the program that built the model
+  // averaged_ate_draws (over the units that are averaged, without the flagged ones under exclude_flagged; for tidy()) and what
   // bart_machine_causal(method = "bcf") gives of the averages: att_draws, atc_draws, estimates (3 x 4), num_averaged, num_flagged
   const Results& summary() const;
   // In the program that built the model (else empty), at the training rows: cate_draws (n x num_samples), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1,

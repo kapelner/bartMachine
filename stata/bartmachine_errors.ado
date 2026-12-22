@@ -3,9 +3,10 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_errors, rclass
     version 14
-    syntax varlist(min=2 max=2 numeric) [if] [in] [, *]
+    syntax varlist(min=2 numeric) [if] [in] [, *]
     marksample touse
     local bm_varlist `varlist'
+    local bm_model `"`e(model_name)'"'
     local bm_touse `touse'
     local bm_options `"`options'"'
     tempname bm_m_counts
@@ -18,6 +19,7 @@ program define bartmachine_errors, rclass
         exit `bm_rc'
     }
     return scalar N = `bm_n'
+    return scalar num_classes = `bm_num_classes'
     if "`bm_classification'" == "1" {
         return scalar misclassification_error = `bm_misclassification_error'
         return scalar brier_score = `bm_brier_score'

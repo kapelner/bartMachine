@@ -1,4 +1,12 @@
 module BartMachine
+  # Of {MulticlassModel#var_importance}. `features`; `forests`: the class of every forest, for the sequential method "<class> vs later"; `by_forest`: a row per
+  # forest with the share of each feature among its splits; `mean`: a Hash of the average share of each feature over the forests
+  MulticlassImportance = Struct.new(:features, :forests, :by_forest, :mean) do
+    # The average shares, largest first (R: investigate_var_importance).
+    # @return [Figure]
+    def figure(num_plot: nil) = Figure.new([Core.figure_multiclass_var_importance(features, mean.values.pack("d*"), num_plot || features.size)])
+  end
+
   # A model of three or more classes (engine 2.3.0; R's bartMachine() with a factor of more than two levels), made by {BartMachine.fit_multiclass},
   # {BartMachine.fit} (with more than two classes in y), {BartMachine.load} or {BartMachine.from_bytes}. The file holds the labels of the classes (as
   # Strings), so a loaded model has them. New data (`x`) are as for {Model}. Models do not change, and can be given to Marshal.
@@ -63,6 +71,13 @@ module BartMachine
     # @return [String]
     def summary = @core.summary
 
+    # @return [Hash{String => Object}] the numbers of {#summary} by R's names (the list that R's summary() returns): "version", "pred_type",
+    #   "multiclass_method", "classes", "n", "num_trees", "num_burn_in", "num_samples", "time_to_build" (seconds) and, of a model that was not loaded,
+    #   "confusion_matrix" (actual by predicted, the shares of errors in the margins). NaN: a loaded model does not know it.
+    def summary_values
+      Broom.summary_values(@core.summary_values, "pred_type" => "multiclass", "multiclass_method" => method_name, "classes" => classes)
+    end
+
     # The summary, so that puts model prints it as R's print(model)
     # @return [String]
     def to_s = summary
@@ -99,6 +114,30 @@ module BartMachine
     def credible_intervals(x, conf_level: 0.95, num_threads: nil, verbose: false)
       data, rows = table(x, verbose)
       MulticlassModel.cube(@core.credible_intervals(data, rows, Float(conf_level), BartMachine.threads(num_threads)).unpack("d*"), rows, 2, num_classes)
+    end
+
+    # The average probability of every class over the rows of x if a feature had each of the values in all of them (R: pd_plot; {Plots.partial_dependence}
+    # draws it).
+    # @param feature [String, Symbol, Integer] a name or number (from 0) of {#features}
+    # @param values [Array<Numeric>]
+    # @return [Array<Array<Array<Float>>>] [value][draw][class]
+    def partial_dependence(x, feature, values, num_threads: nil)
+      data, rows = table(x)
+      number = Data.index(feature, features, "feature")
+      values = values.map { |v| Float(v) }
+      draws = @core.partial_dependence(data, rows, number, values.pack("d*"), BartMachine.threads(num_threads))
+      MulticlassModel.cube(draws.unpack("d*"), values.size, num_samples, num_classes)
+    end
+
+    # How much of the splits of every forest each feature gets, and the average over the forests (R: investigate_var_importance of a multiclass model). R fits
+    # no other models here, unlike {BartMachine.var_importance}, so there is no standard deviation.
+    # @param count_trees [Boolean] count the trees that use a feature and not its splits
+    # @return [MulticlassImportance]
+    def var_importance(count_trees: false)
+      r = WrapperModel.results(@core.inclusion(count_trees))
+      later = method_name == "sequential" ? " vs later" : ""
+      forests = r["forest_class"].map { |k| @core.class_labels[k.to_i] + later }
+      MulticlassImportance.new(features, forests, r["by_forest"], features.zip(r["mean"]).to_h)
     end
 
     # The errors of probabilities (a row per row, a column per class) for the classes y.

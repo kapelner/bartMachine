@@ -137,6 +137,7 @@ final class MulticlassModel
             try {
                 $model = new self($out);
                 $say($stats);
+                Native::message($verbose, static fn (?CData $buffer, CData $size): int => $ffi->bart_multiclass_fit_messages($numClasses, $m, $buffer, $size));
             } finally {
                 $results = new Results($stats);
             }
@@ -270,6 +271,84 @@ final class MulticlassModel
     }
 
     /**
+     * Partial dependence of the class probabilities on a feature (R's pd_plot()): the averages over the rows of the data when the feature has each of the values.
+     * Plots::multiclassPartialDependence() draws them.
+     *
+     * @param DataTable $data the data to average over, such as the training data
+     * @param string $feature one of $featureNames
+     * @param list<int|float> $values
+     * @return array<string, Matrix> by class, a matrix with a row per value and a column per draw
+     */
+    public function partialDependence(DataTable $data, string $feature, array $values, int $numThreads = 1, ?float $timeLimit = null): array
+    {
+        $at = array_search($feature, $this->featureNames, true);
+        if ($at === false) {
+            throw new \InvalidArgumentException("the model has no feature \"$feature\"; it has " . implode(', ', $this->featureNames));
+        }
+        $model = $this->handle();
+        $v = Native::doubles(array_values($values));
+        $block = Native::size(count($values), $this->numDraws);
+        $size = Native::size($block, count($this->classLabels));
+        $out = $this->ffi->new('double[' . max(1, $size) . ']');
+        $data->use(fn (CData $table) => Native::run(fn (): int =>
+            $this->ffi->bart_multiclass_partial_dependence($model, $table, $at, $v, count($values), Native::threads($numThreads), $out), null, $timeLimit, false));
+        $bytes = FFI::string($out, 8 * $size);
+        $averages = [];
+        foreach ($this->classLabels as $k => $label) {
+            $averages[$label] = new Matrix(count($values), $this->numDraws, substr($bytes, 8 * $block * $k, 8 * $block));
+        }
+        return $averages;
+    }
+
+    /**
+     * How much every forest of the model uses each feature (R's investigate_var_importance() of a multiclass model, which fits no other models). A loaded model
+     * has it too.
+     *
+     * @param bool $countTrees whether to count the trees that use a feature instead of the splits on it
+     */
+    public function variableImportance(bool $countTrees = false): MulticlassImportance
+    {
+        $out = $this->ffi->new('bart_results*');
+        Native::check($this->ffi->bart_multiclass_inclusion($this->handle(), (int) $countTrees, FFI::addr($out)));
+        $r = new Results($out);
+        $suffix = $this->method === 'sequential' ? ' vs later' : '';
+        $forests = array_map(fn (int $k): string => $this->classLabels[$k] . $suffix, $r->integers('forest_class'));
+        return new MulticlassImportance($this->featureNames, $forests, $r->matrix('by_forest'), $r->values('mean'));
+    }
+
+    /**
+     * R's cov_importance_test() for three or more classes: compares the in-sample multiclass Brier score of the model of the data with those of models of
+     * permuted data. R has no early stop here.
+     *
+     * @param Response $response of three or more classes
+     * @param list<string> $columns the columns whose rows are permuted together; empty to permute the response instead
+     * @param ?callable(float): mixed $progress as for fit()
+     * @return PermutationTest the scores and the p-value; the smaller a score, the better the fit
+     */
+    public static function permutationTest(
+        DataTable $data,
+        Response $response,
+        ?Options $options = null,
+        ?MulticlassOptions $multiclassOptions = null,
+        array $columns = [],
+        int $numPermutations = 100,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+    ): PermutationTest {
+        $ffi = Library::ffi();
+        $at = Native::ints(array_map($data->indexOf(...), array_values($columns)));
+        [$fit, $p] = [$ffi->new('double'), $ffi->new('double')];
+        $permuted = $ffi->new('double[' . max(1, $numPermutations) . ']');
+        self::build($data, $response, $options, $multiclassOptions, static function (FFI $ffi, CData $table, CData $y, CData $labels, int $numClasses, CData $o,
+            CData $m) use ($at, $columns, $numPermutations, $numThreads, $fit, $permuted, $p, $progress, $timeLimit): void {
+            Native::run(static fn (?CData $callback): int => $ffi->bart_multiclass_permutation_test($table, $y, $labels, $numClasses, $o, $m, $at, count($columns),
+                $numPermutations, Native::threads($numThreads), $callback, null, FFI::addr($fit), $permuted, FFI::addr($p)), $progress, $timeLimit);
+        });
+        return new PermutationTest($fit->cdata, Native::readDoubles($permuted, $numPermutations), $p->cdata);
+    }
+
+    /**
      * Central intervals of the probability of every class.
      *
      * @param bool $verbose as for probabilities()
@@ -321,6 +400,17 @@ final class MulticlassModel
     {
         $model = $this->handle();
         return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_multiclass_summary($model, $buffer, $size));
+    }
+
+    /**
+     * The list that R's summary() returns, the numbers behind summary(): n, num_trees, num_burn_in, num_samples, time_to_build and, unless the model was
+     * loaded, confusion_matrix ((K + 1) x (K + 1)).
+     */
+    public function summaryValues(): SummaryValues
+    {
+        $out = $this->ffi->new('bart_results*');
+        Native::check($this->ffi->bart_multiclass_summary_values($this->handle(), FFI::addr($out)));
+        return new SummaryValues(Bart::engineVersion(), 'multiclass', null, $this->classLabels, $this->method, new Results($out));
     }
 
     /**

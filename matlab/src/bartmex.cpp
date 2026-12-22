@@ -7,6 +7,7 @@
 //
 // Data: a cell with a cell per column: {name, numbers} or {name, cellstr of values ('' is missing), cellstr of further levels}. Models are kept here and known
 // to MATLAB by a number.
+#include "bart_extended_models.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
@@ -191,9 +192,11 @@ struct Call {
   const mxArray* progress = nullptr;  // a function handle
 };
 
-Call call_of(const mxArray* given) {
+// base: the defaults
+Call call_of(const mxArray* given, const bart::FitOptions& base = bart::FitOptions()) {
   require(given != nullptr && mxIsStruct(given), "the options must be a struct");
   Call c;
+  c.options = base;
   bart::FitOptions& o = c.options;
   for_each_simple_option(o, [&](const char* name, auto& to) {
     if (const mxArray* v = field(given, name)) {
@@ -340,13 +343,23 @@ std::map<double, bart::Multiclass>& multiclasses() {
   return all;
 }
 
+// The models with additions to the sampler, and Bayesian causal forests
+std::map<double, bart::ExtendedModel>& extended_models() {
+  static std::map<double, bart::ExtendedModel> all;
+  return all;
+}
+std::map<double, bart::BcfModel>& causal_forests() {
+  static std::map<double, bart::BcfModel> all;
+  return all;
+}
+
 void lock() {
   if (!mexIsLocked()) {
     mexLock();  // "clear all" must not take the models away
   }
 }
 void unlock_if_none() {
-  if (models().empty() && wrappers().empty() && multiclasses().empty() && mexIsLocked()) {
+  if (models().empty() && wrappers().empty() && multiclasses().empty() && extended_models().empty() && causal_forests().empty() && mexIsLocked()) {
     mexUnlock();
   }
 }
@@ -363,6 +376,16 @@ mxArray* keep_wrapper(bart::WrapperModel model) {
 }
 mxArray* keep_multiclass(bart::Multiclass model) {
   multiclasses().emplace(++last_number, std::move(model));
+  lock();
+  return mxCreateDoubleScalar(last_number);
+}
+mxArray* keep_extended(bart::ExtendedModel model) {
+  extended_models().emplace(++last_number, std::move(model));
+  lock();
+  return mxCreateDoubleScalar(last_number);
+}
+mxArray* keep_causal_forest(bart::BcfModel model) {
+  causal_forests().emplace(++last_number, std::move(model));
   lock();
   return mxCreateDoubleScalar(last_number);
 }
@@ -500,6 +523,58 @@ struct MulticlassProblem {
   }
 };
 
+// What an extended model has besides its trees, from a struct with the names of the engine; fields that are not there keep their defaults
+bart::ExtendedFitOptions extended_options_of(const bart::FitOptions& base, const mxArray* given, int num_rows) {
+  require(given != nullptr && mxIsStruct(given), "the options of the model must be a struct");
+  bart::ExtendedFitOptions o;
+  static_cast<bart::FitOptions&>(o) = base;
+  if (const mxArray* v = field(given, "linear_covariates")) o.linear_covariates = texts_of(v);
+  if (const mxArray* v = field(given, "random_intercepts")) o.random_intercepts = text_of(v);
+  if (const mxArray* v = field(given, "y_upper")) o.y_upper = numbers_of(v);
+  if (!o.y_upper.empty() && o.y_upper.size() != static_cast<std::size_t>(num_rows)) {
+    throw std::invalid_argument("YUpper or Censored must have an element per row of the data");
+  }
+  if (const mxArray* v = field(given, "heteroskedastic")) o.heteroskedastic = scalar_of(v) != 0;
+  if (const mxArray* v = field(given, "num_variance_trees")) o.num_variance_trees = integer_of(v, "NumVarianceTrees");
+  if (const mxArray* v = field(given, "ordinal_link")) o.ordinal_link = integer_of(v, "OrdinalLink");
+  if (const mxArray* v = field(given, "labels")) o.labels = texts_of(v);
+  if (const mxArray* v = field(given, "prob_rule")) o.prob_rule = scalar_of(v);
+  return o;
+}
+
+bart::BcfFitOptions bcf_options_of(const bart::FitOptions& base, const mxArray* given) {
+  require(given != nullptr && mxIsStruct(given), "the options of the model must be a struct");
+  bart::BcfFitOptions o;
+  static_cast<bart::FitOptions&>(o) = base;
+  if (const mxArray* v = field(given, "num_effect_trees")) o.num_effect_trees = integer_of(v, "NumEffectTrees");
+  if (const mxArray* v = field(given, "effect_alpha")) o.effect_alpha = scalar_of(v);
+  if (const mxArray* v = field(given, "effect_beta")) o.effect_beta = scalar_of(v);
+  if (const mxArray* v = field(given, "effect_k")) o.effect_k = scalar_of(v);
+  if (const mxArray* v = field(given, "propensity_scores")) o.propensity_scores = numbers_of(v);
+  if (const mxArray* v = field(given, "overlap_chisq")) o.overlap_chisq = scalar_of(v) != 0;
+  if (const mxArray* v = field(given, "overlap_cut")) o.overlap_cut = scalar_of(v);
+  if (const mxArray* v = field(given, "exclude_flagged")) o.exclude_flagged = scalar_of(v) != 0;
+  if (const mxArray* v = field(given, "conf_level")) o.conf_level = scalar_of(v);
+  return o;
+}
+
+// The fields tests (codes), num_permutations, num_trees and seed of a check of the assumptions about the noise
+template <class Options>
+void set_check_options(Options& o, const mxArray* given) {
+  require(given != nullptr && mxIsStruct(given), "the options of the check must be a struct");
+  if (const mxArray* v = field(given, "tests")) {
+    for (const int code : integers_of(v, "Tests")) {
+      o.tests.push_back(static_cast<bart::AssumptionTest>(code));
+    }
+  }
+  if (const mxArray* v = field(given, "seed")) {
+    o.has_seed = true;
+    o.seed = integer_of(v, "Seed");
+  }
+  o.num_permutations = integer_of(field(given, "num_permutations"), "NumPermutations");
+  o.num_trees = integer_of(field(given, "num_trees"), "NumTrees");
+}
+
 // Event histories: offsets (n + 1, from 0), event times, end times
 struct Histories {
   std::vector<std::int32_t> offsets;
@@ -594,6 +669,17 @@ bart::plot::Figure figure_of(const std::string& kind, const mxArray* given) {
     test.permuted_fits = a.numbers("permuted_fits");
     test.p_value = a.real("p_value");
     return plot::permutation_test(test, a.flag("classification"), a.whole("num_rows"), a.text("title"));
+  } else if (kind == "multiclass_partial_dependence") {
+    return plot::multiclass_partial_dependence(a.numbers("values"), a.numbers("averages"), a.whole("num_samples"), a.texts("class_labels"), a.real("conf_level"),
+                                               a.text("feature"));
+  } else if (kind == "multiclass_var_importance") {
+    return plot::multiclass_var_importance(a.texts("features"), a.numbers("mean"), a.whole("num_plot"));
+  } else if (kind == "multiclass_permutation_test") {
+    bart::PermutationTest test;
+    test.fit = a.real("fit");
+    test.permuted_fits = a.numbers("permuted_fits");
+    test.p_value = a.real("p_value");
+    return plot::multiclass_permutation_test(test, a.text("title"));
   } else if (kind == "variable_selection") {
     bart::SelectedVariables s;
     s.features = a.texts("features");
@@ -668,6 +754,12 @@ std::string new_data_warning(const mxArray* number, const bart::Table& data) {
   }
   if (const auto m = multiclasses().find(id); m != multiclasses().end()) {
     return m->second.new_data_warning(data);
+  }
+  if (const auto x = extended_models().find(id); x != extended_models().end()) {
+    return x->second.new_data_warning(data);
+  }
+  if (const auto b = causal_forests().find(id); b != causal_forests().end()) {
+    return b->second.new_data_warning(data);
   }
   return model_of(number).new_data_warning(data);
 }
@@ -806,6 +898,63 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "summary") {  // (model, labels, prob rule): R's summary() text; labels: {} or the names of the levels coded 1 and 0
     arguments(3);
     out[0] = text(model_of(in[1]).summary(BART_VERSION, texts_of(in[2]), scalar_of(in[3])));
+  } else if (command == "summary_values") {  // (model, prob rule): the numbers of the list that R's summary() returns, as a struct
+    arguments(2);
+    out[0] = results_of(model_of(in[1]).summary_values(scalar_of(in[2])));
+  } else if (command == "check_homoskedasticity") {
+    // (model, training data, threads, struct with tests, num_folds, num_permutations, num_trees, seed, progress): R's check_assumption_homoskedasticity()
+    arguments(4);
+    const bart::BartModel m = model_of(in[1]);
+    const Data training(in[2]);
+    const int threads = integer_of(in[3], "NumThreads");
+    bart::HomoskedasticityOptions o;
+    set_check_options(o, in[4]);
+    o.num_folds = integer_of(field(in[4], "num_folds"), "KFolds");
+    watched(field(in[4], "progress"), [&](const bart::ShareDone& report) { out[0] = results_of(m.check_homoskedasticity(training.table, o, threads, report)); });
+  } else if (command == "check_independence") {
+    // (model, threads, struct with those and order, group (codes from 0), coordinates, max_lag, k_neighbors, bart_permutations): R's
+    // check_assumption_independence()
+    arguments(3);
+    const bart::BartModel m = model_of(in[1]);
+    const int threads = integer_of(in[2], "NumThreads");
+    bart::IndependenceOptions o;
+    set_check_options(o, in[3]);
+    if (const mxArray* v = field(in[3], "order")) o.order = numbers_of(v);
+    if (const mxArray* v = field(in[3], "group")) {
+      for (const int code : integers_of(v, "Groups")) {
+        o.group.push_back(code);
+      }
+    }
+    if (const mxArray* v = field(in[3], "coordinates")) {
+      o.coordinates = numbers_of(v);
+      o.num_coordinates = static_cast<int>(mxGetN(v));
+    }
+    o.max_lag = integer_of(field(in[3], "max_lag"), "MaxLag");
+    o.k_neighbors = integer_of(field(in[3], "k_neighbors"), "KNeighbors");
+    o.bart_permutations = integer_of(field(in[3], "bart_permutations"), "BartPermutations");
+    watched(field(in[3], "progress"), [&](const bart::ShareDone& report) { out[0] = results_of(m.check_independence(o, threads, report)); });
+  } else if (command == "check_error_normality") {  // (model): the tests of R's check_assumption_error_normality()
+    arguments(1);
+    out[0] = results_of(model_of(in[1]).check_error_normality());
+  } else if (command == "assumption_tests") {  // the names of the tests by their numbers in the results, and the structure each needs: two cells
+    arguments(0);
+    std::vector<std::string> names, structures;
+    for (int code = 0; code <= static_cast<int>(bart::AssumptionTest::t_test_mean_zero); code++) {
+      names.emplace_back(bart::assumption_test_name(static_cast<bart::AssumptionTest>(code)));
+      structures.emplace_back(bart::assumption_test_structure(static_cast<bart::AssumptionTest>(code)));
+    }
+    out[0] = texts(names);
+    if (nlhs > 1) {
+      out[1] = texts(structures);
+    }
+  } else if (command == "summarize_draws") {  // (rows x draws, conf_level): rows x 4: mean, sd, lower, upper
+    arguments(2);
+    const std::vector<double> draws = numbers_of(in[1]);
+    const int rows = static_cast<int>(mxGetM(in[1])), num_draws = static_cast<int>(mxGetN(in[1]));
+    out[0] = matrix(bart::summarize_draws(draws.data(), rows, num_draws, scalar_of(in[2])), rows, 4);
+  } else if (command == "build_info") {  // R's bart_machine_build_info(): lines name=value
+    arguments(0);
+    out[0] = text(bart::build_info());
   } else if (command == "num_rows") {  // (model): the rows of the training data; 0 for a loaded model
     arguments(1);
     out[0] = mxCreateDoubleScalar(model_of(in[1]).num_rows());
@@ -1377,6 +1526,32 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         m.credible_intervals(data.table, scalar_of(in[4]), threads, mxGetPr(out[0]));
       }
     });
+  } else if (command == "mpartial") {  // (model, data, threads, feature from 1, values): R's pd_plot(), values x S x K
+    arguments(5);
+    const bart::Multiclass m = found_in(multiclasses(), in[1]);
+    const Data data(in[2]);
+    const int threads = integer_of(in[3], "NumThreads"), feature = integer_of(in[4], "the feature") - 1;
+    const std::vector<double> values = numbers_of(in[5]);
+    const mwSize dims[3] = {static_cast<mwSize>(values.size()), static_cast<mwSize>(m.num_samples()), static_cast<mwSize>(m.num_classes())};
+    out[0] = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
+    watched(nullptr, [&](const bart::ShareDone&) { m.partial_dependence(data.table, feature, values, threads, mxGetPr(out[0])); });
+  } else if (command == "minclusion") {  // (model, whether trees are counted): R's investigate_var_importance()
+    arguments(2);
+    out[0] = results_of(found_in(multiclasses(), in[1]).inclusion(scalar_of(in[2]) != 0));
+  } else if (command == "mpermutation") {  // (as mfit, columns, permutations): R's cov_importance_test()
+    arguments(7);
+    const MulticlassProblem p(in[1], in[2], in[3], in[4], in[5]);
+    const std::vector<int> columns = integers_of(in[6], "Columns", 1);
+    const int permutations = integer_of(in[7], "NumPermutations");
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      const bart::PermutationTest t =
+          bart::multiclass_permutation_test(p.data.table, p.codes.data(), p.labels, p.options, columns, permutations, p.call.num_threads, report);
+      const char* names[] = {"Fit", "PermutedFits", "PValue"};
+      out[0] = mxCreateStructMatrix(1, 1, 3, names);
+      mxSetField(out[0], 0, "Fit", mxCreateDoubleScalar(t.fit));
+      mxSetField(out[0], 0, "PermutedFits", matrix(t.permuted_fits, t.permuted_fits.size(), 1));
+      mxSetField(out[0], 0, "PValue", mxCreateDoubleScalar(t.p_value));
+    });
   } else if (command == "merrors") {  // (class codes from 0, probabilities n x K)
     arguments(2);
     std::vector<std::int32_t> codes;
@@ -1385,6 +1560,150 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     }
     require(is_numbers(in[2]) && mxGetM(in[2]) == codes.size(), "the probabilities must have a row per element of y");
     out[0] = results_of(bart::Multiclass::errors(codes.data(), mxGetPr(in[2]), static_cast<int>(codes.size()), static_cast<int>(mxGetN(in[2]))));
+  } else if (command == "xfit" || command == "xfit_ordinal") {  // (data, y or the levels from 0, options, extended options)
+    arguments(4);
+    const Data data(in[1]);
+    const std::vector<double> y = numbers_of(in[2]);
+    if (y.size() != static_cast<std::size_t>(data.table.num_rows)) {
+      throw std::invalid_argument("the data have " + std::to_string(data.table.num_rows) + " rows and the response " + std::to_string(y.size()) + " values");
+    }
+    const Call c = call_of(in[3]);
+    const bart::ExtendedFitOptions o = extended_options_of(c.options, in[4], data.table.num_rows);
+    std::vector<std::int32_t> level;
+    if (command == "xfit_ordinal") {
+      for (const int v : integers_of(in[2], "the levels")) {
+        level.push_back(v);
+      }
+    }
+    watched(c.progress, [&](const bart::ShareDone& report) {
+      out[0] = keep_extended(command == "xfit" ? bart::ExtendedModel::fit(data.table, y.data(), o, c.num_threads, report)
+                                               : bart::ExtendedModel::fit_ordinal(data.table, level.data(), o, c.num_threads, report));
+    });
+  } else if (command == "xdeserialize" || command == "bdeserialize") {
+    arguments(1);
+    require(mxIsUint8(in[1]), "the bytes of a model must be uint8");
+    const unsigned char* b = static_cast<const unsigned char*>(mxGetData(in[1]));
+    const std::size_t size = mxGetNumberOfElements(in[1]);
+    out[0] = command == "xdeserialize" ? keep_extended(bart::ExtendedModel::deserialize(b, size)) : keep_causal_forest(bart::BcfModel::deserialize(b, size));
+  } else if (command == "xfree" || command == "bfree") {
+    arguments(1);
+    (command == "xfree" ? static_cast<void>(extended_models().erase(scalar_of(in[1]))) : static_cast<void>(causal_forests().erase(scalar_of(in[1]))));
+    unlock_if_none();
+  } else if (command == "xserialize" || command == "bserialize") {
+    arguments(1);
+    const std::vector<unsigned char> b =
+        command == "xserialize" ? found_in(extended_models(), in[1]).serialize() : found_in(causal_forests(), in[1]).serialize();
+    out[0] = bytes(b.data(), b.size());
+  } else if (command == "xinfo") {
+    arguments(1);
+    const bart::ExtendedModel& m = found_in(extended_models(), in[1]);
+    const char* names[] = {"kind_name", "classification", "ordinal", "censored", "heteroskedastic", "num_samples", "labels", "linear_covariates",
+                           "random_intercepts", "groups"};
+    out[0] = mxCreateStructMatrix(1, 1, 10, names);
+    mxSetField(out[0], 0, "kind_name", text(bart::kind_name(m.kind())));
+    mxSetField(out[0], 0, "classification", mxCreateLogicalScalar(m.classification()));
+    mxSetField(out[0], 0, "ordinal", mxCreateLogicalScalar(m.ordinal()));
+    mxSetField(out[0], 0, "censored", mxCreateLogicalScalar(m.censored()));
+    mxSetField(out[0], 0, "heteroskedastic", mxCreateLogicalScalar(m.heteroskedastic()));
+    mxSetField(out[0], 0, "num_samples", mxCreateDoubleScalar(m.num_samples()));
+    mxSetField(out[0], 0, "labels", texts(m.labels()));
+    mxSetField(out[0], 0, "linear_covariates", texts(m.linear_covariates()));
+    mxSetField(out[0], 0, "random_intercepts", text(m.random_intercepts()));
+    mxSetField(out[0], 0, "groups", texts(m.groups()));
+  } else if (command == "xtrees") {  // (model): its trees as a model of their own
+    arguments(1);
+    out[0] = keep(found_in(extended_models(), in[1]).trees());
+  } else if (command == "xpredict") {  // (model, data, conf_level, keep draws, threads)
+    arguments(5);
+    const bart::ExtendedModel m = found_in(extended_models(), in[1]);  // a copy, which shares the trees
+    const Data data(in[2]);
+    const double conf_level = scalar_of(in[3]);
+    const bool keep_draws = scalar_of(in[4]) != 0;
+    const int threads = integer_of(in[5], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.predict(data.table, conf_level, keep_draws, threads)); });
+  } else if (command == "xaft") {  // (model, data, times, log scale, horizon, conf_level, keep draws, threads)
+    arguments(8);
+    const bart::ExtendedModel m = found_in(extended_models(), in[1]);
+    const Data data(in[2]);
+    const std::vector<double> times = numbers_of(in[3]);
+    const bool log_scale = scalar_of(in[4]) != 0, keep_draws = scalar_of(in[7]) != 0;
+    const double horizon = scalar_of(in[5]), conf_level = scalar_of(in[6]);
+    const int threads = integer_of(in[8], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) {
+      out[0] = results_of(m.aft_survival(data.table, times, log_scale, horizon, conf_level, keep_draws, threads));
+    });
+  } else if (command == "xlinear_part") {
+    arguments(1);
+    out[0] = results_of(found_in(extended_models(), in[1]).linear_part());
+  } else if (command == "xcutpoints") {
+    arguments(1);
+    out[0] = results_of(found_in(extended_models(), in[1]).cutpoints());
+  } else if (command == "xfit_results") {
+    arguments(1);
+    out[0] = results_of(found_in(extended_models(), in[1]).fit_results());
+  } else if (command == "xsummary") {  // (model): R's summary() text
+    arguments(1);
+    out[0] = text(found_in(extended_models(), in[1]).summary(BART_VERSION));
+  } else if (command == "xsummary_values") {
+    arguments(1);
+    out[0] = results_of(found_in(extended_models(), in[1]).summary_values());
+  } else if (command == "msummary_values") {
+    arguments(1);
+    out[0] = results_of(found_in(multiclasses(), in[1]).summary_values());
+  } else if (command == "xfit_messages") {
+    // (data, options, extended options, whether ordinal, target level, whether y is of an integer type): what R prints before the sampler starts
+    arguments(6);
+    const Data data(in[1]);
+    const Call c = call_of(in[2]);
+    const bart::ExtendedFitOptions o = extended_options_of(c.options, in[3], data.table.num_rows);
+    out[0] = text(bart::ExtendedModel::fit_messages(data.table, o, scalar_of(in[4]) != 0, text_of(in[5]), scalar_of(in[6]) != 0));
+  } else if (command == "bfit_messages") {  // (options, options of the causal forest)
+    arguments(2);
+    out[0] = text(bart::BcfModel::fit_messages(bcf_options_of(call_of(in[1], bart::BcfFitOptions()).options, in[2])));
+  } else if (command == "bfit") {  // (data, treatment, y, options, options of the causal forest)
+    arguments(5);
+    const Data data(in[1]);
+    const std::vector<double> z = numbers_of(in[2]), y = numbers_of(in[3]);
+    const Call c = call_of(in[4], bart::BcfFitOptions());
+    const bart::BcfFitOptions o = bcf_options_of(c.options, in[5]);
+    const std::size_t n = data.table.num_rows;
+    if (z.size() != n || y.size() != n || (!o.propensity_scores.empty() && o.propensity_scores.size() != n)) {
+      throw std::invalid_argument("treatment, y and the propensity scores must have an element per row of the data");
+    }
+    watched(c.progress, [&](const bart::ShareDone& report) {
+      out[0] = keep_causal_forest(bart::BcfModel::fit(data.table, z.data(), y.data(), o, c.num_threads, report));
+    });
+  } else if (command == "binfo") {
+    arguments(1);
+    const bart::BcfModel& m = found_in(causal_forests(), in[1]);
+    const char* names[] = {"num_samples", "num_trees", "num_effect_trees", "estimated_propensity", "column_names", "column_levels", "is_factor"};
+    out[0] = mxCreateStructMatrix(1, 1, 7, names);
+    mxSetField(out[0], 0, "num_samples", mxCreateDoubleScalar(m.num_samples()));
+    mxSetField(out[0], 0, "num_trees", mxCreateDoubleScalar(m.num_trees()));
+    mxSetField(out[0], 0, "num_effect_trees", mxCreateDoubleScalar(m.num_effect_trees()));
+    mxSetField(out[0], 0, "estimated_propensity", mxCreateLogicalScalar(m.estimated_propensity()));
+    columns_info(m.columns(), out[0]);
+  } else if (command == "beffects") {  // (model, data, scores or [], conf_level, threads)
+    arguments(5);
+    const bart::BcfModel m = found_in(causal_forests(), in[1]);
+    const Data data(in[2]);
+    const bool given = !mxIsEmpty(in[3]);
+    const std::vector<double> scores = given ? numbers_of(in[3]) : std::vector<double>();
+    if (given && scores.size() != static_cast<std::size_t>(data.table.num_rows)) {
+      throw std::invalid_argument("there must be one propensity score per row");
+    }
+    const double conf_level = scalar_of(in[4]);
+    const int threads = integer_of(in[5], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.effects(data.table, given ? scores.data() : nullptr, conf_level, threads)); });
+  } else if (command == "bsummary") {
+    arguments(1);
+    out[0] = results_of(found_in(causal_forests(), in[1]).summary());
+  } else if (command == "bfit_results") {
+    arguments(1);
+    out[0] = results_of(found_in(causal_forests(), in[1]).fit_results());
+  } else if (command == "bsummary_text") {  // (model): R's print() text
+    arguments(1);
+    out[0] = text(found_in(causal_forests(), in[1]).summary_text());
   } else if (command == "figure") {  // (kind, a): the description of a figure, in JSON
     arguments(2);
     out[0] = text(figure_of(text_of(in[1]), in[2]).to_json());

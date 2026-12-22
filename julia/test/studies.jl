@@ -91,8 +91,15 @@ end
         @test (cv.cv_trials === nothing) == startswith(name, "cv") && num_trees(cv.model) == cv.cv_stats.num_trees[1]
     end
     @testset "what fit_cv prints" begin
-        same_text("$kind.cv", printed(() -> fit_cv(X, y; grid..., verbose = true, options...))[1])
-        same_text("$kind.cv_random", printed(() -> fit_cv(X, y; grid..., more..., search = :random, search_budget = 3, verbose = true, options...))[1])
+        for (name, given) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3))
+            text, cv = printed(() -> fit_cv(X, y; grid..., given..., verbose = true, options...))
+            # R's lines about the settings, and then what R prints of the model with the chosen one
+            cuts = cv.cv_stats.num_cuts[1]
+            best = (; num_trees = Int(cv.cv_stats.num_trees[1]), num_cuts = isnan(cuts) ? 0 : Int(cuts))
+            fitted = printed(() -> fit(BartModel, X, y; options..., best..., verbose = true))[1]
+            @test startswith(fitted, "bartMachine initializing with $(best.num_trees) trees...") && endswith(text, "\n" * fitted)
+            same_text("$kind.$name", chopsuffix(text, fitted))
+        end
     end
     @testset "refusals of fit_cv" begin
         @test occursin("search_budget", message(() -> fit_cv(X, y; search_budget = 3, options...)))
@@ -217,7 +224,9 @@ end
     grid = (; num_trees_cvs = [5, 10], k_cvs = [1, 2], num_folds = 3)
     for num_threads in (1, 3)
         text, cv = printed(() -> fit_cv(X, y; grid..., verbose = true, options..., num_threads))
-        same_text("multiclass.cv", text)
+        fitted = STUDY_TEXTS["multiclass.fit"]
+        @test endswith(text, "\n" * fitted)
+        same_text("multiclass.cv", chopsuffix(text, fitted))
         @test cv.model isa BartMulticlassModel && cv.cv_trials === nothing
         same_study("multiclass", expected, "cv", found_by_cv(cv, class_probabilities(cv.model, map(c -> c[1:9], X))))
     end

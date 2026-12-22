@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -452,6 +453,36 @@ public final class WrapperModel implements SavedModel {
     public Results fitResults() {
         // record_time: the C interface gives the position in the grid from 1; Java indexes from 0
         return results((model, out, arena) -> (int) Native.WRAPPER_FIT_RESULTS.invokeExact(model, out)).shifted(-1, "record_time");
+    }
+
+    /**
+     * R's {@code tidy()} of a causal model: the average effects ATE, ATT and ATC with their credible intervals.
+     *
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @return the three effects
+     */
+    public List<AverageEffect> tidy(double confLevel) {
+        requireCausal();
+        return AverageEffect.of(summary(), confLevel);
+    }
+
+    /**
+     * R's {@code augment()} of a causal model: the columns that it adds to the covariates, a value per training row, by R's names without the dot:
+     * {@code treatment}, {@code fitted} (the mean under the treatment that the unit had), {@code mu_0}, {@code mu_1}, {@code cate}, {@code cate_sd},
+     * {@code cate_lower}, {@code cate_upper}, {@code flagged} (1 without overlap). Only for a model that was fitted in this program.
+     *
+     * @param treatment the treatment that the model was fitted to, which it does not keep
+     * @return the columns
+     */
+    public Map<String, double[]> augment(double[] treatment) {
+        requireCausal();
+        return AverageEffect.augment(fitResults(), treatment);
+    }
+
+    private void requireCausal() {
+        if (kind() != ModelKind.CAUSAL) {
+            throw new IllegalArgumentException("only a causal model has average effects; this one is of kind " + kind().label());
+        }
     }
 
     /**

@@ -29,6 +29,7 @@ report what fails, and what works, at
 {synopt:{opt credible}}ends of the credible interval of the regression function, or of the probability: two new variables{p_end}
 {synopt:{opt prediction}}ends of the prediction interval of a new response (regression): two new variables{p_end}
 {synopt:{opt draws}}every posterior draw, in {it:newvar}{cmd:1}, {it:newvar}{cmd:2}, ...{p_end}
+{synopt:{opt drawsperrow(#)}}with {opt prediction}: the interval from so many simulated responses per observation, and not the exact quantiles (R's {cmd:num_draws_per_row}){p_end}
 {synopt:{opt level(#)}}coverage of the intervals in percent; default {cmd:c(level)}{p_end}
 {synopt:{opt probrule(#)}}with {opt class}: the probability above which the class is {cmd:e(class1)}; default 0.5{p_end}
 {synopt:{opt average(names)}}with {opt mean} or {opt pr}: the average of the posterior means (or probabilities) of these models, which have the predictors of the current one (name it to include it), by the engine, as R's {cmd:predict()} of a {cmd:bartMachineArr}{p_end}
@@ -43,6 +44,17 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 
 {pstd}
 {cmd:predict} after {helpb bartmachine} or {helpb bartmachine_use} creates new variables, always as doubles (a storage type before the name is accepted and ignored), for all observations of {it:if} and {it:in}, in or out of the estimation sample. The data in memory must have the predictors of the model under their names; the levels of factors are matched by their text (see {help bartmachine}).
+
+{pstd}
+{bf:After a model with more than trees} ({opt linearcovariates()}, {opt randomintercepts()}, {opt censored()}, {opt yupper()}, {opt heteroskedastic} or {opt ordinal} of
+{helpb bartmachine}): {opt mean}, {opt credible} and, for a regression, {opt prediction}, {opt sd} (the posterior mean of the standard deviation of the noise), {opt draws} and
+{opt sddraws}; for two classes {opt pr}, {opt class}, {opt credible} and {opt draws}; for an ordinal response {opt pr} (the default: a new variable per category), {opt class}, {opt mean}
+(the latent mean), {opt credible} (its interval) and {opt draws}, with {opt outcome(#)} those of the probability of that value. A level of {opt randomintercepts()} that the training data did
+not have gets the intercept 0 and more noise.
+
+{pstd}
+{bf:After a model of three or more classes}: {opt pr} (a new variable per class), {opt class}, and of the probability of the value {opt outcome(#)} of the response {opt credible} and
+{opt draws}.
 
 {pstd}
 If the model was fitted without {opt usemissing}, observations with a missing predictor get missing values, and a note says how many.

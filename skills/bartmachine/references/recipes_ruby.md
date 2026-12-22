@@ -46,6 +46,8 @@ p classifier.predict_class(x_test, prob_rule: 0.5).tally
 level = x["x1"].map { |v| %w[low mid high][(3 * v).floor] }
 multi = BartMachine.fit(x_train, level[0...150], seed: 1, num_trees: 20)
 check.call(multi.predict(x_test).all? { |row| (row.sum - 1).abs < 1e-9 })
+p multi.var_importance.mean                                               # which features split; .figure draws it
+multi.partial_dependence(x_train, "x1", [0.2, 0.8])                       # [value][draw][class]; Plots.partial_dependence draws it
 ```
 
 ## 3. Tuning by cross-validation
@@ -94,6 +96,15 @@ fit_chains = BartMachine.fit(x_train, y_train, seed: 1, num_chains: 4)
 c = fit_chains.convergence                                                # R-hat and effective sample sizes
 puts "not converged: raise num_burn_in and num_samples" if c.rhat > 1.05
 puts fit_chains.convergence_diagnostics(x_train)                          # R's text; a model of three or more classes has it too
+```
+
+The assumptions about the noise (R's `check_assumption_*()`), where a small p-value speaks against them, and the numbers of R's `summary()`, `tidy()` and `glance()`:
+
+```ruby
+puts fit_chains.check_assumption_homoskedasticity(x_train, num_permutations: 19, seed: 1)                      # constant variance
+puts fit_chains.check_assumption_independence(groups: x_train["g"], bart_permutations: 19, seed: 1)            # also order: and coordinates:
+p fit_chains.check_assumption_error_normality.p_values
+puts fit_chains.summary_values["rmse"], fit_chains.glance["r.squared"], fit_chains.tidy["term"].first
 ```
 
 ## 6. Partial dependence
@@ -157,4 +168,27 @@ amount = Array.new(n) { |i| rng.rand < 1 / (1 + Math.exp(-2 * (2 * x["x1"][i] - 
 hurdle = BartMachine.fit_hurdle(x_train, amount[0...150], seed: 1)
 prediction = hurdle.predict(x_test)                                              # E(y | x) with intervals, prob_zero, the positive mean
 check.call(prediction["prob_zero"].all? { |p| p.between?(0, 1) })
+```
+
+## 12. Linear parts, groups, censored and ordinal responses, unequal noise
+
+```ruby
+mixed = BartMachine.fit_extended(x_train, y_train, linear_covariates: ["x3"], random_intercepts: "g", seed: 1)    # R's arguments of these names
+prediction = mixed.predict(x_test)                                               # mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+check.call(prediction["mean"].size == 50)
+p mixed.linear_part["beta"].sum(&:first) / mixed.num_samples                     # the slope of x3
+log_time, censored = obs_time.map { |t| Math.log(t) }, event.map(&:zero?)        # censored responses: an accelerated failure time model
+aft = BartMachine.fit_extended(x, log_time, censored: censored, seed: 1)
+p aft.aft_survival(x_test, [1, 5, 10])["average_survival_mean"]
+ordinal = BartMachine.fit_ordinal(x_train, level[0...150], %w[low mid high], seed: 1)       # the levels from the lowest
+p ordinal.predict_class(x_test).tally
+# also heteroskedastic: true, for noise whose standard deviation depends on the predictors
+```
+
+## 13. Bayesian causal forests
+
+```ruby
+forest = BartMachine.fit_bcf(x, z, y_obs, num_trees: 50, num_burn_in: 250, seed: 1)          # R's bart_machine_bcf; the effect has trees of its own
+puts forest, forest.estimates                                                    # ATE, ATT, ATC
+check.call(forest.predict(x_test)["cate_mean"].size == 50)
 ```

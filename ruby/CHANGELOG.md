@@ -5,6 +5,24 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- The models whose sampler does more than the trees: `BartMachine.fit_extended` (`linear_covariates:`, `random_intercepts:`, `censored:` or `y_upper:`,
+  `heteroskedastic:`, `num_variance_trees:`) and `fit_ordinal` (`ordinal_link:` probit or cloglog) give an `ExtendedModel` with `predict`,
+  `predict_class`, `linear_part`, `cutpoints`, `aft_survival` (R's `bart_machine_aft_survival()`), `trees` (the trees as a `Model`), `fit_results`,
+  `summary` (R's text), saving, loading and Marshal.
+- Bayesian causal forests (R's `bart_machine_bcf()`): `BartMachine.fit_bcf` with given or estimated propensity scores, `default_bcf_options`, and
+  `BcfModel` with `estimates`, `summary`, `fit_results`, `predict` (R's `bcf_effects()`), `summary_text`, saving, loading and Marshal.
+- The assumptions about the noise: `Model#check_assumption_homoskedasticity(x)`, `#check_assumption_independence(order:, groups:, coordinates:)` and `#check_assumption_error_normality` (R's
+  `check_assumption_*()`), which return an `AssumptionCheck` (`table`, `p_values`, `residuals`, and for the first and the last the
+  `figure` of R's plot, unless `plot: false`). **Removed:** `Plots.error_assumptions`, which gave both plots.
+- The numbers of R's `summary()`, `summary_values`, of plain, multiclass and extended models; R's `tidy` and `glance`; `CausalModel#tidy(conf_level:)` and
+  `#augment(x, treatment)`, also of a `BcfModel`; `BartMachine.build_info` (R's `bart_machine_build_info()`).
+- Models of three or more classes: `MulticlassModel#partial_dependence` and `Plots.partial_dependence` (R's `pd_plot()`), `MulticlassModel#var_importance` (R's
+  `investigate_var_importance()`) and `BartMachine.permutation_test` of such a response (R's `cov_importance_test()`, of the Brier score).
+- `ExtendedModel#check_assumption_error_normality`: that test also for the regressions with additions to the sampler.
+- `Plots.y_vs_yhat` also takes a regression that is an `ExtendedModel`.
+- `verbose: true` of `fit_extended`, `fit_ordinal` and `fit_bcf` prints R's lines too.
+- `BartMachine.load` and `from_bytes` also read the files of these models (kinds 30 to 35 of version 3).
+- `fit_cv` with `verbose: true` also prints the messages of the model that it builds, after the chosen setting, as R.
 - R's messages and warnings: `verbose: true` (off by default) of `fit`, `fit_multiclass`, `fit_array` and `fit_cv` prints R's lines before a model is
   built to `$stdout`; of the predictions of every kind of model it warns (`warn`) of columns and levels that the training data did not have; of
   `select_variables` and `select_variables_cv` of too few permutations. The models built on the fits take it and print nothing when they are fitted, as R.

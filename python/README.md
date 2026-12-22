@@ -61,11 +61,15 @@ pip install ./python
 | `select_variables_cv` | R's `var_selection_by_permute_cv()` |
 | `cross_validate`, `permutation_test` (with `stop_alpha`), `linearity_test`, `select_variables`, `var_importance`, `interactions`, `rmse_by_num_trees` | many models |
 | `convergence_diagnostics` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
+| `check_assumption_homoskedasticity`, `check_assumption_independence`, `check_assumption_error_normality` | R's `check_assumption_*()`: tests of the assumptions about the noise; the first and the last also draw R's plot (`plot=False`: not) |
+| `summary_values`, `tidy`, `glance`, `CausalModel.tidy`, `CausalModel.augment`, `build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()`, `augment()` |
 | `leaves`, `same_leaf`, `projection_weights`, `node_table`, `model_matrix`, `ols_residuals` | the nodes of the trees and the data the trees see (R's `extract_raw_node_data()`, `get_projection_weights()`, `dummify_data()`, ...) |
 | `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
 | `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |
 | `fit_multiclass`, `MulticlassModel` | three or more classes (`fit` makes one when y has more than two) |
 | `fit_causal`, `fit_survival`, `fit_competing_risks`, `fit_recurrent`, `fit_hurdle` | the models built on the fits (below) |
+| `fit_extended`, `fit_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, noise that varies (below; `fit` makes them too) |
+| `fit_bcf`, `BcfModel` | Bayesian causal forests, R's `bart_machine_bcf()` (below) |
 
 The options of a model have the engine's defaults (`bartmachine.default_options()`). Python's global lock is released while the engine works,
 Ctrl+C stops every long call, models can be pickled, and the package has type hints.
@@ -88,18 +92,24 @@ bartmachine.fit_cv(X, y, search="halving", search_budget=8, seed=1).cv_trials   
 
 `verbose=True` prints what R's `verbose = TRUE` prints before a model is built (`fit`, `fit_multiclass`, `fit_array`, `fit_cv`), and gives R's warnings
 as Python's: of columns and levels in new data that the training data did not have (all predictions), and of too few permutations
-(`select_variables`, `select_variables_cv`). It is off by default. The models of the next sections print nothing when they are fitted, as in R.
+(`select_variables`, `select_variables_cv`). It is off by default. `fit_cv` prints the settings, the chosen one and then the lines of the final model.
+Of the next sections, only the models of more than two classes print something when they are fitted; the predictions of all warn.
 
 ### More than two classes
 
 A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does: `method` `"probit_independent"` (the default),
 `"sequential"` (with `class_order`) or `"probit"` (with `reference_class`). `predict` gives rows x classes of probabilities, `posterior` and
-`credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes.
+`credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes. `var_importance()`
+is the share of every feature in the splits of each forest, `partial_dependence` and `plot_partial_dependence` give the probability of every class along a
+feature, and `permutation_test` takes such a response too (its fits are Brier scores).
 
 ```python
 model = bartmachine.fit(X, species, seed=1, num_chains=4)      # species: three or more labels
 model.predict(X_new)                                         # rows x classes, in the order of model.classes
 bartmachine.load("model.bart").predict_class(X_new)         # a saved model keeps the labels
+model.var_importance().plot()                                # the features that the trees split on
+model.plot_partial_dependence(X, "x1", [0.1, 0.5, 0.9])      # a panel per class
+bartmachine.permutation_test(X, species, "x1", num_permutations=20, seed=1).p_value
 ```
 
 ### Causal effects, survival, recurrent events and hurdle models
@@ -123,6 +133,37 @@ hurdle.save("hurdle.bart"); bartmachine.load("hurdle.bart").predict(X_new)["prob
 
 `fit_competing_risks` takes event codes 1, 2, ... (0: censored); `fit_recurrent(X, event_times, end_time)` takes each subject's event times. No
 plots are offered for these models yet.
+
+### Linear parts, groups, censored and ordinal responses, noise that varies
+
+The additions to the sampler of R's `bartMachine()`, as options of `fit` or with `fit_extended`; they can be combined, but censoring and heteroskedastic
+noise need a regression. An ordered pandas categorical with three or more categories makes an ordinal model; `fit_ordinal` takes the levels instead.
+
+```python
+model = bartmachine.fit(X, y, linear_covariates=["dose"], random_intercepts="school", seed=1, num_chains=4)
+model.linear_part()["beta"]                                                # draws x linear covariates; also random_intercepts, tau_sq
+model.predict(X_new)                                                       # mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+bartmachine.fit(X, y, heteroskedastic=True, seed=1).predict(X_new)["sd_mean"]          # the noise's standard deviation at each row
+
+aft = bartmachine.fit(X, np.log(time), censored=event == 0, seed=1)        # or y_upper: the response lies between y and y_upper
+aft.aft_survival(X_new, [1, 2, 5])["survival_mean"]                        # times x rows
+
+ordinal = bartmachine.fit_ordinal(X, grade, ["low", "mid", "high"], seed=1)   # link="cloglog" for the other link
+ordinal.predict(X_new)["class_probs"]; ordinal.predict_class(X_new); ordinal.cutpoints()
+```
+
+`model.trees` is the forest as a `BartMachine`, for what is asked about trees (split counts, inclusion proportions, convergence of sigma^2).
+
+### Bayesian causal forests
+
+`fit_bcf` is R's `bart_machine_bcf()`: the effect of a binary treatment has a forest of its own. Its defaults are R's of this model (200 and 50 trees, 500
+iterations of burn-in), and the propensity scores are estimated if they are not given.
+
+```python
+bcf = bartmachine.fit_bcf(X, treatment, y, seed=1, num_chains=4)           # or propensity=scores
+bcf.estimates                                                              # ATE, ATT, ATC, as of fit_causal
+bcf.predict(X_new)["cate_mean"]                                            # individual effects (with propensity=, if the scores were given)
+```
 
 ## Indexing
 

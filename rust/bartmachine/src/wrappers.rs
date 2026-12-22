@@ -26,10 +26,16 @@ pub enum Kind {
     MulticlassSequential,
     MulticlassProbitIndependent,
     MulticlassProbit,
+    LinearPart,
+    RandomIntercepts,
+    Ordinal,
+    Heteroskedastic,
+    Bcf,
+    Censored,
 }
 
 impl Kind {
-    fn from_code(code: i32) -> Result<Kind> {
+    pub(crate) fn from_code(code: i32) -> Result<Kind> {
         Ok(match code {
             ffi::BART_KIND_REGRESSION => Kind::Regression,
             ffi::BART_KIND_CLASSIFICATION => Kind::Classification,
@@ -41,6 +47,12 @@ impl Kind {
             ffi::BART_KIND_MULTICLASS_SEQUENTIAL => Kind::MulticlassSequential,
             ffi::BART_KIND_MULTICLASS_PROBIT_INDEPENDENT => Kind::MulticlassProbitIndependent,
             ffi::BART_KIND_MULTICLASS_PROBIT => Kind::MulticlassProbit,
+            ffi::BART_KIND_LINEAR_PART => Kind::LinearPart,
+            ffi::BART_KIND_RANDOM_INTERCEPTS => Kind::RandomIntercepts,
+            ffi::BART_KIND_ORDINAL => Kind::Ordinal,
+            ffi::BART_KIND_HETEROSKEDASTIC => Kind::Heteroskedastic,
+            ffi::BART_KIND_BCF => Kind::Bcf,
+            ffi::BART_KIND_CENSORED => Kind::Censored,
             _ => return Err(Error::Failed(format!("the engine named an unknown kind of model ({code})"))),
         })
     }
@@ -56,10 +68,17 @@ impl Kind {
             Kind::MulticlassSequential => ffi::BART_KIND_MULTICLASS_SEQUENTIAL,
             Kind::MulticlassProbitIndependent => ffi::BART_KIND_MULTICLASS_PROBIT_INDEPENDENT,
             Kind::MulticlassProbit => ffi::BART_KIND_MULTICLASS_PROBIT,
+            Kind::LinearPart => ffi::BART_KIND_LINEAR_PART,
+            Kind::RandomIntercepts => ffi::BART_KIND_RANDOM_INTERCEPTS,
+            Kind::Ordinal => ffi::BART_KIND_ORDINAL,
+            Kind::Heteroskedastic => ffi::BART_KIND_HETEROSKEDASTIC,
+            Kind::Bcf => ffi::BART_KIND_BCF,
+            Kind::Censored => ffi::BART_KIND_CENSORED,
         }
     }
     /// The engine's name: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle",
-    /// "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit"
+    /// "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit", "linear_part",
+    /// "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored"
     pub fn name(self) -> String {
         text(unsafe { ffi::bart_kind_name(self.code()) })
     }
@@ -729,6 +748,10 @@ pub enum AnyModel {
     Wrapper(WrapperModel),
     /// three or more classes
     Multiclass(crate::MulticlassModel),
+    /// a linear part, random intercepts, a censored or ordinal response, or heteroskedastic noise
+    Extended(crate::ExtendedModel),
+    /// a Bayesian causal forest
+    Bcf(crate::BcfModel),
 }
 
 impl AnyModel {
@@ -738,6 +761,8 @@ impl AnyModel {
             AnyModel::Plain(_) => Kind::Regression,
             AnyModel::Wrapper(m) => m.kind(),
             AnyModel::Multiclass(m) => m.kind(),
+            AnyModel::Extended(m) => m.kind(),
+            AnyModel::Bcf(m) => m.kind(),
         }
     }
 }
@@ -763,6 +788,10 @@ pub fn from_bytes(bytes: &[u8]) -> Result<AnyModel> {
         Kind::MulticlassSequential | Kind::MulticlassProbitIndependent | Kind::MulticlassProbit => {
             AnyModel::Multiclass(crate::MulticlassModel::from_bytes(bytes)?)
         }
+        Kind::LinearPart | Kind::RandomIntercepts | Kind::Ordinal | Kind::Heteroskedastic | Kind::Censored => {
+            AnyModel::Extended(crate::ExtendedModel::from_bytes(bytes)?)
+        }
+        Kind::Bcf => AnyModel::Bcf(crate::BcfModel::from_bytes(bytes)?),
         _ => AnyModel::Wrapper(WrapperModel::from_bytes(bytes)?),
     })
 }

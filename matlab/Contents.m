@@ -12,8 +12,8 @@
 %   bartmachine.defaultOptions    - the options of a model and their defaults
 %
 %   bartmachine.fitMulticlass     - a model of three or more classes (fit makes one when y has more than two)
-%   bartmachine.MulticlassModel   - its class: predict, predictClass, posterior, credibleIntervals, convergenceDiagnostics, errors,
-%                                   fitResults
+%   bartmachine.MulticlassModel   - its class: predict, predictClass, posterior, credibleIntervals, partialDependence, varImportance,
+%                                   convergenceDiagnostics, errors, fitResults
 %
 % The models built on the fits (help bartmachine.WrapperModel)
 %   bartmachine.fitCausal         - causal effects of a binary treatment
@@ -21,15 +21,24 @@
 %   bartmachine.fitCompetingRisks - competing risks
 %   bartmachine.fitRecurrent      - recurrent events
 %   bartmachine.fitHurdle         - a two-part model of a response with zeros
-%   bartmachine.WrapperModel      - their class: predict, hazardRatio, estimates, summary, fitResults, toBytes, save
+%   bartmachine.WrapperModel      - their class: predict, hazardRatio, estimates, tidy, augment, summary, fitResults, toBytes, save
+%
+% Models whose sampler does more than the trees
+%   bartmachine.fitExtended       - a linear part, random intercepts, censored responses, heteroskedastic noise
+%   bartmachine.fitOrdinal        - an ordinal response
+%   bartmachine.ExtendedModel     - their class: predict, predictClass, linearPart, cutpoints, aftSurvival, treeModel, summary, fitResults
+%   bartmachine.fitBcf            - a Bayesian causal forest (R's bart_machine_bcf)
+%   bartmachine.BcfModel          - its class: predict, estimates, summary, summaryText, fitResults
 %
 % Methods of a model (help bartmachine.BartMachine)
 %   predict, predictClass, posterior, credibleIntervals, predictionIntervals, partialDependence
 %   sigsqs, splitCounts, inclusionProportions, splitProbabilities, splitConcentrations, interactionCounts, convergence, treeDepths, treeNumNodes,
 %   samplerRecord
+%   summary, summaryValues, tidy, glance (R's summary(), tidy() and glance())
+%   checkAssumptionHomoskedasticity, checkAssumptionIndependence, checkAssumptionErrorNormality (R's check_assumption_...)
 %   convergenceDiagnostics (a bartmachine.ConvergenceDiagnostics, shown as R's print()), leaves, sameLeaf, projectionWeights, nodeTable
 %   toBytes, save, delete
-%   plotConvergenceDiagnostics, plotErrorAssumptions, plotYVsYhat, plotSigsqsHistogram, plotPartialDependence
+%   plotConvergenceDiagnostics, plotYVsYhat, plotSigsqsHistogram, plotPartialDependence
 %
 % Many models
 %   bartmachine.fitArray          - R's bartMachineArr: a model and replicates of it
@@ -54,6 +63,7 @@
 % Versions
 %   bartmachine.version           - of the toolbox
 %   bartmachine.engineVersion     - of the C++ engine
+%   bartmachine.buildInfo         - how the engine was compiled
 %
 % The guide is doc/GettingStarted.m: addpath('doc'); publish('GettingStarted.m') in MATLAB, or run it. The counterpart of R's vignette is
 % doc/Vignette.m, published or run the same way from the folder doc. The tests are tests/runTests.m.

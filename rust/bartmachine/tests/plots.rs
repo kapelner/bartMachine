@@ -72,12 +72,15 @@ fn every_figure() {
     check("y, prediction", plot::y_vs_yhat(&y, &fitted, Some((&future, plot::Intervals::Prediction)), 0.9, false).unwrap());
     assert!(plot::y_vs_yhat(&y, &fitted[1..], None, 0.95, true).is_err());
 
-    let inclusion = options.replicate_inclusion(&table, &y, 3, false).unwrap();
+    let inclusion = options.replicate_inclusion(&table, &y, 3, options.num_trees, false).unwrap();
     assert_eq!((inclusion.features.as_slice(), inclusion.shares.num_rows()), (&["x1".to_string(), "x2".to_string()][..], 3));
     assert!(inclusion.shares.row(1).sum::<f64>() > 0.999 && inclusion.mean()[0] > inclusion.mean()[1] && inclusion.sd()[0] >= 0.0);
-    assert_ne!(options.replicate_inclusion(&table, &y, 3, true).unwrap().shares, inclusion.shares);
+    assert_ne!(options.replicate_inclusion(&table, &y, 3, options.num_trees, true).unwrap().shares, inclusion.shares);
+    // the number of trees is that given, not that of the options
+    let twenty = options.clone().num_trees(20).replicate_inclusion(&table, &y, 3, 20, false).unwrap();
+    assert!(options.replicate_inclusion(&table, &y, 3, 20, false).unwrap() == twenty && twenty != inclusion);
     check("importance", plot::var_importance(&inclusion, 2).unwrap());
-    let pairs = options.replicate_interactions(&table, &y, 3).unwrap();
+    let pairs = options.replicate_interactions(&table, &y, 3, options.num_trees).unwrap();
     assert!(pairs.mean[(0, 1)] >= 0.0 && pairs.mean[(1, 0)].is_nan() && pairs.sd[(0, 0)] >= 0.0);
     check("interactions", plot::interactions(&pairs, 3).unwrap());
 

@@ -17,10 +17,11 @@ const api = createApi(core, {
 });
 
 export const {
-  BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, fit, load, fromBytes, crossValidate, fitCv, permutationTest, selectVariables,
+  BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, buildInfo, fit, load, fromBytes, crossValidate, fitCv, permutationTest, selectVariables,
   selectVariablesCv,
   varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, fitCausal, fitSurvival,
   fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
   regressionErrors, classificationErrors, averagePrediction, fitArray, ConvergenceDiagnostics, olsResiduals, linearityTest, modelMatrix,
+  ExtendedModel, fitExtended, fitOrdinal, BcfModel, fitBcf,
 } = api;
 export default api;

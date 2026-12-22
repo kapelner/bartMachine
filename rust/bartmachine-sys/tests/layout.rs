@@ -76,6 +76,19 @@ fn structs_and_functions_are_those_of_the_header() {
         "cv {BART_LOSS_BRIER} {BART_LOSS_LOG} {BART_LOSS_MISCLASSIFICATION} {BART_SEARCH_GRID} {BART_SEARCH_RANDOM} {BART_SEARCH_HALVING} \
          {BART_SEARCH_BAYESOPT}"
     ));
+    of_rust.push(format!("bart_extended_options {}", size_of::<bart_extended_options>()));
+    fields!(of_rust, bart_extended_options: size linear_covariates num_linear_covariates random_intercepts y_upper heteroskedastic num_variance_trees ordinal_link prob_rule);
+    of_rust.push(format!("bart_bcf_options {}", size_of::<bart_bcf_options>()));
+    fields!(of_rust, bart_bcf_options: size num_effect_trees effect_alpha effect_beta effect_k propensity_scores overlap_chisq overlap_cut exclude_flagged conf_level);
+    of_rust.push(format!(
+        "extended {BART_KIND_LINEAR_PART} {BART_KIND_RANDOM_INTERCEPTS} {BART_KIND_ORDINAL} \
+         {BART_KIND_HETEROSKEDASTIC} {BART_KIND_BCF} {BART_KIND_CENSORED}"
+    ));
+    of_rust.push(format!(
+        "tests {BART_TEST_BREUSCH_PAGAN} {BART_TEST_WHITE} {BART_TEST_BART} {BART_TEST_LJUNG_BOX} {BART_TEST_DURBIN_WATSON} {BART_TEST_BART_ORDER} \
+         {BART_TEST_GROUPS} {BART_TEST_BART_GROUPS} {BART_TEST_MORANS_I} {BART_TEST_BART_COORDINATES} {BART_TEST_SHAPIRO_WILK} \
+         {BART_TEST_T_TEST_MEAN_ZERO}"
+    ));
     of_rust.push(format!(
         "multiclass {BART_KIND_MULTICLASS_SEQUENTIAL} {BART_KIND_MULTICLASS_PROBIT_INDEPENDENT} {BART_KIND_MULTICLASS_PROBIT} {BART_MULTICLASS_SEQUENTIAL} \
          {BART_MULTICLASS_PROBIT_INDEPENDENT} {BART_MULTICLASS_PROBIT}"

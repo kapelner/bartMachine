@@ -10,6 +10,14 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## Run, and passed
 
+**The parity round, second part (2026-12-22).** Against the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/test_lang.sh csharp`: `dotnet test` on .NET 10: all tests passed. New since the first part: `ExtendedTests`, every number of `bindings/reference/extended`
+with `==` and its files byte for byte (linear part, random intercepts, censored, interval, ordinal with both links, heteroskedastic, causal forests with
+estimated and given scores), and `ChecksTests`, `bindings/reference/checks`: the three checks of the assumptions (1 and 3 threads, in-sample and out-of-fold
+residuals), the numbers of `summary()`, `glance`, `tidy`, `augment` of a causal model, and the messages of the extended models; with `==`, but the
+statistics and p-values of R's own `shapiro.test()` and `t.test()` (1e-9). The recipes of `skills/bartmachine/references/recipes_csharp.md` ran. The guide and the
+vignette were not run again.
+
 **The parity round (2026-12-22).** With the engine and the C interface of the working tree of that day (branch `lang-parity`),
 `scripts/dev/run test-lang csharp`: `dotnet test` on .NET 10: **92 passed**. New, `StudiesTests`: every number of
 `bindings/reference/studies` with `==` (`scaled_weights` to 1e-10) and every text of its `messages.txt`: `k_fold_cv()`, `bartMachineCV()` with a grid and

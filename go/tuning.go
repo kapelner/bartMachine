@@ -20,7 +20,7 @@ import (
 // say prints a text of the engine, whole lines, to the standard output.
 func (s *session) say(write func(buffer *C.char, size *C.size_t) C.bart_status) error {
 	text, err := s.text(write)
-	if err == nil {
+	if err == nil && text != "" {
 		_, err = fmt.Fprintln(os.Stdout, strings.TrimSuffix(text, "\n"))
 	}
 	return err
@@ -369,9 +369,11 @@ type MulticlassCVFit struct {
 	CVResults
 }
 
-// fitCV runs a search: messages gives R's lines of the settings, before they are tried (stats nil) and of the chosen one.
+// fitCV runs a search: messages gives R's lines of the settings, before they are tried (stats nil) and of the chosen one, and fitMessages those of the model
+// that is built with it.
 func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buffer *C.char, size *C.size_t) C.bart_status,
-	fit func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status) (Results, error) {
+	fit func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status,
+	fitMessages func(stats Results) func(buffer *C.char, size *C.size_t) C.bart_status) (Results, error) {
 	say := func(stats *C.bart_results) error {
 		if !opts.Verbose {
 			return nil
@@ -387,7 +389,11 @@ func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buff
 		return nil, err
 	}
 	err = say(stats)
-	return takeResults(stats), err
+	r := takeResults(stats)
+	if err == nil && opts.Verbose {
+		err = s.say(fitMessages(r))
+	}
+	return r, err
 }
 
 // FitCV is R's bartMachineCV(): it tries settings by cross-validation, on a grid or by a Search, and builds the model of all rows with the best one.
@@ -410,6 +416,16 @@ func FitCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptio
 			return C.bart_cv_messages(p.options, c, stats, buffer, size)
 		}, func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status {
 			return C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
+		}, func(stats Results) func(buffer *C.char, size *C.size_t) C.bart_status {
+			best := func(name string) C.double { return C.double(stats.Values(name)[0]) }
+			chosen := *p
+			o := *p.options
+			o.k, o.nu, o.q, o.alpha, o.num_trees, o.num_cuts = best("k"), best("nu"), best("q"), best("alpha"), C.int32_t(best("num_trees")), 0
+			if cuts := best("num_cuts"); cuts == cuts { // NaN: the values of the data
+				o.num_cuts = C.int32_t(cuts)
+			}
+			chosen.options = &o
+			return s.fitMessages(&chosen, y)
 		})
 		if model != nil {
 			m := newModel(model, opts.NumThreads)
@@ -440,6 +456,10 @@ func FitMulticlassCV(ctx context.Context, x *Table, labels []string, opts *Optio
 			return C.bart_multiclass_cv_messages(p.options, p.multiclass, c, stats, buffer, size)
 		}, func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status {
 			return C.bart_fit_multiclass_cv(p.table, p.codes, p.names, p.numClasses, p.options, p.multiclass, c, p.numThreads, progress, user, &model, stats)
+		}, func(Results) func(buffer *C.char, size *C.size_t) C.bart_status {
+			return func(buffer *C.char, size *C.size_t) C.bart_status {
+				return C.bart_multiclass_fit_messages(p.numClasses, p.multiclass, buffer, size)
+			}
 		})
 		if model != nil {
 			fitted := newMulticlassModel(model, opts.NumThreads)

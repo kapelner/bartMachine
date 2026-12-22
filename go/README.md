@@ -57,10 +57,52 @@ model, err := bartmachine.LoadAny("survival.bart")                           // 
 ```
 
 Also `FitCompetingRisks`, `FitRecurrent` and `FitHurdle`. Three or more classes: `FitClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
-as R's `bartMachine()` does, and `FitMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`). `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
+as R's `bartMachine()` does, and `FitMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`).
+What the features do in it: `PartialDependence` and `VarImportance` of the model and `PermuteColumnsMulticlass`, R's `pd_plot()`, `investigate_var_importance()` and
+`cov_importance_test()`, with the plots `PlotMulticlassPartialDependence`, `MulticlassImportance.Plot` and `PermutationTest.PlotMulticlass`. `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
+
+## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
+
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+
+```go
+parts := bartmachine.DefaultExtendedOptions()
+parts.LinearCovariates, parts.RandomIntercepts = []string{"dose"}, "clinic"
+mixed, err := bartmachine.FitExtended(ctx, x, bartmachine.Values(y), opts, parts)
+r, err := mixed.Predict(ctx, newRows, 0.95, false)       // r.Values("mean"), lower, upper, prediction_lower, prediction_upper, sd_mean
+part, err := mixed.LinearPart()                          // part.Get("beta"): the draws of the slopes; mixed.Trees() is the model of the trees
+
+censored := bartmachine.DefaultExtendedOptions()
+censored.Censored = lost
+aft, err := bartmachine.FitExtended(ctx, x, bartmachine.Values(logTime), opts, censored)
+curves, err := aft.AFTSurvival(ctx, newRows, []float64{1, 2, 5}, nil)          // curves.Get("survival_mean"): times x rows
+ordinal, err := bartmachine.FitOrdinal(ctx, x, grade, []string{"low", "middle", "high"}, opts, nil)
+
+forest, err := bartmachine.FitBCF(ctx, x, treatment, y, nil, nil)              // propensity scores estimated by default
+averages, err := forest.Summary()                                              // averages.Get("estimates"): ATE, ATT, ATC by mean, sd, lower, upper
+effects, err := forest.Effects(ctx, newRows, nil, 0.95)                        // effects.Values("cate_mean")
+```
 
 The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2>. The
 [vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is the test `vignette_test.go` (build tag `vignette`).
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it.
+
+```go
+constant, err := model.CheckAssumptionHomoskedasticity(ctx, x, nil)            // constant.Test("white").PValue; and breusch_pagan, bart
+along := bartmachine.DefaultIndependenceOptions()
+along.Groups = clinic                                                          // or Order, Coordinates
+independent, err := model.CheckAssumptionIndependence(ctx, along)
+normal, err := model.CheckAssumptionErrorNormality(nil)
+qq, err := normal.Figure.PNG(600, 450, 1)                                      // as R, the first and the last draw a plot; Plot false: none
+row, err := model.Glance()                                                     // RMSE, RSquared, Rhat, ...
+use, err := model.Tidy(false)                                                  // how much the trees use every feature
+```
+
+`SummaryValues` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `Tidy` and `Augment`.
 
 ## Indexing
 

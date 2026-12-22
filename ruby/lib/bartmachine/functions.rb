@@ -2,12 +2,18 @@ require "etc"
 
 module BartMachine
   # `fit`: of the model to its training data, the pseudo R^2 or, for classification, the share misclassified; `permuted_fits`: of the models of permuted data;
-  # `p_value`: (b + 1) / (number of permutations + 1), where b of them fit at least as well
-  PermutationTest = Struct.new(:fit, :permuted_fits, :p_value, :classification, :num_rows, :columns) do
+  # `p_value`: (b + 1) / (number of permutations + 1), where b of them fit at least as well; `multiclass`: whether the response has three or more classes, whose
+  # fits are multiclass Brier scores
+  PermutationTest = Struct.new(:fit, :permuted_fits, :p_value, :classification, :num_rows, :columns, :multiclass) do
     # The fits of the permuted models and that of the model (R: cov_importance_test).
     # @return [Figure]
     def figure(title: nil)
+      given = title
       title ||= columns.empty? ? "bartMachine omnibus test for covariate importance" : "bartMachine test for importance of covariate(s)"
+      if multiclass
+        title += "#{": " unless columns.empty?}#{columns.join(", ")} (multiclass)" if given.nil?
+        return Figure.new([Core.figure_multiclass_permutation_test(fit, permuted_fits.pack("d*"), p_value, title.encode("UTF-8"))])
+      end
       Figure.new([Core.figure_permutation_test(fit, permuted_fits.pack("d*"), p_value, classification, num_rows, title.encode("UTF-8"))])
     end
   end
@@ -68,6 +74,14 @@ module BartMachine
     # @return [String] the version of the C++ engine, which is that of the R package it comes from
     def engine_version = Core::ENGINE_VERSION
 
+    # How the engine was compiled (R's bart_machine_build_info()): "version", "compiler", "openmp", "kernels" (the vectorized version of the inner loops in use
+    # on this processor) and "fast_math". Results do not depend on any of them.
+    # @return [Hash{String => String, Boolean}]
+    def build_info
+      info = Core.build_info.lines(chomp: true).to_h { |line| line.split("=", 2) }
+      { "version" => engine_version, **info.transform_values { |v| { "true" => true, "false" => false }.fetch(v, v) } }
+    end
+
     # The average of the predictions of several models at the rows of x, by the engine (R's predict() of a bartMachineArr): of the response or, for
     # classification, of the probability of the last of their classes. The models must have the same columns (as models of the same data do) and be
     # all regressions or all classifications.
@@ -127,11 +141,7 @@ module BartMachine
       end
 
       arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
-      if verbose
-        table, _, classified, given = arguments
-        target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
-        say(Core.fit_messages(table, Data.size(table), classified, given, target, y.to_a.all?(Integer)))
-      end
+      say(fit_messages_of(arguments[0], arguments[2], arguments[3], classes, y)) if verbose
       Model.new(Core::Model.fit(*arguments, threads(num_threads), progress), classes)
     end
 
@@ -154,7 +164,7 @@ module BartMachine
 
     # A model from a file that {Model#save} (or the save of a model of another kind), this engine in another language or R's bart_machine_save()
     # wrote, of any kind: a {Model} for a regression or classification (version 1 or 2 of the format), else the class of its kind ({CausalModel},
-    # {SurvivalModel}, {RecurrentModel}, {HurdleModel}).
+    # {SurvivalModel}, {RecurrentModel}, {HurdleModel}, {MulticlassModel}, {ExtendedModel}, {BcfModel}).
     # @param classes [Array, nil] the two labels of a classification, the one whose probability is predicted last
     # @return [Model, WrapperModel]
     def load(path, classes: nil) = from_bytes(File.binread(path), classes: classes)
@@ -163,10 +173,11 @@ module BartMachine
     # @param classes as in {load}
     # @return [Model, WrapperModel]
     def from_bytes(bytes, classes: nil)
-      if [20, 21, 22].include?(Core.kind_of(bytes))
-        raise ArgumentError, "a multiclass model holds the labels of its classes" unless classes.nil?
+      own = { 20..22 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..35 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
+      if own
+        raise ArgumentError, "the file of such a model holds the labels of its classes, if it has any" unless classes.nil?
 
-        return MulticlassModel.from_bytes(bytes)
+        return own.last.from_bytes(bytes)
       end
       if wrapper_kind?(bytes)
         raise ArgumentError, "only a classification has classes" unless classes.nil?
@@ -177,7 +188,8 @@ module BartMachine
     end
 
     # Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response is
-    # permuted, which tests all of them.
+    # permuted, which tests all of them. With three or more classes in y the fits are the in-sample multiclass Brier scores, and the options may also be those
+    # of {fit_multiclass}; there is no stop_alpha then, as in R.
     #
     # @param columns [Array, String, Symbol, Integer, nil] names or numbers from 0
     # @param stop_alpha [Float, nil] R's stop_alpha: stop early once so many permutations fit at least as well that the p-value cannot fall below it
@@ -185,10 +197,15 @@ module BartMachine
     # @return [PermutationTest]
     def permutation_test(x, y, columns = nil, num_permutations: 100, stop_alpha: nil, classification: nil, positive_class: nil, num_threads: nil,
                          progress: nil, **options)
-      arguments, = problem(x, y, classification, positive_class, options)
       which = Array(columns)
       raise ArgumentError, "columns is empty: leave it out to test all columns" if columns && which.empty?
 
+      if multiclass?(y, classification, positive_class)
+        raise ArgumentError, "stop_alpha is not for three or more classes: every permutation is done" unless stop_alpha.nil?
+
+        return multiclass_permutation_test(x, y, which, Integer(num_permutations), num_threads, progress, options)
+      end
+      arguments, = problem(x, y, classification, positive_class, without_multiclass(options))
       numbers = which.map { |c| Data.index(c, arguments[0].map(&:first)) }
       stop_after = stop_alpha.nil? ? 0 : Core.permutation_stop_after(Float(stop_alpha), Integer(num_permutations))
       fit, p_value, *permuted = Core.permutation_test(*arguments, numbers.pack("l*"), num_permutations, threads(num_threads), progress, stop_after)
@@ -313,9 +330,24 @@ module BartMachine
     # Prints a text of the engine, of whole lines
     def say(text) = $stdout.print(text.end_with?("\n") ? text : "#{text}\n")
 
+    def fit_messages_of(table, classification, options, classes, y)
+      target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
+      Core.fit_messages(table, Data.size(table), classification, options, target, y.to_a.all?(Integer))
+    end
+
     def warn_permutations(num_permutations, alpha)
       text = Core.permutations_warning(Integer(num_permutations), Float(alpha))
       warn(text) unless text.empty?
+    end
+
+    # {permutation_test} for three or more classes
+    def multiclass_permutation_test(x, y, which, num_permutations, num_threads, progress, options)
+      table, codes, labels, given, multiclass = multiclass_problem(x, y, options.slice(*MULTICLASS_OPTIONS), options.except(*MULTICLASS_OPTIONS))
+      names = table.map(&:first)
+      numbers = which.map { |c| Data.index(c, names) }
+      fit, p_value, *permuted = Core.multiclass_permutation_test(table, codes, class_texts(labels), given, multiclass, numbers.pack("l*"), num_permutations,
+                                                                 threads(num_threads), progress).unpack("d*")
+      PermutationTest.new(fit, permuted, p_value, true, y.to_a.size, names.values_at(*numbers), true)
     end
 
     # The options of a model that is not multiclass

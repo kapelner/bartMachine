@@ -3,7 +3,7 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_leaves, rclass
     version 14
-    syntax [if] [in] [, *]
+    syntax [if] [in] [using/] [, *]
     * The observations: those of if and in; without them, the estimation sample. The training data: the estimation sample.
     marksample touse, novarlist
     local bm_esample
@@ -16,6 +16,7 @@ program define bartmachine_leaves, rclass
         }
     }
     local bm_touse `touse'
+    local bm_file `"`using'"'
     local bm_model `"`e(model_name)'"'
     local bm_options `"`options'"'
     tempname bm_m_leaves bm_m_same
@@ -32,6 +33,9 @@ program define bartmachine_leaves, rclass
     return scalar sample = `bm_sample'
     if "`bm_has_same'" == "1" {
         return matrix same_leaf = `bm_m_same'
+    }
+    if `"`bm_file_out'"' != "" {
+        return local filename `"`bm_file_out'"'
     }
     if "`bm_has_matrix'" == "1" {
         return matrix leaves = `bm_m_leaves'

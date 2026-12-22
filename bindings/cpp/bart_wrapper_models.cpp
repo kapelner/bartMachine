@@ -130,8 +130,9 @@ void wrapper_options(const WrapperFitOptions& o, const WrapperTable& t, int A, W
   }
 }
 
-// The progress of a wrapper that fits num_models models one after another, from the iterations of the chains of the current one
-BetweenSlices progress_of(const ShareDone& progress, int num_models, const Options& o) {
+// The progress of a wrapper that fits num_models models one after another, from the iterations of the chains of the current one. small_models: they may be done in
+// one slice each, so a report that is not above the last one is of the next model.
+BetweenSlices progress_of(const ShareDone& progress, int num_models, const Options& o, bool small_models = false) {
   if (!progress) {
     return nullptr;
   }
@@ -141,12 +142,12 @@ BetweenSlices progress_of(const ShareDone& progress, int num_models, const Optio
     double reported = 0;
   };
   auto state = std::make_shared<State>();
-  return [progress, num_models, o, state](const std::vector<int>& iterations) {
+  return [progress, num_models, o, state, small_models](const std::vector<int>& iterations) {
     long long done = 0;
     for (int i : iterations) {
       done += std::max(i, 0);
     }
-    if (done < state->last && state->model + 1 < num_models) {
+    if ((done < state->last || (small_models && done == state->last && done > 0)) && state->model + 1 < num_models) {
       state->model++;
     }
     state->last = done;
@@ -1069,6 +1070,73 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
   return Multiclass(shared);
 }
 
+void Multiclass::partial_dependence(const Table& data, int feature, const std::vector<double>& values, int num_threads, double* averages) const {
+  wrapper_require(feature >= 0 && feature < static_cast<int>(features().size()) && !values.empty() && averages != nullptr,
+                  "there is no such feature, no value, or nowhere to put the result");
+  const std::vector<double> x = data_->encode(data);
+  const std::vector<double> r = multiclass_partial_dependence(view_of(data_->model), x.data(), data.num_rows, feature, values, data_->info.num_mc, num_threads);
+  std::copy(r.begin(), r.end(), averages);
+}
+
+Results Multiclass::inclusion(bool count_trees) const {
+  const MulticlassView view = view_of(data_->model);
+  const std::size_t F = view.forests.size(), p = features().size();
+  std::vector<double> by_forest(F * p, 0.0), forest_class;
+  for (std::size_t f = 0; f < F; f++) {
+    const std::size_t G = static_cast<std::size_t>(view.forests[f].num_samples);
+    std::vector<int> counts(G * p);
+    count_splits(view.forests[f], count_trees, counts.data());
+    double total = 0;
+    for (std::size_t j = 0; j < p; j++) {
+      double sum = 0;
+      for (std::size_t g = 0; g < G; g++) {
+        sum += counts[j * G + g];
+      }
+      by_forest[f + F * j] = sum;
+      total += sum;
+    }
+    for (std::size_t j = 0; j < p; j++) {
+      by_forest[f + F * j] /= total;
+    }
+    forest_class.push_back(view.forest_class[f]);
+  }
+  return {mat("by_forest", by_forest, static_cast<int>(F)), vec("mean", reduce_matrix(by_forest.data(), static_cast<int>(F), static_cast<int>(p), false, true, false)),
+          vec("forest_class", forest_class)};
+}
+
+PermutationTest multiclass_permutation_test(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
+                                            const MulticlassFitOptions& options, const std::vector<int>& columns, int num_permutations, int num_threads,
+                                            const ShareDone& progress) {
+  wrapper_require(num_permutations >= 1, "there must be at least one permutation");
+  const MulticlassProblem problem(data, y, class_labels, options, num_threads);
+  std::vector<int> permuted;
+  for (int c : columns) {
+    wrapper_require(c >= 0 && c < static_cast<int>(data.columns.size()), "there is no such column to permute");
+    for (int j : columns_of(problem.matrix, c)) {
+      permuted.push_back(j);
+    }
+  }
+  const int n = problem.table.n, p = static_cast<int>(problem.matrix.names.size());
+  const double* x = problem.matrix.x.data();
+  BetweenSlices between_slices = progress_of(progress, (options.method == MulticlassType::sequential ? problem.K - 1 : 1) * (num_permutations + 1), problem.o, true);
+  if (!between_slices) {
+    between_slices = [](const std::vector<int>&) {};
+  }
+  const MulticlassModel model = build_multiclass(problem.spec, x, n, p, problem.classes, num_threads, between_slices);
+  std::vector<double> prob(static_cast<std::size_t>(n) * problem.K);
+  multiclass_probabilities(view_of(model), x, n, options.num_mc, num_threads, nullptr, prob.data());
+  PermutationTest out;
+  out.fit = multiclass_errors(problem.classes.data(), prob.data(), n, problem.K).brier;
+  out.permuted_fits = multiclass_permuted_losses(problem.spec, x, n, p, problem.classes, permuted, num_permutations, MulticlassLoss::brier, options.num_mc,
+                                                 num_threads, between_slices);
+  if (progress && !progress(1)) {  // the sequential method's binary models do not say how far they are: only this and that they can be stopped
+    throw Interrupted();
+  }
+  const auto at_least_as_good = std::count_if(out.permuted_fits.begin(), out.permuted_fits.end(), [&](double v) { return v <= out.fit; });
+  out.p_value = static_cast<double>(at_least_as_good + 1) / (static_cast<double>(num_permutations) + 1);
+  return out;
+}
+
 std::vector<unsigned char> Multiclass::serialize() const { return serialize_model(stored_multiclass(data_->model, data_->info)); }
 
 Multiclass Multiclass::deserialize(const unsigned char* bytes, std::size_t size) {
@@ -1131,6 +1199,52 @@ Results Multiclass::errors(const std::int32_t* y, const double* prob, int n, int
           number("brier", e.brier), number("log_loss", e.log_loss)};
 }
 
+namespace {
+
+// The confusion matrix of R's multiclass_errors(): actual classes in rows, predicted in columns, the error rates in the margins, by column
+std::vector<std::vector<double>> confusion_with_margins(const Results& fit_results, int K) {
+  const std::vector<double>& counts = find(fit_results, "counts").values;  // [actual + K * predicted]
+  std::vector<std::vector<double>> m(static_cast<std::size_t>(K + 1), std::vector<double>(static_cast<std::size_t>(K + 1), 0.0));  // by column
+  for (int a = 0; a < K; a++) {
+    for (int p = 0; p < K; p++) {
+      m[p][a] = counts[static_cast<std::size_t>(a + K * p)];
+    }
+  }
+  for (int k = 0; k < K; k++) {
+    double column = 0, row = 0;
+    for (int i = 0; i < K; i++) {
+      column += m[k][i];
+      row += m[i][k];
+    }
+    m[k][K] = text_round(1 - m[k][k] / std::max(column, 1.0), 3);
+    m[K][k] = text_round(1 - m[k][k] / std::max(row, 1.0), 3);
+  }
+  m[K][K] = text_round(find(fit_results, "misclassified").values.at(0), 3);
+  return m;
+}
+
+}  // namespace
+
+Results Multiclass::summary_values() const {
+  const Data& d = *data_;
+  const bool built_here = d.num_burn_in >= 0;
+  Results out;
+  const auto put = [&](const char* name, double v) { out.push_back({name, {v}, {1}}); };
+  put("n", built_here ? d.num_rows : NaN);
+  put("num_trees", num_trees());
+  put("num_burn_in", built_here ? d.num_burn_in : NaN);
+  put("num_samples", num_samples());
+  put("time_to_build", d.build_seconds);
+  if (!d.fit_results.empty()) {
+    NamedArray confusion{"confusion_matrix", {}, {num_classes() + 1, num_classes() + 1}};
+    for (const std::vector<double>& column : confusion_with_margins(d.fit_results, num_classes())) {
+      confusion.values.insert(confusion.values.end(), column.begin(), column.end());
+    }
+    out.push_back(std::move(confusion));
+  }
+  return out;
+}
+
 std::string Multiclass::summary(const std::string& version) const {
   const Data& d = *data_;
   const std::vector<std::string>& labels = d.info.class_labels;
@@ -1173,24 +1287,7 @@ std::string Multiclass::summary(const std::string& version) const {
          std::to_string(num_trees()) + " trees per forest, " + (built_here ? std::to_string(d.num_burn_in) : std::string("NA")) + " burn-in and " +
          std::to_string(num_samples()) + " post. samples\n\n";
   if (!d.fit_results.empty()) {
-    // the confusion matrix of R's multiclass_errors(): actual classes in rows, predicted in columns, the error rates in the margins
-    const std::vector<double>& counts = find(d.fit_results, "counts").values;  // [actual + K * predicted]
-    std::vector<std::vector<double>> m(static_cast<std::size_t>(K + 1), std::vector<double>(static_cast<std::size_t>(K + 1), 0.0));  // by column
-    for (int a = 0; a < K; a++) {
-      for (int p = 0; p < K; p++) {
-        m[p][a] = counts[static_cast<std::size_t>(a + K * p)];
-      }
-    }
-    for (int k = 0; k < K; k++) {
-      double column = 0, row = 0;
-      for (int i = 0; i < K; i++) {
-        column += m[k][i];
-        row += m[i][k];
-      }
-      m[k][K] = text_round(1 - m[k][k] / std::max(column, 1.0), 3);
-      m[K][k] = text_round(1 - m[k][k] / std::max(row, 1.0), 3);
-    }
-    m[K][K] = text_round(find(d.fit_results, "misclassified").values.at(0), 3);
+    const std::vector<std::vector<double>> m = confusion_with_margins(d.fit_results, K);
     std::vector<std::string> rows, names;
     for (int k = 0; k < K; k++) {
       rows.push_back("actual " + labels[static_cast<std::size_t>(k)]);

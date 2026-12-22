@@ -51,6 +51,13 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``Convergence``
 - ``ConvergenceDiagnostics``
 - ``TrainingColumn``
+- ``AssumptionChecks``
+- ``AssumptionTest``
+- ``SummaryValues``
+- ``Glance``
+- ``FeatureUse``
+- ``AverageEffect``
+- ``UnitEffect``
 - ``BartError``
 
 ### Models built on the fits, and three or more classes
@@ -59,6 +66,11 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``WrapperOptions``
 - ``MulticlassModel``
 - ``MulticlassOptions``
+- ``MulticlassImportance``
+- ``ExtendedModel``
+- ``ExtendedOptions``
+- ``BcfModel``
+- ``BcfOptions``
 - ``Results``
 - ``NamedArray``
 - ``SavedModel``

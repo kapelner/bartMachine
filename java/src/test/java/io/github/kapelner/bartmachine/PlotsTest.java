@@ -49,7 +49,7 @@ class PlotsTest {
     }
 
     /** That a figure is one: a PNG file that Java reads, pixels with something drawn on them, and a description with the title. */
-    private static void check(Figure figure, String inTheDescription) throws IOException {
+    static void check(Figure figure, String inTheDescription) throws IOException {
         try (figure) {
             byte[] png = figure.png(400, 300, 1);
             assertArrayEquals(new byte[] {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, Arrays.copyOf(png, 8));
@@ -76,9 +76,11 @@ class PlotsTest {
 
     @Test
     void everyPlotOfAModel() throws IOException {
-        List<Figure> residuals = Plots.residuals(model, regression.data, y);
-        check(residuals.get(0), "p-val");
-        check(residuals.get(1), "Fitted Values");
+        double[] fitted = model.predict(regression.data);
+        double[] residuals = fitted.clone();
+        Arrays.setAll(residuals, i -> y[i] - fitted[i]);
+        check(Plots.residualsQq(residuals), "p-val");
+        check(Plots.residualsVs(fitted, residuals, true), "Fitted Values");
         check(Plots.residualsVs(y, new double[60], false), "\"layers\"");
         check(Plots.sigsqs(model), "points");
         check(Plots.acceptance(model), "\"layers\"");
@@ -97,7 +99,7 @@ class PlotsTest {
     @Test
     void everyPlotOfManyModels() throws IOException {
         BartOptions small = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(2).seed(1).build();
-        VariableImportance importance = Bart.variableImportance(regression.data, regression.response, small, 3, false, RUN);
+        VariableImportance importance = Bart.variableImportance(regression.data, regression.response, small, 3, 10, false, RUN);
         assertEquals(model.featureNames(), importance.featureNames());
         assertEquals(3, importance.inclusion().rows());
         assertEquals(1, Arrays.stream(importance.inclusion().row(1)).sum(), 1e-12);
@@ -107,7 +109,7 @@ class PlotsTest {
         check(Plots.variableImportance(importance, 0), "x1");
         check(Plots.variableImportance(Bart.variableImportance(regression.data, regression.response, small, 1, true, RUN), 3), "x1");
 
-        Interactions interactions = Bart.interactions(regression.data, regression.response, small, 3, RUN);
+        Interactions interactions = Bart.interactions(regression.data, regression.response, small, 3, 10, RUN);
         assertEquals(5, interactions.mean().rows());
         assertTrue(interactions.mean().get(0, 1) > 0 && Double.isNaN(interactions.mean().get(1, 0)));
         check(Plots.interactions(interactions, 6), "x1 x x2");
@@ -123,6 +125,14 @@ class PlotsTest {
                 "\"layers\"");
         assertThrows(IllegalArgumentException.class,
                 () -> Bart.rmseByNumTrees(classification.data, classification.response, classification.options, treeCounts, 2, true, 0.2, RUN));
+
+        // R's defaults: 20 trees whatever the options say; 9 numbers of trees, 4 replicates, 30% held out
+        assertArrayEquals(Bart.variableImportance(regression.data, regression.response, small, 2, 20, false, RUN).inclusion().toArray(),
+                Bart.variableImportance(regression.data, regression.response, small, 2, false, RUN).inclusion().toArray());
+        assertArrayEquals(Bart.interactions(regression.data, regression.response, small, 2, 20, RUN).mean().toArray(),
+                Bart.interactions(regression.data, regression.response, small, 2, RUN).mean().toArray());
+        assertArrayEquals(Bart.rmseByNumTrees(regression.data, regression.response, small, new int[] {5, 10, 20, 30, 40, 50, 100, 150, 200}, 4, false, 0.3, RUN)
+                .toArray(), Bart.rmseByNumTrees(regression.data, regression.response, small, RUN).toArray());
 
         PermutationTest test = Bart.permutationTest(regression.data, regression.response, small, List.of("x1"), 9, RUN);
         check(Plots.permutationTest(test, false, 60, "a test of x1"), "a test of x1");

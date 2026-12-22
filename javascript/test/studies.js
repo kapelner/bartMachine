@@ -21,7 +21,7 @@ const TEXTS = {};
 }
 const lines = (text) => text.replace(/\n+$/, "").split("\n");
 
-const refused = (promise, pattern, type = "INVALID") =>
+export const refused = (promise, pattern, type = "INVALID") =>
   assert.rejects(promise, (e) => {
     assert.match(e.message, pattern);
     if (type === TypeError) assert.ok(e instanceof TypeError, e.message);
@@ -30,7 +30,7 @@ const refused = (promise, pattern, type = "INVALID") =>
   });
 
 // What f() prints and warns; the tests of a file run one after the other
-async function listen(f) {
+export async function listen(f) {
   const { log, warn } = console;
   const said = [], warned = [];
   console.log = (text) => said.push(...lines(text));

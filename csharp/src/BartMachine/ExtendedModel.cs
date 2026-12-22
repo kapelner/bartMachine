@@ -1,0 +1,394 @@
+namespace BartMachine;
+
+/// <summary>The link of an ordinal model.</summary>
+public enum OrdinalLink
+{
+    /// <summary>The cumulative probit (the default).</summary>
+    Probit = 0,
+
+    /// <summary>The cumulative complementary log-log.</summary>
+    Cloglog = 1,
+}
+
+/// <summary>
+/// What an <see cref="ExtendedModel"/> has besides its trees, R's arguments linear_covariates, random_intercepts, censored, y_upper, heteroskedastic and
+/// ordinal_link of bartMachine(). The parts can be combined, but censoring and heteroskedastic noise need a regression, and the cloglog link takes neither a
+/// linear part nor random intercepts. The engine checks them.
+/// </summary>
+public sealed unsafe record ExtendedOptions
+{
+    private Native.ExtendedOptions o;
+
+    /// <summary>None of the parts, with the engine's other defaults: enough for an ordinal response.</summary>
+    public ExtendedOptions()
+    {
+        fixed (Native.ExtendedOptions* to = &o)
+        {
+            Native.bart_extended_options_default(to, (nuint)sizeof(Native.ExtendedOptions));
+        }
+    }
+
+    /// <summary>The names of columns of numbers that enter linearly; the trees do not split on them. Null: none.</summary>
+    public IReadOnlyList<string>? LinearCovariates { get; init; }
+
+    /// <summary>The name of a factor whose levels are groups with random intercepts; the trees do not split on it. Null: none.</summary>
+    public string? RandomIntercepts { get; init; }
+
+    /// <summary>A flag per row: whether the response is right censored, only known to be at least the value given. Regression only. Null: none is.</summary>
+    public IReadOnlyList<bool>? Censored { get; init; }
+
+    /// <summary>The upper ends of responses known to lie in an interval, whose lower ends are the response: equal to it where it was observed exactly, infinite
+    /// where it is right censored. Regression only. Null: all were observed.</summary>
+    public IReadOnlyList<double>? YUpper { get; init; }
+
+    /// <summary>Whether the standard deviation of the noise depends on the predictors, by a forest of its own. Regression only.</summary>
+    public bool Heteroskedastic { get => o.Heteroskedastic != 0; init => o.Heteroskedastic = value ? 1 : 0; }
+
+    /// <summary>The number of trees of the forest of the variance.</summary>
+    public int NumVarianceTrees { get => o.NumVarianceTrees; init => o.NumVarianceTrees = value; }
+
+    /// <summary>The link of an ordinal model.</summary>
+    public OrdinalLink OrdinalLink { get => (OrdinalLink)o.OrdinalLink; init => o.OrdinalLink = (int)value; }
+
+    /// <summary>The probability above which the confusion matrix of <see cref="ExtendedModel.Summary"/> predicts the positive class. Classification only.</summary>
+    public double ProbRule { get => o.ProbRule; init => o.ProbRule = value; }
+
+    internal delegate void Use(Native.ExtendedOptions* options);
+
+    /// <summary>Makes the struct for a call with this response, null if it is not one of a regression.</summary>
+    internal void ForCall(double[]? y, int rows, Use use)
+    {
+        if (Censored != null && YUpper != null)
+        {
+            throw new ArgumentException("give Censored or YUpper, not both");
+        }
+        double[]? upper = YUpper?.ToArray();
+        if (Censored != null)
+        {
+            if (y == null)
+            {
+                throw new ArgumentException("censoring needs a regression");
+            }
+            if (Censored.Count != rows)
+            {
+                throw new ArgumentException($"Censored has {Censored.Count} values, the data {rows} rows");
+            }
+            upper = y.Select((v, i) => Censored[i] ? double.PositiveInfinity : v).ToArray();
+        }
+        if (upper != null && upper.Length != rows)
+        {
+            throw new ArgumentException($"YUpper has {upper.Length} values, the data {rows} rows");
+        }
+        Native.WithTexts([.. LinearCovariates ?? [], .. RandomIntercepts == null ? Array.Empty<string>() : [RandomIntercepts]], texts =>
+        {
+            int count = LinearCovariates?.Count ?? 0;
+            Native.ExtendedOptions options = o;
+            options.LinearCovariates = count == 0 ? null : texts;
+            options.NumLinearCovariates = count;
+            options.RandomIntercepts = RandomIntercepts == null ? null : texts[count];
+            fixed (double* ends = upper)
+            {
+                options.YUpper = ends;
+                use(&options);
+            }
+        });
+    }
+}
+
+/// <summary>
+/// A model whose sampler does more than the trees, as R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an
+/// ordered factor of three or more levels as the response: see <see cref="ExtendedOptions"/>. Several threads can use it at once; <see cref="Dispose"/> frees its
+/// memory.
+/// </summary>
+/// <remarks>Results are <see cref="NamedArrays"/>, listed in bindings/c/bart.h at bart_extended_predict() and the functions after it. The model is saved as
+/// version 3 of the model file, which R reads. A number of threads of 0 means one per processor.</remarks>
+public sealed unsafe class ExtendedModel : ISavedModel
+{
+    private readonly Native.ExtendedHandle model;
+
+    private ExtendedModel(nint handle)
+    {
+        model = new Native.ExtendedHandle(handle);
+        Kind = (ModelKind)Native.bart_extended_kind(model);
+        IsClassification = Native.bart_extended_is_classification(model) != 0;
+        IsCensored = Native.bart_extended_is_censored(model) != 0;
+        IsHeteroskedastic = Native.bart_extended_is_heteroskedastic(model) != 0;
+        NumDraws = Native.bart_extended_num_samples(model);
+        Labels = Enumerable.Range(0, Native.bart_extended_num_labels(model)).Select(i => Native.Text(Native.bart_extended_label(model, i))!).ToArray();
+        LinearCovariates = Enumerable.Range(0, Native.bart_extended_num_linear_covariates(model))
+            .Select(i => Native.Text(Native.bart_extended_linear_covariate(model, i))!).ToArray();
+        RandomIntercepts = Native.Text(Native.bart_extended_random_intercepts(model));
+        Groups = Enumerable.Range(0, Native.bart_extended_num_groups(model)).Select(i => Native.Text(Native.bart_extended_group(model, i))!).ToArray();
+    }
+
+    /// <summary>Which kind of model it is, the first that applies of ordinal, heteroskedastic, with random intercepts, with a linear part, censored.</summary>
+    public ModelKind Kind { get; }
+
+    /// <summary>Whether the model is one of two classes; false for regression and ordinal models.</summary>
+    public bool IsClassification { get; }
+
+    /// <summary>Whether responses were censored.</summary>
+    public bool IsCensored { get; }
+
+    /// <summary>Whether the standard deviation of the noise depends on the predictors.</summary>
+    public bool IsHeteroskedastic { get; }
+
+    /// <summary>The number of posterior draws.</summary>
+    public int NumDraws { get; }
+
+    /// <summary>The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.</summary>
+    public IReadOnlyList<string> Labels { get; }
+
+    /// <summary>The covariates that enter linearly, in the order of the columns of "beta" of <see cref="LinearPart"/>.</summary>
+    public IReadOnlyList<string> LinearCovariates { get; }
+
+    /// <summary>The column whose levels have random intercepts, or null.</summary>
+    public string? RandomIntercepts { get; }
+
+    /// <summary>The groups of the random intercepts, in the order of the columns of "random_intercepts" of <see cref="LinearPart"/>.</summary>
+    public IReadOnlyList<string> Groups { get; }
+
+    /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>.</summary>
+    /// <param name="data">The predictors, with the linear covariates and the groups among them.</param>
+    /// <param name="response">Numbers or two classes, one value per row.</param>
+    /// <param name="options">The settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null for the
+    /// defaults.</param>
+    /// <param name="extendedOptions">The parts.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static ExtendedModel Fit(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(extendedOptions);
+        nint handle = 0;
+        string[] labels = response.Labels == null ? [] : [response.Labels.Positive, response.Labels.Negative];
+        Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) =>
+            extendedOptions.ForCall(response.Labels == null ? response.Values : null, data.Rows, e =>
+            {
+                Native.Message(verbose, (buffer, size) => Native.bart_extended_fit_messages(table, o, e, 0, response.Labels?.Positive, 0, buffer, size));
+                Native.WithTexts(labels, names => run.Make(user =>
+                {
+                    nint result;
+                    int status = Native.bart_fit_extended(table, y, labels.Length == 0 ? null : names, o, e, Bart.Threads(numThreads), run.Progress, user, &result);
+                    handle = result;
+                    return status;
+                }));
+            }));
+        return new ExtendedModel(handle);
+    }
+
+    /// <summary>Builds a model of an ordinal response, as R's bartMachine() with an ordered factor: a cumulative probit or cloglog model of the level.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">The label of every row.</param>
+    /// <param name="labels">The labels from the lowest to the highest, at least three, each of which occurs.</param>
+    /// <param name="options">The settings of the trees and the sampler; null for the defaults.</param>
+    /// <param name="extendedOptions">The link, and a linear part or random intercepts, if any; null for the probit link and neither.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static ExtendedModel FitOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options = null,
+        ExtendedOptions? extendedOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
+        bool verbose = false)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (response.Count != data.Rows)
+        {
+            throw new ArgumentException($"the response has {response.Count} values, the data {data.Rows} rows");
+        }
+        string[] names = labels.ToArray();
+        int[] level = response.Select(v => Array.IndexOf(names, v) is int at and >= 0 ? at : throw new ArgumentException($"\"{v}\" is not one of the labels"))
+            .ToArray();
+        nint handle = 0;
+        data.Use(table => (options ?? new BartOptions()).ForCall(data, false, o => (extendedOptions ?? new ExtendedOptions()).ForCall(null, data.Rows, e =>
+            Native.WithTexts(names, texts =>
+            {
+                Native.Message(verbose, (buffer, size) => Native.bart_extended_fit_messages(table, o, e, 1, null, 0, buffer, size));
+                var run = new Native.Run(progress, cancellationToken);
+                run.Make(user =>
+                {
+                    nint result;
+                    fixed (int* codes = level)
+                    {
+                        int status = Native.bart_fit_ordinal(table, codes, texts, names.Length, o, e, Bart.Threads(numThreads), run.Progress, user, &result);
+                        handle = result;
+                        return status;
+                    }
+                });
+            }))));
+        return new ExtendedModel(handle);
+    }
+
+    /// <summary>Reads a model that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved. <see cref="Bart.Load"/> reads any
+    /// kind.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>The model.</returns>
+    public static ExtendedModel Load(string path) => FromBytes(File.ReadAllBytes(path));
+
+    /// <summary>Reads a model from the bytes that <see cref="ToBytes"/> gives.</summary>
+    /// <param name="bytes">The content of a model file.</param>
+    /// <returns>The model.</returns>
+    public static ExtendedModel FromBytes(ReadOnlySpan<byte> bytes)
+    {
+        nint handle;
+        byte none = 0;
+        fixed (byte* buffer = bytes)
+        {
+            Native.Check(Native.bart_extended_deserialize(buffer == null ? &none : buffer, (nuint)bytes.Length, &handle));
+        }
+        return new ExtendedModel(handle);
+    }
+
+    /// <summary>Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.</summary>
+    /// <param name="path">The file.</param>
+    public void Save(string path) => File.WriteAllBytes(path, ToBytes());
+
+    /// <summary>The content of the file that <see cref="Save"/> writes.</summary>
+    /// <returns>The bytes.</returns>
+    public byte[] ToBytes() => Native.BytesOf((buffer, size) => Native.bart_extended_serialize(model, buffer, size));
+
+    private delegate int TableCall(Native.TableHandle table, nint* result);
+
+    private NamedArrays Take(BartData data, bool verbose, CancellationToken cancellationToken, TableCall call)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        nint result = 0;
+        data.Use(table =>
+        {
+            Native.Warning(verbose, (buffer, size) => Native.bart_extended_new_data_warning(model, table, buffer, size));
+            new Native.Run(null, cancellationToken).Make(_ =>
+            {
+                nint r;
+                int status = call(table, &r);
+                result = r;
+                return status;
+            });
+        });
+        return new NamedArrays(result);
+    }
+
+    /// <summary>Predictions at rows of data. A group that the training data did not have has the intercept 0 and the variance of the intercepts as further
+    /// noise.</summary>
+    /// <param name="data">New data with every column of the training data.</param>
+    /// <param name="confLevel">The probability of the intervals.</param>
+    /// <param name="keepDraws">Whether to return the draws too.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <returns>"mean" (the response, the probability of the positive class, or the latent mean of an ordinal model), "lower" and "upper" (its credible interval);
+    /// regression: "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise); ordinal:
+    /// "class_probs" (rows x labels) and "class" (the place of the most probable label in <see cref="Labels"/>, from 0). With keepDraws also "draws" (rows x draws),
+    /// "sd_draws", "class_draws" (rows x (draws * labels), label after label).</returns>
+    public NamedArrays Predict(BartData data, double confLevel = 0.95, bool keepDraws = false, int numThreads = 0, CancellationToken cancellationToken = default,
+        bool verbose = false) =>
+        Take(data, verbose, cancellationToken,
+            (table, result) => Native.bart_extended_predict(model, table, confLevel, keepDraws ? 1 : 0, Bart.Threads(numThreads), result));
+
+    /// <summary>The most probable label of every row, of an ordinal model.</summary>
+    /// <param name="data">New data.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">As for <see cref="Predict"/>.</param>
+    /// <returns>A label per row.</returns>
+    public string[] Classify(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false) =>
+        Kind == ModelKind.Ordinal
+            ? Predict(data, 0.95, false, numThreads, cancellationToken, verbose).Vector("class").Select(c => Labels[(int)c]).ToArray()
+            : throw new InvalidOperationException("only an ordinal model gives the most probable label; for two classes compare the mean of Predict() with a cutoff");
+
+    private delegate int ResultsCall(nint* result);
+
+    private static NamedArrays Take(ResultsCall call)
+    {
+        nint result = 0;
+        Native.Check(call(&result));
+        return new NamedArrays(result);
+    }
+
+    /// <summary>R's get_linear_part(): what the model has of "beta" (draws x linear covariates, per unit of each), "random_intercepts" (draws x groups) and "tau_sq"
+    /// (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).</summary>
+    /// <returns>The draws.</returns>
+    public NamedArrays LinearPart() => Take(result => Native.bart_extended_linear_part(model, result));
+
+    /// <summary>R's get_cutpoints() of an ordinal model.</summary>
+    /// <returns>An element per draw (first index) and cutpoint (second index), one less than labels.</returns>
+    public double[,] Cutpoints() => Take(result => Native.bart_extended_cutpoints(model, result)).Matrix("cutpoints");
+
+    /// <summary>R's bart_machine_aft_survival(): survival curves of a censored model of a time or of its logarithm (an accelerated failure time model).</summary>
+    /// <param name="data">New data.</param>
+    /// <param name="times">Increasing times.</param>
+    /// <param name="logScale">Whether the response is the logarithm of the time.</param>
+    /// <param name="horizon">The end of the restricted mean survival time; null for the last of the times.</param>
+    /// <param name="confLevel">The probability of the intervals.</param>
+    /// <param name="keepDraws">Whether to return the draws of the median and of the restricted mean too.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">As for <see cref="Predict"/>.</param>
+    /// <returns>The names of <see cref="WrapperModel.EventCurves"/>: "survival_mean" (times x rows), "median_estimate", "rmst_mean", ....</returns>
+    public NamedArrays AftSurvival(BartData data, IReadOnlyList<double> times, bool logScale = true, double? horizon = null, double confLevel = 0.95,
+        bool keepDraws = false, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        double[] at = [.. times, 0]; // never empty, so that there is an address
+        return Take(data, verbose, cancellationToken, (table, result) =>
+        {
+            fixed (double* t = at)
+            {
+                return Native.bart_extended_aft_survival(model, table, t, times.Count, logScale ? 1 : 0, horizon ?? double.NaN, confLevel, keepDraws ? 1 : 0,
+                    Bart.Threads(numThreads), result);
+            }
+        });
+    }
+
+    /// <summary>What only fitting gives (none after loading): "in_sample_mean"; ordinal also "class_probs", "class" (from 0) and
+    /// "misclassification_error".</summary>
+    /// <returns>The results.</returns>
+    public NamedArrays FitResults() => Take(result => Native.bart_extended_fit_results(model, result));
+
+    /// <summary>The trees as a model of its own, for what is asked about trees: features, split counts and inclusion proportions, tree shapes, the draws of
+    /// sigma^2, the record of the sampler. Its predictions leave the other parts of this model out.</summary>
+    /// <returns>The model, to be disposed of on its own.</returns>
+    public BartModel Trees()
+    {
+        nint trees = 0;
+        Native.Check(Native.bart_extended_trees(model, &trees));
+        return BartModel.Of(trees, IsClassification ? new ClassLabels(Labels[1], Labels[0]) : null);
+    }
+
+    /// <summary>The text R's summary() and print() show for the model, line for line. <see cref="ToString"/> stays one line.</summary>
+    /// <returns>The text, ending in a newline.</returns>
+    public string Summary() => Native.TextOf((buffer, size) => Native.bart_extended_summary(model, buffer, size));
+
+    /// <summary>The list that R's summary() returns, unrounded. An ordinal model has "misclassification_error", but no "rhat".</summary>
+    /// <returns>The numbers behind <see cref="Summary"/>.</returns>
+    public SummaryValues SummaryValues() => BartMachine.SummaryValues.Of(Kind == ModelKind.Ordinal ? "ordinal" : IsClassification ? "classification" : "regression",
+        Take(result => Native.bart_extended_summary_values(model, result)));
+
+    /// <summary>R's generics::glance(): the size, fit and convergence of the model in one row. (Tidy() is that of the <see cref="Trees"/>.)</summary>
+    /// <returns>The row.</returns>
+    public Glance Glance() => SummaryValues().Glance();
+
+    /// <summary>R's check_assumption_error_normality(), as <see cref="BartModel.CheckAssumptionErrorNormality"/>. Only for a regression that was fitted in this
+    /// program.</summary>
+    /// <param name="plot">Whether the result has the figure.</param>
+    /// <returns>The tests, the residuals and the figure.</returns>
+    public AssumptionChecks CheckAssumptionErrorNormality(bool plot = true)
+    {
+        using BartModel trees = Trees();
+        return trees.CheckAssumptionErrorNormality(plot);
+    }
+
+    /// <summary>Frees the model's memory, after the calls that still use it.</summary>
+    public void Dispose() => model.Dispose();
+
+    /// <summary>The kind and the parts.</summary>
+    /// <returns>A short description.</returns>
+    public override string ToString() =>
+        $"ExtendedModel[{Bart.KindName(Kind)}{(LinearCovariates.Count > 0 ? ", linear covariates " + string.Join(", ", LinearCovariates) : "")}"
+        + $"{(RandomIntercepts != null ? ", random intercepts of " + RandomIntercepts : "")}, {NumDraws} draws]";
+}

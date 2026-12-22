@@ -33,8 +33,9 @@ def figures(data, model, classifier):
     chosen = bartmachine.select_variables(X, y, num_replicates=2, num_permutations=20, num_trees=5, num_threads=THREADS,
                                           options={"num_burn_in": 20, "num_samples": 40, "num_chains": 2, "seed": 3})
     return {
-        "error assumptions": (plots.error_assumptions(model, X, y), 2),
-        "error assumptions against y": (plots.error_assumptions(model, X, y, against="response"), 2),
+        "normality of the errors": (model.check_assumption_error_normality().figure, 1),
+        "variance of the errors": (model.check_assumption_homoskedasticity(X, tests="white").figure, 1),
+        "variance of the errors against y": (model.check_assumption_homoskedasticity(X, tests="white", hetero_plot="ys").figure, 1),
         "convergence": (plots.convergence_diagnostics(model), 4),
         "convergence of a classification": (plots.convergence_diagnostics(classifier), 3),
         "one convergence plot": (plots.convergence_diagnostics(model, ["tree_depths"]), 1),
@@ -179,7 +180,6 @@ def test_methods_draw_with_matplotlib(data, model):
 
     X, y = data
     drawn = [
-        model.plot_error_assumptions(X, y),
         model.plot_convergence_diagnostics(),
         model.plot_y_vs_yhat(X, y, intervals="credible"),
         model.plot_sigsqs_histogram(),
@@ -189,7 +189,7 @@ def test_methods_draw_with_matplotlib(data, model):
         bartmachine.interactions(X, y, num_replicates=2, num_trees=5, **OPTIONS).plot(),
         bartmachine.rmse_by_num_trees(X, y, [2, 5], num_replicates=2, **OPTIONS).plot(),
     ]
-    assert [len(figure.get_axes()) for figure in drawn] == [2, 4, 1, 1, 1, 1, 1, 1, 1]
+    assert [len(figure.get_axes()) for figure in drawn] == [4, 1, 1, 1, 1, 1, 1, 1]
     for figure in drawn:
         plt.close(figure)
 
@@ -201,7 +201,7 @@ def test_what_cannot_be_plotted(data, model, classifier):
     with pytest.raises(ValueError):
         plots.convergence_diagnostics(loaded)
     assert plots.sigsqs_histogram(loaded).png(100, 100)  # the draws are in the file
-    for call in (lambda: plots.error_assumptions(classifier, X, y), lambda: plots.y_vs_yhat(classifier, X, y), lambda: plots.sigsqs_histogram(classifier)):
+    for call in (classifier.check_assumption_error_normality, lambda: plots.y_vs_yhat(classifier, X, y), lambda: plots.sigsqs_histogram(classifier)):
         with pytest.raises(ValueError, match="regression"):
             call()
     with pytest.raises(ValueError, match="no plot"):
@@ -210,5 +210,3 @@ def test_what_cannot_be_plotted(data, model, classifier):
         plots.convergence_diagnostics(classifier, ["sigsqs"])
     with pytest.raises(ValueError, match="intervals must be"):
         plots.y_vs_yhat(model, X, y, intervals="both")
-    with pytest.raises(ValueError, match="against"):
-        plots.error_assumptions(model, X, y, against="x")

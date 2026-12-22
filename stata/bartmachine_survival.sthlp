@@ -55,6 +55,9 @@ up to {opt horizon(#)} (at most the last time of the grid){p_end}
 {phang}{cmd:predict} {it:lower upper}{cmd:, credible} [{opt level(#)} {opt horizon(#)}]: its credible interval{p_end}
 {phang}{cmd:predict} {newvar}{cmd:, median}: the median survival time (missing where the curve stays above 1/2){p_end}
 {phang}{cmd:predict} {newvar}{cmd:, survival(#)}: the survival probability at the #th time of the grid{p_end}
+{phang}{cmd:predict} {it:lower upper}{cmd:, credible survival(#)}: its credible interval{p_end}
+{phang}{helpb bartmachine_curves}: all curves, of the observations and on average{p_end}
+{phang}{helpb bartmachine_hazard_ratio}: the hazard ratio of two sets of observations{p_end}
 
 
 {title:Examples}

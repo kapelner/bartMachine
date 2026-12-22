@@ -45,6 +45,11 @@ generate byte level3 = 1 + (x1 > 1/3) + (x1 > 2/3)
 bartmachine level3 x1 x2 x3 g if train, classification trees(20) seed(1) chains(4) name(three) nolog
 predict double p1 p2 p3 if !train, pr
 assert abs(p1 + p2 + p3 - 1) < 1e-9 if !train
+bartmachine_importance                                                      // the shares of the splits, averaged over the forests, and by forest
+bartmachine_pd x1, values(0.1 0.5 0.9)                                      // the average probability of every class; bartmachine_graph pd draws it
+assert rowsof(r(pd)) == 9
+bartmachine_permtest x1, permutations(9) nolog                              // r(p)
+assert r(p) <= 1
 ```
 
 ## 3. Tuning by cross-validation
@@ -89,6 +94,16 @@ if e(rhat) > 1.05 {
     display "not converged: raise burnin() and samples()"
 }
 bartmachine_convergence                                                     // R's text; also after a model of three or more classes
+bartmachine_summary                                                         // the numbers of the summary: r(rmse), r(PseudoRsq), r(tidy), ...
+```
+
+The assumptions about the noise (R's `check_assumption_*()`); a small p-value speaks against them:
+
+```stata
+bartmachine_check homoskedasticity, permutations(19) seed(1) noplot nolog    // by default this and normality draw the residuals
+bartmachine_check independence, groups(g) bartpermutations(19) seed(1) nolog   // also order(varname) and coordinates(varlist)
+bartmachine_check normality, noplot
+matrix list r(tests)
 ```
 
 ## 6. Partial dependence
@@ -129,9 +144,15 @@ matrix list e(estimates)                                                    // A
 predict double effect, cate
 ```
 
-## 10. Survival and competing risks
+A Bayesian causal forest gives the effect a forest of its own:
 
-R's recurrent-event model is not offered in Stata: the Python package has it.
+```stata
+bartmachine_bcf yobs z x1 x2 x3 g, trees(50) burnin(100) samples(200) seed(1) chains(2) name(forest) generate(b) nolog   // R's bart_machine_bcf()
+matrix list e(estimates)
+predict double effect_bcf, cate
+```
+
+## 10. Survival, competing risks and recurrent events
 
 ```stata
 generate time = ceil(10 * rexponential(1) / exp(-2 + x1))
@@ -143,6 +164,19 @@ predict double rmst in 1/3
 predict double s5 in 1/3, survival(5)                                       // at the fifth time of e(times)
 generate byte cause = cond(event == 0, 0, cond(x2 > 0.5, 1, 2))
 bartmachine_competing_risks obstime cause x1 x2 x3 g, timepoints(15) seed(1) chains(2) name(risks) nolog
+predict double i5 in 1/3, incidence(5) cause(2)                             // the cumulative incidence of cause 2 at that time
+bartmachine_curves                                                          // all curves on average: r(survival), r(incidence), r(rmst)
+generate byte high1 = x1 > 0.5
+bartmachine_hazard_ratio, over(high1) event(2)                              // two sets of rows: r(hazard_ratio) by time, r(estimate) overall
+preserve                                                                    // recurrent events: an observation per event, and one at the end
+keep x1 x2 x3 g
+generate id = _n
+expand 1 + rpoisson(1 + x1)
+bysort id: generate when = sum(ceil(4 * runiform()))                         // at most one event of a subject at each time of the grid
+by id: generate byte again = _n < _N
+bartmachine_recurrent when again x1 x2 x3 g, id(id) trees(20) seed(1) chains(2) name(recurrent) nolog
+predict double expected                                                     // events up to the end of the follow-up
+restore
 ```
 
 ## 11. Zeros and positive values: hurdle models
@@ -152,5 +186,22 @@ generate double amount = cond(runiform() < invlogit(2 * (2 * x1 - 1)), exp(1 + x
 bartmachine_hurdle amount x1 x2 x3 g if train, seed(1) chains(2) name(hurdle) nolog
 predict double pzero if !train, probzero
 assert inrange(pzero, 0, 1) if !train
+```
+
+## 12. More than trees: linear parts, random intercepts, censored, ordinal and heteroskedastic responses
+
+```stata
+bartmachine y x1 x2 x3 g if train, linearcovariates(x2) randomintercepts(g) seed(1) chains(2) name(mixed) nolog
+predict double mixed_hat if !train
+tempfile parts
+bartmachine_draws using "`parts'.csv", linear                               // the draws of beta, of the intercepts and of their variance
+generate double logtime = ln(obstime)
+generate byte lost = 1 - event
+bartmachine logtime x1 x2 x3 g, censored(lost) seed(1) chains(2) name(aft) nolog
+bartmachine_curves in 1/3, times(5 10 20) generate(aft)                     // the survival curves of the accelerated failure time model
+bartmachine level3 x1 x2 x3 g if train, ordinal seed(1) chains(2) name(ordinal) nolog
+predict double o1 o2 o3 if !train, pr
+bartmachine y x1 x2 x3 g if train, heteroskedastic seed(1) chains(2) name(unequal) nolog
+predict double noise if !train, sd                                          // the standard deviation of the noise at each observation
 bartmachine_drop _all
 ```

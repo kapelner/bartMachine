@@ -33,11 +33,16 @@
 //   - The trees and their nodes, and the model matrix: [Model.NodeTable].
 //   - Cross-validation over a grid: [CrossValidate]; tuning by it, on a grid or by a search: [FitCV], [FitMulticlassCV].
 //   - R's messages and warnings: Options (Verbose), [FitMessages].
+//   - The assumptions about the noise: [Model.CheckAssumptionHomoskedasticity], [Model.CheckAssumptionIndependence], [Model.CheckAssumptionErrorNormality].
+//   - A model as numbers: [Model.SummaryValues], [Model.Glance], [Model.Tidy]; the effects of a causal model: [WrapperModel.Tidy], [WrapperModel.Augment].
 //   - Partial dependence: [Model.PartialDependence].
 //   - Saving, and sharing models with other languages: [Model.Save].
 //   - Stopping and progress: Fit (Context), Options (Progress).
 //   - Causal effects, survival, competing risks, recurrent events and hurdle models: [FitCausal], [FitSurvival], [FitHurdle].
-//   - Three or more classes: [FitMulticlass].
+//   - A linear part, random intercepts, censored and ordinal responses, unequal noise: [FitExtended], [FitOrdinal].
+//   - Bayesian causal forests: [FitBCF].
+//   - Three or more classes: [FitMulticlass]; what the features do: [MulticlassModel.PartialDependence], [MulticlassModel.VarImportance],
+//     [PermuteColumnsMulticlass].
 //
 // # The vignette
 //

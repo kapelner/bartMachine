@@ -33,10 +33,13 @@ final class StudiesTests: XCTestCase {
         }
     }
 
-    private static let texts: [String: String] = {
+    private static let texts = textsOf(directory.appendingPathComponent("messages.txt")).mapValues { $0.trimmingCharacters(in: .newlines) }
+
+    /// What follows every "== name" of a file of texts, each line with its end.
+    static func textsOf(_ url: URL) -> [String: String] {
         var out: [String: [String]] = [:], name = ""
-        let file = try! String(contentsOf: directory.appendingPathComponent("messages.txt"), encoding: .utf8)
-        for line in file.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+        let file = try! String(contentsOf: url, encoding: .utf8)
+        for line in file.split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init) {
             if line.hasPrefix("== ") {
                 name = String(line.dropFirst(3))
                 out[name] = []
@@ -44,8 +47,8 @@ final class StudiesTests: XCTestCase {
                 out[name]!.append(line)
             }
         }
-        return out.mapValues { $0.joined(separator: "\n").trimmingCharacters(in: .newlines) }
-    }()
+        return out.mapValues { $0.map { $0 + "\n" }.joined() }
+    }
 
     private func sameText(_ name: String, _ text: String, line: UInt = #line) {
         let bare = text.hasPrefix("Warning: ") ? String(text.dropFirst(9)) : text
@@ -53,7 +56,7 @@ final class StudiesTests: XCTestCase {
     }
 
     /// What the call prints to the standard output and to the standard error.
-    private func printed(_ call: () throws -> Void) throws -> (out: String, error: String) {
+    static func printed(_ call: () throws -> Void) throws -> (out: String, error: String) {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("bartmachine-\(UUID().uuidString)")
         defer { [1, 2].forEach { try? FileManager.default.removeItem(at: file.appendingPathExtension("\($0)")) } }
         fflush(nil)
@@ -73,6 +76,21 @@ final class StudiesTests: XCTestCase {
         try call()
         fflush(nil)
         return (try String(contentsOf: file.appendingPathExtension("1"), encoding: .utf8), try String(contentsOf: file.appendingPathExtension("2"), encoding: .utf8))
+    }
+
+    private func printed(_ call: () throws -> Void) throws -> (out: String, error: String) { try Self.printed(call) }
+
+    /// The settings, the chosen one and then the messages of a fit with it.
+    private func cvText(_ r: Reference, _ cv: CvOptions, _ name: String) throws {
+        var best = r.options
+        let text = try printed {
+            let stats = try Bart.fitCv(r.data, r.response, options: r.options, cvOptions: cv, run: verbose).cvStats
+            best = try best.withBest(stats, regression: r.response.classLabels == nil)
+            XCTAssertEqual(best.numTrees, Int(try stats.vector("num_trees")[0]))
+        }.out
+        let fit = try printed { _ = try BartModel.fit(r.data, r.response, options: best, run: verbose) }.out
+        XCTAssertTrue(text.hasSuffix(fit), text)
+        sameText(name, String(text.dropLast(fit.count)))
     }
 
     private func refused(_ part: String, line: UInt = #line, _ call: () throws -> Void) {
@@ -247,9 +265,9 @@ final class StudiesTests: XCTestCase {
             (all.numTrees, all.dispersedStarts, all.thin, all.numCuts) = (7, true, 2, 20)
             if regression { all.sigSqEst = 2 }
             sameText("\(kind).fit_all", try printed { _ = try Bart.fit(r.data, r.response, options: all, run: verbose) }.out)
-            sameText("\(kind).cv", try printed { _ = try BartModel.fitCv(r.data, r.response, options: r.options, cvOptions: grid(regression), run: verbose) }.out)
+            try cvText(r, grid(regression), "\(kind).cv")
             let random = grid(regression, more: true) { ($0.search, $0.searchBudget) = (.random, 3) }
-            sameText("\(kind).cv_random", try printed { _ = try Bart.fitCv(r.data, r.response, options: r.options, cvOptions: random, run: verbose) }.out)
+            try cvText(r, random, "\(kind).cv_random")
             let quiet = try printed {
                 _ = try BartModel.fit(r.data, r.response, options: r.options, run: two)
                 _ = try BartModel.fitCv(r.data, r.response, options: r.options, cvOptions: grid(regression), run: two)
@@ -328,8 +346,11 @@ final class StudiesTests: XCTestCase {
             for call in calls { XCTAssertTrue(try printed(call).error.contains("extra, g_zebra")) }
         }
         XCTAssertEqual(expected.left, [])
-        sameText("multiclass.cv", try printed { _ = try MulticlassModel.fitCv(data, y, options: r.options, cvOptions: cv, run: verbose) }.out)
-        sameText("multiclass.fit", try printed { _ = try Bart.fit(data, y, options: r.options, run: verbose) }.out)
+        let chosen = try printed { _ = try Bart.fit(data, y, options: r.options, run: verbose) }.out
+        sameText("multiclass.fit", chosen)
+        let text = try printed { _ = try MulticlassModel.fitCv(data, y, options: r.options, cvOptions: cv, run: verbose) }.out
+        XCTAssertTrue(text.hasSuffix(chosen), text)
+        sameText("multiclass.cv", String(text.dropLast(chosen.count)))
         var random = CvOptions()
         random.search = .random
         refused("grid") { _ = try Bart.fitCv(data, y, options: r.options, cvOptions: random) }

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -132,14 +133,20 @@ func TestPlots(t *testing.T) {
 		t.Error("lengths are not checked")
 	}
 
-	inclusion := must(InclusionOfReplicates(background, x, y, opts, 3, false))(t)
+	inclusion := must(InclusionOfReplicates(background, x, y, opts, 3, opts.NumTrees, false))(t)
 	mean, sd := inclusion.MeanSD()
 	if len(inclusion.Features) != 2 || inclusion.Shares.Rows != 3 || math.Abs(sum(inclusion.Shares.Row(1))-1) > 1e-9 || mean[0] < mean[1] || sd[0] < 0 {
 		t.Error(inclusion.Features, mean, sd)
 	}
+	// the number of trees is that given, not that of the options
+	twenty := *opts
+	twenty.NumTrees = 20
+	if got, want := must(InclusionOfReplicates(background, x, y, opts, 3, 20, false))(t), must(InclusionOfReplicates(background, x, y, &twenty, 3, 20, false))(t); !slices.Equal(got.Shares.Data, want.Shares.Data) || slices.Equal(got.Shares.Data, inclusion.Shares.Data) {
+		t.Error(got.Shares, inclusion.Shares)
+	}
 	figure, err = inclusion.Plot(2)
 	check("importance", figure, err)
-	pairs := must(InteractionsOfReplicates(background, x, y, opts, 3))(t)
+	pairs := must(InteractionsOfReplicates(background, x, y, opts, 3, opts.NumTrees))(t)
 	if pairs.Mean.At(0, 1) < 0 || !math.IsNaN(pairs.Mean.At(1, 0)) {
 		t.Error(pairs.Mean)
 	}

@@ -302,6 +302,33 @@ export class BartMachine {
   summary(options?: { labels?: ArrayLike<Label> | null; probRule?: number }): string;
   /** The number of rows of the training data; 0 for a loaded model */
   readonly numRows: number;
+  /**
+   * The numbers of {@link summary}, unrounded, by the names of the list that R's `summary()` returns. Regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`,
+   * `rmse`, `PseudoRsq`, `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix` (3 x 3: the actual classes in rows, the class whose probability is
+   * predicted first, the shares of errors in the margins) and `misclassification_error`; `k` (mean and 95% interval) if it was sampled. What a loaded model does not
+   * know is NaN or not there, as in R.
+   */
+  summaryValues(options?: { probRule?: number }): SummaryValues;
+  /** R's `tidy()`: a record per feature, the most used first. type "trees" counts the trees that use the feature and not its splits. */
+  tidy(options?: { type?: "splits" | "trees" }): { term: string; inclusion_proportion: number; count: number }[];
+  /** R's `glance()`, one record about the model; NaN: not known, such as of a loaded model */
+  glance(): Glance;
+  /**
+   * R's `check_assumption_homoskedasticity()`: tests of whether the noise of a regression has the same variance everywhere, as the model assumes. Small p-values say
+   * that it has not; `heteroskedastic` of {@link fitExtended} then models the variance. x is the training data; the model must have been fitted, not loaded.
+   */
+  checkAssumptionHomoskedasticity(x: Data, options?: HomoskedasticityOptions): Promise<AssumptionCheck>;
+  /**
+   * R's `check_assumption_independence()`: tests of whether the noise of the rows of a regression is independent, along the structures that are given (at least one).
+   * Small p-values say that it is not. The model must have been fitted, not loaded.
+   */
+  checkAssumptionIndependence(options: IndependenceOptions): Promise<AssumptionCheck>;
+  /**
+   * The tests of R's `check_assumption_error_normality()` of the in-sample residuals of a regression that was fitted, not loaded: Shapiro and Wilk's of normal noise
+   * (`shapiro_wilk`) and the t-test of a mean of zero (`t_test_mean_zero`).
+   * The result has the normal QQ plot of the residuals as `figure`, unless `plot` is false.
+   */
+  checkAssumptionErrorNormality(options?: { plot?: boolean }): AssumptionCheck;
   /** The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]` */
   predict(x: Data, options?: PredictOptions): Promise<Float64Array>;
   /** The label of each row: `classes[1]` where its probability is above `probRule` (R's prob_rule_class; 0.5) */
@@ -340,8 +367,107 @@ export class BartMachine {
   free(): void;
 }
 
+/** The numbers of R's `summary()` by its names; which there are depends on the model */
+export interface SummaryValues {
+  version: string;
+  pred_type: "regression" | "classification" | "ordinal" | "multiclass";
+  /** What `rhat` is of */
+  rhat_of?: "sigsq" | "num leaves";
+  n: number;
+  /** The number of features */
+  p?: number;
+  num_trees: number;
+  num_burn_in: number;
+  num_samples: number;
+  num_chains?: number;
+  rhat?: number;
+  /** In seconds */
+  time_to_build: number;
+  [name: string]: string | number | boolean | Float64Array | Matrix | Label[] | undefined;
+}
+/** R's `glance()` */
+export interface Glance {
+  pred_type: "regression" | "classification" | "ordinal";
+  nobs: number;
+  num_predictors: number;
+  num_trees: number;
+  num_samples: number;
+  num_chains: number;
+  rhat: number;
+  /** Regression, as `rmse` and `r.squared` */
+  sigma?: number;
+  rmse?: number;
+  "r.squared"?: number;
+  /** Classification and ordinal models */
+  misclassification_error?: number;
+}
+/** The tests of an assumption about the noise */
+export interface AssumptionCheck {
+  /** A record per test, e.g. for `console.table()`. structure: of the tests of independence; df: NaN if the test has none; n: the rows used */
+  table: { test: string; structure?: "order" | "groups" | "coordinates"; statistic: number; df?: number; p_value: number; n: number }[];
+  /** The residuals that were tested, one per row of the training data */
+  residuals: Float64Array;
+  /** The fitted values, of the check of homoskedasticity */
+  fitted?: Float64Array;
+  /**
+   * The plot of R's function: the normal QQ plot of the residuals, or the residuals against the fitted values. null with `plot: false`, not there for the check of
+   * independence, which has no plot
+   */
+  figure?: Figure | null;
+}
+interface CheckOptions extends CallOptions {
+  onProgress?: (share: number) => boolean | void;
+  /** The trees of the BART models that some tests fit (20) */
+  numTrees?: number;
+  /** Of the random numbers of the check */
+  seed?: number;
+}
+export type HomoskedasticityTest = "breusch_pagan" | "white" | "bart";
+/** Of {@link BartMachine.checkAssumptionHomoskedasticity} */
+export interface HomoskedasticityOptions extends CheckOptions {
+  /**
+   * `breusch_pagan`: the squared residuals on the predictors, by least squares; `white`: on the fitted values and their squares; `bart`: a BART model of them, compared
+   * with those of `numPermutations` permutations. By default all.
+   */
+  tests?: HomoskedasticityTest | HomoskedasticityTest[];
+  /** `in_sample` (the default), or `out_of_fold` for those of models of `kFolds` (5) folds, which reject too often */
+  residuals?: "in_sample" | "out_of_fold";
+  kFolds?: number;
+  /** The plot is of the residuals of the model against its fitted values (`yhats`, the default) or against the response (`ys`) */
+  heteroPlot?: "yhats" | "ys";
+  /** Whether the result has that plot, as `figure` (true) */
+  plot?: boolean;
+  /** 50 by default */
+  numPermutations?: number;
+}
+export type IndependenceTest = "ljung_box" | "durbin_watson" | "bart_order" | "groups" | "bart_groups" | "morans_i" | "bart_coordinates";
+/** Of {@link BartMachine.checkAssumptionIndependence} */
+export interface IndependenceOptions extends CheckOptions {
+  /** A number per row of the training data, by which they are sorted, such as the time: the tests `ljung_box`, `durbin_watson`, `bart_order` */
+  order?: ArrayLike<number>;
+  /** The group of each row, such as the person or the site: `groups` (the intraclass correlation), `bart_groups` */
+  groups?: ArrayLike<Label>;
+  /** Rows x dimensions, such as the place: `morans_i`, `bart_coordinates` */
+  coordinates?: Matrix | ArrayLike<number>[] | number[];
+  /** Some of these; by default every one that the structures allow */
+  tests?: IndependenceTest | IndependenceTest[];
+  /** Of the Ljung-Box test; by default the smaller of 10 and a fifth of the number of rows */
+  maxLag?: number;
+  /** The nearest neighbours of a row, for Moran's I (8) */
+  kNeighbors?: number;
+  /** Of the Durbin-Watson, the group and Moran's I tests (199) */
+  numPermutations?: number;
+  /** The permuted fits of each `bart_...` test (39) */
+  bartPermutations?: number;
+}
+
 /** The version of the C++ engine, which is that of the R package it comes from */
 export function engineVersion(): string;
+/**
+ * How the engine was compiled (R's `bart_machine_build_info()`): `kernels` is the vectorized version of the inner loops in use on this processor. Results do not depend on
+ * any of it.
+ */
+export function buildInfo(): { version: string; compiler: string; openmp: boolean; kernels: string; fast_math: boolean };
 /**
  * Sums or means of the rows (`ofRows`) or the columns of a matrix (an array of numbers is one column), by the engine in plain double arithmetic and
  * index order: R's averages bit for bit. `skipNan`: NaN (and null) left out of the sums and counts; with none left a mean is NaN, a sum 0. The package averages with it.
@@ -376,7 +502,7 @@ export function fit(x: Data, y: ArrayLike<Label>, options?: FitOptions): Promise
 /** With more than two classes in y, {@link fit} makes a {@link MulticlassModel}, as {@link fitMulticlass}, and takes its options. */
 export function fit(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<BartMachine | MulticlassModel>;
 /** A model of any kind: what {@link load} and {@link fromBytes} give; `instanceof` tells which. */
-export type AnyModel = BartMachine | MulticlassModel | CausalModel | SurvivalModel | RecurrentModel | HurdleModel;
+export type AnyModel = BartMachine | MulticlassModel | CausalModel | SurvivalModel | RecurrentModel | HurdleModel | ExtendedModel | BcfModel;
 /**
  * A model from a file (in a browser: a URL) that `save`, this engine in another language or R's `bart_machine_save()` wrote, of any kind: a {@link BartMachine}
  * for a regression or classification (version 1 or 2 of the format), else the class of its kind. classes: the two labels of a classification, the one whose
@@ -417,6 +543,19 @@ export interface ArrayOf<T extends Float64Array | Int32Array | Uint8Array, N ext
   dims: N extends 3 ? [number, number, number] : [number, number, number, number];
 }
 
+/** Of {@link MulticlassModel.varImportance} */
+export interface MulticlassImportance {
+  features: string[];
+  /** The class of every forest; for the sequential method "<class> vs later" */
+  forests: string[];
+  /** forests x features: the share of each feature among the splits of every forest */
+  byForest: Matrix;
+  /** The average share of each feature over the forests */
+  mean: Record<string, number>;
+  /** The average shares, largest first (R: investigate_var_importance) */
+  figure(options?: { numPlot?: number }): Figure;
+}
+
 /** A model of three or more classes. The file holds the labels of the classes (as texts), so a loaded model has them. */
 export class MulticlassModel {
   private constructor();
@@ -445,6 +584,8 @@ export class MulticlassModel {
    * information, as in R.
    */
   summary(): string;
+  /** The numbers of {@link summary} by the names of the list that R's `summary()` returns, also `multiclass_method`, `classes` and `confusion_matrix` */
+  summaryValues(): SummaryValues;
   /**
    * R's `bart_machine_convergence_diagnostics()` of the number of leaves of every forest and of the probability of every class at rows of the training
    * data, with the options of {@link BartMachine.convergenceDiagnostics}. A loaded model has no record of its chains, which is an error.
@@ -460,6 +601,16 @@ export class MulticlassModel {
   posterior(x: Data, options?: PredictOptions): Promise<Array3>;
   /** The ends of central intervals for each class probability: rows x 2 x classes */
   credibleIntervals(x: Data, options?: PredictOptions & { confLevel?: number }): Promise<Array3>;
+  /**
+   * The average probability of every class over the rows of x if a feature (a name or number of `features`) had each of the values in all of them (R:
+   * pd_plot, which {@link plots.partialDependence} draws): values x numSamples x classes
+   */
+  partialDependence(x: Data, feature: string | number, values: ArrayLike<number>, options?: PredictOptions): Promise<Array3>;
+  /**
+   * How much of the splits (`countTrees`: of the trees that use it) of every forest each feature gets, and the average over the forests (R:
+   * investigate_var_importance of a multiclass model). R fits no other models here, unlike {@link varImportance}, so there is no standard deviation.
+   */
+  varImportance(options?: { countTrees?: boolean }): MulticlassImportance;
   /** The errors of probabilities (rows x classes) for the classes y: counts (actual by predicted), misclassified, brier, log_loss */
   errors(y: ArrayLike<Label>, probabilities: Matrix | ArrayLike<number>): Results;
   /** The model as a file of the engine's format (version 3), which R and every language's package read */
@@ -573,6 +724,13 @@ export class CausalModel extends WrapperModel {
   static load(path: string): Promise<CausalModel>;
   /** R's $estimates: a column per name, a row for each of ATE, ATT and ATC */
   estimates(): { estimand: string[]; estimate: Float64Array; sd: Float64Array; lower: Float64Array; upper: Float64Array; n: Float64Array };
+  /** R's `tidy()`: a record for each of ATE, ATT and ATC, with intervals of any level (by default that of the model) */
+  tidy(options?: { confLevel?: number }): { term: string; estimate: number; "std.error": number; "conf.low": number; "conf.high": number; n: number }[];
+  /**
+   * R's `augment()`: a record per row of the data of the fit, x and treatment, which the model does not keep: the columns of x, then `.treatment`, `.fitted` (the mean of
+   * the unit's own arm), `.mu_0`, `.mu_1`, `.cate`, `.cate_sd`, `.cate_lower`, `.cate_upper` and `.flagged` (no overlap). An error for a loaded model.
+   */
+  augment(x: Data, treatment: ArrayLike<number>): Record<string, Label | null | undefined>[];
   /**
    * The individual effects at the rows of x: cate_draws (rows x draws), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1. propensity: the
    * scores of the rows, if the model was given scores (and only then).
@@ -778,27 +936,25 @@ export const plots: {
   /** The quantiles at which R's pd_plot evaluates a feature */
   readonly PD_QUANTILES: readonly number[];
   /**
-   * Checks of the errors of a regression (R: check_assumption_error_normality and check_assumption_homoskedasticity): the normal QQ plot of the residuals at x, y, with the p-value of the
-   * Shapiro-Wilk test, and the residuals against the fitted values or, with `against: "response"`, against y.
-   */
-  errorAssumptions(model: BartMachine, x: Data, y: ArrayLike<number>, options?: CallOptions & { against?: "fitted" | "response" }): Promise<Figure>;
-  /**
    * How the sampler went (R: plot_convergence_diagnostics): sigma^2 by iteration (regression), the share of the proposals that were accepted, and the
    * numbers of nodes and the depths of the trees. A model that was loaded has no record of its sampler.
    */
   convergenceDiagnostics(model: BartMachine, which?: ("sigsqs" | "mhAcceptance" | "numNodes" | "treeDepths")[]): Figure;
   /** The fitted against the actual values of a regression (R: plot_y_vs_yhat), with intervals and whether each covers the actual value */
   yVsYhat(
-    model: BartMachine,
+    model: BartMachine | ExtendedModel,
     x: Data,
     y: ArrayLike<number>,
     options?: CallOptions & { intervals?: "none" | "credible" | "prediction"; confLevel?: number; inSample?: boolean },
   ): Promise<Figure>;
   /** The posterior draws of sigma^2, or of sigma, with their mean and a credible interval (R: get_sigsqs(plot_hist = TRUE)) */
   sigsqsHistogram(model: BartMachine, options?: { confLevel?: number; sigma?: boolean }): Figure;
-  /** The partial dependence of the prediction on a feature at the values, with a credible interval (R: pd_plot) */
+  /**
+   * The partial dependence of the prediction on a feature at the values, with a credible interval (R: pd_plot); of a {@link MulticlassModel} the
+   * probability of every class, a panel each
+   */
   partialDependence(
-    model: BartMachine,
+    model: BartMachine | MulticlassModel,
     x: Data,
     feature: string | number,
     values: ArrayLike<number>,
@@ -859,7 +1015,7 @@ export function rmseByNumTrees(
 ): Promise<RmseByNumTrees>;
 
 export interface PermutationTest {
-  /** Of the model to its training data: the pseudo R^2 or, for classification, the share misclassified */
+  /** Of the model to its training data: the pseudo R^2 or, for classification, the share misclassified; for three or more classes the Brier score */
   fit: number;
   /** Of the models of permuted data (fewer after an early stop, `stopAlpha`) */
   permutedFits: Float64Array;
@@ -878,6 +1034,12 @@ export function permutationTest(
   x: Data,
   y: ArrayLike<Label>,
   options?: FitOptions & { columns?: string | number | (string | number)[]; numPermutations?: number; stopAlpha?: number | null },
+): Promise<PermutationTest>;
+/** With three or more classes in y, whose fits are in-sample multiclass Brier scores; every permutation is done (no `stopAlpha`), as in R. */
+export function permutationTest(
+  x: Data,
+  y: ArrayLike<Label>,
+  options?: MulticlassFitOptions & { columns?: string | number | (string | number)[]; numPermutations?: number },
 ): Promise<PermutationTest>;
 
 /**
@@ -989,11 +1151,201 @@ export interface SelectionCvOptions extends SelectionOptions {
  */
 export function selectVariablesCv(x: Data, y: ArrayLike<Label>, options?: SelectionCvOptions): Promise<SelectedVariablesCv>;
 
+// ---- Models whose sampler does more than the trees (bartMachine 2.3.0): R's bartMachine() with linear_covariates, random_intercepts, censored / y_upper,
+// heteroskedastic, or an ordered factor; and Bayesian causal forests, R's bart_machine_bcf()
+
+/** Of {@link fitExtended} and {@link fitOrdinal}: the parts of the model besides the trees */
+export interface PartOptions {
+  /** Names of numeric columns that enter linearly; the trees do not split on them */
+  linearCovariates?: string | ArrayLike<string>;
+  /** The name of a column of strings whose levels have random intercepts; the trees do not split on it either */
+  randomIntercepts?: string;
+}
+/** Of {@link fitExtended} */
+export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptions {
+  /** Whether the response of each row is right censored: it is then at least y */
+  censored?: ArrayLike<boolean | number>;
+  /** Instead, the response of each row lies between y and this: equal where it is observed exactly, Infinity where it is right censored */
+  yUpper?: ArrayLike<number>;
+  /** The standard deviation of the noise depends on the predictors, by a forest of its own */
+  heteroskedastic?: boolean;
+  /** The trees of that forest (50) */
+  numVarianceTrees?: number;
+  /** For two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5) */
+  probRule?: number;
+}
+/** Of {@link fitOrdinal} */
+export interface OrdinalFitOptions extends ModelOptions, CallOptions, VerboseOptions, PartOptions {
+  onProgress?: (share: number) => boolean | void;
+  /** "probit" (the default), or the cumulative complementary log-log link, which takes neither a linear part nor random intercepts (R's ordinal_link) */
+  link?: "probit" | "cloglog";
+}
+/** Of the predictions of an {@link ExtendedModel} */
+export interface ExtendedPredictOptions extends PredictOptions {
+  /** Of the intervals (0.95) */
+  confLevel?: number;
+  /** Also the draws */
+  keepDraws?: boolean;
+}
+
+/**
+ * A model whose sampler does more than the trees, made by {@link fitExtended}, {@link fitOrdinal}, {@link load} or {@link fromBytes}. New data are as for
+ * {@link BartMachine}, with every column of the training data, also those of the linear part and the random intercepts; a loaded
+ * model that has either needs them by name. A group that the training data did not have gets the intercept 0, and the variance of the intercepts as further noise.
+ */
+export class ExtendedModel {
+  private constructor();
+  static fromBytes(bytes: Uint8Array): ExtendedModel;
+  static load(path: string): Promise<ExtendedModel>;
+  /** The most specific part, in this order; the parts can be combined: see the other properties */
+  readonly kind: "ordinal" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
+  /** Whether the response has two classes; an ordinal model is none */
+  readonly classification: boolean;
+  readonly ordinal: boolean;
+  readonly censored: boolean;
+  readonly heteroskedastic: boolean;
+  /** The number of posterior draws */
+  readonly numSamples: number;
+  /**
+   * The labels of an ordinal model, from the lowest, or the two of a classification, that whose probability is predicted last (of a loaded model as strings);
+   * null for a regression
+   */
+  readonly classes: readonly Label[] | null;
+  readonly linearCovariates: readonly string[];
+  /** The column whose levels have random intercepts, or null */
+  readonly randomIntercepts: string | null;
+  /** Its levels */
+  readonly groups: readonly string[];
+  /** The columns that new data need: the levels of a factor, null for numbers */
+  readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
+  /**
+   * The trees as a model of their own, for what is asked about trees: features, split counts and shares, tree depths, the draws of sigma^2, the record of the
+   * sampler. Its predictions leave the other parts of the model out.
+   */
+  trees(): BartMachine;
+  /**
+   * R's `get_linear_part()`, what the model has of: `beta` (numSamples x linear covariates, per unit of each), `random_intercepts` (numSamples x groups) and
+   * `tau_sq` (numSamples, their variance), on the scale of the response or, for classes, the probit scale
+   */
+  linearPart(): Results;
+  /** R's `get_cutpoints()`: the draws of the cutpoints of an ordinal model, numSamples x (levels - 1) */
+  cutpoints(): Matrix;
+  /** What only fitting gives (empty after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0), `misclassification_error` */
+  fitResults(): Results;
+  /** R's `summary()` (and `print()`) of the model, line for line */
+  summary(): string;
+  /** The numbers of {@link summary}, as {@link BartMachine.summaryValues}. An ordinal model has no `rhat`, and its `misclassification_error` is not rounded. */
+  summaryValues(): SummaryValues;
+  /** R's `tidy()` of the trees, as {@link BartMachine.tidy} */
+  tidy(options?: { type?: "splits" | "trees" }): { term: string; inclusion_proportion: number; count: number }[];
+  /** The tests of R's `check_assumption_error_normality()` of a regression, as {@link BartMachine.checkAssumptionErrorNormality} */
+  checkAssumptionErrorNormality(options?: { plot?: boolean }): AssumptionCheck;
+  /** R's `glance()`, as {@link BartMachine.glance} */
+  glance(): Glance;
+  /**
+   * At the rows of x: `mean` (the response, the probability of `classes[1]`, or the latent mean of an ordinal model) and its credible interval `lower`, `upper`.
+   * Regression: `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
+   * noise. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
+   * (regression, the same shape) and `class_draws` (ordinal, rows x (numSamples * levels), level after level).
+   */
+  predict(x: Data, options?: ExtendedPredictOptions): Promise<Results>;
+  /** The label of each row: the most probable level of an ordinal model or, for two classes, `classes[1]` where its probability is above `probRule` (0.5) */
+  predictClass(x: Data, options?: PredictOptions & { probRule?: number }): Promise<Label[]>;
+  /**
+   * R's `bart_machine_aft_survival()`: the survival curves of a censored model of a time (an accelerated failure time model) at increasing times. logScale (true):
+   * the response of the model is the logarithm of the time; horizon: the end of the restricted mean survival time (the last of the times). The names are those of
+   * {@link SurvivalModel.predict}: `times`; `survival_mean`, `_lower`, `_upper` (times x rows); `median_estimate`, `_lower`, `_upper`, `rmst_mean`, `_sd`, `_lower`,
+   * `_upper` (per row); `average_rmst_mean`, ...; `rmst_horizon`; `average_survival_mean`, `_lower`, `_upper` (per time); with `keepDraws` also `median` and `rmst`
+   * (rows x numSamples).
+   */
+  aftSurvival(x: Data, times: ArrayLike<number>, options?: ExtendedPredictOptions & { logScale?: boolean; horizon?: number }): Promise<Results>;
+  /** The model as a file of the engine's format (version 3), which R and every language's package read */
+  toBytes(): Uint8Array;
+  save(path: string): Promise<void>;
+  free(): void;
+}
+/**
+ * R's `bartMachine()` with a linear part, random intercepts, a censored response or heteroskedastic noise. The parts can be combined, but censoring and
+ * heteroskedastic noise need a regression. At least one must be given. `covPriorVec` and `interactionConstraints` are on all columns of x; the constraints
+ * must not name one that the trees do not split on.
+ */
+export function fitExtended(x: Data, y: ArrayLike<Label>, options?: ExtendedFitOptions): Promise<ExtendedModel>;
+/**
+ * A model of an ordinal response with three or more levels (R's `bartMachine()` with an ordered factor). levels: the labels from the lowest to the highest, each
+ * of which must occur in y.
+ */
+export function fitOrdinal(x: Data, y: ArrayLike<Label>, levels: Label[], options?: OrdinalFitOptions): Promise<ExtendedModel>;
+
+/** Of {@link fitBcf}. The options of {@link fit} are those of mu, with R's defaults of this model: 200 trees, 500 iterations of burn-in, 1000 samples. */
+export interface BcfFitOptions extends ModelOptions, CallOptions, VerboseOptions {
+  onProgress?: (share: number) => boolean | void;
+  /** The propensity scores of the rows; by default a probit model of the treatment estimates them */
+  propensity?: ArrayLike<number>;
+  /** The trees of the effect (50) */
+  numEffectTrees?: number;
+  /** The prior of these trees: 0.25, 3 and 2 */
+  effectAlpha?: number;
+  effectBeta?: number;
+  effectK?: number;
+  /** Which units lack overlap, for the averages, as of {@link fitCausal} */
+  overlapRule?: "sd" | "chisq";
+  overlapCut?: number;
+  /** Leave the units without overlap out of the averages */
+  excludeFlagged?: boolean;
+  /** Of the intervals at fitting time (0.95) */
+  confLevel?: number;
+}
+/**
+ * A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R: `bart_machine_bcf()`), y = mu(x, propensity) + b(x) treatment + noise, made by {@link fitBcf},
+ * {@link load} or {@link fromBytes}
+ */
+export class BcfModel {
+  private constructor();
+  static fromBytes(bytes: Uint8Array): BcfModel;
+  static load(path: string): Promise<BcfModel>;
+  readonly kind: "bcf";
+  readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
+  readonly numSamples: number;
+  /** Of mu */
+  readonly numTrees: number;
+  /** Of the effect b */
+  readonly numEffectTrees: number;
+  /** Whether the model has a model of the propensity score; else it was given the scores, and new rows need theirs */
+  readonly estimatedPropensity: boolean;
+  /** The average effects over the units, the treated and the others, as {@link CausalModel.estimates}; not of a loaded model */
+  estimates(): { estimand: string[]; estimate: Float64Array; sd: Float64Array; lower: Float64Array; upper: Float64Array; n: Float64Array };
+  /** R's `tidy()` of `bart_machine_causal(method = "bcf")`, as {@link CausalModel.tidy}; the level is by default that of the fit. Not of a loaded model. */
+  tidy(options?: { confLevel?: number }): { term: string; estimate: number; "std.error": number; "conf.low": number; "conf.high": number; n: number }[];
+  /** R's `augment()` of `bart_machine_causal(method = "bcf")`, as {@link CausalModel.augment} */
+  augment(x: Data, treatment: ArrayLike<number>): Record<string, Label | null | undefined>[];
+  /**
+   * `num_units`, `num_treated` and `ate_draws`, the draws of the average effect over the training rows; not of a loaded model also
+   * `averaged_ate_draws` (without the units that `excludeFlagged` leaves out), `att_draws`, `atc_draws`,
+   * `estimates` (ATE, ATT, ATC x mean, sd, lower, upper), `num_averaged`, `num_flagged`
+   */
+  summary(): Results;
+  /** What only fitting gives, at the training rows (empty after loading), by the names of {@link CausalModel}'s */
+  fitResults(): Results;
+  /** R's `print()` of the model, line for line */
+  summaryText(): string;
+  /**
+   * The effects b(x) at the rows of x (R's `bcf_effects()`): `ate_draws`, the draws of their average, `cate_draws` (rows x draws), `cate_mean`, `cate_sd`,
+   * `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`. propensity: the scores of the rows, if the model was given scores (and only then).
+   */
+  predict(x: Data, options?: PredictOptions & { confLevel?: number; propensity?: ArrayLike<number> }): Promise<Results>;
+  toBytes(): Uint8Array;
+  save(path: string): Promise<void>;
+  free(): void;
+}
+/** A Bayesian causal forest. treatment: 0 or 1 per row (both must occur). x: without missing values and without a column called "propensity". */
+export function fitBcf(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: BcfFitOptions): Promise<BcfModel>;
+
 declare const api: {
   BartError: typeof BartError;
   Matrix: typeof Matrix;
   BartMachine: typeof BartMachine;
   engineVersion: typeof engineVersion;
+  buildInfo: typeof buildInfo;
   defaultOptions: typeof defaultOptions;
   fit: typeof fit;
   load: typeof load;
@@ -1028,5 +1380,10 @@ declare const api: {
   olsResiduals: typeof olsResiduals;
   linearityTest: typeof linearityTest;
   modelMatrix: typeof modelMatrix;
+  ExtendedModel: typeof ExtendedModel;
+  fitExtended: typeof fitExtended;
+  fitOrdinal: typeof fitOrdinal;
+  BcfModel: typeof BcfModel;
+  fitBcf: typeof fitBcf;
 };
 export default api;

@@ -448,17 +448,18 @@ pub struct RmseByNumTrees {
 }
 
 impl Options {
-    /// The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_replicates` models of the data, as R's
-    /// `investigate_var_importance()`
-    pub fn replicate_inclusion<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, count_trees: bool) -> Result<ReplicateInclusion> {
-        self.run().replicate_inclusion(data, response, num_replicates, count_trees)
+    /// The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_replicates` models of the data with `num_trees` trees
+    /// each, which take the place of those of the options, as R's `investigate_var_importance()`, whose defaults are 5 and 20
+    pub fn replicate_inclusion<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize, count_trees: bool) -> Result<ReplicateInclusion> {
+        self.run().replicate_inclusion(data, response, num_replicates, num_trees, count_trees)
     }
-    /// How often pairs of features interact, over `num_replicates` models of the data, as R's `interaction_investigator()`
-    pub fn replicate_interactions<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize) -> Result<ReplicateInteractions> {
-        self.run().replicate_interactions(data, response, num_replicates)
+    /// How often pairs of features interact, over `num_replicates` models of the data with `num_trees` trees each, which take the place of those of the options,
+    /// as R's `interaction_investigator()`, whose defaults are 5 and 20
+    pub fn replicate_interactions<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize) -> Result<ReplicateInteractions> {
+        self.run().replicate_interactions(data, response, num_replicates, num_trees)
     }
     /// The RMSE of models with each of `tree_counts` trees (regression): on the training data (`holdout_share` is `None`), or on that share of the rows,
-    /// held out at random, as R's `rmse_by_num_trees()`
+    /// held out at random, as R's `rmse_by_num_trees()`, whose defaults are 5, 10, 20, 30, 40, 50, 100, 150 and 200 trees, 4 replicates and the share 0.3
     pub fn rmse_by_num_trees<'y>(
         &self,
         data: &Table<'_>,
@@ -472,10 +473,11 @@ impl Options {
 }
 
 impl Run<'_> {
-    pub fn replicate_inclusion<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, count_trees: bool) -> Result<ReplicateInclusion> {
+    pub fn replicate_inclusion<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize, count_trees: bool) -> Result<ReplicateInclusion> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
+        let options = self.options.clone().num_trees(num_trees);
+        let o = RawOptions::new(&options, data, response.classes.is_some())?;
         let features = names_of_features(&table, &o)?;
         let replicates = int("num_replicates", num_replicates)?;
         let mut out = vec![0.0; num_replicates * features.len()];
@@ -485,10 +487,11 @@ impl Run<'_> {
         Ok(ReplicateInclusion { shares: Matrix::from_columns(num_replicates, features.len(), out), features })
     }
 
-    pub fn replicate_interactions<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize) -> Result<ReplicateInteractions> {
+    pub fn replicate_interactions<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize) -> Result<ReplicateInteractions> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
+        let options = self.options.clone().num_trees(num_trees);
+        let o = RawOptions::new(&options, data, response.classes.is_some())?;
         let features = names_of_features(&table, &o)?;
         let (replicates, p) = (int("num_replicates", num_replicates)?, features.len());
         let (mut mean, mut sd) = (vec![0.0; p * p], vec![0.0; p * p]);

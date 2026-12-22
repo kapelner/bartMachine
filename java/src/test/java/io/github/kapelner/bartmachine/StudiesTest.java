@@ -58,10 +58,15 @@ class StudiesTest {
     }
 
     private static List<String> textOf(String name) {
+        return textOf(DIRECTORY.resolve("messages.txt"), name);
+    }
+
+    /** The lines after "== name" of a file of texts. */
+    static List<String> textOf(Path file, String name) {
         try {
             List<String> out = new ArrayList<>();
             boolean inside = false;
-            for (String line : Files.readAllLines(DIRECTORY.resolve("messages.txt"))) {
+            for (String line : Files.readAllLines(file)) {
                 if (line.startsWith("== ")) {
                     inside = line.equals("== " + name);
                 } else if (inside) {
@@ -80,7 +85,7 @@ class StudiesTest {
     }
 
     /** What the action prints to the standard output and to the standard error. */
-    private static String[] printed(Runnable action) {
+    static String[] printed(Runnable action) {
         PrintStream out = System.out, err = System.err;
         ByteArrayOutputStream toOut = new ByteArrayOutputStream(), toErr = new ByteArrayOutputStream();
         System.setOut(new PrintStream(toOut, true, StandardCharsets.UTF_8));
@@ -264,9 +269,9 @@ class StudiesTest {
         BartOptions.Builder all = r.options.toBuilder().numTrees(7).dispersedStarts(true).thin(2).numCuts(20);
         BartOptions every = regression ? all.sigSqEst(2).build() : all.build();
         sameText(kind + ".fit_all", printed(() -> Bart.fit(r.data, r.response, every, verbose).close())[0]);
-        sameText(kind + ".cv", printed(() -> BartModel.fitCv(r.data, r.response, r.options, grid(regression).build(), verbose).close())[0]);
+        cvText(r, grid(regression).build(), kind + ".cv");
         CvOptions random = more(regression).search(CvOptions.Search.RANDOM).searchBudget(3).build();
-        sameText(kind + ".cv_random", printed(() -> Bart.fitCv(r.data, r.response, r.options, random, verbose).close())[0]);
+        cvText(r, random, kind + ".cv_random");
         assertArrayEquals(new String[] {"", ""}, printed(() -> {
             BartModel.fit(r.data, r.response, r.options, RUN).close();
             BartModel.fitCv(r.data, r.response, r.options, grid(regression).build(), RUN).close();
@@ -289,6 +294,25 @@ class StudiesTest {
             assertTrue(labels.contains("where \"yes\" is considered the target level"), labels);
         }
         sameText("permutations.100_0.001", Native.text((buffer, size) -> (int) Native.PERMUTATIONS_WARNING.invokeExact(100, 0.001, buffer, size)));
+    }
+
+    /** The settings, the chosen one and then the messages of a fit with it. */
+    private static void cvText(Reference r, CvOptions cv, String name) {
+        RunOptions verbose = RUN.withVerbose(true);
+        BartOptions.Builder best = r.options.toBuilder();
+        String text = printed(() -> {
+            try (CvFit<? extends SavedModel> fit = Bart.fitCv(r.data, r.response, r.options, cv, verbose)) {
+                Results s = fit.cvStats();
+                double cuts = s.get("num_cuts")[0];
+                best.numTrees((int) s.get("num_trees")[0]).k(s.get("k")[0]).alpha(s.get("alpha")[0]).numCuts(Double.isNaN(cuts) ? 0 : (int) cuts);
+                if (!r.response.isClassification()) {
+                    best.nu(s.get("nu")[0]).q(s.get("q")[0]);
+                }
+            }
+        })[0];
+        String fit = printed(() -> BartModel.fit(r.data, r.response, best.build(), verbose).close())[0];
+        assertTrue(text.endsWith(fit), text);
+        sameText(name, text.substring(0, text.length() - fit.length()));
     }
 
     @Test
@@ -325,8 +349,11 @@ class StudiesTest {
         }
         assertEquals(Set.of(), expected.left);
         MulticlassOptions defaults = MulticlassOptions.defaults();
-        sameText("multiclass.cv", printed(() -> MulticlassModel.fitCv(data, y, MulticlassTest.options, defaults, cv, verbose).close())[0]);
-        sameText("multiclass.fit", printed(() -> MulticlassModel.fit(data, y, MulticlassTest.options, defaults, verbose).close())[0]);
+        String fitText = printed(() -> MulticlassModel.fit(data, y, MulticlassTest.options, defaults, verbose).close())[0];
+        sameText("multiclass.fit", fitText);
+        String cvText = printed(() -> MulticlassModel.fitCv(data, y, MulticlassTest.options, defaults, cv, verbose).close())[0];
+        assertTrue(cvText.endsWith(fitText), cvText);
+        sameText("multiclass.cv", cvText.substring(0, cvText.length() - fitText.length()));
         try (MulticlassModel model = MulticlassModel.fit(data, y, MulticlassTest.options, defaults, RUN)) {
             DataTable extra = DataTable.builder().numbers("x1", new double[1]).numbers("x2", new double[1]).factor("g", List.of("zebra"))
                     .numbers("extra", new double[1]).build();

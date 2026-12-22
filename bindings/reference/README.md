@@ -115,3 +115,13 @@ Written by `make_extended_reference.R`, whose header lists the models and result
 `messages.txt`), what R predicts with it at 10 rows (`<name>.txt`, in the format of `nodes/`; 9 rows for the causal forests), and in `messages.txt` what R prints of it fitted
 and loaded (with 2 threads; the build time masked). A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
 `cpp_tests/test_extended.py` does it through the C interface and shows the arguments of every model.
+
+## The assumptions about the noise, the list of `summary()`, `tidy()` and `glance()` (`checks/`)
+
+Written by `make_checks_reference.R`, whose header lists every result, in the format of `nodes/`: `regression.txt` (`check_assumption_homoskedasticity()` with residuals in
+sample, out of fold and with missing values, `check_assumption_independence()`, `check_assumption_error_normality()`), and with `classification.txt` the numbers of
+`summary()` of the fitted and of the loaded model, `tidy()` and `glance()`; `multiclass.txt` the numbers of `summary()`, the inclusion
+proportions, `cov_importance_test()` and `pd_plot()` of the three multiclass methods; `extended.txt` `summary()` and the test of normality of the models with additions to the sampler; `causal.txt` `tidy()` of
+`wrappers/causal.bart` at two levels, and of a causal forest that leaves flagged units out; `messages.txt` what R prints before it fits the models of `extended/`. The time to build is left out. Every number is compared with
+`==`, but the Shapiro-Wilk and t-tests, which R computes with its own `shapiro.test()` and `t.test()`, to 1e-9. `cpp_tests/test_checks.py` does it through the C interface and
+shows the arguments of every case.

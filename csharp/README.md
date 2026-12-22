@@ -35,7 +35,8 @@ if (Bart.Load("causal.bart") is WrapperModel loaded)
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.Fit` or `MulticlassModel.Fit`), as in R's `bartMachine()`, whose file
-holds its class labels.
+holds its class labels. It has R's other studies too: `PartialDependence` (drawn with a panel per
+class by `Plots.PartialDependence`), `VariableImportance` by forest, and `MulticlassModel.PermutationTest`.
 
 - [The guide](docs/guide.md) (the article of the DocFX site): a worked regression, classification, missing values, variable selection,
   cross-validation, partial dependence, plots, saving models, the models built on the fits, threads and cancellation. Its code is run and its outputs are real.
@@ -43,6 +44,20 @@ holds its class labels.
   with the same data, seeds and numbers, in C# (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
 - The API documentation is the XML documentation of the assembly; `docfx docs/docfx.json` makes a site of it and the guide.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
+
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `NamedArrays`, and `Bart.Load` reads their files too.
+
+```csharp
+using ExtendedModel mixed = ExtendedModel.Fit(x, y, options, new ExtendedOptions { LinearCovariates = ["age"], RandomIntercepts = "clinic" });
+double[] mean = mixed.Predict(newData).Vector("mean");
+using BcfModel bcf = BcfModel.Fit(x, treatment, y, BcfModel.DefaultOptions with { Seed = 1 });   // R's defaults for causal forests: 200 trees
+double[,] effects = bcf.Results().Matrix("estimates");               // ATE, ATT, ATC by mean, sd, lower, upper
+```
+
+`ExtendedModel.FitOrdinal` takes the labels in their order, and `AftSurvival` gives the survival curves of a censored model.
 
 ## Cross-validation as in R, and R's messages
 
@@ -57,6 +72,23 @@ double[] mean = tuned.Model.Predict(newData);
 
 `Bart.CrossValidate` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.SelectVariablesCv` is
 `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and warnings; without it nothing is printed.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it. The checks of homoskedasticity and normality also make R's plot of the
+residuals, `Figure` of the result, unless `Plot` is false.
+
+```csharp
+AssumptionChecks checks = model.CheckAssumptionHomoskedasticity(x, new HomoskedasticityOptions { Seed = 1 });
+double p = checks["white"].PValue;                                   // and breusch_pagan, bart
+model.CheckAssumptionIndependence(new IndependenceOptions { Groups = clinic });   // or Order, Coordinates
+model.CheckAssumptionErrorNormality();
+Glance row = model.Glance();                                         // Rmse, RSquared, Rhat, ...
+IReadOnlyList<FeatureUse> use = model.Tidy();                        // how much the trees use every feature
+```
+
+`SummaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `Tidy` and `Augment`.
 
 ## Indexing
 

@@ -9,6 +9,25 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
   outlive `clear all` and `discard`; the Break key ends every call; `bartmachine_use` finds the values of a response with value labels of three or
   more classes, which `bartmachine_save` now writes beside the model. `bartmachine, setup` returns `r(engine_version)`, and no longer `r(python)`.
+- `bartmachine` takes `linearcovariates()`, `randomintercepts()`, `censored()` or `yupper()`, `heteroskedastic` with `variancetrees()`, and `ordinal` with `link()`:
+  R's `bartMachine()` with a linear part, random intercepts, a censored response, unequal variances or an ordered factor. `predict` gives their predictions, with `sd`,
+  `sddraws` and `outcome()`; `bartmachine_draws` has `linear` and `cutpoints`.
+- `bartmachine_bcf`: Bayesian causal forests (R's `bart_machine_bcf()`); `bartmachine_draws, effects`.
+- `bartmachine_recurrent`: recurrent events (R's `bart_machine_recurrent()`), with `bartmachine_records`.
+- `bartmachine_curves`: survival curves, cumulative incidences, medians and restricted means, after survival, competing risks and a censored model (R's
+  `bart_machine_aft_survival()`). `predict` after competing risks: `incidence(#)` with `cause(#)`; `credible` with `survival(#)` or `incidence(#)`.
+- `bartmachine_check homoskedasticity`, `independence` and `normality`: R's `check_assumption_*()`, `r(tests)`; the first and the last draw R's plots of the
+  residuals (`noplot`, `heteroplot()`), so `bartmachine_graph errors`, which drew both, is gone. `bartmachine_summary`: the numbers of R's
+  `summary()` and `glance()` as `r()` results, and `r(tidy)`, R's `tidy()`, also after `bartmachine_causal`, which has `generate(stub)`, R's `augment()`.
+  `bartmachine, setup` also returns how the engine was compiled. `verbose` of the models with more than trees and of `bartmachine_bcf` prints R's lines.
+- `predict` after three or more classes: `credible` and `draws` of the probability of `outcome(#)`; after causal models and forests `draws`; after hurdle models `draws`,
+  `predictivedraws` and `seed(#)`; after a regression `prediction drawsperrow(#)`. `bartmachine_errors depvar p1 p2 p3, classification` for three or more classes.
+  `bartmachine_draws, effects` also after `bartmachine_causal`; `bartmachine_summary` also after `bartmachine_bcf`; `bartmachine_graph yvsyhat` for the regressions with more than trees.
+- `bartmachine_pd`, `bartmachine_importance` and `bartmachine_permtest`, with their graphs, after three or more classes (R's `pd_plot()`, `investigate_var_importance()` and
+  `cov_importance_test()` of such models).
+- `bartmachine_weights`, `bartmachine_nodes` and `bartmachine_leaves, same` write their results to a CSV file with `using`, for more than the 800 rows or columns of a matrix.
+- `bartmachine_hazard_ratio, over(varname)`: the hazard ratio of two sets of observations, after survival and competing risks (R's `bart_machine_hazard_ratio()`).
+- `predict ..., propensity(varname)` after `bartmachine_causal` with given scores, which was an error before.
 - `bartmachine_fit_cv` (R's `bartMachineCV()`): the model whose hyperparameters cross-validate best, over a grid or with `search(random|halving|bayesopt)`,
   with `e(cv_stats)` and `e(cv_trials)`; for three or more classes too. `bartmachine_select_cv` (R's `var_selection_by_permute_cv()`).
 - `bartmachine_cv` is R's `k_fold_cv()` at every point: also `r(errors)`, `r(confusion)`, `probrule()` and `genfolds()`. **Changed:** the default loss of a
@@ -47,7 +66,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `bartMachine()`), with `method()`, `classorder()` and `referenceclass()`; the value labels of the response, where it has them, are the classes.
   `predict` makes a variable per class (`pr`) or the most probable class (`class`). e(num_classes), e(classes), e(method).
 - `bartmachine_causal`, `bartmachine_survival`, `bartmachine_competing_risks` and `bartmachine_hurdle`, the models built on the fits of
-  bartMachine 2.3.0, with `predict`, `bartmachine_save`, `bartmachine_use` and `bartmachine_drop`. R's recurrent-event model is not offered.
+  bartMachine 2.3.0, with `predict`, `bartmachine_save`, `bartmachine_use` and `bartmachine_drop`.
 - `predict` takes as many new variables as a multiclass model has classes; the labels of new variables come back in one macro.
 - `sparse` is on by default (engine 2.3.0; `nosparse` turns it off); `samplek` and `nosamplek` set sample_k to 1 and 0 (by default the engine
   draws it for classification only).

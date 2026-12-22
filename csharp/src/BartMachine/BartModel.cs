@@ -133,6 +133,11 @@ public sealed unsafe class BartModel : ISavedModel
                 Native.Message(verbose, (buffer, size) => Native.bart_cv_messages(o, cv, stats, buffer, size));
             });
             result = CvFit<BartModel>.Of(model!, found);
+            if (verbose) // R's order: the settings, the chosen one, the messages of its model
+            {
+                (options ?? new BartOptions()).WithBest(result.CvStats, response.Labels == null).ForCall(data, response.Labels != null, best =>
+                    Native.Message(true, (buffer, size) => Native.bart_fit_messages(table, best, response.Labels?.Positive, 0, buffer, size)));
+            }
         }));
         return result!;
     }
@@ -628,6 +633,140 @@ public sealed unsafe class BartModel : ISavedModel
     {
         ClassLabels? names = IsClassification ? labels ?? Labels : null;
         return Native.TextOf((buffer, size) => Native.bart_summary(model, names?.Positive, names?.Negative, probRule, buffer, size));
+    }
+
+    /// <summary>The list that R's <c>summary()</c> returns, unrounded.</summary>
+    /// <param name="probRule">Classification: the probability above which the positive class is predicted.</param>
+    /// <returns>The numbers behind <see cref="Summary"/>.</returns>
+    public SummaryValues SummaryValues(double probRule = 0.5) =>
+        BartMachine.SummaryValues.Of(IsClassification ? "classification" : "regression", Take(result => Native.bart_summary_values(model, probRule, result)));
+
+    /// <summary>R's <c>generics::glance()</c>: the size, fit and convergence of the model in one row.</summary>
+    /// <returns>The row.</returns>
+    public Glance Glance() => SummaryValues().Glance();
+
+    /// <summary>R's <c>generics::tidy()</c>: how much the trees use every feature, the most used first.</summary>
+    /// <param name="countTrees">Whether to count the trees that split on a feature (R's <c>type = "trees"</c>) instead of the splits.</param>
+    /// <returns>A row per feature.</returns>
+    public IReadOnlyList<FeatureUse> Tidy(bool countTrees = false)
+    {
+        double[] shares = InclusionProportions(countTrees);
+        int[,] counts = SplitCounts(countTrees);
+        return FeatureNames.Select((name, j) => new FeatureUse(name, shares[j], Enumerable.Range(0, NumDraws).Sum(g => (long)counts[g, j])))
+            .OrderByDescending(f => f.InclusionProportion).ToArray(); // stable: ties in the order of the features
+    }
+
+    private delegate int ResultsCall(nint* results);
+
+    private static NamedArrays Take(ResultsCall call)
+    {
+        nint results = 0;
+        Native.Check(call(&results));
+        return new NamedArrays(results);
+    }
+
+    /// <summary>R's <c>check_assumption_homoskedasticity()</c>: tests whether the noise has the same variance everywhere. "breusch_pagan" sees a variance that
+    /// changes linearly with the predictors, "white" one that changes with the mean, and "bart", a permutation test of a BART model of the squared residuals, one
+    /// that depends on the predictors in any way. The result has R's plot, the residuals against the fitted values. If a test rejects,
+    /// <see cref="ExtendedOptions.Heteroskedastic"/> may give better intervals. Only for a regression that was fitted in this program.</summary>
+    /// <param name="training">The data the model was fitted to.</param>
+    /// <param name="options">The tests and their settings; null for R's defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <returns>The tests and the residuals.</returns>
+    public AssumptionChecks CheckAssumptionHomoskedasticity(BartData training, HomoskedasticityOptions? options = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(training);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        HomoskedasticityOptions o = options ?? new HomoskedasticityOptions();
+        if (o.HeteroPlot is not ("yhats" or "ys"))
+        {
+            throw new ArgumentException($"HeteroPlot must be \"yhats\" or \"ys\", not \"{o.HeteroPlot}\"");
+        }
+        int[]? tests = AssumptionChecks.Codes(o.Tests);
+        nint results = 0;
+        training.Use(table =>
+        {
+            var run = new Native.Run(progress, cancellationToken);
+            run.Make(user =>
+            {
+                nint r = 0;
+                int seed = o.Seed ?? 0;
+                fixed (int* t = tests)
+                {
+                    int status = Native.bart_check_homoskedasticity(model, table, t, tests?.Length ?? 0, o.NumFolds, o.NumPermutations, o.NumTrees,
+                        o.Seed == null ? null : &seed, Bart.Threads(numThreads), run.Progress, user, &r);
+                    results = r;
+                    return status;
+                }
+            });
+        });
+        AssumptionChecks checks = AssumptionChecks.Of(new NamedArrays(results));
+        if (!o.Plot)
+        {
+            return checks;
+        }
+        bool fitted = o.HeteroPlot == "yhats"; // the response is the sum of the fitted values and the residuals
+        double[] x = fitted ? checks.Fitted! : checks.Fitted!.Zip(checks.Residuals, (a, b) => a + b).ToArray();
+        return checks with { Figure = Plots.ResidualsVs(x, checks.Residuals, fitted) };
+    }
+
+    /// <summary>R's <c>check_assumption_independence()</c>: tests whether the noise of different rows is independent, along an order of the rows, groups of them
+    /// or their places. If a test rejects: for groups, fit with <see cref="ExtendedOptions.RandomIntercepts"/>; for an order or places, add them to the predictors.
+    /// Only for a regression that was fitted in this program.</summary>
+    /// <param name="options">The structures, the tests and their settings.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <returns>The tests and the residuals.</returns>
+    public AssumptionChecks CheckAssumptionIndependence(IndependenceOptions options, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        int n = NumRows; // 0 for a loaded model, which the engine refuses with its reason
+        void SameRows(string what, int? length)
+        {
+            if (n > 0 && length is int given && given != n)
+            {
+                throw new ArgumentException($"{what} must have a value per training row, {n}, not {given}");
+            }
+        }
+        SameRows("Order", options.Order?.Count);
+        SameRows("Groups", options.Groups?.Count);
+        SameRows("Coordinates", options.Coordinates?.GetLength(0));
+        int[]? tests = AssumptionChecks.Codes(options.Tests);
+        double[]? order = options.Order?.ToArray(), coordinates = options.FlatCoordinates();
+        int[]? groups = options.GroupCodes();
+        nint results = 0;
+        var run = new Native.Run(progress, cancellationToken);
+        run.Make(user =>
+        {
+            nint r = 0;
+            int seed = options.Seed ?? 0;
+            fixed (int* t = tests, g = groups)
+            fixed (double* o = order, at = coordinates)
+            {
+                int status = Native.bart_check_independence(model, o, g, at, options.Coordinates?.GetLength(1) ?? 0, t, tests?.Length ?? 0, options.MaxLag,
+                    options.KNeighbors, options.NumPermutations, options.BartPermutations, options.NumTrees, options.Seed == null ? null : &seed,
+                    Bart.Threads(numThreads), run.Progress, user, &r);
+                results = r;
+                return status;
+            }
+        });
+        return AssumptionChecks.Of(new NamedArrays(results));
+    }
+
+    /// <summary>R's <c>check_assumption_error_normality()</c>: the Shapiro-Wilk test of the residuals and the t-test of their mean being zero, with R's plot, the
+    /// normal QQ plot of the residuals. Only for a regression that was fitted in this program.</summary>
+    /// <param name="plot">Whether the result has the figure.</param>
+    /// <returns>The tests, the residuals and the figure.</returns>
+    public AssumptionChecks CheckAssumptionErrorNormality(bool plot = true)
+    {
+        AssumptionChecks checks = AssumptionChecks.Of(Take(result => Native.bart_check_error_normality(model, result)));
+        return plot ? checks with { Figure = Plots.ResidualsQq(checks.Residuals) } : checks;
     }
 
     /// <summary>The number of rows of the training data of a model of <c>Fit</c>; 0 for a model that was loaded.</summary>

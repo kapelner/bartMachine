@@ -33,7 +33,8 @@ echo Bart::load('causal.bart')->kind->label(), "\n";              // causal
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart::fit()` or `MulticlassModel::fit()`), as in R's `bartMachine()`, whose
-file holds its class labels.
+file holds its class labels. It has R's other studies too: `partialDependence` (drawn with a panel per
+class by `Plots::partialDependence`), `variableImportance` by forest, and `MulticlassModel::permutationTest`.
 
 - [docs/guide.md](docs/guide.md): a worked regression, classification, missing values, variable selection, cross-validation, partial dependence,
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
@@ -43,6 +44,20 @@ file holds its class labels.
 - [docs/stopping.md](docs/stopping.md): time limits and progress functions, and what is safe where.
 - The classes have PHPDoc; `phpdoc -d src -t docs/api` (phpDocumentor) makes pages of it.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
+
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart::load()` reads their files too.
+
+```php
+$mixed = ExtendedModel::fit($x, $y, $options, new ExtendedOptions(linearCovariates: ['age'], randomIntercepts: 'clinic'));
+$mean = $mixed->predict($newData)['mean'];
+$bcf = BcfModel::fit($x, $treatment, $y, BcfModel::defaultOptions()->with(seed: 1));                // R's defaults for causal forests: 200 trees
+$effects = $bcf->results()['estimates'];                             // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
+```
+
+`ExtendedModel::fitOrdinal()` takes the labels in their order, and `aftSurvival()` gives the survival curves of a censored model.
 
 ## Cross-validation as in R, and R's messages
 
@@ -58,6 +73,22 @@ $mean = $tuned->model->predict($newData);
 `Bart::crossValidate()` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and
 `Bart::selectVariablesCv()` is `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
 without it nothing is printed.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it. The checks of homoskedasticity and normality also make R's plot of the
+residuals, `figure` of the result, unless `plot` is false.
+
+```php
+$p = $model->checkAssumptionHomoskedasticity($x, seed: 1)->test('white')->pValue;   // and breusch_pagan, bart
+$model->checkAssumptionIndependence(groups: $clinic);                          // or order:, coordinates:
+$model->checkAssumptionErrorNormality();
+$row = $model->glance();                                             // rmse, rSquared, rhat, ...
+$use = $model->tidy();                                               // how much the trees use every feature
+```
+
+`summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy()` and `augment()`.
 
 ## Indexing
 

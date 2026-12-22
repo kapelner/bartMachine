@@ -465,7 +465,7 @@ end
     values = [0.1, 0.5, 0.9]
     add("partial dependence", plot_partial_dependence(values, partial_dependence(model, data, "x1", values), "x1"))
 
-    rmse = rmse_by_num_trees(data, Y; tree_counts = [2, 10], num_replicates = 3, options...)
+    rmse = rmse_by_num_trees(data, Y; tree_counts = [2, 10], num_replicates = 3, in_sample = true, options...)
     held_out = rmse_by_num_trees(data, Y; tree_counts = [2, 10], num_replicates = 3, holdout_share = 0.25, options...)
     @test size(rmse.rmse) == (3, 2) && rmse.in_sample && !held_out.in_sample && all(rmse.rmse .> 0) && rmse.rmse != held_out.rmse
     add("rmse", plot_rmse_by_num_trees(rmse))
@@ -511,6 +511,8 @@ include("multiclass.jl")
 include("reduce.jl")
 include("nodes.jl")
 include("studies.jl")
+include("extended.jl")
+include("checks.jl")
 
 @testset "Ctrl+C" begin
     script = """

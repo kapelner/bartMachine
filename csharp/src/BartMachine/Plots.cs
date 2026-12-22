@@ -92,19 +92,6 @@ public static unsafe class Plots
         });
     }
 
-    /// <summary>The two plots of the residuals of a regression model on data.</summary>
-    /// <param name="model">A regression model.</param>
-    /// <param name="data">The data, such as the training data.</param>
-    /// <param name="y">The response, per row.</param>
-    /// <returns>The QQ plot, and the residuals against the fitted values.</returns>
-    public static (Figure Qq, Figure VsFitted) Residuals(BartModel model, BartData data, double[] y)
-    {
-        double[] fitted = model.Predict(data);
-        SameLength(fitted.Length, y);
-        double[] residuals = y.Zip(fitted, (a, b) => a - b).ToArray();
-        return (ResidualsQq(residuals), ResidualsVs(fitted, residuals));
-    }
-
     /// <summary>sigma^2 by iteration of every chain, with the burn-in marked (R's plot_convergence_diagnostics()). Regression only.</summary>
     /// <param name="model">A model built in this program.</param>
     /// <returns>The figure.</returns>
@@ -239,6 +226,55 @@ public static unsafe class Plots
     /// <returns>The figure.</returns>
     public static Figure PartialDependence(BartModel model, BartData data, string feature, double[] values, double confLevel = 0.95) =>
         PartialDependence(values, model.PartialDependence(data, feature, values), feature, model.IsClassification, confLevel);
+
+    /// <summary>Partial dependence of the probability of every class on a feature over data, a panel per class with one scale (R's pd_plot() of a multiclass
+    /// model).</summary>
+    /// <param name="model">A model.</param>
+    /// <param name="data">The data to average over, such as the training data.</param>
+    /// <param name="feature">One of <see cref="MulticlassModel.FeatureNames"/>.</param>
+    /// <param name="values">The values of the feature.</param>
+    /// <param name="confLevel">The probability of the bands.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <returns>The figure.</returns>
+    public static Figure PartialDependence(MulticlassModel model, BartData data, string feature, double[] values, double confLevel = 0.95, int numThreads = 0)
+    {
+        double[,,] averages = model.PartialDependence(data, feature, values, numThreads);
+        int n = values.Length, s = averages.GetLength(1), k = averages.GetLength(2);
+        double[] flat = Enumerable.Range(0, averages.Length).Select(i => averages[i % n, i / n % s, i / n / s]).ToArray();
+        return WithTexts(model.ClassLabels, labels => WithTexts([feature], name => Build(figure =>
+        {
+            fixed (double* v = values, a = flat)
+            {
+                return Native.bart_plot_multiclass_partial_dependence(v, n, a, s, (byte**)labels, k, confLevel, *(byte**)name, figure);
+            }
+        })));
+    }
+
+    /// <summary>The average inclusion proportions over the forests of a multiclass model (R's investigate_var_importance()).</summary>
+    /// <param name="importance">The result of <see cref="MulticlassModel.VariableImportance"/>.</param>
+    /// <param name="numPlot">The most features to show, the most important ones; 0 for all.</param>
+    /// <returns>The figure.</returns>
+    public static Figure VariableImportance(MulticlassImportance importance, int numPlot = 0) => WithTexts(importance.FeatureNames, names => Build(figure =>
+    {
+        int p = importance.FeatureNames.Count;
+        fixed (double* m = importance.Mean)
+        {
+            return Native.bart_plot_multiclass_var_importance((byte**)names, m, p, numPlot <= 0 ? p : numPlot, figure);
+        }
+    }));
+
+    /// <summary>The multiclass Brier scores of the models of permuted data and that of the model itself (R's cov_importance_test() of a multiclass model).</summary>
+    /// <param name="test">The result of <see cref="MulticlassModel.PermutationTest"/>.</param>
+    /// <param name="title">The title.</param>
+    /// <returns>The figure.</returns>
+    public static Figure MulticlassPermutationTest(PermutationTestResult test, string title = "bartMachine omnibus test for covariate importance (multiclass)") =>
+        WithTexts([title], text => Build(figure =>
+        {
+            fixed (double* fits = test.PermutedFits)
+            {
+                return Native.bart_plot_multiclass_permutation_test(test.Fit, fits, test.PermutedFits.Length, test.PValue, *(byte**)text, figure);
+            }
+        }));
 
     /// <summary>The error by the number of trees (R's rmse_by_num_trees()).</summary>
     /// <param name="treeCounts">The numbers of trees.</param>

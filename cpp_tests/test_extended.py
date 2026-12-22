@@ -162,6 +162,8 @@ def extended(name, y, extended_options, kind, level=None, labels=None, classific
     return model
 
 
+lib.bart_kind_name.restype = c.c_char_p
+assert [lib.bart_kind_name(kind).decode() for kind in range(30, 37)] == ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "unknown"]
 y = of["y"]
 m = extended("mixed", y, extended_options(linear_covariates=[b"x2"], random_intercepts=b"g"), 31)
 assert [lib.bart_extended_group(m, i) for i in range(4)] == [b"a", b"b", b"c", None] and lib.bart_extended_linear_covariate(m, 0) == b"x2"

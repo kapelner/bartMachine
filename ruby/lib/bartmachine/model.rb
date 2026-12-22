@@ -84,6 +84,8 @@ module BartMachine
   # predictions warn as R does (`warn`) of features of the new data that the training data did not have, which are ignored.
   class Model
     include Diagnosable
+    include Checkable
+    include Broom
 
     # @private
     def initialize(core, classes = nil)
@@ -303,6 +305,18 @@ module BartMachine
                 []
               end
       @core.summary(names, Float(prob_rule))
+    end
+
+    # The numbers of {#summary}, unrounded, by R's names (the list that R's summary() returns): "version", "pred_type", "rhat_of" (what "rhat" is of: "sigsq"
+    # or "num leaves"), "n", "p" (the features), "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build" (seconds),
+    # "use_missing_data", "rhat" and, if it was sampled, "k" (mean and 95% interval); regression: "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse",
+    # "PseudoRsq", "normality_p_val", "zero_mean_p_val"; classification: "confusion_matrix" (a row per actual class, the class whose probability is
+    # predicted first, the shares of errors in the margins) and "misclassification_error". What a loaded model does not know is NaN or not there, as in R.
+    # @param prob_rule [Float] as for {#summary}
+    # @return [Hash{String => Object}]
+    def summary_values(prob_rule: 0.5)
+      type, rhat_of = classification? ? ["classification", "num leaves"] : %w[regression sigsq]
+      Broom.summary_values(@core.summary_values(Float(prob_rule)), "pred_type" => type, "rhat_of" => rhat_of)
     end
 
     # The summary, so that puts model prints it as R's print(model)

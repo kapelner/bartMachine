@@ -64,21 +64,44 @@ final class StudiesTest extends TestCase
         self::assertSame([], array_values(array_diff(array_keys($this->expected), array_keys($this->compared))));
     }
 
-    private static function sameText(string $name, string $text): void
+    /** @return array<string, list<string>> the lines after every "== name" of a file of texts */
+    public static function textsOf(string $file): array
     {
         $texts = [];
-        foreach (file(self::directory('studies') . '/messages.txt', FILE_IGNORE_NEW_LINES) as $line) {
+        foreach (file($file, FILE_IGNORE_NEW_LINES) as $line) {
             if (str_starts_with($line, '== ')) {
                 $current = substr($line, 3);
             } else {
                 $texts[$current][] = $line;
             }
         }
-        self::assertSame($texts[$name], explode("\n", rtrim($text, "\n")), $name);
+        return $texts;
+    }
+
+    private static function sameText(string $name, string $text): void
+    {
+        self::assertSame(self::textsOf(self::directory('studies') . '/messages.txt')[$name], explode("\n", rtrim($text, "\n")), $name);
+    }
+
+    /** The settings, the chosen one and then the messages of a fit with it. */
+    private static function cvText(Reference $r, CvOptions $cv, string $name): void
+    {
+        $best = $r->options;
+        $text = self::printed(static function () use ($r, $cv, &$best): void {
+            $s = Bart::fitCv($r->data, $r->response, $r->options, $cv, 2, verbose: true)->cvStats;
+            $cuts = $s['num_cuts'][0];
+            $best = $best->with(numTrees: (int) $s['num_trees'][0], k: $s['k'][0], alpha: $s['alpha'][0], numCuts: is_nan($cuts) ? 0 : (int) $cuts);
+            if (!$r->response->isClassification()) {
+                $best = $best->with(nu: $s['nu'][0], q: $s['q'][0]);
+            }
+        })[0];
+        $fit = self::printed(static fn () => Model::fit($r->data, $r->response, $best, 2, verbose: true))[0];
+        self::assertStringEndsWith($fit, $text);
+        self::sameText($name, substr($text, 0, -strlen($fit)));
     }
 
     /** @return array{string, list<string>} what the call prints, and its warnings */
-    private static function printed(callable $call): array
+    public static function printed(callable $call): array
     {
         $warnings = [];
         set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
@@ -95,7 +118,7 @@ final class StudiesTest extends TestCase
         return [$output, $warnings];
     }
 
-    private static function refused(string $part, callable $call, string $class = \InvalidArgumentException::class): void
+    public static function refused(string $part, callable $call, string $class = \InvalidArgumentException::class): void
     {
         try {
             $call();
@@ -108,7 +131,7 @@ final class StudiesTest extends TestCase
     }
 
     /** @return list<float> the numbers column by column */
-    private static function flat(Matrix $m): array
+    public static function flat(Matrix $m): array
     {
         return array_merge(...array_map($m->column(...), range(0, $m->columns - 1)));
     }
@@ -287,9 +310,9 @@ final class StudiesTest extends TestCase
         $all = $r->options->with(numTrees: 7, dispersedStarts: true, thin: 2, numCuts: 20, sigSqEst: $regression ? 2.0 : null);
         self::sameText("$kind.fit_all", self::printed(static fn () => Bart::fit($r->data, $r->response, $all, 2, verbose: true))[0]);
         $grid = self::grid($regression);
-        self::sameText("$kind.cv", self::printed(static fn () => Model::fitCv($r->data, $r->response, $r->options, new CvOptions(...$grid), 2, verbose: true))[0]);
+        self::cvText($r, new CvOptions(...$grid), "$kind.cv");
         $random = new CvOptions(...$grid, ...self::MORE, search: 'random', searchBudget: 3);
-        self::sameText("$kind.cv_random", self::printed(static fn () => Bart::fitCv($r->data, $r->response, $r->options, $random, 2, verbose: true))[0]);
+        self::cvText($r, $random, "$kind.cv_random");
         self::assertSame(['', []], self::printed(static function () use ($r, $grid): void {
             Model::fit($r->data, $r->response, $r->options, 2);
             Model::fitCv($r->data, $r->response, $r->options, new CvOptions(...$grid), 2);
@@ -357,8 +380,11 @@ final class StudiesTest extends TestCase
             self::assertNull($fit->cvTrials);
         }
         $this->nothingLeft();
-        self::sameText('multiclass.cv', self::printed(static fn () => MulticlassModel::fitCv($data, $y, $options, null, $cv, 2, verbose: true))[0]);
-        self::sameText('multiclass.fit', self::printed(static fn () => Bart::fit($data, Response::classes($y), $options, 2, verbose: true))[0]);
+        $chosen = self::printed(static fn () => Bart::fit($data, Response::classes($y), $options, 2, verbose: true))[0];
+        self::sameText('multiclass.fit', $chosen);
+        $text = self::printed(static fn () => MulticlassModel::fitCv($data, $y, $options, null, $cv, 2, verbose: true))[0];
+        self::assertStringEndsWith($chosen, $text);
+        self::sameText('multiclass.cv', substr($text, 0, -strlen($chosen)));
         $extra = DataTable::fromColumns(['x1' => [0], 'x2' => [0], 'g' => ['zebra'], 'extra' => [0]]);
         $model = $fit->model;
         foreach (['probabilities', 'probabilityDraws', 'credibleIntervals', 'classify'] as $method) {

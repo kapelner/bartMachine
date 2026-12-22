@@ -11,6 +11,7 @@
 .. autofunction:: bartmachine.load
 .. autofunction:: bartmachine.from_bytes
 .. autofunction:: bartmachine.engine_version
+.. autofunction:: bartmachine.build_info
 ```
 
 ## Models
@@ -21,6 +22,8 @@
 .. autoclass:: bartmachine.Convergence
    :members:
 .. autoclass:: bartmachine.ConvergenceDiagnostics
+   :members:
+.. autoclass:: bartmachine.AssumptionCheck
    :members:
 .. autofunction:: bartmachine.model_matrix
 .. autofunction:: bartmachine.ols_residuals
@@ -36,6 +39,8 @@
 ```{eval-rst}
 .. autofunction:: bartmachine.fit_multiclass
 .. autoclass:: bartmachine.MulticlassModel
+   :members:
+.. autoclass:: bartmachine.MulticlassImportance
    :members:
 ```
 
@@ -54,13 +59,35 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
 .. autoclass:: bartmachine.WrapperModel
    :members:
 .. autoclass:: bartmachine.CausalModel
-   :members: estimates, predict
+   :members: estimates, tidy, augment, predict
 .. autoclass:: bartmachine.SurvivalModel
    :members: times, num_events, predict, hazard_ratio
 .. autoclass:: bartmachine.RecurrentModel
    :members: times, predict
 .. autoclass:: bartmachine.HurdleModel
    :members: predict
+```
+
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise
+
+The models whose sampler does more than the trees (R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
+`heteroskedastic`, or an ordered factor). {func}`bartmachine.fit` makes them too, when it is given one of these options or an ordered pandas categorical.
+
+```{eval-rst}
+.. autofunction:: bartmachine.fit_extended
+.. autofunction:: bartmachine.fit_ordinal
+.. autoclass:: bartmachine.ExtendedModel
+   :members:
+```
+
+## Bayesian causal forests
+
+R's `bart_machine_bcf()`.
+
+```{eval-rst}
+.. autofunction:: bartmachine.fit_bcf
+.. autoclass:: bartmachine.BcfModel
+   :members:
 ```
 
 ## Many models
@@ -112,7 +139,7 @@ a {class}`bartmachine.Figure`, which needs no plotting library.
 .. autoclass:: bartmachine.Figure
    :members:
 .. automodule:: bartmachine.plots
-   :members: error_assumptions, convergence_diagnostics, y_vs_yhat, sigsqs_histogram, partial_dependence, PD_QUANTILES
+   :members: convergence_diagnostics, y_vs_yhat, sigsqs_histogram, partial_dependence, PD_QUANTILES
 ```
 
 ## scikit-learn

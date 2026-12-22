@@ -2,7 +2,7 @@
 # servers build the library for every platform and make the package bartmachine_jll of it.
 #
 # Run with BinaryBuilder 0.6.6 on 2026-12-22 for x86_64-linux-gnu-cxx11, aarch64-apple-darwin and x86_64-w64-mingw32-cxx11 (README.md). Before the
-# pull request: put the hash of the released commit in place of the one below, which is a commit of the development of 2.3.0.
+# pull request: put the hash of the released commit below (a commit of 2.3.0's development); ready_releases.sh julia makes a copy that has it.
 using BinaryBuilder, Pkg
 
 name = "bartmachine"

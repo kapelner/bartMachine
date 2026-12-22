@@ -40,7 +40,11 @@ Without {opt replicates()}, shows the share of all splits of the fitted model th
 With {opt replicates(#)}, fits so many models (at least 2) and gives the mean and the standard deviation of the shares over them, as R's investigate_var_importance(). Few trees, such as {cmd:trees(20)}, make the features compete for the splits. The models are fitted with the variables and the options of the fit of {helpb bartmachine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used.
 
 {pstd}
-{cmd:bartmachine_graph importance} draws the last result with {opt replicates()}.
+After a model of three or more classes, R's investigate_var_importance() fits no other models: the column mean is the average of the shares over the forests of the model, and
+the columns class# are those of the forest of each class (# is its number in {cmd:e(classes)}). Only {opt counttrees} is allowed then.
+
+{pstd}
+{cmd:bartmachine_graph importance} draws the last result with {opt replicates()}, or after three or more classes.
 
 
 {title:Examples}
@@ -64,7 +68,7 @@ Not run in Stata (see the note at the top).{p_end}
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:r(features)}}names of the features{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
-{synopt:{cmd:r(importance)}}features by {cmd:proportion} (and {cmd:split_prob}), or by {cmd:mean} and {cmd:sd}{p_end}
+{synopt:{cmd:r(importance)}}features by {cmd:proportion} (and {cmd:split_prob}), or by {cmd:mean} and {cmd:sd}; after three or more classes by {cmd:mean} and {cmd:class}#{p_end}
 
 
 {title:Also see}

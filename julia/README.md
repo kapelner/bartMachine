@@ -37,6 +37,17 @@ class_probabilities(multi, X_new)
 Also `fit_competing_risks`, `fit_recurrent`, `fit_hurdle` and `fit(BartMulticlassModel, X, y; method = :sequential, ...)`. `bytes(model; version = 1)`
 gives a plain model as bartMachine 2.2 wrote it.
 
+Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`
+or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
+
+```julia
+grouped = fit_extended(X, y; linear_covariates = ["age"], random_intercepts = "school")
+extended_predictions(grouped, X_new)                  # mean, intervals, the standard deviation of the noise; linear_part(grouped)
+aft = fit_extended(X, log.(time); censored = event .== 0); aft_survival(aft, X_new, [1, 2, 5])
+class_probabilities(fit_ordinal(X, grade, ["low", "mid", "high"]), X_new)
+forest = fit_bcf(X, treatment, y); causal_effects(forest, X_new).cate_mean; model_summary(forest).estimates
+```
+
 ## Tuning, selection and messages, as in R
 
 | R | Here |
@@ -47,6 +58,8 @@ gives a plain model as bartMachine 2.2 wrote it.
 | `get_var_counts_over_chain(type = "trees")` | `split_counts(model; count_trees = true)`, `inclusion_proportions(model; count_trees = true)` |
 | `fit$split_probs`, `fit$split_concentrations` | `split_probabilities(model)`, `split_concentrations(model)` |
 | `get_projection_weights(regression_kludge = TRUE)` | `projection_weights(model, X, X_new; regression_kludge = true, y)` |
+| `check_assumption_*()` | `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)`, `check_assumption_error_normality(model)`: a `table` with a row per test, and R's plot as `figure` (not for independence) |
+| `summary()`'s list, `tidy()`, `glance()`, `augment()` | `summary_values(model)`, `tidy(model)`, `glance(model)`, `augment(causal, X, treatment)` |
 | `verbose = TRUE` | `verbose = true` prints R's messages; R's warnings, such as unknown features of new data, are Julia's (`@warn`). Off by default |
 
 ## Indexing
@@ -54,7 +67,7 @@ gives a plain model as bartMachine 2.2 wrote it.
 Every index the package takes or returns is from 1, as Julia indexes: posterior samples (`node_table(model; sample = 1)`), the trees, nodes,
 daughters and split features of `node_table` (the root of the first tree is tree 1, node 1), the leaf numbers of `leaves`, the rows of
 `convergence_diagnostics` (`rows`, `row`, `chains_f`), the fold labels of `cross_validate` (1, ..., k), the subjects of the person-time records
-(`record_subject`), `best` of `cross_validate` (a point of the grid), `class` of the diagnostics of a multiclass model and the positions in the grid of times (`record_time`). `NaN` marks none (the `left` and `split_feature` of a leaf). The depth of
+(`record_subject`), `best` of `cross_validate` (a point of the grid), `class` of the diagnostics of a multiclass model and of the predictions of an ordinal one and the positions in the grid of times (`record_time`). `NaN` marks none (the `left` and `split_feature` of a leaf). The depth of
 a node is a count, not an index: 0 at the root. The model files and the other languages' packages are unaffected.
 
 ## For AI coding agents

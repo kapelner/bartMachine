@@ -3,7 +3,7 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_weights, rclass
     version 14
-    syntax [if] [in] [, *]
+    syntax [if] [in] [using/] [, *]
     * The observations to weigh: those of if and in; without them, the estimation sample. The training data: the estimation sample.
     marksample touse, novarlist
     local bm_esample
@@ -16,6 +16,7 @@ program define bartmachine_weights, rclass
         }
     }
     local bm_touse `touse'
+    local bm_file `"`using'"'
     local bm_model `"`e(model_name)'"'
     local bm_options `"`options'"'
     tempname bm_m_weights
@@ -28,5 +29,10 @@ program define bartmachine_weights, rclass
         exit `bm_rc'
     }
     return scalar num_rows = `bm_num_rows'
-    return matrix weights = `bm_m_weights'
+    if "`bm_has_matrix'" == "1" {
+        return matrix weights = `bm_m_weights'
+    }
+    else {
+        return local filename `"`bm_file_out'"'
+    }
 end

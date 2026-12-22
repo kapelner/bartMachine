@@ -23,7 +23,19 @@ public enum ModelKind {
     /** {@link MulticlassModel}: the multinomial probit with independent utilities (R's default) */
     MULTICLASS_PROBIT_INDEPENDENT(21),
     /** {@link MulticlassModel}: the multinomial probit with correlated utilities */
-    MULTICLASS_PROBIT(22);
+    MULTICLASS_PROBIT(22),
+    /** {@link ExtendedModel} with covariates that enter linearly */
+    LINEAR_PART(30),
+    /** {@link ExtendedModel} with random intercepts of groups */
+    RANDOM_INTERCEPTS(31),
+    /** {@link ExtendedModel} of an ordinal response */
+    ORDINAL(32),
+    /** {@link ExtendedModel} whose noise depends on the predictors */
+    HETEROSKEDASTIC(33),
+    /** {@link BcfModel}: a Bayesian causal forest (R's {@code bart_machine_bcf()}) */
+    BCF(34),
+    /** {@link ExtendedModel} of censored responses */
+    CENSORED(35);
 
     private final int code;
 

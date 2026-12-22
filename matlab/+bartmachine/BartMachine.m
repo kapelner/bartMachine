@@ -32,10 +32,11 @@ classdef BartMachine < handle
     %     projectionWeights    - the weight of every training row in each prediction
     %     nodeTable            - the nodes of the trees of a posterior sample (R's extract_raw_node_data)
     %     summary              - R's summary() text of the model (disp shows it)
+    %     summaryValues, tidy, glance - the numbers of R's summary(); R's tidy() and glance()
+    %     checkAssumptionHomoskedasticity, checkAssumptionIndependence, checkAssumptionErrorNormality - R's tests of the assumptions about the noise (regression)
     %     treeDepths, treeNumNodes - the shapes of the trees
     %     samplerRecord        - sigma^2 and the acceptance of proposals by iteration
     %     plotConvergenceDiagnostics - how the sampler went
-    %     plotErrorAssumptions - normality and equal variance of the residuals
     %     plotYVsYhat          - fitted against actual values, with intervals
     %     plotSigsqsHistogram  - the posterior of sigma^2
     %     plotPartialDependence - the partial dependence on a feature
@@ -274,6 +275,139 @@ classdef BartMachine < handle
             text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('summary', obj.number(), names, double(call.ProbRule)));
         end
 
+        function s = summaryValues(obj, varargin)
+            %SUMMARYVALUES The numbers of summary, unrounded, as a struct with the names of the list that R's summary() returns.
+            %   version, pred_type, rhat_of (what rhat is of: 'sigsq' or 'num leaves'), n, p (the features), num_trees, num_burn_in, num_samples,
+            %   num_chains, num_cores, thin, time_to_build (seconds), use_missing_data, rhat and, if it was sampled, k (mean and 95% interval);
+            %   regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; classification:
+            %   confusion_matrix (3 x 3: the actual classes in rows, the one whose probability is predicted first, the shares of errors in the
+            %   margins; 'ProbRule' is its cut-off, 0.5) and misclassification_error. What a loaded model does not know is NaN or not there, as in R.
+            call = bartmachine.internal.ownOptions(varargin, struct('ProbRule', 0.5));
+            of = {'pred_type', 'regression', 'rhat_of', 'sigsq'};
+            if obj.Classification, of = {'pred_type', 'classification', 'rhat_of', 'num leaves'}; end
+            s = bartmachine.internal.summaryList(bartmachine.internal.bartmex('summary_values', obj.number(), double(call.ProbRule)), of{:});
+        end
+
+        function t = tidy(obj, varargin)
+            %TIDY R's tidy(): a row per feature, the most used first, with term, inclusion_proportion and count (a table in MATLAB, in Octave a struct
+            %   of columns). TIDY(model, 'Type', 'trees') counts the trees that use the feature and not its splits.
+            call = bartmachine.internal.ownOptions(varargin, struct('Type', 'splits'));
+            trees = bartmachine.internal.choice(call.Type, {'splits', 'trees'}, 'Type') == 1;
+            shares = inclusionProportions(obj, 'CountTrees', trees);
+            counts = sum(double(splitCounts(obj, 'CountTrees', trees)), 1);
+            [~, order] = sort(-shares(:));   % stable: ties in the order of the features
+            t = bartmachine.internal.asTable(struct('term', {reshape(obj.Features(order), [], 1)}, 'inclusion_proportion', reshape(shares(order), [], 1), ...
+                                                    'count', reshape(counts(order), [], 1)));
+        end
+
+        function g = glance(obj)
+            %GLANCE R's glance(): a struct with pred_type, nobs, num_predictors, num_trees, num_samples, num_chains, rhat and sigma, rmse, r_squared
+            %   (regression) or misclassification_error. NaN: not known, such as of a loaded model.
+            g = bartmachine.internal.glanceOf(summaryValues(obj));
+        end
+
+        function [check, fig, ax] = checkAssumptionHomoskedasticity(obj, X, varargin)
+            %CHECKASSUMPTIONHOMOSKEDASTICITY R's check_assumption_homoskedasticity(): whether the noise of a regression has the same variance everywhere.
+            %   check = CHECKASSUMPTIONHOMOSKEDASTICITY(model, X), with the training data X, has the Table of the tests (test, statistic, df (NaN: none),
+            %   p_value, n), the Residuals that were tested and the Fitted values. Small p-values say that the variance is not constant;
+            %   bartmachine.fitExtended with 'Heteroskedastic', true then models it. The model must have been fitted, not loaded. Options:
+            %     'Tests'            of 'breusch_pagan' (the squared residuals on the predictors, by least squares), 'white' (on the fitted values
+            %                        and their squares) and 'bart' (a BART model of them, compared with those of permutations); by default all
+            %     'Residuals'        'in_sample' (the default), or 'out_of_fold' for those of models of 'KFolds' (5) folds, which reject too often
+            %     'NumPermutations'  of the test 'bart' (50), whose models have 'NumTrees' (20) trees
+            %     'Seed'             of the folds and of the test 'bart'
+            %     'NumThreads', 'Progress'  as of bartmachine.fit
+            %     'Plot'             true (the default) draws the in-sample residuals against the fitted values or, with 'HeteroPlot', 'ys', against the
+            %                        responses ('yhats' is the default); [check, fig, ax] = ... returns the figure and its axes, [] without a plot
+            call = bartmachine.internal.ownOptions(varargin, struct('Plot', true, 'HeteroPlot', 'yhats', 'Tests', [], 'Residuals', 'in_sample', 'KFolds', 5, 'NumPermutations', 50, ...
+                                                                    'NumTrees', 20, 'Seed', [], 'NumThreads', [], 'Progress', []));
+            o = bartmachine.internal.checkOptions(call, {'breusch_pagan', 'white', 'bart'});
+            o.num_folds = 0;
+            if bartmachine.internal.choice(call.Residuals, {'in_sample', 'out_of_fold'}, 'Residuals') == 1
+                o.num_folds = double(call.KFolds);
+                if ~(o.num_folds >= 2), bartmachine.internal.fail('KFolds must be at least 2'); end
+            end
+            against_y = bartmachine.internal.choice(call.HeteroPlot, {'yhats', 'ys'}, 'HeteroPlot') == 1;
+            columns = bartmachine.internal.toColumns(X, obj.Info);
+            check = bartmachine.internal.checkOf(bartmachine.internal.bartmex('check_homoskedasticity', obj.number(), columns, call.NumThreads, o), false);
+            [fig, ax] = deal([]);
+            if ~call.Plot, return, end
+            residuals = check.Residuals;
+            fitted = check.Fitted;
+            if o.num_folds > 0  % as R's, the plot is of the model itself
+                r = bartmachine.internal.bartmex('check_error_normality', obj.number());
+                residuals = r.residuals(:);
+                fitted = reshape(obj.predict(X, 'NumThreads', call.NumThreads), [], 1);
+            end
+            against = fitted;
+            if against_y, against = fitted + residuals; end
+            part = describe('residuals_vs', struct('x', against, 'residuals', residuals, 'x_is_fitted', ~against_y));
+            [fig, ax] = bartmachine.internal.drawFigure({part}, 1);
+        end
+
+        function check = checkAssumptionIndependence(obj, varargin)
+            %CHECKASSUMPTIONINDEPENDENCE R's check_assumption_independence(): whether the noise of the rows of a regression is independent.
+            %   check = CHECKASSUMPTIONINDEPENDENCE(model, ...) tests it along the structures that are given (at least one), and gives the Table of the tests
+            %   (test, structure, statistic, df (NaN: none), p_value, n) and the Residuals. Small p-values say that it is not. The model must have
+            %   been fitted, not loaded. Options:
+            %     'Order'            a number per row of the training data, by which they are sorted, such as the time: the tests 'ljung_box',
+            %                        'durbin_watson', 'bart_order'
+            %     'Groups'           the group of each row (texts or numbers), such as the person or the site: 'groups' (the intraclass
+            %                        correlation), 'bart_groups'
+            %     'Coordinates'      rows x dimensions, such as the place: 'morans_i', 'bart_coordinates'
+            %     'Tests'            some of these; by default every one that the structures allow
+            %     'MaxLag'           of the Ljung-Box test; by default the smaller of 10 and a fifth of the number of rows
+            %     'KNeighbors'       the nearest neighbours of a row, for Moran's I (8)
+            %     'NumPermutations'  of the Durbin-Watson, the group and Moran's I tests (199)
+            %     'BartPermutations' the permuted fits of each 'bart_...' test (39), whose models have 'NumTrees' (20) trees
+            %     'Seed', 'NumThreads', 'Progress'
+            call = bartmachine.internal.ownOptions(varargin, struct('Order', [], 'Groups', [], 'Coordinates', [], 'Tests', [], 'MaxLag', [], ...
+                                                                    'KNeighbors', 8, 'NumPermutations', 199, 'BartPermutations', 39, 'NumTrees', 20, ...
+                                                                    'Seed', [], 'NumThreads', [], 'Progress', []));
+            [names, structures] = bartmachine.internal.assumptionTests();
+            o = bartmachine.internal.checkOptions(call, names(~cellfun(@isempty, structures)));
+            o.max_lag = 0;
+            if ~isempty(call.MaxLag)
+                o.max_lag = double(call.MaxLag);
+                if ~(o.max_lag >= 1), bartmachine.internal.fail('MaxLag must be at least 1'); end
+            end
+            o.k_neighbors = double(call.KNeighbors);
+            o.bart_permutations = double(call.BartPermutations);
+            if ~isempty(call.Order), o.order = double(call.Order(:)); end
+            if ~isempty(call.Groups)
+                [labels, ~] = bartmachine.internal.textColumn(call.Groups);
+                if iscell(labels)
+                    absent = cellfun(@isempty, labels);
+                else
+                    labels = double(call.Groups(:));
+                    absent = isnan(labels);
+                end
+                if any(absent), bartmachine.internal.fail('Groups must not have missing values'); end
+                [~, ~, codes] = unique(labels);   % sorted: numbers by value, texts by their characters
+                o.group = double(codes(:)) - 1;
+            end
+            if ~isempty(call.Coordinates), o.coordinates = double(call.Coordinates); end
+            rows = bartmachine.internal.bartmex('num_rows', obj.number());
+            for name = {'order', 'group', 'coordinates'}
+                if rows > 0 && isfield(o, name{1}) && size(o.(name{1}), 1) ~= rows
+                    bartmachine.internal.fail('the %s must have a value for each of the %d training rows', name{1}, rows);
+                end
+            end
+            check = bartmachine.internal.checkOf(bartmachine.internal.bartmex('check_independence', obj.number(), call.NumThreads, o), true);
+        end
+
+        function [check, fig, ax] = checkAssumptionErrorNormality(obj, varargin)
+            %CHECKASSUMPTIONERRORNORMALITY The tests of R's check_assumption_error_normality(), of the in-sample residuals of a regression.
+            %   check.Table has a row for Shapiro and Wilk's test of normal noise ('shapiro_wilk') and one for the t-test of a mean of zero
+            %   ('t_test_mean_zero'); check.Residuals are the residuals. The model must have been fitted, not loaded.
+            %   It draws their normal QQ plot, with the p-value of the first test; 'Plot', false does not. [check, fig, ax] = ... returns the figure
+            %   and its axes, [] without a plot.
+            call = bartmachine.internal.ownOptions(varargin, struct('Plot', true));
+            check = bartmachine.internal.checkOf(bartmachine.internal.bartmex('check_error_normality', obj.number()), false);
+            [fig, ax] = deal([]);
+            if call.Plot, [fig, ax] = bartmachine.internal.drawFigure({describe('residuals_qq', struct('residuals', check.Residuals))}, 1); end
+        end
+
         function depths = treeDepths(obj)
             %TREEDEPTHS The depth of the deepest leaf of every tree: NumSamples x NumTrees.
             depths = bartmachine.internal.bartmex('tree_shapes', obj.number());
@@ -309,24 +443,6 @@ classdef BartMachine < handle
             a = struct('model', obj.number());
             parts = cellfun(@(kind) describe(kind, a), kinds(which), 'UniformOutput', false);
             [fig, ax] = bartmachine.internal.drawFigure(parts, min(2, numel(parts)));
-        end
-
-        function [fig, ax] = plotErrorAssumptions(obj, X, y, varargin)
-            %PLOTERRORASSUMPTIONS Checks of the errors of a regression (R: check_assumption_error_normality and check_assumption_homoskedasticity).
-            %   PLOTERRORASSUMPTIONS(model, X, y) draws the normal QQ plot of the residuals at X, y, with the p-value of the Shapiro-Wilk test of
-            %   normality, and the residuals against the fitted values, which shows whether their spread is the same everywhere.
-            %   'Against', 'response' plots them against y.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Against', 'fitted'));
-            obj.regression('the check of the errors');
-            if ~any(strcmp(call.Against, {'fitted', 'response'})), bartmachine.internal.fail('Against must be ''fitted'' or ''response'''); end
-            fitted = obj.predict(X, 'NumThreads', call.NumThreads);
-            actual = double(y(:));
-            residuals = actual - fitted;
-            against = fitted;
-            if strcmp(call.Against, 'response'), against = actual; end
-            parts = {describe('residuals_qq', struct('residuals', residuals)), ...
-                     describe('residuals_vs', struct('x', against, 'residuals', residuals, 'x_is_fitted', strcmp(call.Against, 'fitted')))};
-            [fig, ax] = bartmachine.internal.drawFigure(parts, 1);
         end
 
         function [fig, ax] = plotYVsYhat(obj, X, y, varargin)

@@ -67,6 +67,12 @@ let level: Vec<&str> = x1.iter().map(|v| ["low", "mid", "high"][(3.0 * v) as usi
 let multi = options.clone().num_trees(20).fit_multiclass(&train, &level[..150], &MulticlassOptions::new())?;
 let p = multi.probabilities(&test)?;
 assert!((0..p.num_rows()).all(|i| (p.row(i).sum::<f64>() - 1.0).abs() < 1e-9));
+let used = multi.var_importance(false)?; // used.mean: the share of the splits by feature, used.by_forest: by forest (class) and feature
+let averages = multi.partial_dependence(&train, "x1", &[0.2, 0.5, 0.8])?; // values x draws x classes
+let panels = plot::multiclass_partial_dependence(&[0.2, 0.5, 0.8], &averages, &multi.class_labels(), 0.95, "x1")?;
+assert!(panels.png(700, 900, 1.0)?.len() > 1000);
+let of_x1 = options.clone().num_trees(20).multiclass_permutation_test(&train, &level[..150], &MulticlassOptions::new(), &["x1"], 9)?; // Brier scores
+assert!(used.mean.len() == used.features.len() && of_x1.p_value <= 1.0);
 ```
 
 ## 3. Tuning by cross-validation
@@ -94,7 +100,7 @@ println!("{:?}", searched.cv_trials);                                   // also 
 ## 4. Which predictors matter
 
 ```rust
-let importance = options.clone().num_trees(20).replicate_inclusion(&train, y_train, 5, false)?;     // R's investigate_var_importance
+let importance = options.replicate_inclusion(&train, y_train, 5, 20, false)?;     // R's investigate_var_importance
 println!("{:?} {:?}", importance.features, importance.mean());
 let selection = Selection { num_permutations: 20, num_replicates: 5, ..Selection::default() };
 let chosen = options.select_variables(&train, y_train, selection)?;
@@ -121,6 +127,13 @@ if fit_chains.convergence()?.rhat > 1.05 {
 }
 // R's text; a model of three or more classes has it too
 println!("{}", fit_chains.convergence_diagnostics(Some(&train), &ConvergenceOptions::new())?);
+println!("{:?}", fit_chains.glance()?);                                  // size, fit and convergence; summary_values has R's summary() list
+let constant = HomoskedasticityOptions::new().num_permutations(19).seed(1);
+println!("{:?}", fit_chains.check_assumption_homoskedasticity(&train, &constant)?.tests);              // small p-values: ExtendedOptions::heteroskedastic
+let time: Vec<f64> = (0..train.num_rows()).map(|i| i as f64).collect();                     // rows in time; also groups and coordinates
+let along = IndependenceOptions::new().order(time).tests(["ljung_box", "durbin_watson"]);
+println!("{:?}", fit_chains.check_assumption_independence(&along)?.tests);
+assert!(fit_chains.check_assumption_error_normality(&NormalityOptions::new())?.test("shapiro_wilk").unwrap().p_value <= 1.0);
 ```
 
 ## 6. Partial dependence
@@ -193,4 +206,28 @@ let amount: Vec<f64> = (0..n).map(&mut value).collect();
 let hurdle = options.fit_hurdle(&train, &amount[..150], &WrapperOptions::new())?;
 let prediction = hurdle.hurdle(&test, 0.95, None, false)?;              // E(y | x) with intervals, prob_zero, the positive mean
 assert!(prediction["prob_zero"].values.iter().all(|p| (0.0..=1.0).contains(p)));
+```
+
+## 12. Linear parts, groups, censored and ordinal responses, unequal noise
+
+```rust
+let mixed = options.fit_extended(&train, y_train, &ExtendedOptions::new().linear_covariates(["x3"]).random_intercepts("g"))?;    // as R's arguments
+let prediction = mixed.predict(&test, 0.95, false)?;                    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+assert_eq!(prediction["mean"].values.len(), 50);
+println!("the slope of x3: {}", mean(&mixed.linear_part()?["beta"].values));
+let log_time: Vec<f64> = obs_time.iter().map(|t| t.ln()).collect();     // censored responses: an accelerated failure time model
+let censored: Vec<bool> = event.iter().map(|&e| e == 0).collect();
+let aft = options.fit_extended(&all, &log_time, &ExtendedOptions::new().censored(censored))?;
+println!("{:?}", aft.aft_survival(&test, &[1.0, 5.0, 10.0], true, None, 0.95, false)?["average_survival_mean"].values);
+let ordinal = options.fit_ordinal(&train, &level[..150], &["low", "mid", "high"], &ExtendedOptions::new())?;    // the levels from the lowest
+println!("{:?}", ordinal.predict_classes(&test, 0.5)?);
+// also ExtendedOptions::new().heteroskedastic(true), for noise whose standard deviation depends on the predictors
+```
+
+## 13. Bayesian causal forests
+
+```rust
+let forest = Options::for_bcf().num_trees(50).num_burn_in(250).seed(1).fit_bcf(&all, &z, &y_obs, &BcfOptions::new())?;    // R's bart_machine_bcf
+println!("{}\n{:?}", forest.summary_text()?, forest.summary()?["estimates"].to_matrix());    // ATE, ATT, ATC by mean, sd, lower, upper
+assert_eq!(forest.effects(&test, None, 0.95)?["cate_mean"].values.len(), 50);
 ```

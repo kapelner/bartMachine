@@ -77,7 +77,7 @@ type Options struct {
 	// KeepLeafYAvg: the kept trees also hold the average response of the training rows in every leaf (R's keep_leaf_y_avg); it changes no draw,
 	// and the model file never holds them.
 	KeepLeafYAvg bool
-	// Verbose prints what R prints with verbose = TRUE: the messages of Fit and FitMulticlass (FitMessages) and of FitCV to the standard output, and
+	// Verbose prints what R prints with verbose = TRUE: the messages of Fit, FitMulticlass (FitMessages), FitExtended, FitOrdinal, FitBCF and FitCV to the standard output, and
 	// R's warnings to the standard error: when variables cannot be selected with so few permutations, and, by predictions of the models made with it,
 	// of features of new data that the training data did not have, which are ignored. Off by default. Progress reports what R prints of the
 	// iterations. The models built on the fits (FitCausal, ...) print nothing when they are fitted, as R.
@@ -97,6 +97,11 @@ func Seed(seed int32) *int32 { return &seed }
 func DefaultOptions() *Options {
 	var c C.bart_options
 	C.bart_options_default(&c, C.sizeof_bart_options)
+	return optionsOf(&c)
+}
+
+// optionsOf are defaults that the engine gave.
+func optionsOf(c *C.bart_options) *Options {
 	o := &Options{
 		NumTrees: int(c.num_trees), NumBurnIn: int(c.num_burn_in), NumSamples: int(c.num_samples),
 		Alpha: float64(c.alpha), Beta: float64(c.beta), K: float64(c.k), Q: float64(c.q), Nu: float64(c.nu),

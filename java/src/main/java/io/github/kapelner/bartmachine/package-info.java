@@ -19,7 +19,10 @@
  * messages and warnings.
  *
  * <p>{@link io.github.kapelner.bartmachine.WrapperModel} has the models built on BART fits: causal effects, survival, competing risks,
- * recurrent events and hurdle models; {@link io.github.kapelner.bartmachine.MulticlassModel} models three or more classes. {@link io.github.kapelner.bartmachine.Bart#load(java.nio.file.Path)} reads a model file of any kind.
+ * recurrent events and hurdle models; {@link io.github.kapelner.bartmachine.MulticlassModel} models three or more classes,
+ * {@link io.github.kapelner.bartmachine.ExtendedModel} has linear covariates, random intercepts, censored and ordinal responses and heteroskedastic
+ * noise, and {@link io.github.kapelner.bartmachine.BcfModel} is a Bayesian causal forest.
+ * {@link io.github.kapelner.bartmachine.Bart#load(java.nio.file.Path)} reads a model file of any kind.
  *
  * <h2>Guide and vignette</h2>
  * The <a href="https://github.com/kapelner/bartMachine/blob/master/java/docs/guide.md">guide</a> is a short introduction, and the

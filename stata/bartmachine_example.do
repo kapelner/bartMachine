@@ -34,7 +34,7 @@ drop draw*
 display e(rhat) "  " e(ess_bulk) "  " e(ess_tail)
 bartmachine_graph convergence
 * Are the errors normal, with the same variance everywhere?
-bartmachine_graph errors
+bartmachine_check normality
 * Fitted against actual values, with intervals
 bartmachine_graph yvsyhat, intervals(prediction) name(fit)
 * The posterior of sigma^2
@@ -105,6 +105,14 @@ drop feature* yhat_best
 * back to the first model
 quietly bartmachine price mpg weight length turn i.foreign, seed(1) chains(4) nolog
 
+* ---- The assumptions about the noise, and the numbers of the summary
+bartmachine_check homoskedasticity, seed(1)
+bartmachine_check independence, order(mpg) groups(foreign) coordinates(weight length) seed(1)
+bartmachine_check normality, generate(residual)
+matrix list r(tests)
+bartmachine_summary
+display r(rmse) "  " r(PseudoRsq)
+
 * ---- Saving the model, and using it again (also from R, Python and the other languages of bartMachine)
 bartmachine_save using bm_auto, replace
 bartmachine_drop
@@ -129,6 +137,8 @@ bartmachine quality mpg weight price, classification seed(1) chains(4) name(thre
 bartmachine_convergence, numrows(5)
 predict p1 p2 p3, pr
 predict quality_hat, class
+predict lo3 hi3, credible outcome(3)
+bartmachine_errors quality p1 p2 p3, classification
 bartmachine quality mpg weight price, classification method(sequential) classorder(3 2 1) seed(1) chains(4) name(sequential)
 
 * ---- The models built on the fits. These data have no treatment, times or zeros of their own: they are made up here.
@@ -140,13 +150,41 @@ matrix list e(estimates)
 predict cate, cate
 predict cate_low cate_high, credible
 
+* Bayesian causal forests give the effect a forest of its own
+bartmachine_bcf price_k treated mpg weight i.foreign, trees(50) burnin(100) samples(200) seed(1) chains(2) name(bcf) generate(b)
+predict cate_bcf, cate
+bartmachine_draws using bm_effects, effects replace
+
 generate time = rexponential(exp(-(weight - 3000) / 1000))
 generate died = runiform() < 0.7
 bartmachine_survival time died mpg weight, timepoints(10) seed(1) chains(4) name(survival)
 predict rmst
 predict s3, survival(3)
+bartmachine_curves, generate(c)
+matrix list r(survival)
+drop c_*
 generate cause = died * (1 + (runiform() < 0.5))
 bartmachine_competing_risks time cause mpg weight, timepoints(10) seed(1) chains(4) name(risks)
+predict i3, incidence(3) cause(2)
+predict i3_low i3_high, credible incidence(3) cause(2)
+bartmachine_curves
+matrix list r(incidence)
+bartmachine_hazard_ratio, over(foreign) event(2)
+matrix list r(hazard_ratio)
+
+* ---- More than trees: a linear part, random intercepts, a censored time, unequal variances, and an ordinal response
+bartmachine price mpg weight turn i.rep78 if rep78 < ., linearcovariates(weight) randomintercepts(rep78) seed(1) chains(4) name(mixed)
+predict price_mixed
+bartmachine_draws using bm_linear, linear replace
+generate logtime = ln(time)
+generate lost = 1 - died
+bartmachine logtime mpg weight, censored(lost) seed(1) chains(4) name(aft)
+bartmachine_curves in 1/5, times(0.5 1 2) generate(aft)
+bartmachine price mpg weight i.foreign, heteroskedastic variancetrees(20) seed(1) chains(4) name(unequal)
+predict noise, sd
+bartmachine rep78 mpg weight price if rep78 >= 3, ordinal seed(1) chains(4) name(ordinal)
+predict r3 r4 r5, pr
+bartmachine_draws using bm_cutpoints, cutpoints replace
 
 generate repairs = cond(runiform() < 0.4, 0, exp(rnormal(mpg / 20, 0.3)))
 bartmachine_hurdle repairs mpg weight i.foreign, seed(1) chains(4) name(hurdle)
@@ -154,6 +192,18 @@ predict pzero, probzero
 bartmachine_save using bm_hurdle, replace
 bartmachine_use using bm_hurdle, name(hurdle2)
 predict mean2, mean
+
+* ---- Recurrent events: an observation per repair of a car, and one at the end of its follow-up
+preserve
+keep make mpg weight foreign
+generate id = _n
+expand 1 + rpoisson(0.5 + mpg / 40)
+bysort id: generate when = sum(ceil(4 * runiform()))
+by id: generate byte repair = _n < _N
+bartmachine_recurrent when repair mpg weight i.foreign, id(id) trees(20) seed(1) chains(2) name(recurrent)
+predict expected
+bartmachine_records using bm_records in 1/20, replace
+restore
 
 * Several models are now in memory; free them
 bartmachine_drop _all

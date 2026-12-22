@@ -6,7 +6,7 @@ use crate::error::{invalid, Error, Result};
 use crate::model::{bytes_of, some_text, text_of};
 use crate::options::RawOptions;
 use crate::wrappers::{Kind, NamedArray, Results};
-use crate::{AnyModel, Matrix, Options, Run, Table, TrainingColumn};
+use crate::{AnyModel, Matrix, Options, PermutationTest, Run, Table, TrainingColumn};
 use bartmachine_sys as ffi;
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -218,6 +218,19 @@ impl Options {
         }
         Ok(AnyModel::Plain(self.fit(data, crate::Response::classes(labels)?)?))
     }
+
+    /// [`permutation_test`](Options::permutation_test) for a response of three or more classes (R's `cov_importance_test()` of a multiclass model): the fits
+    /// are in-sample multiclass Brier scores, so the smaller the better. R has no early stop here. The sequential method reports its progress only at the end.
+    pub fn multiclass_permutation_test<S: AsRef<str>>(
+        &self,
+        data: &Table<'_>,
+        labels: &[S],
+        multiclass: &MulticlassOptions,
+        columns: &[&str],
+        num_permutations: usize,
+    ) -> Result<PermutationTest> {
+        self.run().multiclass_permutation_test(data, labels, multiclass, columns, num_permutations)
+    }
 }
 
 impl Run<'_> {
@@ -248,6 +261,56 @@ impl Run<'_> {
         model.set_verbose(self.options.verbose);
         Ok(model)
     }
+
+    pub fn multiclass_permutation_test<S: AsRef<str>>(
+        &mut self,
+        data: &Table<'_>,
+        labels: &[S],
+        multiclass: &MulticlassOptions,
+        columns: &[&str],
+        num_permutations: usize,
+    ) -> Result<PermutationTest> {
+        let classes = RawClasses::new(data, labels)?;
+        let table = RawTable::new(data)?;
+        let o = RawOptions::new(self.options, data, false)?;
+        let m = RawMulticlassOptions::new(multiclass, &classes.classes)?;
+        let columns = columns.iter().map(|name| data.position(name)).collect::<Result<Vec<i32>>>()?;
+        let n = int("num_permutations", num_permutations)?;
+        let mut test = PermutationTest { fit: 0.0, permuted_fits: vec![0.0; num_permutations], p_value: 0.0 };
+        with_progress(&mut self.progress, |progress, user| unsafe {
+            ffi::bart_multiclass_permutation_test(
+                table.as_ptr(),
+                classes.codes.as_ptr(),
+                classes.names(),
+                classes.count(),
+                &o.options,
+                &m.options,
+                columns.as_ptr(),
+                columns.len() as i32,
+                n,
+                o.num_threads,
+                progress,
+                user,
+                &mut test.fit,
+                test.permuted_fits.as_mut_ptr(),
+                &mut test.p_value,
+            )
+        })?;
+        Ok(test)
+    }
+}
+
+/// How much the forests of a multiclass model use every feature, of [`MulticlassModel::var_importance`]
+#[derive(Debug, Clone, PartialEq)]
+pub struct MulticlassImportance {
+    /// In the order of [`MulticlassModel::feature_names`]
+    pub features: Vec<String>,
+    /// The average share of every feature over the forests, by which R sorts them
+    pub mean: Vec<f64>,
+    /// The class of every forest; of the sequential method followed by " vs later"
+    pub forests: Vec<String>,
+    /// The share of every feature: a row per forest, a column per feature
+    pub by_forest: Matrix<f64>,
 }
 
 /// The engine's model, which the diagnostics of a [`MulticlassModel`] also keep, as their text needs it
@@ -438,6 +501,35 @@ impl MulticlassModel {
     /// in-sample information.
     pub fn summary(&self) -> Result<String> {
         text_of(|buffer, size| unsafe { ffi::bart_multiclass_summary(self.raw(), buffer, size) })
+    }
+    /// Partial dependence (R's `pd_plot()`): the averages over the rows of `data` of the class probabilities when `feature` (one of
+    /// [`feature_names`](MulticlassModel::feature_names)) has each of `values`. Dimensions values x draws x classes, the value fastest;
+    /// [`plot::multiclass_partial_dependence`](crate::plot::multiclass_partial_dependence) draws them.
+    pub fn partial_dependence(&self, data: &Table<'_>, feature: &str, values: &[f64]) -> Result<NamedArray> {
+        let Some(j) = self.feature_names().iter().position(|name| name == feature) else {
+            return invalid(format!("the model has no feature \"{feature}\""));
+        };
+        let t = RawTable::new(data)?;
+        let dims = vec![values.len(), self.num_samples(), self.num_classes()];
+        let mut out = vec![0.0; dims.iter().product()];
+        let (n, threads) = (int("the number of values", values.len())?, int("num_threads", self.num_threads)?);
+        check(unsafe { ffi::bart_multiclass_partial_dependence(self.raw(), t.as_ptr(), j as i32, values.as_ptr(), n, threads, out.as_mut_ptr()) })?;
+        Ok(NamedArray { name: "partial_dependence".into(), dims, values: out })
+    }
+    /// The share of every feature among the splits of every forest, or with `count_trees` among the uses by its trees (R's `investigate_var_importance()` of a
+    /// multiclass model, which fits no other models). A loaded model has it too.
+    pub fn var_importance(&self, count_trees: bool) -> Result<MulticlassImportance> {
+        let mut out = std::ptr::null_mut();
+        check(unsafe { ffi::bart_multiclass_inclusion(self.raw(), count_trees.into(), &mut out) })?;
+        let r = Results::take_raw(out);
+        let labels = self.class_labels();
+        let later = if self.method() == MulticlassMethod::Sequential { " vs later" } else { "" };
+        Ok(MulticlassImportance {
+            features: self.feature_names(),
+            mean: r["mean"].values.clone(),
+            forests: r["forest_class"].values.iter().map(|&k| format!("{}{later}", labels[k as usize])).collect(),
+            by_forest: r["by_forest"].to_matrix(),
+        })
     }
     /// What fitting gives (none after loading): `p_hat_train`, `counts`, `misclassified`, `brier`, `log_loss`, the numbers of leaves and, for the
     /// probit, `sigma22`

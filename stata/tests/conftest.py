@@ -21,7 +21,8 @@ SMALL = f"trees(10) burnin(20) samples(40) chains(2) seed(3) threads({THREADS}) 
 TOUSE = "__touse"
 # The temporary names that the ado files make for matrices (tempname), by the local macro that holds them
 MATRICES = ("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_diagnostics", "m_nodes", "m_weights", "m_results",
-            "m_counts", "m_cv_stats", "m_cv_trials", "m_errors", "m_confusion", "m_leaves", "m_same")
+            "m_counts", "m_cv_stats", "m_cv_trials", "m_errors", "m_confusion", "m_leaves", "m_same",
+            "m_survival", "m_incidence", "m_rmst", "m_tests", "m_tidy", "m_k")
 
 
 class Stata:
@@ -71,6 +72,14 @@ class Stata:
         if result.rc:
             return result
         result.data, result.commands = host.graph_data(int(result.macros["num_commands"]))
+        return result
+
+    def draw_check(self, kind, options="", model="bartmachine"):
+        """bartmachine_check: the tests, and its plot as `draw` gives one (no commands without a plot)"""
+        result = self.call("check", kind=kind, options=options, model=model)
+        if result.rc == 0:
+            count = int(result.macros["num_commands"])
+            result.data, result.commands = host.graph_data(count) if count else (None, [])
         return result
 
 

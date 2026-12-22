@@ -135,7 +135,7 @@ writes it (Node), and `description` says what is drawn, for a plotting library.
 ```js
 const figures = {
   convergence: bart.plots.convergenceDiagnostics(model),
-  errors: await bart.plots.errorAssumptions(model, xTrain, yTrain),
+  errors: model.checkAssumptionErrorNormality().figure,
   fit: await bart.plots.yVsYhat(model, xTest, yTest, { intervals: "prediction", inSample: false }),
   sigsqs: bart.plots.sigsqsHistogram(model),
 };
@@ -154,9 +154,20 @@ the proposals that were accepted, and the sizes and depths of the trees.
 
 ![Convergence diagnostics](images/convergence.png)
 
-The assumptions about the errors, normality and equal variance, are checked with the residuals:
+The normal QQ plot of the residuals is the `figure` of `checkAssumptionErrorNormality()`; that of `checkAssumptionHomoskedasticity(xTrain)` shows them against the
+fitted values:
 
-![Checks of the errors](images/errors.png)
+![Normal QQ plot of the residuals](images/errors.png)
+
+`checkAssumptionHomoskedasticity`, `checkAssumptionIndependence` and `checkAssumptionErrorNormality` test them, as R's `check_assumption_*()`: small p-values speak against constant variance,
+independence (along an `order`, `groups` or `coordinates` of the rows) and normal noise.
+
+```js
+const check = await model.checkAssumptionHomoskedasticity(xTrain, { tests: ["breusch_pagan", "white"] });
+for (const { test, statistic, p_value } of [...check.table, ...model.checkAssumptionErrorNormality().table]) console.log(test, statistic.toFixed(3), p_value.toFixed(3));
+```
+
+`summaryValues()` has the numbers of R's `summary()`, whose text is `summary()`; `tidy()` and `glance()` are R's `tidy()` and `glance()`.
 
 ![Posterior of sigma^2](images/sigsqs.png)
 
@@ -357,6 +368,19 @@ console.log("misclassified out of sample:", e.misclassified[0].toFixed(3), "Brie
 console.log((await bart.fromBytes(multi.toBytes()).predictClass(x.slice(200, 203))).join(", "));
 ```
 
+R's `investigate_var_importance()`, `pd_plot()` and `cov_importance_test()` of such a model: the share of every feature in the splits of each forest, the
+probability of every class along a feature (`plots.partialDependence` draws a panel per class), and the permutation test, of the Brier score.
+
+```js
+const share = multi.varImportance();
+console.log(share.forests, multi.features.slice(0, 3).map((name) => share.mean[name].toFixed(3)));
+console.log((await multi.partialDependence(x.slice(0, 200), 0, [0.2, 0.8])).dims);   // values x draws x classes
+const several = await bart.permutationTest(x.slice(0, 200), species.slice(0, 200), {
+  columns: 0, numPermutations: 9, numTrees: 20, seed: 1, numChains: 2, numThreads: 2,
+});
+console.log(several.fit.toFixed(3), several.pValue);
+```
+
 ## Causal effects, survival, recurrent events and hurdle models
 
 Five models of bartMachine 2.3.0 are built on these fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
@@ -399,6 +423,46 @@ console.log(again instanceof bart.HurdleModel, (await again.predict(head(3))).me
 times of each subject's events and the end of its follow-up, and its `predict` new histories. `summary()` holds what the file stores besides the
 trees (for the causal model the estimates, for survival the grid and the counts), `summaryText()` is R's `print()` of the model, `fitResults()` what only fitting gives at the training rows. No
 plots are offered for these models yet.
+
+## Linear parts, groups, censored and ordinal responses, unequal noise
+
+`fitExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, and `heteroskedastic`; the parts can be
+combined. `fitOrdinal` is `bartMachine()` with an ordered factor of three or more levels, which are given from the lowest to the highest. Both take the
+options of `fit` and make an `ExtendedModel`. Its `predict` gives the mean with its credible interval and, for a regression, the interval of a new response and
+the standard deviation of the noise at each row; `trees()` is the model of its trees, for what is asked about trees; `summary()` is R's text.
+
+```js
+const mixed = await bart.fitExtended(w, outcome, { linearCovariates: "age", randomIntercepts: "site", ...fitSettings });
+const slopes = mixed.linearPart().beta.column(0);
+console.log(mixed.kind, "slope of age:", (slopes.reduce((a, b) => a + b) / slopes.length).toFixed(3), "groups:", mixed.groups);
+const at = await mixed.predict(head(3));
+for (const k of ["mean", "prediction_lower", "prediction_upper", "sd_mean"]) console.log(k.padEnd(17), Array.from(at[k], (v) => v.toFixed(3)).join(" "));
+
+const aft = await bart.fitExtended(w, time.map(Math.log), { censored: event.map((e) => e === 0), ...fitSettings });
+console.log("survival of row 1 at 0.2, 0.5, 1:", Array.from((await aft.aftSurvival(head(3), [0.2, 0.5, 1])).survival_mean.column(0), (v) => v.toFixed(3)).join(" "));
+
+const grade = outcome.map((v) => (v < 2 ? "low" : v < 3 ? "middle" : "high"));
+const ordinal = await bart.fitOrdinal(w, grade, ["low", "middle", "high"], fitSettings);
+console.log((await ordinal.predict(head(3))).class_probs.toArrays().map((row) => row.map((v) => v.toFixed(2))), await ordinal.predictClass(head(3)));
+```
+
+`yUpper` instead of `censored` gives the upper ends of responses that are known to lie in an interval; `link: "cloglog"` is the other link of `fitOrdinal`, and
+`cutpoints()` its cutpoints. A file does not hold the order of all columns of the training data, so a loaded model with a linear part or random
+intercepts takes new data with names only.
+
+## Bayesian causal forests
+
+`fitBcf` is R's `bart_machine_bcf()` (Hahn, Murray and Carvalho 2020): one forest for the response without treatment and another, with a stronger prior, for the
+effect. The options of `fit` are those of the first, with R's defaults for this model (200 trees, 500 iterations of burn-in, 1000 samples). The propensity
+scores are estimated unless `propensity` gives them; new rows then need theirs too.
+
+```js
+const forest = await bart.fitBcf(w, treated, outcome, { numEffectTrees: 10, ...fitSettings });
+const average = forest.estimates();
+average.estimand.forEach((name, i) => console.log(name, average.estimate[i].toFixed(3), `(${average.lower[i].toFixed(3)}, ${average.upper[i].toFixed(3)})`));
+console.log("individual effects:", Array.from((await forest.predict(head(3))).cate_mean, (v) => v.toFixed(2)));
+console.log(bart.fromBytes(forest.toBytes()) instanceof bart.BcfModel);
+```
 
 ## Stopping, progress and threads
 
@@ -443,9 +507,10 @@ build are those of the addon, bit for bit: the tests run both against the same r
 
 ## Messages
 
-`verbose: true` prints (`console.log`) what R's `verbose = TRUE` prints before a model is built (`fit`, `fitMulticlass`, `fitArray`, `fitCv`), and gives R's
-warnings with `console.warn`: of columns and levels in new data that the training data did not have (all predictions), and of too few permutations
-(`selectVariables`, `selectVariablesCv`). It is off by default. The causal, survival, recurrent and hurdle models print nothing when they are fitted, as in R.
+`verbose: true` prints (`console.log`) what R's `verbose = TRUE` prints before a model is built (`fit`, `fitMulticlass`, `fitArray`, `fitCv`, `fitExtended`,
+`fitOrdinal`, `fitBcf`), and gives R's warnings with `console.warn`: of columns and levels in new data that the training data did not have (all predictions), and of too few permutations
+(`selectVariables`, `selectVariablesCv`). It is off by default. The causal, survival, recurrent and hurdle models print nothing when they are fitted,
+as in R.
 
 ## Errors
 
@@ -470,7 +535,7 @@ number, rows, chains, folds, the `best` point of `crossValidate`). In `nodeTable
 columns of `features` from 0; `leaves` gives the same node numbers. `convergenceDiagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
 types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
-`times[record_time]` is the time of a record.
+`times[record_time]` is the time of a record. `class` of an ordinal model's predictions is from 0, the position in `classes`.
 
 ## For AI coding agents
 

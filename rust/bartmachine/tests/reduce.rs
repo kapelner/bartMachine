@@ -25,7 +25,7 @@ fn averages_of_the_crate_are_the_reduction() {
     let y: Vec<f64> = x.iter().zip(&z).map(|(a, b)| 3.0 * a + b).collect();
     let table = Table::new().numbers("x", &x).unwrap().numbers("z", &z).unwrap();
     let options = Options::new().num_trees(10).num_burn_in(20).num_samples(50).num_chains(1).seed(1).num_threads(1);
-    let inclusion = options.replicate_inclusion(&table, &y, 3, false).unwrap();
+    let inclusion = options.replicate_inclusion(&table, &y, 3, options.num_trees, false).unwrap();
     assert!(inclusion.mean() == reduce(&inclusion.shares, Over::Columns, true, false).unwrap());
 }
 

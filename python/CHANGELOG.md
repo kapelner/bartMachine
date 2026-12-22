@@ -5,6 +5,24 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- The models whose sampler does more than the trees: `fit` takes R's `linear_covariates`, `random_intercepts`, `censored`, `y_upper`, `heteroskedastic`,
+  `num_variance_trees` and `ordinal_link`, as do `fit_extended` and `fit_ordinal` (`link`). They give an `ExtendedModel` with `predict` (intervals, the
+  standard deviation of the noise, class probabilities, draws), `predict_class`, `linear_part`, `cutpoints`, `aft_survival`, `trees`, R's `summary()`,
+  `save`, `to_bytes` and pickle. **Changed:** an ordered pandas categorical with three or more categories makes an ordinal model in `fit`, as R's
+  ordered factor does (it made a `MulticlassModel`; `fit_multiclass` still does), and `fit_cv` refuses it, as R's `bartMachineCV()`.
+- Bayesian causal forests, R's `bart_machine_bcf()`: `fit_bcf`, with given or estimated propensity scores, and `BcfModel` with `estimates`,
+  `summary()`, `fit_results()`, `predict` (R's `bcf_effects()`), R's `print()` text, `save`, `to_bytes` and pickle.
+- The assumptions about the noise: `check_assumption_homoskedasticity(X)`, `check_assumption_independence(order=, groups=, coordinates=)` and `check_assumption_error_normality()` of a fitted
+  regression (R's `check_assumption_*()`), which return an `AssumptionCheck` (`table`, `p_values`, `residuals`, `figure`). The first
+  and the last draw R's plot with matplotlib, unless `plot=False`. **Removed:** `plot_error_assumptions` and `plots.error_assumptions`, which drew both plots.
+- The numbers of R's `summary()` as a dict, `summary_values()` of plain, multiclass and extended models; R's `tidy()` and `glance()`; `tidy(conf_level)` and
+  `augment(X, treatment)` of a `CausalModel` and a `BcfModel`; `build_info()` (R's `bart_machine_build_info()`).
+- `plots.y_vs_yhat` also takes a regression that is an `ExtendedModel`, which has `plot_y_vs_yhat`.
+- Models of three or more classes: `MulticlassModel.partial_dependence()` and `plot_partial_dependence()` (R's `pd_plot()`), `MulticlassModel.var_importance()`
+  (R's `investigate_var_importance()`; a `MulticlassImportance`), and `permutation_test` of a response of three or more classes (R's `cov_importance_test()`).
+- `ExtendedModel.check_assumption_error_normality()`: that test also for the regressions with additions to the sampler.
+- `verbose=True` of `fit_extended`, `fit_ordinal` and `fit_bcf` prints R's lines too.
+- `load` and `from_bytes` also read the files of these models (kinds 30 to 35).
 - R's messages and warnings: `verbose=True` (off by default) of `fit`, `fit_multiclass`, `fit_array` and `fit_cv` prints R's lines before a model is
   built; of the predictions of every kind of model it warns (`warnings.warn`) of columns and levels that the training data did not have; of
   `select_variables` and `select_variables_cv` of too few permutations. `fit_causal` and the other models built on the fits take it and print nothing, as R.

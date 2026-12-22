@@ -29,12 +29,17 @@
 //! | models | [`Options::fit`], [`Model`] |
 //! | models built on the fits | [`Options::fit_causal`], [`Options::fit_survival`], [`Options::fit_competing_risks`], [`Options::fit_recurrent`], [`Options::fit_hurdle`], [`WrapperModel`], [`Results`] |
 //! | three or more classes | [`Options::fit_multiclass`], [`Options::fit_classes`], [`MulticlassModel`] |
+//! | linear parts, random intercepts, censored and ordinal responses, unequal noise | [`Options::fit_extended`], [`Options::fit_ordinal`], [`ExtendedOptions`], [`ExtendedModel`] |
+//! | Bayesian causal forests | [`Options::fit_bcf`], [`Options::for_bcf`], [`BcfOptions`], [`BcfModel`] |
 //! | any model file | [`load`], [`from_bytes`], [`Kind`] |
 //! | tuning | [`Options::cross_validate`], [`Options::fit_cv`], [`Options::fit_multiclass_cv`], [`CvOptions`], [`Search`] |
 //! | tests and selection | [`Options::permutation_test`], [`Options::permutation_test_with_stop`], [`Options::linearity_test`], [`Options::select_variables`], [`Options::select_variables_cv`] |
 //! | R's messages and warnings | [`Options::verbose`], [`Options::fit_messages`], [`Model::new_data_warning`] |
 //! | what the trees use | [`Model::inclusion_proportions`], [`Model::tree_counts`], [`Model::split_probabilities`] |
 //! | convergence | [`Model::convergence_diagnostics`], [`MulticlassModel::convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
+//! | a multiclass model's features | [`MulticlassModel::partial_dependence`], [`MulticlassModel::var_importance`], [`Options::multiclass_permutation_test`] |
+//! | the assumptions about the noise | [`Model::check_assumption_homoskedasticity`], [`Model::check_assumption_independence`], [`Model::check_assumption_error_normality`] |
+//! | a model as numbers | [`Model::summary_values`], [`Model::glance`], [`Model::tidy`], [`WrapperModel::tidy`], [`WrapperModel::augment`] |
 //! | the trees' nodes | [`Model::node_table`], [`Model::leaves`], [`Model::same_leaf`], [`Model::projection_weights`], [`model_matrix`], [`ols_residuals`] |
 //! | plots | [`plot`], [`Figure`] |
 //! | long calls | [`Options::progress`], [`Stop`] |
@@ -52,10 +57,12 @@
 //! - `ndarray`: tables from, and matrices to, arrays of the crate [ndarray](https://docs.rs/ndarray).
 #![warn(missing_debug_implementations)]
 
+mod checks;
 mod diagnostics;
 mod engine;
 mod error;
 mod errors;
+mod extended;
 mod matrix;
 mod model;
 mod multiclass;
@@ -66,13 +73,18 @@ mod table;
 mod tuning;
 mod wrappers;
 
+pub use checks::{
+    build_info, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, SummaryValues,
+    UnitEffect,
+};
 pub use diagnostics::{model_matrix, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};
 pub use engine::{engine_version, Stop};
 pub use error::{Error, Result};
 pub use errors::{classification_errors, regression_errors, ClassificationErrors, RegressionErrors};
+pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, OrdinalLink};
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{average_prediction, Convergence, Interval, Model, TrainingColumn};
-pub use multiclass::{MulticlassMethod, MulticlassModel, MulticlassOptions};
+pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions};
 pub use options::{Options, VarianceEstimate};
 pub use plot::Figure;
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};

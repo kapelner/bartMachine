@@ -475,11 +475,11 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     end_block(&[]);
 
     let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
-    let inclusion = replicate_options.replicate_inclusion(&x, &y, 20, false)?;
+    let inclusion = replicate_options.replicate_inclusion(&x, &y, 20, 20, false)?;
     std::fs::write("var_importance.png", plot::var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
     end_block(&[]);
 
-    let by_trees = replicate_options.replicate_inclusion(&x, &y, 5, true)?;
+    let by_trees = replicate_options.replicate_inclusion(&x, &y, 5, 20, true)?;
     let mean = by_trees.mean();
     let mut top: Vec<usize> = (0..mean.len()).collect();
     top.sort_by(|&a, &b| mean[b].total_cmp(&mean[a]));
@@ -597,7 +597,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let train = read_csv(&data.join("friedman_interactions_train.csv"));
     let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
     let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
-    let interactions = options.clone().seed(1).num_chains(4).num_trees(20).replicate_interactions(&x, &y, 25)?;
+    let interactions = options.clone().seed(1).num_chains(4).num_trees(20).replicate_interactions(&x, &y, 25, 20)?;
     std::fs::write("interactions.png", plot::interactions(&interactions, 10)?.png(1200, 600, 1.0)?)?;
     end_block(&[]);
 

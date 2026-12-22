@@ -169,6 +169,9 @@ program define Setup, rclass
     plugin call _bartmachine_plugin, finish
     return local bartmachine_version "`bm_setup_version'"
     return local engine_version "`bm_setup_engine'"
+    return local compiler "`bm_setup_compiler'"
+    return local openmp "`bm_setup_openmp'"
+    return local kernels "`bm_setup_kernels'"
     if "`bm_rc'" != "0" {
         display as error "  [fail] a tiny fit does not work. Please report it, with the output of -about-, at"
         display as error "         https://github.com/kapelner/bartMachine/issues"

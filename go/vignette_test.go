@@ -720,12 +720,12 @@ func vignette() {
 	endBlock()
 
 	twentyTrees := func(o *bartmachine.Options) { cvSettings(o); o.NumTrees = 20 }
-	inclusion := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 20, false))
+	inclusion := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 20, 20, false))
 	figure, err = inclusion.Plot(len(inclusion.Features))
 	SavePNG("var_importance.png", figure, err, 1200, 600)
 	endBlock()
 
-	byTrees := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 5, true))
+	byTrees := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 5, 20, true))
 	mean, _ := byTrees.MeanSD()
 	top := Seq(0, len(mean))
 	slices.SortStableFunc(top, func(a, b int) int { return cmp.Compare(mean[b], mean[a]) })
@@ -842,7 +842,7 @@ func vignette() {
 	x, y = train.Without("y").Table(), train.Column("y").Numbers
 	bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4)))
 	twenty := func(o *bartmachine.Options) { o.NumTrees = 20 }
-	interactions := Must(bartmachine.InteractionsOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twenty), 25))
+	interactions := Must(bartmachine.InteractionsOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twenty), 25, 20))
 	figure, err = interactions.Plot(10)
 	SavePNG("interactions.png", figure, err, 1200, 600)
 	endBlock()

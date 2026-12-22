@@ -55,9 +55,11 @@ module BartMachine
 
     def size(table) = table.empty? ? 0 : table.first[2].bytesize / (table.first[1] ? 4 : 8)
 
+    # The columns by name; those of rows are called x1, x2, ...
+    def columns(x) = named(x) || transposed(x).each_with_index.to_h { |values, j| ["x#{j + 1}", values] }
+
     def training(x)
-      columns = named(x) || transposed(x).each_with_index.to_h { |values, j| ["x#{j + 1}", values] }
-      columns.map { |name, values| column(name, values) }
+      columns(x).map { |name, values| column(name, values) }
     end
 
     # The columns of a model in new data, by name or, without names, by position
@@ -79,8 +81,8 @@ module BartMachine
     end
 
     # R's warning about features of new data that the training data of a model (its core) did not have, if there are any
-    def warn_ignored(core, x)
-      expected = core.columns.to_h
+    def warn_ignored(core, x, training = core.columns)
+      expected = training.to_h
       columns = named(x)
       table = if columns
                 rows = columns[expected.keys.first].size
@@ -90,7 +92,7 @@ module BartMachine
                   [name.encode("UTF-8"), nil, ([Float::NAN] * rows).pack("d*")] # a column that is ignored may hold anything
                 end
               else
-                new_data(x, core.columns)
+                new_data(x, training)
               end
       text = core.new_data_warning(table, size(table))
       warn(text) unless text.empty?

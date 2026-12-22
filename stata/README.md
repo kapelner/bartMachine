@@ -60,32 +60,35 @@ it downloads StataCorp's `stplugin.h` and `stplugin.c`). Put it, as
 |---|---|
 | `bartmachine depvar predictors [if] [in] [, options]` | fits a model; `i.var` and string variables are factors; `classification` for a response with two values; its output ends with R's `summary()` of the model |
 | `bartmachine [, probrule(#)]` | the output of the last model again (replay), with R's `summary()`; `probrule()` for its confusion matrix |
-| `predict` | posterior means or probabilities, classes, credible and prediction intervals, posterior draws |
+| `predict` | posterior means or probabilities, classes, credible and prediction intervals, posterior draws, after every kind of model |
 | `bartmachine_importance`, `bartmachine_interactions` | inclusion proportions and interaction counts, of the model or over several models |
 | `bartmachine_pd` | partial dependence on a feature |
 | `bartmachine_select`, `bartmachine_select_cv` | variable selection by permutation; with the rule chosen by cross-validation (R's `var_selection_by_permute_cv()`) |
 | `bartmachine_permtest` | permutation test of predictors (`stopalpha()`: R's early stop) |
 | `bartmachine_linearity` | whether the response is linear in the predictors (R's `linearity_test()`) |
 | `bartmachine_convergence` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
+| `bartmachine_check homoskedasticity\|independence\|normality` | R's `check_assumption_*()`: tests of the assumptions about the noise; the first and the last draw R's plot of the residuals (`noplot`: they do not) |
+| `bartmachine_summary` | the numbers of R's `summary()` and `glance()` in `r()`, and `r(tidy)`, R's `tidy()` |
 | `bartmachine_nodes`, `bartmachine_leaves`, `bartmachine_weights` | the nodes of the trees of a posterior sample, the leaves that observations reach and share, the projection weights of the training observations |
 | `bartmachine_dummify predictors, generate(stub)` | the model matrix that the trees split on (R's `dummify_data()`) |
 | `bartmachine_cv` | cross-validation over a grid of hyperparameters (R's `k_fold_cv()` at every point) |
 | `bartmachine_fit_cv depvar predictors` | the model with the best hyperparameters, over a grid or by a search (R's `bartMachineCV()`): `e(cv_stats)`, `e(cv_trials)` |
 | `bartmachine_rmse` | RMSE by number of trees |
 | `bartmachine_errors` | the errors of predictions as R computes them (L1, L2, RMSE, pseudo R²; misclassification, Brier score, log loss) |
-| `bartmachine_graph kind` | the graphs of the R package: `convergence`, `errors`, `yvsyhat`, `sigsq`, `pd`, `importance`, `interactions`, `rmse`, `permtest`, `select` |
+| `bartmachine_graph kind` | the graphs of the R package: `convergence`, `yvsyhat`, `sigsq`, `pd`, `importance`, `interactions`, `rmse`, `permtest`, `select` |
 | `bartmachine_draws` | the posterior draws of sigma^2, of the counts of splits or of trees, or of the concentration of the sparse prior, as a CSV file |
 | `bartmachine_save`, `bartmachine_use` | models in files that every language of bartMachine reads |
 | `bartmachine_drop` | frees models |
 | `bartmachine depvar predictors, classification` with three or more values | a model of three or more classes (`method()`, `classorder()`, `referenceclass()`); `predict p1 p2 p3, pr` and `predict c, class` |
 | `bartmachine_causal depvar treatvar covariates` | causal effects of a binary treatment (R's `bart_machine_causal()`): `e(estimates)`; `predict`: `cate`, `credible`, `mu0`, `mu1` |
 | `bartmachine_survival timevar eventvar covariates` | discrete-time survival (R's `bart_machine_survival()`): `e(times)`; `predict`: `rmst`, `credible`, `median`, `survival(#)` |
-| `bartmachine_competing_risks timevar eventvar covariates` | competing risks (R's `bart_machine_competing_risks()`), with the predictions of survival |
+| `bartmachine_competing_risks timevar eventvar covariates` | competing risks (R's `bart_machine_competing_risks()`), with the predictions of survival and `incidence(#)` with `cause(#)`, the cumulative incidence |
 | `bartmachine_hurdle depvar covariates` | a two-part model of a response with zeros (R's `bart_machine_hurdle()`); `predict`: `mean`, `credible`, `prediction`, `probzero`, `positive` |
-
-R's recurrent-event model (`bart_machine_recurrent()`) is not offered: it takes a history of event times per subject, which does not fit a
-dataset with one observation per subject without a reshaping that this package does not do. The cumulative incidence of competing risks is not
-offered by `predict` either. The Python package `bartmachine` has both.
+| `bartmachine_recurrent timevar eventvar covariates, id()` | recurrent events (R's `bart_machine_recurrent()`), an observation per event and one at the end of the follow-up; `predict`: `expected`, `credible`; `bartmachine_records` writes the intensities by subject and time |
+| `bartmachine_bcf depvar treatvar covariates` | Bayesian causal forests (R's `bart_machine_bcf()`): `e(estimates)`; `predict` as after `bartmachine_causal` |
+| `bartmachine depvar predictors, linearcovariates() randomintercepts() censored() yupper() heteroskedastic ordinal` | a linear part, random intercepts, censored and ordinal responses, unequal variances; `predict` also has `sd` and, for an ordinal response, a probability per category |
+| `bartmachine_curves` | survival curves, cumulative incidences, median and restricted mean survival times, after `bartmachine_survival`, `bartmachine_competing_risks` and a censored model |
+| `bartmachine_hazard_ratio, over(varname)` | the hazard ratio of two sets of observations after `bartmachine_survival` and `bartmachine_competing_risks` (R's `bart_machine_hazard_ratio()`) |
 
 The guide is the help file, `help bartmachine` ([bartmachine.sthlp](bartmachine.sthlp)): what BART is, the options, a worked regression with
 intervals and checks of convergence, classification, missing values, importance and selection, cross-validation, partial dependence, saving and
@@ -134,7 +137,7 @@ lets the plugin fill them. [plugin/host.hpp](plugin/host.hpp) describes the call
 - This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
   files are read by every other language of bartMachine. R's documentation and its [`llms.txt`](https://kapelner.github.io/bartMachine/llms.txt)
   carry over, with this package's names: see [the name map](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#names).
-- What R has that this package doesn't yet: [the list](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#what-only-r-has-as-of-230); in Stata also recurrent events, the cumulative incidence of competing risks, and intervals and draws of multiclass models. Check it before promising a user a feature.
+- What R has that this package doesn't yet: [the list](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#what-only-r-has-as-of-230). Check it before promising a user a feature.
 - Assistants that don't write code can use bartMachine's [MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) instead.
 
 ## Tests

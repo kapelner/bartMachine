@@ -56,11 +56,22 @@ bartmachine_draws using draws_splits, splits replace
 bartmachine_draws using draws_trees, splits counttrees replace
 
 * ---- the graphs, each exported to a file
-foreach kind in convergence errors yvsyhat sigsq pd importance interactions rmse permtest select {
+foreach kind in convergence yvsyhat sigsq pd importance interactions rmse permtest select {
     bartmachine_graph `kind', name(g_`kind')
     graph export "graph_`kind'.png", name(g_`kind') replace width(600)
     confirm file "graph_`kind'.png"
 }
+local obs = _N
+bartmachine_check normality, name(g_normality)
+assert rowsof(r(tests)) == 2 & _N == `obs'
+graph export graph_normality.png, name(g_normality) replace width(600)
+bartmachine_check homoskedasticity, tests(white) name(g_variance) nolog
+graph export graph_variance.png, name(g_variance) replace width(600)
+confirm file graph_normality.png
+confirm file graph_variance.png
+bartmachine_check normality, noplot name(g_none)
+capture graph describe g_none
+assert _rc
 bartmachine_graph yvsyhat, intervals(prediction) name(g_pi)
 graph export graph_pi.png, name(g_pi) replace width(600)
 

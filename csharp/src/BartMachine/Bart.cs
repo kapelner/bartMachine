@@ -6,6 +6,12 @@ public static unsafe class Bart
     /// <summary>The version of the engine, which is not that of this package.</summary>
     public static string EngineVersion => Native.Text(Native.bart_version())!;
 
+    /// <summary>How the engine's library was built (what R's bart_machine_build_info() gives of it): "version", "compiler", "openmp" (true or false), "kernels"
+    /// (the vectorized version of the inner loops in use on this processor) and "fast_math" (always false).</summary>
+    /// <returns>The values by name.</returns>
+    public static IReadOnlyDictionary<string, string> BuildInfo() => Native.TextOf((buffer, size) => Native.bart_build_info(buffer, size))
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]);
+
     /// <summary>The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2: a plain sum in order, divided once by the
     /// count (the engine's reduction, the same bits as R on every platform).</summary>
     /// <param name="values">The numbers.</param>
@@ -193,7 +199,8 @@ public static unsafe class Bart
     }
 
     /// <summary>Reads a model file of any kind: a <see cref="BartModel"/> for regression and classification, a <see cref="WrapperModel"/> for the models built on
-    /// the fits, a <see cref="MulticlassModel"/> for three or more classes. Use a switch on the result, or <see cref="ISavedModel.Kind"/>.</summary>
+    /// the fits, a <see cref="MulticlassModel"/> for three or more classes, an <see cref="ExtendedModel"/> for those with more than trees, a
+    /// <see cref="BcfModel"/> for causal forests. Use a switch on the result, or <see cref="ISavedModel.Kind"/>.</summary>
     /// <param name="path">A file that a package of bartMachine (any language, or R's bart_machine_save()) wrote.</param>
     /// <returns>The model.</returns>
     public static ISavedModel Load(string path) => FromBytes(File.ReadAllBytes(path));
@@ -221,6 +228,9 @@ public static unsafe class Bart
         ModelKind.Regression or ModelKind.Classification => BartModel.FromBytes(bytes),
         ModelKind.MulticlassSequential or ModelKind.MulticlassProbitIndependent or ModelKind.MulticlassProbit => MulticlassModel.FromBytes(bytes),
         ModelKind.Causal or ModelKind.Survival or ModelKind.CompetingRisks or ModelKind.Recurrent or ModelKind.Hurdle => WrapperModel.FromBytes(bytes),
+        ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored =>
+            ExtendedModel.FromBytes(bytes),
+        ModelKind.Bcf => BcfModel.FromBytes(bytes),
         ModelKind other => throw new ArgumentException($"the model is of kind {(int)other} ({KindName(other)}), which this version of the package does not know"),
     };
 
@@ -339,12 +349,17 @@ public static unsafe class Bart
     public static PermutationTestResult PermutationTest(BartData data, Response response, BartOptions options, IReadOnlyList<string> columns,
         int numPermutations, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, double stopAlpha = double.NaN)
     {
+        if (response?.ManyClasses != null)
+        {
+            return double.IsNaN(stopAlpha) ? MulticlassModel.PermutationTest(data, response, options, null, columns, numPermutations, numThreads, progress, cancellationToken)
+                : throw new ArgumentException("a test for three or more classes has no early stop, as in R");
+        }
         int stopAfter = PermutationStopAfter(stopAlpha, numPermutations);
         int[] at = columns.Select(data.IndexOf).Append(0).ToArray(); // never empty, so that there is an address
         double[] permuted = new double[Math.Max(1, numPermutations)];
         double fit = 0, pValue = 0;
         int numDone = 0;
-        Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
+        Call(data, response!, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
             double f, p;
             int done, status;
@@ -590,19 +605,21 @@ public static unsafe class Bart
     /// <summary>How much models of the same data use each feature (R's investigate_var_importance()).</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
-    /// <param name="options">The settings of the models.</param>
+    /// <param name="options">The settings of the models, except for the number of trees; null for the defaults.</param>
     /// <param name="numReplicates">The number of models.</param>
+    /// <param name="numTrees">The number of trees of every model, in place of that of the options; the default is R's.</param>
     /// <param name="countTrees">Whether to count the trees that use a feature instead of the splits on it.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The share of every feature in every model.</returns>
-    public static VariableImportance VariableImportance(BartData data, Response response, BartOptions options, int numReplicates, bool countTrees = false,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    public static VariableImportance VariableImportance(BartData data, Response response, BartOptions? options = null, int numReplicates = 5, int numTrees = 20,
+        bool countTrees = false, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
+        BartOptions settings = (options ?? new BartOptions()) with { NumTrees = numTrees };
+        IReadOnlyList<string> features = FeatureNames(data, settings, response.Labels != null);
         double[] results = new double[CheckedSize((long)Math.Max(1, numReplicates) * features.Count)];
-        Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
+        Call(data, response, settings, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
             fixed (double* to = results)
             {
@@ -615,19 +632,21 @@ public static unsafe class Bart
     /// <summary>How often pairs of features interact in models of the same data (R's interaction_investigator()).</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
-    /// <param name="options">The settings of the models.</param>
+    /// <param name="options">The settings of the models, except for the number of trees; null for the defaults.</param>
     /// <param name="numReplicates">The number of models.</param>
+    /// <param name="numTrees">The number of trees of every model, in place of that of the options; the default is R's.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The average and the standard deviation of the counts of every pair.</returns>
-    public static Interactions Interactions(BartData data, Response response, BartOptions options, int numReplicates, int numThreads = 0,
+    public static Interactions Interactions(BartData data, Response response, BartOptions? options = null, int numReplicates = 5, int numTrees = 20, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
+        BartOptions settings = (options ?? new BartOptions()) with { NumTrees = numTrees };
+        IReadOnlyList<string> features = FeatureNames(data, settings, response.Labels != null);
         int p = features.Count;
         double[] mean = new double[CheckedSize((long)p * p)], sd = new double[p * p];
-        Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
+        Call(data, response, settings, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
             fixed (double* m = mean, s = sd)
             {
@@ -641,7 +660,7 @@ public static unsafe class Bart
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models, except for the number of trees.</param>
-    /// <param name="treeCounts">The numbers of trees to compare.</param>
+    /// <param name="treeCounts">The numbers of trees to compare; null for R's: 5, 10, 20, 30, 40, 50, 100, 150 and 200.</param>
     /// <param name="numReplicates">The number of models of every size.</param>
     /// <param name="inSample">Whether the error is that on the training data; otherwise on rows held out at random.</param>
     /// <param name="holdoutShare">The share of the rows that is held out.</param>
@@ -649,9 +668,10 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The root mean squared error of every replicate (first index) for every number of trees (second index).</returns>
-    public static double[,] RmseByNumTrees(BartData data, Response response, BartOptions options, int[] treeCounts, int numReplicates, bool inSample = false,
-        double holdoutShare = 0.2, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    public static double[,] RmseByNumTrees(BartData data, Response response, BartOptions? options = null, int[]? treeCounts = null, int numReplicates = 4,
+        bool inSample = false, double holdoutShare = 0.3, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
+        treeCounts ??= [5, 10, 20, 30, 40, 50, 100, 150, 200];
         double[] results = new double[CheckedSize((long)Math.Max(1, numReplicates) * Math.Max(1, treeCounts.Length))];
         Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {

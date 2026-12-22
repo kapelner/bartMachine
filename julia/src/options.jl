@@ -80,8 +80,10 @@ The names are those of the R package bartMachine, whose help says more.
 With a `seed` *and* `num_chains` a model is the same on every machine and for every number of threads. Without `num_chains` there is a chain per
 thread, so the model depends on their number.
 """
-function default_options()
-    c = c_defaults()
+default_options() = options_of(c_defaults())
+
+# The options of C as those of the package
+function options_of(c::COptions)
     return (;
         (name => getfield(c, name) for name in NUMBERS)...,
         mh_prob_steps = c.mh_prob_steps,

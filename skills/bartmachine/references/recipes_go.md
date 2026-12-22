@@ -86,6 +86,13 @@ fmt.Println(must(classifier.PredictClasses(ctx, test, 0.5)))
 // more than two classes: a multiclass model, rows x classes of probabilities
 multi := must(bartmachine.FitMulticlass(ctx, train, level[:150], opts, nil))
 fmt.Println(multi.ClassLabels(), must(multi.Probabilities(ctx, test)).Row(0))
+used := must(multi.VarImportance(false)) // used.Mean: the share of the splits by feature, used.ByForest: by forest (class) and feature
+levels := []float64{0.2, 0.5, 0.8}
+averages := must(multi.PartialDependence(ctx, train, "x1", levels)) // values x draws x classes
+panels := must(bartmachine.PlotMulticlassPartialDependence(levels, averages, multi.ClassLabels(), 0.95, "x1"))
+check(len(must(panels.PNG(700, 900, 1))) > 0 && len(used.Mean) == len(used.Features))
+ofX1 := must(bartmachine.PermuteColumnsMulticlass(ctx, train, level[:150], opts, nil, []string{"x1"}, 9)) // the fits are Brier scores
+check(ofX1.PValue <= 1)
 ```
 
 ## 3. Tuning by cross-validation
@@ -117,7 +124,7 @@ fmt.Println(must(bartmachine.FitCV(ctx, train, yTrain, opts, settings)).CVTrials
 ```go
 few := *opts
 few.NumTrees = 20
-importance := must(bartmachine.InclusionOfReplicates(ctx, train, yTrain, &few, 5, false)) // R's investigate_var_importance
+importance := must(bartmachine.InclusionOfReplicates(ctx, train, yTrain, &few, 5, 20, false)) // R's investigate_var_importance
 mean, _ := importance.MeanSD()
 fmt.Println(importance.Features, mean)
 selection := bartmachine.DefaultSelection()
@@ -146,6 +153,17 @@ if c := must(fitChains.Convergence()); c.RHat > 1.05 {
 	fmt.Println("not converged: raise NumBurnIn and NumSamples")
 }
 fmt.Println(must(fitChains.ConvergenceDiagnostics(ctx, train, nil))) // R's text; a model of three or more classes has it too
+fmt.Printf("%+v\n", *must(fitChains.Glance())) // size, fit and convergence; SummaryValues has R's summary() list
+constant := bartmachine.DefaultHomoskedasticityOptions()
+constant.NumPermutations, constant.Seed = 19, bartmachine.Seed(1)
+fmt.Println(must(fitChains.CheckAssumptionHomoskedasticity(ctx, train, constant)).Tests) // small p-values: ExtendedOptions.Heteroskedastic
+along := bartmachine.DefaultIndependenceOptions()
+along.Order, along.Tests = make([]float64, train.NumRows()), []string{"ljung_box", "durbin_watson"} // rows in time; also Groups and Coordinates
+for i := range along.Order {
+	along.Order[i] = float64(i)
+}
+fmt.Println(must(fitChains.CheckAssumptionIndependence(ctx, along)).Tests)
+check(must(fitChains.CheckAssumptionErrorNormality(nil)).Test("shapiro_wilk").PValue <= 1)
 ```
 
 ## 6. Partial dependence
@@ -241,4 +259,34 @@ for i := range n {
 hurdle := must(bartmachine.FitHurdle(ctx, train, amount[:150], opts, nil))
 prediction := must(hurdle.Hurdle(ctx, test, 0.95, nil, false)) // E(y | x) with intervals, prob_zero, the positive mean
 check(len(prediction.Values("prob_zero")) == 50)
+```
+
+## 12. Linear parts, groups, censored and ordinal responses, unequal noise
+
+```go
+parts := bartmachine.DefaultExtendedOptions() // R's arguments linear_covariates, random_intercepts, ...
+parts.LinearCovariates, parts.RandomIntercepts = []string{"x3"}, "g"
+mixed := must(bartmachine.FitExtended(ctx, train, yTrain, opts, parts))
+check(len(must(mixed.Predict(ctx, test, 0.95, false)).Values("mean")) == 50) // also lower, upper, prediction_lower, prediction_upper, sd_mean
+fmt.Println("the draws of the slope of x3:", must(mixed.LinearPart()).Values("beta")[:5])
+logTime, lost := make([]float64, n), bartmachine.DefaultExtendedOptions() // censored responses: an accelerated failure time model
+lost.Censored = make([]bool, n)
+for i := range n {
+	logTime[i], lost.Censored[i] = math.Log(obsTime[i]), event[i] == 0
+}
+aft := must(bartmachine.FitExtended(ctx, all, bartmachine.Values(logTime), opts, lost))
+fmt.Println(must(aft.AFTSurvival(ctx, test, []float64{1, 5, 10}, nil)).Values("average_survival_mean"))
+ordinal := must(bartmachine.FitOrdinal(ctx, train, level[:150], []string{"low", "mid", "high"}, opts, nil)) // the levels from the lowest
+fmt.Println(must(ordinal.PredictClasses(ctx, test, 0.5)))
+// also parts.Heteroskedastic, for noise whose standard deviation depends on the predictors
+```
+
+## 13. Bayesian causal forests
+
+```go
+mu := bartmachine.DefaultBCFModelOptions() // more trees and a longer burn-in than DefaultOptions; the effect has trees of its own
+mu.NumTrees, mu.NumBurnIn, mu.Seed = 50, 250, bartmachine.Seed(1)
+forest := must(bartmachine.FitBCF(ctx, all, z, yObs, mu, nil)) // R's bart_machine_bcf
+fmt.Println(must(forest.SummaryText()), must(forest.Summary()).Get("estimates").Matrix()) // ATE, ATT, ATC by mean, sd, lower, upper
+check(len(must(forest.Effects(ctx, test, nil, 0.95)).Values("cate_mean")) == 50)
 ```

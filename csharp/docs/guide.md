@@ -396,7 +396,7 @@ Console.WriteLine(string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFi
 fit.png, x3.png
 ```
 
-`Plots` has the residual plots (`Residuals`), the plots of the sampler (`Sigsqs`, `Acceptance`, `TreeNumNodes`, `TreeDepths`), `YVsYhat`,
+`Plots` has the residual plots (`ResidualsQq`, `ResidualsVs`; `CheckAssumptionErrorNormality` and `CheckAssumptionHomoskedasticity` make them too), the plots of the sampler (`Sigsqs`, `Acceptance`, `TreeNumNodes`, `TreeDepths`), `YVsYhat`,
 `SigsqHistogram`, `VariableImportance`, `Interactions`, `PartialDependence`, `RmseByNumTrees`, `PermutationTest` and `VariableSelection`.
 
 ## Saving a model, and sharing it with other languages

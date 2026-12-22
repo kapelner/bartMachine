@@ -7,6 +7,7 @@ function result = varImportance(X, y, varargin)
 %   Options, besides those of bartmachine.fit:
 %     'NumReplicates'  the number of models (5)
 %     'CountTrees'     count the trees that use a feature and not its splits (false)
+%   For more than two classes, varImportance is a method of the bartmachine.MulticlassModel, which fits no other models.
 %   'NumTrees' is 20 by default here: few trees make the features compete for the splits.
 %
 %   See also bartmachine.plot, bartmachine.selectVariables, bartmachine.interactions.

@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_draws} {cmd:using} {it:filename} [{cmd:,} {opt sigsq} | {opt splits} | {opt concentrations}  {opt counttrees} {opt replace}]
+{cmd:bartmachine_draws} {cmd:using} {it:filename} [{cmd:,} {opt sigsq} | {opt splits} | {opt concentrations} | {opt linear} | {opt cutpoints} | {opt effects}  {opt counttrees} {opt replace}]
 
 {synoptset 30}{...}
 {synopthdr}
@@ -24,6 +24,9 @@ report what fails, and what works, at
 {synopt:{opt splits}}the numbers of splits by feature{p_end}
 {synopt:{opt counttrees}}with {opt splits}: the numbers of trees that split on each feature instead{p_end}
 {synopt:{opt concentrations}}the concentration of the split probabilities of the sparse prior{p_end}
+{synopt:{opt linear}}after {cmd:bartmachine} with {opt linearcovariates()} or {opt randomintercepts()}: beta_{it:x} per linear predictor, intercept_{it:level} per level and tau_sq, the variance of the intercepts (R's get_linear_part()){p_end}
+{synopt:{opt cutpoints}}after {cmd:bartmachine} with {opt ordinal}: the cutpoints (R's get_cutpoints()){p_end}
+{synopt:{opt effects}}after {helpb bartmachine_causal} and {helpb bartmachine_bcf}: the average effects ate, att and atc (only ate of a causal forest from a file); the ate of a causal forest is over all units, also with {opt excludeflagged}{p_end}
 {synopt:{opt replace}}overwrite the file{p_end}
 {synoptline}
 {p 4 6 2}

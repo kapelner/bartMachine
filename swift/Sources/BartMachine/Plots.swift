@@ -116,14 +116,6 @@ public enum Plots {
         return try build { bart_plot_residuals_vs(x + [0], residuals + [0], Int32(x.count), xIsFitted ? 1 : 0, $0) }
     }
 
-    /// The two plots of the residuals of a regression model on data: the QQ plot, and the residuals against the fitted values.
-    public static func residuals(_ model: BartModel, data: DataTable, y: [Double]) throws -> (qq: Figure, vsFitted: Figure) {
-        let fitted = try model.predict(data)
-        try sameLength(fitted.count, y)
-        let residuals = zip(y, fitted).map { $0 - $1 }
-        return (try residualsQq(residuals), try residualsVs(fitted, residuals: residuals))
-    }
-
     /// sigma^2 by iteration of every chain, with the burn-in marked (R's `plot_convergence_diagnostics()`). Regression only.
     public static func sigsqs(_ model: BartModel) throws -> Figure {
         try build { bart_plot_sigsqs(model.model, $0) }
@@ -196,7 +188,7 @@ public enum Plots {
 
     /// The inclusion proportions of the features, with error bars over the models (R's `investigate_var_importance()`).
     /// - Parameters:
-    ///   - importance: the result of ``Bart/variableImportance(_:_:options:numReplicates:countTrees:run:)``
+    ///   - importance: the result of ``Bart/variableImportance(_:_:options:numReplicates:numTrees:countTrees:run:)``
     ///   - numPlot: the most features to show, the most important ones; 0 for all
     public static func variableImportance(_ importance: VariableImportance, numPlot: Int = 0) throws -> Figure {
         let p = importance.featureNames.count
@@ -210,7 +202,7 @@ public enum Plots {
 
     /// The pairs of features that interact most, with error bars over the models (R's `interaction_investigator()`).
     /// - Parameters:
-    ///   - interactions: the result of ``Bart/interactions(_:_:options:numReplicates:run:)``
+    ///   - interactions: the result of ``Bart/interactions(_:_:options:numReplicates:numTrees:run:)``
     ///   - numPlot: the most pairs to show; 0 for all
     public static func interactions(_ interactions: Interactions, numPlot: Int = 0) throws -> Figure {
         let p = interactions.featureNames.count
@@ -247,6 +239,46 @@ public enum Plots {
     public static func partialDependence(_ model: BartModel, data: DataTable, feature: String, values: [Double], confLevel: Double = 0.95) throws -> Figure {
         try partialDependence(values: values, averages: try model.partialDependence(data, feature: feature, values: values), feature: feature,
                               classification: model.isClassification, confLevel: confLevel)
+    }
+
+    /// Partial dependence of the probability of every class on a feature over data, a panel per class with one scale (R's `pd_plot()` of a multiclass model).
+    /// - Parameters:
+    ///   - model: a model
+    ///   - data: the data to average over, such as the training data
+    ///   - feature: one of the model's `featureNames`
+    ///   - values: the values of the feature
+    ///   - confLevel: the probability of the bands
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public static func partialDependence(_ model: MulticlassModel, data: DataTable, feature: String, values: [Double], confLevel: Double = 0.95,
+                                         threads: Int? = nil) throws -> Figure {
+        let averages = try model.partialDependence(data, feature: feature, values: values, threads: threads)
+        let all = model.classLabels.flatMap { averages[$0]!.values }
+        return try withCStrings(model.classLabels) { labels in
+            try build {
+                bart_plot_multiclass_partial_dependence(values + [0], Int32(values.count), all + [0], Int32(model.numDraws), labels, Int32(averages.count),
+                                                        confLevel, feature, $0)
+            }
+        }
+    }
+
+    /// The average inclusion proportions over the forests of a multiclass model (R's `investigate_var_importance()`).
+    /// - Parameters:
+    ///   - importance: the result of ``MulticlassModel/variableImportance(countTrees:)``
+    ///   - numPlot: the most features to show, the most important ones; 0 for all
+    public static func variableImportance(_ importance: MulticlassImportance, numPlot: Int = 0) throws -> Figure {
+        let p = importance.featureNames.count
+        return try withCStrings(importance.featureNames) { names in
+            try build { bart_plot_multiclass_var_importance(names, importance.mean + [0], Int32(p), Int32(clamping: numPlot <= 0 ? p : numPlot), $0) }
+        }
+    }
+
+    /// The multiclass Brier scores of the models of permuted data and that of the model itself (R's `cov_importance_test()` of a multiclass model).
+    /// - Parameters:
+    ///   - test: the result of ``MulticlassModel/permutationTest(_:_:options:multiclassOptions:columns:numPermutations:run:)``
+    ///   - title: the title
+    public static func multiclassPermutationTest(_ test: PermutationTest,
+                                                 title: String = "bartMachine omnibus test for covariate importance (multiclass)") throws -> Figure {
+        try build { bart_plot_multiclass_permutation_test(test.fit, test.permutedFits + [0], Int32(test.permutedFits.count), test.pValue, title, $0) }
     }
 
     /// The error by the number of trees (R's `rmse_by_num_trees()`).

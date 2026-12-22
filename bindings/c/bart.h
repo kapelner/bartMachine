@@ -846,8 +846,8 @@ BART_API int32_t bart_bcf_num_columns(const bart_bcf* model);
 BART_API const char* bart_bcf_column_name(const bart_bcf* model, int32_t column);
 BART_API int32_t bart_bcf_column_num_levels(const bart_bcf* model, int32_t column);
 BART_API const char* bart_bcf_column_level(const bart_bcf* model, int32_t column, int32_t level);
-/* num_units, num_treated, ate_draws (the draws of the mean of b(x) over the training rows); of a model of bart_fit_bcf() also att_draws, atc_draws, estimates
- * (3 x 4: ATE, ATT, ATC by mean, sd, lower, upper), num_averaged, num_flagged */
+/* num_units, num_treated, ate_draws (the draws of the mean of b(x) over the training rows); of a model of bart_fit_bcf() also averaged_ate_draws (the
+ * same mean over the units that are averaged, without the flagged ones under exclude_flagged: the ATE of estimates and of R's tidy()), att_draws, atc_draws, estimates (3 x 4: ATE, ATT, ATC by mean, sd, lower, upper), num_averaged, num_flagged */
 BART_API bart_status bart_bcf_results(const bart_bcf* model, bart_results** out);
 /* What only fitting gives, at the training rows (none after loading): the names of bart_wrapper_fit_results() of a causal model */
 BART_API bart_status bart_bcf_fit_results(const bart_bcf* model, bart_results** out);
@@ -858,6 +858,99 @@ BART_API bart_status bart_bcf_effects(const bart_bcf* model, const bart_table* c
 /* R's print(), and the warning about features of new data; buffer, size: as bart_figure_json() */
 BART_API bart_status bart_bcf_summary_text(const bart_bcf* model, char* buffer, size_t* size);
 BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart_table* covariates, char* buffer, size_t* size);
+
+/* ---- The list of R's summary(), and the assumptions about the noise (added in 2.3.0) ------------------------------------------------------ */
+
+/* The numbers of the list that R's summary() returns, unrounded, under its names; what summary() leaves out is not there. Always: n, p (the features), num_trees,
+ * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary: of
+ * sigma^2, or of the number of leaves for classification; NaN: too few draws); k (3 numbers: posterior mean and 95% interval) if it was sampled. Regression:
+ * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val. Classification: confusion_matrix (3 x 3: actual classes in
+ * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).
+ * Of a loaded model n, num_burn_in, num_cores and time_to_build are NaN, and k, sig_sq_est and what is in sample are not there. prob_rule: 0.5 in R.
+ * R's glance() is made of these: nobs = n, num_predictors = p, num_trees, num_samples, num_chains, rhat and, regression, sigma = sqrt(sigsq_mean), rmse,
+ * r.squared = PseudoRsq, or, classification and ordinal, misclassification_error (missing where they are not there). R's tidy() is made of
+ * bart_inclusion_shares() and the sums over the samples of bart_inclusion_counts(): a row per feature (term, inclusion_proportion, count) by
+ * decreasing share, ties in the order of the features. */
+BART_API bart_status bart_summary_values(const bart_model* model, double prob_rule, bart_results** out);
+/* The same of the models with additions to the sampler: an ordinal model has no rhat nor what is of regression, but misclassification_error (not rounded) */
+BART_API bart_status bart_extended_summary_values(const bart_extended* model, bart_results** out);
+/* Multiclass: n, num_trees, num_burn_in, num_samples, time_to_build (NaN for a loaded model: n, num_burn_in, time_to_build) and, in sample,
+ * confusion_matrix ((K + 1) x (K + 1)) */
+BART_API bart_status bart_multiclass_summary_values(const bart_multiclass* model, bart_results** out);
+/* out: n x 4, the posterior mean, standard deviation, lower and upper end of the central interval of each row of draws (n x num_draws): R's tidy() of a causal
+ * model at another conf_level than the model's, with its ate_draws, att_draws and atc_draws as the rows */
+BART_API bart_status bart_summarize_draws(const double* draws, int32_t n, int32_t num_draws, double conf_level, double* out);
+
+/* What R prints with verbose = TRUE before the sampler of these models starts, as bart_fit_messages(). ordinal: 1 for bart_fit_ordinal() (target_level is
+ * not used). bcf: "estimating the propensity scores..." unless they are given (else the empty text). buffer, size: as bart_figure_json(). */
+BART_API bart_status bart_extended_fit_messages(const bart_table* data, const bart_options* options, const bart_extended_options* extended_options,
+                                                int32_t ordinal, const char* target_level, int32_t integer_response, char* buffer, size_t* size);
+BART_API bart_status bart_bcf_fit_messages(const bart_bcf_options* bcf_options, char* buffer, size_t* size);
+/* How this library was built, for R's bart_machine_build_info(): lines "name=value" of version, compiler, openmp (true or false), kernels (the vectorized version
+ * of the inner loops in use on this processor) and fast_math (false). The other members of R's list describe the build of the R package. */
+BART_API bart_status bart_build_info(char* buffer, size_t* size);
+
+/* The tests of the three checks: R's names from bart_assumption_test_name() ("breusch_pagan", ...; NULL: no such test), and the structure that a test of
+ * independence needs from bart_assumption_test_structure() ("order", "groups", "coordinates"; "" for the others) */
+enum {
+  BART_TEST_BREUSCH_PAGAN = 0, BART_TEST_WHITE = 1, BART_TEST_BART = 2, /* constant variance */
+  BART_TEST_LJUNG_BOX = 3, BART_TEST_DURBIN_WATSON = 4, BART_TEST_BART_ORDER = 5, BART_TEST_GROUPS = 6, BART_TEST_BART_GROUPS = 7,
+  BART_TEST_MORANS_I = 8, BART_TEST_BART_COORDINATES = 9, /* independence */
+  BART_TEST_SHAPIRO_WILK = 10, BART_TEST_T_TEST_MEAN_ZERO = 11 /* normality */
+};
+BART_API const char* bart_assumption_test_name(int32_t test);
+BART_API const char* bart_assumption_test_structure(int32_t test);
+/* The checks are of a regression of bart_fit(): a loaded model does not know its response and is BART_INVALID, as is a classification. Of a regression with
+ * additions to the sampler (the trees that bart_extended_trees() gives) only the check of normality is possible, as in R, on the residuals of the whole model. All give results with a number per test run, in the order above: test (BART_TEST_...), statistic, df (NaN: none; not in the check of
+ * normality), p_value and n (the rows used); and residuals (one per training row), those tested. seed: NULL for a fresh one. */
+/* R's check_assumption_homoskedasticity(): training is the table the model was fitted to. tests: num_tests of BART_TEST_BREUSCH_PAGAN, _WHITE and _BART (0:
+ * all). num_folds: 0 for the in-sample residuals (R's default), else the out-of-fold ones of so many folds (R's residuals = "out_of_fold", k_folds 5).
+ * num_permutations (50 in R) and num_trees (20) are of the test BART_TEST_BART. The results also have fitted, the fitted values, for
+ * bart_plot_residuals_vs(), which draws R's plot (hetero_plot = "ys": against the response). */
+BART_API bart_status bart_check_homoskedasticity(const bart_model* model, const bart_table* training, const int32_t* tests, int32_t num_tests,
+                                                 int32_t num_folds, int32_t num_permutations, int32_t num_trees, const int32_t* seed, int32_t num_threads,
+                                                 bart_progress progress, void* user, bart_results** out);
+/* R's check_assumption_independence(). At least one structure, the others NULL: order, a number per training row (ties keep their order); group, a code from
+ * 0 per training row, which follow the sorted groups (as R's factor()); coordinates, num_rows x num_coordinates, column-major. None may have missing
+ * values. tests: num_tests of BART_TEST_LJUNG_BOX to _BART_COORDINATES (0: every one that the structures given allow). max_lag: 0 for R's default, the
+ * smaller of 10 and a fifth of the rows. R's defaults: k_neighbors 8, num_permutations 199 (of the Durbin-Watson, group and Moran's I tests),
+ * bart_permutations 39 (fits, of each BART test), num_trees 20. */
+BART_API bart_status bart_check_independence(const bart_model* model, const double* order, const int32_t* group, const double* coordinates,
+                                             int32_t num_coordinates, const int32_t* tests, int32_t num_tests, int32_t max_lag, int32_t k_neighbors,
+                                             int32_t num_permutations, int32_t bart_permutations, int32_t num_trees, const int32_t* seed, int32_t num_threads,
+                                             bart_progress progress, void* user, bart_results** out);
+/* R's check_assumption_error_normality(): the Shapiro-Wilk test (of 5000 evenly spaced residuals if there are more) and the t-test of a mean of zero.
+ * bart_plot_residuals_qq() of the residuals draws R's plot. */
+BART_API bart_status bart_check_error_normality(const bart_model* model, bart_results** out);
+
+/* ---- Partial dependence, importance and the permutation test of multiclass models (added in 2.3.0): R's pd_plot(), investigate_var_importance() and
+ * cov_importance_test() of a model of more than two classes ------------------------------------------------------------------------------- */
+
+/* out: num_values x num_samples x K (value fastest, then sample): the class probabilities averaged over the rows of data (R: the training data) when a feature
+ * has each of the values. R's pd_plot() summarizes them by value and class: the mean, and the (1 - conf_level) / 2 quantiles of either side. */
+BART_API bart_status bart_multiclass_partial_dependence(const bart_multiclass* model, const bart_table* data, int32_t feature, const double* values,
+                                                        int32_t num_values, int32_t num_threads, double* out);
+/* by_forest (num_forests x num_features): the share of every feature among the splits of every forest (count_trees: among the uses by trees); mean
+ * (num_features): their average over the forests, by which R sorts (decreasing, ties in the order of the features); forest_class (num_forests): the code of
+ * the class of each forest, whose label is R's name of the row, for the sequential method followed by " vs later". R fits no other models here, so there is no
+ * standard deviation; a loaded model works too. */
+BART_API bart_status bart_multiclass_inclusion(const bart_multiclass* model, int32_t count_trees, bart_results** out);
+/* bart_permutation_test() for a response of more than two classes: fit is the in-sample multiclass Brier score of the model of these data and options, permuted_fits
+ * (num_permutations) those of the models of permuted data; p_value: (b + 1) / (num_permutations + 1), where b of them have a score at most as large. R has no
+ * early stop here. y, class_labels, options: as for bart_fit_multiclass(). Any of the outputs may be NULL. */
+BART_API bart_status bart_multiclass_permutation_test(const bart_table* data, const int32_t* y, const char* const* class_labels, int32_t num_classes,
+                                                      const bart_options* options, const bart_multiclass_options* multiclass_options, const int32_t* columns,
+                                                      int32_t num_columns, int32_t num_permutations, int32_t num_threads, bart_progress progress, void* user,
+                                                      double* fit, double* permuted_fits, double* p_value);
+/* Their plots. averages: of bart_multiclass_partial_dependence(); a panel per class, one above the other, with one scale. mean: of bart_multiclass_inclusion().
+ * title: e.g. "bartMachine omnibus test for covariate importance (multiclass)". */
+BART_API bart_status bart_plot_multiclass_partial_dependence(const double* values, int32_t num_values, const double* averages, int32_t num_samples,
+                                                             const char* const* class_labels, int32_t num_classes, double conf_level, const char* feature,
+                                                             bart_figure** out);
+BART_API bart_status bart_plot_multiclass_var_importance(const char* const* features, const double* mean, int32_t num_features, int32_t num_plot,
+                                                         bart_figure** out);
+BART_API bart_status bart_plot_multiclass_permutation_test(double fit, const double* permuted_fits, int32_t num_permutations, double p_value,
+                                                           const char* title, bart_figure** out);
 
 #ifdef __cplusplus
 }

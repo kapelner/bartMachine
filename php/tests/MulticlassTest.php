@@ -13,6 +13,8 @@ use Kapelner\BartMachine\ModelKind;
 use Kapelner\BartMachine\MulticlassModel;
 use Kapelner\BartMachine\MulticlassOptions;
 use Kapelner\BartMachine\Options;
+use Kapelner\BartMachine\PermutationTest;
+use Kapelner\BartMachine\Plots;
 use Kapelner\BartMachine\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -58,6 +60,12 @@ final class MulticlassTest extends TestCase
             };
         }
         self::$options = new Options(...$settings);
+    }
+
+    /** The three classes, by method */
+    public static function fitted(string $method): MulticlassModel
+    {
+        return MulticlassModel::fit(self::table(0, count(self::$data['y'])), Response::classes(self::$data['y']), self::$options, self::multiclassOptions($method), 2);
     }
 
     private static function table(int $from, int $to): DataTable
@@ -172,6 +180,48 @@ final class MulticlassTest extends TestCase
         }
         self::assertCount(10, $model->classify($first));
         self::assertTrue(unserialize(serialize($model))->toBytes() === $model->toBytes());
+    }
+
+    /** pd_plot(), investigate_var_importance() and cov_importance_test() of a multiclass model, against bindings/reference/checks/multiclass.txt */
+    public function testTheStudiesAreRs(): void
+    {
+        $want = NodesTest::numbersOf(dirname(self::$dir) . '/checks/multiclass.txt');
+        $data = self::table(0, count(self::$data['y']));
+        $y = self::$data['y'];
+        foreach (['sequential' => ['lo vs later', 'mid vs later'], 'probit_independent' => ['hi', 'lo', 'mid'], 'probit' => ['hi', 'mid']] as $method => $forests) {
+            $values = $want["pd_$method.values"];
+            $model = self::fitted($method);
+            foreach ([1 => $model, 3 => MulticlassModel::fromBytes($model->toBytes())] as $threads => $m) {
+                $averages = $m->partialDependence($data, 'x1', $values, $threads);
+                self::assertSame(['hi', 'lo', 'mid'], array_keys($averages));
+                NodesTest::same($want, "pd_$method.draws", array_values(unpack('d*', implode('', array_map(static fn (Matrix $a): string => $a->bytes(), $averages)))));
+                foreach (["importance_$method" => false, "importance_trees_$method" => true] as $name => $trees) {
+                    $importance = $m->variableImportance($trees);
+                    $order = array_map(intval(...), $want["$name.term"]);
+                    self::assertCount(count($importance->featureNames), $order);
+                    NodesTest::same($want, "$name.mean", array_map(static fn (int $j): float => $importance->mean[$j], $order));
+                    NodesTest::same($want, "$name.by_forest", array_merge(...array_map($importance->byForest->column(...), $order)));
+                    self::assertSame($forests, $importance->forests);
+                    PlotsTest::check(Plots::variableImportance($importance, 2), $importance->featureNames[$order[0]]);
+                }
+            }
+            PlotsTest::check(Plots::partialDependence($model, $data, 'x1', $values, 0.9), 'mid');
+            StudiesTest::refused('no feature', static fn () => $model->partialDependence($data, 'x9', $values));
+            StudiesTest::refused('a row of averages', static fn () => Plots::multiclassPartialDependence([1.0], $model->partialDependence($data, 'x1', $values), 'x1'));
+            $sameTest = static function (string $name, PermutationTest $got) use ($want): void {
+                NodesTest::same($want, "$name.fit", [$got->fit]);
+                NodesTest::same($want, "$name.permuted_fits", $got->permutedFits);
+                NodesTest::same($want, "$name.p_value", [$got->pValue]);
+            };
+            $one = MulticlassModel::permutationTest($data, Response::classes($y), self::$options, self::multiclassOptions($method), ['g'], 7, 2);
+            $sameTest("test_g_$method", $one);
+            $sameTest("test_all_$method", MulticlassModel::permutationTest($data, Response::classes($y), self::$options, self::multiclassOptions($method), [], 7));
+            if ($method === 'probit_independent') { // the default method
+                $sameTest("test_g_$method", Bart::permutationTest($data, $y, self::$options, ['g'], 7, 2));
+                StudiesTest::refused('early stop', static fn () => Bart::permutationTest($data, $y, self::$options, ['g'], 7, 2, stopAlpha: 0.05));
+            }
+            PlotsTest::check(Plots::multiclassPermutationTest($one, 'a test of g'), 'a test of g');
+        }
     }
 
     public function testPlainFitsOfMoreClassesAreMulticlass(): void

@@ -57,9 +57,32 @@ if let AnyModel::Wrapper(model) = bartmachine::load("survival.bart")? { assert_e
 
 Also `fit_competing_risks`, `fit_recurrent` and `fit_hurdle`. Three or more classes: `options.fit_classes(&table, &labels)` gives an
 `AnyModel::Multiclass` as R's `bartMachine()` does, and `fit_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
-default, the correlated probit, or sequential models). `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
+default, the correlated probit, or sequential models). What the features do in it: `partial_dependence` and `var_importance` of the model and
+`options.multiclass_permutation_test`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
+`plot::multiclass_partial_dependence`, `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
-The [guide](https://docs.rs/bartmachine/latest/bartmachine/guide/index.html) goes through all of it; every example in it is a test. The
+## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
+
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+
+```rust
+use bartmachine::{BcfOptions, ExtendedOptions, Options};
+
+let options = Options::new().num_chains(4).seed(1);
+let mixed = options.fit_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
+let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+let slopes = &mixed.linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
+let aft = options.fit_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
+let curves = aft.aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
+let ordinal = options.fit_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;
+let grades = ordinal.predict_classes(&new_rows, 0.5)?;
+
+let forest = Options::for_bcf().seed(1).fit_bcf(&covariates, &treatment, &y, &BcfOptions::new())?;    // propensity scores estimated by default
+let averages = &forest.summary()?["estimates"];              // ATE, ATT, ATC by mean, sd, lower, upper
+let effects = &forest.effects(&new_rows, None, 0.95)?["cate_mean"];
+```
+
+The [guide](https://docs.rs/bartmachine/latest/bartmachine/guide/index.html) goes through the rest; every example in it is a test. The
 [vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is a test too.
 
 Features: `openmp` (default; several threads if the compiler has OpenMP), `ndarray` (tables from arrays), `image` (plots as `image::RgbaImage`).
@@ -68,6 +91,22 @@ To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with 
 70(4). doi:10.18637/jss.v070.i04
 
 MIT license.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it.
+
+```rust
+let constant = model.check_assumption_homoskedasticity(&x, &HomoskedasticityOptions::new().seed(1))?;  // constant.test("white"); and breusch_pagan, bart
+let independent = model.check_assumption_independence(&IndependenceOptions::new().groups(&clinic))?;   // or order, coordinates
+let normal = model.check_assumption_error_normality(&NormalityOptions::new())?;
+if let Some(qq) = &normal.figure { std::fs::write("qq.png", qq.png(600, 450, 1.0)?)?; }        // as R, the first and the last draw a plot; plot(false): none
+let row = model.glance()?;                                                                     // rmse, r_squared, rhat, ...
+let used = model.tidy(false)?;                                                                 // how much the trees use every feature
+```
+
+`summary_values` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 
 ## Indexing
 

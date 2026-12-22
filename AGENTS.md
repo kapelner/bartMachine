@@ -24,7 +24,7 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 | `bartMachine/src/` | the C++ engine. Everything but `rcpp_bart.cpp`, `build_info.cpp` and `RcppExports.cpp` is free of R |
 | `bartMachine/tests/testthat/` | the R tests |
 | `bartMachine/inst/export_format.md` | the specification of the model file (`bart_machine_export` / `bart_machine_import`) |
-| `bindings/` | the C and C++ interfaces (`c/bart.h`, `cpp/bart.hpp`), `CONTRACT.md` (what every binding does), the shared `reference/` models, `vignette/` (the data and R outputs every language's vignette uses), `plot/` and `vendor.py`; the 13 language packages are in their own root folders (`python/`, `julia/`, ... `swift/`), released per `foreign_language_releases/` |
+| `bindings/` | the C and C++ interfaces (`c/bart.h`, `cpp/bart.hpp`), `CONTRACT.md` (what every binding does), `parity.csv` (R's exports and their names in every language), the shared `reference/` models, `vignette/` (the data and R outputs every language's vignette uses), `plot/` and `vendor.py`; the 13 language packages are in their own root folders (`python/`, `julia/`, ... `swift/`), released per `foreign_language_releases/` |
 | `skills/bartmachine/` | the Agent Skill for agents that *use* bartMachine, with tested recipes (`scripts/dev/run skill-recipes`) |
 | `mcp/` | the MCP server's README, tests (`scripts/dev/run mcp-test`), Dockerfile and registry entry; its code is `bartMachine/inst/mcp/`, started by `bartMachine::mcp_serve()` |
 | `.claude-plugin/` | the Claude Code plugin and marketplace manifests (the skill plus the MCP server) |
@@ -43,7 +43,7 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 | Command | What it does |
 |---|---|
 | `scripts/dev/run` | lists the tasks |
-| `scripts/dev/run checks` | the static checks of the C++ sources (below) |
+| `scripts/dev/run checks` | the static checks of the C++ sources (below), and the parity of the languages with R (`bindings/parity.csv`) |
 | `scripts/dev/run build` | compile from a copy, for compiler errors |
 | `scripts/dev/run install LIB [REF]` | install the working tree, or commit REF, into your private library LIB |
 | `scripts/dev/run test [FILE...]` | R tests; with `R_LIBS=LIB` against that install, else a throw-away install of the working tree |
@@ -115,6 +115,10 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
   `scripts/dev/run bit-identity HEAD tree`, and add a fit to `scripts/dev/bit_identity_fits.R` when an option needs guarding.
 - Seeded results may change only for documented correctness fixes, listed in NEWS.md. `test-fingerprints.R` compares seeded fits
   with stored results bit for bit; regenerate its fixture (`fixtures/make_fingerprints.R`) only together with that NEWS entry.
+- **Parity**: every function that R's package exports has a counterpart in all 13 languages, or a row in `bindings/parity.csv` with the reason or, as `missing`, with an open
+  item in ROADMAP.md; a kind of model or main argument that only some languages take has a row of its own. A new function has R's
+  name in the language's case style, and the same behavior and defaults in all 13. A new export comes with its counterparts or with that row, in the same change (`bindings/CONTRACT.md`, "The rule"; `checks` fails otherwise). After a
+  change to the manifest, `scripts/check_parity.py --write` renews the tables of `bindings/LANGUAGES.md`.
 - A change to an exported function's arguments or results updates the skill's recipes and the MCP server too
   (`scripts/dev/run skill-recipes` and `mcp-test` catch what breaks).
 - Argument names follow the 2.1.0 scheme (`num_samples`, `conf_level`, `num_permutations`, ...; the table is at the top of

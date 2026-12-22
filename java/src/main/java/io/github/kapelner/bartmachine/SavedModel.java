@@ -12,10 +12,12 @@ import java.nio.file.Path;
  *     case BartModel model -> System.out.println(model.numTrees());
  *     case WrapperModel model -> System.out.println(model.summary());
  *     case MulticlassModel model -> System.out.println(model.classLabels());
+ *     case ExtendedModel model -> System.out.println(model.labels());
+ *     case BcfModel model -> System.out.println(model.summaryText());
  * }
  * }
  */
-public sealed interface SavedModel extends AutoCloseable permits BartModel, WrapperModel, MulticlassModel {
+public sealed interface SavedModel extends AutoCloseable permits BartModel, WrapperModel, MulticlassModel, ExtendedModel, BcfModel {
     /**
      * Which kind of model it is.
      *

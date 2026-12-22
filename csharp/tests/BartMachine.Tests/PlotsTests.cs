@@ -13,7 +13,7 @@ public class PlotsTests(Models models) : IClassFixture<Models>
     private double[] Y => regression.Column("data.csv", "y");
 
     /// <summary>That a figure is one: a PNG file of the right size, pixels with something drawn on them, and a description with a text of it.</summary>
-    private static void Check(Figure figure, string inTheDescription)
+    internal static void Check(Figure figure, string inTheDescription)
     {
         using (figure)
         {
@@ -41,9 +41,9 @@ public class PlotsTests(Models models) : IClassFixture<Models>
     [Fact]
     public void EveryPlotOfAModel()
     {
-        (Figure qq, Figure vsFitted) = Plots.Residuals(model, regression.Data, Y);
-        Check(qq, "p-val");
-        Check(vsFitted, "Fitted Values");
+        double[] fitted = model.Predict(regression.Data), residuals = Y.Zip(fitted, (a, b) => a - b).ToArray();
+        Check(Plots.ResidualsQq(residuals), "p-val");
+        Check(Plots.ResidualsVs(fitted, residuals), "Fitted Values");
         Check(Plots.ResidualsVs(Y, new double[60], false), "Actual Values");
         Check(Plots.Sigsqs(model), "points");
         Check(Plots.Acceptance(model), "\"layers\"");
@@ -63,18 +63,18 @@ public class PlotsTests(Models models) : IClassFixture<Models>
     [Fact]
     public void EveryPlotOfManyModels()
     {
-        VariableImportance importance = Bart.VariableImportance(regression.Data, regression.Response, Small, 3, false, 1);
+        VariableImportance importance = Bart.VariableImportance(regression.Data, regression.Response, Small, 3, Small.NumTrees, false, 1);
         Assert.Equal(model.FeatureNames, importance.FeatureNames);
         Assert.Equal(3, importance.Inclusion.GetLength(0));
         Assert.Equal(1, Enumerable.Range(0, 5).Sum(j => importance.Inclusion[1, j]), 12);
         Assert.Equal((importance.Inclusion[0, 0] + importance.Inclusion[1, 0] + importance.Inclusion[2, 0]) / 3, importance.Mean()[0], 15);
         Assert.True(importance.Sd()[0] > 0);
         Check(Plots.VariableImportance(importance), "x1");
-        VariableImportance one = Bart.VariableImportance(regression.Data, regression.Response, Small, 1, true, 1);
+        VariableImportance one = Bart.VariableImportance(regression.Data, regression.Response, Small, 1, Small.NumTrees, true, 1);
         Assert.True(double.IsNaN(one.Sd()[0]));
         Check(Plots.VariableImportance(one, 3), "x1");
 
-        Interactions interactions = Bart.Interactions(regression.Data, regression.Response, Small, 3, 1);
+        Interactions interactions = Bart.Interactions(regression.Data, regression.Response, Small, 3, Small.NumTrees, 1);
         Assert.Equal(5, interactions.Mean.GetLength(0));
         Assert.True(interactions.Mean[0, 1] > 0 && double.IsNaN(interactions.Mean[1, 0]));
         Check(Plots.Interactions(interactions, 6), "x1 x x2");
@@ -87,6 +87,14 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         Check(Plots.RmseByNumTrees(treeCounts, errors), "\"layers\"");
         Check(Plots.RmseByNumTrees(treeCounts, Bart.RmseByNumTrees(regression.Data, regression.Response, Small, treeCounts, 2, true, 0.2, 1), true), "\"layers\"");
         Assert.Throws<ArgumentException>(() => Bart.RmseByNumTrees(classification.Data, classification.Response, classification.Options, treeCounts, 2, true));
+
+        // R's defaults: 20 trees whatever the options say; 9 numbers of trees, 4 replicates, 30% held out
+        Assert.Equal(Bart.VariableImportance(regression.Data, regression.Response, Small, 5, 20, false, 1).Inclusion,
+            Bart.VariableImportance(regression.Data, regression.Response, Small, numThreads: 1).Inclusion);
+        Assert.Equal(Bart.Interactions(regression.Data, regression.Response, Small, 5, 20, 1).Mean,
+            Bart.Interactions(regression.Data, regression.Response, Small, numThreads: 1).Mean);
+        Assert.Equal(Bart.RmseByNumTrees(regression.Data, regression.Response, Small, [5, 10, 20, 30, 40, 50, 100, 150, 200], 4, false, 0.3, 1),
+            Bart.RmseByNumTrees(regression.Data, regression.Response, Small, numThreads: 1));
 
         PermutationTestResult test = Bart.PermutationTest(regression.Data, regression.Response, Small, ["x1"], 9, 1);
         Check(Plots.PermutationTest(test, false, 60, "a test of x1"), "a test of x1");

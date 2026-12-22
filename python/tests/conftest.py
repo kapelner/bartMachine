@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+os.environ.setdefault("MPLBACKEND", "Agg")  # the checks of the noise draw
+
 # bindings/reference of the repository
 REFERENCE = Path(os.environ.get("BARTMACHINE_REFERENCE", Path(__file__).resolve().parents[2] / "bindings" / "reference"))
 

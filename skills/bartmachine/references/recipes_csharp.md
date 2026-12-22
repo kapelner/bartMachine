@@ -52,6 +52,9 @@ Response levels = Response.Classes(x1[..150].Select(v => v < 1.0 / 3 ? "low" : v
 using MulticlassModel multi = MulticlassModel.Fit(train, levels, options with { NumTrees = 20 }, numThreads: 2);
 double[,] p3 = multi.Probabilities(test);
 Check(Math.Abs(p3[0, 0] + p3[0, 1] + p3[0, 2] - 1) < 1e-9);
+Check(multi.PartialDependence(train, "x1", [0.1, 0.5, 0.9]).GetLength(0) == 3);        // Plots.PartialDependence draws a panel per class
+Check(multi.VariableImportance().Mean.Length == multi.FeatureNames.Count);             // the average share over the forests
+Check(MulticlassModel.PermutationTest(train, levels, options, null, ["x1"], numPermutations: 4, numThreads: 2).PValue > 0);
 ```
 
 ## 3. Tuning by cross-validation
@@ -112,6 +115,12 @@ if (c.Rhat > 1.05)
     Console.WriteLine("not converged: raise NumBurnIn and NumSamples");
 }
 Console.Write(chains.ConvergenceDiagnostics(train).Text);               // R's text; a MulticlassModel has it too
+Console.WriteLine(chains.Glance());                                     // size, fit and convergence; SummaryValues() has R's summary() list
+AssumptionChecks noise = chains.CheckAssumptionHomoskedasticity(train, new HomoskedasticityOptions { NumPermutations = 19, Seed = 1 });   // constant variance; noise.Figure is the plot
+Console.WriteLine(string.Join("\n", noise.Tests));                      // small p-values: ExtendedOptions.Heteroskedastic
+double[] inTime = Enumerable.Range(0, train.Rows).Select(i => (double)i).ToArray();                    // rows in time; also Groups and Coordinates
+Console.WriteLine(chains.CheckAssumptionIndependence(new IndependenceOptions { Order = inTime, Tests = ["ljung_box", "durbin_watson"] })["ljung_box"]);
+Check(chains.CheckAssumptionErrorNormality()["shapiro_wilk"].PValue <= 1);
 ```
 
 ## 6. Partial dependence
@@ -182,4 +191,33 @@ double[] amount = Enumerable.Range(0, 150).Select(i =>
 using WrapperModel hurdle = WrapperModel.FitHurdle(train, amount, options, numThreads: 2);
 NamedArrays h = hurdle.Hurdle(test);                                    // mean = E(y | x) with intervals, prob_zero, positive_mean
 Check(h.Vector("prob_zero").All(p => p is >= 0 and <= 1));
+```
+
+## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+
+```csharp
+var parts = new ExtendedOptions { LinearCovariates = ["x3"], RandomIntercepts = "g" };  // the trees split on neither
+using ExtendedModel mixed = ExtendedModel.Fit(train, yTrain, options, parts, numThreads: 2);
+NamedArrays at = mixed.Predict(test);                                   // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+double slope = Bart.ColumnMeans(mixed.LinearPart().Matrix("beta"))[0];  // of x3; random_intercepts are by mixed.Groups
+Console.WriteLine($"{string.Join(", ", mixed.Groups)}: {slope}; noise {at.Vector("sd_mean")[0]}");
+double[] logTime = time.Select(v => Math.Log(v)).ToArray();                     // right censored: an accelerated failure time model
+var censoring = new ExtendedOptions { Censored = events.Select(e => e == 0).ToArray() };
+using ExtendedModel aft = ExtendedModel.Fit(x, logTime, options, censoring, numThreads: 2);
+NamedArrays curves = aft.AftSurvival(test, [5, 10, 20], logScale: true); // names as EventCurves
+string[] ordered = x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high").ToArray();
+using ExtendedModel ordinal = ExtendedModel.FitOrdinal(train, ordered, ["low", "mid", "high"], options, numThreads: 2);
+Check(ordinal.Classify(test).Length == test.Rows && curves.Matrix("survival_mean").GetLength(0) == 3);   // also ordinal.Cutpoints()
+```
+
+## 13. Bayesian causal forests
+
+R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
+
+```csharp
+BartOptions muOptions = BcfModel.DefaultOptions with { NumTrees = 50, Seed = 1, NumChains = 2 };   // R's defaults, not those of a plain model
+using BcfModel bcf = BcfModel.Fit(x, z, yObserved, muOptions, numThreads: 2);
+Console.Write(bcf.SummaryText());                                       // R's print()
+double[,] estimates = bcf.Results().Matrix("estimates");                // ATE, ATT, ATC by mean, sd, lower, upper
+Check(bcf.CausalEffects(test).Vector("cate_mean").Length == test.Rows && estimates[0, 2] < estimates[0, 3]);
 ```

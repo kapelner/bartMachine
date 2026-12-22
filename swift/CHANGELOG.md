@@ -8,11 +8,28 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- The checks of R's assumptions about the noise: `checkAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `checkAssumptionIndependence`
+  (`check_assumption_independence()`) and `checkAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
+  `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `figure` unless `plot` is false; `Plots.residuals`, which made both, is gone.
+- `summaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance` and `tidy` of R's generics, `tidy`
+  and `augment` of a causal model; `Bart.buildInfo` (`bart_machine_build_info()`).
+- With `verbose` the fits of an `ExtendedModel` and a `BcfModel` print R's messages too.
+- Multiclass models: `MulticlassModel.partialDependence` (`pd_plot()`), `MulticlassModel.variableImportance` (`investigate_var_importance()`,
+  a `MulticlassImportance`) and `MulticlassModel.permutationTest` (`cov_importance_test()`; `Bart.permutationTest` passes three or more classes on to it),
+  with their plots. `checkAssumptionErrorNormality` also for a regression that is an `ExtendedModel`.
+- `ExtendedModel` and `ExtendedOptions`: the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`,
+  `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor as the response (`fitOrdinal`, with the probit or cloglog link):
+  predictions with intervals and draws, `linearPart`, `cutpoints`, `aftSurvival` (`bart_machine_aft_survival()`), `trees`, `classify`, R's `summary`.
+- `BcfModel` and `BcfOptions`: Bayesian causal forests, R's `bart_machine_bcf()`, with given or estimated propensity scores: `results`, `fitResults`,
+  `causalEffects` at new rows, R's text (`summaryText`). Its options start from `BcfModel.defaultOptions`, which are not those of a plain model.
+- Both are saved in the model file that R reads, and `Bart.load` recognizes them (`ModelKind` has six new kinds). `SavedModel` has
+  the new cases `extended` and `bcf`, so a `switch` over it without `default` must name them.
+- `fitCv` with `verbose` also prints the messages of the model it builds, after the chosen setting, as R does.
 - **`Bart.crossValidate` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `CrossValidation.best` and
   `errors` were by the misclassification error, which `loss: .misclassification` still gives. The engine computes the errors and the best point: `l1Err`,
   `l2Err`, `rmse`, `pseudoRsq`, or `confusionMatrix` (`ConfusionMatrix`), `misclassificationError`, `brierScore`, `logLoss`; `oosError` (`errors` is the
   same), `folds`. A fold's model of a regression has one chain unless `numChains` is set, as in R (it had one per thread). A response of three or more
-  classes is refused; its codes were taken for numbers before, and also by the permutation test, variable selection and the other functions of `Bart` for
+  classes is refused; its codes were taken for numbers before, and also by variable selection and the other functions of `Bart` for
   regression and two classes.
 - `Bart.fitCv`, `BartModel.fitCv` and `MulticlassModel.fitCv`, R's `bartMachineCV()`: the model of all rows with the best setting, the table of the
   settings tried, the folds and the trials of a search (`CvFit`). `CvOptions`: the values to try, the folds, the loss, and the search (all combinations,

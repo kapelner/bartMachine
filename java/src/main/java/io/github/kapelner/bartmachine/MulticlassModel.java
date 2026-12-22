@@ -184,6 +184,7 @@ public final class MulticlassModel implements SavedModel {
                 model = new MulticlassModel(out.get(ADDRESS, 0));
                 if (run.verbose()) {
                     Native.message((buffer, size) -> (int) Native.MULTICLASS_CV_MESSAGES.invokeExact(o, m, cv, found, buffer, size));
+                    Native.message((buffer, size) -> (int) Native.MULTICLASS_FIT_MESSAGES.invokeExact(k, m, buffer, size));
                 }
             } finally {
                 copied = Results.take(found);
@@ -427,6 +428,87 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
+     * Partial dependence of the class probabilities on a feature (R's {@code pd_plot()}): the averages over the rows of the data when the feature has each
+     * of the values. {@link Plots#multiclassPartialDependence} draws them.
+     *
+     * @param data the data to average over, such as the training data
+     * @param feature one of {@link #featureNames()}
+     * @param values the values
+     * @param numThreads the most threads the engine uses
+     * @return by class, a matrix with a row per value and a column per draw
+     */
+    public Map<String, Matrix> partialDependence(DataTable data, String feature, double[] values, int numThreads) {
+        int at = features.indexOf(feature);
+        if (at < 0) {
+            throw new IllegalArgumentException("the model has no feature \"" + feature + "\"; it has " + features);
+        }
+        int block = BartModel.checkedSize(values.length, numDraws);
+        double[] out;
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment v = arena.allocateFrom(JAVA_DOUBLE, values.length == 0 ? new double[1] : values);
+            out = results(data, BartModel.checkedSize(block, classLabels.size()), (model, table, to) ->
+                    (int) Native.MULTICLASS_PARTIAL_DEPENDENCE.invokeExact(model, table, at, v, values.length, threads(numThreads), to));
+        }
+        Map<String, Matrix> averages = new LinkedHashMap<>();
+        for (int k = 0; k < classLabels.size(); k++) {
+            averages.put(classLabels.get(k), new Matrix(values.length, numDraws, Arrays.copyOfRange(out, block * k, block * (k + 1))));
+        }
+        return averages;
+    }
+
+    /**
+     * How much every forest of the model uses each feature (R's {@code investigate_var_importance()} of a multiclass model, which fits no other models).
+     * A loaded model has it too.
+     *
+     * @param countTrees whether to count the trees that use a feature instead of the splits on it
+     * @return the shares by forest and their average
+     */
+    public MulticlassImportance variableImportance(boolean countTrees) {
+        Results r = use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.MULTICLASS_INCLUSION.invokeExact(model, countTrees ? 1 : 0, out));
+                return Results.take(out.get(ADDRESS, 0));
+            }
+        });
+        String suffix = method == MulticlassOptions.Method.SEQUENTIAL ? " vs later" : "";
+        List<String> forests = Arrays.stream(r.integers("forest_class")).mapToObj(k -> classLabels.get(k) + suffix).toList();
+        return new MulticlassImportance(features, forests, r.matrix("by_forest"), r.get("mean"));
+    }
+
+    /**
+     * R's {@code cov_importance_test()} for three or more classes: compares the in-sample multiclass Brier score of the model of the data with those of models of
+     * permuted data. R has no early stop here.
+     *
+     * @param data the predictors
+     * @param response {@link Response#classes(String[])} of three or more classes
+     * @param options the settings of the fits
+     * @param multiclassOptions the method and its settings
+     * @param columns the columns whose rows are permuted together; empty to permute the response instead
+     * @param numPermutations the number of models of permuted data (100 in R)
+     * @param run the number of threads and the progress function
+     * @return the scores and the p-value; the smaller a score, the better the fit
+     */
+    public static PermutationTest permutationTest(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions,
+            List<String> columns, int numPermutations, RunOptions run) {
+        PermutationTest[] result = new PermutationTest[1];
+        build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
+            int numColumns = columns.size();
+            MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, numColumns));
+            for (int i = 0; i < numColumns; i++) {
+                at.setAtIndex(JAVA_INT, i, data.indexOf(columns.get(i)));
+            }
+            MemorySegment fit = arena.allocate(JAVA_DOUBLE);
+            MemorySegment permuted = arena.allocate(JAVA_DOUBLE, Math.max(1, numPermutations));
+            MemorySegment p = arena.allocate(JAVA_DOUBLE);
+            Native.call(() -> (int) Native.MULTICLASS_PERMUTATION_TEST.invokeExact(table, codes, labels, k, o, m, at, numColumns, numPermutations,
+                    run.numThreads(), stub, MemorySegment.NULL, fit, permuted, p), progress);
+            result[0] = new PermutationTest(fit.get(JAVA_DOUBLE, 0), permuted.toArray(JAVA_DOUBLE), p.get(JAVA_DOUBLE, 0));
+        });
+        return result[0];
+    }
+
+    /**
      * Central intervals of the probability of every class.
      *
      * @param data new data
@@ -531,6 +613,23 @@ public final class MulticlassModel implements SavedModel {
      */
     public String summary() {
         return use(model -> Native.text((buffer, size) -> (int) Native.MULTICLASS_SUMMARY.invokeExact(model, buffer, size)));
+    }
+
+    /**
+     * The list that R's {@code summary()} returns: {@code n}, {@code num_trees}, {@code num_burn_in}, {@code num_samples}, {@code time_to_build} and,
+     * unless the model was loaded, {@code confusion_matrix} ((K + 1) x (K + 1)).
+     *
+     * @return the numbers behind {@link #summary()}
+     */
+    public SummaryValues summaryValues() {
+        Results values = use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.MULTICLASS_SUMMARY_VALUES.invokeExact(model, out));
+                return Results.take(out.get(ADDRESS, 0));
+            }
+        });
+        return new SummaryValues(Bart.engineVersion(), "multiclass", null, classLabels, method.name().toLowerCase(java.util.Locale.ROOT), values);
     }
 
     /**

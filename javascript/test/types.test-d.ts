@@ -1,5 +1,5 @@
 // Checked by `npm run test:types`: the declarations accept what the guide shows and refuse what is wrong
-import bart, { fit, load, fromBytes, crossValidate, permutationTest, selectVariables, defaultOptions, Matrix, BartError, type BartMachine, type HurdleModel } from "../lib/index.js";
+import bart, { fit, load, fromBytes, crossValidate, permutationTest, selectVariables, defaultOptions, Matrix, BartError, type AssumptionCheck, type BartMachine, type HurdleModel } from "../lib/index.js";
 
 async function uses(): Promise<void> {
   const controller = new AbortController();
@@ -82,7 +82,11 @@ async function multiclass(): Promise<void> {
   const draws: [number, number, number] = (await model.posterior({ a: [1] })).dims;
   const any = await fit({ a: [1, 2, 3] }, ["x", "y", "z"], { method: "probit", referenceClass: "x" });
   const text: string = model.summary();
-  void [text, p, draws, any, model.classes, model.referenceClass];
+  const share: number = model.varImportance({ countTrees: true }).byForest.get(0, 0);
+  const pd: [number, number, number] = (await model.partialDependence({ a: [1] }, "a", [1, 2])).dims;
+  const drawn: number = (await bart.plots.partialDependence(model, { a: [1] }, "a", [1, 2], { confLevel: 0.9 })).description.length;
+  const tested: number = (await bart.permutationTest({ a: [1, 2, 3] }, ["x", "y", "z"], { method: "sequential", columns: "a", numPermutations: 9 })).pValue;
+  void [text, p, draws, any, model.classes, model.referenceClass, share, pd, drawn, tested];
 }
 
 async function studies(): Promise<void> {
@@ -108,6 +112,25 @@ async function studies(): Promise<void> {
   // @ts-expect-error there is no such search
   await bart.fitCv(x, [1, 2, 3], { search: "genetic" });
   void [best, wrong, sigsqs, trials, names, share, model.splitCounts({ countTrees: true })];
+}
+
+async function extended(): Promise<void> {
+  const x = { a: [1, 2, 3], b: [1, 2, 3], g: ["u", "v", "u"] };
+  const model = await bart.fitExtended(x, [1, 2, 3], { linearCovariates: ["a"], randomIntercepts: "g", yUpper: [1, 3, Infinity], heteroskedastic: true, seed: 1 });
+  const sd: Float64Array | Matrix = (await model.predict(x, { keepDraws: true, confLevel: 0.9, verbose: true })).sd_mean;
+  const survival = await model.aftSurvival(x, [1, 2], { logScale: false, horizon: 2 });
+  const ordinal = await bart.fitOrdinal(x, ["lo", "mid", "hi"], ["lo", "mid", "hi"], { link: "cloglog", numTrees: 10 });
+  const cut: number = ordinal.cutpoints().get(0, 0);
+  const shares: Record<string, number> = model.trees().inclusionProportions();
+  const forest = await bart.fitBcf(x, [0, 1, 1], [1, 2, 3], { numEffectTrees: 10, effectK: 2, propensity: [0.4, 0.5, 0.6] });
+  const effects = await forest.predict(x, { propensity: [0.4, 0.5, 0.6] });
+  const any = await load("model.bart");
+  if (any instanceof bart.BcfModel) void any.estimates().estimate;
+  // @ts-expect-error there is no such link
+  await bart.fitOrdinal(x, ["lo"], ["lo"], { link: "logit" });
+  // @ts-expect-error the linear part is fitExtended's
+  await fit(x, [1, 2, 3], { linearCovariates: ["a"] });
+  void [sd, survival, cut, shares, effects, await ordinal.predictClass(x)];
 }
 
 async function refused(): Promise<void> {
@@ -140,4 +163,22 @@ async function refused(): Promise<void> {
   await bart.fitHurdle([[1]], [1], { numTimePoints: 3 });
   void mean;
 }
-void [uses, diagnostics, studies, refused];
+async function checks() {
+  const model = (await fit([[1]], [1])) as BartMachine;
+  const check: AssumptionCheck = await model.checkAssumptionHomoskedasticity([[1]], { tests: ["white", "bart"], residuals: "out_of_fold", kFolds: 4, seed: 1 });
+  const p: number = check.table[0].p_value;
+  await model.checkAssumptionIndependence({ order: [1], groups: ["a"], coordinates: [[1, 2]], tests: "morans_i", onProgress: () => true });
+  const residuals: Float64Array = model.checkAssumptionErrorNormality({ plot: false }).residuals;
+  const drawn: number | undefined = (await model.checkAssumptionHomoskedasticity([[1]], { heteroPlot: "ys", plot: true })).figure?.png().length;
+  const term: string = model.tidy({ type: "trees" })[0].term;
+  const rsq: number | undefined = model.glance()["r.squared"];
+  const rhat: number | undefined = model.summaryValues().rhat;
+  const causal = await bart.fitCausal([[1]], [1], [1]);
+  const low: number = causal.tidy({ confLevel: 0.8 })[0]["conf.low"];
+  const cate = causal.augment([[1]], [1])[0][".cate"];
+  const kernels: string = bart.buildInfo().kernels;
+  // @ts-expect-error there is no such test
+  await model.checkAssumptionHomoskedasticity([[1]], { tests: "ljung_box" });
+  void [p, residuals, drawn, term, rsq, rhat, low, cate, kernels];
+}
+void [uses, diagnostics, studies, extended, checks, refused];

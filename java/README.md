@@ -35,7 +35,8 @@ if (Bart.load(Path.of("causal.bart")) instanceof WrapperModel loaded) {
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.fit` or `MulticlassModel.fit`), as in R's `bartMachine()`, whose file
-holds its class labels.
+holds its class labels. It has R's other studies too: `partialDependence` (drawn with a panel per
+class by `Plots.partialDependence`), `variableImportance` by forest, and `MulticlassModel.permutationTest`.
 
 - [The guide](docs/guide.md): a worked regression, classification, missing values, variable selection, cross-validation, partial dependence,
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
@@ -43,6 +44,22 @@ holds its class labels.
   numbers, in Java (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
 - The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.3.0-javadoc.jar` (and its pages under `target/`).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
+
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.load` reads their files too.
+
+```java
+ExtendedOptions parts = ExtendedOptions.builder().linearCovariates("age").randomIntercepts("clinic").build();
+ExtendedModel mixed = ExtendedModel.fit(x, Response.numeric(y), options, parts, RunOptions.defaults());
+double[] mean = mixed.predict(newData, 0.95, false, RunOptions.defaults()).get("mean");
+BartOptions forest = BcfModel.defaultOptions().toBuilder().seed(1).build();     // R's defaults for causal forests: 200 trees
+BcfModel bcf = BcfModel.fit(x, treatment, y, forest, BcfOptions.defaults(), RunOptions.defaults());
+Matrix effects = bcf.results().matrix("estimates");                  // ATE, ATT, ATC by mean, sd, lower, upper
+```
+
+`ExtendedModel.fitOrdinal` takes the labels in their order, and `aftSurvival` gives the survival curves of a censored model.
 
 ## Cross-validation as in R, and R's messages
 
@@ -58,6 +75,23 @@ try (CvFit<BartModel> tuned = BartModel.fitCv(x, Response.numeric(y), options, t
 
 `Bart.crossValidate` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.selectVariablesCv` is
 `var_selection_by_permute_cv()`. `RunOptions.withVerbose(true)` prints R's messages and warnings; without it nothing is printed.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it. The checks of homoskedasticity and normality also make R's plot of the
+residuals, `figure` of the result, unless `plot` is false.
+
+```java
+AssumptionChecks checks = model.checkAssumptionHomoskedasticity(x, HomoskedasticityOptions.defaults().withSeed(1), RunOptions.defaults());
+double p = checks.test("white").pValue();                           // and breusch_pagan, bart
+model.checkAssumptionIndependence(IndependenceOptions.defaults().withGroups(clinic), RunOptions.defaults());   // or withOrder, withCoordinates
+model.checkAssumptionErrorNormality();
+Glance row = model.glance();                                        // rmse, rSquared, rhat, ...
+List<FeatureUse> use = model.tidy(false);                           // how much the trees use every feature
+```
+
+`summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 
 ## Indexing
 

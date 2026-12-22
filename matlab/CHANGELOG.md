@@ -5,6 +5,23 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- The assumptions about the noise: `checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', ..., 'Groups', ..., 'Coordinates', ...)` and
+  `checkAssumptionErrorNormality(model)` of a fitted regression (R's `check_assumption_*()`). The checks of the variance and of normality
+  draw R's plots of the residuals (`'Plot', false`: they do not); `plotErrorAssumptions`, which drew both, is gone.
+- The numbers of R's `summary()`, `summaryValues`, of plain, multiclass and extended models; R's `tidy` and `glance`; `tidy` and `augment` of a causal model and a causal forest;
+  `bartmachine.buildInfo` (R's `bart_machine_build_info()`).
+- More than two classes: `partialDependence`, `plotPartialDependence` and `varImportance` of a `MulticlassModel`, and `bartmachine.permutationTest` (R's `pd_plot()`,
+  `investigate_var_importance()` and `cov_importance_test()`).
+- `plotYVsYhat` also of an `ExtendedModel` that is a regression.
+- `'Verbose'`, true of `fitExtended`, `fitOrdinal` and `fitBcf` prints R's lines too.
+- `bartmachine.fitExtended` and `bartmachine.fitOrdinal`:
+  the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
+  `heteroskedastic`, or an ordered factor (probit or cumulative cloglog): a `bartmachine.ExtendedModel` with `predict`,
+  `predictClass`, `linearPart`, `cutpoints`, `aftSurvival`, `treeModel`, `summary`, `fitResults`. Changed: `bartmachine.fit` of an ordinal categorical of more
+  than two categories makes such a model, as R of an ordered factor, and no longer a `MulticlassModel`.
+- Bayesian causal forests, R's `bart_machine_bcf()`: `bartmachine.fitBcf`: a `bartmachine.BcfModel` with `predict`, `estimates`, `summary`,
+  `summaryText`, `fitResults`. `bartmachine.load` reads these files too (kinds 30 to 35).
+- `bartmachine.fitCv` with `'Verbose'`, true also prints what R prints of the model that it builds with the chosen setting.
 - `bartmachine.crossValidate` is now R's `k_fold_cv()`: besides `Points` and `Predictions` the result has `Folds`, R's errors by point (`L1_err`, `L2_err`,
   `rmse`, `PseudoRsq`; or `Classes`, `confusion_matrix`, `misclassification_error`, `brier_score`, `log_loss`), `oos_error` and `Best`, with the
   options `'Loss'` (`'brier'` by default) and `'ProbRule'`. Changed: without `'NumChains'` a fold's model of a regression has one chain, as in R, instead

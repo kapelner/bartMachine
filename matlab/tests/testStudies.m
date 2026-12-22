@@ -203,9 +203,22 @@ end
 function fitCvPrints(kind)
 ref = reference(kind);
 o = [ref.options, gridOf(kind), {'NumThreads', threadsOf(), 'Verbose', true}];
-sameText([kind '.cv'], evalc('[~, ~] = bartmachine.fitCv(ref.X, ref.y, o{:});'));
-o = [o, {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'Search', 'random', 'SearchBudget', 3}];
-sameText([kind '.cv_random'], evalc('[~, ~] = bartmachine.fitCv(ref.X, ref.y, o{:});'));
+cases = {'cv', {}; 'cv_random', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'Search', 'random', 'SearchBudget', 3}};
+for i = 1:2
+    cv = [];
+    text = evalc('[~, cv] = bartmachine.fitCv(ref.X, ref.y, o{:}, cases{i, 2}{:});');
+    % R's lines about the settings, and then what R prints of the model with the chosen one
+    cuts = cv.CvStats.num_cuts(1);
+    if isnan(cuts), cuts = 0; end
+    best = {'NumTrees', cv.CvStats.num_trees(1), 'NumCuts', cuts, 'Verbose', true};
+    fitted = evalc('bartmachine.fit(ref.X, ref.y, ref.options{:}, best{:});');
+    sameText([kind '.' cases{i, 1}], withoutEnd(text, fitted));
+end
+end
+
+function text = withoutEnd(text, last)
+assert(~isempty(last) && numel(text) > numel(last) && strcmp(text(end - numel(last) + 1:end), last), 'the text does not end with that of the fit: %s', text);
+text = text(1:end - numel(last));
 end
 
 function fitCvRefusals()
@@ -374,7 +387,7 @@ grid = {'NumTreesCvs', [5 10], 'KCvs', [1 2], 'NumFolds', 3};
 for threads = [1 3]
     [model, cv] = deal([]);
     text = evalc('[model, cv] = bartmachine.fitCv(X, y, options{:}, grid{:}, ''NumThreads'', threads, ''Verbose'', true);');
-    sameText('multiclass.cv', text);
+    sameText('multiclass.cv', withoutEnd(text, sprintf('%s\n', messageOf('multiclass.fit'))));
     assert(isa(model, 'bartmachine.MulticlassModel') && isempty(cv.CvTrials));
     sameAll('multiclass', 'cv', foundBy(cv, predictionOf(model, X)));
 end

@@ -98,9 +98,14 @@ final class Model
         $out = Library::ffi()->new('bart_model*');
         Bart::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
             $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)),
-            static fn (CData $table, CData $o) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
-                Library::ffi()->bart_fit_messages($table, FFI::addr($o), $response->labels[1] ?? null, (int) $response->integers, $buffer, $size)));
+            static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $response, $verbose));
         return new self($out, $response->labels);
+    }
+
+    private static function printFitMessages(CData $table, CData $o, Response $response, bool $verbose): void
+    {
+        Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
+            Library::ffi()->bart_fit_messages($table, FFI::addr($o), $response->labels[1] ?? null, (int) $response->integers, $buffer, $size));
     }
 
     /**
@@ -143,7 +148,13 @@ final class Model
             $results = new Results($stats);
         }
         unset($keep, $keepToo);
-        return CvFit::of($model, $results);
+        $fit = CvFit::of($model, $results);
+        if ($verbose) { // R's order: the settings, the chosen one, the messages of its model
+            [$best, $keep] = ($options ?? new Options())->withBest($fit->cvStats, !$response->isClassification())->forCall($data, $response->isClassification());
+            $data->use(static fn (CData $table) => self::printFitMessages($table, $best, $response, true));
+            unset($keep);
+        }
+        return $fit;
     }
 
     /**
@@ -439,6 +450,178 @@ final class Model
         $zero = $names === null ? null : (string) $names[0];
         $model = $this->handle();
         return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRule, $buffer, $size));
+    }
+
+    /**
+     * The list that R's summary() returns, unrounded: the numbers behind summary().
+     *
+     * @param float $probRule as for summary()
+     */
+    public function summaryValues(float $probRule = 0.5): SummaryValues
+    {
+        return SummaryValues::of($this->isClassification ? 'classification' : 'regression',
+            $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_summary_values($model, $probRule, $out)));
+    }
+
+    /** R's generics::glance(): the size, fit and convergence of the model in one row. */
+    public function glance(): Glance
+    {
+        return $this->summaryValues()->glance();
+    }
+
+    /**
+     * R's generics::tidy(): how much the trees use every feature, the most used first.
+     *
+     * @param bool $countTrees whether to count the trees that split on a feature (R's type = "trees") instead of the splits
+     * @return list<FeatureUse>
+     */
+    public function tidy(bool $countTrees = false): array
+    {
+        $shares = array_values($this->inclusionProportions($countTrees));
+        $counts = $this->splitCounts($countTrees);
+        $rows = [];
+        foreach ($this->featureNames as $j => $name) {
+            $rows[] = new FeatureUse($name, $shares[$j], (int) array_sum(array_column($counts, $j)));
+        }
+        usort($rows, static fn (FeatureUse $a, FeatureUse $b): int => $b->inclusionProportion <=> $a->inclusionProportion); // stable: ties in the features' order
+        return $rows;
+    }
+
+    /**
+     * R's check_assumption_homoskedasticity(): tests whether the noise has the same variance everywhere. breusch_pagan sees a variance that changes linearly
+     * with the predictors, white one that changes with the mean, and bart, a permutation test of a BART model of the squared residuals, one that depends on
+     * the predictors in any way. The result has R's plot, the residuals against the fitted values. If a test rejects, a model with
+     * ExtendedOptions::$heteroskedastic may give better intervals. Only for a regression that was fitted in this script.
+     *
+     * @param DataTable $training the data the model was fitted to
+     * @param list<string> $tests R's names of the tests to run; empty: all three
+     * @param int $numFolds 0 for the in-sample residuals (R's default); else the residuals are the out-of-fold ones of so many folds (R's residuals =
+     *     "out_of_fold", k_folds), with which the tests reject too often
+     * @param int $numPermutations of the test bart: the number of permuted fits
+     * @param int $numTrees of the test bart: the number of trees of its models
+     * @param ?int $seed the seed of the folds and of the test bart; null for a fresh one
+     * @param string $heteroPlot what the residuals are drawn against: 'yhats', the fitted values, or 'ys', the response
+     * @param bool $plot whether the result has the figure
+     * @param ?callable(float): mixed $progress as for fit()
+     */
+    public function checkAssumptionHomoskedasticity(
+        DataTable $training,
+        array $tests = [],
+        int $numFolds = 0,
+        int $numPermutations = 50,
+        int $numTrees = 20,
+        ?int $seed = null,
+        string $heteroPlot = 'yhats',
+        bool $plot = true,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+    ): AssumptionChecks {
+        if (!in_array($heteroPlot, ['yhats', 'ys'], true)) {
+            throw new \InvalidArgumentException("heteroPlot must be 'yhats' or 'ys', not '$heteroPlot'");
+        }
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        $codes = AssumptionChecks::codes($tests);
+        $given = $seed === null ? null : Native::ints([$seed]);
+        $out = $ffi->new('bart_results*');
+        $training->use(static fn (CData $table) => Native::run(static fn (?CData $callback): int => $ffi->bart_check_homoskedasticity($model, $table, $codes,
+            count($tests), $numFolds, $numPermutations, $numTrees, $given, Native::threads($numThreads), $callback, null, FFI::addr($out)), $progress, $timeLimit));
+        $checks = AssumptionChecks::of(new Results($out));
+        if (!$plot) {
+            return $checks;
+        }
+        $fitted = $heteroPlot === 'yhats'; // the response is the sum of the fitted values and the residuals
+        $x = $fitted ? $checks->fitted : array_map(static fn (float $a, float $b): float => $a + $b, $checks->fitted, $checks->residuals);
+        return $checks->with(Plots::residualsVs($x, $checks->residuals, $fitted));
+    }
+
+    /**
+     * R's check_assumption_independence(): tests whether the noise of different rows is independent, along an order of the rows, groups of them or their
+     * places; give at least one. If a test rejects: for groups, fit with ExtendedOptions::$randomIntercepts; for an order or places, add them to the
+     * predictors. Only for a regression that was fitted in this script.
+     *
+     * @param ?list<int|float> $order a number per training row, such as a time, for the tests ljung_box, durbin_watson and bart_order; ties keep the order of
+     *     the rows
+     * @param ?list<string|int> $groups the group of every training row, for the tests groups and bart_groups; the groups are sorted, texts by their bytes
+     * @param ?list<list<int|float>> $coordinates the place of every training row, a list of numbers per row, for the tests morans_i and bart_coordinates; scale
+     *     them first if their units differ
+     * @param list<string> $tests R's names of the tests to run; empty: every one that the structures given allow
+     * @param int $maxLag the largest lag of ljung_box; 0: the smaller of 10 and a fifth of the rows
+     * @param int $kNeighbors the number of nearest neighbours of a row in morans_i
+     * @param int $numPermutations of durbin_watson, groups and morans_i, which are cheap
+     * @param int $bartPermutations the permuted fits of each BART test
+     * @param int $numTrees the trees of the BART models of the residuals
+     * @param ?int $seed the seed of the permutations and of the BART tests; null for a fresh one
+     * @param ?callable(float): mixed $progress as for fit()
+     */
+    public function checkAssumptionIndependence(
+        ?array $order = null,
+        ?array $groups = null,
+        ?array $coordinates = null,
+        array $tests = [],
+        int $maxLag = 0,
+        int $kNeighbors = 8,
+        int $numPermutations = 199,
+        int $bartPermutations = 39,
+        int $numTrees = 20,
+        ?int $seed = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+    ): AssumptionChecks {
+        $model = $this->handle();
+        $n = $this->numRows(); // 0 for a loaded model, which the engine refuses with its reason
+        foreach (['order' => $order, 'groups' => $groups, 'coordinates' => $coordinates] as $what => $values) {
+            if ($n > 0 && $values !== null && count($values) !== $n) {
+                throw new \InvalidArgumentException("$what must have a value per training row, $n, not " . count($values));
+            }
+        }
+        $by = $order === null ? null : Native::doubles(array_values($order));
+        $codes = null;
+        if ($groups !== null) {
+            $sorted = array_keys(array_flip($groups));
+            sort($sorted, array_filter($groups, is_string(...)) === [] ? SORT_NUMERIC : SORT_STRING);
+            $codeOf = array_flip($sorted);
+            $codes = Native::ints(array_map(static fn (string|int $g): int => $codeOf[$g], array_values($groups)));
+        }
+        $dimensions = $coordinates === null || $coordinates === [] ? 0 : count(reset($coordinates));
+        $flat = [];
+        for ($j = 0; $j < $dimensions; $j++) {
+            foreach ($coordinates as $place) {
+                $flat[] = count($place) === $dimensions ? array_values($place)[$j]
+                    : throw new \InvalidArgumentException('every place must have the same number of coordinates');
+            }
+        }
+        $at = $coordinates === null ? null : Native::doubles($flat);
+        $which = AssumptionChecks::codes($tests);
+        $given = $seed === null ? null : Native::ints([$seed]);
+        $out = $this->ffi->new('bart_results*');
+        Native::run(fn (?CData $callback): int => $this->ffi->bart_check_independence($model, $by, $codes, $at, $dimensions, $which, count($tests), $maxLag,
+            $kNeighbors, $numPermutations, $bartPermutations, $numTrees, $given, Native::threads($numThreads), $callback, null, FFI::addr($out)), $progress,
+            $timeLimit);
+        return AssumptionChecks::of(new Results($out));
+    }
+
+    /**
+     * R's check_assumption_error_normality(): the Shapiro-Wilk test of the residuals and the t-test of their mean being zero, with R's plot, the
+     * normal QQ plot of the residuals. Only for a regression that was fitted in this script.
+     *
+     * @param bool $plot whether the result has the figure
+     */
+    public function checkAssumptionErrorNormality(bool $plot = true): AssumptionChecks
+    {
+        $checks = AssumptionChecks::of($this->take(fn (CData $model, CData $out): int => $this->ffi->bart_check_error_normality($model, $out)));
+        return $plot ? $checks->with(Plots::residualsQq($checks->residuals)) : $checks;
+    }
+
+    /** @param callable(CData, CData): int $call gets the model and where the results go */
+    private function take(callable $call): Results
+    {
+        $model = $this->handle();
+        $out = $this->ffi->new('bart_results*');
+        Native::check($call($model, FFI::addr($out)));
+        return new Results($out);
     }
 
     /** The number of rows of the training data of a model of fit(); 0 for a model that was loaded. */

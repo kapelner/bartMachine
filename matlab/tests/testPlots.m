@@ -105,10 +105,12 @@ drawn(fig, ax, 4, 'convergence');
 drawn(fig, ax, 3, 'convergence of a classification');
 [fig, ax] = model.plotConvergenceDiagnostics({'treeDepths'});
 drawn(fig, ax, 1, 'one convergence plot');
-[fig, ax] = model.plotErrorAssumptions(X, y);
-drawn(fig, ax, 2, 'error assumptions');
-[fig, ax] = model.plotErrorAssumptions(X, y, 'Against', 'response');
-drawn(fig, ax, 2, 'error assumptions against y');
+[~, fig, ax] = model.checkAssumptionErrorNormality();
+drawn(fig, ax, 1, 'the normality of the errors');
+[~, fig, ax] = model.checkAssumptionHomoskedasticity(X, 'Tests', 'white');
+drawn(fig, ax, 1, 'the variance of the errors');
+[~, fig, ax] = model.checkAssumptionHomoskedasticity(X, 'Tests', 'white', 'HeteroPlot', 'ys');
+drawn(fig, ax, 1, 'the variance of the errors against y');
 [fig, ax] = model.plotYVsYhat(X, y);
 assert(~isempty(regexp(strjoin(cellstr(get(get(ax, 'Title'), 'String'))', ' '), 'Fitted', 'once')));
 drawn(fig, ax, 1, 'y against its fit');
@@ -160,7 +162,8 @@ assert(record.NumIterations == 0 && isempty(record.Sigsqs) && isempty(record.Acc
 expectError(@() loaded.plotConvergenceDiagnostics(), '.', 'bartmachine:invalid');
 [fig, ax] = loaded.plotSigsqsHistogram();  % the draws are in the file
 drawn(fig, ax, 1, 'sigma^2 of a loaded model');
-expectError(@() classifier.plotErrorAssumptions(X, y), 'regression');
+expectError(@() classifier.checkAssumptionErrorNormality(), 'regression');
+expectError(@() classifier.checkAssumptionHomoskedasticity(X), 'regression');
 expectError(@() classifier.plotYVsYhat(X, y), 'regression');
 expectError(@() classifier.plotSigsqsHistogram(), 'regression');
 expectError(@() model.plotConvergenceDiagnostics({'trees'}), 'no plot');

@@ -1,0 +1,217 @@
+classdef ExtendedModel < handle
+    %bartmachine.ExtendedModel A model whose sampler does more than the trees: a linear part, random intercepts, a censored or ordinal response,
+    %   heteroskedastic noise (R: bartMachine with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an ordered factor).
+    %   Made by bartmachine.fitExtended, bartmachine.fitOrdinal, bartmachine.load and bartmachine.fromBytes. New data are as for bartmachine.BartMachine,
+    %   but columns are always found by name (those of a matrix are x1, x2, ...), and must include those that the trees do not split on. A model is a
+    %   handle; DELETE gives its memory back.
+    %
+    %   ExtendedModel properties:
+    %     Kind             - 'ordinal', 'heteroskedastic', 'random_intercepts', 'linear_part' or 'censored': the first that applies
+    %     Classes          - of an ordinal response the levels, from the lowest; of a classification the two classes, that whose probability is
+    %                        predicted last; [] for a regression. The file holds them, as texts
+    %     Classification, Ordinal, Censored, Heteroskedastic - what the model is
+    %     LinearCovariates - the names of the columns that enter linearly
+    %     RandomIntercepts - the name of the column of the groups ('': none), and Groups
+    %     NumSamples       - the number of posterior draws
+    %
+    %   ExtendedModel methods:
+    %     predict      - the response, its intervals and draws, the standard deviation of the noise, the probabilities of the levels
+    %     predictClass - the class of each row
+    %     linearPart   - the draws of the coefficients, the intercepts and their variance (R's get_linear_part)
+    %     cutpoints    - ordinal: the draws of the cut points of the latent variable (R's get_cutpoints)
+    %     aftSurvival  - censored: survival curves (R's bart_machine_aft_survival)
+    %     treeModel    - the trees as a bartmachine.BartMachine, for what is asked about trees
+    %     summary      - R's summary() text of the model (disp shows it)
+    %     fitResults   - what only fitting gives (empty after loading)
+    %     toBytes, save - the model for a file, which R and every language read
+
+    properties (SetAccess = private)
+        Kind
+        Classes
+        Classification
+        Ordinal
+        Censored
+        Heteroskedastic
+        LinearCovariates
+        RandomIntercepts
+        Groups
+        NumSamples
+    end
+    properties (Hidden, SetAccess = private)
+        Id = 0
+    end
+
+    methods
+        function obj = ExtendedModel(id, classes)
+            %EXTENDEDMODEL For the functions of the toolbox: use bartmachine.fitExtended, fitOrdinal, load or fromBytes.
+            info = bartmachine.internal.bartmex('xinfo', id);
+            obj.Id = id;
+            obj.Kind = bartmachine.internal.utf8text(info.kind_name);
+            obj.Classification = info.classification;
+            obj.Ordinal = info.ordinal;
+            obj.Censored = info.censored;
+            obj.Heteroskedastic = info.heteroskedastic;
+            obj.NumSamples = info.num_samples;
+            obj.LinearCovariates = bartmachine.internal.utf8text(info.linear_covariates);
+            obj.RandomIntercepts = bartmachine.internal.utf8text(info.random_intercepts);
+            obj.Groups = bartmachine.internal.utf8text(info.groups);
+            obj.Classes = [];
+            if nargin > 1 && ~isempty(classes)
+                obj.Classes = reshape(classes, 1, []);
+            elseif ~isempty(info.labels)
+                labels = bartmachine.internal.utf8text(info.labels);
+                if info.classification, labels = labels([2 1]); end  % the engine has that of the class coded 1 first
+                obj.Classes = labels;
+            end
+        end
+
+        function delete(obj)
+            %DELETE Gives the memory of the model back. The model cannot be used afterwards.
+            if obj.Id ~= 0
+                bartmachine.internal.bartmex('xfree', obj.Id);
+            end
+        end
+
+        function r = predict(obj, X, varargin)
+            %PREDICT What the model predicts at the rows of X, a struct:
+            %     mean, lower, upper   the response, the probability of Classes(2) or the latent mean of an ordinal model, and its credible interval
+            %     prediction_lower, prediction_upper, sd_mean   regression: the interval of a new response, and the posterior mean of the standard deviation
+            %                          of the noise
+            %     class_probs, class   ordinal: rows x levels, and the most probable level by its number in Classes, from 1
+            %     draws, sd_draws, class_draws   with 'KeepDraws', true: rows x draws, and for an ordinal model rows x draws x levels
+            %   'ConfLevel' is 0.95 by default. 'NumThreads'; 'Verbose', true warns of columns and levels that the training data did not have. A group that
+            %   the training data did not have has the intercept 0, and the variance of the intercepts as further noise.
+            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'KeepDraws', false, 'NumThreads', [], 'Verbose', false));
+            data = bartmachine.internal.newData(obj.Id, X, [], call.Verbose);
+            r = bartmachine.internal.bartmex('xpredict', obj.Id, data, double(call.ConfLevel), logical(call.KeepDraws), call.NumThreads);
+            if isfield(r, 'class_draws'), r.class_draws = reshape(r.class_draws, size(r.class_probs, 1), obj.NumSamples, []); end
+            r = classesFromOne(r);
+        end
+
+        function labels = predictClass(obj, X, varargin)
+            %PREDICTCLASS The class of each row: the most probable level of an ordinal model; else Classes(2) where its probability is above 'ProbRule' (0.5).
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRule', 0.5, 'Verbose', false));
+            if isempty(obj.Classes), bartmachine.internal.fail('the model is a regression'); end
+            r = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
+            if obj.Ordinal, which = r.class; else, which = 1 + (r.mean > call.ProbRule); end
+            labels = reshape(obj.Classes(which), [], 1);
+        end
+
+        function r = linearPart(obj)
+            %LINEARPART R's get_linear_part(): a struct with what the model has of beta (draws x linear covariates, per unit of each), random_intercepts
+            %   (draws x groups) and tau_sq (the variance of the intercepts), on the scale of the response (of the probit for classes).
+            r = bartmachine.internal.bartmex('xlinear_part', obj.Id);
+        end
+
+        function c = cutpoints(obj)
+            %CUTPOINTS Ordinal: the draws of the cut points of the latent variable, draws x (levels - 1).
+            r = bartmachine.internal.bartmex('xcutpoints', obj.Id);
+            c = r.cutpoints;
+        end
+
+        function r = aftSurvival(obj, X, times, varargin)
+            %AFTSURVIVAL R's bart_machine_aft_survival(): the survival curves of an accelerated failure time model, a censored model of the logarithm of the time.
+            %   r = AFTSURVIVAL(model, X, times) at the rows of X and increasing times: times, survival_mean, survival_lower, survival_upper (times x rows),
+            %   median_estimate, rmst_mean, ... as predict of bartmachine.fitSurvival, and the averages over the rows. Options:
+            %     'LogScale'   false if the model is of the time itself (true)
+            %     'Horizon'    of the restricted mean survival time (the last time)
+            %     'ConfLevel' (0.95), 'KeepDraws' (false; true adds median and rmst, rows x draws), 'NumThreads', 'Verbose'
+            call = bartmachine.internal.ownOptions(varargin, struct('LogScale', true, 'Horizon', NaN, 'ConfLevel', 0.95, 'KeepDraws', false, ...
+                                                                    'NumThreads', [], 'Verbose', false));
+            data = bartmachine.internal.newData(obj.Id, X, [], call.Verbose);
+            r = bartmachine.internal.bartmex('xaft', obj.Id, data, double(times(:)), logical(call.LogScale), double(call.Horizon), double(call.ConfLevel), ...
+                                             logical(call.KeepDraws), call.NumThreads);
+        end
+
+        function [fig, ax] = plotYVsYhat(obj, X, y, varargin)
+            %PLOTYVSYHAT The fitted against the actual values of a regression (R: plot_y_vs_yhat), with the options of plotYVsYhat of a bartmachine.BartMachine.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Intervals', 'none', 'ConfLevel', 0.95, 'InSample', true));
+            if obj.Ordinal || obj.Classification, bartmachine.internal.fail('the plot of y against its fit is for regression models'); end
+            kind = bartmachine.internal.choice(call.Intervals, {'none', 'credible', 'prediction'}, 'Intervals');
+            r = obj.predict(X, 'ConfLevel', call.ConfLevel, 'NumThreads', call.NumThreads);
+            ends = zeros(0, 2);
+            if kind == 1, ends = [r.lower(:), r.upper(:)]; elseif kind == 2, ends = [r.prediction_lower(:), r.prediction_upper(:)]; end
+            a = struct('y', double(y(:)), 'y_hat', r.mean(:), 'lower', ends(:, 1), 'upper', ends(:, 2), 'intervals', kind, 'conf_level', call.ConfLevel, ...
+                       'in_sample', logical(call.InSample));
+            json = bartmachine.internal.utf8text(bartmachine.internal.bartmex('figure', 'y_vs_yhat', a));
+            [fig, ax] = bartmachine.internal.drawFigure({json}, 1);
+        end
+
+        function model = treeModel(obj)
+            %TREEMODEL The trees of the model as a bartmachine.BartMachine: its features, splitCounts, treeDepths, sigsqs, samplerRecord. Its predictions leave
+            %   the other parts of the model out.
+            model = bartmachine.BartMachine(bartmachine.internal.bartmex('xtrees', obj.Id));
+        end
+
+        function text = summary(obj)
+            %SUMMARY R's summary() (and print()) of the model, line for line: a char array. disp(model), and typing the model's name, show it.
+            text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('xsummary', obj.Id));
+        end
+
+        function s = summaryValues(obj)
+            %SUMMARYVALUES The numbers of summary as a struct with R's names, as summaryValues of a bartmachine.BartMachine. An ordinal model has no rhat, and
+            %   its misclassification_error is not rounded.
+            of = {'pred_type', 'regression', 'rhat_of', 'sigsq'};
+            if obj.Ordinal
+                of = {'pred_type', 'ordinal'};
+            elseif obj.Classification
+                of = {'pred_type', 'classification', 'rhat_of', 'num leaves'};
+            end
+            s = bartmachine.internal.summaryList(bartmachine.internal.bartmex('xsummary_values', obj.Id), of{:});
+        end
+
+        function t = tidy(obj, varargin)
+            %TIDY R's tidy() of the trees, as tidy of a bartmachine.BartMachine.
+            t = tidy(treeModel(obj), varargin{:});
+        end
+
+        function [check, fig, ax] = checkAssumptionErrorNormality(obj, varargin)
+            %CHECKASSUMPTIONERRORNORMALITY The tests of R's check_assumption_error_normality() of a regression, as of a bartmachine.BartMachine.
+            [check, fig, ax] = checkAssumptionErrorNormality(treeModel(obj), varargin{:});
+        end
+
+        function g = glance(obj)
+            %GLANCE R's glance(), as glance of a bartmachine.BartMachine; of an ordinal model misclassification_error, and rhat is NaN.
+            g = bartmachine.internal.glanceOf(summaryValues(obj));
+        end
+
+        function r = fitResults(obj)
+            %FITRESULTS What only fitting gives (empty after loading): in_sample_mean and, ordinal, class_probs, class (from 1), misclassification_error.
+            r = classesFromOne(bartmachine.internal.bartmex('xfit_results', obj.Id));
+        end
+
+        function bytes = toBytes(obj)
+            %TOBYTES The model as a file of version 3 of the engine's format: a uint8 row.
+            bytes = bartmachine.internal.bartmex('xserialize', obj.Id);
+        end
+
+        function save(obj, path)
+            %SAVE Writes toBytes(model) to a file.
+            bartmachine.internal.writeBytes(path, obj.toBytes());
+        end
+
+        function s = saveobj(obj)
+            s = struct('Bytes', obj.toBytes(), 'Classes', {obj.Classes});
+        end
+
+        function disp(obj)
+            %DISP Shows R's print() of the model: its summary.
+            if ~isscalar(obj)
+                fprintf('  %s array of bartmachine.ExtendedModel models\n', mat2str(size(obj)));
+                return
+            end
+            fprintf('%s', obj.summary());
+        end
+    end
+
+    methods (Static)
+        function obj = loadobj(s)
+            obj = bartmachine.ExtendedModel(bartmachine.internal.bartmex('xdeserialize', s.Bytes), s.Classes);
+        end
+    end
+end
+
+function r = classesFromOne(r)
+% the engine numbers the levels from 0
+if isfield(r, 'class'), r.class = r.class + 1; end
+end

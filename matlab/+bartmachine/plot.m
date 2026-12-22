@@ -7,7 +7,7 @@ function [fig, ax] = plot(result, varargin)
 %     'NumPlot'  only so many of the features, or pairs, with the largest values (all features; 50 pairs)
 %     'Title'    of the plot of a permutation test
 %
-%   The plots of a model are its methods: plotConvergenceDiagnostics, plotErrorAssumptions, plotYVsYhat, plotSigsqsHistogram and
+%   The plots of a model are its methods: plotConvergenceDiagnostics, plotYVsYhat, plotSigsqsHistogram and
 %   plotPartialDependence.
 %
 %   See also bartmachine.BartMachine.
@@ -20,12 +20,15 @@ switch a.Kind
     case 'var_importance'
         a.features = result.Features; a.mean = result.Mean; a.sd = result.Sd;
         a.num_plot = numel(result.Features);
+    case 'multiclass_var_importance'
+        a.features = result.Features; a.mean = result.Mean;
+        a.num_plot = numel(result.Features);
     case 'interactions'
         a.features = result.Features; a.mean = result.Mean(:); a.sd = result.Sd(:);
         a.num_plot = 50;
     case 'rmse_by_num_trees'
         a.tree_counts = result.TreeCounts; a.rmses = result.Rmses(:); a.in_sample = result.InSample;
-    case 'permutation_test'
+    case {'permutation_test', 'multiclass_permutation_test'}
         a.fit = result.Fit; a.permuted_fits = result.PermutedFits; a.p_value = result.PValue;
         if ~isempty(call.Title), a.title = call.Title; end
     case 'variable_selection'

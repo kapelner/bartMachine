@@ -84,7 +84,7 @@ module BartMachine
     # @param search_budget [Integer, nil] the work of a search, in settings; by default the size of the grid
     # @param cv_chain_share [Float, nil] the share of the burn-in and the samples that the models of the folds have (1)
     # @param share_models [Boolean, nil] let settings that differ in nu and q only share their models where that is accurate (true)
-    # @param verbose [Boolean] print R's lines about the settings: before they are tried, and the one that was chosen
+    # @param verbose [Boolean] print R's lines: the settings before they are tried, the one that was chosen, and the messages of the model that is built with it
     # @param options those of {fit}
     # @return [FitCV] the model with the table of the settings
     def fit_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, num_folds: nil, folds: nil, loss: nil,
@@ -104,17 +104,27 @@ module BartMachine
         table, codes, classes, given, multiclass = multiclass_problem(x, y, options.slice(*MULTICLASS_OPTIONS), options.except(*MULTICLASS_OPTIONS))
         messages = ->(stats) { Core.multiclass_cv_messages(given, multiclass, cv, stats) }
         fitted = -> { Core.fit_multiclass_cv(table, codes, class_texts(classes), given, multiclass, cv, threads(num_threads), progress) }
+        fit_messages = ->(_) { Core.multiclass_fit_messages(classes.size, given, multiclass) }
         kind = MulticlassModel
       else
         arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
         messages = ->(stats) { Core.cv_messages(*arguments[2..], cv, stats) }
         fitted = -> { Core.fit_cv(*arguments, cv, threads(num_threads), progress) }
+        fit_messages = lambda do |best|
+          table, _, classified, given = arguments
+          fit_messages_of(table, classified, given.merge(best), classes, y)
+        end
         kind = Model
       end
       say(messages.call(nil)) if verbose
       core, stats = fitted.call
-      say(messages.call(stats)) if verbose
-      cv_result(kind.new(core, classes), stats)
+      result = cv_result(kind.new(core, classes), stats)
+      if verbose
+        say(messages.call(stats))
+        best = result.cv_stats.slice("k", "nu", "q", "alpha", "num_trees", "num_cuts").transform_values(&:first)
+        say(fit_messages.call(best.transform_values { |v| v.nil? ? 0 : v })) # num_cuts: the values of the data
+      end
+      result
     end
 
     # R's var_selection_by_permute_cv(): which of the three rules of {select_variables} selects the features that predict best out of fold, and what it

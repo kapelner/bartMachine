@@ -18,8 +18,9 @@ class TestPlots < Minitest::Test
     plots = BartMachine::Plots
     quantiles = X.map(&:first).sort.values_at(4, 20, 40, 60, 75)
     {
-      "error assumptions" => [plots.error_assumptions(MODEL, X, Y), 2],
-      "error assumptions against y" => [plots.error_assumptions(MODEL, X, Y, against: :response), 2],
+      "normality of the errors" => [MODEL.check_assumption_error_normality.figure, 1],
+      "variance of the errors" => [MODEL.check_assumption_homoskedasticity(X, tests: "white").figure, 1],
+      "variance of the errors against y" => [MODEL.check_assumption_homoskedasticity(X, tests: "white", hetero_plot: "ys").figure, 1],
       "convergence" => [plots.convergence_diagnostics(MODEL), 4],
       "convergence of a classification" => [plots.convergence_diagnostics(CLASSIFIER), 3],
       "one convergence plot" => [plots.convergence_diagnostics(MODEL, [:tree_depths]), 1],
@@ -148,7 +149,7 @@ class TestPlots < Minitest::Test
     assert_equal [0, [], []], [loaded.num_iterations, loaded.sigsq_record, loaded.acceptance_record]
     assert_raises(ArgumentError) { plots.convergence_diagnostics(loaded) }
     refute_empty plots.sigsqs_histogram(loaded).png(width: 100, height: 100) # the draws are in the file
-    [-> { plots.error_assumptions(CLASSIFIER, X, Y) }, -> { plots.y_vs_yhat(CLASSIFIER, X, Y) }, -> { plots.sigsqs_histogram(CLASSIFIER) }].each do |call|
+    [-> { CLASSIFIER.check_assumption_error_normality }, -> { plots.y_vs_yhat(CLASSIFIER, X, Y) }, -> { plots.sigsqs_histogram(CLASSIFIER) }].each do |call|
       assert_match(/regression/, assert_raises(ArgumentError, &call).message)
     end
     assert_match(/no plot/, assert_raises(ArgumentError) { plots.convergence_diagnostics(MODEL, [:trees]) }.message)

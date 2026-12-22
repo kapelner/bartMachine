@@ -251,12 +251,15 @@ function results_after(f, r::Ptr{Cvoid})
     return take_results(r), made
 end
 
-# new_data: with verbose = true, the tables of new covariates, about whose unknown features R warns
-function results(f, model::BartWrapperModel; new_data = ())
+# The C function of the warning about new data for a kind of model
+warning_name(::BartWrapperModel) = :bart_wrapper_new_data_warning
+
+# The results that f(model, num_threads, out) puts into out. new_data: with verbose = true, the tables of new covariates, about whose unknown features R warns
+function results(f, model; new_data = ())
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve model begin
         m = handle(model)
-        foreach(table -> warn_new_data(:bart_wrapper_new_data_warning, m, table), new_data)
+        foreach(table -> warn_new_data(warning_name(model), m, table), new_data)
         engine() do _, _
             f(m, int32(:num_threads, model.num_threads), out)
         end
@@ -404,7 +407,7 @@ wtext(model::BartWrapperModel, name::Symbol, i) =
 wtext(model::BartWrapperModel, name::Symbol, i, j) =
     GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32, Int32), handle(model), i, j))
 
-"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent` or `:multiclass_probit`."
+"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent`, `:multiclass_probit`, `:linear_part`, `:random_intercepts`, `:ordinal`, `:heteroskedastic`, `:censored` or `:bcf`."
 kind(model::BartWrapperModel) = KINDS[wnumber(model, :bart_wrapper_kind)]
 kind(model::BartModel) = is_classification(model) ? :classification : :regression
 num_samples(model::BartWrapperModel) = wnumber(model, :bart_wrapper_num_samples)
@@ -462,8 +465,7 @@ Base.read(io::IO, ::Type{BartWrapperModel}) = BartWrapperModel(read(io))
     kind_of(bytes) -> Symbol
     kind_of(path::AbstractString) -> Symbol
 
-The kind of model in a model file, or in its bytes: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent` or
-`:hurdle`.
+The kind of model in a model file, or in its bytes, as [`kind`](@ref) names it.
 """
 function kind_of(data::AbstractVector{UInt8})
     data = convert(Vector{UInt8}, data)
@@ -474,7 +476,7 @@ end
 kind_of(path::AbstractString) = kind_of(read(path))
 
 """
-    load_model(path) -> BartModel, BartMulticlassModel or BartWrapperModel
+    load_model(path) -> BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel or BartBcfModel
     load_model(bytes::AbstractVector{UInt8})
 
 Reads a model file of any kind, as [`kind_of`](@ref) tells it.
@@ -484,6 +486,8 @@ function load_model(data::AbstractVector{UInt8})
     k = kind_of(data)
     k in (:regression, :classification) && return BartModel(data)
     startswith(String(k), "multiclass") && return BartMulticlassModel(data)
+    k === :bcf && return BartBcfModel(data)
+    k in (:linear_part, :random_intercepts, :ordinal, :heteroskedastic, :censored) && return BartExtendedModel(data)
     return BartWrapperModel(data)
 end
 
@@ -566,8 +570,7 @@ A model of the classes `y` (any values; three or more different ones, sorted by 
 function StatsAPI.fit(::Type{BartMulticlassModel}, X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
     out = Ref{Ptr{Cvoid}}(C_NULL)
     return with_multiclass_problem(X, y, options) do table, codes, names, c, cm, threads
-        verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_multiclass_fit_messages), Int32,
-            (Int32, Ref{CMulticlassOptions}, Ptr{UInt8}, Ref{Csize_t}), length(names), cm, buffer, size)))
+        verbose && show_message(multiclass_fit_messages(length(names), cm))
         engine(; progress, stop) do progress, user
             ccall(sym(:bart_fit_multiclass), Int32,
                 (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CMulticlassOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
@@ -576,6 +579,9 @@ function StatsAPI.fit(::Type{BartMulticlassModel}, X, y::AbstractVector; progres
         BartMulticlassModel(out[], threads)
     end
 end
+
+multiclass_fit_messages(num_classes, cm) = engine_text((buffer, size) -> ccall(sym(:bart_multiclass_fit_messages), Int32,
+    (Int32, Ref{CMulticlassOptions}, Ptr{UInt8}, Ref{Csize_t}), num_classes, cm, buffer, size))
 
 "Calls `f(table, codes, class_labels, options, multiclass_options, num_threads)` with the arguments of C that all functions for several classes share"
 function with_multiclass_problem(f, X, y, options)
@@ -702,6 +708,58 @@ function credible_intervals(model::BartMulticlassModel, X; conf_level::Real = 0.
         ccall(sym(:bart_multiclass_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Int32, Ptr{Float64}), m, table, conf_level, threads, out)
     end
     return out
+end
+
+"""
+    partial_dependence(model::BartMulticlassModel, X, feature, values; stop = nothing)
+
+The average over the rows of `X` of every class probability when `feature` (one of [`feature_names`](@ref)) has each of `values`: an array values × draws ×
+classes. [`plot_partial_dependence`](@ref) draws it, a panel per class, as R's `pd_plot()`.
+"""
+function partial_dependence(model::BartMulticlassModel, X, feature, values::AbstractVector{<:Real}; stop = nothing)
+    j = findfirst(==(String(feature)), feature_names(model))
+    j === nothing && throw(ArgumentError("the model has no feature \"$feature\""))
+    values = convert(Vector{Float64}, values)
+    out = zeros(length(values), num_samples(model), length(class_names(model)))
+    mcall(model, X; stop) do m, table, threads
+        ccall(sym(:bart_multiclass_partial_dependence), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}, Int32, Int32, Ptr{Float64}),
+            m, table, j - 1, values, length(values), threads, out)
+    end
+    return out
+end
+
+"""
+    var_importance(model::BartMulticlassModel; count_trees = false)
+
+The share of every feature among the splits (`count_trees`: among the trees that use it) of every forest of the model, and the average over the forests, as
+R's `investigate_var_importance()` of a multiclass model. R fits no other models here, unlike [`replicate_inclusion`](@ref), so there is no standard
+deviation. Returns `(; features, forests, by_forest, mean)`: `by_forest` has a row per forest and a column per feature, and `forests` the class of each
+(for the sequential method "<class> vs later"). [`plot_var_importance`](@ref) draws it.
+"""
+function var_importance(model::BartMulticlassModel; count_trees::Bool = false)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    GC.@preserve model engine((_, _) -> ccall(sym(:bart_multiclass_inclusion), Int32, (Ptr{Cvoid}, Int32, Ref{Ptr{Cvoid}}), handle(model), count_trees, out))
+    r, labels = take_results(out[]), class_names(model)
+    later = multiclass_method(model) === :sequential ? " vs later" : ""
+    forests = [labels[Int(k) + 1] * later for k in vec(r.forest_class)]
+    return (; features = feature_names(model), forests, by_forest = reshape(collect(r.by_forest), length(forests), :), mean = vec(r.mean))
+end
+
+# permutation_test() for three or more classes
+function multiclass_permutation_test(X, y, columns, num_permutations, progress, stop, options)
+    data = Data(X)
+    positions = Int32[position(data, name) - 1 for name in columns]
+    fit, p_value, permuted = Ref(NaN), Ref(NaN), Vector{Float64}(undef, num_permutations)
+    with_multiclass_problem(X, y, options) do table, codes, names, c, cm, threads
+        engine(; progress, stop) do progress, user
+            ccall(sym(:bart_multiclass_permutation_test), Int32,
+                (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CMulticlassOptions}, Ptr{Int32}, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid},
+                 Ref{Float64}, Ptr{Float64}, Ref{Float64}),
+                table, codes, names, length(names), c, cm, positions, length(positions), int32(:num_permutations, num_permutations), threads, progress, user,
+                fit, permuted, p_value)
+        end
+    end
+    return (; fit = fit[], permuted_fits = permuted, p_value = p_value[], multiclass = true, columns = String[string(name) for name in columns])
 end
 
 "The class of every row of `X` with the largest probability."

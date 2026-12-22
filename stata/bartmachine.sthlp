@@ -50,6 +50,16 @@ Typed without arguments, {cmd:bartmachine} shows the last model again.
 {synopt:{opt usemissing}}let the trees send missing values left or right; without it missing predictors are an error{p_end}
 {synopt:{opt missingindicators}}with {opt usemissing}: also add a feature that says where each predictor is missing{p_end}
 
+{syntab:Beyond the trees}
+{synopt:{opth linearcovariates(varlist)}}these predictors, numbers, enter linearly; the trees do not split on them{p_end}
+{synopt:{opth randomintercepts(varname)}}this predictor, a factor, has a random intercept per level; the trees do not split on it{p_end}
+{synopt:{opth censored(varname)}}right censored where this variable is not 0: the response is then at least {depvar} (regression){p_end}
+{synopt:{opth yupper(varname)}}the response lies between {depvar} and this variable: equal where it is observed exactly, missing where it is right censored (regression){p_end}
+{synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
+{synopt:{opt variancetrees(#)}}the trees of that forest; default 50{p_end}
+{synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
+{synopt:{opt link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
+
 {syntab:Sampler}
 {synopt:{opt trees(#)}}number of trees in the sum{p_end}
 {synopt:{opt burnin(#)}}first iterations of every chain, which are dropped{p_end}
@@ -172,6 +182,14 @@ factor of more than two levels: {opt method(probit_independent)} (the default, a
 {opt method(probit)} (with {opt referenceclass()}). {cmd:predict} {it:newvar1 newvar2 ...}{cmd:, pr} then makes a variable per class with its
 probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. The file that {helpb bartmachine_save} writes holds the classes.
 
+{pstd}
+{opt linearcovariates()}, {opt randomintercepts()}, {opt censored()} or {opt yupper()}, {opt heteroskedastic} and {opt ordinal} are R's {cmd:linear_covariates},
+{cmd:random_intercepts}, {cmd:censored}, {cmd:y_upper}, {cmd:heteroskedastic} and an ordered factor as the response. They can be combined, but censoring and unequal variances
+need a regression, and the cloglog link takes neither of the first two. Name the variables of the first two among the predictors too. {cmd:predict} then gives the whole model's
+predictions (see {helpb bartmachine_p}), {helpb bartmachine_draws} the draws of the linear part, the intercepts and the cutpoints, and {helpb bartmachine_curves} the survival
+curves of a censored time. {helpb bartmachine_importance}, {helpb bartmachine_interactions} and {helpb bartmachine_draws} describe their trees; the commands that fit models again
+do not take them.
+
 {phang}
 {opt usemissing} and {opt missingindicators}: see Description. A model that was fitted without {opt usemissing} predicts a missing value where
 a predictor is missing.
@@ -213,6 +231,8 @@ of this model.
 {synopt:{helpb bartmachine_select_cv}}the same, with the rule chosen by cross-validation{p_end}
 {synopt:{helpb bartmachine_permtest}}permutation test of whether predictors matter{p_end}
 {synopt:{helpb bartmachine_linearity}}test of whether the response is linear in the predictors, by sign flips of the residuals{p_end}
+{synopt:{helpb bartmachine_check}}tests of the assumptions about the noise: constant variance, independence, normality; with their plots{p_end}
+{synopt:{helpb bartmachine_summary}}the numbers of the summary, as stored results{p_end}
 {synopt:{helpb bartmachine_convergence}}convergence diagnostics of the sampler{p_end}
 {synopt:{helpb bartmachine_nodes}}the nodes of the trees of a posterior sample{p_end}
 {synopt:{helpb bartmachine_leaves}}the leaves that observations reach, and share with the training observations{p_end}
@@ -222,8 +242,10 @@ of this model.
 {synopt:{helpb bartmachine_dummify}}the model matrix of predictors (needs no model){p_end}
 {synopt:{helpb bartmachine_rmse}}out-of-sample RMSE by number of trees{p_end}
 {synopt:{helpb bartmachine_errors}}the errors of predictions or probabilities, as R computes them (L1, L2, RMSE, pseudo R-squared; misclassification, Brier score, log loss){p_end}
-{synopt:{helpb bartmachine_graph}}the graphs: convergence, errors, fitted against actual, and those of the commands above{p_end}
-{synopt:{helpb bartmachine_draws}}the posterior draws of sigma^2, of the numbers of splits or of the concentration of the sparse prior, as a CSV file{p_end}
+{synopt:{helpb bartmachine_graph}}the graphs: convergence, fitted against actual, and those of the commands above{p_end}
+{synopt:{helpb bartmachine_draws}}the posterior draws of sigma^2, of the numbers of splits, of the concentration of the sparse prior, or of the parts besides the trees, as a CSV file{p_end}
+{synopt:{helpb bartmachine_curves}}survival curves, cumulative incidences and survival times of a censored model, of survival and of competing risks{p_end}
+{synopt:{helpb bartmachine_hazard_ratio}}the hazard ratio of two sets of observations, after survival and competing risks{p_end}
 {synopt:{helpb bartmachine_save}}save the model in a file that every language of bartMachine reads{p_end}
 {synopt:{helpb bartmachine_use}}load a model from such a file{p_end}
 {synopt:{helpb bartmachine_drop}}free models{p_end}
@@ -232,9 +254,8 @@ of this model.
 {pstd}
 The models built on the fits of bartMachine 2.3.0 are commands of their own, followed by {cmd:predict}, {helpb bartmachine_save},
 {helpb bartmachine_use} and {helpb bartmachine_drop}: {helpb bartmachine_causal} (causal effects of a binary treatment), {helpb bartmachine_survival}
-(survival), {helpb bartmachine_competing_risks} (competing risks) and {helpb bartmachine_hurdle} (a two-part model of a response with zeros). R's
-recurrent-event model ({cmd:bart_machine_recurrent()}) is not offered: it takes a history of event times per subject, which does not fit a dataset with
-one observation per subject without a reshaping that this package does not do; the Python package {cmd:bartmachine} has it.
+(survival), {helpb bartmachine_competing_risks} (competing risks), {helpb bartmachine_recurrent} (recurrent events, with {helpb bartmachine_records}) and
+{helpb bartmachine_hurdle} (a two-part model of a response with zeros). {helpb bartmachine_bcf} fits Bayesian causal forests.
 
 {pstd}
 The commands that fit models again ({cmd:bartmachine_importance} with {opt replicates()}, {cmd:bartmachine_interactions} with {opt replicates()},
@@ -283,7 +304,7 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 
 {pstd}
 {cmd:bartmachine, setup} stores {cmd:r(ok)} (1 if everything works, else 0), {cmd:r(bartmachine_version)} (that of this package) and
-{cmd:r(engine_version)} (that of its engine).{p_end}
+{cmd:r(engine_version)} (that of its engine), and, as R's {cmd:bart_machine_build_info()}, how the engine was compiled: {cmd:r(compiler)}, {cmd:r(openmp)} and {cmd:r(kernels)}.{p_end}
 
 {pstd}
 {cmd:bartmachine} stores the following in {cmd:e()}:
@@ -307,8 +328,8 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 {synopt:{cmd:e(num_classes)}}the number of classes (2 for a classification, three or more for a multiclass model; missing for a regression){p_end}
 
 {p2col 5 24 28 2: Macros}{p_end}
-{synopt:{cmd:e(classes)}}the classes of a multiclass model{p_end}
-{synopt:{cmd:e(method)}}the method of a multiclass model{p_end}
+{synopt:{cmd:e(classes)}}the classes of a multiclass or ordinal model{p_end}
+{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
 {synopt:{cmd:e(cmd)}}{cmd:bartmachine}{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
 {synopt:{cmd:e(title)}}title of the model{p_end}

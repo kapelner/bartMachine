@@ -1,0 +1,202 @@
+// The models whose sampler does more than the trees, and Bayesian causal forests, against what R gives (bindings/reference/extended,
+// make_extended_reference.R): the bytes of the files, every number exactly, and R's texts (with 2 threads, the build time masked). For the addon and for
+// WebAssembly: extendedSuite(name, api, what differs)
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+
+import { FOLDER as REFERENCE } from "./helper.js";
+import { first, same, valuesFile } from "./diagnostics.js";
+import { listen, refused } from "./studies.js";
+
+const FOLDER = join(REFERENCE, "extended");
+const [header, ...rows] = readFileSync(join(REFERENCE, "wrappers", "data.csv"), "utf8").trimEnd().split("\n").map((line) => line.split(","));
+const column = (name) => rows.map((row) => row[header.indexOf(name)]);
+const numbers = (name) => column(name).map(Number);
+export const X = { x1: numbers("x1"), x2: numbers("x2"), g: column("g") };
+const Y = numbers("y");
+export const N = Y.length;
+export const OF = { y: Y, treatment: numbers("treatment"), event: numbers("event") };
+const LEVELS = ["low", "mid", "high"];
+const LEVEL = Y.map((v) => LEVELS[v <= 0.8 ? 0 : v <= 1.6 ? 1 : 2]);
+// V8's Math.log differs from the C library's, with which R made the reference, in the last bit of three of the times
+const C_LOG = new Map([[1.876, 0.629141850584033], [0.158, -1.8451602459551701], [0.39, -0.941608539858445]]);
+const LOG_TIME = numbers("time").map((t) => C_LOG.get(t) ?? Math.log(t));
+export const OPTIONS = { numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, seed: 7 };
+const NEW = Object.fromEntries(Object.entries(X).map(([name, values]) => [name, [...values.slice(0, 9), values[0]]]));
+const MD5 = "bcf.md5";
+const TEXTS = {};
+{
+  let name = null;
+  for (const line of readFileSync(join(FOLDER, "messages.txt"), "utf8").trimEnd().split("\n")) {
+    if (line.startsWith("== ")) TEXTS[(name = line.slice(3))] = [];
+    else TEXTS[name].push(line);
+  }
+}
+// The last text of the file has lost the blank lines at its end above
+const trimmed = (lines) => lines.join("\n").replace(/\n+$/, "");
+const sameText = (name, text) => assert.equal(trimmed(text.replace(/built in [0-9.e-]+ secs/, "built in <time> secs").split("\n")), trimmed(TEXTS[name]));
+
+export const models = (bart) => ({
+  mixed: ["random_intercepts", (o) => bart.fitExtended(X, Y, { linearCovariates: "x2", randomIntercepts: "g", ...o })],
+  mixed_class: ["random_intercepts", (o) => bart.fitExtended(X, numbers("event"), { classification: true, randomIntercepts: "g", ...o })],
+  censored: ["censored", (o) => bart.fitExtended(X, LOG_TIME, { censored: numbers("event").map((e) => e === 0), ...o })],
+  interval: ["linear_part", (o) => bart.fitExtended(X, Y, { yUpper: Y.map((v, i) => v + (i % 3 === 0 ? 0.5 : 0)), linearCovariates: ["x2"], ...o })],
+  ordinal: ["ordinal", (o) => bart.fitOrdinal(X, LEVEL, LEVELS, { linearCovariates: ["x2"], ...o })],
+  ordinal_cloglog: ["ordinal", (o) => bart.fitOrdinal(X, LEVEL, LEVELS, { link: "cloglog", ...o })],
+  heteroskedastic: ["heteroskedastic", (o) => bart.fitExtended(X, Y, { heteroskedastic: true, numVarianceTrees: 5, ...o })],
+});
+
+export function extendedSuite(name, bart, { threaded }) {
+  describe(`${name}: the models whose sampler does more than the trees are R's`, () => {
+    for (const [model, [kind, fit]] of Object.entries(models(bart))) {
+      test(model, async () => {
+        const file = readFileSync(join(FOLDER, `${model}.bart`)), want = valuesFile(join(FOLDER, `${model}.txt`));
+        const fitted = await fit({ ...OPTIONS, numThreads: 2 });
+        assert.ok(Buffer.from(fitted.toBytes()).equals(file));
+        if (threaded) assert.ok(Buffer.from((await fit({ ...OPTIONS, numThreads: 1 })).toBytes()).equals(file));
+        const loaded = bart.fromBytes(new Uint8Array(file));
+        assert.ok(loaded instanceof bart.ExtendedModel && Buffer.from(loaded.toBytes()).equals(file));
+        const fresh = model.startsWith("mixed") ? { ...NEW, g: [...NEW.g.slice(0, 9), "d"] } : NEW; // the reference's tenth row: a new group
+        for (const [m, state] of [[fitted, "fit"], [loaded, "loaded"]]) {
+          const compared = new Set();
+          const check = (prefix, results) => {
+            for (const [key, values] of Object.entries(results)) {
+              if (!(prefix + key in want)) continue;
+              same(values, want[prefix + key], `${state} ${prefix}${key}`);
+              compared.add(prefix + key);
+            }
+          };
+          assert.deepEqual([m.kind, m.numSamples, m.censored, m.heteroskedastic],
+            [kind, 100, ["censored", "interval"].includes(model), model === "heteroskedastic"]);
+          assert.deepEqual(m.columns.map((c) => c.name).sort(), ["g", "x1", "x2"]);
+          const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
+          check("", all);
+          assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && key !== "class_draws"), []);
+          assert.ok(!("draws" in (await m.predict(fresh))));
+          if ("beta" in want || "tau_sq" in want) check("", m.linearPart());
+          else assert.throws(() => m.linearPart(), /neither/);
+          if (m.ordinal) {
+            check("", { cutpoints: m.cutpoints() });
+            assert.deepEqual([...m.classes], LEVELS);
+            assert.deepEqual(await m.predictClass(fresh), want.class.map((k) => LEVELS[k]));
+          } else assert.throws(() => m.cutpoints(), /ordinal/);
+          if (model === "censored") check("aft.", await m.aftSurvival(NEW, [0.5, 1, 2], { keepDraws: true, numThreads: 2 }));
+          else if (model !== "interval") await assert.rejects(m.aftSurvival(NEW, [0.5, 1, 2]), bart.BartError);
+          assert.deepEqual(Object.keys(want).filter((key) => !compared.has(key)), []);
+          sameText(`${model}.${state}`, m.summary());
+          const trees = m.trees();
+          assert.ok(trees instanceof bart.BartMachine && trees.splitCounts().data.some((c) => c > 0));
+          assert.equal(trees.columns.length, 3 - m.linearCovariates.length - (m.randomIntercepts === null ? 0 : 1));
+        }
+        const mean = fitted.fitResults().in_sample_mean, again = (await fitted.predict(X)).mean;
+        assert.ok(mean.length === N && mean.every((v, i) => Math.abs(v - again[i]) <= 1e-12 * Math.abs(again[i])));
+        assert.deepEqual(loaded.fitResults(), {});
+        const more = { ...first(X, 3), extra: [1, 2, 3] };
+        assert.deepEqual((await listen(() => fitted.predict(more))).warned, []);
+        assert.match((await listen(() => fitted.predict(more, { verbose: true }))).warned[0], /^    extra$/m);
+        fitted.free();
+        await refused(fitted.predict(fresh), /was freed/);
+      });
+    }
+
+    test("what they hold, and rows of numbers", async () => {
+      const mixed = await models(bart).mixed[1](OPTIONS);
+      assert.deepEqual([mixed.linearCovariates, mixed.randomIntercepts, mixed.groups, mixed.classes], [["x2"], "g", ["a", "b", "c"], null]);
+      await refused(mixed.predictClass(NEW), /regression/);
+      const binary = await models(bart).mixed_class[1](OPTIONS);
+      assert.deepEqual([...binary.classes], [0, 1]);
+      const { mean } = await binary.predict(NEW);
+      assert.deepEqual(await binary.predictClass(NEW, { probRule: 0.7 }), Array.from(mean, (p) => (p > 0.7 ? 1 : 0)));
+      assert.deepEqual([...bart.fromBytes(binary.toBytes()).classes], ["0", "1"]);
+      const M = X.x1.map((v, i) => [v, X.x2[i]]);
+      const model = await bart.fitExtended(M, Y, { linearCovariates: "x2", ...OPTIONS });
+      const byName = { x2: X.x2.slice(0, 5), x1: X.x1.slice(0, 5) }, loaded = bart.fromBytes(model.toBytes());
+      const got = (await model.predict(M.slice(0, 5))).mean;
+      assert.deepEqual(got, (await model.predict(byName)).mean);
+      assert.deepEqual(got, (await loaded.predict(byName)).mean);
+      await refused(loaded.predict(M.slice(0, 5)), /order of the columns/);
+      const trees = await bart.fitExtended(M, Y, { heteroskedastic: true, numVarianceTrees: 5, ...OPTIONS }); // the file has the order of these columns
+      assert.deepEqual((await bart.fromBytes(trees.toBytes()).predict(M.slice(0, 5))).mean, (await trees.predict(M.slice(0, 5))).mean);
+    });
+
+    test("refusals, and stopping a fit", async () => {
+      const fit = (given, y = Y) => bart.fitExtended(X, y, { ...OPTIONS, ...given });
+      await refused(fit({}), /none of the parts/);
+      await refused(fit({ linearCovariates: "x9" }), /x9/);
+      await refused(fit({ linearCovariates: "g" }), /numbers/);
+      await refused(fit({ linearCovariates: ["x1", "x1"] }), /twice/);
+      await refused(fit({ randomIntercepts: "x1" }), /factor/);
+      await refused(fit({ yUpper: Y.map((v) => v - 1) }), /below y/);
+      await refused(fit({ linearCovariates: ["x1", "x2"], randomIntercepts: "g" }), /at least one predictor/);
+      await refused(fit({ censored: Y.map(() => true), yUpper: Y }), /not both/);
+      await refused(fit({ censored: [true] }), /true or false/);
+      await refused(fit({ linear: ["x1"] }), /no option linear/, TypeError);
+      await refused(fit({ heteroskedastic: 1 }), /boolean/, TypeError);
+      await refused(fit({ heteroskedastic: true, classification: true }, numbers("event")), /./);
+      await refused(fit({ heteroskedastic: true, numSamples: 100000, onProgress: () => false }), /stopped/, "INTERRUPTED");
+      await refused(bart.fitOrdinal(X, LEVEL, [...LEVELS, "top"], OPTIONS), /level/);
+      await refused(bart.fitOrdinal(X, LEVEL, ["low", "mid"], OPTIONS), /not one of the levels/);
+      await refused(bart.fitOrdinal(X, LEVEL, LEVELS, { ...OPTIONS, link: "logit" }), /link must be/);
+      await refused(bart.fitOrdinal(X, LEVEL, LEVELS, { ...OPTIONS, link: "cloglog", linearCovariates: "x2" }), /./);
+      const bcf = new Uint8Array(readFileSync(join(FOLDER, "bcf_given.bart")));
+      assert.throws(() => bart.ExtendedModel.fromBytes(bcf), /another kind/);
+      const mixed = new Uint8Array(readFileSync(join(FOLDER, "mixed_class.bart")));
+      assert.throws(() => bart.fromBytes(mixed, { classes: [0, 1] }), /only a classification/);
+    });
+  });
+
+  describe(`${name}: Bayesian causal forests are R's`, () => {
+    const scores = X.x1.map((v) => 0.3 + 0.4 * v), treatment = numbers("treatment");
+    const fit = (given, more = {}) => bart.fitBcf(X, treatment, Y, { ...OPTIONS, numEffectTrees: 5, numThreads: 2, ...(given ? { propensity: scores } : {}), ...more });
+    for (const model of ["bcf", "bcf_given"]) {
+      test(model, async () => {
+        const given = model === "bcf_given", want = valuesFile(join(FOLDER, `${model}.txt`));
+        const shares = [];
+        const fitted = await fit(given, { onProgress: (share) => void shares.push(share) });
+        assert.ok(shares.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= shares[i - 1])));
+        const file = Buffer.from(fitted.toBytes());
+        if (given) assert.ok(file.equals(readFileSync(join(FOLDER, "bcf_given.bart"))));
+        else assert.equal(createHash("md5").update(file).digest("hex"), TEXTS[MD5][0]);
+        if (threaded) assert.ok(Buffer.from((await fit(given, { numThreads: 1 })).toBytes()).equals(file));
+        const loaded = bart.fromBytes(new Uint8Array(file));
+        assert.ok(loaded instanceof bart.BcfModel && Buffer.from(loaded.toBytes()).equals(file));
+        const nine = first(X, 9), at = given ? { propensity: scores.slice(0, 9) } : {};
+        for (const [m, state] of [[fitted, "fit"], [loaded, "loaded"]]) {
+          const effects = await m.predict(nine, { ...at, numThreads: 2 });
+          for (const key of ["ate_draws", "cate_mean", "cate_draws", "cate_lower", "cate_upper", "mu_0", "mu_1"]) same(effects[key], want[key], key);
+          const summary = m.summary();
+          same(summary.ate_draws, want.ate_draws_training, "ate_draws_training");
+          assert.deepEqual([summary.num_units[0], summary.num_treated[0]], [N, treatment.reduce((a, b) => a + b)]);
+          sameText(`${model}.${state}`, m.summaryText());
+          assert.deepEqual([m.kind, m.numSamples, m.numTrees, m.numEffectTrees, m.estimatedPropensity], ["bcf", 100, 10, 5, !given]);
+          assert.deepEqual(m.columns.map((c) => c.name), ["x1", "x2", "g"]);
+          const { warned } = await listen(() => m.predict({ ...nine, extra: nine.x1 }, { ...at, verbose: true }));
+          assert.match(warned[0], /^    extra$/m);
+        }
+        const got = { ...fitted.summary(), ...fitted.fitResults() };
+        for (const key of ["estimates", "num_averaged", "num_flagged", "att_draws", "sd_factual", "sd_counterfactual", "flagged"]) same(got[key], want[`causal.${key}`], key);
+        same(got.propensity, want.propensity, "propensity");
+        assert.equal(fitted.estimates().estimate[0], want["causal.estimates"][0]);
+        assert.deepEqual(loaded.fitResults(), {});
+        assert.throws(() => loaded.estimates(), /only the draws/);
+        if (given) await refused(fitted.predict(nine), /propensity scores/);
+      });
+    }
+
+    test("refusals, stopping a fit, and the defaults", async () => {
+      await refused(bart.fitBcf(X, treatment.map(() => 1), Y, OPTIONS), /both values/);
+      await refused(bart.fitBcf({ ...X, x1: [NaN, ...X.x1.slice(1)] }, treatment, Y, OPTIONS), /missing/);
+      await refused(bart.fitBcf({ ...X, propensity: X.x1 }, treatment, Y, OPTIONS), /propensity/);
+      await refused(fit(true, { overlapRule: "max" }), /overlapRule/);
+      await refused(fit(true, { effectK: "2" }), /effectK must be a number/, TypeError);
+      await refused(fit(true, { numSamples: 100000, onProgress: () => false }), /stopped/, "INTERRUPTED");
+      const causal = new Uint8Array(readFileSync(join(REFERENCE, "wrappers", "causal.bart")));
+      assert.throws(() => bart.BcfModel.fromBytes(causal), bart.BartError);
+      const small = await bart.fitBcf(X, treatment, Y, { propensity: scores, numBurnIn: 5, numSamples: 10, numChains: 1, seed: 1 });
+      assert.deepEqual([small.numTrees, small.numEffectTrees], [200, 50]); // the engine's defaults of this model, R's
+    });
+  });
+}

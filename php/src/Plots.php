@@ -74,20 +74,6 @@ final class Plots
         return self::build(static fn (FFI $ffi, CData $out): int => $ffi->bart_plot_residuals_vs($a, $r, count($x), (int) $xIsFitted, $out));
     }
 
-    /**
-     * The two plots of the residuals of a regression model on data.
-     *
-     * @param list<int|float> $y the response, per row
-     * @return array{qq: Figure, vsFitted: Figure}
-     */
-    public static function residuals(Model $model, DataTable $data, array $y): array
-    {
-        $fitted = $model->predict($data);
-        self::sameLength(count($fitted), $y);
-        $residuals = array_map(static fn (int|float $a, float $b): float => $a - $b, array_values($y), $fitted);
-        return ['qq' => self::residualsQq($residuals), 'vsFitted' => self::residualsVs($fitted, $residuals)];
-    }
-
     /** sigma^2 by iteration of every chain, with the burn-in marked (R's plot_convergence_diagnostics()). Regression only. */
     public static function sigsqs(Model $model): Figure
     {
@@ -168,11 +154,15 @@ final class Plots
     /**
      * The inclusion proportions of the features, with error bars over the models (R's investigate_var_importance()).
      *
-     * @param VariableImportance $importance the result of Bart::variableImportance()
+     * @param VariableImportance|MulticlassImportance $importance the result of Bart::variableImportance() or MulticlassModel::variableImportance(), whose
+     *     averages over the forests are drawn without error bars
      * @param int $numPlot the most features to show, the most important ones; 0 for all
      */
-    public static function variableImportance(VariableImportance $importance, int $numPlot = 0): Figure
+    public static function variableImportance(VariableImportance|MulticlassImportance $importance, int $numPlot = 0): Figure
     {
+        if ($importance instanceof MulticlassImportance) {
+            return self::multiclassVariableImportance($importance, $numPlot);
+        }
         $p = count($importance->featureNames);
         [$names, $keep] = DataTable::texts($importance->featureNames);
         $mean = Native::doubles($importance->mean());
@@ -204,14 +194,17 @@ final class Plots
     }
 
     /**
-     * Partial dependence of a model on a feature over data, with a credible band (R's pd_plot()).
+     * Partial dependence of a model on a feature over data, with a credible band (R's pd_plot()); of a multiclass model a panel per class.
      *
      * @param DataTable $data the data to average over, such as the training data
      * @param string $feature one of $model->featureNames
      * @param list<int|float> $values the values of the feature
      */
-    public static function partialDependence(Model $model, DataTable $data, string $feature, array $values, float $confLevel = 0.95): Figure
+    public static function partialDependence(Model|MulticlassModel $model, DataTable $data, string $feature, array $values, float $confLevel = 0.95): Figure
     {
+        if ($model instanceof MulticlassModel) {
+            return self::multiclassPartialDependence($values, $model->partialDependence($data, $feature, $values), $feature, $confLevel);
+        }
         return self::partialDependenceOf($values, $model->partialDependence($data, $feature, $values), $feature, $model->isClassification, $confLevel);
     }
 
@@ -234,6 +227,54 @@ final class Plots
         Native::text($feature, 'the name of the feature');
         return self::build(static fn (FFI $ffi, CData $out): int =>
             $ffi->bart_plot_partial_dependence($v, count($values), $a, $averages->columns, $confLevel, $feature, (int) $classification, $out));
+    }
+
+    /**
+     * Partial dependence of the probability of every class on a feature, a panel per class with one scale (R's pd_plot() of a multiclass model).
+     *
+     * @param list<int|float> $values the values of the feature
+     * @param array<string, Matrix> $averages the result of MulticlassModel::partialDependence()
+     * @param string $feature the name of the feature, for the label
+     */
+    public static function multiclassPartialDependence(array $values, array $averages, string $feature, float $confLevel = 0.95): Figure
+    {
+        $bytes = '';
+        $columns = 0;
+        foreach ($averages as $matrix) {
+            if ($matrix->rows !== count($values)) {
+                throw new \InvalidArgumentException('there must be a row of averages per value for every class');
+            }
+            $columns = $matrix->columns;
+            $bytes .= $matrix->bytes();
+        }
+        Native::text($feature, 'the name of the feature');
+        [$labels, $keep] = DataTable::texts(array_map(strval(...), array_keys($averages)));
+        $v = Native::doubles(array_values($values));
+        $a = Native::doubles($bytes === '' ? [] : Native::unpackDoubles($bytes));
+        $figure = self::build(static fn (FFI $ffi, CData $out): int => $ffi->bart_plot_multiclass_partial_dependence($v, count($values), $a, $columns, $labels,
+            count($averages), $confLevel, $feature, $out));
+        unset($keep);
+        return $figure;
+    }
+
+    private static function multiclassVariableImportance(MulticlassImportance $importance, int $numPlot = 0): Figure
+    {
+        $p = count($importance->featureNames);
+        [$names, $keep] = DataTable::texts($importance->featureNames);
+        $mean = Native::doubles($importance->mean);
+        $figure = self::build(static fn (FFI $ffi, CData $out): int =>
+            $ffi->bart_plot_multiclass_var_importance($names, $mean, $p, $numPlot <= 0 ? $p : $numPlot, $out));
+        unset($keep);
+        return $figure;
+    }
+
+    /** The multiclass Brier scores of the models of permuted data and that of the model itself (R's cov_importance_test() of a multiclass model). */
+    public static function multiclassPermutationTest(PermutationTest $test, string $title = 'bartMachine omnibus test for covariate importance (multiclass)'): Figure
+    {
+        $fits = Native::doubles($test->permutedFits);
+        Native::text($title, 'the title');
+        return self::build(static fn (FFI $ffi, CData $out): int =>
+            $ffi->bart_plot_multiclass_permutation_test($test->fit, $fits, count($test->permutedFits), $test->pValue, $title, $out));
     }
 
     /**

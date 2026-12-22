@@ -269,10 +269,14 @@ def test_messages_of_fit_cv_are_rs(case, capsys):
     bartmachine.fit_cv(case.X, case.y, **case.grid, **options)
     assert capsys.readouterr().out == ""
     for name, given in (("cv", {}), ("cv_random", {**MORE, "search": "random", "search_budget": 3})):
-        bartmachine.fit_cv(case.X, case.y, verbose=True, **case.grid, **given, **options)
+        tuned = bartmachine.fit_cv(case.X, case.y, verbose=True, **case.grid, **given, **options)
         said, expected = lines(capsys.readouterr().out), TEXTS[f"{case.kind}.{name}"]
         assert said[: len(expected)] == expected
-        assert said[len(expected)].startswith("bartMachine initializing with") and said[-1].startswith("Now building bartMachine for")
+        # then the messages of the model that is built: those of a fit with the chosen setting, which gives the same model
+        best = {key: tuned.cv_stats[key][0] for key in ("k", "nu", "q", "alpha", "num_trees", "num_cuts") if key in tuned.cv_stats}
+        best = {key: int(v) if key.startswith("num_") else float(v) for key, v in best.items() if not np.isnan(v)}
+        again = bartmachine.fit(case.X, case.y, verbose=True, **{**best, "num_cuts": best.get("num_cuts") or None}, **options)
+        assert said[len(expected):] == lines(capsys.readouterr().out) and tuned.model.to_bytes() == again.to_bytes()
 
 
 def warnings_of(f):

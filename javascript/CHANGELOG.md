@@ -5,6 +5,23 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- The assumptions about the noise: `checkAssumptionHomoskedasticity(x)`, `checkAssumptionIndependence({ order, groups, coordinates })` and `checkAssumptionErrorNormality()` of a fitted
+  regression (R's `check_assumption_*()`). The first and the last have R's plot as `figure`, unless `plot: false`. **Removed:** `plots.errorAssumptions`, which gave
+  both plots.
+- Models of three or more classes: `MulticlassModel.partialDependence()` and `plots.partialDependence` (R's `pd_plot()`), `MulticlassModel.varImportance()` (R's
+  `investigate_var_importance()`) and `permutationTest` of such a response (R's `cov_importance_test()`, of the Brier score).
+- `ExtendedModel.checkAssumptionErrorNormality()`: that test also for the regressions with additions to the sampler.
+- The numbers of R's `summary()`, `summaryValues()`, of plain, multiclass and extended models; R's `tidy()` and `glance()`; `tidy({ confLevel })` and
+  `augment(x, treatment)` of a `CausalModel` and a `BcfModel`; `buildInfo()` (R's `bart_machine_build_info()`).
+- `plots.yVsYhat` also takes a regression that is an `ExtendedModel`.
+- `verbose: true` of `fitExtended`, `fitOrdinal` and `fitBcf` prints R's lines too.
+- The models whose sampler does more than the trees: `fitExtended` (R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
+  `heteroskedastic`) and `fitOrdinal` (an ordered factor; `link: "probit"` or `"cloglog"`) make an `ExtendedModel`: `predict`, `predictClass`,
+  `linearPart`, `cutpoints`, `aftSurvival` (R's `bart_machine_aft_survival()`), `trees`, `fitResults`, `summary` (R's text), saving and loading.
+- Bayesian causal forests, R's `bart_machine_bcf()`: `fitBcf`, with given or estimated propensity scores, makes a `BcfModel`: `estimates`, `summary`,
+  `fitResults`, `predict` (R's `bcf_effects()`), `summaryText` (R's `print()`), saving and loading.
+- `load` and `fromBytes` read the files of these models too (kinds 30 to 35).
+- `fitCv` with `verbose` also prints R's lines about the model that it builds, after the chosen setting.
 - R's messages and warnings: `verbose: true` (off by default) of `fit`, `fitMulticlass`, `fitArray` and `fitCv` prints R's lines before a model is built; of
   the predictions of every kind of model it warns (`console.warn`) of columns and levels that the training data did not have; of `selectVariables` and
   `selectVariablesCv` of too few permutations. `fitCausal` and the other models built on the fits take it and print nothing, as R.

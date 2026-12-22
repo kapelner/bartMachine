@@ -14,6 +14,8 @@ from numpy.typing import NDArray
 
 from . import _core
 from . import plots as _plots
+from ._checks import (HOMOSKEDASTICITY_TESTS, INDEPENDENCE_TESTS, AssumptionCheck, check_of, codes_of_groups, codes_of_tests, error_normality, glance_of,
+                      summary_values_of, with_hetero_plot)
 from ._data import Table, given_table, new_table, response, training_table
 
 Floats = NDArray[np.float64]
@@ -269,6 +271,99 @@ class BartMachine:
                 raise ValueError("labels must be the names of the two classes: that whose probability is predicted, then the other")
         return self._core.summary(names, float(prob_rule))
 
+    def summary_values(self, prob_rule: float = 0.5) -> dict[str, Any]:
+        """The numbers of :meth:`summary`, unrounded, by R's names (the list that R's ``summary()`` returns): ``version``, ``pred_type``, ``rhat_of`` (what
+        ``rhat`` is of: ``"sigsq"`` or ``"num leaves"``), ``n``, ``p`` (the features), ``num_trees``, ``num_burn_in``, ``num_samples``, ``num_chains``, ``num_cores``,
+        ``thin``, ``time_to_build`` (seconds), ``use_missing_data``, ``rhat`` and, if it was sampled, ``k`` (posterior mean and 95% interval); regression:
+        ``sig_sq_est``, ``sigsq_mean``, ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq``, ``normality_p_val``, ``zero_mean_p_val``; classification:
+        ``confusion_matrix`` (3 x 3: the actual classes in rows, the class whose probability is predicted first, the shares of errors in the margins) and
+        ``misclassification_error``. What a loaded model does not know is NaN or not there, as in R.
+
+        :param prob_rule: as for :meth:`summary`."""
+        return summary_values_of(self._core.summary_values(float(prob_rule)), _core.engine_version, "classification" if self.classification else "regression",
+                                 "num leaves" if self.classification else "sigsq")
+
+    def tidy(self, type: str = "splits") -> dict[str, list[Any]]:
+        """R's ``tidy()``: a row per feature, the most used first, as the columns ``term``, ``inclusion_proportion`` and ``count``, e.g. for
+        ``pandas.DataFrame(model.tidy())``.
+
+        :param type: ``"splits"``, or ``"trees"`` to count the trees that use the feature."""
+        trees = bool(_one_of(type, ("splits", "trees"), "type"))
+        features, shares = self.features, self._core.inclusion_shares(trees)
+        counts = self._core.inclusion_counts(trees).sum(axis=0).tolist()
+        order = sorted(range(len(features)), key=lambda j: -shares[j])  # stable: ties in the order of the features
+        return {"term": [features[j] for j in order], "inclusion_proportion": [shares[j] for j in order], "count": [counts[j] for j in order]}
+
+    def glance(self) -> dict[str, Any]:
+        """R's ``glance()``, one row about the model: ``pred_type``, ``nobs``, ``num_predictors``, ``num_trees``, ``num_samples``, ``num_chains``, ``rhat`` and
+        ``sigma``, ``rmse``, ``r.squared`` (regression) or ``misclassification_error``. NaN: a loaded model does not know it."""
+        return glance_of(self.summary_values())
+
+    # ---- The assumptions about the noise
+
+    def check_assumption_homoskedasticity(
+        self, X: Any, *, tests: Sequence[str] | str | None = None, residuals: str = "in_sample", k_folds: int = 5, num_permutations: int = 50,
+        num_trees: int = 20, seed: int | None = None, hetero_plot: str = "yhats", plot: bool = True, num_threads: int | None = None,
+        progress: Progress | None = None,
+    ) -> AssumptionCheck:
+        """R's ``check_assumption_homoskedasticity()``: tests of whether the noise of a regression has the same variance everywhere, as the model assumes. Small
+        p-values say that it has not; :func:`fit` with ``heteroskedastic=True`` then models the variance. For a model that was fitted, not loaded.
+
+        :param X: the training data.
+        :param tests: of ``"breusch_pagan"`` (the squared residuals on the predictors, by least squares), ``"white"`` (on the fitted values and their squares) and
+            ``"bart"`` (a BART model of them, compared with those of permutations); by default all.
+        :param residuals: ``"in_sample"``, or ``"out_of_fold"`` for those of models of ``k_folds`` folds, which reject too often.
+        :param num_permutations: of the test ``"bart"``, whose models have ``num_trees`` trees.
+        :param seed: of the folds and of the test ``"bart"``.
+        :param hetero_plot: draw the residuals of the model against its fitted values (``"yhats"``) or against the response (``"ys"``).
+        :param plot: draw them with matplotlib (without it there is a warning and no drawing); the result has the plot as ``figure``."""
+        folds = int(k_folds) if _one_of(residuals, ("in_sample", "out_of_fold"), "residuals") else 0
+        if folds < 2 and residuals == "out_of_fold":
+            raise ValueError("k_folds must be at least 2")
+        against = _one_of(hetero_plot, ("yhats", "ys"), "hetero_plot")
+        check = check_of(self._core.check_homoskedasticity(*self._table(X), codes_of_tests(tests, HOMOSKEDASTICITY_TESTS), folds, int(num_permutations),
+                                                           int(num_trees), seed, _threads(num_threads), progress))
+        return with_hetero_plot(self._core, check, folds > 0, against) if plot else check
+
+    def check_assumption_independence(
+        self, *, order: Any = None, groups: Any = None, coordinates: Any = None, tests: Sequence[str] | str | None = None, max_lag: int | None = None,
+        k_neighbors: int = 8, num_permutations: int = 199, bart_permutations: int = 39, num_trees: int = 20, seed: int | None = None,
+        num_threads: int | None = None, progress: Progress | None = None,
+    ) -> AssumptionCheck:
+        """R's ``check_assumption_independence()``: tests of whether the noise of the rows of a regression is independent, along the structures that are given (at
+        least one). Small p-values say that it is not. For a model that was fitted, not loaded.
+
+        :param order: a number per row of the training data, by which they are sorted, such as the time: the tests ``"ljung_box"``, ``"durbin_watson"``, ``"bart_order"``.
+        :param groups: the group of each row, such as the person or the site: ``"groups"`` (the intraclass correlation) and ``"bart_groups"``.
+        :param coordinates: rows x dimensions, such as the place: ``"morans_i"`` and ``"bart_coordinates"``.
+        :param tests: some of these; by default every one that the structures allow.
+        :param max_lag: of the Ljung-Box test; by default the smaller of 10 and a fifth of the number of rows.
+        :param k_neighbors: the nearest neighbours of a row, for Moran's I.
+        :param num_permutations: of the Durbin-Watson, the group and Moran's I tests.
+        :param bart_permutations: the permuted fits of each ``"bart_..."`` test, whose models have ``num_trees`` trees.
+        :param seed: of the permutations and the BART models."""
+        if max_lag is not None and int(max_lag) < 1:
+            raise ValueError("max_lag must be at least 1")
+        at = np.empty((0, 0)) if coordinates is None else np.asarray(coordinates, dtype=np.float64)
+        if at.ndim == 1:
+            at = at[:, None]
+        rows = {name: len(given) for name, given in (("order", order), ("groups", groups), ("coordinates", None if coordinates is None else at)) if given is not None}
+        for name, count in rows.items():
+            if count != self.num_rows and self.num_rows > 0:
+                raise ValueError(f"{name} must have a value for each of the {self.num_rows} training rows; it has {count}")
+        pairs = self._core.check_independence(
+            [] if order is None else np.asarray(order, dtype=np.float64).tolist(), [] if groups is None else codes_of_groups(groups), at.ravel(order="F").tolist(),
+            at.shape[1], codes_of_tests(tests, INDEPENDENCE_TESTS), 0 if max_lag is None else int(max_lag), int(k_neighbors), int(num_permutations),
+            int(bart_permutations), int(num_trees), seed, _threads(num_threads), progress)
+        return check_of(pairs, structures=True)
+
+    def check_assumption_error_normality(self, *, plot: bool = True) -> AssumptionCheck:
+        """The tests of R's ``check_assumption_error_normality()``: Shapiro and Wilk's of normal noise (``"shapiro_wilk"``) and the t-test of a mean of zero
+        (``"t_test_mean_zero"``), of the in-sample residuals of a regression that was fitted, not loaded.
+
+        :param plot: draw the normal QQ plot of the residuals with matplotlib (without it there is a warning and no drawing); the result has it as ``figure``."""
+        return error_normality(self._core, plot)
+
     def __reduce__(self) -> tuple[Any, ...]:
         return from_bytes, (self.to_bytes(), self._classes)
 
@@ -439,10 +534,6 @@ class BartMachine:
 
     # ---- Plots with matplotlib; :mod:`bartmachine.plots` has the same figures without it
 
-    def plot_error_assumptions(self, X: Any, y: Any, *, against: str = "fitted", num_threads: int | None = None) -> Any:
-        """Draws :func:`bartmachine.plots.error_assumptions` and returns the matplotlib figure."""
-        return _plots.error_assumptions(self, X, y, against=against, num_threads=num_threads).draw()
-
     def plot_convergence_diagnostics(self, plots: Sequence[str] = ("sigsqs", "mh_acceptance", "num_nodes", "tree_depths")) -> Any:
         """Draws :func:`bartmachine.plots.convergence_diagnostics` and returns the matplotlib figure."""
         return _plots.convergence_diagnostics(self, plots).draw()
@@ -538,8 +629,9 @@ def _label(value: Any) -> str:
 def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
     """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification (version 1 or 2 of the
     format), a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
-    :class:`RecurrentModel`, :class:`HurdleModel`).
+    :class:`RecurrentModel`, :class:`HurdleModel`, :class:`ExtendedModel`, :class:`BcfModel`).
     classes: the two labels of a classification, the one whose probability is predicted last."""
+    from ._extended import BcfModel, ExtendedModel, is_bcf_kind, is_extended_kind
     from ._multiclass import MulticlassModel, is_multiclass_kind
     from ._wrappers import _wrapper_from_bytes, is_wrapper_kind
 
@@ -547,10 +639,11 @@ def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
         if classes is not None:
             raise ValueError("a multiclass model holds the labels of its classes")
         return MulticlassModel.from_bytes(data)
-    if is_wrapper_kind(data):
-        if classes is not None:
-            raise ValueError("only a classification has classes")
-        return _wrapper_from_bytes(data)
+    for is_kind, make in ((is_wrapper_kind, _wrapper_from_bytes), (is_extended_kind, ExtendedModel.from_bytes), (is_bcf_kind, BcfModel.from_bytes)):
+        if is_kind(data):
+            if classes is not None:
+                raise ValueError("only a classification has classes")
+            return make(data)
     return BartMachine(_core.BartModel.deserialize(data), classes)
 
 
@@ -574,6 +667,10 @@ def fit(
     """Fits a BART model: a :class:`BartMachine` or, if y has more than two classes, a :class:`MulticlassModel` (as :func:`fit_multiclass`, whose
     options it then takes too).
 
+    As R's ``bartMachine()``, it also makes the models whose sampler does more than the trees, of class :class:`ExtendedModel`: of an ordered pandas categorical
+    with three or more categories (:func:`fit_ordinal`), and with ``linear_covariates``, ``random_intercepts``, ``censored`` or ``y_upper``, or
+    ``heteroskedastic`` (:func:`fit_extended`), whose options it then takes too, with ``ordinal_link`` for the ``link`` of the first.
+
     :param X: the predictors: a numeric matrix, whose columns are then called x1, x2, ..., a pandas DataFrame, or a dict of columns. Columns of
         texts and categoricals are factors. NaN, None and pandas's NA are missing values, which need ``use_missing_data=True``.
     :param y: the response: numbers for a regression; texts, booleans or a categorical with two values for a classification.
@@ -586,9 +683,24 @@ def fit(
 
     Ctrl+C stops the fit, as every long call of this package, with KeyboardInterrupt. The same data, options, ``seed`` and ``num_chains`` give the same model
     on every machine and for any number of threads."""
+    from ._extended import EXTENDED_OPTIONS, fit_extended, fit_ordinal, ordered_levels
     from ._multiclass import MULTICLASS_OPTIONS, fit_multiclass, is_multiclass
 
     given: dict[str, Any] = dict(options)
+    extended = {name: given.pop(name) for name in EXTENDED_OPTIONS if name in given}
+    extended = {name: value for name, value in extended.items() if value is not None and value is not False}
+    if ordered_levels(y) is not None and classification is not False and positive_class is None:
+        for name in extended:
+            if name not in ("linear_covariates", "random_intercepts", "ordinal_link"):
+                raise TypeError(f"{name} is for regressions, and y is ordinal")
+        if "ordinal_link" in extended:
+            extended["link"] = extended.pop("ordinal_link")
+        return fit_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **extended, **given)
+    if extended:
+        if "ordinal_link" in extended:
+            raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use fit_ordinal")
+        return fit_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
+                            **extended, **given)
     if is_multiclass(y, classification, positive_class):
         return fit_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **given)
     for name in MULTICLASS_OPTIONS:
@@ -803,8 +915,11 @@ def fit_cv(
 
     A y of three or more classes gives a multiclass model (whose options it then takes too), with a grid of ``num_trees_cvs``, ``k_cvs`` and
     ``alpha_cvs`` only."""
+    from ._extended import ordered_levels
     from ._multiclass import MULTICLASS_OPTIONS, MulticlassModel, _MulticlassProblem, is_multiclass
 
+    if ordered_levels(y) is not None:
+        raise ValueError("an ordinal response is not tuned by cross-validation, as in R: use fit, or give y without the order of its categories")
     given: dict[str, Any] = dict(options)
     for name, instead in (("num_trees", "num_trees_cvs"), ("k", "k_cvs"), ("nu", "nu_q_cvs"), ("q", "nu_q_cvs")):
         if given.get(name) is not None:
@@ -856,18 +971,23 @@ def fit_cv(
 
 @dataclass(frozen=True)
 class PermutationTest:
-    fit: float  #: of the model to its training data: the pseudo R^2 or, for classification, the share misclassified
+    fit: float  #: of the model to its training data: the pseudo R^2 or, for classification, the share misclassified; three or more classes: the Brier score
     permuted_fits: Floats  #: of the models of permuted data
     p_value: float  #: (b + 1) / (number of permutations + 1), where b of them fit at least as well
     classification: bool = False
     num_rows: int = 0  #: of the data
     columns: tuple[str, ...] = ()  #: the columns that were tested; none: all, by permuting the response
+    multiclass: bool = False  #: whether the response has three or more classes
 
     def figure(self, title: str | None = None) -> _plots.Figure:
         """The fits of the permuted models and that of the model (R: ``cov_importance_test``)."""
         if title is None:
             title = "bartMachine omnibus test for covariate importance" if not self.columns else "bartMachine test for importance of covariate(s)"
+            if self.multiclass:
+                title += f"{': ' if self.columns else ''}{', '.join(self.columns)} (multiclass)"
         fits = self.permuted_fits.tolist()
+        if self.multiclass:
+            return _plots.Figure([_core.figure_multiclass_permutation_test(self.fit, fits, self.p_value, title)])
         return _plots.Figure([_core.figure_permutation_test(self.fit, fits, self.p_value, self.classification, self.num_rows, title)])
 
     def plot(self, ax: Any = None, title: str | None = None) -> Any:
@@ -886,17 +1006,30 @@ def permutation_test(
     positive_class: Any = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
-    **options: Unpack[Options],
+    **options: Any,
 ) -> PermutationTest:
     """Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response
-    is permuted, which tests all of them.
+    is permuted, which tests all of them. With three or more classes in y the fits are the in-sample multiclass Brier scores, and the options may also be
+    those of :func:`fit_multiclass`; there is no ``stop_alpha`` then, as in R.
 
     :param stop_alpha: R's ``stop_alpha``: stop early once so many permutations fit at least as well that the p-value cannot fall below it
         (the sequential p-value of Besag and Clifford 1991); ``permuted_fits`` is shorter then. None: all permutations."""
-    problem = _Problem(X, y, classification, positive_class, options)
+    from ._extended import ordered_levels
+    from ._multiclass import _MulticlassProblem, is_multiclass
+
+    if ordered_levels(y) is not None:
+        raise ValueError("y is ordered, which makes an ordinal model, for which there is no permutation test (as in R): make it an unordered categorical")
     which = [] if columns is None else [columns] if isinstance(columns, (int, str, np.integer)) else list(columns)
     if columns is not None and not which:
         raise ValueError("columns is empty: leave it out to test all columns")
+    if is_multiclass(y, classification, positive_class):
+        if stop_alpha is not None:
+            raise ValueError("stop_alpha is for responses of two classes or numbers: with three or more classes every permutation is done")
+        several = _MulticlassProblem(X, y, **options)
+        numbers = [_column_number(c, several.names) for c in which]
+        found = _core.multiclass_permutation_test(*several.args, numbers, num_permutations, _threads(num_threads), progress)
+        return PermutationTest(*found, True, len(several.codes), tuple(several.names[j] for j in numbers), True)
+    problem = _Problem(X, y, classification, positive_class, options)
     numbers = [_column_number(c, problem.names) for c in which]
     stop_after = 0 if stop_alpha is None else _core.permutation_stop_after(float(stop_alpha), int(num_permutations))
     result = _core.permutation_test(*problem.args, numbers, num_permutations, _threads(num_threads), progress, stop_after)

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar, Unpack
 
@@ -13,7 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from . import _core
-from ._data import Table, new_table, training_table
+from ._data import Table, _is_frame, new_table, training_table
 from ._model import Options, Progress, _options, _threads, _warn_of_new_data
 
 Floats = NDArray[np.float64]
@@ -181,6 +181,31 @@ class WrapperModel:
         Path(path).write_bytes(self.to_bytes())
 
 
+def tidy_effects(s: Results, conf_level: float) -> dict[str, Any]:
+    """R's ``tidy()`` of the average effects, from the summary of a causal model or a causal forest"""
+    ate = s["averaged_ate_draws" if "averaged_ate_draws" in s else "ate_draws"]  # of a causal forest "ate_draws" has the units left out as flagged too
+    e = _core.summarize_draws(np.stack([ate.ravel(), s["att_draws"].ravel(), s["atc_draws"].ravel()]), conf_level)
+    return {"term": ["ATE", "ATT", "ATC"], "estimate": e[:, 0], "std.error": e[:, 1], "conf.low": e[:, 2], "conf.high": e[:, 3],
+            "n": s["num_averaged"].astype(np.int64)}
+
+
+def augment_effects(r: Results, X: Any, treatment: Sequence[float] | Floats) -> Any:
+    """R's ``augment()`` from the results at the training rows"""
+    if "cate_mean" not in r:
+        raise ValueError("a loaded model has no results at the training data: use predict()")
+    rows = len(r["cate_mean"])
+    z = _vector("treatment", treatment, rows)
+    table, given = training_table(X)
+    if given != rows:
+        raise ValueError(f"the model was fitted to {rows} rows and X has {given}")
+    added = {".treatment": z, ".fitted": np.where(z == 1, r["mu_1"], r["mu_0"]), ".mu_0": r["mu_0"], ".mu_1": r["mu_1"], ".cate": r["cate_mean"],
+             ".cate_sd": r["cate_sd"], ".cate_lower": r["cate_lower"], ".cate_upper": r["cate_upper"], ".flagged": r["flagged"].astype(bool)}
+    if _is_frame(X):
+        return X.assign(**added)
+    columns = dict(X) if isinstance(X, Mapping) else {c[0]: c[1] for c in table}
+    return {**columns, **added}
+
+
 class CausalModel(WrapperModel):
     """Causal effects of a binary treatment (Hill 2011; R: ``bart_machine_causal()``), made by :func:`fit_causal`."""
 
@@ -193,6 +218,22 @@ class CausalModel(WrapperModel):
         s = self.summary()
         e = s["estimates"]
         return {"estimand": ["ATE", "ATT", "ATC"], "estimate": e[:, 0], "sd": e[:, 1], "lower": e[:, 2], "upper": e[:, 3], "n": s["num_averaged"].astype(np.int64)}
+
+    def tidy(self, conf_level: float | None = None) -> dict[str, Any]:
+        """R's ``tidy()``: :attr:`estimates` under the names of broom (``term``, ``estimate``, ``std.error``, ``conf.low``, ``conf.high``, ``n``), with intervals
+        of any level.
+
+        :param conf_level: by default that of the model."""
+        return tidy_effects(self.summary(), self._conf_level(conf_level))
+
+    def augment(self, X: Any, treatment: Sequence[float] | Floats) -> Any:
+        """R's ``augment()``: the training data with the columns ``.treatment``, ``.fitted`` (the mean of the unit's own arm), ``.mu_0``, ``.mu_1``, ``.cate``,
+        ``.cate_sd``, ``.cate_lower``, ``.cate_upper`` and ``.flagged`` (no overlap). A DataFrame if X is one, else a dict of columns. The model does not keep its
+        data, so give those of the fit; a loaded model has no results at them: use :meth:`predict`.
+
+        :param X: the covariates of the fit.
+        :param treatment: the treatment of the fit."""
+        return augment_effects(self.fit_results(), X, treatment)
 
     def predict(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, conf_level: float | None = None,
                 num_threads: int | None = None, verbose: bool = False) -> Results:

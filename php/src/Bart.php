@@ -21,6 +21,22 @@ final class Bart
     }
 
     /**
+     * How the engine's library was built (what R's bart_machine_build_info() gives of it): version, compiler, openmp (true or false), kernels (the
+     * vectorized version of the inner loops in use on this processor) and fast_math (always false).
+     *
+     * @return array<string, string>
+     */
+    public static function buildInfo(): array
+    {
+        $info = [];
+        foreach (explode("\n", trim(Native::textOf(static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_build_info($buffer, $size)))) as $line) {
+            [$name, $value] = explode('=', $line, 2);
+            $info[$name] = $value;
+        }
+        return $info;
+    }
+
+    /**
      * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (Model::sigsqs()): a plain sum in order,
      * divided once by the count (the engine's reduction, the same bits as R on every platform).
      *
@@ -148,11 +164,11 @@ final class Bart
 
     /**
      * Reads a model file of any kind: a Model for regression and classification, a WrapperModel for the models built on the fits, a
-     * MulticlassModel for three or more classes.
+     * MulticlassModel for three or more classes, an ExtendedModel for those with more than trees, a BcfModel for causal forests.
      *
      * @param string $file a file that a package of bartMachine (any language, or R's bart_machine_save()) wrote
      */
-    public static function load(string $file): Model|WrapperModel|MulticlassModel
+    public static function load(string $file): Model|WrapperModel|MulticlassModel|ExtendedModel|BcfModel
     {
         $bytes = @file_get_contents($file);
         if ($bytes === false) {
@@ -210,11 +226,14 @@ final class Bart
     }
 
     /** Reads a model of any kind from the content of its file. */
-    public static function fromBytes(string $bytes): Model|WrapperModel|MulticlassModel
+    public static function fromBytes(string $bytes): Model|WrapperModel|MulticlassModel|ExtendedModel|BcfModel
     {
         return match (self::kindOf($bytes)) {
             ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes),
             ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit => MulticlassModel::fromBytes($bytes),
+            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored =>
+                ExtendedModel::fromBytes($bytes),
+            ModelKind::Bcf => BcfModel::fromBytes($bytes),
             default => WrapperModel::fromBytes($bytes),
         };
     }
@@ -341,6 +360,13 @@ final class Bart
         ?float $timeLimit = null,
         ?float $stopAlpha = null,
     ): PermutationTest {
+        $response = self::response($response);
+        if ($response->isMulticlass()) {
+            if ($stopAlpha !== null) {
+                throw new \InvalidArgumentException('a test for three or more classes has no early stop, as in R');
+            }
+            return MulticlassModel::permutationTest($data, $response, $options, null, $columns, $numPermutations, $numThreads, $progress, $timeLimit);
+        }
         $ffi = Library::ffi();
         $stopAfter = self::permutationStopAfter($stopAlpha ?? NAN, $numPermutations);
         $at = Native::ints(array_map($data->indexOf(...), array_values($columns)));
@@ -583,20 +609,24 @@ final class Bart
      * How much models of the same data use each feature (R's investigate_var_importance()).
      *
      * @param Response|array<int|float> $response
+     * @param ?Options $options the settings of the models, except for the number of trees; null: the defaults
      * @param int $numReplicates the number of models
+     * @param int $numTrees the number of trees of every model, in place of that of the options; the default is R's
      * @param bool $countTrees whether to count the trees that use a feature instead of the splits on it
      */
     public static function variableImportance(
         DataTable $data,
         Response|array $response,
-        Options $options,
-        int $numReplicates,
+        ?Options $options = null,
+        int $numReplicates = 5,
+        int $numTrees = 20,
         bool $countTrees = false,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
     ): VariableImportance {
         $response = self::response($response);
+        $options = ($options ?? new Options())->with(numTrees: $numTrees);
         $features = self::featureNames($data, $options, $response->isClassification());
         $size = Native::size(max(1, $numReplicates), count($features));
         $out = Library::ffi()->new("double[$size]");
@@ -609,18 +639,22 @@ final class Bart
      * How often pairs of features interact in models of the same data (R's interaction_investigator()).
      *
      * @param Response|array<int|float> $response
+     * @param ?Options $options the settings of the models, except for the number of trees; null: the defaults
      * @param int $numReplicates the number of models
+     * @param int $numTrees the number of trees of every model, in place of that of the options; the default is R's
      */
     public static function interactions(
         DataTable $data,
         Response|array $response,
-        Options $options,
-        int $numReplicates,
+        ?Options $options = null,
+        int $numReplicates = 5,
+        int $numTrees = 20,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
     ): Interactions {
         $response = self::response($response);
+        $options = ($options ?? new Options())->with(numTrees: $numTrees);
         $features = self::featureNames($data, $options, $response->isClassification());
         $p = count($features);
         $size = Native::size($p, $p);
@@ -635,8 +669,8 @@ final class Bart
      * The error of models with different numbers of trees (R's rmse_by_num_trees()). Regression only.
      *
      * @param Response|array<int|float> $response
-     * @param Options $options the settings of the models, except for the number of trees
-     * @param list<int> $treeCounts the numbers of trees to compare
+     * @param ?Options $options the settings of the models, except for the number of trees; null: the defaults
+     * @param list<int> $treeCounts the numbers of trees to compare; the defaults of this and the others are R's
      * @param int $numReplicates the number of models of every size
      * @param bool $inSample whether the error is that on the training data; otherwise on rows held out at random
      * @param float $holdoutShare the share of the rows that is held out
@@ -645,11 +679,11 @@ final class Bart
     public static function rmseByNumTrees(
         DataTable $data,
         Response|array $response,
-        Options $options,
-        array $treeCounts,
-        int $numReplicates,
+        ?Options $options = null,
+        array $treeCounts = [5, 10, 20, 30, 40, 50, 100, 150, 200],
+        int $numReplicates = 4,
         bool $inSample = false,
-        float $holdoutShare = 0.2,
+        float $holdoutShare = 0.3,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,

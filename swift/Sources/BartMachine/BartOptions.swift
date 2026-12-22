@@ -79,6 +79,11 @@ public struct BartOptions: Sendable {
     public init() {
         var o = bart_options()
         bart_options_default(&o, MemoryLayout<bart_options>.size)
+        self.init(o)
+    }
+
+    /// The settings of the engine's struct, without its pointers.
+    init(_ o: bart_options) {
         numTrees = Int(o.num_trees)
         numBurnIn = Int(o.num_burn_in)
         numSamples = Int(o.num_samples)
@@ -104,6 +109,22 @@ public struct BartOptions: Sendable {
         varianceEstimate = VarianceEstimate(rawValue: o.s_sq_y) ?? .ols
         sigSqEst = o.sig_sq_est.isNaN ? nil : o.sig_sq_est
         covPriorVec = nil
+    }
+
+    /// These settings with the best ones of a cross-validation (the first of its table).
+    func withBest(_ stats: Results, regression: Bool) throws -> BartOptions {
+        func first(_ name: String) throws -> Double { try stats.vector(name)[0] }
+        var best = self
+        best.numTrees = Int(try first("num_trees"))
+        best.k = try first("k")
+        best.alpha = try first("alpha")
+        let cuts = try first("num_cuts")
+        best.numCuts = cuts.isNaN ? 0 : Int(cuts)
+        if regression {
+            best.nu = try first("nu")
+            best.q = try first("q")
+        }
+        return best
     }
 
     private static func int32(_ value: Int, _ name: String) throws -> Int32 {
@@ -223,8 +244,8 @@ public struct RunOptions {
     public var progress: ((Double) -> Bool)?
     /// Stops the call from elsewhere.
     public var stop: StopFlag?
-    /// Whether what R prints with `verbose = TRUE` is printed, line for line: the messages of ``Bart/fit(_:_:options:run:)`` and
-    /// ``Bart/fitCv(_:_:options:cvOptions:run:)`` to the standard output, and to the standard error the warning of
+    /// Whether what R prints with `verbose = TRUE` is printed, line for line: the messages of ``Bart/fit(_:_:options:run:)``,
+    /// ``Bart/fitCv(_:_:options:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
     /// ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
     public var verbose: Bool

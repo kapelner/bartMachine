@@ -7,6 +7,12 @@ public struct Intervals: Sendable, Equatable {
     public let lower: [Double]
     /// The upper ends.
     public let upper: [Double]
+
+    /// Intervals of these ends, for ``Plots``: such as those that an ``ExtendedModel`` predicts.
+    public init(lower: [Double], upper: [Double]) {
+        self.lower = lower
+        self.upper = upper
+    }
 }
 
 /// How well the Markov chains mixed, judged by the draws of sigma^2 or, for classification, of the number of leaves.
@@ -80,7 +86,7 @@ public final class BartModel: @unchecked Sendable {
         }
         var model: OpaquePointer?
         try Bart.build(data, response, options, run) { table, y, o, progress, user in
-            try printMessages(run.verbose) { bart_fit_messages(table, o, response.classLabels?.positive, 0, $0, $1) }
+            try printFitMessages(table, o, response, run)
             try check(bart_fit(table, y, o, try run.threadCount(), progress, user, &model))
         }
         return BartModel(model!, classLabels: response.classLabels)
@@ -108,10 +114,19 @@ public final class BartModel: @unchecked Sendable {
                 let printed = Result { try printMessages(run.verbose) { bart_cv_messages(o, cv, found, $0, $1) } }
                 let results = Results(taking: found)  // frees them, also when the message failed
                 try printed.get()
-                fit = try CvFit(model, results)
+                let made = try CvFit(model, results)
+                if run.verbose { // R's order: the settings, the chosen one, the messages of its model
+                    try options.withBest(made.cvStats, regression: response.classLabels == nil)
+                        .withCOptions(for: data, classification: response.classLabels != nil) { try printFitMessages(table, $0, response, run) }
+                }
+                fit = made
             }
             return fit!
         }
+    }
+
+    private static func printFitMessages(_ table: OpaquePointer, _ options: UnsafePointer<bart_options>, _ response: Response, _ run: RunOptions) throws {
+        try printMessages(run.verbose) { bart_fit_messages(table, options, response.classLabels?.positive, 0, $0, $1) }
     }
 
     /// Builds a model on a thread of its own. Cancelling the task stops it within about 0.1 seconds, with a `CancellationError`.

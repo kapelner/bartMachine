@@ -68,6 +68,36 @@ struct ConvergenceOptions {
   double rhat_threshold = 1.01, geweke_frac1 = 0.1, geweke_frac2 = 0.5, geweke_z_threshold = 1.96;
 };
 
+// The tests of the assumptions about the noise (R's check_assumption_homoskedasticity(), check_assumption_independence() and
+// check_assumption_error_normality()), in the order in which the results list them
+enum class AssumptionTest {
+  breusch_pagan = 0, white = 1, bart = 2,  // constant variance
+  ljung_box = 3, durbin_watson = 4, bart_order = 5, groups = 6, bart_groups = 7, morans_i = 8, bart_coordinates = 9,  // independence
+  shapiro_wilk = 10, t_test_mean_zero = 11  // normality, and a mean of zero
+};
+// R's name of a test ("breusch_pagan", ...), and of the structure a test of independence needs ("order", "groups" or "coordinates"; "" for the others)
+const char* assumption_test_name(AssumptionTest test);
+const char* assumption_test_structure(AssumptionTest test);
+
+struct HomoskedasticityOptions {
+  std::vector<AssumptionTest> tests;  // empty: all three
+  int num_folds = 0;                  // 0: in-sample residuals (R's residuals = "in_sample"); else those of so many folds ("out_of_fold", R's k_folds 5)
+  int num_permutations = 50, num_trees = 20;  // of the test "bart"
+  bool has_seed = false;              // of the folds and the test "bart"
+  std::int32_t seed = 0;
+};
+struct IndependenceOptions {
+  std::vector<double> order;        // one per training row, or empty: the rows are sorted by it, ties as they are
+  std::vector<std::int32_t> group;  // 0, ..., num_groups - 1 per training row, or empty; the numbers follow the sorted levels, as R's factor()
+  std::vector<double> coordinates;  // num_rows x num_coordinates, column-major, or empty
+  int num_coordinates = 0;
+  std::vector<AssumptionTest> tests;  // empty: every one that the structures given allow
+  int max_lag = 0;                    // 0: the smaller of 10 and a fifth of the number of rows
+  int k_neighbors = 8, num_permutations = 199, bart_permutations = 39, num_trees = 20;
+  bool has_seed = false;
+  std::int32_t seed = 0;
+};
+
 // A column of the data that a model was built with
 struct TrainingColumn {
   std::string name;
@@ -157,7 +187,17 @@ class BartModel {
   // model's levels coded 1 and 0 (R's y_levels; none: "1" and "0"); prob_rule: R's prob_rule_class, for the confusion matrix. A model
   // fitted in this program keeps what R prints about its training data and build; a loaded one, as in R, does not.
   std::string summary(const std::string& version, const std::vector<std::string>& labels = {}, double prob_rule = 0.5) const;
+  // The numbers of the list that R's summary() returns, by its names (bart.h, bart_summary_values(), lists them); glance() takes its row from them
+  Results summary_values(double prob_rule = 0.5) const;
   int num_rows() const;  // of the training data; 0 for a loaded model
+
+  // The assumptions about the noise, of a regression fitted in this program, which knows its response and in-sample fit (bart.h lists the results).
+  // R's check_assumption_homoskedasticity(); training: the table the model was fitted to
+  Results check_homoskedasticity(const Table& training, const HomoskedasticityOptions& options, int num_threads, const ShareDone& progress = nullptr) const;
+  // R's check_assumption_independence()
+  Results check_independence(const IndependenceOptions& options, int num_threads, const ShareDone& progress = nullptr) const;
+  // R's check_assumption_error_normality(); as there, also of a model with additions to the sampler (ExtendedModel::trees()), whose residuals are those of the whole model
+  Results check_error_normality() const;
   // R's bart_machine_convergence_diagnostics(): R-hat, bulk and tail ESS and the Geweke z-scores of sigma^2 (regression), k (if sampled), the
   // number of leaves and f(x) at rows of the training data, with the flags, as named arrays (bart.h, bart_convergence_diagnostics(), lists
   // them). training: the training data (only their rows to check are used), needed when rows are to be checked; nullptr if none are.
@@ -246,6 +286,10 @@ std::vector<double> rmse_by_num_trees(const Table& data, const double* y, const 
 // count; with skip_nan, NaN entries left out (none left: NaN). R's averages bit for bit (the engine's, declared in bart_summaries.h).
 std::vector<double> reduce_matrix(const double* x, int n, int m, bool of_rows, bool mean, bool skip_nan);
 
+// The posterior mean, standard deviation and central interval of each row of an n x num_draws matrix of draws, as R's summaries of effects (tidy() of a
+// causal model at another conf_level): n x 4, the columns mean, sd, lower, upper
+std::vector<double> summarize_draws(const double* draws, int n, int num_draws, double conf_level);
+
 // R's in-sample errors of a model (summary(), the engine's regression_errors / classification_errors) bit for bit.
 // Regression: {L1, L2, rmse, pseudo R^2} of the predictions for y.
 std::vector<double> regression_error_values(const double* y, const double* prediction, int n);
@@ -274,6 +318,9 @@ SelectedVariables select_variables(const Table& data, const double* y, const Fit
 // What bartMachine(verbose = TRUE) prints before the sampler starts, line for line. target_level: of classification, the name of the level coded 1;
 // integer_response: the response was given as whole numbers of the language's integer type.
 std::string fit_messages(const Table& data, const FitOptions& options, const std::string& target_level = "1", bool integer_response = false);
+// How this library was built (R's bart_machine_build_info()), a line "name=value" each: compiler, openmp (true or false), kernels (the vectorized version of the
+// inner loops in use on this processor), fast_math (always false: results would differ)
+std::string build_info();
 // R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
 std::string permutations_warning(int num_permutations, double alpha);
 

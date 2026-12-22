@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Unpack
 
@@ -12,8 +13,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from . import _core
+from . import plots as _plots
+from ._checks import summary_values_of
 from ._data import _missing, new_table, training_table
-from ._model import ConvergenceDiagnostics, Options, Progress, _diagnose, _options, _say, _threads, _warn_of_new_data
+from ._model import ConvergenceDiagnostics, Options, Progress, _column_number, _diagnose, _options, _say, _threads, _warn_of_new_data
 
 Floats = NDArray[np.float64]
 Results = dict[str, Floats]
@@ -66,6 +69,29 @@ def _text(label: Any) -> str:
     return str(label)
 
 
+@dataclass(frozen=True)
+class MulticlassImportance:
+    """Of :meth:`MulticlassModel.var_importance`"""
+
+    features: list[str]
+    forests: list[str]  #: the class of every forest; for the sequential method "<class> vs later"
+    by_forest: Floats  #: forests x features: the share of each feature in every forest
+    means: Floats  #: of ``by_forest`` over the forests
+
+    @property
+    def mean(self) -> dict[str, float]:
+        """The average share of each feature over the forests."""
+        return dict(zip(self.features, self.means.tolist()))
+
+    def figure(self, num_plot: int | None = None) -> _plots.Figure:
+        """The average shares, largest first (R: ``investigate_var_importance``)."""
+        return _plots.Figure([_core.figure_multiclass_var_importance(self.features, self.means.tolist(), len(self.features) if num_plot is None else num_plot)])
+
+    def plot(self, ax: Any = None, num_plot: int | None = None) -> Any:
+        """Draws :meth:`figure` with matplotlib and returns its figure."""
+        return self.figure(num_plot).draw(ax)
+
+
 class MulticlassModel:
     """A model of three or more classes, made by :func:`fit_multiclass`, :func:`bartmachine.fit` (with more than two classes in y),
     :func:`bartmachine.load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied. The file holds the labels of the
@@ -86,6 +112,13 @@ class MulticlassModel:
         covariance of the utilities, the size of the training data, the time it took and the in-sample confusion matrix. ``print(model)`` shows it.
         A loaded model has no in-sample information, as in R."""
         return self._core.summary()
+
+    def summary_values(self) -> dict[str, Any]:
+        """The numbers of :meth:`summary` by R's names (the list that R's ``summary()`` returns): ``version``, ``pred_type``, ``multiclass_method``, ``classes``,
+        ``n``, ``num_trees``, ``num_burn_in``, ``num_samples``, ``time_to_build`` (seconds) and, of a model that was not loaded, ``confusion_matrix``
+        ((classes + 1) x (classes + 1): actual by predicted, the shares of errors in the margins). NaN: a loaded model does not know it."""
+        out = summary_values_of(self._core.summary_values(), _core.engine_version, "multiclass")
+        return {**out, "multiclass_method": self.method, "classes": self.classes}
 
     def __reduce__(self) -> tuple[Any, ...]:
         return _from_bytes_with_labels, (self.to_bytes(), self._labels)
@@ -160,6 +193,16 @@ class MulticlassModel:
         of :attr:`class_order`; empty for the others."""
         return self._core.covariances()
 
+    def var_importance(self, *, count_trees: bool = False) -> MulticlassImportance:
+        """How much of the splits of every forest each feature gets, and the average over the forests (R: ``investigate_var_importance()`` of a multiclass
+        model). R fits no other models here, unlike :func:`bartmachine.var_importance`, so there is no standard deviation.
+
+        :param count_trees: count the trees that use a feature and not its splits."""
+        r = dict(self._core.inclusion(bool(count_trees)))
+        later = " vs later" if self.method == "sequential" else ""
+        forests = [self._core.class_labels[int(c)] + later for c in r["forest_class"]]
+        return MulticlassImportance(self.features, forests, r["by_forest"], r["mean"])
+
     def convergence_diagnostics(
         self,
         X: Any = None,
@@ -208,6 +251,20 @@ class MulticlassModel:
         """The ends of central intervals for each class probability: rows x 2 x classes."""
         return self._core.credible_intervals(*self._table(X, verbose), float(conf_level), _threads(num_threads))
 
+    def partial_dependence(
+        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, num_threads: int | None = None, verbose: bool = False
+    ) -> Floats:
+        """The average probability of every class over the rows of X if the feature (a name or number of :attr:`features`) had each of the values in all of
+        them: values x ``num_samples`` x classes."""
+        number = _column_number(feature, self.features, "feature")
+        return self._core.partial_dependence(*self._table(X, verbose), number, [float(v) for v in values], _threads(num_threads))
+
+    def plot_partial_dependence(
+        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, conf_level: float = 0.95, ax: Any = None, num_threads: int | None = None
+    ) -> Any:
+        """Draws :func:`bartmachine.plots.partial_dependence`, a panel per class, and returns the matplotlib figure."""
+        return _plots.partial_dependence(self, X, feature, values, conf_level=conf_level, num_threads=num_threads).draw(ax)
+
     def errors(self, y: Any, probabilities: Floats) -> Results:
         """The errors of probabilities (rows x classes) for the classes y (labels of :attr:`classes`): ``counts`` (actual by predicted),
         ``misclassified``, ``brier``, ``log_loss``."""
@@ -253,7 +310,8 @@ class _MulticlassProblem:
         self.table, rows = training_table(X)
         if rows != len(self.codes):
             raise ValueError(f"the data have {rows} rows and the response {len(self.codes)} values")
-        self.options = _options(options, [c[0] for c in self.table])
+        self.names = [c[0] for c in self.table]
+        self.options = _options(options, self.names)
         self.multiclass: dict[str, Any] = {}
         if method is not None:
             if method not in METHODS:

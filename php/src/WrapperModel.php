@@ -105,9 +105,10 @@ final class WrapperModel
      * @param ?Options $options the settings of the fits (classification is not one of them); null: the defaults
      * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call
      * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
+     * @param bool $verbose has no effect: as in R, these models print nothing when they are built
      */
     public static function fitCausal(DataTable $covariates, array $treatment, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null): self
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
     {
         if (count($treatment) !== count($y)) {
             throw new \InvalidArgumentException('the treatment has ' . count($treatment) . ' values, the response ' . count($y));
@@ -127,9 +128,10 @@ final class WrapperModel
      * @param array<int|float> $time the positive time of every row
      * @param array<int> $event 1 for an event, 0 for censoring, per row
      * @param ?callable(float): mixed $progress as for fitCausal()
+     * @param bool $verbose as for fitCausal()
      */
     public static function fitSurvival(DataTable $covariates, array $time, array $event, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null): self
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
     {
         foreach ($event as $e) {
             if ($e !== 0 && $e !== 1) {
@@ -145,9 +147,10 @@ final class WrapperModel
      * @param array<int|float> $time the positive time of every row
      * @param array<int> $event the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
      * @param ?callable(float): mixed $progress as for fitCausal()
+     * @param bool $verbose as for fitCausal()
      */
     public static function fitCompetingRisks(DataTable $covariates, array $time, array $event, ?Options $options = null,
-        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null): self
+        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
     {
         if ($event === [] || max($event) < 2) {
             throw new \InvalidArgumentException('competing risks need at least two types of event (codes 1, 2, ...); use fitSurvival() for one');
@@ -180,9 +183,10 @@ final class WrapperModel
      *     end time; an empty array for none
      * @param array<int|float> $endTime the end of the observation of every subject
      * @param ?callable(float): mixed $progress as for fitCausal()
+     * @param bool $verbose as for fitCausal()
      */
     public static function fitRecurrent(DataTable $covariates, array $eventTimes, array $endTime, ?Options $options = null,
-        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null): self
+        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
     {
         if (count($eventTimes) !== count($endTime)) {
             throw new \InvalidArgumentException('there are ' . count($eventTimes) . ' histories and ' . count($endTime) . ' end times');
@@ -200,9 +204,10 @@ final class WrapperModel
      *
      * @param array<int|float> $y the response, not negative, with zeros and at least 5 positive values
      * @param ?callable(float): mixed $progress as for fitCausal()
+     * @param bool $verbose as for fitCausal()
      */
     public static function fitHurdle(DataTable $covariates, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null): self
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
     {
         $ys = Native::doubles(array_values($y));
         return self::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, [],
@@ -314,6 +319,39 @@ final class WrapperModel
     public function fitResults(): Results
     {
         return $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_wrapper_fit_results($model, $out));
+    }
+
+    /**
+     * R's tidy() of a causal model: the average effects ATE, ATT and ATC with their credible intervals.
+     *
+     * @param ?float $confLevel the probability of the intervals; null: the model's
+     * @return list<AverageEffect>
+     */
+    public function tidy(?float $confLevel = null): array
+    {
+        $this->requireCausal();
+        return AverageEffect::of($this->summary(), $confLevel ?? $this->confLevel);
+    }
+
+    /**
+     * R's augment() of a causal model: the columns that it adds to the covariates, a value per training row, by R's names without the dot: treatment, fitted
+     * (the mean under the treatment that the unit had), mu_0, mu_1, cate, cate_sd, cate_lower, cate_upper, flagged (1 without overlap). Only for a model that
+     * was fitted in this script.
+     *
+     * @param array<int|float> $treatment the treatment that the model was fitted to, which it does not keep
+     * @return array<string, list<float>>
+     */
+    public function augment(array $treatment): array
+    {
+        $this->requireCausal();
+        return AverageEffect::augment($this->fitResults(), $treatment);
+    }
+
+    private function requireCausal(): void
+    {
+        if ($this->kind !== ModelKind::Causal) {
+            throw new \InvalidArgumentException("only a causal model has average effects; this one is of kind {$this->kind->label()}");
+        }
     }
 
     /**

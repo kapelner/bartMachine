@@ -15,6 +15,23 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- Multiclass models: `MulticlassModel.PartialDependence` (R's `pd_plot()`), `MulticlassModel.VarImportance` (`investigate_var_importance()`; a
+  `MulticlassImportance`) and `PermuteColumnsMulticlass` (`cov_importance_test()`), with `PlotMulticlassPartialDependence`, `MulticlassImportance.Plot`
+  and `PermutationTest.PlotMulticlass`. `ExtendedModel.CheckAssumptionErrorNormality`.
+- R's checks of the assumptions about the noise: `Model.CheckAssumptionHomoskedasticity`, `Model.CheckAssumptionIndependence` and
+  `Model.CheckAssumptionErrorNormality`, which give `AssumptionChecks`. The first and the last draw R's plot (`AssumptionChecks.Figure`) unless the option `Plot`
+  is false.
+- `SummaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `Glance` and `Tidy` of R's generics, `Tidy` and
+  `Augment` of a causal `WrapperModel`; `BuildInfo` (`bart_machine_build_info()`).
+- With `Options.Verbose`, `FitExtended`, `FitOrdinal` and `FitBCF` print R's messages too.
+- The models whose sampler does more than the trees: `FitExtended` and `FitOrdinal` with `ExtendedOptions` (`DefaultExtendedOptions`: `LinearCovariates`,
+  `RandomIntercepts`, `Censored` or `YUpper`, `Heteroskedastic`, `NumVarianceTrees`, `OrdinalLink`) give an `ExtendedModel` with `Predict`,
+  `PredictClasses`, `LinearPart`, `Cutpoints`, `AFTSurvival` (R's `bart_machine_aft_survival()`), `Trees` (the trees as a `Model`), `FitResults`,
+  `Summary` (R's text), saving and loading.
+- Bayesian causal forests (R's `bart_machine_bcf()`): `FitBCF` with `BCFOptions` and given or estimated propensity scores, `DefaultBCFModelOptions` (the
+  defaults of mu, which are not those of `DefaultOptions`), and `BCFModel` with `Summary`, `FitResults`, `Effects` (R's `bcf_effects()`), `SummaryText`.
+- `LoadAny` and `UnmarshalAny` also read the files of these models; six more kinds (`KindLinearPart`, ..., `KindBCF`, `KindCensored`).
+- `FitCV` with `Options.Verbose` also prints the messages of the model that it builds, after the chosen setting, as R.
 - R's messages and warnings, with `Options.Verbose` (off by default): fitting and `FitCV` print R's lines to the standard output, and the variable
   selection and the predictions of the models write R's warnings (too few permutations; columns and levels that the training data did not have) to
   the standard error. The texts themselves: `FitMessages`, `PermutationsWarning` and `NewDataWarning` of every kind of model; `SetVerbose` of a

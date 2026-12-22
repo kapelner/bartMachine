@@ -45,7 +45,7 @@ func TestAveragesAreTheReduction(t *testing.T) {
 	}
 	opts := DefaultOptions()
 	opts.NumTrees, opts.NumBurnIn, opts.NumSamples, opts.NumChains, opts.Seed, opts.NumThreads = 10, 20, 50, 1, Seed(1), 1
-	r := must(InclusionOfReplicates(background, NewTable().Numbers("x", x).Numbers("z", z), Values(y), opts, 3, false))(t)
+	r := must(InclusionOfReplicates(background, NewTable().Numbers("x", x).Numbers("z", z), Values(y), opts, 3, opts.NumTrees, false))(t)
 	mean, _ := r.MeanSD()
 	if !slices.Equal(mean, must(Reduce(r.Shares, false, true, false))(t)) {
 		t.Errorf("the means of ReplicateInclusion are not the reduction: %v", mean)

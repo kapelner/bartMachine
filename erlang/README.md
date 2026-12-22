@@ -40,6 +40,18 @@ multiclass model, as R's `bartMachine()` does (`fit_multiclass/3` for the other 
 The build compiles the engine with `make` (see `c_src/Makefile`): it needs make, a C++17 compiler and nothing else, and takes a few minutes.
 The [guide](guides/guide.md) goes through everything, and the [vignette](guides/vignette.md) is the counterpart of R's, with its numbers.
 
+Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`
+or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
+
+```erlang
+{ok, Grouped} = bartmachine:fit_extended(X, Y, #{linear_covariates => [age], random_intercepts => school}),
+{ok, #{mean := Mean, sd_mean := Noise}} = bartmachine:extended_predictions(Grouped, NewRows, #{}),    % and intervals; linear_part/1
+{ok, Aft} = bartmachine:fit_extended(X, LogTime, #{censored => Censored}),                            % aft_survival/4
+{ok, Ordered} = bartmachine:fit_ordinal(X, Grade, [low, mid, high], #{}),                             % class_probs, cutpoints/1
+{ok, Forest} = bartmachine:fit_bcf(X, Treatment, Y, #{}),                                             % bcf_summary/1
+{ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, NewRows, #{}).
+```
+
 ## Tuning, selection and messages, as in R
 
 | R | Here |
@@ -50,6 +62,10 @@ The [guide](guides/guide.md) goes through everything, and the [vignette](guides/
 | `get_var_counts_over_chain(type = "trees")` | `split_counts(Model, #{count_trees => true})`, `inclusion_proportions(Model, #{count_trees => true})` |
 | `fit$split_probs`, `fit$split_concentrations` | `split_probabilities/1`, `split_concentrations/1` |
 | `get_projection_weights(regression_kludge = TRUE)` | `projection_weights(Model, X, New, #{regression_kludge => true, y => Y})` |
+| `check_assumption_homoskedasticity()`, `check_assumption_independence()`, `check_assumption_error_normality()` | `check_assumption_homoskedasticity/3`, `check_assumption_independence/2` (`order`, `groups`, `coordinates`), `check_assumption_error_normality/2` (also of `fit_extended/3`); the first and the last give R's plot as `figure`, unless `plot => false` |
+| the list of `summary()`, `glance()`, `tidy()`, `augment()` | `summary_values/1`, `glance/1`, `tidy/2`, `augment/2` |
+| of a multiclass model: `pd_plot()`, `investigate_var_importance()`, `cov_importance_test()` | `partial_dependence/5`, `var_importance/2`, `permutation_test/3`, and `plot_partial_dependence/4`, `plot_var_importance/2`, `plot_permutation_test/2` (`multiclass => true`) |
+| `bart_machine_build_info()` | `build_info/0` |
 | `verbose = TRUE` | `verbose => true` prints R's messages; R's warnings, such as unknown features of new data, go to `logger`. Off by default |
 
 ## Indexing
@@ -57,7 +73,7 @@ The [guide](guides/guide.md) goes through everything, and the [vignette](guides/
 Every index the package takes or returns is from 1, as `lists:nth/2` and `element/2` count: posterior samples (`node_table(Model, X, 1)`), the
 trees, nodes, daughters and split features of `node_table/3` (the root of the first tree is tree 1, node 1), the leaf numbers of `leaves/2`, the
 rows of `convergence_diagnostics/3` (`rows`, `row`, `chains_f`), the fold labels of `cross_validate/3` (1, ..., k) and its `best` (a point of the
-grid), the `class` of the diagnostics of a multiclass model, the subjects of the
+grid), the `class` of the diagnostics of a multiclass model and of the predictions of an ordinal one, the subjects of the
 person-time records (`record_subject`) and the positions in the grid of times (`record_time`). `nan` marks none (the `left` and `split_feature` of
 a leaf). The depth of a node is a count, not an index: 0 at the root. Positions within a binary (`same_leaf/3`) are offsets, which `binary:at/2`
 counts from 0.

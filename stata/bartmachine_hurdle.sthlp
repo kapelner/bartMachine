@@ -52,6 +52,8 @@ The output ends with what R's {cmd:print()} shows of the model, line for line, f
 {phang}{cmd:predict} {newvar}{cmd:, mean} (the default): the posterior mean of E(y | x){p_end}
 {phang}{cmd:predict} {it:lower upper}{cmd:, credible} [{opt level(#)}]: its credible interval{p_end}
 {phang}{cmd:predict} {it:lower upper}{cmd:, prediction}: the prediction interval of a new response{p_end}
+{phang}{cmd:predict} {it:stub}{cmd:, draws} and {cmd:, predictivedraws}: the posterior draws of E(y | x), and draws of new responses, a variable per draw: {it:stub}1, {it:stub}2, ...{p_end}
+{phang}{opt seed(#)}, with {opt prediction} or {opt predictivedraws}: the seed of the new responses; by default that of the model{p_end}
 {phang}{cmd:predict} {newvar}{cmd:, probzero} and {cmd:, positive}: Pr(y = 0 | x) and E(y | x, y > 0){p_end}
 
 

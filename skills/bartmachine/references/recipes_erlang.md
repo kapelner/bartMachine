@@ -46,7 +46,13 @@ true = lists:all(fun(V) -> V >= 0 andalso V =< 1 end, P) andalso lists:usort(Cla
 Three = [if V < 1 / 3 -> low; V < 2 / 3 -> mid; true -> high end || V <- X1],
 {ok, Multi} = bartmachine:fit(Xtr, lists:sublist(Three, 150), #{seed => 1, num_trees => 20}),
 {ok, #{mean := Probabilities}} = bartmachine:class_probabilities(Multi, Xte, #{}),
-true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, Probabilities).
+true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, Probabilities),
+{ok, #{features := MultiFeatures, mean := MultiShares}} = bartmachine:var_importance(Multi),    % by_forest: by forest (class) and feature
+{ok, ByClass} = bartmachine:partial_dependence(Multi, Xtr, x1, [0.2, 0.5, 0.8]),                % [{Class, for every value the draws}]
+{ok, _} = bartmachine:plot_partial_dependence([0.2, 0.5, 0.8], ByClass, x1, #{}),
+{ok, #{p_value := OfX1}} = bartmachine:permutation_test(Xtr, lists:sublist(Three, 150),         % the fits are Brier scores
+                                                        #{seed => 1, num_trees => 20, columns => [x1], num_permutations => 9}),
+true = length(MultiFeatures) =:= length(MultiShares) andalso length(ByClass) =:= 3 andalso OfX1 =< 1.
 ```
 
 ## 3. Tuning by cross-validation
@@ -99,7 +105,13 @@ io:format("~p~n~p~n", [ByTrees, SplitProbabilities]).
 {ok, #{rhat := Rhat}} = bartmachine:convergence(Chains),                            % also ess_bulk and ess_tail
 Rhat > 1.05 andalso io:format("not converged: raise num_burn_in and num_samples~n"),
 {ok, Diagnostics} = bartmachine:convergence_diagnostics(Chains, Xtr),               % of a model of three or more classes too
-bartmachine:print_convergence_diagnostics(Diagnostics).                             % R's text
+bartmachine:print_convergence_diagnostics(Diagnostics),                             % R's text
+{ok, Glance} = bartmachine:glance(Chains),                                             % size, fit and convergence; summary_values/1: R's summary() list
+{ok, #{tests := Constant}} = bartmachine:check_assumption_homoskedasticity(Chains, Xtr, #{num_permutations => 19, seed => 1}),     % small p_value: heteroskedastic
+InTime = lists:seq(1, maps:get(nobs, Glance)),                                         % rows in time; also groups and coordinates
+{ok, #{tests := Along}} = bartmachine:check_assumption_independence(Chains, #{order => InTime, tests => [ljung_box, durbin_watson]}),
+{ok, #{tests := Normal}} = bartmachine:check_assumption_error_normality(Chains),
+io:format("~p~n~p~n", [Glance, Constant ++ Along ++ Normal]).
 ```
 
 ## 6. Partial dependence
@@ -169,4 +181,34 @@ Amount = [case rand:uniform() < 1 / (1 + math:exp(-2 * (2 * A - 1))) of true -> 
 {ok, Hurdle} = bartmachine:fit_hurdle(Xtr, lists:sublist(Amount, 150), #{seed => 1, num_trees => 50}),
 {ok, #{mean := _, prob_zero := Zero}} = bartmachine:hurdle_predictions(Hurdle, Xte, #{}),        % E(y | x) with intervals, prob_zero, the positive mean
 true = lists:all(fun(V) -> V >= 0 andalso V =< 1 end, Zero).
+```
+
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
+
+R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
+
+```erlang
+{ok, Grouped} = bartmachine:fit_extended(Xtr, Ytr, #{linear_covariates => [x2], random_intercepts => g, seed => 1, num_trees => 50}),
+{ok, #{beta := Beta, random_intercepts := _, tau_sq := _}} = bartmachine:linear_part(Grouped),
+io:format("coefficient of x2: ~.2f~n", [bartmachine:mean(lists:append(Beta))]),
+{ok, #{lower := Lower, prediction_lower := PredictionLower, sd_mean := _}} = bartmachine:extended_predictions(Grouped, Xte, #{}),
+true = lists:all(fun({A, B}) -> A =< B end, lists:zip(PredictionLower, Lower)),
+{ok, Aft} = bartmachine:fit_extended(X, [math:log(T) || T <- ObservedTime],         % an accelerated failure time model
+                                     #{censored => [E =:= 0 || E <- Event], seed => 1, num_trees => 50}),
+{ok, #{survival_mean := AftCurves}} = bartmachine:aft_survival(Aft, Xte, [5, 10, 20], #{}),
+3 = length(AftCurves),
+{ok, Ordered} = bartmachine:fit_ordinal(Xtr, lists:sublist(Three, 150), [low, mid, high], #{seed => 1, num_trees => 50}),   % from the lowest level
+{ok, #{class_probs := LevelProbabilities}} = bartmachine:extended_predictions(Ordered, Xte, #{}),
+true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabilities).
+```
+
+## 13. A Bayesian causal forest
+
+```erlang
+{ok, Forest} = bartmachine:fit_bcf(X, Z, Observed,                                  % R's bart_machine_bcf; defaults: 200 and 50 trees, 500
+                                   #{seed => 1, num_trees => 50, num_effect_trees => 20, num_burn_in => 250}),
+{ok, #{estimates := [ForestAte | _]}} = bartmachine:bcf_summary(Forest),            % rows ATE, ATT, ATC, each [Mean, Sd, Lower, Upper]
+io:format("ATE ~p~n", [ForestAte]),
+{ok, #{cate_mean := ForestEffects}} = bartmachine:bcf_effects(Forest, Xte, #{}),
+50 = length(ForestEffects).
 ```

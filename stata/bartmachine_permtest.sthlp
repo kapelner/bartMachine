@@ -21,7 +21,7 @@ report what fails, and what works, at
 {synopthdr}
 {synoptline}
 {synopt:{opt permutations(#)}}number of permutations; default 100{p_end}
-{synopt:{opt stopalpha(#)}}stop early once so many permuted models fit at least as well that the p-value cannot fall below this (R's stop_alpha; the sequential p-value of Besag and Clifford 1991); by default no early stop{p_end}
+{synopt:{opt stopalpha(#)}}stop early once so many permuted models fit at least as well that the p-value cannot fall below this (R's stop_alpha; the sequential p-value of Besag and Clifford 1991); by default no early stop; not for three or more classes{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
 {synopt:{it:options of the models}}any option of {helpb bartmachine} for the sampler, the prior and the splits, to change those of the fit{p_end}
@@ -33,7 +33,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-Tests whether the named predictors of the model matter for the response, given the others (R's cov_importance_test()): their values are permuted together over the observations, the model is fitted again, and its fit (pseudo R-squared or, for a classification, the share misclassified) is compared with that of the model of the data. Without {it:predictors} the response is permuted, which tests all of them at once.
+Tests whether the named predictors of the model matter for the response, given the others (R's cov_importance_test()): their values are permuted together over the observations, the model is fitted again, and its fit (pseudo R-squared; for a classification, the share misclassified; for three or more classes, the multiclass Brier score) is compared with that of the model of the data. Without {it:predictors} the response is permuted, which tests all of them at once.
 
 {pstd}
 The p-value is (b + 1) / (permutations + 1), where b of the permuted models fit at least as well. The models are fitted with the variables and the options of the fit of {helpb bartmachine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used.

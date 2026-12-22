@@ -156,4 +156,4 @@ with `make` in each:
 - Windows and macOS; MSVC; older MATLAB releases (the code needs R2018a for the MEX interface and R2019b for some syntax; neither was tried);
   Octave before 11; `make('noopenmp')` and `make('nointerrupt')`.
 - MATLAB's own OpenMP library beside g++'s in one process: no problem showed in these runs, which is not a proof.
-- Packaging as a `.mltbx` toolbox and anything on File Exchange.
+- Packaging as a `.mltbx` toolbox, and installing one from a GitHub release (there is none yet).

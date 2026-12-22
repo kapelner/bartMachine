@@ -15,6 +15,23 @@ Also: `Grid::from_points`, a grid of its points, for settings that go together, 
 
 Added since the first draft:
 
+- Multiclass models: `MulticlassModel::partial_dependence` (R's `pd_plot()`), `MulticlassModel::var_importance` (`investigate_var_importance()`; a
+  `MulticlassImportance`) and `Options::multiclass_permutation_test` (`cov_importance_test()`, also on `Run`), with `plot::multiclass_partial_dependence`,
+  `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `ExtendedModel::check_assumption_error_normality`.
+- R's checks of the assumptions about the noise: `Model::check_assumption_homoskedasticity`, `Model::check_assumption_independence` and
+  `Model::check_assumption_error_normality`, with `HomoskedasticityOptions`, `IndependenceOptions` and `NormalityOptions`, which give `AssumptionChecks`.
+  The first and the last draw R's plot (`AssumptionChecks::figure`) unless the option `plot` is false.
+- `summary_values`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance` and `tidy` of R's generics, `tidy` and
+  `augment` of a causal `WrapperModel`; `build_info` (`bart_machine_build_info()`).
+- With `verbose`, `fit_extended`, `fit_ordinal` and `fit_bcf` print R's messages too.
+- The models whose sampler does more than the trees: `Options::fit_extended` and `fit_ordinal` with `ExtendedOptions` (`linear_covariates`,
+  `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `num_variance_trees`, `ordinal_link`) give an `ExtendedModel` with `predict`,
+  `predict_classes`, `linear_part`, `cutpoints`, `aft_survival` (R's `bart_machine_aft_survival()`), `trees` (the trees as a `Model`), `fit_results`,
+  `summary` (R's text), saving and loading.
+- Bayesian causal forests (R's `bart_machine_bcf()`): `Options::fit_bcf` with `BcfOptions` and given or estimated propensity scores, `Options::for_bcf` (the
+  defaults of mu, which are not those of `Options::new`), and `BcfModel` with `summary`, `fit_results`, `effects` (R's `bcf_effects()`), `summary_text`.
+- `load` and `from_bytes` also read the files of these models: `AnyModel::Extended`, `AnyModel::Bcf` and six more of `Kind`.
+- `fit_cv` with `verbose` also prints the messages of the model that it builds, after the chosen setting, as R.
 - R's messages and warnings, with the option `verbose` (off by default): fitting and `Options::fit_cv` print R's lines to the standard output, and
   the variable selection and the predictions of the models write R's warnings (too few permutations; columns and levels that the training data did not
   have) to the standard error. The texts themselves: `Options::fit_messages`, `permutations_warning` and `new_data_warning` of every kind of

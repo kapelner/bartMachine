@@ -227,12 +227,23 @@ def test_graphs_of_a_regression(regression):
     result = stata.draw("convergence", "plots(treedepths) name(depths)")
     check(result.data, result.commands, 1, "depths")
 
-    result = stata.draw("errors", f"threads({THREADS})")
-    check(result.data, result.commands, 2)
-    assert "Assessment of Normality" in result.commands[0] and "shapiro-wilk" in result.commands[0]
-    assert "(function y = " in result.commands[0] and "yline(0," in result.commands[1]
-    result = stata.draw("errors", f"against(response) threads({THREADS})")
-    check(result.data, result.commands, 2)
+    result = stata.draw_check("normality", f"threads({THREADS})")
+    check(result.data, result.commands, 1)
+    assert "Assessment of Normality" in result.commands[0] and "shapiro-wilk" in result.commands[0] and "(function y = " in result.commands[0]
+    tests = stata.matrix("m_tests")
+    assert stata.draw_check("normality", "noplot").commands == [] and stata.matrix("m_tests") == tests
+    small = f"tests(white) threads({THREADS}) nolog"
+    axes = []
+    for options in ("", "heteroplot(ys)", "outoffold folds(3) seed(1)", "name(variance)"):
+        result = stata.draw_check("homoskedasticity", f"{small} {options}")
+        assert result.rc == 0, result.error
+        check(result.data, result.commands, 1, *(["variance"] if "name" in options else []))
+        assert "yline(0," in result.commands[0]
+        axes.append(result.data)
+        tests = stata.matrix("m_tests")
+        assert stata.draw_check("homoskedasticity", f"{small} {options} noplot").commands == [] and stata.matrix("m_tests") == tests
+    assert axes[0] == axes[2] != axes[1]  # the residuals in sample, also with outoffold, as in R
+    assert stata.draw("errors").rc == 198  # the combined graph is gone
 
     for intervals, text in (("", "Fitted vs. Actual"), ("intervals(credible)", "Cred. Int."), ("intervals(prediction) level(90) outofsample", "90% Pred. Int.")):
         result = stata.draw("yvsyhat", f"{intervals} threads({THREADS})")
@@ -298,7 +309,9 @@ def test_graphs_of_a_regression(regression):
     assert stata.draw("sigsq", "plots(sigsqs)").rc == 198
     assert stata.draw("convergence", "plots(nosuch)").rc == 198
     assert stata.draw("yvsyhat", "intervals(both)").rc == 198
-    assert stata.draw("errors", "against(x)").rc == 198
+    for kind, options in (("homoskedasticity", "heteroplot(x)"), ("normality", "heteroplot(ys)"), ("independence", "order(a) noplot"), ("independence", "order(a) name(g)"),
+                          ("normality", "name(1x)")):
+        assert stata.draw_check(kind, options).rc == 198, (kind, options)
     assert stata.draw("sigsq", "name(1x)").rc == 198
     assert stata.call("graph_data").rc == 198  # nothing is pending after an error
 
@@ -308,8 +321,7 @@ def test_graphs_of_a_classification(classification):
     result = stata.draw("convergence")
     assert result.rc == 0, result.error
     check(result.data, result.commands, 3)  # no sigma^2
-    for kind in ("errors", "yvsyhat", "sigsq"):
-        result = stata.draw(kind)
+    for result in (stata.draw("yvsyhat"), stata.draw("sigsq"), stata.draw_check("normality"), stata.draw_check("homoskedasticity")):
         assert result.rc == 198 and "regression" in result.error
     stata.ok("pd", feature="a", model="bartmachine", options=f"threads({THREADS})", clevel="95")
     result = stata.draw("pd")

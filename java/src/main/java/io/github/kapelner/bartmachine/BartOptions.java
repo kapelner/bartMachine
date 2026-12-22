@@ -62,6 +62,28 @@ public final class BartOptions {
         return new Builder(values, null, List.of());
     }
 
+    /** The defaults of a causal forest. */
+    static BartOptions ofBcf() {
+        MemorySegment values = Arena.ofAuto().allocate(Native.OPTIONS);
+        try (Arena arena = Arena.ofConfined()) {
+            BcfOptions.defaults(values, arena.allocate(Native.BCF_OPTIONS));
+        }
+        return new Builder(values, null, List.of()).build();
+    }
+
+    /** Puts the best setting of a cross-validation (the first of its table) into a bart_options. */
+    static void setBest(MemorySegment o, Results stats, boolean regression) {
+        o.set(JAVA_INT, at("num_trees"), (int) stats.get("num_trees")[0]);
+        o.set(JAVA_DOUBLE, at("k"), stats.get("k")[0]);
+        o.set(JAVA_DOUBLE, at("alpha"), stats.get("alpha")[0]);
+        double cuts = stats.get("num_cuts")[0];
+        o.set(JAVA_INT, at("num_cuts"), Double.isNaN(cuts) ? 0 : (int) cuts);
+        if (regression) {
+            o.set(JAVA_DOUBLE, at("nu"), stats.get("nu")[0]);
+            o.set(JAVA_DOUBLE, at("q"), stats.get("q")[0]);
+        }
+    }
+
     /**
      * Starts from these settings.
      *

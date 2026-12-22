@@ -27,7 +27,7 @@ Steps that could not be checked are marked where they appear. Nothing has been p
 |---|---|---|---|
 | Python | `python-vX.Y.Z` | `release-python.yml` | TestPyPI, then PyPI after approval (trusted publishing) |
 | JavaScript | `javascript-vX.Y.Z` | `release-js.yml` | npm (trusted publishing, after a first release by hand) |
-| MATLAB, Octave | `matlab-vX.Y.Z` | `release-matlab.yml` | a GitHub release (File Exchange follows it; Octave package attached) |
+| MATLAB, Octave | `matlab-vX.Y.Z` | `release-matlab.yml` | a GitHub release (Octave package attached); File Exchange optionally, by hand |
 | Java | `java-vX.Y.Z` | `release-java.yml` | Maven Central (waits for Publish on the portal) |
 | Ruby | `ruby-vX.Y.Z` | `release-ruby.yml` | RubyGems.org (trusted publishing) |
 | C# | `csharp-vX.Y.Z` | `release-csharp.yml` | nuget.org (trusted publishing) |
@@ -107,8 +107,8 @@ tagged with `matlab`). Each language's file starts from what `ready_releases.sh`
 |---|---|---|---|---|---|---|---|
 | [Python](python.md) | `python/` | PyPI | `bartmachine` | `python-vX.Y.Z` | wheels from CI (cibuildwheel) | TestPyPI first, then PyPI through trusted publishing | sdist and a `linux_x86_64` wheel (not uploadable: CI makes the wheels) |
 | [JavaScript](javascript.md) | `javascript/` | npm | `bartmachine` | `javascript-vX.Y.Z` | Node prebuilds and the WebAssembly files | by hand (npm has no pending trusted publisher) | `bartmachine-X.Y.Z.tgz` (WebAssembly and the linux-x64 prebuild) |
-| [MATLAB](matlab.md) | `matlab/` | File Exchange, linked to a GitHub release; Octave Packages | `bartmachine` toolbox | `matlab-vX.Y.Z` | none: File Exchange takes no MEX files, users run `make` | by hand | `bartmachine-X.Y.Z.mltbx`, `bartmachine-mex-linux-x86_64.zip` |
-| [Julia](julia.md) | `julia/` | General registry; binaries through Yggdrasil | `BartMachine`, `bartmachine_jll` | `BartMachine-vX.Y.Z` (TagBot) | Yggdrasil builds them | Yggdrasil pull request, then Registrator (a manual merge for a package in a subfolder) | nothing (`--check` runs `Pkg.test()`) |
+| [MATLAB](matlab.md) | `matlab/` | a GitHub release; File Exchange optionally, by hand; Octave Packages | `bartmachine` toolbox | `matlab-vX.Y.Z` | none: File Exchange takes no MEX files, users run `make` | by hand | `bartmachine-X.Y.Z.mltbx`, `bartmachine-mex-linux-x86_64.zip` |
+| [Julia](julia.md) | `julia/` | General registry; binaries through Yggdrasil | `BartMachine`, `bartmachine_jll` | `BartMachine-vX.Y.Z` (TagBot) | Yggdrasil builds them | Yggdrasil pull request, then Registrator (a manual merge for a package in a subfolder) | the Yggdrasil recipe with the release commit (`--check` runs `Pkg.test()`) |
 | [Java](java.md) | `java/` | Maven Central | `io.github.kapelner:bartmachine` | `java-vX.Y.Z` | the five native libraries inside the jar, built in CI | `mvn -Prelease deploy` with a user token and a GPG key, then Publish on the portal | the jar, `-sources.jar`, `-javadoc.jar`, Linux library only |
 | [Ruby](ruby.md) | `ruby/` | RubyGems.org | `bartmachine` | `ruby-vX.Y.Z` | source gem, platform gems later | from CI, through a pending trusted publisher | `bartmachine-X.Y.Z.gem` |
 | [C#](csharp.md) | `csharp/` | NuGet | `BartMachine` | `csharp-vX.Y.Z` | `runtimes/<rid>/native` for five platforms, built in CI | `dotnet nuget push` with an API key if trusted publishing cannot be set up before the package exists | `BartMachine.X.Y.Z.nupkg`, linux-x64 runtime only |

@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kapelner\BartMachine;
+
+/** The list that R's summary() returns, whose text summary() of the model gives. */
+final class SummaryValues
+{
+    /**
+     * @param string $version the version of the engine
+     * @param string $predType regression, classification, ordinal or multiclass
+     * @param ?string $rhatOf what rhat is of: sigsq or num leaves; null for ordinal and multiclass models, which have none
+     * @param list<string> $classes multiclass: the classes; else empty
+     * @param ?string $multiclassMethod multiclass: the method by R's name; else null
+     * @param Results $values the numbers by R's names: n, p, num_trees, num_burn_in, num_samples, num_chains, thin, time_to_build (seconds),
+     *     use_missing_data, rhat, k (if it was sampled: mean and 95% interval); regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq,
+     *     normality_p_val, zero_mean_p_val; classification: confusion_matrix, misclassification_error. NAN is R's NA. What the model does not know, as a
+     *     loaded one its fit to the training data, is not there.
+     */
+    public function __construct(
+        public readonly string $version,
+        public readonly string $predType,
+        public readonly ?string $rhatOf,
+        public readonly array $classes,
+        public readonly ?string $multiclassMethod,
+        public readonly Results $values,
+    ) {
+    }
+
+    /** @internal */
+    public static function of(string $predType, Results $values): self
+    {
+        return new self(Bart::engineVersion(), $predType, ['regression' => 'sigsq', 'classification' => 'num leaves'][$predType] ?? null, [], null, $values);
+    }
+
+    /** @internal R's glance() is made of these */
+    public function glance(): Glance
+    {
+        $number = function (string $name): ?float {
+            $value = isset($this->values[$name]) ? $this->values->scalar($name) : NAN;
+            return is_nan($value) ? null : $value;
+        };
+        $n = $number('n');
+        $sigsq = $this->predType === 'regression' ? $number('sigsq_mean') : null;
+        return new Glance($this->predType, $n === null ? null : (int) $n, (int) $number('p'), (int) $number('num_trees'), (int) $number('num_samples'),
+            (int) $number('num_chains'), $number('rhat'), $sigsq === null ? null : sqrt($sigsq), $number('rmse'), $number('PseudoRsq'),
+            $number('misclassification_error'));
+    }
+}

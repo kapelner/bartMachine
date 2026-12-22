@@ -1,0 +1,202 @@
+require_relative "helper"
+require "digest"
+require "tempfile"
+
+# The models whose sampler does more than the trees, and Bayesian causal forests, against bindings/reference/extended (what R gives,
+# make_extended_reference.R): the same files, numbers with ==, texts line for line with the build time masked
+class TestExtended < Minitest::Test
+  FOLDER = File.join(Reference::FOLDER, "extended")
+  TEXTS = File.read(File.join(FOLDER, "messages.txt")).split(/^== /).drop(1).to_h { |part| part.split("\n", 2) }
+  header, *lines = File.readlines(File.join(Reference::FOLDER, "wrappers", "data.csv"), chomp: true).map { |line| line.split(",") }
+  DATA = header.zip(lines.transpose).to_h { |name, v| [name, name == "g" ? v : v.map { |f| Float(f) }] }
+  X = DATA.slice("x1", "x2", "g").freeze
+  Y = DATA["y"]
+  N = Y.size
+  NEW = X.transform_values { |v| v.first(9) + v.first(1) }.freeze # a tenth row like the first,
+  NEW_GROUP = NEW.merge("g" => X["g"].first(9) + ["d"]).freeze # but of a new group where g is one
+  NINE = X.transform_values { |v| v.first(9) }.freeze
+  OPTIONS = { num_trees: 10, num_burn_in: 50, num_samples: 100, num_chains: 2, seed: 7 }.freeze
+  LEVELS = Y.map { |v| v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high" }
+  LOG_TIME = DATA["time"].map { |t| Math.log(t) }
+
+  MODELS = {
+    "mixed" => ["random_intercepts", ->(**o) { BartMachine.fit_extended(X, Y, linear_covariates: ["x2"], random_intercepts: "g", **o) }],
+    "mixed_class" => ["random_intercepts", ->(**o) { BartMachine.fit_extended(X, DATA["event"].map(&:to_i), classification: true, random_intercepts: :g, **o) }],
+    "censored" => ["censored", ->(**o) { BartMachine.fit_extended(X, LOG_TIME, censored: DATA["event"].map(&:zero?), **o) }],
+    "interval" => ["linear_part", lambda do |**o|
+      BartMachine.fit_extended(X, Y, linear_covariates: ["x2"], y_upper: Y.each_with_index.map { |v, i| i % 3 == 0 ? v + 0.5 : v }, **o)
+    end],
+    "ordinal" => ["ordinal", ->(**o) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid high], linear_covariates: ["x2"], **o) }],
+    "ordinal_cloglog" => ["ordinal", ->(**o) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "cloglog", **o) }],
+    "heteroskedastic" => ["heteroskedastic", ->(**o) { BartMachine.fit_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, **o) }]
+  }.freeze
+
+  def self.numbers(name)
+    File.readlines(File.join(FOLDER, "#{name}.txt"), chomp: true).to_h do |line|
+      what, *values = line.split(" ")
+      [what, values.map { |v| { "nan" => Float::NAN, "inf" => Float::INFINITY, "-inf" => -Float::INFINITY }[v.downcase] || Float(v) }]
+    end
+  end
+
+  def same(want, name, actual)
+    actual = actual.transpose.flatten if actual.first.is_a?(Array)
+    assert_equal want.fetch(name).size, actual.size, name
+    want[name].zip(actual) { |a, b| assert a == b || (a.nan? && b.nan?), "#{name}: #{a} #{b}" }
+  end
+
+  def same_text(name, text) = assert_equal(TEXTS.fetch(name).chomp, text.gsub(/built in [0-9.e-]+ secs/, "built in <time> secs").chomp, name)
+
+  MODELS.each do |name, (kind, fit)|
+    define_method("test_#{name}_is_rs") do
+      want = TestExtended.numbers(name)
+      bytes = File.binread(File.join(FOLDER, "#{name}.bart"))
+      shares = []
+      one, model = [1, 2].map { |threads| fit.call(num_threads: threads, progress: ->(s) { shares << s }, **OPTIONS) }
+      assert_equal [bytes, bytes], [one.to_bytes, model.to_bytes]
+      assert(shares.all? { |s| s.between?(0, 1) })
+      loaded = BartMachine.load(File.join(FOLDER, "#{name}.bart"))
+      assert_equal bytes, loaded.to_bytes
+      { "fit" => model, "loaded" => loaded }.each do |state, m|
+        assert_instance_of BartMachine::ExtendedModel, m
+        assert_equal [kind, 100, X.keys.sort], [m.kind, m.num_samples, m.columns.keys.sort]
+        seen = compare(m, want, m.random_intercepts ? NEW_GROUP : NEW)
+        same_text("#{name}.#{state}", m.summary)
+        assert_equal m.summary, m.to_s
+        assert_empty want.keys - seen
+        # the trees alone, without the columns of the other parts
+        assert_equal 3 - m.linear_covariates.size - (m.random_intercepts ? 1 : 0), m.trees.columns.size
+        assert_operator m.trees.split_counts.flatten.sum, :>, 0
+        assert_equal ["", ""], capture_io { m.predict(NEW, verbose: true) }
+        assert_match(/extra/, capture_io { m.predict(NEW.merge("extra" => [1] * 10), verbose: true) }[1])
+      end
+      assert_empty loaded.fit_results
+      in_sample = model.predict(X)["mean"]
+      model.fit_results["in_sample_mean"].zip(in_sample) { |a, b| assert_in_delta a, b, 1e-12 * a.abs }
+      copy = Marshal.load(Marshal.dump(model))
+      assert_equal [bytes, model.classes], [copy.to_bytes, copy.classes]
+      assert_raises(BartMachine::Interrupted) { fit.call(progress: ->(_) { false }, **OPTIONS) }
+    end
+  end
+
+  # Compares what the model gives with the lines of the reference, and returns their names
+  def compare(model, want, rows)
+    predictions = model.predict(rows, keep_draws: true)
+    predictions.each { |what, values| same(want, what, values) if want.key?(what) }
+    refute model.predict(rows).key?("draws")
+    seen = predictions.keys
+    if want.key?("beta") || want.key?("tau_sq")
+      part = model.linear_part
+      assert_equal %w[beta random_intercepts tau_sq] & want.keys, part.keys.sort
+      part.each { |what, values| same(want, what, values) }
+      seen += part.keys
+    else
+      assert_match(/neither/, assert_raises(ArgumentError) { model.linear_part }.message)
+    end
+    if model.ordinal?
+      same(want, "cutpoints", model.cutpoints)
+      seen << "cutpoints"
+      assert_equal want["class"].map { |k| %w[low mid high][k.to_i] }, model.predict_class(rows)
+    else
+      assert_match(/ordinal/, assert_raises(ArgumentError) { model.cutpoints }.message)
+    end
+    if want.keys.any? { |what| what.start_with?("aft.") }
+      curves = model.aft_survival(rows, [0.5, 1, 2], keep_draws: true)
+      aft = want.keys.select { |what| what.start_with?("aft.") }
+      aft.each { |what| same(want, what, curves[what.delete_prefix("aft.")]) }
+      seen += aft
+    end
+    seen
+  end
+
+  def test_what_the_models_hold
+    model = BartMachine.fit_extended(X, Y, linear_covariates: [:x2], random_intercepts: "g", **OPTIONS)
+    assert_equal [["x2"], "g", %w[a b c], nil], [model.linear_covariates, model.random_intercepts, model.groups, model.classes]
+    labels = DATA["event"].map { |e| e == 1 ? "yes" : "no" }
+    model = BartMachine.fit_extended(X, labels, random_intercepts: "g", **OPTIONS)
+    assert_equal [%w[no yes], true], [model.classes, model.classification?]
+    assert_equal %w[no yes], BartMachine.from_bytes(model.to_bytes).classes
+    assert_equal(model.predict(X)["mean"].map { |p| p > 0.5 ? "yes" : "no" }, model.predict_class(X))
+    rows = X["x1"].zip(X["x2"]) # rows without names, whose first column is linear
+    unnamed = BartMachine.fit_extended(rows, Y, linear_covariates: ["x1"], **OPTIONS)
+    assert_equal unnamed.predict({ "x2" => X["x2"], "x1" => X["x1"] }), unnamed.predict(rows)
+    numbers = BartMachine.fit_ordinal(X, LEVELS.map { |l| %w[low mid high].index(l) + 1 }, [1, 2, 3], linear_covariates: ["x2"], **OPTIONS)
+    assert_equal [1, 2, 3], numbers.classes
+    assert_equal ["", ""], capture_io { BartMachine.fit_extended(X, Y, heteroskedastic: true, **OPTIONS) }
+  end
+
+  def test_refusals
+    refused = lambda do |words, y = Y, **given|
+      assert_match words, assert_raises(ArgumentError) { BartMachine.fit_extended(X, y, **given, **OPTIONS) }.message
+    end
+    refused.call(/none of the parts/)
+    refused.call(/x9/, linear_covariates: ["x9"])
+    refused.call(/numbers/, linear_covariates: ["g"])
+    refused.call(/twice/, linear_covariates: %w[x1 x1])
+    refused.call(/factor/, random_intercepts: "x1")
+    refused.call(/below y/, y_upper: Y.map { |v| v - 1 })
+    refused.call(/at least one predictor/, linear_covariates: %w[x1 x2], random_intercepts: "g")
+    refused.call(/not both/, censored: [false] * N, y_upper: Y)
+    refused.call(/per row/, censored: [true])
+    assert_match(/every level/, assert_raises(ArgumentError) { BartMachine.fit_ordinal(X, %w[a b] * (N / 2), %w[a b c], **OPTIONS) }.message)
+    assert_match(/not one of the levels/, assert_raises(ArgumentError) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid], **OPTIONS) }.message)
+    assert_match(/ordinal_link/, assert_raises(ArgumentError) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "logit", **OPTIONS) }.message)
+    ordinal = BartMachine.load(File.join(FOLDER, "ordinal.bart"))
+    assert_raises(ArgumentError) { ordinal.aft_survival(NEW, [1, 2]) }
+    assert_raises(ArgumentError) { ordinal.predict([[1, 2, "a"]]) } # rows without names
+    assert_raises(ArgumentError) { BartMachine.load(File.join(FOLDER, "ordinal.bart"), classes: %w[a b]) }
+    assert_match(/another kind/, assert_raises(ArgumentError) { BartMachine::ExtendedModel.load(File.join(FOLDER, "bcf_given.bart")) }.message)
+    assert_raises(ArgumentError) { BartMachine::BcfModel.load(File.join(FOLDER, "ordinal.bart")) }
+    assert_match(/both values/, assert_raises(ArgumentError) { BartMachine.fit_bcf(X, [1] * N, Y, **OPTIONS) }.message)
+  end
+
+  { "bcf" => nil, "bcf_given" => X["x1"].map { |v| 0.3 + (0.4 * v) } }.each do |name, scores|
+    define_method("test_#{name}_is_rs") do
+      want = TestExtended.numbers(name)
+      shares = []
+      fit = ->(**o) { BartMachine.fit_bcf(X, DATA["treatment"], Y, propensity: scores, num_effect_trees: 5, **OPTIONS, **o) }
+      one, model = [1, 2].map { |threads| fit.call(num_threads: threads, progress: ->(s) { shares << s }) }
+      assert_equal one.to_bytes, model.to_bytes
+      assert_equal shares.max, shares.last
+      # the file of bcf is too large to keep: its MD5 sum
+      if scores
+        assert_equal File.binread(File.join(FOLDER, "#{name}.bart")), model.to_bytes
+      else
+        assert_equal TEXTS["bcf.md5"].chomp, Digest::MD5.hexdigest(model.to_bytes)
+      end
+      loaded = Tempfile.create("bcf") do |file|
+        model.save(file.path)
+        BartMachine.load(file.path)
+      end
+      assert_equal model.to_bytes, loaded.to_bytes
+      seen = []
+      { "fit" => model, "loaded" => loaded }.each do |state, m|
+        assert_instance_of BartMachine::BcfModel, m
+        assert_equal ["bcf", 100, 10, 5, scores.nil?, X.keys], [m.kind, m.num_samples, m.num_trees, m.num_effect_trees, m.estimated_propensity?, m.columns.keys]
+        effects = m.predict(NINE, propensity: scores&.first(9), num_threads: 2)
+        (effects.keys & want.keys).each { |what| same(want, what, effects[what]) }
+        same(want, "ate_draws_training", m.summary["ate_draws"])
+        assert_equal [[N], [DATA["treatment"].sum]], m.summary.values_at("num_units", "num_treated")
+        same_text("#{name}.#{state}", m.summary_text)
+        assert_equal m.summary_text, m.to_s
+        assert_match(/extra/, capture_io { m.predict(NINE.merge("extra" => [1] * 9), propensity: scores&.first(9), verbose: true) }[1])
+        seen |= (effects.keys & want.keys) + ["ate_draws_training"]
+      end
+      results = model.summary.merge(model.fit_results)
+      want.keys.select { |what| what.start_with?("causal.") }.each { |what| same(want, what, results[what.delete_prefix("causal.")]) }
+      same(want, "propensity", results["propensity"])
+      assert_empty want.keys.grep_v(/\Acausal\./) - seen - ["propensity"]
+      assert_equal results["estimates"].map(&:first), model.estimates["estimate"]
+      assert_equal [nil, {}], [loaded.estimates, loaded.fit_results]
+      assert_equal model.to_bytes, Marshal.load(Marshal.dump(model)).to_bytes
+      assert_match(/propensity scores/, assert_raises(ArgumentError) { model.predict(NINE) }.message) if scores
+      assert_raises(BartMachine::Interrupted) { fit.call(progress: ->(_) { false }) }
+    end
+  end
+
+  def test_the_defaults_of_a_causal_forest
+    defaults = BartMachine.default_bcf_options
+    assert_equal [200, 500, 1000, 50, 0.25, 3.0, 2.0], defaults.values_at(:num_trees, :num_burn_in, :num_samples, :num_effect_trees, :effect_alpha, :effect_beta, :effect_k)
+    model = BartMachine.fit_bcf(X, DATA["treatment"], Y, propensity: X["x1"], num_burn_in: 5, num_samples: 10, num_chains: 1)
+    assert_equal [200, 50], [model.num_trees, model.num_effect_trees]
+  end
+end

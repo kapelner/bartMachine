@@ -32,6 +32,21 @@ public final class Bart {
     }
 
     /**
+     * How the engine's library was built (what R's {@code bart_machine_build_info()} gives of it): {@code version}, {@code compiler}, {@code openmp}
+     * (true or false), {@code kernels} (the vectorized version of the inner loops in use on this processor) and {@code fast_math} (always false).
+     *
+     * @return the values by name
+     */
+    public static Map<String, String> buildInfo() {
+        Map<String, String> info = new java.util.LinkedHashMap<>();
+        Native.text((buffer, size) -> (int) Native.BUILD_INFO.invokeExact(buffer, size)).lines().forEach(line -> {
+            int at = line.indexOf('=');
+            info.put(line.substring(0, at), line.substring(at + 1));
+        });
+        return info;
+    }
+
+    /**
      * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 ({@link BartModel#sigsqs()}): a plain sum in
      * order, divided once by the count (the engine's reduction, the same bits as R on every platform).
      *
@@ -182,7 +197,8 @@ public final class Bart {
 
     /**
      * Reads a model file of any kind: a {@link BartModel} for regression and classification, a {@link WrapperModel} for the models built on the
-     * fits, a {@link MulticlassModel} for three or more classes. Use a {@code switch} on the result, or {@link SavedModel#kind()}.
+     * fits, a {@link MulticlassModel} for three or more classes, an {@link ExtendedModel} for those with more than trees, a {@link BcfModel} for causal
+     * forests. Use a {@code switch} on the result, or {@link SavedModel#kind()}.
      *
      * @param file a file that a package of bartMachine (any language, or R's {@code bart_machine_save()}) wrote
      * @return the model
@@ -217,6 +233,8 @@ public final class Bart {
         return switch (kindOf(bytes)) {
             case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
             case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
+            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED -> ExtendedModel.fromBytes(bytes);
+            case BCF -> BcfModel.fromBytes(bytes);
             default -> WrapperModel.fromBytes(bytes);
         };
     }
@@ -365,12 +383,16 @@ public final class Bart {
      * @param response what to predict
      * @param options the settings of the models
      * @param columns the names of the columns to test; none for all of them, by permuting the response
+     *     (a response of three or more classes goes to {@link MulticlassModel#permutationTest})
      * @param numPermutations the number of models of permuted data; the p-value is at least 1 / (numPermutations + 1)
      * @param run the number of threads and the progress function
      * @return the fits and the p-value
      */
     public static PermutationTest permutationTest(DataTable data, Response response, BartOptions options, List<String> columns, int numPermutations,
             RunOptions run) {
+        if (response.isMulticlass()) {
+            return MulticlassModel.permutationTest(data, response, options, MulticlassOptions.defaults(), columns, numPermutations, run);
+        }
         PermutationTest[] result = new PermutationTest[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, columns.size()));
@@ -655,22 +677,39 @@ public final class Bart {
     }
 
     /**
-     * How much models of the same data use each feature (R's {@code investigate_var_importance()}).
+     * How much models of the same data use each feature, with R's 20 trees in every model: few trees show the important features best.
      *
      * @param data the predictors
      * @param response what to predict
-     * @param options the settings of the models
-     * @param numReplicates the number of models
+     * @param options the settings of the models, except for the number of trees
+     * @param numReplicates the number of models (5 in R)
      * @param countTrees whether to count the trees that use a feature instead of the splits on it
      * @param run the number of threads and the progress function
      * @return the share of every feature in every model
      */
     public static VariableImportance variableImportance(DataTable data, Response response, BartOptions options, int numReplicates, boolean countTrees,
             RunOptions run) {
+        return variableImportance(data, response, options, numReplicates, 20, countTrees, run);
+    }
+
+    /**
+     * How much models of the same data use each feature (R's {@code investigate_var_importance()}).
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models, except for the number of trees
+     * @param numReplicates the number of models (5 in R)
+     * @param numTrees the number of trees of every model (20 in R)
+     * @param countTrees whether to count the trees that use a feature instead of the splits on it
+     * @param run the number of threads and the progress function
+     * @return the share of every feature in every model
+     */
+    public static VariableImportance variableImportance(DataTable data, Response response, BartOptions options, int numReplicates, int numTrees,
+            boolean countTrees, RunOptions run) {
         List<String> features = featureNames(data, options, response.isClassification());
         int size = BartModel.checkedSize(Math.max(1, numReplicates), features.size());
         double[][] shares = new double[1][];
-        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+        call(data, response, options.toBuilder().numTrees(numTrees).build(), run, (table, y, o, progress, stub, arena) -> {
             MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
             Native.call(() -> (int) Native.REPLICATE_INCLUSION.invokeExact(table, y, o, numReplicates, countTrees ? 1 : 0, run.numThreads(), stub,
                     MemorySegment.NULL, out), progress);
@@ -680,21 +719,36 @@ public final class Bart {
     }
 
     /**
-     * How often pairs of features interact in models of the same data (R's {@code interaction_investigator()}).
+     * How often pairs of features interact in models of the same data, with R's 20 trees in every model.
      *
      * @param data the predictors
      * @param response what to predict
-     * @param options the settings of the models
-     * @param numReplicates the number of models
+     * @param options the settings of the models, except for the number of trees
+     * @param numReplicates the number of models (5 in R)
      * @param run the number of threads and the progress function
      * @return the average and the standard deviation of the counts of every pair
      */
     public static Interactions interactions(DataTable data, Response response, BartOptions options, int numReplicates, RunOptions run) {
+        return interactions(data, response, options, numReplicates, 20, run);
+    }
+
+    /**
+     * How often pairs of features interact in models of the same data (R's {@code interaction_investigator()}).
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models, except for the number of trees
+     * @param numReplicates the number of models (5 in R)
+     * @param numTrees the number of trees of every model (20 in R)
+     * @param run the number of threads and the progress function
+     * @return the average and the standard deviation of the counts of every pair
+     */
+    public static Interactions interactions(DataTable data, Response response, BartOptions options, int numReplicates, int numTrees, RunOptions run) {
         List<String> features = featureNames(data, options, response.isClassification());
         int p = features.size();
         int size = BartModel.checkedSize(p, p);
         Interactions[] result = new Interactions[1];
-        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+        call(data, response, options.toBuilder().numTrees(numTrees).build(), run, (table, y, o, progress, stub, arena) -> {
             MemorySegment mean = arena.allocate(JAVA_DOUBLE, size);
             MemorySegment sd = arena.allocate(JAVA_DOUBLE, size);
             Native.call(() -> (int) Native.REPLICATE_INTERACTIONS.invokeExact(table, y, o, numReplicates, run.numThreads(), stub, MemorySegment.NULL, mean,
@@ -702,6 +756,20 @@ public final class Bart {
             result[0] = new Interactions(features, new Matrix(p, p, mean.toArray(JAVA_DOUBLE)), new Matrix(p, p, sd.toArray(JAVA_DOUBLE)), numReplicates);
         });
         return result[0];
+    }
+
+    /**
+     * The error of models with R's numbers of trees (5, 10, 20, 30, 40, 50, 100, 150 and 200, in the order of the columns) on 30% of the rows, held out
+     * at random, in 4 replicates: R's {@code rmse_by_num_trees()} with its defaults. Regression only.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models, except for the number of trees
+     * @param run the number of threads and the progress function
+     * @return the root mean squared error of every replicate (rows) for every number of trees (columns)
+     */
+    public static Matrix rmseByNumTrees(DataTable data, Response response, BartOptions options, RunOptions run) {
+        return rmseByNumTrees(data, response, options, new int[] {5, 10, 20, 30, 40, 50, 100, 150, 200}, 4, false, 0.3, run);
     }
 
     /**
@@ -713,7 +781,7 @@ public final class Bart {
      * @param treeCounts the numbers of trees to compare
      * @param numReplicates the number of models of every size
      * @param inSample whether the error is that on the training data; otherwise on rows held out at random
-     * @param holdoutShare the share of the rows that is held out, such as 0.2
+     * @param holdoutShare the share of the rows that is held out (0.3 in R)
      * @param run the number of threads and the progress function
      * @return the root mean squared error of every replicate (rows) for every number of trees (columns)
      */

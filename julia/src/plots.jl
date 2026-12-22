@@ -247,9 +247,16 @@ end
     plot_var_importance(inclusion; num_plot = length(inclusion.features))
 
 The mean shares of the splits of the `num_plot` most used features, with error bars if there are several models. `inclusion` is the result of
-[`replicate_inclusion`](@ref). As R's `investigate_var_importance()`.
+[`replicate_inclusion`](@ref) or, of a model of three or more classes, of [`var_importance`](@ref). As R's `investigate_var_importance()`.
 """
 function plot_var_importance(inclusion; num_plot::Integer = length(inclusion.features))
+    if haskey(inclusion, :by_forest)  # of a multiclass model
+        names, means = String.(inclusion.features), doubles(inclusion.mean)
+        return Figure() do out
+            ccall(sym(:bart_plot_multiclass_var_importance), Int32, (Ptr{Cstring}, Ptr{Float64}, Int32, Int32, Ref{Ptr{Cvoid}}),
+                names, means, length(names), num_plot, out)
+        end
+    end
     features, mean, sd = String.(inclusion.features), doubles(inclusion.mean), doubles(inclusion.sd)
     return Figure() do out
         ccall(sym(:bart_plot_var_importance), Int32, (Ptr{Cstring}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
@@ -285,6 +292,22 @@ function plot_partial_dependence(values, averages::AbstractMatrix, feature; conf
 end
 
 """
+    plot_partial_dependence(values, averages::AbstractArray{<:Real, 3}, feature; classes, conf_level = 0.95)
+
+Partial dependence of a model of three or more classes, a panel per class, as R's `pd_plot()`: `averages` is what [`partial_dependence`](@ref) returned for
+`feature` at `values`, and `classes` the `class_names` of the model.
+"""
+function plot_partial_dependence(values, averages::AbstractArray{<:Real, 3}, feature; classes, conf_level::Real = 0.95)
+    values, draws, labels = doubles(values), convert(Array{Float64, 3}, averages), String.(classes)
+    size(draws, 1) == length(values) && size(draws, 3) == length(labels) || throw(ArgumentError("averages must be values × draws × classes"))
+    return Figure() do out
+        ccall(sym(:bart_plot_multiclass_partial_dependence), Int32,
+            (Ptr{Float64}, Int32, Ptr{Float64}, Int32, Ptr{Cstring}, Int32, Float64, Cstring, Ref{Ptr{Cvoid}}),
+            values, length(values), draws, size(draws, 2), labels, length(labels), conf_level, String(feature), out)
+    end
+end
+
+"""
     plot_rmse_by_num_trees(result)
 
 The errors of models by their number of trees: `result` is what [`rmse_by_num_trees`](@ref) returned.
@@ -302,10 +325,21 @@ end
     plot_permutation_test(test; num_rows, classification = false, title = "bartMachine omnibus test for covariate importance")
 
 The fits of the permuted models and that of the model itself: `test` is what [`permutation_test`](@ref) returned for data with `num_rows` rows. As
-the plot of R's `cov_importance_test()`.
+the plot of R's `cov_importance_test()`. The result for three or more classes needs no `num_rows`, and its title names the columns by default.
 """
-function plot_permutation_test(test; num_rows::Integer, classification::Bool = false, title = "bartMachine omnibus test for covariate importance")
+function plot_permutation_test(test; num_rows::Union{Integer, Nothing} = nothing, classification::Bool = false, title = nothing)
     fits = doubles(test.permuted_fits)
+    if haskey(test, :multiclass)
+        about = isempty(test.columns) ? "bartMachine omnibus test for covariate importance" :
+            "bartMachine test for importance of covariate(s): " * join(test.columns, ", ")
+        of_classes = String(something(title, about * " (multiclass)"))
+        return Figure() do out
+            ccall(sym(:bart_plot_multiclass_permutation_test), Int32, (Float64, Ptr{Float64}, Int32, Float64, Cstring, Ref{Ptr{Cvoid}}),
+                test.fit, fits, length(fits), test.p_value, of_classes, out)
+        end
+    end
+    num_rows === nothing && throw(ArgumentError("num_rows, the number of rows of the data, is needed"))
+    title = something(title, "bartMachine omnibus test for covariate importance")
     return Figure() do out
         ccall(sym(:bart_plot_permutation_test), Int32, (Float64, Ptr{Float64}, Int32, Float64, Int32, Int32, Cstring, Ref{Ptr{Cvoid}}),
             test.fit, fits, length(fits), test.p_value, classification, num_rows, String(title), out)

@@ -30,7 +30,8 @@ def commands_of(path):
 
 def function_of(command):
     """The source of the function of a command (commands.cpp)"""
-    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit"}.get(command, command)
+    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit",
+            "check": "check_assumption"}.get(command, command)
     return re.search(rf"^void {name}\([^{{]*\) \{{\n(.*?)^\}}", SOURCE, re.M | re.S).group(1)
 
 
@@ -55,7 +56,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, that of the vignette
-    assert len(ADOS) == 27 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 34 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bartmachine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
 
 

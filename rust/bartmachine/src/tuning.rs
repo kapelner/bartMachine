@@ -356,16 +356,19 @@ pub(crate) fn warn_of_permutations(options: &Options, num_permutations: usize, a
     Ok(())
 }
 
+fn messages_of_fit(table: &RawTable<'_>, options: &ffi::bart_options, response: &Response<'_>) -> Result<String> {
+    let target = response.classes.as_ref().map(|[_, target]| c_text(target)).transpose()?;
+    let level = target.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
+    text_of(|buffer, size| unsafe { ffi::bart_fit_messages(table.as_ptr(), options, level, 0, buffer, size) })
+}
+
 impl Options {
     /// What R's `bartMachine(verbose = TRUE)` prints before the sampler starts, line for line. [`fit`](Options::fit) prints it with
     /// [`verbose`](Options#structfield.verbose).
     pub fn fit_messages<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<String> {
         let response = checked(data, response)?;
-        let table = RawTable::new(data)?;
         let o = RawOptions::new(self, data, response.classes.is_some())?;
-        let target = response.classes.as_ref().map(|[_, target]| c_text(target)).transpose()?;
-        let level = target.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
-        text_of(|buffer, size| unsafe { ffi::bart_fit_messages(table.as_ptr(), &o.options, level, 0, buffer, size) })
+        messages_of_fit(&RawTable::new(data)?, &o.options, &response)
     }
 
     /// Cross-validates the models of a grid (R's `k_fold_cv()` at each of its points): the out-of-fold predictions, their errors and the best point,
@@ -539,12 +542,20 @@ impl Run<'_> {
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_fit_cv(table.as_ptr(), response.y.as_ptr(), &o.options, &c.options, o.num_threads, progress, user, &mut model, stats.place())
         })?;
-        let mut model = Model::from_raw(model, response.classes, self.options.num_threads)?;
+        let mut model = Model::from_raw(model, response.classes.clone(), self.options.num_threads)?;
         model.set_verbose(self.options.verbose);
+        let fit = CvFit::new(model, stats.copy());
         if self.options.verbose {
             say(&messages(stats.as_ptr())?);
+            // the messages of the model that is built with the chosen setting
+            let best = |name: &str| fit.cv_stats[name].values[0];
+            let mut chosen = o.options;
+            (chosen.k, chosen.nu, chosen.q, chosen.alpha) = (best("k"), best("nu"), best("q"), best("alpha"));
+            chosen.num_trees = best("num_trees") as i32;
+            chosen.num_cuts = best("num_cuts") as i32; // NaN, the values of the data, is 0
+            say(&messages_of_fit(&table, &chosen, &response)?);
         }
-        Ok(CvFit::new(model, stats.copy()))
+        Ok(fit)
     }
 
     pub fn fit_multiclass_cv<S: AsRef<str>>(
@@ -584,6 +595,7 @@ impl Run<'_> {
         model.set_verbose(self.options.verbose);
         if self.options.verbose {
             say(&messages(stats.as_ptr())?);
+            say(&text_of(|buffer, size| unsafe { ffi::bart_multiclass_fit_messages(classes.count(), &m.options, buffer, size) })?);
         }
         Ok(CvFit::new(model, stats.copy()))
     }

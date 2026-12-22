@@ -1572,6 +1572,63 @@ Figure partial_dependence(const std::vector<double>& values, const std::vector<d
   return {{p}};
 }
 
+Figure multiclass_partial_dependence(const std::vector<double>& values, const std::vector<double>& averages, int num_samples,
+                                     const std::vector<std::string>& class_labels, double conf_level, const std::string& feature) {
+  const std::size_t nv = values.size(), K = class_labels.size();
+  require(nv >= 1 && num_samples >= 1 && K >= 1 && averages.size() == nv * num_samples * K, "averages must be values.size() x num_samples x classes");
+  const std::size_t of_class = nv * static_cast<std::size_t>(num_samples);
+  Figure out;
+  Range r;
+  for (std::size_t k = 0; k < K; k++) {
+    Panel p = partial_dependence(values, std::vector<double>(averages.begin() + k * of_class, averages.begin() + (k + 1) * of_class), num_samples, conf_level,
+                                 feature, false).panels[0];
+    // R's look: black, without the lines at the ends of the band
+    p.layers = {p.layers[0], line(values, p.layers[3].y, BLACK), p.layers[4]};
+    p.minimal = true;
+    p.title = class_labels[k];
+    p.y_label = "Partial Effect (class probability)";
+    if (k + 1 < K) {
+      p.x_label.clear();
+    }
+    r.add(p.layers[0].y);
+    r.add(p.layers[0].y_end);
+    out.panels.push_back(std::move(p));
+  }
+  for (Panel& p : out.panels) {  // the panels share their axes, as facet_wrap()'s
+    p.y_min = r.lo;
+    p.y_max = r.hi;
+  }
+  return out;
+}
+
+Figure multiclass_var_importance(const std::vector<std::string>& features, const std::vector<double>& mean, int num_plot) {
+  require(mean.size() == features.size() && !features.empty(), "there must be a mean for every feature");
+  return bars_with_errors(features, mean, std::vector<double>(mean.size(), NaN), 1, num_plot, "Inclusion Proportion (average over the forests)");
+}
+
+Figure multiclass_permutation_test(const PermutationTest& test, const std::string& title) {
+  const std::vector<double>& null = test.permuted_fits;
+  require(!null.empty(), "there are no permutations");
+  Range r;
+  r.add(null);
+  require(r.ok(), "the permuted fits are not numbers");
+  const int num_bins = std::min(50, std::max(10, static_cast<int>(std::nearbyint(null.size() / 4.0))));
+  double width = (r.hi - r.lo) / (num_bins - 1);  // geom_histogram(bins = ): bins centered at multiples of the width
+  if (!(width > 0)) {
+    width = std::max(std::abs(r.lo), 1.0) / 1000;
+  }
+  Panel p;
+  p.minimal = true;
+  p.title = title + "\nNull Samples of Multiclass Brier Scores";
+  p.x_label = "permutation samples\n pval = " + rounded(test.p_value, 3);
+  p.y_label = "count";
+  p.layers.push_back(histogram(null, width, 0, GRAY70, WHITE, 0.2));
+  p.layers.push_back(vlines({test.fit}, BLUE, 1));
+  p.x_min = std::min(r.lo, test.fit) - width;
+  p.x_max = std::max(r.hi, test.fit) + width;
+  return {{p}};
+}
+
 Figure rmse_by_num_trees(const std::vector<int>& tree_counts, const std::vector<double>& rmses, int num_replicates, bool in_sample) {
   const std::size_t k = tree_counts.size();
   require(k >= 1 && num_replicates >= 1 && rmses.size() == k * num_replicates, "rmses must be num_replicates x tree_counts.size()");

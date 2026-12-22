@@ -17,11 +17,13 @@ assumes it ran cleanly there.
 
 ## Release, step by step
 
-1. First release only: decide which repository File Exchange is linked to: kapelner/bartMachine, or a repository of the toolbox's own such as
-   `kapelner/bartmachine-matlab` (an open decision: "File Exchange follows releases" below). The steps below are for kapelner/bartMachine; for a
-   repository of its own, see the same section.
-2. First release only: a MathWorks account with a MATLAB Central community profile ("Accounts and one-time setup" below), and a search of File
-   Exchange for the title ("The name" below).
+The toolbox is published as a GitHub release of kapelner/bartMachine. It has no repository of its own, and File Exchange is **not** linked to this one
+(decided on 2026-12-22; "File Exchange without a link" below); an upload to File Exchange by hand is optional (step 6).
+
+1. Only for the optional step 6, first release only: a MathWorks account with a MATLAB Central community profile ("Accounts and one-time setup" below),
+   and a search of File Exchange for the title ("The name" below).
+2. Check that `matlab/README.md` tells users to install from the GitHub release: download the `.mltbx`, open it in MATLAB, then run `make`, or
+   unpack the zip of their platform's MEX file into the toolbox's folder.
 3. Install the local toolbox in a fresh MATLAB session, compile, and run the tests from the installed copy (the script's `--check` tests the
    working tree, not the `.mltbx`):
 
@@ -40,13 +42,13 @@ assumes it ran cleanly there.
    git push origin matlab-vX.Y.Z
    ```
 5. Download the `.mltbx` from the release and repeat step 3 with it on Windows and macOS, if you have them.
-6. First release only: link the repository on File Exchange with the connection "GitHub Releases" ("Trusted publishing or tokens" below), fill
-   in title, summary and tags, and check that the download button delivers the `.mltbx`.
+6. Optional: upload the `.mltbx` of the release to File Exchange by hand ("Publish" on your File Exchange page), again for every new version. Before
+   the first upload, read which license it puts on uploaded code ("File Exchange without a link" below).
 7. Optional, Octave Packages: a pull request to https://github.com/gnu-octave/packages that adds `packages/bartmachine.yaml` (for later
    versions, a new entry at the top of `versions`); see "Octave Packages" below.
 8. Announce ("Announcing" below).
 
-9. First release only, once the package is published: its download badge. File Exchange refuses robots, so its count is entered by hand:
+9. Only if the toolbox is on File Exchange (step 6), first release only: its download badge. File Exchange refuses robots, so its count is entered by hand:
    read it on the package's File Exchange page, write it with the date in `matlab.total` and `matlab.as_of` of `scripts/badges/counts.json`
    on `master`, and start `download-badges.yml` (`gh workflow run download-badges.yml`). Do the same from time to time after. Link the badge
    below to the package's page. Once the file `matlab.json` is on the branch `badges`, add the badge at the top of the repository's
@@ -61,8 +63,8 @@ assumes it ran cleanly there.
 ### The package and the sources of this file
 
 Package: `matlab/` in kapelner/bartMachine, version 2.3.0: the package folder `+bartmachine`, a MEX file built by `make.m` (MATLAB and GNU
-Octave) into `+bartmachine/+internal/`, tests in `matlab/tests`. Destinations: MATLAB File Exchange as a `.mltbx` toolbox, linked to GitHub
-releases; for Octave, the Octave Packages index. Everything here was checked against the linked pages on 2026-12-18 unless a sentence is marked
+Octave) into `+bartmachine/+internal/`, tests in `matlab/tests`. Destinations: a GitHub release with the `.mltbx` toolbox, and
+optionally File Exchange, by hand; for Octave, the Octave Packages index. Everything here was checked against the linked pages on 2026-12-18 unless a sentence is marked
 "(not checked)" or "(could not verify: ...)". No MATLAB was available when these notes were written, so no MATLAB command here was run.
 
 Three findings shape the plan:
@@ -73,8 +75,7 @@ Three findings shape the plan:
   on File Exchange holds the sources and `make.m`, and the user compiles once. Prebuilt MEX files go on the GitHub release as separate downloads.
 - **File Exchange follows the releases of the whole repository.** kapelner/bartMachine also releases the R package and other languages. How
   File Exchange treats a release whose tag is not a plain version number, or which belongs to another language, is not documented (could not
-  verify). The safe arrangement is a small repository of its own for the toolbox, for example `kapelner/bartmachine-matlab`, whose only
-  releases are toolbox versions.
+  verify). So this repository is not linked to it.
 - **The packaging script is `matlab/package_toolbox.m`** (MATLAB R2023a or later: `matlab.addons.toolbox.ToolboxOptions`). It holds the toolbox
   identifier, generated once on 2026-12-18, and `MinimumMatlabRelease` R2023b, takes the version from `+bartmachine/version.m`, and lists the
   files one by one, so the `.mltbx` has sources only. `matlab/README.md` and `matlab/doc/GettingStarted.m` exist.
@@ -113,8 +114,7 @@ file; the script and `release-matlab.yml` check both. Installing: `matlab.addons
 1. A MathWorks account with a MATLAB Central community profile: log in at https://www.mathworks.com/matlabcentral/fileexchange/ and create the
    profile when asked ([About File Exchange](https://www.mathworks.com/matlabcentral/content/fx/about.html)). Whether MathWorks requires two-factor
    authentication: not checked.
-2. A GitHub account with rights on the repository to link. File Exchange keeps a read-only copy of the linked repository and updates it by itself
-   (same page). Whether the link asks you to install a GitHub app or to authorize an application: not checked.
+2. For the GitHub release: nothing but the right to push the tag.
 3. A toolbox identifier. It is generated and written in `matlab/package_toolbox.m` (`a2bf801f-7820-44cb-9a64-e4b5ff4afa08`); never change it: it
    is the creation argument `identifier` of `ToolboxOptions`. That MATLAB uses it to recognize a new version of the same toolbox is the reason to
    keep it (not checked on the page). A new one would be made with `python3 -c "import uuid; print(uuid.uuid4())"`.
@@ -178,7 +178,8 @@ MATLAB itself loads was not checked.
 
 ### Trusted publishing or tokens
 
-Neither exists here. File Exchange has no OIDC and no upload tokens for this purpose (not checked): it **pulls** from GitHub. The settings
+Neither is needed: the workflow makes the GitHub release with its own token, and File Exchange has no OIDC and no upload tokens for this purpose
+(not checked). For reference, how a link to a repository would work, which is not used here
 ([About File Exchange](https://www.mathworks.com/matlabcentral/content/fx/about.html),
 [GitHub Releases in File Exchange](https://www.mathworks.com/matlabcentral/discussions/highlights/132204-github-releases-in-file-exchange)):
 
@@ -195,25 +196,15 @@ Neither exists here. File Exchange has no OIDC and no upload tokens for this pur
 A user report on MATLAB Answers says that a `.mltbx` attached after File Exchange had already picked up the release was ignored (found by search,
 not an official page: not checked). `release-matlab.yml` creates the release with the files attached in one `gh release create`.
 
-### File Exchange follows releases: which repository
+### File Exchange without a link
 
-Because of points 3 and 4 above, the toolbox is best released from a repository whose tags are plain versions (`2.3.0` or `v2.3.0`; which of the
-two forms File Exchange expects: not checked). In kapelner/bartMachine the tag is `matlab-vX.Y.Z`, and File Exchange would also see the releases
-of R and of every other language: test first whether File Exchange accepts such a tag. The decision is open (`changes/v2.3.0-lang-publish.md`,
-and the header of `release-matlab.yml`). The recommendation there: a repository `kapelner/bartmachine-matlab` holding the unpacked toolbox,
-tagged `vX.Y.Z`, with releases that carry the `.mltbx` and the MEX zips, to which `release-matlab.yml` would push; it does not do so yet. Until
-it does, a release there is by hand, with the files of the `release-matlab.yml` run of the tag `matlab-vX.Y.Z`:
+Decided by the maintainer on 2026-12-22: no repository of the toolbox's own, and no link from File Exchange to kapelner/bartMachine. A linked File
+Exchange follows every release of the repository (point 3 above), and here those are also R's and the other languages', with tags such as
+`matlab-vX.Y.Z` that it may not read as versions (point 4): it could offer another language's release as the toolbox.
 
-```sh
-gh run download <run-id> -p 'matlab-*' -D assets
-git tag -a v2.3.0 -m "bartmachine toolbox 2.3.0"          # in the toolbox's repository
-git push origin v2.3.0
-gh release create v2.3.0 assets/*/bartmachine-2.3.0.mltbx assets/*/bartmex-*.zip --verify-tag --title "bartmachine 2.3.0" --notes-file CHANGELOG-2.3.0.md
-```
-
-(`gh release create` and its flags are from `gh release create --help`.) The workflow's artifacts are `matlab-toolbox` and
-`matlab-mex-<platform>` (and `matlab-engine`, which the pattern also takes); `gh run download` puts each in a folder of its own name under
-`assets/`.
+The GitHub release has everything a user needs. An upload to File Exchange by hand only makes the toolbox easier to find. Before the first one, settle
+the license: code uploaded directly gets a BSD license (point 5), while the toolbox is under the MIT license and holds third-party sources in
+`engine/` with licenses of their own (`engine/LICENSES`). If the terms do not allow that, leave File Exchange out.
 
 ### Dry run
 
@@ -221,9 +212,7 @@ File Exchange has no test instance (not checked). What can be tried without publ
 
 - Step 3, on each platform: install the `.mltbx`, compile, test, uninstall.
 - `release-matlab.yml` run by hand (`workflow_dispatch`) builds, tests and packages without a release.
-- `gh release create ... --draft` makes a draft release to look at. Whether File Exchange ignores drafts and prereleases: not checked.
-- Link a scratch repository to a scratch File Exchange submission first, and delete it afterwards (how to delete a submission is not on the
-  "About" page: not checked).
+- `gh release create ... --draft` makes a draft release to look at.
 - Octave: `ready_releases.sh --check octave` builds the package tarball, installs it with `pkg install` into a scratch prefix and runs the
   tests against it.
 
@@ -239,8 +228,9 @@ File Exchange has no test instance (not checked). What can be tried without publ
 
 ### Announcing
 
-1. File Exchange is where MATLAB users look, also from inside MATLAB (the Add-Ons panel). Choose tags with care: concise nouns, spelled out, comma
-   separated. Put the File Exchange link in the repository's README.
+1. Without File Exchange the toolbox is not found from inside MATLAB (the Add-Ons panel), so link the GitHub release in the READMEs and on the
+   package's site. File Exchange is where MATLAB users look; if it is uploaded there, choose tags with care: concise nouns, spelled out, comma
+   separated, and put its link in the repository's README.
 2. MATLAB Central has discussion areas; whether announcements of toolboxes are welcome there: not checked.
 3. A GitHub release with the changelog (`release-matlab.yml` writes the section of `matlab/CHANGELOG.md` for the version into it).
 
@@ -312,11 +302,10 @@ before opening the pull request; the logo path and the contact are placeholders 
 ### Later releases and withdrawing a bad one
 
 - New version: bump the version in `+bartmachine/version.m` (the packaging script reads it there; the identifier stays), update the changelog,
-  run the script on the new release commit and repeat the steps. The new GitHub release updates File Exchange by itself. For Octave Packages add
+  run the script on the new release commit and repeat the steps. If the toolbox is on File Exchange, upload the new `.mltbx` there by hand. For Octave Packages add
   the new entry at the top of `versions` in the YAML file by pull request (the first entry is the one recommended to users).
-- File Exchange keeps a version history of a submission (not checked). Withdrawing one bad version: the documented mechanism is only "a new
-  release updates the submission", so publish a fixed version at once. Whether deleting the GitHub release, or marking it a prerelease, takes the
-  version off File Exchange, and how to delete a whole submission: could not verify (not on the "About" page).
+- File Exchange keeps a version history of a submission (not checked). Withdrawing one bad version: upload a fixed one at
+  once. How to delete a version or a whole submission: could not verify (not on the "About" page).
 - Octave Packages: a pull request that removes the bad entry from `versions`.
 - A GitHub release can be deleted, but a `.mltbx` that users already installed stays installed: describe the problem in the release notes of the
   fixed version.

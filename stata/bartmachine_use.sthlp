@@ -23,6 +23,8 @@ report what fails, and what works, at
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
 {synopt:{opt classes(# #)}}the two values of the response of a classification{p_end}
 {synopt:{opth depvar(varname)}}the response{p_end}
+{synopt:{opth id(varname)}}of recurrent events: the variable that says whose observation each is{p_end}
+{synopt:{opth event(varname)}}of recurrent events: the event variable; {opt depvar()} is then the time{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}

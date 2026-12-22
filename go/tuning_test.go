@@ -335,25 +335,36 @@ func testStudy(t *testing.T, kind string) {
 		}
 	}))
 	sameText(t, "fit_all", out, texts[kind+".fit_all"])
+	var chosen Results
+	// after the lines of the cross-validation, those of the model that is built with the chosen setting
+	withFit := func(text string) string {
+		return text + "\n" + strings.TrimSuffix(must(FitMessages(x, y, with(func(o *Options) {
+			o.NumTrees = int(chosen.Values("num_trees")[0])
+			if cuts := chosen.Values("num_cuts")[0]; !math.IsNaN(cuts) {
+				o.NumCuts = int(cuts)
+			}
+		})))(t), "\n")
+	}
 	tune := func(verbose bool, change func(cv *CVOptions)) func() error {
 		return func() error {
 			cv := studyGrid(regression)
 			change(cv)
 			fit, err := FitCV(background, x, y, with(func(o *Options) { o.Verbose = verbose }), cv)
 			if err == nil {
+				chosen = fit.CVStats
 				fit.Model.Close()
 			}
 			return err
 		}
 	}
 	out, _ = said(t, tune(true, func(*CVOptions) {}))
-	sameText(t, "cv", out, texts[kind+".cv"])
+	sameText(t, "cv", out, withFit(texts[kind+".cv"]))
 	quiet("cv", tune(false, func(*CVOptions) {}))
 	out, _ = said(t, tune(true, func(cv *CVOptions) {
 		more(cv)
 		cv.Search, cv.SearchBudget = RandomSearch, 3
 	}))
-	sameText(t, "cv_random", out, texts[kind+".cv_random"])
+	sameText(t, "cv_random", out, withFit(texts[kind+".cv_random"]))
 
 	_, columns := readColumns(t, kind, "data.csv")
 	new3 := NewTable().Numbers("x1", floats(t, columns["x1"][:3])).Numbers("x2", floats(t, columns["x2"][:3])).
@@ -473,7 +484,7 @@ func TestStudiesOfMulticlassAreRs(t *testing.T) {
 		opts.Verbose = true
 		var fit *MulticlassCVFit
 		out, _ := said(t, func() (err error) { fit, err = FitMulticlassCV(background, x, labels, opts, nil, cv); return err })
-		sameText(t, "cv", out, texts["multiclass.cv"])
+		sameText(t, "cv", out, texts["multiclass.cv"]+"\n"+texts["multiclass.fit"])
 		r.cv("cv", fit.CVResults, must(fit.Model.Probabilities(background, first))(t).Data)
 		if fit.CVTrials != nil {
 			t.Error(fit.CVTrials)

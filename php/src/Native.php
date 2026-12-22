@@ -71,6 +71,31 @@ final class Native
     }
 
     /**
+     * The content of a model file by a call that writes it into a buffer or, without one, its size.
+     *
+     * @param callable(?CData, CData): int $call gets the buffer and the address of the size
+     */
+    public static function bytesOf(callable $call): string
+    {
+        $ffi = Library::ffi();
+        $size = $ffi->new('size_t');
+        self::check($call(null, FFI::addr($size)));
+        $buffer = $ffi->new('unsigned char[' . max(1, $size->cdata) . ']');
+        self::check($call($buffer, FFI::addr($size)));
+        return FFI::string($buffer, $size->cdata);
+    }
+
+    /** Bytes in memory of C, at least one, so that there is an address. */
+    public static function buffer(string $bytes): CData
+    {
+        $buffer = Library::ffi()->new('unsigned char[' . max(1, strlen($bytes)) . ']');
+        if ($bytes !== '') {
+            FFI::memcpy($buffer, $bytes, strlen($bytes));
+        }
+        return $buffer;
+    }
+
+    /**
      * Prints R's messages, if asked for. The last line may lack its end, as R goes on with it.
      *
      * @param callable(?CData, CData): int $call as for textOf()

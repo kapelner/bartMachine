@@ -94,7 +94,8 @@ public enum Folds: Sendable {
 
 /// The result of ``Bart/permutationTest(_:_:options:columns:numPermutations:stopAlpha:run:)``.
 public struct PermutationTest: Sendable {
-    /// How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified.
+    /// How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified, or with three or
+    /// more classes the multiclass Brier score.
     public let fit: Double
     /// The same of models of permuted data.
     public let permutedFits: [Double]
@@ -124,7 +125,7 @@ public struct VariableSelection: Sendable {
     public let globalMaxCutoff: Double
 }
 
-/// The result of ``Bart/variableImportance(_:_:options:numReplicates:countTrees:run:)``: how much models of the same data use each feature.
+/// The result of ``Bart/variableImportance(_:_:options:numReplicates:numTrees:countTrees:run:)``: how much models of the same data use each feature.
 public struct VariableImportance: Sendable {
     /// The features, in the order of the model.
     public let featureNames: [String]
@@ -151,7 +152,7 @@ public struct VariableImportance: Sendable {
     }
 }
 
-/// The result of ``Bart/interactions(_:_:options:numReplicates:run:)``: how often two features interact, that is, how often a tree splits on one
+/// The result of ``Bart/interactions(_:_:options:numReplicates:numTrees:run:)``: how often two features interact, that is, how often a tree splits on one
 /// below a split on the other.
 public struct Interactions: Sendable {
     /// The features, in the order of the model.
@@ -267,7 +268,7 @@ public enum Bart {
     }
 
     /// Reads a model file of any kind: a ``BartModel`` for regression and classification, a ``WrapperModel`` for the models built on the fits, a
-    /// ``MulticlassModel`` for three or more classes.
+    /// ``MulticlassModel`` for three or more classes, an ``ExtendedModel`` for those with more than trees, a ``BcfModel`` for causal forests.
     public static func load(contentsOf url: URL) throws -> SavedModel {
         try load(serialized: Data(contentsOf: url))
     }
@@ -285,6 +286,8 @@ public enum Bart {
         switch try kind(of: data) {
         case .regression, .classification: return .bart(try BartModel(serialized: data))
         case .multiclassSequential, .multiclassProbitIndependent, .multiclassProbit: return .multiclass(try MulticlassModel(serialized: data))
+        case .linearPart, .randomIntercepts, .ordinal, .heteroskedastic, .censored: return .extended(try ExtendedModel(serialized: data))
+        case .bcf: return .bcf(try BcfModel(serialized: data))
         default: return .wrapper(try WrapperModel(serialized: data))
         }
     }
@@ -331,6 +334,10 @@ public enum Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func permutationTest(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), columns: [String] = [],
                                        numPermutations: Int, stopAlpha: Double = .nan, run: RunOptions = RunOptions()) throws -> PermutationTest {
+        if response.allClasses != nil {
+            guard stopAlpha.isNaN else { throw BartError.invalidArgument("a test for three or more classes has no early stop, as in R") }
+            return try MulticlassModel.permutationTest(data, response, options: options, columns: columns, numPermutations: numPermutations, run: run)
+        }
         let stopAfter = try permutationStopAfter(stopAlpha, numPermutations: numPermutations)
         let at = try columns.map(data.index(of:)) + [0] // never empty, so that there is an address
         var fit = 0.0, pValue = 0.0
@@ -465,15 +472,18 @@ public enum Bart {
     /// - Parameters:
     ///   - data: the predictors
     ///   - response: what to predict
-    ///   - options: the settings of the models
+    ///   - options: the settings of the models, except for the number of trees
     ///   - numReplicates: the number of models
+    ///   - numTrees: the number of trees of every model, in place of that of the options; the default is R's
     ///   - countTrees: whether to count the trees that use a feature instead of the splits on it
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func variableImportance(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
-                                          countTrees: Bool = false, run: RunOptions = RunOptions()) throws -> VariableImportance {
-        let features = try featureNames(data, options: options, classification: response.classLabels != nil)
+    public static func variableImportance(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int = 5,
+                                          numTrees: Int = 20, countTrees: Bool = false, run: RunOptions = RunOptions()) throws -> VariableImportance {
+        var settings = options
+        settings.numTrees = numTrees
+        let features = try featureNames(data, options: settings, classification: response.classLabels != nil)
         var out = [Double](repeating: 0, count: max(1, numReplicates) * features.count)
-        try build(data, response, options, run) { table, y, o, progress, user in
+        try build(data, response, settings, run) { table, y, o, progress, user in
             try check(bart_replicate_inclusion(table, y, o, int32(numReplicates), countTrees ? 1 : 0, try run.threadCount(), progress, user, &out))
         }
         return VariableImportance(featureNames: features, inclusion: Matrix(rowCount: numReplicates, columnCount: features.count, values: out))
@@ -483,15 +493,18 @@ public enum Bart {
     /// - Parameters:
     ///   - data: the predictors
     ///   - response: what to predict
-    ///   - options: the settings of the models
+    ///   - options: the settings of the models, except for the number of trees
     ///   - numReplicates: the number of models
+    ///   - numTrees: the number of trees of every model, in place of that of the options; the default is R's
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func interactions(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
-                                    run: RunOptions = RunOptions()) throws -> Interactions {
-        let features = try featureNames(data, options: options, classification: response.classLabels != nil)
+    public static func interactions(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int = 5,
+                                    numTrees: Int = 20, run: RunOptions = RunOptions()) throws -> Interactions {
+        var settings = options
+        settings.numTrees = numTrees
+        let features = try featureNames(data, options: settings, classification: response.classLabels != nil)
         let p = features.count
         var mean = [Double](repeating: 0, count: p * p), sd = mean
-        try build(data, response, options, run) { table, y, o, progress, user in
+        try build(data, response, settings, run) { table, y, o, progress, user in
             try check(bart_replicate_interactions(table, y, o, int32(numReplicates), try run.threadCount(), progress, user, &mean, &sd))
         }
         return Interactions(featureNames: features, mean: Matrix(rowCount: p, columnCount: p, values: mean),
@@ -503,14 +516,15 @@ public enum Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models, except for the number of trees
-    ///   - treeCounts: the numbers of trees to compare
+    ///   - treeCounts: the numbers of trees to compare; the defaults of this and of the next three are R's
     ///   - numReplicates: the number of models of every size
     ///   - inSample: whether the error is that on the training data; otherwise on rows held out at random
     ///   - holdoutShare: the share of the rows that is held out
     ///   - run: the number of threads, the progress function and the flag that stops the call
     /// - Returns: the root mean squared error of every replicate (rows) for every number of trees (columns)
-    public static func rmseByNumTrees(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), treeCounts: [Int], numReplicates: Int,
-                                      inSample: Bool = false, holdoutShare: Double = 0.2, run: RunOptions = RunOptions()) throws -> Matrix {
+    public static func rmseByNumTrees(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(),
+                                      treeCounts: [Int] = [5, 10, 20, 30, 40, 50, 100, 150, 200], numReplicates: Int = 4,
+                                      inSample: Bool = false, holdoutShare: Double = 0.3, run: RunOptions = RunOptions()) throws -> Matrix {
         let counts = treeCounts.map(int32) + [0]
         var out = [Double](repeating: 0, count: max(1, numReplicates) * max(1, treeCounts.count))
         try build(data, response, options, run) { table, y, o, progress, user in

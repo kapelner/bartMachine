@@ -3,13 +3,14 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_nodes, rclass
     version 14
-    syntax [if] [in] [, *]
+    syntax [if] [in] [using/] [, *]
     * The observations: those of if and in; without them, the estimation sample if the model was fitted in this session
     marksample touse, novarlist
     if `"`if'`in'"' == "" & "`e(has_esample)'" == "1" {
         quietly replace `touse' = 0 if !e(sample)
     }
     local bm_touse `touse'
+    local bm_file `"`using'"'
     local bm_model `"`e(model_name)'"'
     local bm_options `"`options'"'
     tempname bm_m_nodes
@@ -25,5 +26,10 @@ program define bartmachine_nodes, rclass
     return scalar num_leaves = `bm_num_leaves'
     return scalar sample = `bm_sample'
     return scalar with_data = `bm_with_data'
-    return matrix nodes = `bm_m_nodes'
+    if "`bm_has_matrix'" == "1" {
+        return matrix nodes = `bm_m_nodes'
+    }
+    else {
+        return local filename `"`bm_file_out'"'
+    }
 end

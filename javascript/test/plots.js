@@ -102,8 +102,9 @@ export function plotSuite(name, bart, { files }) {
     test("every figure has a description and pixels", async () => {
       const { plots } = bart;
       figures = {
-        "error assumptions": [await plots.errorAssumptions(model, X, Y), 2],
-        "error assumptions against y": [await plots.errorAssumptions(model, X, Y, { against: "response" }), 2],
+        "normality of the errors": [model.checkAssumptionErrorNormality().figure, 1],
+        "variance of the errors": [(await model.checkAssumptionHomoskedasticity(X, { tests: "white" })).figure, 1],
+        "variance of the errors against y": [(await model.checkAssumptionHomoskedasticity(X, { tests: "white", heteroPlot: "ys" })).figure, 1],
         convergence: [plots.convergenceDiagnostics(model), 4],
         "convergence of a classification": [plots.convergenceDiagnostics(classifier), 3],
         "one convergence plot": [plots.convergenceDiagnostics(model, ["treeDepths"]), 1],
@@ -172,7 +173,7 @@ export function plotSuite(name, bart, { files }) {
       assert.deepEqual([loaded.samplerRecord().numIterations, loaded.samplerRecord().sigsqs, loaded.samplerRecord().acceptance], [0, null, null]);
       assert.throws(() => plots.convergenceDiagnostics(loaded), bart.BartError);
       assert.ok(plots.sigsqsHistogram(loaded).png({ width: 100, height: 100 }).length > 0); // the draws are in the file
-      await assert.rejects(plots.errorAssumptions(classifier, X, Y), /regression/);
+      assert.throws(() => classifier.checkAssumptionErrorNormality(), /regression/);
       await assert.rejects(plots.yVsYhat(classifier, X, Y), /regression/);
       assert.throws(() => plots.sigsqsHistogram(classifier), /regression/);
       assert.throws(() => plots.convergenceDiagnostics(model, ["trees"]), /no plot/);

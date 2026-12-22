@@ -72,7 +72,8 @@ R's `bartMachineCV()`: tries settings by cross-validation and builds the model o
 | `cv_chain_share` | the share of the burn-in and the samples that the models of the folds have (1) |
 | `share_models` | whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`) |
 
-The other keywords are those of [`fit`](@ref); `verbose` prints R's lines about the settings tried and the one chosen. A response of more than two
+The other keywords are those of [`fit`](@ref); `verbose` prints R's lines about the settings tried, the one chosen and the model
+built with it. A response of more than two
 classes gives a [`BartMulticlassModel`](@ref), from a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only, and `options` may then name those of
 [`default_multiclass_options`](@ref).
 
@@ -88,6 +89,7 @@ function fit_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothi
     cv = (; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, num_folds, folds, loss, prob_rule, search, search_budget, cv_chain_share, share_models)
     is_multiclass(y, target) && return fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
     o = merged(options)
+    whole_numbers = nonmissingtype(eltype(y)) <: Integer
     data, response = problem(X, y, target)
     out, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
     with_problem(data, response, o) do table, y, c, threads
@@ -100,7 +102,15 @@ function fit_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothi
                     (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CCvOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
                     table, y, c, c_cv, threads, progress, user, out, stats)
             end
-            cv_result(BartModel(out[], response.classes, threads), first(results_after(messages, stats[])))
+            result = cv_result(BartModel(out[], response.classes, threads), first(results_after(messages, stats[])))
+            if verbose  # then what R prints of the model that is built with the chosen setting
+                cuts = result.cv_stats.num_cuts[1]
+                best = merge(o, (; num_trees = Int(result.cv_stats.num_trees[1]), num_cuts = isnan(cuts) ? 0 : Int(cuts)))
+                with_options(best, data, response.classes !== nothing) do chosen, _
+                    show_message(fit_messages(table, chosen, response.classes, whole_numbers))
+                end
+            end
+            result
         end
     end
 end
@@ -118,7 +128,9 @@ function fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
                      Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
                     table, codes, names, length(names), c, cm, c_cv, threads, progress, user, out, stats)
             end
-            cv_result(BartMulticlassModel(out[], threads), first(results_after(messages, stats[])))
+            result = cv_result(BartMulticlassModel(out[], threads), first(results_after(messages, stats[])))
+            verbose && show_message(multiclass_fit_messages(length(names), cm))
+            result
         end
     end
 end

@@ -1,6 +1,7 @@
 -module(bartmachine_studies_tests).
 -include_lib("eunit/include/eunit.hrl").
 -export([log/2]).  % a handler of logger
+-export([printed/1]).  % for bartmachine_checks_tests
 
 %% R's messages and warnings, cross-validation, the search for hyperparameters, the selection of variables by cross-validation, counts and shares by
 %% trees, the split probabilities, the scaled projection weights and the diagnostics of multiclass models, against bindings/reference/studies (what
@@ -35,6 +36,10 @@ texts() ->
                     || Part <- binary:split(<<"\n", Bin/binary>>, <<"\n== ">>, [global, trim_all])]).
 
 same_text(Name, Text) -> ?assertEqual({Name, maps:get(Name, texts())}, {Name, string:trim(Text, trailing, "\n")}).
+
+without_end(Text, End) ->
+    ?assertEqual(End, binary:part(Text, byte_size(Text), -byte_size(End))),
+    binary:part(Text, 0, byte_size(Text) - byte_size(End)).
 
 %% a matrix (a list of rows) column by column, as the file has it
 flat([Row | _] = Rows) when is_list(Row) -> lists:append(transpose(Rows));
@@ -172,10 +177,14 @@ fit_cv(Kind) ->
     same_all(<<"cv">>, E, found_by(Cv2, Prediction2)),
 
     K = list_to_binary(Kind),
-    {Tried, {ok, _}} = printed(fun() -> bartmachine:fit_cv(X, Y, O#{verbose => true}) end),
-    same_text(<<K/binary, ".cv">>, Tried),
-    {Searched, {ok, _}} = printed(fun() -> bartmachine:fit_cv(X, Y, (maps:merge(O, more()))#{search => random, search_budget => 3, verbose => true}) end),
-    same_text(<<K/binary, ".cv_random">>, Searched),
+    %% R's lines about the settings, and then what R prints of the model with the chosen one
+    [begin
+         {Lines, {ok, #{cv_stats := #{num_trees := [Best | _], num_cuts := [Cuts | _]}}}} = printed(fun() -> bartmachine:fit_cv(X, Y, Of#{verbose => true}) end),
+         {Fitted, {ok, _}} = printed(fun() ->
+             bartmachine:fit(X, Y, (options(Kind))#{num_trees => round(Best), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end, verbose => true})
+         end),
+         same_text(<<K/binary, Name/binary>>, without_end(Lines, Fitted))
+     end || {Name, Of} <- [{<<".cv">>, O}, {<<".cv_random">>, (maps:merge(O, more()))#{search => random, search_budget => 3}}]],
 
     Base = options(Kind),
     Has = fun({error, {invalid, Message}}, Part) -> ?assertNotEqual({Part, nomatch}, {Part, string:find(Message, Part)}) end,
@@ -344,7 +353,7 @@ multiclass_cv() ->
     [begin
          {Lines, {ok, #{model := Model, cv_trials := undefined} = Cv}} =
              printed(fun() -> bartmachine:fit_cv(X, Y, Grid#{num_threads => Threads, verbose => true}) end),
-         same_text(<<"multiclass.cv">>, Lines),
+         same_text(<<"multiclass.cv">>, without_end(Lines, <<(maps:get(<<"multiclass.fit">>, texts()))/binary, "\n">>)),
          {ok, #{mean := Mean}} = bartmachine:class_probabilities(Model, first(9, X), #{}),
          same_all(<<"cv">>, expected("multiclass"), found_by(Cv, Mean))
      end || Threads <- [1, 3]],

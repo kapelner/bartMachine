@@ -19,7 +19,7 @@ function [model, cv] = fitCv(X, y, varargin)
 %                     of the values, with the work of 'SearchBudget' settings (by default the size of the grid)
 %     'CvChainShare'  the share of the burn-in and the samples that the models of the folds have (1)
 %     'ShareModels'   whether settings that differ in Nu and Q only share their models where that is accurate (true)
-%     'Verbose'       true prints R's lines about the settings tried and the one chosen
+%     'Verbose'       true prints R's lines about the settings tried, the one chosen and the model built with it
 %
 %   If y has more than two classes, model is a bartmachine.MulticlassModel, from a grid of 'NumTreesCvs', 'KCvs' and 'AlphaCvs' only; the options of
 %   bartmachine.fitMulticlass may be given too, and CvStats has k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error
@@ -46,7 +46,18 @@ else
     [id, r] = bartmachine.internal.bartmex('fit_cv', columns, numbers, engine, options);
     model = bartmachine.BartMachine(id, classes);
 end
-if call.Verbose, messages(r); end
+if call.Verbose
+    messages(r);
+    % then what R prints of the model that is built with the chosen setting
+    if isa(model, 'bartmachine.MulticlassModel')
+        bartmachine.internal.printText(bartmachine.internal.bartmex('mfit_messages', numel(labels), m));
+    else
+        engine.num_trees = r.num_trees(1);
+        engine.num_cuts = r.num_cuts(1);
+        if isnan(engine.num_cuts), engine.num_cuts = 0; end
+        bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y));
+    end
+end
 names = fieldnames(r);
 trial = names(strncmp(names, 'trial_', 6));
 trials = struct();

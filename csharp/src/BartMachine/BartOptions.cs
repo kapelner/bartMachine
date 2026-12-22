@@ -29,6 +29,29 @@ public sealed unsafe record BartOptions
         }
     }
 
+    /// <summary>The defaults of a causal forest.</summary>
+    internal static BartOptions OfBcf()
+    {
+        var options = new BartOptions();
+        Native.BcfOptions b;
+        fixed (Native.Options* to = &options.o)
+        {
+            Native.bart_bcf_options_default(to, (nuint)sizeof(Native.Options), &b, (nuint)sizeof(Native.BcfOptions));
+        }
+        return options;
+    }
+
+    /// <summary>The best setting of a cross-validation (the first of its table) in these options.</summary>
+    internal BartOptions WithBest(NamedArrays stats, bool regression)
+    {
+        double First(string name) => stats.Vector(name)[0];
+        BartOptions best = this with
+        {
+            NumTrees = (int)First("num_trees"), K = First("k"), Alpha = First("alpha"), NumCuts = double.IsNaN(First("num_cuts")) ? 0 : (int)First("num_cuts"),
+        };
+        return regression ? best with { Nu = First("nu"), Q = First("q") } : best;
+    }
+
     /// <summary>The number of trees.</summary>
     public int NumTrees { get => o.NumTrees; init => o.NumTrees = value; }
 

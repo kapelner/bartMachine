@@ -29,9 +29,9 @@ final class PlotsTests: XCTestCase {
     }
 
     func testEveryPlotOfAModel() throws {
-        let residuals = try Plots.residuals(model, data: regression.data, y: y)
-        try check(residuals.qq, "p-val")
-        try check(residuals.vsFitted, "Fitted Values")
+        let fitted = try model.predict(regression.data), residuals = zip(y, fitted).map { $0 - $1 }
+        try check(try Plots.residualsQq(residuals), "p-val")
+        try check(try Plots.residualsVs(fitted, residuals: residuals), "Fitted Values")
         try check(try Plots.residualsVs(y, residuals: [Double](repeating: 0, count: 60), xIsFitted: false), "Actual Values")
         try check(try Plots.sigsqs(model), "points")
         try check(try Plots.acceptance(model), "layers")
@@ -49,7 +49,7 @@ final class PlotsTests: XCTestCase {
 
     func testEveryPlotOfManyModels() throws {
         let small = BartModelTests.small
-        let importance = try Bart.variableImportance(regression.data, regression.response, options: small, numReplicates: 3, run: one)
+        let importance = try Bart.variableImportance(regression.data, regression.response, options: small, numReplicates: 3, numTrees: small.numTrees, run: one)
         XCTAssertEqual(importance.featureNames, model.featureNames)
         XCTAssertEqual(importance.inclusion.rowCount, 3)
         XCTAssertEqual(importance.inclusion.row(1).reduce(0, +), 1, accuracy: 1e-12)
@@ -60,7 +60,7 @@ final class PlotsTests: XCTestCase {
         XCTAssertTrue(single.sd[0].isNaN)
         try check(try Plots.variableImportance(single, numPlot: 3), "x1")
 
-        let interactions = try Bart.interactions(regression.data, regression.response, options: small, numReplicates: 3, run: one)
+        let interactions = try Bart.interactions(regression.data, regression.response, options: small, numReplicates: 3, numTrees: small.numTrees, run: one)
         XCTAssertEqual(interactions.mean.rowCount, 5)
         XCTAssertTrue(interactions.mean[0, 1] > 0 && interactions.mean[1, 0].isNaN)
         try check(try Plots.interactions(interactions, numPlot: 6), "x1 x x2")
@@ -76,6 +76,15 @@ final class PlotsTests: XCTestCase {
         try check(try Plots.rmseByNumTrees(treeCounts: treeCounts, rmses: inSample, inSample: true), "layers")
         XCTAssertThrowsError(try Bart.rmseByNumTrees(classification.data, classification.response, options: classification.options, treeCounts: treeCounts,
                                                      numReplicates: 2, inSample: true, run: one))
+
+        // R's defaults: 20 trees whatever the options say; 9 numbers of trees, 4 replicates, 30% held out
+        XCTAssertEqual(try Bart.variableImportance(regression.data, regression.response, options: small, run: one).inclusion.values,
+                       try Bart.variableImportance(regression.data, regression.response, options: small, numReplicates: 5, numTrees: 20, run: one).inclusion.values)
+        XCTAssertEqual(try Bart.interactions(regression.data, regression.response, options: small, run: one).mean.row(0),
+                       try Bart.interactions(regression.data, regression.response, options: small, numReplicates: 5, numTrees: 20, run: one).mean.row(0))
+        XCTAssertEqual(try Bart.rmseByNumTrees(regression.data, regression.response, options: small, run: one).values,
+                       try Bart.rmseByNumTrees(regression.data, regression.response, options: small, treeCounts: [5, 10, 20, 30, 40, 50, 100, 150, 200],
+                                               numReplicates: 4, holdoutShare: 0.3, run: one).values)
 
         let test = try Bart.permutationTest(regression.data, regression.response, options: small, columns: ["x1"], numPermutations: 9, run: one)
         try check(try Plots.permutationTest(test, classification: false, rowCount: 60, title: "a test of x1"), "a test of x1")

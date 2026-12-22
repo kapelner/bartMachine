@@ -45,9 +45,13 @@ parallel (`brew install libomp` on macOS; without it everything runs on one thre
 | `BartMachine.fit_cv` | R's `bartMachineCV()`: the model with the setting that cross-validates best, on a grid or by a search |
 | `BartMachine.cross_validate`, `.select_variables_cv`, `.permutation_test`, `.select_variables`, `.var_importance`, `.interactions`, `.rmse_by_num_trees` | many models |
 | `Model#convergence_diagnostics`, `BartMachine.linearity_test`, `.ols_residuals`, `.model_matrix` | R's convergence diagnostics (`puts` prints R's text), linearity test and model matrix |
+| `Model#check_assumption_homoskedasticity`, `#check_assumption_independence`, `#check_assumption_error_normality` | R's tests of the assumptions about the noise; the first and the last also have R's plot, `figure` |
+| `Model#summary_values`, `#tidy`, `#glance`, `CausalModel#tidy`, `#augment`, `BartMachine.build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()` and `augment()` |
 | `Model#leaves`, `#same_leaf`, `#projection_weights`, `#node_table` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
 | `BartMachine.fit_multiclass`, `MulticlassModel` | three or more classes (`fit` makes one when y has more than two) |
+| `BartMachine.fit_extended`, `.fit_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, unequal noise (below) |
+| `BartMachine.fit_bcf`, `BcfModel` | Bayesian causal forests |
 | `BartMachine.fit_causal`, `.fit_survival`, `.fit_competing_risks`, `.fit_recurrent`, `.fit_hurdle` | the models built on the fits (below) |
 
 Ctrl+C, `Timeout` and `Thread#raise` stop every long call, and other Ruby threads run during it. Errors of the engine are `ArgumentError` with
@@ -74,11 +78,16 @@ the variable selection then give R's warnings with `warn`: of columns and levels
 A response with three or more classes makes a `BartMachine::MulticlassModel`, as R's `bartMachine()` does: `method:` `"probit_independent"` (the
 default), `"sequential"` (with `class_order:`) or `"probit"` (with `reference_class:`). `predict` gives a row of class probabilities per row,
 `posterior` and `credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes.
+`var_importance` is the share of every feature in the splits of each forest, `partial_dependence` (drawn by `Plots.partial_dependence`) the probability of every
+class along a feature, and `BartMachine.permutation_test` takes such a response too (its fits are Brier scores).
 
 ```ruby
 model = BartMachine.fit(x, species, seed: 1, num_chains: 4)    # species: three or more labels
 model.predict(x_new)                                          # [[p_1, p_2, p_3], ...] in the order of model.classes
 BartMachine.load("model.bart").predict_class(x_new)          # a saved model keeps the labels
+model.var_importance.mean                                     # the features that the trees split on
+BartMachine::Plots.partial_dependence(model, x, "x1", [0.1, 0.5, 0.9]).save("pd.png")  # a panel per class
+BartMachine.permutation_test(x, species, "x1", num_permutations: 20, seed: 1).p_value
 ```
 
 ### Causal effects, survival, recurrent events and hurdle models
@@ -103,6 +112,26 @@ BartMachine.load("hurdle.bart").predict(x_new)["prob_zero"]
 
 `fit_competing_risks` takes event codes 1, 2, ... (0: censored); `fit_recurrent(x, event_times, end_time)` takes each subject's event times. No
 plots are offered for these models yet. The guide has a section on them.
+
+### More than trees: linear parts, groups, censored and ordinal responses, unequal noise, causal forests
+
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+
+```ruby
+mixed = BartMachine.fit_extended(x, y, linear_covariates: ["dose"], random_intercepts: "clinic", seed: 1, num_chains: 4)
+mixed.predict(x_new)["mean"]                                             # also lower, upper, prediction_lower, prediction_upper, sd_mean
+mixed.linear_part["beta"]                                                # the draws of the slopes; mixed.trees is the model of the trees
+
+aft = BartMachine.fit_extended(x, log_time, censored: lost, seed: 1, num_chains: 4)
+aft.aft_survival(x_new, [1, 2, 5])["survival_mean"]                      # a row per time
+
+ordinal = BartMachine.fit_ordinal(x, grade, %w[low middle high], seed: 1, num_chains: 4)
+ordinal.predict_class(x_new)
+
+forest = BartMachine.fit_bcf(x, treatment, y, seed: 1, num_chains: 4)    # propensity scores estimated by default
+forest.estimates                                                         # ATE, ATT, ATC
+forest.predict(x_new)["cate_mean"]                                       # individual effects
+```
 
 ## Indexing
 

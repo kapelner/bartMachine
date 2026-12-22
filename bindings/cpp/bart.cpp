@@ -7,6 +7,9 @@
 
 #include "bart_augment.h"
 #include "bart_diagnostics.h"
+#include "bart_heteroskedasticity.h"
+#include "bart_independence.h"
+#include "bart_kernels.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
 #include "bart_options.h"
@@ -147,7 +150,9 @@ struct BartModel::Data {
   int num_rows_ = 0;
   int num_threads_ = 0;
   bool chains_follow_threads_ = true;
+  bool whole_ = true;                 // false: the trees of an ExtendedModel, whose other parts are not here
   double build_seconds_ = NaN;
+  PriorVariance prior_variance_;      // how the prior of sigma^2 is set from the data, for models of other data
   double sig_sq_est_ = NaN;           // the estimate of sigma^2 the prior is set from, on the scale of y
   std::vector<double> ks_record_;     // (num_iterations + 1) x num_chains, if k is sampled
   std::vector<double> split_probs_, concentrations_;  // with the sparse prior: see BartModel::split_probabilities()
@@ -160,6 +165,17 @@ struct BartModel::Data {
   // the model matrix of new data
   std::vector<double> encode(const Table& data) const;
   std::string summary_of_build(const std::string& version, const std::string& response) const;
+  std::vector<double> kept_ks() const;  // the draws of k of the kept iterations, chain after chain (empty: k is fixed, or the model was loaded)
+  Results summary_values_of_build() const;
+  std::vector<double> residuals() const;  // in sample; for the checks of the assumptions
+  void require_fit() const {              // what those checks need, as in R; the first two also a model without additions to the sampler
+    require(!y_.empty(), "the check needs a model that was fitted in this program: a loaded model does not know its training data");
+  }
+  void require_plain_fit() const {
+    require(whole_, "the tests of constant variance and of independence do not support models with a linear part, random intercepts, censoring, ordinal responses or "
+                                 "heteroskedastic noise");
+    require_fit();
+  }
   // that of the training data, which a model does not keep
   std::vector<double> encode_training(const Table& training) const {
     require(num_rows_ == 0 || training.num_rows == num_rows_, "the training data must have the rows the model was fitted to");
@@ -169,7 +185,8 @@ struct BartModel::Data {
 
 // A model from what the engine built of a problem (a friend of BartModel, which keeps its data private)
 struct ModelAssembly {
-  static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result, int num_threads, double build_seconds = NaN) {
+  static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result, int num_threads, double build_seconds = NaN,
+                        bool whole = true) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     for (const DataColumn& c : problem.table.columns) {
@@ -192,8 +209,12 @@ struct ModelAssembly {
     m.num_threads_ = std::max(1, num_threads);
     m.chains_follow_threads_ = options.num_chains <= 0;
     m.build_seconds_ = build_seconds;
+    m.whole_ = whole;
+    m.prior_variance_ = options.prior_variance;
     if (!options.classification) {
-      m.sig_sq_est_ = problem.spec.settings.sample_var_y * (m.scale_.y_max - m.scale_.y_min) * (m.scale_.y_max - m.scale_.y_min);
+      const double range = m.scale_.y_max - m.scale_.y_min;
+      m.sig_sq_est_ = options.prior_variance.from == PriorVariance::From::given ? options.prior_variance.given
+                                                                               : problem.spec.settings.sample_var_y * (range * range);  // R's order
     }
     if (problem.spec.settings.sample_k) {
       m.ks_record_ = std::move(result.ks);
@@ -248,6 +269,7 @@ struct ModelAssembly {
   static std::string summary_of_build(const BartModel& model, const std::string& version, const std::string& response) {
     return model.data_->summary_of_build(version, response);
   }
+  static Results summary_values_of_build(const BartModel& model) { return model.data_->summary_values_of_build(); }
   static const std::vector<double>& in_sample(const BartModel& model) { return model.data_->in_sample_; }
   static ForestView view(const BartModel& model) { return model.data_->view(); }
   static std::vector<double> encode(const BartModel& model, const Table& data) { return model.data_->encode(data); }
@@ -663,11 +685,14 @@ double incomplete_beta(double x, double a, double b) {
   return front * (f - 1);
 }
 
-// The p-value of R's t.test(x): of the mean being 0, two-sided
-double t_test_p_value(const std::vector<double>& x) {
+// R's t.test(x) of the mean being 0, two-sided
+struct TTest {
+  double t = NaN, p_value = NaN;
+};
+TTest t_test(const std::vector<double>& x) {
   const int n = static_cast<int>(x.size());
   if (n < 2) {
-    return NaN;
+    return {};
   }
   const double mean = reduce_matrix(x.data(), n, 1, false, true, false)[0];
   double ss = 0;
@@ -676,10 +701,31 @@ double t_test_p_value(const std::vector<double>& x) {
   }
   const double se = std::sqrt(ss / (n - 1) / n);
   if (!(se > 0)) {
-    return NaN;
+    return {};
   }
   const double t = mean / se, df = n - 1;
-  return incomplete_beta(df / (df + t * t), df / 2, 0.5);
+  return {t, incomplete_beta(df / (df + t * t), df / 2, 0.5)};
+}
+
+// The residuals that the Shapiro-Wilk test takes (R's normality_sample()): all, or 5000 evenly spaced in their order
+std::vector<double> normality_sample(const std::vector<double>& residuals) {
+  if (residuals.size() <= 5000) {
+    return residuals;
+  }
+  std::vector<double> every;
+  for (int i = 0; i < 5000; i++) {
+    every.push_back(residuals[static_cast<std::size_t>(static_cast<double>(i) * residuals.size() / 5000)]);
+  }
+  return every;
+}
+
+// NaN if there are too few residuals, or they are all the same
+plot::ShapiroWilk shapiro_wilk_of(const std::vector<double>& residuals) {
+  try {
+    return plot::shapiro_wilk(normality_sample(residuals));
+  } catch (const std::exception&) {
+    return {};
+  }
 }
 
 // R's quantile(x, prob), type 7
@@ -731,6 +777,22 @@ std::string confusion_text(const std::vector<std::string>& rows, const std::vect
 
 int BartModel::num_rows() const { return data_->num_rows_; }
 
+// As R's after_burn_in_by_chain(): rows num_burn_in + thin - 1, num_burn_in + 2 thin - 1, ... of the record (row 0: the start)
+std::vector<double> BartModel::Data::kept_ks() const {
+  if (ks_record_.empty()) {
+    return {};
+  }
+  return internal::kept_of_record(ks_record_, num_iterations_, spec_.num_chains, spec_.settings.num_burn_in, spec_.settings.thin, spec_.samples_per_chain());
+}
+
+std::vector<double> BartModel::Data::residuals() const {
+  std::vector<double> out(y_.size());
+  for (std::size_t i = 0; i < y_.size(); i++) {
+    out[i] = y_[i] - in_sample_[i];
+  }
+  return out;
+}
+
 // What R's summary() prints of every kind of response: the version, the settings, the size of the data and the build
 std::string BartModel::Data::summary_of_build(const std::string& version, const std::string& response) const {
   const Data& m = *this;
@@ -746,17 +808,8 @@ std::string BartModel::Data::summary_of_build(const std::string& version, const 
   if (s.thin > 1) {
     out += "Thinning ON: 1 of every " + std::to_string(s.thin) + " sweeps after burn-in kept\n";
   }
-  if (!m.ks_record_.empty()) {
-    // the draws of the kept iterations of every chain, as R's after_burn_in_by_chain(): rows num_burn_in + thin - 1, num_burn_in + 2 thin - 1,
-    // ... of the record (row 0: the start)
-    const std::size_t rows = static_cast<std::size_t>(m.num_iterations_) + 1;
-    const int per_chain = m.spec_.samples_per_chain();
-    std::vector<double> k;
-    for (int c = 0; c < m.spec_.num_chains; c++) {
-      for (int j = 1; j <= per_chain; j++) {
-        k.push_back(m.ks_record_[rows * c + s.num_burn_in + static_cast<std::size_t>(j) * s.thin - 1]);
-      }
-    }
+  const std::vector<double> k = m.kept_ks();
+  if (!k.empty()) {
     double sum = 0;
     for (double v : k) {
       sum += v;
@@ -846,27 +899,10 @@ std::string BartModel::summary(const std::string& version, const std::vector<std
       const RegressionErrors e = regression_errors(m.y_.data(), m.in_sample_.data(), n);
       out += "\nin-sample statistics:\n L1 = " + r_text(r_round(e.l1, 2)) + " \n L2 = " + r_text(r_round(e.l2, 2)) + " \n rmse = " +
              r_text(r_round(e.rmse, 2)) + " \n Pseudo-Rsq = " + r_cat(r_round(e.pseudo_rsq, 4));
-      std::vector<double> residuals(n);
-      for (int i = 0; i < n; i++) {
-        residuals[i] = m.y_[i] - m.in_sample_[i];
-      }
-      // R tests 5000 of more residuals drawn at random; this, 5000 evenly spaced, as plot_check_assumptions()
-      std::vector<double> tested = residuals;
-      if (tested.size() > 5000) {
-        std::vector<double> every;
-        for (int i = 0; i < 5000; i++) {
-          every.push_back(tested[static_cast<std::size_t>(static_cast<double>(i) * tested.size() / 5000)]);
-        }
-        tested = every;
-      }
-      double shapiro = NaN;
-      try {
-        shapiro = plot::shapiro_wilk(tested).p_value;
-      } catch (const std::exception&) {
-        shapiro = NaN;
-      }
-      out += "\np-val for shapiro-wilk test of normality of residuals: " + r_cat(r_round(shapiro, 5)) + " \n";
-      out += "p-val for zero-mean noise: " + r_cat(r_round(t_test_p_value(residuals), 5)) + " \n";
+      // R tests 5000 of more residuals, evenly spaced, as plot_check_assumptions()
+      const std::vector<double> residuals = m.residuals();
+      out += "\np-val for shapiro-wilk test of normality of residuals: " + r_cat(r_round(shapiro_wilk_of(residuals).p_value, 5)) + " \n";
+      out += "p-val for zero-mean noise: " + r_cat(r_round(t_test(residuals).p_value, 5)) + " \n";
     } else {
       out += no_in_sample;
     }
@@ -1667,12 +1703,15 @@ void require_prob_rule(double prob_rule) { require(prob_rule > 0 && prob_rule < 
 
 }  // namespace
 
-std::string fit_messages(const Table& data, const FitOptions& options, const std::string& target_level, bool integer_response) {
+namespace {
+
+// response: what is modeled, with the target level of a classification
+std::string messages_of_fit(const Table& data, const FitOptions& options, const std::string& response, bool integer_response, bool regression) {
   const EngineTable table(data);
   const ModelMatrix matrix = model_matrix(table.columns, table.n, options.use_missing_data && options.missing_indicators, nullptr, options.factor_orders);
   check(options);
   std::string out = "bartMachine initializing with " + std::to_string(options.num_trees) + " trees...\nbartMachine vars checked...\n";
-  if (!options.classification && integer_response) {
+  if (regression && integer_response) {
     out += "Warning: The response y is integer, bartMachine will run regression.\n";
   }
   out += "bartMachine factors created...\nbartMachine before preprocess...\nbartMachine after preprocess... " + std::to_string(matrix.names.size()) +
@@ -1680,10 +1719,10 @@ std::string fit_messages(const Table& data, const FitOptions& options, const std
   if (static_cast<int>(matrix.names.size()) >= table.n) {
     out += "warning: cannot use MSE of linear model for s_sq_y if p > n. bartMachine will use sample var(y) instead.\n";
   }
-  if (!options.classification) {
+  if (regression) {
     out += options.prior_variance.from == PriorVariance::From::given ? "bartMachine using previous sigsq estimated...\n" : "bartMachine sigsq estimated...\n";
   }
-  out += std::string("Now building bartMachine for ") + (options.classification ? "classification where \"" + target_level + "\" is considered the target level" : "regression") + "...";
+  out += "Now building bartMachine for " + response + "...";
   if (!options.column_weights.empty() || !default_weights(matrix).empty()) {
     out += "Covariate importance prior ON. ";
   }
@@ -1703,6 +1742,37 @@ std::string fit_messages(const Table& data, const FitOptions& options, const std
     out += "Missingness used as covariates. ";
   }
   return out + "\n";
+}
+
+std::string response_text(bool classification, const std::string& target_level) {
+  return classification ? "classification where \"" + target_level + "\" is considered the target level" : "regression";
+}
+
+}  // namespace
+
+std::string fit_messages(const Table& data, const FitOptions& options, const std::string& target_level, bool integer_response) {
+  return messages_of_fit(data, options, response_text(options.classification, target_level), integer_response, !options.classification);
+}
+
+std::string build_info() {
+#ifdef _OPENMP
+  const char* const openmp = "true";
+#else
+  const char* const openmp = "false";
+#endif
+#ifdef __FAST_MATH__
+  const char* const fast_math = "true";
+#else
+  const char* const fast_math = "false";
+#endif
+#if defined(__VERSION__)
+  const std::string compiler = __VERSION__;
+#elif defined(_MSC_FULL_VER)
+  const std::string compiler = "MSVC " + std::to_string(_MSC_FULL_VER);
+#else
+  const std::string compiler = "unknown";
+#endif
+  return "compiler=" + compiler + "\nopenmp=" + openmp + "\nkernels=" + kernels().name + "\nfast_math=" + fast_math + "\n";
 }
 
 std::string permutations_warning(int num_permutations, double alpha) {
@@ -2228,7 +2298,7 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   }
   ForestArrays variance = std::move(m.result.second_forest);
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds));
+  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false));
   d.fit = std::move(m.fit);
   d.censored = !a.upper.empty();
   d.ordinal = ordinal;
@@ -2584,7 +2654,7 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
   s.numbers["ate_draws"] = ate;
   s.numbers["num_effect_trees"] = {static_cast<double>(options.num_effect_trees)};
   d.summary = {cv_vector("num_units", {static_cast<double>(n)}), cv_vector("num_treated", {num_treated}), cv_vector("ate_draws", ate),
-               cv_vector("att_draws", f.att_draws), cv_vector("atc_draws", f.atc_draws), {"estimates", f.estimates, {3, 4}},
+               cv_vector("averaged_ate_draws", f.ate_draws), cv_vector("att_draws", f.att_draws), cv_vector("atc_draws", f.atc_draws), {"estimates", f.estimates, {3, 4}},
                cv_vector("num_averaged", cv_doubles(f.num_averaged)), cv_vector("num_flagged", {static_cast<double>(f.num_flagged)})};
   push_effects(d.fit_results, std::move(f.effects), n);
   d.fit_results.push_back(cv_vector("sd_factual", f.sd_factual));
@@ -2674,6 +2744,387 @@ std::string BcfModel::new_data_warning(const Table& covariates) const {
   std::vector<std::string> features = data_->mu.features();
   features.erase(std::remove(features.begin(), features.end(), PROPENSITY), features.end());  // not last: the indicators of factors follow the numbers
   return internal::ignored_features_warning(covariates, data_->columns, features, false);
+}
+
+// ---- The list of R's summary(), and the assumptions about the noise ----------------------------------------------------------------------
+
+Results BartModel::Data::summary_values_of_build() const {
+  const bool built_here = num_iterations_ > 0;
+  Results out;
+  const auto put = [&](const char* name, double v) { out.push_back(cv_vector(name, {v})); };
+  put("n", built_here ? num_rows_ : NaN);
+  put("p", static_cast<double>(features_.size()));
+  put("num_trees", spec_.settings.num_trees);
+  put("num_burn_in", built_here ? spec_.settings.num_burn_in : NaN);
+  put("num_samples", spec_.num_samples);
+  put("num_chains", spec_.num_chains);
+  put("num_cores", built_here ? num_threads_ : NaN);
+  put("thin", spec_.settings.thin);
+  put("time_to_build", build_seconds_);
+  put("use_missing_data", use_missing_data_ ? 1 : 0);
+  const std::vector<double> k = kept_ks();
+  if (!k.empty()) {
+    const DrawSummary s = summarize_rows(k, 1, static_cast<int>(k.size()), 0.95);
+    out.push_back(cv_vector("k", {s.mean[0], s.lower[0], s.upper[0]}));
+  }
+  return out;
+}
+
+Results BartModel::summary_values(double prob_rule) const {
+  const Data& m = *data_;
+  require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");
+  Results out = m.summary_values_of_build();
+  const auto put = [&](const char* name, double v) { out.push_back(cv_vector(name, {v})); };
+  double rhat = NaN;
+  try {
+    rhat = convergence().rhat;
+  } catch (const Interrupted&) {
+    throw;
+  } catch (const std::exception&) {
+    rhat = NaN;  // too few draws
+  }
+  put("rhat", rhat);
+  const int n = static_cast<int>(m.y_.size());
+  if (!m.scale_.classification) {
+    if (std::isfinite(m.sig_sq_est_)) {
+      put("sig_sq_est", m.sig_sq_est_);
+    }
+    put("sigsq_mean", reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0]);
+    if (n > 0) {
+      const RegressionErrors e = regression_errors(m.y_.data(), m.in_sample_.data(), n);
+      put("L1_err", e.l1);
+      put("L2_err", e.l2);
+      put("rmse", e.rmse);
+      put("PseudoRsq", e.pseudo_rsq);
+      const std::vector<double> residuals = m.residuals();
+      put("normality_p_val", shapiro_wilk_of(residuals).p_value);
+      put("zero_mean_p_val", t_test(residuals).p_value);
+    }
+  } else if (n > 0) {
+    const ClassificationErrors e = classification_errors(m.y_.data(), m.in_sample_.data(), n, prob_rule);
+    const double a = e.counts[0][0], b = e.counts[0][1], c = e.counts[1][0], d = e.counts[1][1];
+    const double misclassified = internal::round_share((b + c) / n);
+    out.push_back({"confusion_matrix",
+                   {a, c, internal::round_share(c / (a + c)), b, d, internal::round_share(b / (b + d)), internal::round_share(b / (a + b)),
+                    internal::round_share(c / (c + d)), misclassified},
+                   {3, 3}});
+    put("misclassification_error", misclassified);
+  }
+  return out;
+}
+
+Results ExtendedModel::summary_values() const {
+  const Data& d = *data_;
+  if (!d.ordinal) {
+    return d.trees.summary_values(d.prob_rule);
+  }
+  Results out = ModelAssembly::summary_values_of_build(d.trees);
+  if (!d.fit_results.empty()) {
+    out.push_back(find(d.fit_results, "misclassification_error"));
+  }
+  return out;
+}
+
+std::string ExtendedModel::fit_messages(const Table& data, const ExtendedFitOptions& options, bool ordinal, const std::string& target_level,
+                                        bool integer_response) {
+  std::vector<std::string> not_of_trees = options.linear_covariates;
+  if (!options.random_intercepts.empty()) {
+    not_of_trees.push_back(options.random_intercepts);
+  }
+  FitOptions o = options;
+  const Table of_trees = without_columns(data, not_of_trees, &o);
+  return messages_of_fit(of_trees, o, ordinal ? "ordinal" : response_text(o.classification, target_level), integer_response, !ordinal && !o.classification);
+}
+
+std::string BcfModel::fit_messages(const BcfFitOptions& options) {
+  return options.propensity_scores.empty() ? "estimating the propensity scores...\n" : "";
+}
+
+std::vector<double> summarize_draws(const double* draws, int n, int num_draws, double conf_level) {
+  require(draws != nullptr && n >= 1 && num_draws >= 1, "there are no draws");
+  require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
+  const DrawSummary s = summarize_rows(std::vector<double>(draws, draws + static_cast<std::size_t>(n) * num_draws), n, num_draws, conf_level);
+  std::vector<double> out;
+  for (const std::vector<double>* column : {&s.mean, &s.sd, &s.lower, &s.upper}) {
+    out.insert(out.end(), column->begin(), column->end());
+  }
+  return out;
+}
+
+namespace {
+
+struct AssumptionTestInfo {
+  const char *name, *structure;
+};
+constexpr AssumptionTestInfo ASSUMPTION_TESTS[] = {{"breusch_pagan", ""}, {"white", ""}, {"bart", ""}, {"ljung_box", "order"}, {"durbin_watson", "order"},
+                                                   {"bart_order", "order"}, {"groups", "groups"}, {"bart_groups", "groups"}, {"morans_i", "coordinates"},
+                                                   {"bart_coordinates", "coordinates"}, {"shapiro_wilk", ""}, {"t_test_mean_zero", ""}};
+const AssumptionTestInfo& info_of(AssumptionTest test) {
+  const int code = static_cast<int>(test);
+  require(code >= 0 && code < static_cast<int>(sizeof ASSUMPTION_TESTS / sizeof ASSUMPTION_TESTS[0]), "there is no such test");
+  return ASSUMPTION_TESTS[code];
+}
+
+// The results of the tests, a number per test in each column
+struct TestTable {
+  std::vector<double> test, statistic, df, p_value, n;
+  void add(AssumptionTest which, double statistic_, double df_, double p, int n_) {
+    test.push_back(static_cast<double>(which));
+    statistic.push_back(statistic_);
+    df.push_back(df_);
+    p_value.push_back(p);
+    n.push_back(n_);
+  }
+  Results results() const {
+    return {cv_vector("test", test), cv_vector("statistic", statistic), cv_vector("df", df), cv_vector("p_value", p_value), cv_vector("n", n)};
+  }
+};
+
+// The tests to run, in the order of the results; none asked for: those of all that `possible` allows
+std::vector<AssumptionTest> tests_to_run(const std::vector<AssumptionTest>& asked, AssumptionTest first, AssumptionTest last,
+                                         const std::function<bool(AssumptionTest)>& possible) {
+  for (AssumptionTest t : asked) {
+    info_of(t);
+    require(t >= first && t <= last, std::string("the test ") + info_of(t).name + " is not one of this function's");
+    require(possible(t), std::string("the test ") + info_of(t).name + " needs " + info_of(t).structure);
+  }
+  std::vector<AssumptionTest> out;
+  for (int code = static_cast<int>(first); code <= static_cast<int>(last); code++) {
+    const AssumptionTest t = static_cast<AssumptionTest>(code);
+    if (asked.empty() ? possible(t) : std::find(asked.begin(), asked.end(), t) != asked.end()) {
+      out.push_back(t);
+    }
+  }
+  return out;
+}
+
+// The BART test of both functions: a model of the residuals, or their squares, against those of permuted ones. Short chains, and one: the permuted fits
+// have the same settings, so the test's level does not depend on them or on the threads.
+PermutationTest bart_test(const Table& data, const std::vector<double>& y, bool use_missing_data, bool missing_indicators, int num_trees,
+                          int num_permutations, std::int32_t seed, int num_threads, const ShareDone& progress) {
+  FitOptions o;
+  o.num_trees = num_trees;
+  o.num_burn_in = 100;
+  o.num_samples = 200;
+  o.num_chains = 1;
+  o.has_seed = true;
+  o.seed = seed;
+  o.use_missing_data = use_missing_data;
+  o.missing_indicators = missing_indicators;
+  return permutation_test(data, y.data(), o, {}, num_permutations, num_threads, progress);
+}
+
+// The columns of the data that a model was built with, in their order and with their levels, as the data frame that R's model keeps
+struct TrainingTable {
+  std::vector<std::vector<std::int32_t>> codes;
+  Table table;
+  TrainingTable(const Table& given, const std::vector<TrainingColumn>& columns) {
+    table.num_rows = given.num_rows;
+    codes.reserve(columns.size());
+    for (const TrainingColumn& c : columns) {
+      const auto found = std::find_if(given.columns.begin(), given.columns.end(), [&](const Column& d) { return d.name == c.name; });
+      require(found != given.columns.end(), "the data have no column \"" + c.name + "\"");
+      Column column = *found;
+      if (c.is_factor) {
+        std::vector<int> place;  // of every level of the data given among the model's
+        for (const std::string& level : found->levels) {
+          const auto at = std::find(c.levels.begin(), c.levels.end(), level);
+          place.push_back(at == c.levels.end() ? -1 : static_cast<int>(at - c.levels.begin()));
+        }
+        codes.emplace_back(static_cast<std::size_t>(given.num_rows));
+        for (int i = 0; i < given.num_rows; i++) {
+          const std::int32_t code = found->codes[i];
+          require(code < 0 || place[code] >= 0, "column \"" + c.name + "\" has a level that the training data did not have");
+          codes.back()[i] = code < 0 ? -1 : place[code];
+        }
+        column.levels = c.levels;
+        column.codes = codes.back().data();
+      }
+      table.columns.push_back(std::move(column));
+    }
+  }
+  TrainingTable(const TrainingTable&) = delete;
+  TrainingTable& operator=(const TrainingTable&) = delete;
+};
+
+// The progress of a part of the work: from the share `from`, `size` of it
+ShareDone part_of(const ShareDone& progress, double from, double size) {
+  return !progress ? progress : ShareDone([=](double share) { return progress(from + size * share); });
+}
+
+}  // namespace
+
+const char* assumption_test_name(AssumptionTest test) { return info_of(test).name; }
+const char* assumption_test_structure(AssumptionTest test) { return info_of(test).structure; }
+
+Results BartModel::check_homoskedasticity(const Table& training, const HomoskedasticityOptions& o, int num_threads, const ShareDone& progress) const {
+  const Data& m = *data_;
+  require(!m.scale_.classification, "the check of constant variance is for regression models");
+  m.require_plain_fit();
+  require(o.num_folds == 0 || (o.num_folds >= 2 && o.num_folds <= m.num_rows_), "num_folds must be 0 (in-sample residuals), or at least 2 and at most the number of rows");
+  require(o.num_permutations >= 1 && o.num_trees >= 1, "there must be at least one permutation and one tree");
+  const std::vector<AssumptionTest> tests =
+      tests_to_run(o.tests, AssumptionTest::breusch_pagan, AssumptionTest::bart, [](AssumptionTest) { return true; });
+  const std::int32_t seed = o.has_seed ? o.seed : fresh_seed();
+  const std::vector<double> x = m.encode_training(training);
+  const int n = m.num_rows_;
+  const bool with_bart = tests.back() == AssumptionTest::bart;
+  const double share_of_folds = o.num_folds == 0 ? 0 : !with_bart ? 1 : static_cast<double>(o.num_folds) / (o.num_folds + o.num_permutations);
+
+  std::vector<double> fitted = m.in_sample_;
+  if (o.num_folds > 0) {
+    // as R: models with the settings of this one, but one chain unless the user set their number
+    ModelSpec spec = m.spec_;
+    if (m.chains_follow_threads_) {
+      spec.num_chains = 1;
+    }
+    TrainingData data;
+    data.x = std::make_shared<const Predictors>(x, n, static_cast<int>(m.features_.size()), num_threads);
+    data.y = m.y_;
+    data.prior_variance = m.prior_variance_;
+    const Settings& s = m.spec_.settings;
+    fitted = bart::cross_validate(spec, data, random_folds(n, o.num_folds, seed), o.num_folds, {{s.k, s.nu, s.chisq_quantile, s.alpha, s.num_trees}},
+                                  num_threads, builds_done(part_of(progress, 0, share_of_folds), o.num_folds));
+  }
+  std::vector<double> residuals(n);
+  for (int i = 0; i < n; i++) {
+    residuals[i] = m.y_[i] - fitted[i];
+  }
+
+  TestTable table;
+  for (AssumptionTest test : tests) {
+    if (test == AssumptionTest::bart) {
+      std::vector<double> squares(n);
+      for (int i = 0; i < n; i++) {
+        squares[i] = residuals[i] * residuals[i];
+      }
+      const TrainingTable data(training, m.columns_);
+      const PermutationTest t = bart_test(data.table, squares, m.use_missing_data_, m.missing_indicators_, o.num_trees, o.num_permutations, seed, num_threads,
+                                          part_of(progress, share_of_folds, 1 - share_of_folds));
+      table.add(test, t.fit, NaN, t.p_value, n);
+    } else {
+      const ScoreTest t = test == AssumptionTest::white
+                              ? white_special_test(fitted, residuals)
+                              : heteroskedasticity_score_test(Columns(x.data(), n, static_cast<int>(m.features_.size())), residuals, num_threads);
+      table.add(test, t.statistic, t.df, t.p_value, t.n);
+    }
+  }
+  Results out = table.results();
+  out.push_back(cv_vector("residuals", std::move(residuals)));
+  out.push_back(cv_vector("fitted", std::move(fitted)));
+  return out;
+}
+
+Results BartModel::check_independence(const IndependenceOptions& o, int num_threads, const ShareDone& progress) const {
+  const Data& m = *data_;
+  require(!m.scale_.classification, "the check of independence is for regression models");
+  m.require_plain_fit();
+  const int n = m.num_rows_;
+  const std::size_t rows = static_cast<std::size_t>(n);
+  const auto finite = [](const std::vector<double>& v) { return std::none_of(v.begin(), v.end(), [](double x) { return std::isnan(x); }); };
+  const bool order = !o.order.empty(), groups = !o.group.empty(), coordinates = !o.coordinates.empty();
+  require(order || groups || coordinates, "give the structure along which rows could be dependent: an order, groups or coordinates");
+  require(!order || o.order.size() == rows, "the order must have a value for each of the " + std::to_string(n) + " training rows");
+  require(!groups || o.group.size() == rows, "the groups must have a value for each of the " + std::to_string(n) + " training rows");
+  require(!coordinates || (o.num_coordinates >= 1 && o.coordinates.size() == rows * o.num_coordinates),
+          "the coordinates must have a row for each of the " + std::to_string(n) + " training rows");
+  require(finite(o.order) && finite(o.coordinates), "the order and the coordinates must not have missing values");
+  require(o.max_lag >= 0 && o.k_neighbors >= 1 && o.num_permutations >= 1 && o.bart_permutations >= 1 && o.num_trees >= 1,
+          "max_lag must not be negative, and k_neighbors, num_permutations, bart_permutations and num_trees must be at least 1");
+  require(!coordinates || o.k_neighbors < n, "k_neighbors must be less than the number of rows, " + std::to_string(n));
+  // the groups that occur, numbered from 0 (R's factor() has no others)
+  std::vector<std::int32_t> group = o.group;
+  int num_groups = 0;
+  if (groups) {
+    std::vector<std::int32_t> present = o.group;
+    std::sort(present.begin(), present.end());
+    present.erase(std::unique(present.begin(), present.end()), present.end());
+    require(present.front() >= 0, "the groups must not have missing values");
+    num_groups = static_cast<int>(present.size());
+    require(num_groups >= 2, "there must be at least two groups");
+    for (std::int32_t& g : group) {
+      g = static_cast<std::int32_t>(std::lower_bound(present.begin(), present.end(), g) - present.begin());
+    }
+  }
+  const std::vector<AssumptionTest> tests = tests_to_run(o.tests, AssumptionTest::ljung_box, AssumptionTest::bart_coordinates, [&](AssumptionTest t) {
+    const std::string needs = info_of(t).structure;
+    return needs == "order" ? order : needs == "groups" ? groups : coordinates;
+  });
+  const std::int32_t seed = o.has_seed ? o.seed : fresh_seed();
+  std::vector<double> residuals = m.residuals();
+  std::vector<double> in_order;
+  if (order) {
+    std::vector<std::size_t> place(rows);
+    std::iota(place.begin(), place.end(), std::size_t{0});
+    std::stable_sort(place.begin(), place.end(), [&](std::size_t a, std::size_t b) { return o.order[a] < o.order[b]; });
+    for (std::size_t i : place) {
+      in_order.push_back(residuals[i]);
+    }
+  }
+  const auto fits_models = [](AssumptionTest t) {
+    return t == AssumptionTest::bart_order || t == AssumptionTest::bart_groups || t == AssumptionTest::bart_coordinates;
+  };
+  const double share = 1.0 / std::max<std::ptrdiff_t>(1, std::count_if(tests.begin(), tests.end(), fits_models));
+  double done = 0;
+  TestTable table;
+  const auto add = [&](AssumptionTest which, const IndependenceTest& t) {
+    table.add(which, t.statistic, which == AssumptionTest::ljung_box ? t.df : NaN, t.p_value, t.n);
+  };
+  // each permutation test has a stream of its own, as in R (bart_independence_cpp)
+  for (AssumptionTest test : tests) {
+    if (test == AssumptionTest::ljung_box) {
+      add(test, ljung_box(in_order, o.max_lag > 0 ? o.max_lag : std::max(1, std::min(10, n / 5))));
+    } else if (test == AssumptionTest::durbin_watson) {
+      add(test, durbin_watson(in_order, o.num_permutations, derive_seed(seed, 1)));
+    } else if (test == AssumptionTest::groups) {
+      add(test, group_test(residuals, std::vector<int>(group.begin(), group.end()), o.num_permutations, derive_seed(seed, 2)));
+    } else if (test == AssumptionTest::morans_i) {
+      add(test, morans_i(residuals, o.coordinates.data(), o.num_coordinates, o.k_neighbors, o.num_permutations, derive_seed(seed, 3)));
+    } else {
+      Table data;
+      data.num_rows = n;
+      if (test == AssumptionTest::bart_groups) {
+        Column c;
+        c.name = "group";
+        c.codes = group.data();
+        for (int g = 0; g < num_groups; g++) {
+          c.levels.push_back(std::to_string(g));
+        }
+        data.columns.push_back(std::move(c));
+      } else {
+        const bool by_order = test == AssumptionTest::bart_order;
+        for (int j = 0; j < (by_order ? 1 : o.num_coordinates); j++) {
+          Column c;
+          c.name = by_order ? "order" : "coordinate_" + std::to_string(j + 1);
+          c.numbers = by_order ? o.order.data() : o.coordinates.data() + rows * j;
+          data.columns.push_back(std::move(c));
+        }
+      }
+      const PermutationTest t = bart_test(data, residuals, false, false, o.num_trees, o.bart_permutations, seed, num_threads, part_of(progress, done, share));
+      done += share;
+      table.add(test, t.fit, NaN, t.p_value, n);
+    }
+  }
+  Results out = table.results();
+  out.push_back(cv_vector("residuals", std::move(residuals)));
+  return out;
+}
+
+Results BartModel::check_error_normality() const {
+  const Data& m = *data_;
+  require(!m.scale_.classification, "the check of normality is for regression models: a classification model has no residuals to check");
+  m.require_fit();
+  std::vector<double> residuals = m.residuals();
+  const plot::ShapiroWilk shapiro = shapiro_wilk_of(residuals);
+  const TTest centered = t_test(residuals);
+  const int n = m.num_rows_;
+  TestTable table;
+  table.add(AssumptionTest::shapiro_wilk, shapiro.w, NaN, shapiro.p_value, std::min(n, 5000));
+  table.add(AssumptionTest::t_test_mean_zero, centered.t, NaN, centered.p_value, n);
+  Results out = table.results();
+  out.erase(out.begin() + 2);  // df: R's data frame has none here
+  out.push_back(cv_vector("residuals", std::move(residuals)));
+  return out;
 }
 
 }  // namespace bart

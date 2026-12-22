@@ -56,7 +56,7 @@ type Folds struct {
 	Of []int32
 }
 
-// A PermutationTest is the result of PermuteColumns.
+// A PermutationTest is the result of PermuteColumns, or of PermuteColumnsMulticlass, whose fits are multiclass Brier scores.
 type PermutationTest struct {
 	// Fit of the model to its training data: the pseudo R^2, or the share of rows misclassified at the probability 1/2
 	Fit float64
@@ -243,15 +243,22 @@ func (r *ReplicateInclusion) MeanSD() (mean, sd []float64) {
 	return mean, sd
 }
 
-// InclusionOfReplicates returns the share of every feature among the splits (countTrees: among the trees that use it) in numReplicates models of the data,
-// as R's investigate_var_importance().
-func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates int, countTrees bool) (*ReplicateInclusion, error) {
+func withTrees(opts *Options, numTrees int) *Options {
+	o := *opts
+	o.NumTrees = numTrees
+	return &o
+}
+
+// InclusionOfReplicates returns the share of every feature among the splits (countTrees: among the trees that use it) in numReplicates models of the data
+// with numTrees trees each, which take the place of opts.NumTrees, as R's investigate_var_importance(), whose defaults are 5 and 20.
+func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates, numTrees int, countTrees bool) (*ReplicateInclusion, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
 	if numReplicates < 1 {
 		return nil, invalid("there must be at least one model")
 	}
+	opts = withTrees(opts, numTrees)
 	out := new(ReplicateInclusion)
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
 		var err error
@@ -281,14 +288,16 @@ type ReplicateInteractions struct {
 	Mean, SD      *Matrix[float64]
 }
 
-// InteractionsOfReplicates counts the interactions of pairs of features over numReplicates models of the data, as R's interaction_investigator().
-func InteractionsOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates int) (*ReplicateInteractions, error) {
+// InteractionsOfReplicates counts the interactions of pairs of features over numReplicates models of the data with numTrees trees each, which take the place
+// of opts.NumTrees, as R's interaction_investigator(), whose defaults are 5 and 20.
+func InteractionsOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates, numTrees int) (*ReplicateInteractions, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
 	if numReplicates < 1 {
 		return nil, invalid("there must be at least one model")
 	}
+	opts = withTrees(opts, numTrees)
 	out := &ReplicateInteractions{NumReplicates: numReplicates}
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
 		var err error
@@ -320,7 +329,7 @@ type RMSEByNumTrees struct {
 }
 
 // RMSEOfNumTrees returns the RMSE of models with each of treeCounts trees (regression): on the training data if holdoutShare is 0, else on that share of the
-// rows, held out at random, as R's rmse_by_num_trees().
+// rows, held out at random, as R's rmse_by_num_trees(), whose defaults are 5, 10, 20, 30, 40, 50, 100, 150 and 200 trees, 4 replicates and the share 0.3.
 func RMSEOfNumTrees(ctx context.Context, x *Table, y Response, opts *Options, treeCounts []int, numReplicates int, holdoutShare float64) (*RMSEByNumTrees, error) {
 	if opts == nil {
 		opts = DefaultOptions()

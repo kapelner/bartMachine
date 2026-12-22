@@ -26,7 +26,8 @@ try model.write(to: URL(fileURLWithPath: "model.bart"))
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
 `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`; their results are `Results`, arrays by R's names. A
 response of three or more classes makes a `MulticlassModel` (`Bart.fit` or `MulticlassModel.fit`), as in R's `bartMachine()`. The files they
-save are read by R and every other package, and `Bart.load(contentsOf:)` reads a file of any kind.
+save are read by R and every other package, and `Bart.load(contentsOf:)` reads a file of any kind. A multiclass model has R's other studies too: `partialDependence` (drawn with a panel per
+class by `Plots.partialDependence`), `variableImportance` by forest, and `MulticlassModel.permutationTest`.
 
 ```swift
 let causal = try WrapperModel.fitCausal(x, treatment: treatment, y: y, options: options)
@@ -45,6 +46,23 @@ if case .wrapper(let loaded) = try Bart.load(contentsOf: URL(fileURLWithPath: "c
   missing values, variable selection, cross-validation, partial dependence, plots, saving models, the models built on the fits, three or more classes, threads and cancellation.
 - The API documentation: `docc convert Sources/BartMachine/BartMachine.docc ...` (see TESTED.md for the command that was run).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
+
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.load(contentsOf:)` reads their
+files too.
+
+```swift
+var parts = ExtendedOptions()
+(parts.linearCovariates, parts.randomIntercepts) = (["age"], "clinic")
+let mixed = try ExtendedModel.fit(x, .numeric(y), options: options, extendedOptions: parts)
+let predicted = try mixed.predict(newData).vector("mean")
+let bcf = try BcfModel.fit(x, treatment: treatment, y: y)            // options start from BcfModel.defaultOptions, R's: 200 trees
+let effects = try bcf.results().matrix("estimates")                  // ATE, ATT, ATC by mean, sd, lower, upper
+```
+
+`ExtendedModel.fitOrdinal` takes the labels in their order, and `aftSurvival` gives the survival curves of a censored model.
 
 ## Cross-validation as in R, and R's messages
 
@@ -87,6 +105,22 @@ Results do not depend on the way: the same seed gives the same model for any num
 
 Because the package links the engine when it is built, the environment variable `BARTMACHINE_LIBRARY`, which the packages for other languages
 read at run time, has no meaning here.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it. The checks of homoskedasticity and normality also make R's plot of the
+residuals, `figure` of the result, unless `plot` is false.
+
+```swift
+let p = try model.checkAssumptionHomoskedasticity(training: x, seed: 1)["white"]?.pValue   // and breusch_pagan, bart
+let groups = try model.checkAssumptionIndependence(groups: clinic)             // or order:, coordinates:
+let normal = try model.checkAssumptionErrorNormality()
+let row = try model.glance()                                         // rmse, rSquared, rhat, ...
+let use = try model.tidy()                                           // how much the trees use every feature
+```
+
+`summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 
 ## Indexing
 

@@ -488,6 +488,107 @@ func (m *MulticlassModel) Summary() (text string, err error) {
 	return text, err
 }
 
+// PartialDependence returns the averages over the rows of x of the class probabilities when feature, one of FeatureNames, has each of values (R's pd_plot()):
+// dimensions values x draws x classes, the value fastest. PlotMulticlassPartialDependence draws them.
+func (m *MulticlassModel) PartialDependence(ctx context.Context, x *Table, feature string, values []float64) (NamedArray, error) {
+	names, a := m.FeatureNames(), NamedArray{Name: "partial_dependence", Dims: []int{len(values), m.NumSamples(), len(m.ClassLabels())}}
+	err := m.use(ctx, func(s *session) error {
+		j := slices.Index(names, feature)
+		if j < 0 {
+			return invalid("the model has no feature %q", feature)
+		}
+		table, err := s.table(x)
+		if err != nil {
+			return err
+		}
+		numValues, err := int32Of("the number of values", len(values))
+		if err != nil {
+			return err
+		}
+		threads, err := int32Of("the number of threads", m.numThreads)
+		if err != nil {
+			return err
+		}
+		a.Values = make([]float64, a.Dims[0]*a.Dims[1]*a.Dims[2])
+		return s.check(C.bart_multiclass_partial_dependence(m.model, table, C.int32_t(j), s.numbers(values), numValues, threads, s.numbers(a.Values)))
+	})
+	if err != nil {
+		return NamedArray{}, err
+	}
+	return a, nil
+}
+
+// MulticlassImportance says how much the forests of a multiclass model use every feature. MulticlassModel.VarImportance returns it.
+type MulticlassImportance struct {
+	// Features in the order of FeatureNames
+	Features []string
+	// Mean is the average share of every feature over the forests, by which R sorts them.
+	Mean []float64
+	// Forests are the classes of the forests, of the sequential method followed by " vs later".
+	Forests []string
+	// ByForest is the share of every feature: a row per forest, a column per feature.
+	ByForest *Matrix[float64]
+}
+
+// VarImportance returns the share of every feature among the splits of every forest, or with countTrees among the uses by its trees (R's
+// investigate_var_importance() of a multiclass model, which fits no other models). A loaded model has it too.
+func (m *MulticlassModel) VarImportance(countTrees bool) (*MulticlassImportance, error) {
+	var r Results
+	err := m.use(context.Background(), func(s *session) (err error) {
+		r, err = s.results(func(out **C.bart_results) C.bart_status {
+			return C.bart_multiclass_inclusion(m.model, flag(countTrees), out)
+		})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	labels, later := m.ClassLabels(), ""
+	if m.Method() == Sequential {
+		later = " vs later"
+	}
+	v := &MulticlassImportance{Features: m.FeatureNames(), Mean: r.Values("mean"), ByForest: r.Get("by_forest").Matrix()}
+	for _, k := range r.Values("forest_class") {
+		v.Forests = append(v.Forests, labels[int(k)]+later)
+	}
+	return v, nil
+}
+
+// PermuteColumnsMulticlass is PermuteColumns for three or more classes (R's cov_importance_test() of a multiclass model): the fits are in-sample multiclass
+// Brier scores, so the smaller the better. The sequential method reports its progress only at the end.
+func PermuteColumnsMulticlass(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions, columns []string,
+	numPermutations int) (*PermutationTest, error) {
+	if opts == nil {
+		opts = DefaultOptions()
+	}
+	if numPermutations < 1 {
+		return nil, invalid("there must be at least one permutation")
+	}
+	test := new(PermutationTest)
+	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {
+		positions, err := x.positions(columns)
+		if err != nil {
+			return err
+		}
+		permutations, err := int32Of("numPermutations", numPermutations)
+		if err != nil {
+			return err
+		}
+		test.PermutedFits = make([]float64, numPermutations)
+		result := make([]float64, 2)
+		err = s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
+			return C.bart_multiclass_permutation_test(p.table, p.codes, p.names, p.numClasses, p.options, p.multiclass, s.integers(positions),
+				C.int32_t(len(positions)), permutations, p.numThreads, progress, user, s.numbers(result[:1]), s.numbers(test.PermutedFits), s.numbers(result[1:]))
+		})
+		test.Fit, test.PValue = result[0], result[1]
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return test, nil
+}
+
 // FitResults returns what fitting gives (nothing after loading): p_hat_train, counts, misclassified, brier, log_loss, the numbers of leaves and,
 // for the probit, sigma22.
 func (m *MulticlassModel) FitResults() (Results, error) {

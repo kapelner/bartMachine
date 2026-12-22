@@ -1,0 +1,373 @@
+@testable import BartMachine
+import Foundation
+import XCTest
+
+/// The models whose sampler does more than the trees and the causal forests against bindings/reference/extended (make_extended_reference.R): the same files,
+/// numbers and texts, as cpp_tests/test_extended.py checks through the C interface.
+final class ExtendedTests: XCTestCase {
+    private static let folder = Reference.root.appendingPathComponent("extended")
+    private static let texts = StudiesTests.textsOf(folder.appendingPathComponent("messages.txt"))
+    private static let r = try! WrapperReference("wrappers")
+    private static let labels = ["low", "mid", "high"]
+    private var r: WrapperReference { Self.r }
+    private var y: [Double] { numbers("y") }
+    private let two = RunOptions(threads: 2)
+
+    private var options: BartOptions {
+        var o = BartOptions()
+        (o.numTrees, o.numBurnIn, o.numSamples, o.numChains, o.seed) = (10, 50, 100, 2, 7)
+        return o
+    }
+
+    private func numbers(_ name: String) -> [Double] { r.numbers(name, 0..<r.rows) }
+
+    /// The rows given; the last one in the group given, if any, which the training data may not have.
+    private func table(_ rows: [Int], lastGroup: String? = nil) throws -> DataTable {
+        let x1 = numbers("x1"), x2 = numbers("x2")
+        var g = rows.map { r.columns["g"]![$0] }, t = DataTable()
+        g[g.count - 1] = lastGroup ?? g[g.count - 1]
+        try t.append("x1", numbers: rows.map { x1[$0] })
+        try t.append("x2", numbers: rows.map { x2[$0] })
+        try t.append("g", factor: g)
+        return t
+    }
+
+    private func all() throws -> DataTable { try table(Array(0..<r.rows)) }
+
+    private func extra() throws -> DataTable {
+        var t = DataTable()
+        for name in ["x1", "x2", "extra"] { try t.append(name, numbers: [0.5]) }
+        try t.append("g", factor: ["a"])
+        return t
+    }
+
+    /// The tests may run with one core, as an engine that the package manager compiled does; the texts are of 2.
+    private func sameText(_ name: String, _ text: String, line: UInt = #line) {
+        let masked = text.replacingOccurrences(of: "built in [0-9.e-]+ secs", with: "built in <time> secs", options: .regularExpression)
+        XCTAssertEqual(Self.texts[name], masked, name, line: line)
+    }
+
+    private func refused(_ part: String, line: UInt = #line, _ call: () throws -> Void) {
+        XCTAssertThrowsError(try call(), part, line: line) { error in
+            guard case BartError.invalidArgument(let message) = error else { return XCTFail("\(error)", line: line) }
+            XCTAssertTrue(message.contains(part), message, line: line)
+        }
+    }
+
+    private func extendedOptions(_ change: (inout ExtendedOptions) -> Void) -> ExtendedOptions {
+        var e = ExtendedOptions()
+        change(&e)
+        return e
+    }
+
+    private func fit(_ name: String, _ run: RunOptions) throws -> ExtendedModel {
+        func of(_ response: Response, _ change: (inout ExtendedOptions) -> Void) throws -> ExtendedModel {
+            try ExtendedModel.fit(try all(), response, options: options, extendedOptions: extendedOptions(change), run: run)
+        }
+        func ordinal(_ change: (inout ExtendedOptions) -> Void) throws -> ExtendedModel {
+            let levels = y.map { $0 <= 0.8 ? "low" : $0 <= 1.6 ? "mid" : "high" }
+            return try ExtendedModel.fitOrdinal(try all(), levels, labels: Self.labels, options: options, extendedOptions: extendedOptions(change), run: run)
+        }
+        switch name {
+        case "mixed": return try of(.numeric(y)) { ($0.linearCovariates, $0.randomIntercepts) = (["x2"], "g") }
+        case "mixed_class": return try of(try .classes(r.columns["event"]!)) { $0.randomIntercepts = "g" }
+        case "censored": return try of(.numeric(numbers("time").map { log($0) })) { $0.censored = numbers("event").map { $0 == 0 } }
+        case "interval":
+            let upper = y.enumerated().map { i, v in v + (i % 3 == 0 ? 0.5 : 0) }
+            return try of(.numeric(y)) { ($0.linearCovariates, $0.yUpper) = (["x2"], upper) }
+        case "ordinal": return try ordinal { $0.linearCovariates = ["x2"] }
+        case "ordinal_cloglog": return try ordinal { $0.ordinalLink = .cloglog }
+        default: return try of(.numeric(y)) { ($0.heteroskedastic, $0.numVarianceTrees) = (true, 5) }
+        }
+    }
+
+    func testTheExtendedModelsAreRs() throws {
+        let kinds: [(String, ModelKind)] = [
+            ("mixed", .randomIntercepts), ("mixed_class", .randomIntercepts), ("censored", .censored), ("interval", .linearPart), ("ordinal", .ordinal),
+            ("ordinal_cloglog", .ordinal), ("heteroskedastic", .heteroskedastic),
+        ]
+        for (name, kind) in kinds {
+            let want = try numbersOf(Self.folder.appendingPathComponent("\(name).txt"))
+            let file = try Data(contentsOf: Self.folder.appendingPathComponent("\(name).bart"))
+            var shares: [Double] = []
+            let one = try fit(name, RunOptions(threads: 1, progress: { shares.append($0); return true }))
+            XCTAssertEqual(try one.serialized(), file, name)
+            XCTAssertTrue(!shares.isEmpty && shares.allSatisfy { (0...1).contains($0) })
+            let mixed = name.hasPrefix("mixed")
+            let at = try table([0, 1, 2, 3, 4, 5, 6, 7, 8, 0], lastGroup: mixed ? "d" : nil)
+            let fitted = try fit(name, two)
+            guard case .extended(let loaded) = try Bart.load(serialized: file) else { return XCTFail("not an extended model") }
+            for (m, state) in [(fitted, "fit"), (loaded, "loaded")] {
+                XCTAssertEqual(try m.serialized(), file, name)
+                XCTAssertEqual(m.kind, kind)
+                XCTAssertEqual(m.numDraws, 100)
+                XCTAssertEqual(m.isClassification, name == "mixed_class")
+                XCTAssertEqual(m.isCensored, name == "censored" || name == "interval")
+                XCTAssertEqual(m.isHeteroskedastic, name == "heteroskedastic")
+                XCTAssertEqual(m.labels, kind == .ordinal ? Self.labels : m.isClassification ? ["1", "0"] : [])
+                XCTAssertEqual(m.randomIntercepts, mixed ? "g" : nil)
+                XCTAssertEqual(m.groups, mixed ? ["a", "b", "c"] : [])
+                XCTAssertEqual(m.linearCovariates, want["beta"] == nil ? [] : ["x2"])
+                let got = try m.predict(at, keepDraws: true, threads: 2)
+                for key in ["mean", "lower", "upper", "draws", "prediction_lower", "prediction_upper", "sd_mean", "sd_draws", "class_probs", "class"] {
+                    XCTAssertEqual(got[key] == nil, want[key] == nil, "\(name) \(key)")
+                    if let numbers = got[key]?.values { assertSame(want, key, numbers) }
+                }
+                XCTAssertNil(try m.predict(at)["draws"])
+                if want["beta"] != nil || want["tau_sq"] != nil {
+                    let part = try m.linearPart()
+                    XCTAssertEqual(Set(part.names), Set(["beta", "random_intercepts", "tau_sq"].filter { want[$0] != nil }))
+                    for array in part { assertSame(want, array.name, array.values) }
+                } else {
+                    refused("neither") { _ = try m.linearPart() }
+                }
+                if kind == .ordinal {
+                    assertSame(want, "cutpoints", try m.cutpoints().values)
+                    XCTAssertEqual(try m.classify(at), want["class"]!.map { Self.labels[Int($0)] })
+                } else {
+                    refused("ordinal") { _ = try m.cutpoints() }
+                    refused("ordinal") { _ = try m.classify(at) }
+                }
+                if name == "censored" {
+                    let aft = try m.aftSurvival(at, times: [0.5, 1, 2], keepDraws: true, threads: 2)
+                    let keys = want.keys.filter { $0.hasPrefix("aft.") }
+                    XCTAssertFalse(keys.isEmpty)
+                    for key in keys { assertSame(want, key, try aft.vector(String(key.dropFirst(4)))) }
+                } else if !m.isCensored {
+                    XCTAssertThrowsError(try m.aftSurvival(at, times: [1]))
+                }
+                sameText("\(name).\(state)", try m.summary())
+                XCTAssertTrue(m.description.contains(kind.label))
+                let trees = try m.trees()
+                XCTAssertEqual(trees.trainingColumns.count, 3 - m.linearCovariates.count - (m.randomIntercepts == nil ? 0 : 1))
+                XCTAssertGreaterThan(try trees.splitCounts().joined().reduce(0, +), 0)
+            }
+            let inSample = try fitted.fitResults().vector("in_sample_mean"), again = try fitted.predict(try all()).vector("mean")
+            XCTAssertEqual(inSample.count, r.rows)
+            XCTAssertTrue(zip(inSample, again).allSatisfy { abs($0 - $1) < 1e-11 })
+            XCTAssertTrue(try loaded.fitResults().isEmpty)
+            let more = try extra(), every = try all()
+            XCTAssertTrue(try StudiesTests.printed { _ = try fitted.predict(more, verbose: true) }.error.contains("    extra"))
+            XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(more) }.error, "")
+            XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(every, verbose: true) }.error, "")
+        }
+    }
+
+    func testTheCausalForestsAreRs() throws {
+        for name in ["bcf", "bcf_given"] {
+            let want = try numbersOf(Self.folder.appendingPathComponent("\(name).txt"))
+            var o = BcfModel.defaultOptions, b = BcfOptions()
+            XCTAssertEqual([o.numTrees, o.numBurnIn, o.numSamples, b.numEffectTrees], [200, 500, 1000, 50])
+            (o.numTrees, o.numBurnIn, o.numSamples, o.numChains, o.seed, b.numEffectTrees) = (10, 50, 100, 2, 7, 5)
+            let scores = name == "bcf" ? nil : numbers("x1").map { 0.3 + 0.4 * $0 }
+            b.propensityScores = scores
+            let z = numbers("treatment"), every = try all(), nine = try table(Array(0..<9))
+            let file = try BcfModel.fit(every, treatment: z, y: y, options: o, bcfOptions: b, run: RunOptions(threads: 1)).serialized()
+            if scores != nil {  // R's file of the other is too large to keep: its MD5 sum, which md5sum gives
+                XCTAssertEqual(file, try Data(contentsOf: Self.folder.appendingPathComponent("\(name).bart")))
+            } else {
+                XCTAssertEqual(try md5(file), Self.texts["bcf.md5"]!.trimmingCharacters(in: .newlines))
+            }
+            let fitted = try BcfModel.fit(every, treatment: z, y: y, options: o, bcfOptions: b, run: two)
+            guard case .bcf(let loaded) = try Bart.load(serialized: file) else { return XCTFail("not a causal forest") }
+            for (m, state) in [(fitted, "fit"), (loaded, "loaded")] {
+                XCTAssertEqual(try m.serialized(), file)
+                XCTAssertEqual(m.kind, .bcf)
+                XCTAssertEqual([m.numDraws, m.numTrees, m.numEffectTrees], [100, 10, 5])
+                XCTAssertEqual(m.estimatedPropensity, scores == nil)
+                XCTAssertEqual(m.trainingColumns.map(\.name), ["x1", "x2", "g"])
+                XCTAssertEqual(m.trainingColumns[2].levels, ["a", "b", "c"])
+                let got = try m.causalEffects(nine, propensityScores: scores.map { Array($0.prefix(9)) }, threads: 2)
+                for key in ["ate_draws", "cate_mean", "cate_draws", "cate_lower", "cate_upper", "mu_0", "mu_1"] { assertSame(want, key, try got.vector(key)) }
+                assertSame(want, "ate_draws_training", try m.results().vector("ate_draws"))
+                XCTAssertEqual(try m.results().scalar("num_units"), Double(r.rows))
+                XCTAssertEqual(try m.results().scalar("num_treated"), z.reduce(0, +))
+                sameText("\(name).\(state)", try m.summaryText())
+            }
+            let results = try fitted.results(), fit = try fitted.fitResults()
+            for key in want.keys where key.hasPrefix("causal.") {
+                let bare = String(key.dropFirst(7))
+                assertSame(want, key, try (results[bare] == nil ? fit : results).vector(bare))
+            }
+            assertSame(want, "propensity", try fit.vector("propensity"))
+            let effects = try fitted.tidy() // R's estimates, column by column
+            assertSame(want, "causal.estimates", effects.map(\.estimate) + effects.map(\.stdError) + effects.map(\.confLow) + effects.map(\.confHigh))
+            assertSame(want, "causal.num_averaged", effects.map { Double($0.n) })
+            let units = try fitted.augment(treatment: z), mu0 = try fit.vector("mu_0"), mu1 = try fit.vector("mu_1")
+            XCTAssertEqual(units.map(\.cate), try fit.vector("cate_mean"))
+            XCTAssertEqual(units.map(\.fitted), z.indices.map { z[$0] == 1 ? mu1[$0] : mu0[$0] })
+            refused("fitted in this program") { _ = try loaded.tidy() }
+            refused("training rows") { _ = try loaded.augment(treatment: z) }
+            XCTAssertTrue(try loaded.fitResults().isEmpty)
+            if scores != nil {
+                refused("propensity scores") { _ = try fitted.causalEffects(nine) }
+                refused("1 propensity scores") { _ = try fitted.causalEffects(nine, propensityScores: [0.5]) }
+            }
+            let more = try extra(), half = scores == nil ? nil : [0.5]
+            XCTAssertTrue(try StudiesTests.printed { _ = try loaded.causalEffects(more, propensityScores: half, verbose: true) }.error.contains("    extra"))
+            XCTAssertEqual(try StudiesTests.printed { _ = try loaded.causalEffects(more, propensityScores: half) }.error, "")
+        }
+    }
+
+    private func md5(_ data: Data) throws -> String {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).bart")
+        try data.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["python3", "-c", "import hashlib, sys; print(hashlib.md5(open(sys.argv[1], 'rb').read()).hexdigest())", file.path]
+        process.standardOutput = pipe
+        try process.run()
+        let out = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: out, as: UTF8.self).trimmingCharacters(in: .newlines)
+    }
+
+    func testFilesOfEveryKind() throws {
+        let mixed = try Data(contentsOf: Self.folder.appendingPathComponent("mixed.bart")), bcf = try Data(contentsOf: Self.folder.appendingPathComponent("bcf_given.bart"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).bart")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try ExtendedModel(contentsOf: Self.folder.appendingPathComponent("mixed.bart")).write(to: file)
+        XCTAssertEqual(try Data(contentsOf: file), mixed)
+        try BcfModel(contentsOf: Self.folder.appendingPathComponent("bcf_given.bart")).write(to: file)
+        XCTAssertEqual(try Bart.load(contentsOf: file).kind.label, "bcf")
+        XCTAssertEqual((30...35).map { ModelKind(rawValue: $0)?.label }, ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored"])
+        XCTAssertThrowsError(try ExtendedModel(serialized: bcf))
+        XCTAssertThrowsError(try BcfModel(serialized: mixed))
+        XCTAssertThrowsError(try WrapperModel(serialized: bcf))
+        XCTAssertThrowsError(try BartModel(serialized: mixed))
+        XCTAssertThrowsError(try ExtendedModel(serialized: mixed.dropLast()))
+    }
+
+    func testRefusalsAndStopping() throws {
+        let every = try all(), y = y, censored = numbers("event").map { $0 == 0 }, z = numbers("treatment")
+        func extended(_ change: (inout ExtendedOptions) -> Void) throws {
+            _ = try ExtendedModel.fit(every, .numeric(y), options: options, extendedOptions: extendedOptions(change), run: two)
+        }
+        refused("none of the parts") { try extended { _ in } }
+        refused("x9") { try extended { $0.linearCovariates = ["x9"] } }
+        refused("numbers") { try extended { $0.linearCovariates = ["g"] } }
+        refused("twice") { try extended { $0.linearCovariates = ["x1", "x1"] } }
+        refused("factor") { try extended { $0.randomIntercepts = "x1" } }
+        refused("below y") { try extended { $0.yUpper = y.map { $0 - 1 } } }
+        refused("at least one predictor") { try extended { ($0.linearCovariates, $0.randomIntercepts) = (["x1", "x2"], "g") } }
+        refused("not both") { try extended { ($0.yUpper, $0.censored) = (y, censored) } }
+        refused("1 values") { try extended { $0.yUpper = [1] } }
+        refused("1 values") { try extended { $0.censored = [true] } }
+        let ab = (0..<r.rows).map { $0 % 2 == 0 ? "a" : "b" }
+        refused("every level") { _ = try ExtendedModel.fitOrdinal(every, ab, labels: ["a", "b", "c"], options: options) }
+        refused("not one of the labels") { _ = try ExtendedModel.fitOrdinal(every, ab, labels: ["a", "c", "d"], options: options) }
+        refused("needs a regression") {
+            _ = try ExtendedModel.fitOrdinal(every, ab, labels: ["a", "b", "c"], options: options, extendedOptions: extendedOptions { $0.censored = censored })
+        }
+        refused("both values") { _ = try BcfModel.fit(every, treatment: [Double](repeating: 1, count: y.count), y: y) }
+        var b = BcfOptions()
+        b.propensityScores = [0.5, 0.5]
+        refused("2 propensity scores") { _ = try BcfModel.fit(every, treatment: z, y: y, bcfOptions: b) }
+        let stop = RunOptions(threads: 1, progress: { _ in false })
+        for call in [
+            { _ = try ExtendedModel.fit(every, .numeric(y), options: self.options, extendedOptions: self.extendedOptions { $0.heteroskedastic = true }, run: stop) },
+            { _ = try BcfModel.fit(every, treatment: z, y: y, run: stop) },
+        ] as [() throws -> Void] {
+            XCTAssertThrowsError(try call()) { error in
+                guard case BartError.interrupted = error else { return XCTFail("\(error)") }
+            }
+        }
+        let estimating = StudiesTests.textsOf(checksFolder.appendingPathComponent("messages.txt"))["bcf"]!.trimmingCharacters(in: .newlines) + "\n"
+        for (given, verbose) in [(false, true), (true, true), (false, false)] { // a stopped fit prints first too
+            let printed = try StudiesTests.printed {
+                var b = BcfOptions()
+                b.propensityScores = given ? [Double](repeating: 0.5, count: y.count) : nil
+                XCTAssertThrowsError(try BcfModel.fit(every, treatment: z, y: y, bcfOptions: b, run: RunOptions(threads: 1, progress: { _ in false }, verbose: verbose)))
+            }
+            XCTAssertEqual(printed.out + printed.error, verbose && !given ? estimating : "")
+        }
+        let quiet = try StudiesTests.printed { _ = try fit("mixed", RunOptions(threads: 2)) }
+        XCTAssertEqual(quiet.out + quiet.error, "")
+    }
+
+    /// The list of summary(), glance() and the messages of a fit, against bindings/reference/checks
+    func testTheSummariesAndMessagesAreRs() throws {
+        let want = try checksNumbers("extended"), texts = StudiesTests.textsOf(checksFolder.appendingPathComponent("messages.txt"))
+        for (name, predType) in [("mixed", "regression"), ("mixed_class", "classification"), ("censored", "regression"), ("ordinal", "ordinal"),
+                                 ("heteroskedastic", "regression")] {
+            var model: ExtendedModel?
+            let printed = try StudiesTests.printed { model = try fit(name, RunOptions(threads: 2, verbose: true)) }
+            XCTAssertEqual(printed.out.trimmingCharacters(in: .newlines), texts[name]?.trimmingCharacters(in: .newlines), name)
+            XCTAssertEqual(printed.error, "")
+            let quiet = try StudiesTests.printed { _ = try fit(name, RunOptions(threads: 2)) }
+            XCTAssertEqual(quiet.out + quiet.error, "", name)
+            let m = model!
+            try sameSummary(want, "summary_\(name)", try m.summaryValues())
+            let g = try m.glance()
+            XCTAssertEqual(g.predType, predType)
+            XCTAssertEqual(g.nobs, 80)
+            if name == "mixed" { // R's plot_y_vs_yhat() of such a model
+                let at = try m.predict(try all())
+                let future = Intervals(lower: try at.vector("prediction_lower"), upper: try at.vector("prediction_upper"))
+                let figure = try Plots.yVsYhat(y: y, yHat: try at.vector("mean"), ends: future, intervals: .prediction)
+                XCTAssertGreaterThan(try figure.png(width: 300, height: 200).count, 1000)
+            }
+            if predType == "regression" {
+                let normality = try m.checkAssumptionErrorNormality(), of = "normality_\(name)"
+                XCTAssertNotNil(normality.figure)
+                XCTAssertNil(try m.checkAssumptionErrorNormality(plot: false).figure)
+                XCTAssertEqual(normality.tests.map(\.test), ["shapiro_wilk", "t_test_mean_zero"])
+                XCTAssertEqual(want["\(of).n"], normality.tests.map { Double($0.n) }, name)
+                assertNear(want["\(of).statistic"], normality.tests.map(\.statistic), name)
+                assertNear(want["\(of).p_value"], normality.tests.map(\.pValue), name)
+                let residuals = try XCTUnwrap(want["\(of).residuals"])
+                XCTAssertEqual(residuals.count, normality.residuals.count)
+                for (a, b) in zip(residuals, normality.residuals) { XCTAssertEqual(a, b, accuracy: 1e-12, name) }
+                refused("linear part") { _ = try m.trees().checkAssumptionHomoskedasticity(training: try all()) }
+            } else {
+                refused("regression") { _ = try m.checkAssumptionErrorNormality() }
+            }
+        }
+    }
+
+    func testTheMessagesOfTheOtherAdditionsAreRs() throws {
+        let texts = StudiesTests.textsOf(checksFolder.appendingPathComponent("messages.txt"))
+        for name in ["interval", "ordinal_cloglog"] {
+            let printed = try StudiesTests.printed { _ = try fit(name, RunOptions(threads: 2, verbose: true)) }
+            XCTAssertEqual(printed.out.trimmingCharacters(in: .newlines), texts[name]?.trimmingCharacters(in: .newlines), name)
+            let quiet = try StudiesTests.printed { _ = try fit(name, RunOptions(threads: 2)) }
+            XCTAssertEqual(printed.error + quiet.out + quiet.error, "", name)
+        }
+    }
+
+    /// tidy() where flagged units are left out of the averages, against bindings/reference/checks/causal.txt
+    func testTheTidyEffectsWithoutFlaggedUnitsAreRs() throws {
+        let want = try checksNumbers("causal")
+        var options = BcfModel.defaultOptions, b = BcfOptions()
+        (options.numTrees, options.numBurnIn, options.numSamples, options.numChains, options.seed) = (10, 50, 100, 2, 7)
+        (b.numEffectTrees, b.propensityScores, b.overlapCut, b.excludeFlagged) = (5, numbers("x1").map { 0.3 + 0.4 * $0 }, 0.1, true)
+        let model = try BcfModel.fit(try all(), treatment: numbers("treatment"), y: y, options: options, bcfOptions: b, run: two)
+        for (name, level) in [("forest", 0.95), ("forest_80", 0.8)] {
+            let t = try model.tidy(confLevel: level)
+            XCTAssertEqual(want["\(name).estimate"], t.map(\.estimate), name)
+            XCTAssertEqual(want["\(name).std.error"], t.map(\.stdError), name)
+            XCTAssertEqual(want["\(name).conf.low"], t.map(\.confLow), name)
+            XCTAssertEqual(want["\(name).conf.high"], t.map(\.confHigh), name)
+            XCTAssertEqual(want["\(name).n"], t.map { Double($0.n) }, name)
+        }
+    }
+
+    func testTheOtherSettingsReachTheEngine() throws {
+        var small = BcfModel.defaultOptions, b = BcfOptions()
+        (small.numTrees, small.numBurnIn, small.numSamples, small.numChains, small.seed, b.numEffectTrees) = (5, 20, 40, 1, 1, 4)
+        let every = try all(), z = numbers("treatment")
+        let plain = try BcfModel.fit(every, treatment: z, y: y, options: small, bcfOptions: b, run: two).results()
+        b.confLevel = 0.5
+        let half = try BcfModel.fit(every, treatment: z, y: y, options: small, bcfOptions: b, run: two).results()
+        XCTAssertEqual(try plain.vector("ate_draws"), try half.vector("ate_draws"))
+        (b.effectAlpha, b.effectBeta, b.effectK, b.overlapRule, b.overlapCut, b.excludeFlagged) = (0.5, 2, 1, .chisq, 0.5, true)
+        let changed = try BcfModel.fit(every, treatment: z, y: y, options: small, bcfOptions: b, run: two)
+        let other = try changed.results(), effects = try changed.tidy(confLevel: 0.5)
+        XCTAssertGreaterThan(try other.scalar("num_flagged"), 0) // the ATE is then without them, and so are its draws
+        XCTAssertEqual(try other.vector("estimates"), effects.map(\.estimate) + effects.map(\.stdError) + effects.map(\.confLow) + effects.map(\.confHigh))
+        XCTAssertNotEqual(try plain.vector("ate_draws"), try other.vector("ate_draws"))
+        let a = try plain.matrix("estimates"), c = try half.matrix("estimates")
+        XCTAssertLessThan(c[0, 3] - c[0, 2], a[0, 3] - a[0, 2]) // the 50% interval of the ATE is shorter
+    }
+}

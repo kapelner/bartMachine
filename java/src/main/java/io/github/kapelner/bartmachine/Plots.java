@@ -6,7 +6,9 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The plots of the R package bartMachine, drawn by the engine: each method gives a {@link Figure}, which becomes an image of any size.
@@ -91,24 +93,6 @@ public final class Plots {
         sameLength(x.length, residuals);
         return build((arena, out) -> (int) Native.PLOT_RESIDUALS_VS.invokeExact(numbers(arena, x), numbers(arena, residuals), x.length,
                 xIsFitted ? 1 : 0, out));
-    }
-
-    /**
-     * The two plots of the residuals of a regression model on data: the QQ plot and the residuals against the fitted values.
-     *
-     * @param model a regression model
-     * @param data the data, such as the training data
-     * @param y the response, per row
-     * @return the QQ plot, and the residuals against the fitted values
-     */
-    public static List<Figure> residuals(BartModel model, DataTable data, double[] y) {
-        double[] fitted = model.predict(data);
-        sameLength(fitted.length, y);
-        double[] residuals = new double[y.length];
-        for (int i = 0; i < y.length; i++) {
-            residuals[i] = y[i] - fitted[i];
-        }
-        return List.of(residualsQq(residuals), residualsVs(fitted, residuals, true));
     }
 
     /**
@@ -259,6 +243,67 @@ public final class Plots {
      */
     public static Figure partialDependence(BartModel model, DataTable data, String feature, double[] values, double confLevel) {
         return partialDependence(values, model.partialDependence(data, feature, values), confLevel, feature, model.isClassification());
+    }
+
+    /**
+     * Partial dependence of the probability of every class on a feature, a panel per class with one scale (R's {@code pd_plot()} of a multiclass model).
+     *
+     * @param values the values of the feature
+     * @param averages the result of {@link MulticlassModel#partialDependence}
+     * @param confLevel the probability of the bands, such as 0.95
+     * @param feature the name of the feature, for the label
+     * @return the figure
+     */
+    public static Figure multiclassPartialDependence(double[] values, Map<String, Matrix> averages, double confLevel, String feature) {
+        List<String> labels = List.copyOf(averages.keySet());
+        if (labels.isEmpty() || averages.values().stream().anyMatch(m -> m.rows() != values.length)) {
+            throw new IllegalArgumentException("there must be a row of averages per value for every class");
+        }
+        double[] all = averages.values().stream().flatMapToDouble(m -> Arrays.stream(m.toArray())).toArray();
+        int numDraws = averages.get(labels.get(0)).columns();
+        return build((arena, out) -> (int) Native.PLOT_MULTICLASS_PARTIAL_DEPENDENCE.invokeExact(numbers(arena, values), values.length, numbers(arena, all),
+                numDraws, texts(arena, labels), labels.size(), confLevel, arena.allocateFrom(feature), out));
+    }
+
+    /**
+     * Partial dependence of a multiclass model on a feature over data, a panel per class.
+     *
+     * @param model a model
+     * @param data the data to average over, such as the training data
+     * @param feature one of {@link MulticlassModel#featureNames()}
+     * @param values the values of the feature
+     * @param confLevel the probability of the bands, such as 0.95
+     * @param numThreads the most threads the engine uses
+     * @return the figure
+     */
+    public static Figure partialDependence(MulticlassModel model, DataTable data, String feature, double[] values, double confLevel, int numThreads) {
+        return multiclassPartialDependence(values, model.partialDependence(data, feature, values, numThreads), confLevel, feature);
+    }
+
+    /**
+     * The average inclusion proportions over the forests of a multiclass model (R's {@code investigate_var_importance()}).
+     *
+     * @param importance the result of {@link MulticlassModel#variableImportance}
+     * @param numPlot the most features to show, the most important ones; 0 or less for all
+     * @return the figure
+     */
+    public static Figure variableImportance(MulticlassImportance importance, int numPlot) {
+        List<String> features = importance.featureNames();
+        int show = numPlot <= 0 ? features.size() : Math.min(numPlot, features.size());
+        return build((arena, out) -> (int) Native.PLOT_MULTICLASS_VAR_IMPORTANCE.invokeExact(texts(arena, features), numbers(arena, importance.mean()),
+                features.size(), show, out));
+    }
+
+    /**
+     * The multiclass Brier scores of the models of permuted data and that of the model itself (R's {@code cov_importance_test()} of a multiclass model).
+     *
+     * @param test the result of {@link MulticlassModel#permutationTest}
+     * @param title the title, such as "bartMachine omnibus test for covariate importance (multiclass)"
+     * @return the figure
+     */
+    public static Figure multiclassPermutationTest(PermutationTest test, String title) {
+        return build((arena, out) -> (int) Native.PLOT_MULTICLASS_PERMUTATION_TEST.invokeExact(test.fit(), numbers(arena, test.permutedFits()),
+                test.permutedFits().length, test.pValue(), arena.allocateFrom(title), out));
     }
 
     /**

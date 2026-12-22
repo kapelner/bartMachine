@@ -15,6 +15,14 @@ and `q`; and the page Vignette of the manual, the counterpart of R's vignette, w
 
 Added since the first draft:
 
+- The assumptions about the noise: `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)` and `check_assumption_error_normality(model)`
+  (R's `check_assumption_*()`), of which the first and the last have R's plot as `figure`, unless `plot = false`; the numbers of R's `summary()`, `summary_values`; R's `tidy`, `glance` and, of a causal model, `augment`; `build_info` (R's
+  `bart_machine_build_info()`); `verbose = true` of `fit_extended`, `fit_ordinal` and `fit_bcf` prints R's lines.
+- Models of three or more classes: `partial_dependence` with `plot_partial_dependence(...; classes)` (R's `pd_plot()`), `var_importance` with
+  `plot_var_importance` (R's `investigate_var_importance()`) and `permutation_test` (R's `cov_importance_test()`, of the Brier score).
+- `check_assumption_error_normality` also takes the regressions with additions to the sampler, as in R.
+- **Changed:** the defaults of `replicate_inclusion` and `replicate_interactions` (20 trees) and of `rmse_by_num_trees` (30% of the rows held out, 4 replicates, 5 to 200
+  trees) are R's; `rmse_by_num_trees` has `in_sample` for the error on the training data, which was the default. `tidy` and `augment` also take a causal forest.
 - Every index is from 1, as Julia indexes (README, "Indexing"): `node_table` and `leaves` now number trees, nodes, daughters and split
   features from 1 (the root is node 1; depth stays 0 at the root), and the `record_subject` of `fit_results` and `recurrent_events` is
   from 1. Samples, convergence rows and fold labels were already from 1.
@@ -70,3 +78,10 @@ Added since the first draft:
 - `linearity_test` calls the engine's `bart_linearity_test`, as R's now does: its null draws are sign flips of the least-squares residuals, each
   divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the residuals, so it keeps its level
   under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.
+- `fit_extended(X, y; ...)` and `fit_ordinal(X, y, levels; ...)`:
+  the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
+  `heteroskedastic`, or an ordered factor (probit or cumulative cloglog): a `BartExtendedModel` with `extended_predictions` (also `predict`,
+  `posterior`, the intervals, `class_probabilities`, `predict_classes`), `linear_part`, `cutpoints`, `aft_survival`, `tree_model`, `fit_results`, `summary_text`.
+- Bayesian causal forests, R's `bart_machine_bcf()`: `fit_bcf(X, treatment, y; ...)` with `default_bcf_options()`: a `BartBcfModel` with `model_summary`,
+  `fit_results`, `causal_effects`, `summary_text`. `load_model` reads these files too (kinds 30 to 35).
+- `fit_cv` with `verbose = true` also prints what R prints of the model that it builds with the chosen setting.

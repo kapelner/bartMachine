@@ -1,0 +1,505 @@
+package bartmachine
+
+// The models whose sampler does more than the trees, and Bayesian causal forests, against bindings/reference/extended (what R gives:
+// make_extended_reference.R): the same files (of bcf the MD5 sum), numbers with ==, texts line for line with the build time masked
+
+import (
+	"bytes"
+	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"errors"
+	"math"
+	"math/big"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func extendedTexts(t *testing.T) map[string]string {
+	texts := map[string]string{}
+	for _, part := range strings.Split("\n"+string(referenceFile(t, "extended", "messages.txt")), "\n== ")[1:] {
+		name, text, _ := strings.Cut(part, "\n")
+		texts[name] = strings.TrimRight(text, "\n")
+	}
+	return texts
+}
+
+// exactLog is the natural logarithm rounded correctly, as R's log() gives it here: math.Log can differ from it in the last bit, and then so does the model.
+func exactLog(x float64) float64 {
+	number := func(v float64) *big.Float { return new(big.Float).SetPrec(200).SetFloat64(v) }
+	twiceAtanh := func(z *big.Float) *big.Float { // 2 (z + z^3 / 3 + z^5 / 5 + ...)
+		sum, power, square := number(0), number(2), number(0).Mul(z, z)
+		power.Mul(power, z)
+		for k := 1.0; k < 400; k += 2 {
+			sum.Add(sum, number(0).Quo(power, number(k)))
+			power.Mul(power, square)
+		}
+		return sum
+	}
+	fraction, exponent := math.Frexp(x)
+	log := twiceAtanh(number(0).Quo(number(0).Sub(number(fraction), number(1)), number(0).Add(number(fraction), number(1))))
+	log.Add(log, number(0).Mul(number(float64(exponent)), twiceAtanh(number(0).Quo(number(1), number(3)))))
+	value, _ := log.Float64()
+	return value
+}
+
+var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs`)
+
+func sameMasked(t *testing.T, name, got, want string) {
+	t.Helper()
+	sameText(t, name, strings.TrimRight(timeOfBuild.ReplaceAllString(got, "built in <time> secs"), "\n"), want)
+}
+
+// wrapperRows are the predictors of the data at some rows, with the groups.
+func wrapperRows(t *testing.T, d map[string][]string, rows []int, groups []string) *Table {
+	pick := func(name string) []float64 {
+		all := floats(t, d[name])
+		out := make([]float64, len(rows))
+		for i, r := range rows {
+			out[i] = all[r]
+		}
+		return out
+	}
+	return NewTable().Numbers("x1", pick("x1")).Numbers("x2", pick("x2")).Factor("g", groups)
+}
+
+func firstOf(t *testing.T, d map[string][]string, n int) *Table {
+	rows := make([]int, n)
+	for i := range rows {
+		rows[i] = i
+	}
+	return wrapperRows(t, d, rows, d["g"][:n])
+}
+
+func smallExtended(threads int) *Options {
+	o := DefaultOptions()
+	o.NumTrees, o.NumBurnIn, o.NumSamples, o.NumChains, o.Seed, o.NumThreads = 10, 50, 100, 2, Seed(7), threads
+	return o
+}
+
+// sameResults compares those of the results that the reference has.
+func (r *studyReference) sameResults(prefix string, results Results) {
+	r.t.Helper()
+	for _, a := range results {
+		if _, known := r.values[prefix+a.Name]; known {
+			r.same(prefix+a.Name, a.Values...)
+		}
+	}
+}
+
+func extendedReference(t *testing.T, name string) *studyReference {
+	names, values := referenceLines(t, "extended", name+".txt")
+	return &studyReference{t: t, names: names, values: values, compared: map[string]bool{}}
+}
+
+func TestExtendedModelsAreRs(t *testing.T) {
+	_, d := readColumns(t, "wrappers", "data.csv")
+	n := len(d["y"])
+	x, y, texts := firstOf(t, d, n), floats(t, d["y"]), extendedTexts(t)
+	levels, labels := []string{"low", "mid", "high"}, make([]string, n)
+	logTime, censored, upper := floats(t, d["time"]), make([]bool, n), slices.Clone(y)
+	for i := range n {
+		labels[i] = levels[2]
+		if y[i] <= 0.8 {
+			labels[i] = levels[0]
+		} else if y[i] <= 1.6 {
+			labels[i] = levels[1]
+		}
+		logTime[i], censored[i] = exactLog(logTime[i]), floats(t, d["event"][i:i+1])[0] == 0
+		if i%3 == 0 {
+			upper[i] += 0.5
+		}
+	}
+	parts := func(change func(e *ExtendedOptions)) *ExtendedOptions {
+		e := DefaultExtendedOptions()
+		change(e)
+		return e
+	}
+	extended := func(y Response, change func(e *ExtendedOptions)) func(o *Options) (*ExtendedModel, error) {
+		return func(o *Options) (*ExtendedModel, error) { return FitExtended(background, x, y, o, parts(change)) }
+	}
+	ordinal := func(change func(e *ExtendedOptions)) func(o *Options) (*ExtendedModel, error) {
+		return func(o *Options) (*ExtendedModel, error) {
+			return FitOrdinal(background, x, labels, levels, o, parts(change))
+		}
+	}
+	x2 := []string{"x2"}
+	for _, c := range []struct {
+		name    string
+		kind    Kind
+		classes []string
+		fit     func(o *Options) (*ExtendedModel, error)
+	}{
+		{"mixed", KindRandomIntercepts, nil, extended(Values(y), func(e *ExtendedOptions) { e.LinearCovariates, e.RandomIntercepts = x2, "g" })},
+		{"mixed_class", KindRandomIntercepts, []string{"0", "1"}, extended(Classes(d["event"]), func(e *ExtendedOptions) { e.RandomIntercepts = "g" })},
+		{"censored", KindCensored, nil, extended(Values(logTime), func(e *ExtendedOptions) { e.Censored = censored })},
+		{"interval", KindLinearPart, nil, extended(Values(y), func(e *ExtendedOptions) { e.LinearCovariates, e.YUpper = x2, upper })},
+		{"ordinal", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.LinearCovariates = x2 })},
+		{"ordinal_cloglog", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.OrdinalLink = CloglogLink })},
+		{"heteroskedastic", KindHeteroskedastic, nil, extended(Values(y), func(e *ExtendedOptions) { e.Heteroskedastic, e.NumVarianceTrees = true, 5 })},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, file := extendedReference(t, c.name), referenceFile(t, "extended", c.name+".bart")
+			var model *ExtendedModel
+			for _, threads := range []int{1, 2} {
+				o := smallExtended(threads)
+				o.Progress = func(share float64) error {
+					if share < 0 || share > 1 {
+						t.Error(share)
+					}
+					return nil
+				}
+				model = must(c.fit(o))(t)
+				defer model.Close()
+				if !bytes.Equal(must(model.MarshalBinary())(t), file) {
+					t.Errorf("the file differs from R's with %d threads", threads)
+				}
+			}
+			path := filepath.Join(t.TempDir(), "model.bart")
+			if err := model.Save(path); err != nil {
+				t.Fatal(err)
+			}
+			loaded, ok := must(LoadAny(path))(t).(*ExtendedModel)
+			if !ok || !bytes.Equal(must(loaded.MarshalBinary())(t), file) {
+				t.Fatal("the model is loaded as another")
+			}
+			for state, m := range map[string]*ExtendedModel{"fit": model, "loaded": loaded} {
+				if m.Kind() != c.kind || m.NumSamples() != 100 || !slices.Equal(m.Classes(), c.classes) {
+					t.Error(m.Kind(), m.NumSamples(), m.Classes())
+				}
+				groups := slices.Clone(d["g"][:10])
+				if groups[9] = d["g"][0]; m.RandomIntercepts() != "" { // the tenth row is like the first, but of a new group
+					groups[9] = "d"
+					if m.RandomIntercepts() != "g" || !slices.Equal(m.Groups(), []string{"a", "b", "c"}) {
+						t.Error(m.RandomIntercepts(), m.Groups())
+					}
+				}
+				rows := wrapperRows(t, d, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 0}, groups)
+				predictions := must(m.Predict(background, rows, 0.95, true))(t)
+				r.sameResults("", predictions)
+				if must(m.Predict(background, rows, 0.95, false))(t).Get("draws") != nil {
+					t.Error("there are draws that were not asked for")
+				}
+				part, err := m.LinearPart()
+				if m.LinearCovariates() == nil && m.RandomIntercepts() == "" {
+					wantError(t, err, "neither")
+				} else {
+					r.sameResults("", must(part, err)(t))
+				}
+				cutpoints, err := m.Cutpoints()
+				if c.kind == KindOrdinal {
+					r.same("cutpoints", must(cutpoints, err)(t).Data...)
+				} else {
+					wantError(t, err, "ordinal")
+				}
+				classes, err := m.PredictClasses(background, rows, 0.5)
+				if c.classes == nil {
+					wantError(t, err, "no classes")
+				} else {
+					for i, class := range must(classes, err)(t) {
+						k := predictions.Values("mean")[i]
+						if c.kind == KindOrdinal {
+							k = predictions.Values("class")[i]
+						} else if k = 0; predictions.Values("mean")[i] > 0.5 {
+							k = 1
+						}
+						if class != c.classes[int(k)] {
+							t.Error(i, class, k)
+						}
+					}
+				}
+				if m.IsCensored() != (c.name == "censored" || c.name == "interval") || m.IsHeteroskedastic() != (c.name == "heteroskedastic") {
+					t.Error(m.IsCensored(), m.IsHeteroskedastic())
+				}
+				if c.name == "censored" {
+					o := DefaultAFTOptions()
+					o.KeepDraws = true
+					r.sameResults("aft.", must(m.AFTSurvival(background, rows, []float64{0.5, 1, 2}, o))(t))
+				}
+				sameMasked(t, c.name+"."+state, must(m.Summary())(t), texts[c.name+"."+state])
+				// the trees alone, without the columns of the other parts
+				trees := must(m.Trees())(t)
+				columns := 3 - len(m.LinearCovariates())
+				if m.RandomIntercepts() != "" {
+					columns--
+				}
+				if len(trees.TrainingColumns()) != columns || sum(must(trees.SplitCounts())(t).Data) == 0 {
+					t.Error(trees.TrainingColumns())
+				}
+				if _, _, known := trees.Classes(); known != m.IsClassification() {
+					t.Error("the classes of the trees")
+				}
+				trees.Close()
+				nine, extra := firstOf(t, d, 9), firstOf(t, d, 9).Numbers("extra", make([]float64, 9))
+				if text := must(m.NewDataWarning(nine))(t); text != "" {
+					t.Error(text)
+				}
+				m.SetVerbose(true)
+				if out, err := said(t, func() error { _, err := m.Predict(background, extra, 0.95, false); return err }); out != "" || !strings.Contains(err, "extra") {
+					t.Error(out, err)
+				}
+				m.SetVerbose(false)
+			}
+			r.nothingIsLeft()
+			fitted, inSample := must(model.FitResults())(t).Values("in_sample_mean"), must(model.Predict(background, x, 0.95, false))(t).Values("mean")
+			for i := range inSample {
+				if math.Abs(fitted[i]-inSample[i]) > 1e-12*math.Abs(fitted[i]) {
+					t.Error(i, fitted[i], inSample[i])
+				}
+			}
+			if len(must(loaded.FitResults())(t)) != 0 {
+				t.Error("a loaded model has results of the fit")
+			}
+			// the list of summary(), Glance and what a verbose fit prints, of the models of bindings/reference/checks
+			if checks, text := checksReference(t, "extended"), checksTexts(t)[c.name]; text != "" {
+				var fitted *ExtendedModel
+				out, warnings := said(t, func() (err error) {
+					o := smallExtended(2)
+					o.Verbose = true
+					fitted, err = c.fit(o)
+					return err
+				})
+				sameText(t, c.name, out, text)
+				if out, warnings := said(t, func() error { _, err := c.fit(smallExtended(2)); return err }); out != "" || warnings != "" {
+					t.Error(out, warnings)
+				}
+				v, g := must(fitted.SummaryValues())(t), must(fitted.Glance())(t)
+				if c.name != "interval" && c.name != "ordinal_cloglog" { // of which the reference has the messages only
+					checks.summary("summary_"+c.name, v)
+				}
+				if warnings != "" || g.NObs != n || g.PredType != v.PredType || (g.PredType == "ordinal") != (c.kind == KindOrdinal) {
+					t.Error(warnings, g, v.PredType)
+				}
+				if g.PredType != "regression" {
+					_, err := fitted.CheckAssumptionErrorNormality(nil)
+					wantError(t, err, "regression")
+				} else if c.name != "interval" {
+					normality := must(fitted.CheckAssumptionErrorNormality(nil))(t)
+					checks.checks("normality_"+c.name, normality, 1e-9)
+					checks.near("summary_"+c.name+".normality_p_val", []float64{normality.Test("shapiro_wilk").PValue}, 1e-9)
+					checks.near("summary_"+c.name+".zero_mean_p_val", []float64{normality.Test("t_test_mean_zero").PValue}, 1e-9)
+					_, err := must(fitted.Trees())(t).CheckAssumptionHomoskedasticity(background, x, nil)
+					wantError(t, err, "linear part")
+				}
+			}
+			if c.name == "mixed" { // R's plot_y_vs_yhat() of such a model
+				at := must(model.Predict(background, x, 0.95, false))(t)
+				future := make([]Interval, n)
+				for i := range future {
+					future[i] = Interval{at.Values("prediction_lower")[i], at.Values("prediction_upper")[i]}
+				}
+				figure := must(PlotYVsYHat(y, at.Values("mean"), future, PredictionIntervals, 0.95, true))(t)
+				if png := must(figure.PNG(300, 200, 1))(t); len(png) < 1000 {
+					t.Error(len(png))
+				}
+			}
+			enough := errors.New("enough")
+			o := smallExtended(1)
+			o.Progress = func(float64) error { return enough }
+			if _, err := c.fit(o); !errors.Is(err, enough) {
+				t.Error(err)
+			}
+			loaded.Close()
+			if _, err := loaded.Predict(background, x, 0.95, false); !errors.Is(err, ErrClosed) || loaded.Classes() != nil || loaded.Kind() != 0 {
+				t.Error(err)
+			}
+		})
+	}
+
+	refused := func(part string, change func(e *ExtendedOptions)) {
+		t.Helper()
+		_, err := FitExtended(background, x, Values(y), smallExtended(1), parts(change))
+		wantError(t, err, part)
+	}
+	refused("none of the parts", func(*ExtendedOptions) {})
+	refused("x9", func(e *ExtendedOptions) { e.LinearCovariates = []string{"x9"} })
+	refused("numbers", func(e *ExtendedOptions) { e.LinearCovariates = []string{"g"} })
+	refused("twice", func(e *ExtendedOptions) { e.LinearCovariates = []string{"x1", "x1"} })
+	refused("factor", func(e *ExtendedOptions) { e.RandomIntercepts = "x1" })
+	refused("below y", func(e *ExtendedOptions) { e.YUpper = make([]float64, n); e.YUpper[0] = y[0] - 1 })
+	refused("at least one predictor", func(e *ExtendedOptions) { e.LinearCovariates, e.RandomIntercepts = []string{"x1", "x2"}, "g" })
+	refused("not both", func(e *ExtendedOptions) { e.Censored, e.YUpper = censored, upper })
+	refused("per row", func(e *ExtendedOptions) { e.Censored = []bool{true} })
+	_, err := FitOrdinal(background, x, labels, []string{"low", "mid"}, smallExtended(1), nil)
+	wantError(t, err, "not one of the levels")
+	_, err = FitOrdinal(background, x, labels, []string{"low", "mid", "high", "top"}, smallExtended(1), nil)
+	wantError(t, err, "every level")
+	_, err = FitOrdinal(background, x, labels, levels, smallExtended(1), parts(func(e *ExtendedOptions) { e.Censored = censored }))
+	wantError(t, err, "ordinal")
+	forest := referenceFile(t, "extended", "bcf_given.bart")
+	wantError(t, new(ExtendedModel).UnmarshalBinary(forest), "another kind")
+	wantError(t, new(WrapperModel).UnmarshalBinary(forest), "bcf")
+	if new(BCFModel).UnmarshalBinary(referenceFile(t, "extended", "mixed.bart")) == nil {
+		t.Error("a causal forest is made of another kind of file")
+	}
+	ones := slices.Repeat([]float64{1}, n)
+	_, err = FitBCF(background, x, ones, y, smallExtended(1), nil)
+	wantError(t, err, "both values")
+	stopped, cancel := context.WithCancel(background)
+	cancel()
+	if _, err := FitBCF(stopped, x, ones, y, nil, nil); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+}
+
+func TestCausalForestsAreRs(t *testing.T) {
+	_, d := readColumns(t, "wrappers", "data.csv")
+	n := len(d["y"])
+	x, y, treatment, texts := firstOf(t, d, n), floats(t, d["y"]), floats(t, d["treatment"]), extendedTexts(t)
+	if o, b := DefaultBCFModelOptions(), DefaultBCFOptions(); o.NumTrees != 200 || o.NumBurnIn != 500 || o.NumSamples != 1000 || b.NumEffectTrees != 50 || b.EffectAlpha != 0.25 {
+		t.Error(o, b)
+	}
+	scores := floats(t, d["x1"])
+	for i := range scores {
+		scores[i] = 0.3 + 0.4*scores[i]
+	}
+	for name, given := range map[string][]float64{"bcf": nil, "bcf_given": scores} {
+		t.Run(name, func(t *testing.T) {
+			r := extendedReference(t, name)
+			b := DefaultBCFOptions()
+			b.NumEffectTrees, b.PropensityScores = 5, given
+			var model *BCFModel
+			var files [2][]byte
+			for i := range files {
+				o := smallExtended(i + 1)
+				var shares []float64
+				o.Progress = func(share float64) error { shares = append(shares, share); return nil }
+				model = must(FitBCF(background, x, treatment, y, o, b))(t)
+				defer model.Close()
+				files[i] = must(model.MarshalBinary())(t)
+				if !slices.IsSorted(shares) || shares[len(shares)-1] > 1 {
+					t.Error(shares)
+				}
+			}
+			if !bytes.Equal(files[0], files[1]) {
+				t.Error("the file depends on the number of threads")
+			}
+			if sum := md5.Sum(files[0]); given == nil && hex.EncodeToString(sum[:]) != texts["bcf.md5"] {
+				t.Error("the file differs from R's")
+			}
+			if given != nil && !bytes.Equal(files[0], referenceFile(t, "extended", name+".bart")) {
+				t.Error("the file differs from R's")
+			}
+			loaded, ok := must(UnmarshalAny(files[0]))(t).(*BCFModel)
+			if !ok || !bytes.Equal(must(loaded.MarshalBinary())(t), files[0]) {
+				t.Fatal("the model is loaded as another")
+			}
+			nine, of9 := firstOf(t, d, 9), given
+			if given != nil {
+				of9 = given[:9]
+			}
+			for state, m := range map[string]*BCFModel{"fit": model, "loaded": loaded} {
+				if m.NumTrees() != 10 || m.NumEffectTrees() != 5 || m.NumSamples() != 100 || m.EstimatedPropensity() != (given == nil) || len(m.TrainingColumns()) != 3 {
+					t.Error(m.NumTrees(), m.NumEffectTrees(), m.NumSamples(), m.EstimatedPropensity(), m.TrainingColumns())
+				}
+				r.sameResults("", must(m.Effects(background, nine, of9, 0.95))(t))
+				summary := must(m.Summary())(t)
+				r.same("ate_draws_training", summary.Values("ate_draws")...)
+				if summary.Values("num_units")[0] != float64(n) || summary.Values("num_treated")[0] != sum(treatment) {
+					t.Error(summary.Names())
+				}
+				sameMasked(t, name+"."+state, must(m.SummaryText())(t), texts[name+"."+state])
+				if text := must(m.NewDataWarning(nine))(t); text != "" {
+					t.Error(text)
+				}
+				m.SetVerbose(true)
+				extra := firstOf(t, d, 9).Numbers("extra", make([]float64, 9))
+				if out, err := said(t, func() error { _, err := m.Effects(background, extra, of9, 0.95); return err }); out != "" || !strings.Contains(err, "extra") {
+					t.Error(out, err)
+				}
+			}
+			fitted := must(model.FitResults())(t)
+			r.sameResults("causal.", must(model.Summary())(t))
+			r.sameResults("causal.", fitted)
+			r.same("propensity", fitted.Values("propensity")...)
+			var estimates [4][]float64 // R's estimates, column by column
+			for _, e := range must(model.Tidy(0.95))(t) {
+				for j, v := range []float64{e.Estimate, e.StdError, e.ConfLow, e.ConfHigh} {
+					estimates[j] = append(estimates[j], v)
+				}
+			}
+			r.same("causal.estimates", slices.Concat(estimates[0], estimates[1], estimates[2], estimates[3])...)
+			for i, u := range must(model.Augment(treatment))(t) {
+				mean := fitted.Values("mu_0")[i]
+				if treatment[i] == 1 {
+					mean = fitted.Values("mu_1")[i]
+				}
+				if u.Fitted != mean || u.CATE != fitted.Values("cate_mean")[i] {
+					t.Fatal(i, u)
+				}
+			}
+			_, err := loaded.Tidy(0.95)
+			wantError(t, err, "fitted in this program")
+			_, err = loaded.Augment(treatment)
+			wantError(t, err, "training rows")
+			r.nothingIsLeft()
+			if len(must(loaded.FitResults())(t)) != 0 || must(loaded.Summary())(t).Get("estimates") != nil {
+				t.Error("a loaded model has results of the fit")
+			}
+			if given != nil {
+				_, err := model.Effects(background, nine, nil, 0.95)
+				wantError(t, err, "propensity scores")
+			}
+			for _, verbose := range []bool{true, false} {
+				var printed string
+				if verbose && given == nil {
+					printed = checksTexts(t)["bcf"] + "\n"
+				}
+				if out, err := said(t, func() error {
+					o := smallExtended(2)
+					o.Verbose = verbose
+					_, err := FitBCF(background, x, treatment, y, o, b)
+					return err
+				}); out != printed || err != "" {
+					t.Error(out, err)
+				}
+			}
+			enough := errors.New("enough")
+			o := smallExtended(1)
+			o.Progress = func(float64) error { return enough }
+			if _, err := FitBCF(background, x, treatment, y, o, b); !errors.Is(err, enough) {
+				t.Error(err)
+			}
+			loaded.Close()
+			if _, err := loaded.Summary(); !errors.Is(err, ErrClosed) {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// The rest of what a verbose fit says, of the options that have a message. A Values response is never integer, so R's line on it does not come.
+func TestMessagesOfTheOptionsOfAnExtendedFit(t *testing.T) {
+	_, d := readColumns(t, "wrappers", "data.csv")
+	y := floats(t, d["y"])
+	x := firstOf(t, d, len(y))
+	parts := DefaultExtendedOptions()
+	parts.RandomIntercepts = "g"
+	for _, verbose := range []bool{true, false} {
+		out, warnings := said(t, func() error {
+			o := smallExtended(2)
+			o.NumTrees, o.DispersedStarts, o.Thin, o.NumCuts, o.SigSqEst = 7, true, 2, 20, 2
+			o.UseMissingData, o.MissingIndicators, o.Verbose = true, true, verbose
+			_, err := FitExtended(background, x, Values(y), o, parts)
+			return err
+		})
+		if warnings != "" || !verbose && out != "" {
+			t.Error(out, warnings)
+		}
+		if verbose {
+			sameText(t, "mixed_options", out, strings.Replace(checksTexts(t)["mixed_options"], "Warning: The response y is integer, bartMachine will run regression.\n", "", 1))
+		}
+	}
+}
+
+func TestNamesOfTheExtendedKinds(t *testing.T) {
+	for kind, name := range map[Kind]string{KindLinearPart: "linear_part", KindRandomIntercepts: "random_intercepts", KindOrdinal: "ordinal",
+		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored"} {
+		if kind.String() != name {
+			t.Errorf("%d is %q, not %q", int(kind), kind, name)
+		}
+	}
+}

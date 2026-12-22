@@ -138,8 +138,44 @@ module BartMachine
 
     # @return [Hash{String => Array}] R's $estimates: the columns "estimand" (ATE, ATT, ATC), "estimate", "sd", "lower", "upper" and "n" (the
     #   units averaged)
-    def estimates
-      s = summary
+    def estimates = CausalModel.estimates_of(summary)
+
+    # R's tidy(): {#estimates} under the names of broom, with intervals of any level.
+    # @param conf_level [Float, nil] by default that of the model
+    # @return [Hash{String => Array}] the columns "term", "estimate", "std.error", "conf.low", "conf.high" and "n"
+    def tidy(conf_level: nil) = CausalModel.tidy_of(summary, conf_level_or_default(conf_level))
+
+    # R's augment(): the training data, which the model does not keep, with its results at each row. A loaded model has none: use {#predict}.
+    # @param x the covariates of the fit
+    # @param treatment [Array<Numeric>] the treatment of the fit
+    # @return [Hash{String => Array}] the columns of x, then ".treatment", ".fitted" (the mean of the unit's own arm), ".mu_0", ".mu_1", ".cate", ".cate_sd",
+    #   ".cate_lower", ".cate_upper" and ".flagged" (no overlap)
+    def augment(x, treatment) = CausalModel.augmented(fit_results, x, treatment)
+
+    # @private
+    def self.tidy_of(s, conf_level)
+      # of a causal forest ate_draws has the units left out as flagged too
+      draws = [s.key?("averaged_ate_draws") ? "averaged_ate_draws" : "ate_draws", "att_draws", "atc_draws"].map { |name| s[name].flatten }
+      e = Data.matrix(Core.summarize_draws(draws.transpose.flatten.pack("d*"), 3, draws[0].size, conf_level), 3).transpose
+      { "term" => %w[ATE ATT ATC], "estimate" => e[0], "std.error" => e[1], "conf.low" => e[2], "conf.high" => e[3], "n" => s["num_averaged"].map(&:to_i) }
+    end
+
+    # @private
+    def self.augmented(r, x, treatment)
+      raise ArgumentError, "a loaded model has no results at the training data: use predict" unless r.key?("cate_mean")
+
+      rows = r["cate_mean"].size
+      z = WrapperModel.vector("treatment", treatment, rows).unpack("d*")
+      columns = Data.columns(x)
+      raise ArgumentError, "the model was fitted to #{rows} rows, and x has others" unless columns.each_value.all? { |values| values.size == rows }
+
+      fitted = z.each_with_index.map { |treated, i| r[treated == 1 ? "mu_1" : "mu_0"][i] }
+      columns.merge(".treatment" => z, ".fitted" => fitted, ".mu_0" => r["mu_0"], ".mu_1" => r["mu_1"], ".cate" => r["cate_mean"], ".cate_sd" => r["cate_sd"],
+                    ".cate_lower" => r["cate_lower"], ".cate_upper" => r["cate_upper"], ".flagged" => r["flagged"].map { |v| v == 1 })
+    end
+
+    # @private
+    def self.estimates_of(s)
       e = s["estimates"]
       { "estimand" => %w[ATE ATT ATC], "estimate" => e.map { |r| r[0] }, "sd" => e.map { |r| r[1] }, "lower" => e.map { |r| r[2] },
         "upper" => e.map { |r| r[3] }, "n" => s["num_averaged"].map(&:to_i) }

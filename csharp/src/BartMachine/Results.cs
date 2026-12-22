@@ -37,7 +37,8 @@ public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
 }
 
 /// <summary>The result of <see cref="Bart.PermutationTest"/>.</summary>
-/// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified.</param>
+/// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified; with three
+/// or more classes the multiclass Brier score.</param>
 /// <param name="PermutedFits">The same of models of permuted data.</param>
 /// <param name="PValue">(b + 1) / (number of permutations + 1), where b of the permuted fits are at least as good as Fit.</param>
 public sealed record PermutationTestResult(double Fit, double[] PermutedFits, double PValue);
@@ -78,6 +79,13 @@ public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, doub
         return mean.Select((m, j) => n < 2 ? double.NaN : Math.Sqrt(Of(j).Sum(v => (v - m) * (v - m)) / (n - 1))).ToArray();
     }
 }
+
+/// <summary>The result of <see cref="MulticlassModel.VariableImportance"/>: how much the forests of a multiclass model use each feature.</summary>
+/// <param name="FeatureNames">The features, in the order of the model.</param>
+/// <param name="Forests">The class of every forest; of a sequential model followed by " vs later".</param>
+/// <param name="ByForest">The share of every feature (second index) in every forest (first index).</param>
+/// <param name="Mean">The average share of every feature over the forests, by which R sorts the features.</param>
+public sealed record MulticlassImportance(IReadOnlyList<string> FeatureNames, IReadOnlyList<string> Forests, double[,] ByForest, double[] Mean);
 
 /// <summary>
 /// The result of <see cref="Bart.Interactions"/>: how often two features interact, that is, how often a tree splits on one below a split on the other.

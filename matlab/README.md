@@ -18,6 +18,20 @@ save(model, 'model.bart');                                  % for any language
 
 ## Installing
 
+**MATLAB (R2023b or later):** the toolbox is published as a [GitHub release of bartMachine](https://github.com/kapelner/bartMachine/releases) with the tag
+`matlab-vX.Y.Z`, and nowhere else.
+
+1. Download `bartmachine-X.Y.Z.mltbx` from that release and open it, or run `matlab.addons.toolbox.installToolbox('bartmachine-X.Y.Z.mltbx')`. MATLAB
+   puts the toolbox on the path.
+2. The toolbox holds the sources, so compile its MEX file once: `make`. It needs a C++17 compiler (`mex -setup C++`).
+
+Without a compiler, instead of step 2 download the MEX file of your platform from the same release, `bartmex-win64.zip`, `bartmex-glnxa64.zip` (Linux),
+`bartmex-maca64.zip` (Apple silicon) or `bartmex-maci64.zip` (Intel Mac), and unpack it into the toolbox's folder, the one that holds `+bartmachine`:
+
+```matlab
+unzip('bartmex-win64.zip', fileparts(fileparts(which('bartmachine.fit'))))
+```
+
 **Octave:** install the Octave package of a release with `pkg`, which compiles the MEX file (a C++17 compiler is needed), then load it:
 
 ```octave
@@ -25,12 +39,13 @@ pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-v2
 pkg load bartmachine
 ```
 
-(Until the first release, `foreign_language_releases/ready_releases.sh octave` builds that tarball from a checkout.)
+(There is no release yet. Until the first, `foreign_language_releases/ready_releases.sh octave` builds that tarball from a checkout, and MATLAB uses a
+checkout as follows.)
 
-**MATLAB, or Octave from a checkout:**
+**From a checkout, MATLAB (R2019b or later) or Octave:**
 
 1. Put this folder (the one that holds `+bartmachine`) on the path: `addpath('/path/to/bartMachine/matlab')`.
-2. Compile the MEX file once: `make`. It needs a C++17 compiler: `mex -setup C++` in MATLAB (R2018a or later); Octave (7 or later) uses the
+2. Compile the MEX file once: `make`. It needs a C++17 compiler: `mex -setup C++` in MATLAB; Octave (7 or later) uses the
    compiler it was built with. In a checkout of the repository, copy the engine first: `python3 bindings/vendor.py matlab/engine`.
 
 `make('noopenmp')` builds without OpenMP (one thread, same results), which is also what happens on macOS. In MATLAB, Ctrl+C stops a running call
@@ -58,7 +73,8 @@ pairs in the manner of MathWorks' functions, such as `'NumTrees', 100`; names ar
 
 A response with three or more classes makes a `bartmachine.MulticlassModel`, as R's `bartMachine` does (`'Method'`: `'probit_independent'`, the
 default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`); `predict` gives rows x classes of probabilities, and the file holds
-the labels. `bartmachine.fitCausal`, `fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle` are R's `bart_machine_causal`,
+the labels. Its `partialDependence`, `plotPartialDependence` and `varImportance`, and `bartmachine.permutationTest` of such a response, are R's `pd_plot()`,
+`investigate_var_importance()` and `cov_importance_test()` of these models. `bartmachine.fitCausal`, `fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle` are R's `bart_machine_causal`,
 `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`, computed by the same engine; they return
 a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R's names. `bartmachine.load` returns the class of a file's kind.
 `toBytes(model, 1)` and `save(model, path, 'Version', 1)` write the layout of bartMachine 2.2.
@@ -85,6 +101,25 @@ nodes = nodeTable(model, X, 'Sample', 1);                    % a struct of 13 co
 w = projectionWeights(model, X, X(1:5, :));                  % 5 x 200: the weight of each training row
 ```
 
+`checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', time, 'Groups', site, 'Coordinates', place)` and `checkAssumptionErrorNormality(model)` are R's
+`check_assumption_*()`: the tests of the assumptions about the noise, a row each in `check.Table`; the first and the last also draw
+R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has the numbers of R's `summary()`,
+`tidy(model)` and `glance(model)` are R's `tidy()` and `glance()`; a causal model also has `tidy` and `augment`.
+
+## Linear parts, random intercepts, censored and ordinal responses, causal forests
+
+`bartmachine.fitExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, or `heteroskedastic`;
+`bartmachine.fitOrdinal` that with an ordered factor (`bartmachine.fit` calls it for an ordinal categorical of more than two categories); both return a
+`bartmachine.ExtendedModel`. `bartmachine.fitBcf` is `bart_machine_bcf()` and returns a `bartmachine.BcfModel`.
+
+```matlab
+grouped = bartmachine.fitExtended(X, y, 'LinearCovariates', 'age', 'RandomIntercepts', 'school');
+r = predict(grouped, Xnew);                           % r.mean, intervals, r.sd_mean; linearPart(grouped)
+aft = bartmachine.fitExtended(X, log(time), 'Censored', event == 0);  curves = aftSurvival(aft, Xnew, [1 2 5]);
+ordered = bartmachine.fitOrdinal(X, grade, 'Levels', {'low', 'mid', 'high'});     % predict gives class_probs
+forest = bartmachine.fitBcf(X, treatment, y);  estimates(forest), effects = predict(forest, Xnew);
+```
+
 ## Tuning, selection and messages, as in R
 
 | R | Here |
@@ -103,7 +138,7 @@ Every index the toolbox takes or returns is from 1, as MATLAB indexes: posterior
 features of `nodeTable` (the root of the first tree is tree 1, node 1), the leaf numbers of `leaves`, features and columns given by number
 (`partialDependence`, `'Columns'` of `bartmachine.permutationTest`), the rows of `convergenceDiagnostics` (`'Rows'`, and `row`, `rows`, `chains_f` of
 its results), the fold labels of `bartmachine.crossValidate` (1, ..., `NumFolds`) and its `Best` (a point of the grid), the
-`class` of the diagnostics of a `MulticlassModel`, the subjects of the person-time records (`record_subject`) and
+`class` of the diagnostics of a `MulticlassModel` and of the predictions of an ordinal model, the subjects of the person-time records (`record_subject`) and
 the positions in the grid of times (`record_time`). `NaN` marks none (the `left` and `split_feature` of a leaf). The depth of a node is a count,
 not an index: 0 at the root.
 

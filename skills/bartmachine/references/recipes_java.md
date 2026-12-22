@@ -61,6 +61,9 @@ String[] level = Arrays.stream(x1).limit(150).mapToObj(v -> v < 1.0 / 3 ? "low" 
 MulticlassModel multi = MulticlassModel.fit(train, Response.classes(level), options.toBuilder().numTrees(20).build(),
         MulticlassOptions.defaults(), run);
 assert Math.abs(Arrays.stream(multi.probabilities(test, 2).row(0)).sum() - 1) < 1e-9;
+assert multi.partialDependence(train, "x1", new double[] {0.1, 0.5, 0.9}, 2).get("low").rows() == 3; // Plots.partialDependence draws a panel per class
+assert multi.variableImportance(false).mean().length == multi.featureNames().size();   // the average share over the forests
+assert MulticlassModel.permutationTest(train, Response.classes(level), options, MulticlassOptions.defaults(), List.of("x1"), 4, run).pValue() > 0;
 ```
 
 ## 3. Tuning by cross-validation
@@ -117,6 +120,13 @@ if (c.rhat() > 1.05) {
     System.out.println("not converged: raise numBurnIn and numSamples");
 }
 System.out.print(chains.convergenceDiagnostics(train).text());                  // R's text; a MulticlassModel has it too
+System.out.println(chains.glance());                                            // size, fit and convergence; summaryValues() has R's summary() list
+AssumptionChecks noise = chains.checkAssumptionHomoskedasticity(train, HomoskedasticityOptions.defaults().withPermutations(19, 20).withSeed(1),
+        run);                                                                   // constant variance; noise.figure() is the plot
+System.out.println(noise.tests());                                              // small p-values: ExtendedOptions.heteroskedastic
+double[] inTime = IntStream.range(0, train.rows()).asDoubleStream().toArray();    // rows in time; also withGroups and withCoordinates
+System.out.println(chains.checkAssumptionIndependence(IndependenceOptions.defaults().withOrder(inTime).withTests("ljung_box", "durbin_watson"), run).tests());
+assert chains.checkAssumptionErrorNormality().test("shapiro_wilk").pValue() <= 1;
 ```
 
 ## 6. Partial dependence
@@ -193,4 +203,35 @@ double[] amount = IntStream.range(0, 150).mapToDouble(i ->
 WrapperModel hurdle = WrapperModel.fitHurdle(train, amount, options, WrapperOptions.defaults(), run);
 Results h = hurdle.hurdle(test, 0.95, null, false, 2);                          // mean = E(y | x) with intervals, prob_zero, positive_mean
 assert Arrays.stream(h.get("prob_zero")).allMatch(p -> 0 <= p && p <= 1);
+```
+
+## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+
+```java
+ExtendedOptions parts = ExtendedOptions.builder().linearCovariates("x3").randomIntercepts("g").build();  // the trees split on neither
+ExtendedModel mixed = ExtendedModel.fit(train, yTrain, options, parts, run);
+Results at = mixed.predict(test, 0.95, false, run);                             // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+double[] slope = mixed.linearPart().matrix("beta").columnMeans();               // of x3; random_intercepts are by mixed.groups()
+System.out.println(mixed.groups() + " " + slope[0] + " " + mixed.trees().featureNames());
+double[] logTime = Arrays.stream(time).map(Math::log).toArray();                // right censored: an accelerated failure time model
+boolean[] censored = new boolean[n];
+for (int i = 0; i < n; i++) {
+    censored[i] = event[i] == 0;
+}
+ExtendedModel aft = ExtendedModel.fit(x, Response.numeric(logTime), options, ExtendedOptions.builder().censored(censored).build(), run);
+Results curves = aft.aftSurvival(test, new double[] {5, 10, 20}, true, Double.NaN, 0.95, false, run);  // names as eventCurves()
+ExtendedModel ordinal = ExtendedModel.fitOrdinal(train, level, List.of("low", "mid", "high"), options, ExtendedOptions.defaults(), run);
+assert ordinal.classify(test, run).length == test.rows();                       // also ordinal.cutpoints() and class_probs of predict()
+```
+
+## 13. Bayesian causal forests
+
+R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
+
+```java
+BartOptions muOptions = BcfModel.defaultOptions().toBuilder().numTrees(50).seed(1).numChains(2).build();  // R's defaults, not those of a plain model
+BcfModel bcf = BcfModel.fit(x, z, yObserved, muOptions, BcfOptions.defaults(), run);
+System.out.print(bcf.summaryText());                                            // R's print()
+Matrix estimates = bcf.results().matrix("estimates");                           // ATE, ATT, ATC by mean, sd, lower, upper
+assert bcf.causalEffects(test, null, 0.95, run).get("cate_mean").length == test.rows() && estimates.get(0, 2) < estimates.get(0, 3);
 ```

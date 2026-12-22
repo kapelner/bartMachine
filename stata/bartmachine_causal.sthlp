@@ -27,6 +27,7 @@ report what fails, and what works, at
 {synopt:{opt overlapcut(#)}}the cut of that rule; default 1 for sd and 0.05 for chisq{p_end}
 {synopt:{opt excludeflagged}}leave the units without overlap out of the averages{p_end}
 {synopt:{opt level(#)}}coverage of the intervals at fitting time and the default of {cmd:predict}, in percent; default the engine's (95){p_end}
+{synopt:{opt generate(stub)}}keep the results at the observations of the fit in new variables: see below{p_end}
 {synopt:{opt name(name)}}the name under which the model is kept; default {cmd:bartmachine}{p_end}
 {synopt:{opt threads(#)}}threads; default all processors{p_end}
 {synopt:{opt nolog}}no dots while the model is fitted{p_end}
@@ -52,12 +53,19 @@ and {helpb bartmachine_save} writes the file that they read. {helpb bartmachine_
 {pstd}
 The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bartmachine_use} shows it for a model from a file.{p_end}
 
+{pstd}
+{opt generate(stub)} makes the variables that R's {cmd:augment()} adds to the data: {it:stub}_fitted (the expected response under the treatment that the unit had), _mu_0 and
+_mu_1 (untreated and treated), _cate, _cate_sd, _cate_lower and _cate_upper (the effect of the unit) and _flagged (1 if it lacks overlap).{p_end}
+
 
 {title:Postestimation}
 
 {phang}{cmd:predict} {newvar}{cmd:, cate} (the default): the conditional average treatment effect of each observation{p_end}
 {phang}{cmd:predict} {it:lower upper}{cmd:, credible} [{opt level(#)}]: its credible interval{p_end}
 {phang}{cmd:predict} {newvar}{cmd:, mu0} and {cmd:, mu1}: the posterior mean of the response untreated and treated{p_end}
+{phang}{cmd:predict} {it:stub}{cmd:, draws}: the posterior draws of the effect of each observation, a variable per draw: {it:stub}1, {it:stub}2, ...{p_end}
+{phang}{helpb bartmachine_draws} with {opt effects} writes the draws of ATE, ATT and ATC, and {helpb bartmachine_summary} gives them with intervals of any level.{p_end}
+{phang}A model with {opt propensity()} needs {opt propensity(varname)} in {cmd:predict} too: the scores of the observations. {helpb bartmachine_bcf} fits Bayesian causal forests.{p_end}
 
 
 {title:Examples}

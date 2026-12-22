@@ -41,6 +41,8 @@ p_high = predict(classifier, Xte)
 level = [v < 1 / 3 ? "low" : v < 2 / 3 ? "mid" : "high" for v in X.x1]       # three classes: a multiclass model
 multi = fit(BartModel, Xtr, level[train]; seed = 1, num_trees = 20)
 @assert all(isapprox.(sum(class_probabilities(multi, Xte); dims = 2), 1))
+println(var_importance(multi).mean)                                          # which features split; plot_var_importance draws it
+averages = partial_dependence(multi, Xtr, "x1", [0.2, 0.8])                  # values x draws x classes; plot_partial_dependence(...; classes) draws it
 ```
 
 ## 3. Tuning by cross-validation
@@ -88,6 +90,15 @@ c = convergence(chains)                # R-hat and effective sample sizes
 println(c)
 c.rhat > 1.05 && println("not converged: raise num_burn_in and num_samples")
 println(convergence_diagnostics(chains, Xtr).text)    # R's text; a model of three or more classes has it too
+```
+
+The assumptions about the noise (R's `check_assumption_*()`), where a small p-value speaks against them, and the numbers of R's `summary()`, `tidy()` and `glance()`:
+
+```julia
+println(check_assumption_homoskedasticity(chains, Xtr; num_permutations = 19, seed = 1).table)          # constant variance; a table of Tables.jl
+println(check_assumption_independence(chains; groups = Xtr.g, bart_permutations = 19, seed = 1).table)  # also order and coordinates
+println(check_assumption_error_normality(chains).table.p_value)
+println(summary_values(chains).rmse, " ", glance(chains).r_squared, " ", tidy(chains).term[1])
 ```
 
 ## 6. Partial dependence
@@ -151,4 +162,27 @@ amount = [rand(rng) < 1 / (1 + exp(-2 * (2x - 1))) ? exp(1 + x2 + 0.5 * randn(rn
 hurdle = fit_hurdle(Xtr, amount[train]; seed = 1, num_trees = 50)
 hp = hurdle_predictions(hurdle, Xte)                 # E(y | x) with intervals, prob_zero, the positive mean
 @assert all(0 .<= hp.prob_zero .<= 1)
+```
+
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
+
+R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
+
+```julia
+grouped = fit_extended(Xtr, y[train]; linear_covariates = ["x2"], random_intercepts = "g", seed = 1, num_trees = 50)
+println(vec(mean(linear_part(grouped).beta; dims = 1)))        # the coefficient of x2; also random_intercepts and tau_sq
+ep = extended_predictions(grouped, Xte)                        # mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+@assert all(ep.prediction_lower .<= ep.lower)
+aft = fit_extended(X, log.(obs_time); censored = event .== 0, seed = 1, num_trees = 50)      # an accelerated failure time model
+@assert size(aft_survival(aft, Xte, [5, 10, 20]).survival_mean) == (3, length(test))
+ordered = fit_ordinal(Xtr, level[train], ["low", "mid", "high"]; seed = 1, num_trees = 50)   # the levels from the lowest to the highest
+@assert all(isapprox.(sum(class_probabilities(ordered, Xte); dims = 2), 1)) && size(cutpoints(ordered), 2) == 2
+```
+
+## 13. A Bayesian causal forest
+
+```julia
+forest = fit_bcf(X, z, y_obs; seed = 1, num_trees = 50, num_effect_trees = 20, num_burn_in = 250)   # R's bart_machine_bcf; defaults: 200 and 50 trees, 500
+println(model_summary(forest).estimates)                       # ATE, ATT, ATC by mean, sd, lower, upper
+@assert length(causal_effects(forest, Xte).cate_mean) == length(test)
 ```

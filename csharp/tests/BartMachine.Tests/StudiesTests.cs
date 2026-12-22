@@ -14,8 +14,26 @@ public class StudiesTests
 {
     private const int Threads = 2;
     private static readonly string Folder = Path.Combine(Reference.Root(), "studies");
-    private static readonly Dictionary<string, string[]> Texts = File.ReadAllText(Path.Combine(Folder, "messages.txt")).TrimEnd('\n').Split("== ")
-        .Skip(1).Select(t => t.TrimEnd('\n').Split('\n')).ToDictionary(t => t[0], t => t[1..]);
+    private static readonly Dictionary<string, string[]> Texts = TextsOf(Path.Combine(Folder, "messages.txt"));
+
+    /// <summary>The lines after every "== name" of a file of texts.</summary>
+    internal static Dictionary<string, string[]> TextsOf(string file)
+    {
+        var texts = new Dictionary<string, List<string>>();
+        List<string> lines = [];
+        foreach (string line in File.ReadAllLines(file))
+        {
+            if (line.StartsWith("== ", StringComparison.Ordinal))
+            {
+                texts[line[3..]] = lines = [];
+            }
+            else
+            {
+                lines.Add(line);
+            }
+        }
+        return texts.ToDictionary(t => t.Key, t => t.Value.ToArray());
+    }
 
     /// <summary>The numbers of one file, and which of them were not compared yet.</summary>
     private sealed class Expected(string kind)
@@ -51,7 +69,7 @@ public class StudiesTests
     private static void SameText(string name, string text) => Assert.Equal(Texts[name], Regex.Replace(text, "^Warning: ", "").TrimEnd('\n').Split('\n'));
 
     /// <summary>What the action prints to the standard output and to the standard error.</summary>
-    private static (string Out, string Error) Printed(Action action)
+    internal static (string Out, string Error) Printed(Action action)
     {
         (TextWriter output, TextWriter error) = (Console.Out, Console.Error);
         using StringWriter toOut = new() { NewLine = "\n" }, toError = new() { NewLine = "\n" };
@@ -226,7 +244,7 @@ public class StudiesTests
         Assert.Empty(expected.Left);
     }
 
-    private sealed class Shares(double stopAt = 2) : IProgress<double>
+    internal sealed class Shares(double stopAt = 2) : IProgress<double>
     {
         public List<double> All { get; } = [];
 
@@ -254,9 +272,9 @@ public class StudiesTests
         Assert.Empty(error);
         BartOptions all = r.Options with { NumTrees = 7, DispersedStarts = true, Thin = 2, NumCuts = 20, SigSqEst = regression ? 2 : null };
         SameText(kind + ".fit_all", Printed(() => Bart.Fit(r.Data, r.Response, all, Threads, verbose: true).Dispose()).Out);
-        SameText(kind + ".cv", Printed(() => BartModel.FitCv(r.Data, r.Response, r.Options, Grid(regression), Threads, verbose: true).Dispose()).Out);
+        CvText(r, Grid(regression), kind + ".cv");
         CvOptions random = More(regression) with { Search = CvSearch.Random, SearchBudget = 3 };
-        SameText(kind + ".cv_random", Printed(() => Bart.FitCv(r.Data, r.Response, r.Options, random, Threads, verbose: true).Dispose()).Out);
+        CvText(r, random, kind + ".cv_random");
         Assert.Equal(("", ""), Printed(() =>
         {
             BartModel.Fit(r.Data, r.Response, r.Options, Threads).Dispose();
@@ -278,6 +296,22 @@ public class StudiesTests
             Response named = Response.Classes(r.Response.Values.Select(v => v == 1 ? "yes" : "no"));
             Assert.Contains("where \"yes\" is considered the target level", Printed(() => BartModel.Fit(r.Data, named, r.Options, Threads, verbose: true).Dispose()).Out);
         }
+    }
+
+    /// <summary>The settings, the chosen one and then the messages of a fit with it.</summary>
+    private static void CvText(Reference r, CvOptions cv, string name)
+    {
+        BartOptions best = r.Options;
+        string text = Printed(() =>
+        {
+            using CvFit<ISavedModel> fit = Bart.FitCv(r.Data, r.Response, r.Options, cv, Threads, verbose: true);
+            double First(string column) => fit.CvStats.Vector(column)[0];
+            best = best with { NumTrees = (int)First("num_trees"), K = First("k"), Alpha = First("alpha"), NumCuts = double.IsNaN(First("num_cuts")) ? 0 : (int)First("num_cuts") };
+            best = r.Response.Labels == null ? best with { Nu = First("nu"), Q = First("q") } : best;
+        }).Out;
+        string chosen = Printed(() => BartModel.Fit(r.Data, r.Response, best, Threads, verbose: true).Dispose()).Out;
+        Assert.EndsWith(chosen, text);
+        SameText(name, text[..^chosen.Length]);
     }
 
     [Fact]
@@ -311,8 +345,11 @@ public class StudiesTests
             Assert.Null(fit.CvTrials);
         }
         Assert.Empty(expected.Left);
-        SameText("multiclass.cv", Printed(() => MulticlassModel.FitCv(data, y, options, null, cv, Threads, verbose: true).Dispose()).Out);
-        SameText("multiclass.fit", Printed(() => Bart.Fit(data, y, options, Threads, verbose: true).Dispose()).Out);
+        string chosen = Printed(() => Bart.Fit(data, y, options, Threads, verbose: true).Dispose()).Out;
+        SameText("multiclass.fit", chosen);
+        string text = Printed(() => MulticlassModel.FitCv(data, y, options, null, cv, Threads, verbose: true).Dispose()).Out;
+        Assert.EndsWith(chosen, text);
+        SameText("multiclass.cv", text[..^chosen.Length]);
         var extra = new BartData { { "x1", new double[1] }, { "x2", new double[1] }, { "g", new[] { "zebra" } }, { "extra", new double[1] } };
         using (MulticlassModel model = MulticlassModel.Fit(data, y, options, null, Threads))
         {

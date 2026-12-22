@@ -16,9 +16,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 /**
  * A fitted model: draws from the posterior distribution of a sum of trees. It can be used by several threads at once.
@@ -138,10 +140,7 @@ public final class BartModel implements SavedModel {
         }
         MemorySegment[] model = new MemorySegment[1];
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
-            if (run.verbose()) {
-                MemorySegment target = response.isClassification() ? arena.allocateFrom(response.classLabels().positive()) : MemorySegment.NULL;
-                Native.message((buffer, size) -> (int) Native.FIT_MESSAGES.invokeExact(table, o, target, 0, buffer, size));
-            }
+            printFitMessages(table, o, response, run, arena);
             MemorySegment out = arena.allocate(ADDRESS);
             Native.call(() -> (int) Native.FIT.invokeExact(table, y, o, run.numThreads(), stub, MemorySegment.NULL, out), progress);
             model[0] = out.get(ADDRESS, 0);
@@ -183,9 +182,21 @@ public final class BartModel implements SavedModel {
             } finally {
                 copied = Results.take(found);
             }
-            result.add(CvFit.of(model, copied));
+            CvFit<BartModel> fit = CvFit.of(model, copied);
+            if (run.verbose()) { // R's order: the settings, the chosen one, the messages of its model
+                BartOptions.setBest(o, fit.cvStats(), !response.isClassification());
+                printFitMessages(table, o, response, run, arena);
+            }
+            result.add(fit);
         });
         return result.get(0);
+    }
+
+    private static void printFitMessages(MemorySegment table, MemorySegment options, Response response, RunOptions run, Arena arena) {
+        if (run.verbose()) {
+            MemorySegment target = response.isClassification() ? arena.allocateFrom(response.classLabels().positive()) : MemorySegment.NULL;
+            Native.message((buffer, size) -> (int) Native.FIT_MESSAGES.invokeExact(table, options, target, 0, buffer, size));
+        }
     }
 
     /**
@@ -900,6 +911,153 @@ public final class BartModel implements SavedModel {
                 training.use(run);
             }
             return result[0];
+        });
+    }
+
+    /**
+     * R's {@code check_assumption_homoskedasticity()}: tests whether the noise has the same variance everywhere. {@code breusch_pagan} sees a variance
+     * that changes linearly with the predictors, {@code white} one that changes with the mean, and {@code bart}, a permutation test of a BART model of
+     * the squared residuals, one that depends on the predictors in any way. The result has R's plot, the residuals against the
+     * fitted values, unless {@link HomoskedasticityOptions#withPlot} turns it off. If a test rejects, {@link ExtendedOptions.Builder#heteroskedastic} may give better intervals.
+     *
+     * <p>Only for a regression that was fitted in this program, not for one that was loaded.
+     *
+     * @param training the data the model was fitted to
+     * @param options the tests and their settings
+     * @param run the number of threads and the progress function
+     * @return the tests and the residuals
+     */
+    public AssumptionChecks checkAssumptionHomoskedasticity(DataTable training, HomoskedasticityOptions options, RunOptions run) {
+        AssumptionChecks checks = use(model -> {
+            AssumptionChecks[] result = new AssumptionChecks[1];
+            training.use((table, arena) -> {
+                MemorySegment tests = AssumptionChecks.codes(options.tests(), arena);
+                MemorySegment seed = AssumptionChecks.seed(options.seed(), arena);
+                Native.ProgressCall progress = Native.ProgressCall.of(run);
+                MemorySegment stub = Native.ProgressCall.stub(progress, arena);
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.CHECK_HOMOSKEDASTICITY.invokeExact(model, table, tests, options.tests().size(), options.numFolds(),
+                        options.numPermutations(), options.numTrees(), seed, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+                result[0] = AssumptionChecks.of(Results.take(out.get(ADDRESS, 0)));
+            });
+            return result[0];
+        });
+        return options.plot() ? checks.withResidualPlot(options.heteroPlot().equals("yhats")) : checks;
+    }
+
+    /**
+     * R's {@code check_assumption_independence()}: tests whether the noise of different rows is independent, along an order of the rows, groups of them or
+     * their places. If a test rejects: for groups, fit with {@link ExtendedOptions.Builder#randomIntercepts}; for an order or places, add them to the
+     * predictors.
+     *
+     * <p>Only for a regression that was fitted in this program, not for one that was loaded.
+     *
+     * @param options the structures, the tests and their settings
+     * @param run the number of threads and the progress function
+     * @return the tests and the residuals
+     */
+    public AssumptionChecks checkAssumptionIndependence(IndependenceOptions options, RunOptions run) {
+        return use(model -> {
+            int n = numRows();
+            sameRows("the order", options.order == null ? n : options.order.length, n);
+            sameRows("the groups", options.groups == null ? n : options.groups.length, n);
+            sameRows("the coordinates", options.coordinates == null ? n : options.coordinates.rows(), n);
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment order = options.order == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, options.order);
+                MemorySegment groups = options.groups == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, options.groups);
+                MemorySegment at = options.coordinates == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, options.coordinates.toArray());
+                int numCoordinates = options.coordinates == null ? 0 : options.coordinates.columns();
+                MemorySegment tests = AssumptionChecks.codes(options.tests, arena);
+                MemorySegment seed = AssumptionChecks.seed(options.seed, arena);
+                Native.ProgressCall progress = Native.ProgressCall.of(run);
+                MemorySegment stub = Native.ProgressCall.stub(progress, arena);
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.CHECK_INDEPENDENCE.invokeExact(model, order, groups, at, numCoordinates, tests, options.tests.size(),
+                        options.maxLag, options.kNeighbors, options.numPermutations, options.bartPermutations, options.numTrees, seed, run.numThreads(),
+                        stub, MemorySegment.NULL, out), progress);
+                return AssumptionChecks.of(Results.take(out.get(ADDRESS, 0)));
+            }
+        });
+    }
+
+    /** n is 0 for a loaded model, which the engine refuses with its reason. */
+    private static void sameRows(String what, int length, int n) {
+        if (n > 0 && length != n) {
+            throw new IllegalArgumentException(what + " must have a value per training row, " + n + ", not " + length);
+        }
+    }
+
+    /**
+     * R's {@code check_assumption_error_normality()}: the Shapiro-Wilk test of the residuals and the t-test of their mean being zero, with R's
+     * plot, the normal QQ plot of the residuals. Only for a regression that was fitted in this program.
+     *
+     * @return the tests, the residuals and the figure
+     */
+    public AssumptionChecks checkAssumptionErrorNormality() {
+        return checkAssumptionErrorNormality(true);
+    }
+
+    /**
+     * {@link #checkAssumptionErrorNormality()} with or without the plot.
+     *
+     * @param plot whether the result has the figure
+     * @return the tests and the residuals
+     */
+    public AssumptionChecks checkAssumptionErrorNormality(boolean plot) {
+        AssumptionChecks checks = AssumptionChecks.of(results((model, out) -> (int) Native.CHECK_ERROR_NORMALITY.invokeExact(model, out)));
+        return plot ? checks.with(Plots.residualsQq(checks.residuals())) : checks;
+    }
+
+    /**
+     * The list that R's {@code summary()} returns, unrounded, for a class rule at probability 0.5.
+     *
+     * @return the numbers behind {@link #summary()}
+     */
+    public SummaryValues summaryValues() {
+        return summaryValues(0.5);
+    }
+
+    /**
+     * The list that R's {@code summary()} returns, unrounded.
+     *
+     * @param probRule classification: the probability above which the positive class is predicted
+     * @return the numbers behind {@link #summary(ClassLabels, double)}
+     */
+    public SummaryValues summaryValues(double probRule) {
+        return SummaryValues.of(classification ? "classification" : "regression",
+                results((model, out) -> (int) Native.SUMMARY_VALUES.invokeExact(model, probRule, out)));
+    }
+
+    /**
+     * R's {@code generics::glance()}: the size, fit and convergence of the model in one row.
+     *
+     * @return the row
+     */
+    public Glance glance() {
+        return summaryValues().glance();
+    }
+
+    /**
+     * R's {@code generics::tidy()}: how much the trees use every feature, the most used first.
+     *
+     * @param countTrees whether to count the trees that split on a feature (R's {@code type = "trees"}) instead of the splits
+     * @return a row per feature
+     */
+    public List<FeatureUse> tidy(boolean countTrees) {
+        double[] shares = inclusionProportions(countTrees);
+        int[][] counts = splitCounts(countTrees);
+        return IntStream.range(0, shares.length)
+                .mapToObj(j -> new FeatureUse(features.get(j), shares[j], Arrays.stream(counts).mapToLong(draw -> draw[j]).sum()))
+                .sorted(Comparator.comparingDouble(FeatureUse::inclusionProportion).reversed()).toList(); // stable: ties in the features' order
+    }
+
+    private Results results(CountCall call) {
+        return use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> call.run(model, out));
+                return Results.take(out.get(ADDRESS, 0));
+            }
         });
     }
 
