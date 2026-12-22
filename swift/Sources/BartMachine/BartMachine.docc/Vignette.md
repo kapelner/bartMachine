@@ -511,8 +511,6 @@ its last 50%, and so works even with a single chain. Its text is R's `print()` o
 print(try bartMachineFr.convergenceDiagnostics(training: xFr, threads: run.threads), terminator: "")
 ```
 
-```text
-```
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so R̂ is often above
 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of σ² shows their slow descent in the
@@ -553,8 +551,6 @@ for i in 0..<2 {
 }
 ```
 
-```text
-```
 
 The rows are σ² and the number of leaves. The R̂ of the number of leaves fell from 1.29 to 1.05 and that of σ² stayed at about 1.17 (1.18 without
 thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so thinning does not
@@ -739,8 +735,6 @@ let linearity = try Bart.linearityTest(x, y, options: options, numPermutations: 
 print("p_val = \(Report.signif(linearity.pValue, 7))")
 ```
 
-```text
-```
 
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest p value
 possible with 100 permutations, 1/101 < 0.01. So a linear model misses part of the relationship between the automobile features and the log price.

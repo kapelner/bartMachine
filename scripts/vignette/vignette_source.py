@@ -16,8 +16,9 @@ The source is Markdown with a few additions, so it still reads as a document on 
     <!-- end only -->            Every line outside such a region is in every language's vignette.
     {{go rust: text}}            inside a paragraph or list item: text for these languages alone (an API name, a clause); the others get nothing
     {{lang}}                     the language's value of the name in LANGUAGES below ("Go", "Rust", "Java")
-    <!-- output -->              where the runner puts what the code block above prints (a ```text block). assemble carries the block over
-                                 from the current vignette.md when the code above it is unchanged, else writes an empty one for the runner to fill
+    <!-- output -->              where the runner puts what the code block above prints (a ```text block, after a blank line in some languages).
+                                 assemble carries it over from the current vignette.md when the code above it is unchanged, else writes none:
+                                 the runner adds it
     <!-- generated -->           between the markers of a part that a runner copies in (the theory): carried over from the current vignette.md
 
 {{...}} is read in prose only, never in code blocks. assemble wraps paragraphs and list items at 150 characters; their line breaks in the source
@@ -178,10 +179,16 @@ def take_generated(units, fence):
         u = units[i]
         if u[0] == "code" and u[1][0] == "```" + fence:
             out.append(u)
-            if i + 1 < len(units) and units[i + 1][0] == "code" and units[i + 1][1][0] == "```text":
-                outs.setdefault(u[1], []).append(units[i + 1])
+            # the output: a ```text block right after the code, or after blank lines (Java, C#, PHP and Swift put one between); the blank lines
+            # belong to the output, as their runners write them only with one
+            j = i + 1
+            while j < len(units) and units[j] == ("line", ""):
+                j += 1
+            if j < len(units) and units[j][0] == "code" and units[j][1][0] == "```text":
+                if len(units[j][1]) > 2:  # an empty ```text block (an output never written) is no output
+                    outs.setdefault(u[1], []).append(units[i + 1:j + 1])
                 out.append(("line", OUTPUT))
-                i += 2
+                i = j + 1
                 continue
             i += 1
             continue
@@ -201,9 +208,10 @@ def put_generated(units, outs, parts, fence):
     for u in units:
         if u[0] == "code" and u[1][0] == "```" + fence:
             last_code = u[1]
-        if u == ("line", OUTPUT):
+        if u == ("line", OUTPUT):  # the output carried over, with its blank lines; none (the runner writes it) if the code changed
             carried = outs.get(last_code)
-            out.append(carried.pop(0) if carried else ("code", ("```text", "```")))
+            if carried:
+                out += carried.pop(0)
         elif u == ("line", GENERATED):
             out += parts.get(prev, [])
         else:

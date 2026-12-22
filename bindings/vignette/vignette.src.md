@@ -7,10 +7,9 @@
 <!-- smcl: {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...} -->
 <span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;</span> <span
 class="err">not yet tried in {{lang}} 14 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of
-`bartmachine_vignette.do` through the plugin that the ado files call, run with a stand-in for {{lang}}
-by `stata/tests/vignette_run.py`. The outputs of {{lang}}'s own commands (import, generate, summarize, regress, list, count, matrix list) were
-computed by that script in Python and are shown in a plain form, not in {{lang}}'s layout. Please report what fails, and what works,
-at <https://github.com/kapelner/bartMachine/issues>.
+`bartmachine_vignette.do` through the plugin that the ado files call, run with a stand-in for {{lang}} by `stata/tests/vignette_run.py`. The outputs
+of {{lang}}'s own commands (import, generate, summarize, regress, list, count, matrix list) were computed by that script in Python and are shown in a
+plain form, not in {{lang}}'s layout. Please report what fails, and what works, at <https://github.com/kapelner/bartMachine/issues>.
 <!-- end only -->
 <!-- only matlab -->
 # The vignette: bartMachine in {{lang}} and Octave
@@ -169,15 +168,14 @@ java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlan
 engine from {{go: {{lang}} through cgo.}} {{rust javascript: {{lang}}.}} {{java: {{lang}} through the Foreign Function and Memory API.}} {{csharp:
 {{lang}} through P/Invoke.}} {{php: {{lang}} through the FFI extension.}} {{erlang: {{lang}}, as a NIF on the dirty CPU schedulers.}} {{ruby: {{lang}}
 through a C++ extension.}} {{swift: {{lang}} through its C interface.}} {{python: {{lang}} through a compiled extension module.}} {{matlab: {{lang}}
-and Octave through a MEX file.}} {{stata: {{lang}}, as a plugin.}} Models are built, and
-everything computed from them, by the same code as in R: a model with a seed and a number of chains is the same, bit for bit, in every language.
-Beside the model itself bartMachine offers credible and prediction intervals, plots for checking convergence, variable importance with permutation
-tests and interaction detection, variable selection (Bleich et al. 2014), informed priors on the predictors, and missing values handled inside the
-trees (Kapelner and Bleich 2015).
+and Octave through a MEX file.}} {{stata: {{lang}}, as a plugin.}} Models are built, and everything computed from them, by the same code as in R: a
+model with a seed and a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and
+prediction intervals, plots for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich
+et al. 2014), informed priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).
 
 <!-- only stata -->
-[bartmachine](help:bartmachine) describes the commands of the {{lang}} package; it needs {{lang}} 14.1 or later. Run the do-file from the folder `stata` of a checkout of the repository, which has the data of R's vignette in
-`../bindings/vignette/data`.
+[bartmachine](help:bartmachine) describes the commands of the {{lang}} package; it needs {{lang}} 14.1 or later. Run the do-file from the folder
+`stata` of a checkout of the repository, which has the data of R's vignette in `../bindings/vignette/data`.
 <!-- end only -->
 <!-- only matlab -->
 The toolbox puts that engine behind {{lang}} functions, and runs in GNU Octave too. Data are numeric matrices, tables ({{lang}}) or structs with a
@@ -465,8 +463,7 @@ printed instead have a chain per thread on four threads {{go: (`onFourThreads`),
 (`$threads`),}} {{erlang: (`num_threads => 4`),}} {{ruby: (`num_threads: 4`),}} {{javascript: (`numThreads: 4`),}} {{swift: (`perThread`),}} {{python: (`num_threads=4`),}} {{matlab: (`'NumThreads', 4`),}} {{stata: (`threads(4)`),}} which is the same model, as R's summary mentions the chains only when they were set. {{go: `options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}} {{rust: The number of threads is otherwise whatever the machine allows:}} {{php: The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.}} {{erlang: `Options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}}
 
 <!-- only stata -->
-The Break key stops a fit. A machine that runs several programs with bartMachine at once should give
-each of them a thread or two.
+The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.
 <!-- end only -->
 <!-- only matlab -->
 Ctrl+C stops every long call, and a `'Progress'` function can report on it, or stop it by returning false. A model is a handle object; its trees are
@@ -705,7 +702,7 @@ options := func(seed int32, numChains int, changes ...func(o *bartmachine.Option
 onFourThreads := func(o *bartmachine.Options) { o.NumThreads = 4 }
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python stata -->
+<!-- only go rust java csharp erlang ruby javascript swift python stata -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -954,16 +951,14 @@ Every long call takes a `context.Context`: cancelling it, or a `Progress` functi
 A long call runs on a dirty scheduler and can be stopped by a flag (`bartmachine:new_stop/0`, `bartmachine:stop/1`) or by the death of the process
 that made it. A model may be shared by the processes of its node; its trees are freed by the garbage collector.
 <!-- end only -->
-<!-- only go rust java csharp erlang swift python -->
+<!-- only go rust csharp erlang python -->
 
 <!-- end only -->
 <!-- only csharp -->
 The first block sets the number of threads (`threads`, from `BARTMACHINE_THREADS`, else 4) and the folders of the data and of the figures:
 <!-- end only -->
 <!-- only java php swift -->
-```text
-bartMachine engine 2.3.0
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift -->
 
@@ -989,16 +984,10 @@ Every long call checks about ten times a second whether it should stop: a time l
 <!-- only java php swift -->
 The class labels of a model {{swift: (`ClassLabels`)}} and the order of the levels in {{report_confusion}} are explained in the section on
 classification.
-<!-- end only -->
-<!-- only java csharp php swift -->
 
 <!-- end only -->
 <!-- only csharp -->
-```text
-/home/kapelner/workspace/bartMachine/csharp/src/BartMachine/BartMachine.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json. [/home/kapelner/workspace/bartMachine/csharp/docs/VignetteRunner/VignetteRunner.csproj]
-/home/kapelner/workspace/bartMachine/csharp/src/BartMachine/BartMachine.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json.
-bartMachine engine 2.3.0
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go rust java php erlang ruby javascript python matlab stata -->
 # Features for regression
@@ -1612,7 +1601,9 @@ fmt.Println(x.NumRows(), "rows,", x.NumColumns(), "columns")
 <!-- only go rust erlang -->
 <!-- output -->
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only javascript -->
 <!-- helper -->
 ```js
@@ -1672,9 +1663,7 @@ console.log(bm.engineVersion(), Object.keys(X).length, "columns,", y.length, "ro
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-160 rows, 24 columns
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php javascript swift -->
 
@@ -1780,16 +1769,16 @@ if err != nil {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 The model is for regression because `classification` is not given. After its own header (the settings, and the $\hat{R}$ and effective sample sizes of
 the draws of $\sigma^2$), `bartmachine` prints R's summary of a model (what R prints for `bart_machine`), line for line, from the engine;
 `bartmachine` without a varlist shows it again:
 <!-- end only -->
 <!-- only swift -->
-```text
-BartModel(regression, 50 trees, 1000 draws, 41 features)
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript -->
 {{ruby: `BartMachine.default_options` lists the hyperparameters.}} The model is for regression because {{go ruby javascript: the response}} {{rust:
@@ -1815,9 +1804,7 @@ The block below defines `summary`, which prints it, and the $p$ value of the Sha
 `Fixed` with so many decimals; the next blocks use them:
 <!-- end only -->
 <!-- only java csharp php -->
-```text
-BartModel[regression, 50 trees, 1000 draws, 41 features]
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab stata -->
 
@@ -1983,29 +1970,11 @@ Console.Write(bartMachine.Summary());
 System.out.print(bartMachine.summary());
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-bartMachine v2.3.0 for regression
-
-training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
-
-sigsq est for y beforehand: 0.014 
-avg sigsq estimate after burn-in: 0.00756 
-split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
-
-in-sample statistics:
- L1 = 7.99 
- L2 = 0.64 
- rmse = 0.06 
- Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686 
-p-val for zero-mean noise: 0.98717 
-
-```
+<!-- output -->
 
 <!-- end only -->
 {{go rust java csharp php erlang ruby javascript swift python matlab: Line}} {{stata: In R's summary, line}} 3 gives the dimensions of the design
@@ -2170,16 +2139,11 @@ System.out.printf("L1_err %s%nL2_err %s%nrmse %s%nPseudoRsq %s%n", Report.signif
         Report.signif(oos[2], 7), Report.signif(oos[3], 7));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-L1_err 15.78809
-L2_err 2.656846
-rmse 0.1288615
-PseudoRsq 0.9141678
-```
+<!-- output -->
 
 <!-- end only -->
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). {{python:
@@ -2603,13 +2567,11 @@ System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.ro
         Report.round(cvOptions.q(), 2), cvOptions.numTrees());
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
-```
+<!-- output -->
 
 {{cv_errors}} holds the out-of-fold RMSE of every point of the grid.
 
@@ -2687,13 +2649,11 @@ System.out.printf("in sample: L1 %s, L2 %s, pseudo-R^2 %s%n", Report.round(inSam
         Report.round(inSample[3], 3));
 ```
 <!-- end only -->
-<!-- only java csharp php ruby javascript swift matlab -->
+<!-- only ruby javascript matlab -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-in sample: L1 7.3, L2 0.56, pseudo-R^2 0.982
-```
+<!-- output -->
 
 Out of sample, by 10-fold cross-validation with its settings:
 
@@ -2750,7 +2710,7 @@ System.out.printf("L1_err %s%nL2_err %s%nrmse %s%nPseudoRsq %s%n", Report.signif
         Report.signif(outOfSample[2], 7), Report.signif(outOfSample[3], 7));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -2759,12 +2719,7 @@ which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sam
 $\nu$, $q$, $m$, $\alpha$ and the RMSE) shows that the default wins:
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-L1_err 15.1241
-L2_err 2.38429
-rmse 0.122073
-PseudoRsq 0.922973
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift matlab -->
 
@@ -2936,12 +2891,11 @@ System.out.println(lowest.keySet().stream().map(String::valueOf).collect(Collect
 System.out.println(lowest.values().stream().map(e -> Report.signif(e, 7)).collect(Collectors.joining(" ")));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-0.5      0.95
-0.136275 0.1283312
-```
+<!-- output -->
 
 <!-- end only -->
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
@@ -3067,11 +3021,11 @@ double[] firstSeven = bartMachineCv.predict(xFrame.rows(0, 7).table());
 System.out.println(Arrays.stream(firstSeven).mapToObj(v -> Report.round(v, 6)).collect(Collectors.joining(" ")));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-9.487417 9.773217 9.801512 10.050428 9.673369 9.693852 9.90826
-```
+<!-- output -->
 
 New data are matched to the training columns by name, and their factors by the names of the levels.
 
@@ -3086,8 +3040,8 @@ New data are matched to the training columns by name, and their factors by the n
 BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
 Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
 `check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics`. This section takes them in turn on the model of the automobile
-data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model
-enough?*{{ruby javascript python matlab stata: , below}}{{go rust java csharp php erlang swift: , in *Tests*}}.)
+data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model enough?*,
+{{go rust java csharp php erlang swift: in *Tests*.)}} {{ruby javascript python matlab stata: below.)}}
 
 <!-- only swift -->
 #### Mean-zero and normal noise
@@ -3099,21 +3053,22 @@ enough?*{{ruby javascript python matlab stata: , below}}{{go rust java csharp ph
 <!-- only go rust java csharp php erlang ruby javascript swift -->
 Whether the noise has mean zero is the $t$-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a
 plot of the residuals against the fitted {{go rust java php erlang ruby javascript: values;}} {{csharp: values, which `Plots.Residuals` draws, as R's
-`check_assumption_error_normality` and `check_assumption_homoskedasticity` do;}} {{swift: values (`Plots.residuals`);}} the {{go rust java php erlang ruby javascript swift: title of the first
-has}} {{csharp: block prints}} the $p$ value of the Shapiro-Wilk test. The figures of the {{go java csharp php javascript swift: package}} {{rust:
-crate}} {{erlang: application}} {{ruby: gem}} are drawn by the engine, as those of R; here they are saved as PNG files {{go: beside this page (in
-`docs/vignette`):}} {{rust: (the copies beside this page were compressed afterwards by `docs/vignette_tool.py figures`, as the engine writes PNG files
-without compression; the pixels are the same):}} {{java: beside this page (in `docs/vignette-figures`). `Plots.residuals` draws both, as R's
-`check_assumption_error_normality` and `check_assumption_homoskedasticity` do:}} {{csharp php: beside this page (in `docs/vignette-figures`):}} {{erlang: beside this page (in
-`guides/vignette`):}} {{ruby: beside this page (in `guide/images`):}} {{javascript: beside this page (in `docs/images`). `bm.plots.errorAssumptions`
-draws both, as R's `check_assumption_error_normality` and `check_assumption_homoskedasticity` do:}} {{swift: in the catalog's `Resources`:}}
+`check_assumption_error_normality` and `check_assumption_homoskedasticity` do;}} {{swift: values (`Plots.residuals`);}} the {{go rust java php erlang
+ruby javascript swift: title of the first has}} {{csharp: block prints}} the $p$ value of the Shapiro-Wilk test. The figures of the {{go java csharp
+php javascript swift: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} are drawn by the engine, as those of R; here they are saved as
+PNG files {{go: beside this page (in `docs/vignette`):}} {{rust: (the copies beside this page were compressed afterwards by
+`docs/vignette_tool.py figures`, as the engine writes PNG files without compression; the pixels are the same):}} {{java: beside this page (in
+`docs/vignette-figures`). `Plots.residuals` draws both, as R's `check_assumption_error_normality` and `check_assumption_homoskedasticity` do:}}
+{{csharp php: beside this page (in `docs/vignette-figures`):}} {{erlang: beside this page (in `guides/vignette`):}} {{ruby: beside this page (in
+`guide/images`):}} {{javascript: beside this page (in `docs/images`). `bm.plots.errorAssumptions` draws both, as R's
+`check_assumption_error_normality` and `check_assumption_homoskedasticity` do:}} {{swift: in the catalog's `Resources`:}}
 <!-- end only -->
 <!-- only python matlab stata -->
 Whether the noise has mean zero is the $t$-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a
 plot of the residuals against the fitted values; the title of the first has the $p$ value of the Shapiro-Wilk test. {{python:
-`plot_error_assumptions`}} {{matlab: `plotErrorAssumptions`}} {{stata: [`bartmachine_graph`](help:bartmachine_graph)}} draws {{python: both (the plots of R's
-`check_assumption_error_normality` and `check_assumption_homoskedasticity`). The figures of the package are described by the engine, as those of R,
-and drawn here by matplotlib:}} {{matlab: both (the plots of R's `check_assumption_error_normality` and `check_assumption_homoskedasticity`):}}
+`plot_error_assumptions`}} {{matlab: `plotErrorAssumptions`}} {{stata: [`bartmachine_graph`](help:bartmachine_graph)}} draws {{python: both (the plots
+of R's `check_assumption_error_normality` and `check_assumption_homoskedasticity`). The figures of the package are described by the engine, as those
+of R, and drawn here by matplotlib:}} {{matlab: both (the plots of R's `check_assumption_error_normality` and `check_assumption_homoskedasticity`):}}
 {{stata: them:}}
 <!-- end only -->
 
@@ -3214,7 +3169,9 @@ func SavePNG(name string, figure *bartmachine.Figure, err error, width, height i
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only javascript -->
 ![Error assumptions](images/error_assumptions.png)
 <!-- end only -->
@@ -3222,9 +3179,7 @@ func SavePNG(name string, figure *bartmachine.Figure, err error, width, height i
 ![Checks of the errors](images/vignette_error_assumptions.png)
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-Shapiro-Wilk p = 0.05
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go -->
 ```go
@@ -3255,9 +3210,8 @@ SavePNG("residuals.png", figure, err, 800, 600)
 
 <!-- end only -->
 The Shapiro-Wilk test just rejects normality at the 5% level ($p = {{go rust java erlang ruby javascript python matlab stata: 0.049$);}} {{csharp php
-swift: 0.05$);}} the QQ-plot shows a mild departure, mostly in the lower tail. {{csharp swift: The dashed line of the QQ-plot passes through the
-quartiles, as R's `qqline` does.}} R's `check_assumption_error_normality` returns the Shapiro-Wilk test and the $t$-test of mean zero as a data frame.
-(R's `check_bart_error_assumptions`, which drew both plots before 2.3.0, still works, with a warning.)
+swift:
+0.05$);}} the QQ-plot shows a mild departure, mostly in the lower tail. {{csharp swift: The dashed line of the QQ-plot passes through the quartiles, as R's `qqline` does.}} R's `check_assumption_error_normality` returns the Shapiro-Wilk test and the $t$-test of mean zero as a data frame. (R's `check_bart_error_assumptions`, which drew both plots before 2.3.0, still works, with a warning.)
 
 <!-- only swift -->
 #### Constant variance
@@ -3271,7 +3225,8 @@ every kind of non-constant variance. R's `check_assumption_homoskedasticity` dra
 for a different kind: Koenker's studentized form of the Breusch-Pagan test (the least-squares regression of the squared residuals on the predictors),
 the special form of White's test (the same with the fitted values and their squares in place of the predictors), and a permutation test of a BART
 model of the squared residuals on the predictors, which sees variance that depends on the predictors in any way. On the automobile data none of them
-finds evidence against constant variance in R's vignette ($p = 0.071$, $0.56$ and $0.49$). The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not have these tests yet.
+finds evidence against constant variance in R's vignette ($p = 0.071$, $0.56$ and $0.49$). The {{go java csharp php javascript swift python stata:
+package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not have these tests yet.
 
 <!-- only swift -->
 #### Independence of the rows
@@ -3281,12 +3236,13 @@ finds evidence against constant variance in R's vignette ($p = 0.071$, $0.56$ an
 <!-- end only -->
 
 BART assumes that the noise of different rows is independent. That cannot be tested in general: it needs the structure along which rows could depend
-on each other, which only the user knows. R's `check_assumption_independence` takes three kinds: an order (the Ljung-Box test of the
-autocorrelation of the residuals and the Durbin-Watson statistic), groups (the intraclass correlation of the residuals) and coordinates (Moran's I on
-the nearest neighbours of each row), and for each also compares a BART model of the residuals on that structure with models of permuted residuals.
-The automobile data have no order, but cars of the same body style could share something that the predictors miss; with the body style as the
-groups, R's vignette finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores of students of 30 schools, on which both tests
-reject, and a random intercept for each school predicts much better. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not have these tests yet.
+on each other, which only the user knows. R's `check_assumption_independence` takes three kinds: an order (the Ljung-Box test of the autocorrelation
+of the residuals and the Durbin-Watson statistic), groups (the intraclass correlation of the residuals) and coordinates (Moran's I on the nearest
+neighbours of each row), and for each also compares a BART model of the residuals on that structure with models of permuted residuals. The automobile
+data have no order, but cars of the same body style could share something that the predictors miss; with the body style as the groups, R's vignette
+finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores of students of 30 schools, on which both tests reject, and a random
+intercept for each school predicts much better. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang:
+application}} {{ruby: gem}} {{matlab: toolbox}} does not have these tests yet.
 
 <!-- only ruby javascript python matlab stata -->
 ### Is a linear model enough?
@@ -3298,12 +3254,12 @@ R's vignette has this test among its *Tests*, as it is not an assumption of BART
 The {{ruby: gem}} {{javascript python: package}} {{matlab: toolbox}} can also check an assumption of the *linear* model: that the response is a linear
 function of the predictors. R's `linearity_test`, {{linearity_test}} here, fits a linear model, builds a model of its residuals and compares its fit
 with that of models of null draws of the residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not
-permutations but sign flips: each residual keeps its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random
-sign, and the regression on the design is taken once more. If the noise is independent and symmetric about 0, a random sign does not change its
+permutations but sign flips: each residual keeps its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign,
+and the regression on the design is taken once more. If the noise is independent and symmetric about 0, a random sign does not change its
 distribution, whatever its variance, so the test keeps its level when the noise has unequal variances, which permuting the residuals does not (the
-wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise
-again (Davidson and Flachaire 2008), and the second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane
-1983); without it the null models fitted the linear trend that the draws had, and the test was conservative.
+wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again
+(Davidson and Flachaire 2008), and the second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983);
+without it the null models fitted the linear trend that the draws had, and the test was conservative.
 <!-- end only -->
 <!-- only stata -->
 The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
@@ -3368,15 +3324,15 @@ None of the 100 models of null draws predicted them as well as the model of the 
 ### Convergence
 <!-- end only -->
 
-BART also needs its Gibbs sampler to converge. {{go rust java csharp php erlang ruby javascript swift matlab stata: R's}} `plot_convergence_diagnostics`
-draws {{python: the}} four {{go java csharp php swift stata: plots; the package has each of them:}} {{rust: plots; the crate has each of them:}}
-{{erlang: plots; the application has each of them:}} {{ruby: plots, and so does `BartMachine::Plots.convergence_diagnostics`:}} {{javascript: plots;
-`bm.plots.convergenceDiagnostics` draws them in one figure:}} {{python: plots of R's:}} {{matlab: plots, and so does `plotConvergenceDiagnostics`:}}
-the draws of $\sigma^2$ by iteration {{go rust java csharp php erlang ruby javascript swift python stata: (the}} {{matlab: (top left: the}} burn-in of
-the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted Metropolis-Hastings proposals in each
-iteration {{go rust java csharp php erlang ruby javascript swift python stata: (a color per chain),}} {{matlab: (top right),}} and the average number
-of nodes and the average depth of the trees in each kept {{go rust java csharp php erlang ruby javascript swift python stata: draw:}} {{matlab: draw
-(bottom):}}
+BART also needs its Gibbs sampler to converge. {{go rust java csharp php erlang ruby javascript swift matlab stata: R's}}
+`plot_convergence_diagnostics` draws {{python: the}} four {{go java csharp php swift stata: plots; the package has each of them:}} {{rust: plots; the
+crate has each of them:}} {{erlang: plots; the application has each of them:}} {{ruby: plots, and so does
+`BartMachine::Plots.convergence_diagnostics`:}} {{javascript: plots; `bm.plots.convergenceDiagnostics` draws them in one figure:}} {{python: plots of
+R's:}} {{matlab: plots, and so does `plotConvergenceDiagnostics`:}} the draws of $\sigma^2$ by iteration {{go rust java csharp php erlang ruby
+javascript swift python stata: (the}} {{matlab: (top left: the}} burn-in of the first chain, then the kept draws of each chain, with their average and
+a 95% band), the share of accepted Metropolis-Hastings proposals in each iteration {{go rust java csharp php erlang ruby javascript swift python
+stata: (a color per chain),}} {{matlab: (top right),}} and the average number of nodes and the average depth of the trees in each kept {{go rust java
+csharp php erlang ruby javascript swift python stata: draw:}} {{matlab: draw (bottom):}}
 
 <!-- only stata -->
 ```stata
@@ -3653,12 +3609,11 @@ System.out.printf("%d chains of %d post burn-in draws each, started from trees d
 System.out.printf("  sigsq       R-hat %.3f  ESS bulk %d  ESS tail %d%n", fr.rhat(), Math.round(fr.essBulk()), Math.round(fr.essTail()));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-4 chains of 250 post burn-in draws each, started from trees drawn from the prior
-  sigsq       R-hat 1.177  ESS bulk 16  ESS tail 42
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
@@ -3670,8 +3625,9 @@ mean of its last 50%, and so works even with a single chain. Its text is R's `pr
 <!-- only stata -->
 R's `bart_machine_convergence_diagnostics` computes the same for the number of leaves of the sum of trees in each iteration and for the posterior
 draws of $f(\mathbf{x})$ at 50 evenly spaced training rows, and for each quantity the largest Geweke $|z|$ over the chains, a within-chain test that
-compares the mean of the first 10% of a chain's draws with the mean of its last 50%. In {{lang}}, {{convergence_diagnostics}} after a fit prints the
-same text as R. In R's vignette the $\hat{R}$ of the number of leaves is 1.288, and that of $f(\mathbf{x})$ up to 1.790.
+compares the mean of the first 10% of a chain's draws with the mean of its last 50%. In {{lang}},
+[`bartmachine_convergence`](help:bartmachine_convergence) after a fit prints the same text as R. In R's vignette the $\hat{R}$ of the number of leaves
+is 1.288, and that of $f(\mathbf{x})$ up to 1.790.
 <!-- end only -->
 
 <!-- only matlab -->
@@ -3955,11 +3911,11 @@ System.out.printf("sigsq: rhat %s ess_bulk %s ess_tail %s%n", Report.round(thin.
         Report.round(thin.essTail(), 2));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-sigsq: rhat 1.17 ess_bulk 16.2 ess_tail 68.51
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
@@ -4084,13 +4040,18 @@ for (int i = 0; i < 2; i++) {
 <!-- output -->
 
 <!-- end only -->
-{{go rust java csharp php erlang ruby javascript swift python matlab: The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the
-number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about 1.17 (1.18 without thinning), and the effective sample sizes rose
-(from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so thinning does not replace a longer burn-in.}} {{stata:
-$\hat{R}$ hardly changed (from 1.18 to 1.17), though the tail effective sample size rose from 42 to 69, with the same 1,000 draws (in R's vignette
-the $\hat{R}$ of the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and thinning does not replace a longer burn-in.}} With
-{{num_warm_start}}, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn
+<!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
+The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
+1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
+thinning does not replace a longer burn-in. With {{num_warm_start}}, the first 5 burn-in iterations instead draw every tree from the root down,
+scoring the split values of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
+<!-- end only -->
+<!-- only stata -->
+$\hat{R}$ hardly changed (from 1.18 to 1.17), though the tail effective sample size rose from 42 to 69, with the same 1,000 draws (in R's vignette the
+$\hat{R}$ of the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and thinning does not replace a longer burn-in. With
+`warmstart(5)`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn
 2023), which can be a much faster way to a good start.
+<!-- end only -->
 
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 ## Credible intervals and prediction intervals
@@ -4291,7 +4252,7 @@ Intervals credible = bartMachineCv.credibleIntervals(row100, 0.95);
 System.out.println("ci_lower ci_upper\n" + Report.round(credible.lower()[0], 2) + " " + Report.round(credible.upper()[0], 2));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby swift python matlab stata -->
+<!-- only go rust erlang ruby python matlab stata -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -4307,10 +4268,7 @@ io:format("~s~n", [Ends(PI100, 2)]).
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-ci_lower ci_upper
-8.75 8.99
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only rust -->
@@ -4353,7 +4311,7 @@ Intervals prediction = bartMachineCv.predictionIntervals(row100, 0.95);
 System.out.println("pi_lower pi_upper\n" + Report.round(prediction.lower()[0], 2) + " " + Report.round(prediction.upper()[0], 2));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift stata -->
+<!-- only go rust erlang stata -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -4361,10 +4319,7 @@ The prediction interval is wider, as it has the noise too. The {{lang}} package 
 [`bartmachine_draws`](help:bartmachine_draws) writes those of $\sigma^2$ and of the numbers of splits.
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-pi_lower pi_upper
-8.66 9.07
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift stata -->
 
@@ -4537,7 +4492,9 @@ long fCovered = IntStream.range(0, fTest.length).filter(i -> ci.lower()[i] <= fT
 System.out.println((double) fCovered / fTest.length);
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 ```stata
 predict pi_lo pi_hi, prediction
@@ -4568,9 +4525,7 @@ io:format("~s~n", [Show(Covered(Pred, YTest))]).
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-0.9733
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php javascript swift python matlab -->
 
@@ -4619,13 +4574,11 @@ long yCovered = IntStream.range(0, yTest.length).filter(i -> pred.lower()[i] <= 
 System.out.println((double) yCovered / yTest.length);
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift stata -->
+<!-- only go rust erlang stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-0.9705
-```
+<!-- output -->
 
 <!-- end only -->
 The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
@@ -5027,7 +4980,7 @@ fmt.Println(strings.Join(shares, " "))
 <!-- only go rust erlang python matlab stata -->
 <!-- R: 1487 -->
 <!-- end only -->
-<!-- only go rust java php erlang ruby javascript swift python matlab stata -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -5039,17 +4992,11 @@ Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).Orde
 ```
 <!-- end only -->
 <!-- only java php -->
-```text
-curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.045  
-```
-<!-- end only -->
-<!-- only java csharp php -->
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp swift -->
-```text
-curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.045
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java php -->
 R's vignette averages five {{java: models,}} {{php: models for these counts,}} the first of them the model itself; this package counts trees
@@ -5073,10 +5020,10 @@ R's vignette averages five {{java: models,}} {{php: models for these counts,}} t
 ## Tests
 <!-- end only -->
 
-R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one
-variable, a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship
-(`linearity_test`{{ruby javascript python matlab stata: , which this vignette runs above, with the checks of the residuals}}). (The checks of BART's
-own assumptions are in *Assumption checking*.)
+R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
+a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship {{go rust java
+csharp php erlang swift: (`linearity_test`).}} {{ruby javascript python matlab stata: (`linearity_test`, which this vignette runs above, with the
+checks of the residuals).}} (The checks of BART's own assumptions are in *Assumption checking*.)
 
 <!-- only swift -->
 #### Does a variable matter?
@@ -5284,7 +5231,9 @@ for (int t = 0; t < covariateSets.size(); t++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only python -->
 ```python
 fig, axes = plt.subplots(2, 2, figsize=(12, 9))
@@ -5293,12 +5242,7 @@ for ax, (name, test) in zip(axes.ravel(), tests.items()):
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-width: p = 0.980198
-body_style: p = 0.5247525
-top_10: p = 0.02970297
-omnibus: p = 0.00990099
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift python -->
 
@@ -5377,8 +5321,8 @@ R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test can
 {{java: `Bart.permutationTest` with `stopAlpha`.}} {{csharp: `Bart.PermutationTest` with `stopAlpha`.}} {{php: `Bart::permutationTest` with
 `stopAlpha`.}} {{erlang: `permutation_test/3` with `stop_alpha`.}} {{ruby: `BartMachine.permutation_test` with `stop_alpha:`.}} {{javascript:
 `bm.permutationTest` with `stopAlpha`.}} {{swift: `Bart.permutationTest` with `stopAlpha:`.}} {{python: `bm.permutation_test` with `stop_alpha`.}}
-{{matlab: `bartmachine.permutationTest` with `'StopAlpha'`.}} {{stata: `bartmachine_permtest` with `stopalpha()`.}} The tests above build all the
-null models, as R's vignette does.
+{{matlab: `bartmachine.permutationTest` with `'StopAlpha'`.}} {{stata: `bartmachine_permtest` with `stopalpha()`.}} The tests above build all the null
+models, as R's vignette does.
 
 <!-- only swift -->
 #### Is a linear model enough?
@@ -5390,8 +5334,8 @@ null models, as R's vignette does.
 
 The {{go java csharp php swift: package}} {{rust: crate}} {{erlang: application}} can also check an assumption of the *linear* model: that the
 response is a linear function of the predictors. {{linearity_test}}, R's `linearity_test`, fits a linear model, builds a model of its residuals and
-runs the test of all covariates of *Does a variable matter?* on that model: if the residuals can be predicted from the predictors, the relationship
-is not linear.
+runs the test of all covariates of *Does a variable matter?* on that model: if the residuals can be predicted from the predictors, the relationship is
+not linear.
 
 <!-- end only -->
 <!-- only erlang -->
@@ -5694,15 +5638,14 @@ func PDPlot(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table,
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only javascript -->
 ![horsepower](images/pd_horsepower.png) ![stroke](images/pd_stroke.png)
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-horsepower from 61.9 to 160: price from $9,394 to $11,577
-stroke from 2.64 to 3.58: price from $10,799 to $10,217
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go -->
 ```go
@@ -5731,12 +5674,11 @@ SavePNG("pd_stroke.png", figure, err, 800, 600)
 <!-- only go rust java csharp php erlang ruby swift -->
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python stata matlab -->
 Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear. {{python: `partial_dependence` returns the average for every posterior draw (values $\times$ draws), for custom plots; R's `prop_data`,
-a random share of the rows, is a subset of the rows here.}} {{matlab: `partialDependence` returns the average for every posterior draw (values $\times$ draws), for custom plots; R's `prop_data`, a random share of the rows, is a subset of the rows here.}}
-<!-- end only -->
+a random share of the rows, is a subset of the rows here.}} {{matlab: `partialDependence` returns the average for every posterior draw (values
+$\times$ draws), for custom plots; R's `prop_data`, a random share of the rows, is a subset of the rows here.}}
 
 <!-- only java csharp php swift -->
 The averages of every draw are {{java: the rows of `pd`}} {{csharp swift: in `pd`}} {{php: in
@@ -5900,30 +5842,11 @@ Console.Write(bartMachineMissing.Summary());
 System.out.print(bartMachineMissing.summary());
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-bartMachine v2.3.0 for regression
-
-Missing data feature ON
-training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
-
-sigsq est for y beforehand: 0.016 
-avg sigsq estimate after burn-in: 0.00879 
-split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
-
-in-sample statistics:
- L1 = 10.9 
- L2 = 0.95 
- rmse = 0.07 
- Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.22953 
-p-val for zero-mean noise: 0.94426 
-
-```
+<!-- output -->
 
 <!-- end only -->
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
@@ -6027,21 +5950,17 @@ fmt.Println(strings.Join(newFeatures, " "))
 <!-- only go rust erlang -->
 <!-- output -->
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only swift -->
-```text
-["engine_location_rear", "engine_type_rotor", "fuel_system_4bbl", "fuel_system_spfi", "M_normalized_losses", "M_bore", "M_stroke", "M_horsepower", "M_peak_rpm"]
-```
+<!-- output -->
 <!-- end only -->
 <!-- only csharp php -->
-```text
-engine_location_rear, engine_type_rotor, fuel_system_4bbl, fuel_system_spfi, M_normalized_losses, M_bore, M_stroke, M_horsepower, M_peak_rpm
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java -->
-```text
-[engine_location_rear, engine_type_rotor, fuel_system_4bbl, fuel_system_spfi, M_normalized_losses, M_bore, M_stroke, M_horsepower, M_peak_rpm]
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift -->
 
@@ -6174,7 +6093,9 @@ Intervals before = bartMachineMissing2.credibleIntervals(xStar.table(), 0.95);
 System.out.println("ci_lower ci_upper\n" + Report.round(before.lower()[0], 2) + " " + Report.round(before.upper()[0], 2));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 ```stata
 preserve
@@ -6196,10 +6117,7 @@ io:format("~s~n", [Ends(CIStarMissing, 2)]).
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-ci_lower ci_upper
-8.62 8.9
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift matlab -->
 
@@ -6254,14 +6172,11 @@ Intervals after = bartMachineMissing2.credibleIntervals(xStar.withMissing("curb_
 System.out.println("ci_lower ci_upper\n" + Report.round(after.lower()[0], 2) + " " + Report.round(after.upper()[0], 2));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift stata -->
+<!-- only go rust erlang stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-ci_lower ci_upper
-8.61 9.31
-```
+<!-- output -->
 
 <!-- end only -->
 To impute missing values instead, do so before fitting.
@@ -6277,11 +6192,10 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities,
-whatever the prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included,
-onto a few predictors, which raises the cutoffs until hardly anything is selected. {{stata:
-[`bartmachine_select`](help:bartmachine_select) applies them, and `bartmachine_graph select` draws the proportions and the cutoffs of the three
-rules.}} The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. {{stata: [`bartmachine_select`](help:bartmachine_select) applies them, and
+`bartmachine_graph select` draws the proportions and the cutoffs of the three rules.}} The models on permuted responses have one chain, as in R:
 
 <!-- only stata -->
 ```stata
@@ -6440,7 +6354,9 @@ SavePNG("var_selection.png", figure, err, 1200, 900)
 <!-- only go rust erlang -->
 <!-- output -->
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only matlab -->
 <!-- R: 1872 1882 1888 -->
 <!-- end only -->
@@ -6450,25 +6366,13 @@ vs.plot(num_plot=30).set_size_inches(12, 9)
 ```
 <!-- end only -->
 <!-- only swift -->
-```text
-local:      ["horsepower", "curb_weight", "city_mpg", "wheel_base", "width", "body_style_convertible", "engine_type_ohc", "engine_type_l"]
-global max: ["horsepower", "curb_weight"]
-global SE:  ["horsepower", "body_style_convertible"]
-```
+<!-- output -->
 <!-- end only -->
 <!-- only csharp php -->
-```text
-local:      horsepower, curb_weight, city_mpg, wheel_base, width, body_style_convertible, engine_type_ohc, engine_type_l
-global max: horsepower, curb_weight
-global SE:  horsepower, body_style_convertible
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java -->
-```text
-local:      [horsepower, curb_weight, city_mpg, wheel_base, width, body_style_convertible, engine_type_ohc, engine_type_l]
-global max: [horsepower, curb_weight]
-global SE:  [horsepower, body_style_convertible]
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift python matlab -->
 
@@ -6732,7 +6636,7 @@ func RMSE(prediction, y []float64) float64 {
 }
 ```
 <!-- end only -->
-<!-- only go java csharp php ruby javascript swift python matlab stata -->
+<!-- only go ruby javascript python matlab stata -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -6750,9 +6654,7 @@ the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from
 their prior means:
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-1.570589
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go -->
 ```go
@@ -6828,7 +6730,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineInformed.Pred
 System.out.println(Report.signif(Report.errors(yInfTest, bartMachineInformed.predict(xInfTest))[2], 7));
 ```
 <!-- end only -->
-<!-- only java csharp php ruby javascript swift matlab stata -->
+<!-- only ruby javascript matlab stata -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6842,9 +6744,7 @@ check(2051, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 The inclusion proportions of the sparse model show which predictors it uses:
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-1.247462
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php ruby javascript swift matlab -->
 
@@ -6935,7 +6835,7 @@ BartModel bartMachineSparse = BartModel.fit(xInf, Response.numeric(yInf), BartOp
 System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predict(xInfTest))[2], 7));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only python matlab -->
@@ -6944,9 +6844,7 @@ and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the ot
 them. {{python: The}} {{matlab: Their}} inclusion proportions {{python: of the model}} tell the same story:
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-1.230399
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift python matlab -->
 
@@ -7358,7 +7256,9 @@ fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 <!-- only go rust erlang matlab -->
 <!-- R: 2173 2184 -->
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 ```stata
 estimates restore constrained
@@ -7368,9 +7268,7 @@ display "RMSE, constrained: " %9.7f r(rmse)
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-1.218388
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
@@ -7396,13 +7294,11 @@ Console.WriteLine(Report.Signif(Report.Errors(yItTest, bartMachineConstrained.Pr
 System.out.println(Report.signif(Report.errors(yItTest, bartMachineConstrained.predict(xItTest))[2], 7));
 ```
 <!-- end only -->
-<!-- only java csharp php swift stata -->
+<!-- only stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-1.181743
-```
+<!-- output -->
 
 <!-- end only -->
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
@@ -7573,7 +7469,9 @@ fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest))
 <!-- only go rust erlang matlab -->
 <!-- R: 2210 2226 -->
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 ```stata
 estimates restore grid
@@ -7583,9 +7481,7 @@ display "RMSE, grid of 100 cuts: " %9.5f r(rmse)
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-42.26121
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
@@ -7611,13 +7507,11 @@ Console.WriteLine(Report.Signif(Report.Errors(yHeavyTest, bartMachineGrid.Predic
 System.out.println(Report.signif(Report.errors(yHeavyTest, bartMachineGrid.predict(xHeavyTest))[2], 7));
 ```
 <!-- end only -->
-<!-- only java csharp php swift stata -->
+<!-- only stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-36.35189
-```
+<!-- output -->
 
 <!-- end only -->
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
@@ -7774,11 +7668,11 @@ double[] yHatArr = Bart.averagePrediction(bartMachineArr, xItTest, run.numThread
 System.out.println(Report.signif(Report.errors(yItTest, yHatArr)[2], 7));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-1.187795
-```
+<!-- output -->
 
 <!-- end only -->
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
@@ -8020,7 +7914,7 @@ try (BartModel loaded = BartModel.load(saved)) {
 Files.delete(saved);
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby swift python stata -->
+<!-- only go rust erlang ruby python stata -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -8038,9 +7932,7 @@ acceptance of the proposals), which {{plot_convergence_diagnostics}} needs. The 
 `bm.permutation_test`,}} {{matlab: others)}} take the data and the {{python: options rather than}} {{matlab: options, not}} a model.
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-11.793451 22.800002 17.371068 4.943553
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go rust erlang -->
 R's vignette goes on to move this model between languages: R saves it and writes the first four rows of its data to `x_new.csv` with `write.csv`,
@@ -8160,20 +8052,14 @@ try (BartModel loadedDemo = BartModel.load(demo)) {
 Files.delete(demo);
 ```
 <!-- end only -->
-<!-- only java csharp php swift stata -->
+<!-- only stata -->
 
 <!-- end only -->
 <!-- only csharp -->
-```text
-1.29143
-True
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java php swift -->
-```text
-1.29143
-true
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift -->
 
@@ -8310,26 +8196,22 @@ fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 <!-- only go rust erlang -->
 <!-- output -->
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 The seed also decides every random step of the commands that use it: the folds of `bartmachine_cv`, the permutations of `bartmachine_permtest` and
 `bartmachine_select`, and the models of `bartmachine_importance` and `bartmachine_interactions`. Calling one of them twice gives the same result; to
 see how much a result varies, use another seed. Without a seed, models differ from run to run.
 <!-- end only -->
 <!-- only php -->
-```text
-bool(true)
-```
+<!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-```text
-True
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java swift -->
-```text
-true
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift stata -->
 
@@ -8613,7 +8495,7 @@ func PimaTe(data string) Frame {
 }
 ```
 <!-- end only -->
-<!-- only go java csharp php ruby javascript swift python matlab -->
+<!-- only go ruby javascript python matlab -->
 
 <!-- end only -->
 <!-- only matlab stata -->
@@ -8623,28 +8505,21 @@ here, as in R, where it is the first level of the {{matlab: factor. The toolbox'
 second label in sorted order unless `'PositiveClass'` says otherwise, so we give `'PositiveClass', 'No'`.}} {{stata: code 1, which `positive(1)`
 names.}} For classification, R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the
 predicted probability and the 0/1 {{matlab: outcome),}} {{stata: outcome; `loss(brier)`),}} over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model
-for classification draws $k$ ({{sample_k}}); its draws are more autocorrelated, so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled, R tries only $k = 2$, the start of every chain; the models of the folds have four chains {{matlab:
-here. `cvModelClassification` does this with `bartmachine.crossValidate` and `bartmachine.fit`:}} {{stata: here:}}
+for classification draws $k$ ({{sample_k}}); its draws are more autocorrelated, so such a model keeps 1,500 posterior samples by default instead of
+1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled, R tries only $k = 2$, the start of every chain; the models of the
+folds have four chains {{matlab: here. `cvModelClassification` does this with `bartmachine.crossValidate` and `bartmachine.fit`:}} {{stata: here:}}
 <!-- end only -->
 <!-- only swift -->
-```text
-332 rows, columns ["npreg", "glu", "bp", "skin", "bmi", "ped", "age"], 109 with diabetes
-```
+<!-- output -->
 <!-- end only -->
 <!-- only php -->
-```text
-332 rows, columns npreg, glu, bp, skin, bmi, ped, age, 109 with diabetes
-```
+<!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-```text
-BartData[332 rows, columns npreg, glu, bp, skin, bmi, ped, age], 109 with diabetes
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java -->
-```text
-DataTable[332 rows, columns [npreg, glu, bp, skin, bmi, ped, age]], 109 with diabetes
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go -->
 ```go
@@ -8702,16 +8577,18 @@ model; it predicts the probability of the target class, which is "No" here, as i
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift -->
 For classification, R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted
-probability and the 0/1 outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ ({{sample_k_2}}); its draws are more autocorrelated, so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled, R tries
-only $k = 2$, the start of every chain; the models of the folds have four chains here:
+probability and the 0/1 outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ ({{sample_k_2}}); its draws
+are more autocorrelated, so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a
+fixed $k$. As $k$ is sampled, R tries only $k = 2$, the start of every chain; the models of the folds have four chains here:
 <!-- end only -->
 <!-- only python -->
 A model for classification has the same settings except $q$ and $\nu$, as there is no $\sigma^2$. A response of two classes makes a classification
 model; it predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. In {{lang}} the target
 is the second class in sorted order unless `positive_class` says otherwise, so we give `positive_class="No"`. For classification, R's `bartMachineCV`
 chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the 0/1 outcome), over
-$m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`sample_k`); its draws are more autocorrelated, so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled, R tries only $k = 2$, the start of every chain; the
-models of the folds have four chains here:
+$m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`sample_k`); its draws are more autocorrelated, so such a model
+keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled, R tries only
+$k = 2$, the start of every chain; the models of the folds have four chains here:
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python -->
 
@@ -8906,7 +8783,9 @@ BartModel bartMachinePima = BartModel.fit(xPima, diabetesResponse, pimaOptions, 
 System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOptions.k(), 2), pimaOptions.numTrees());
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
 <!-- end only -->
@@ -8930,9 +8809,7 @@ summary(bart_machine_cv, 2872)   # R's print(bart_machine_cv): its confusion mat
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-  bartMachine CV win: k: 2 m: 50
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript matlab -->
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
@@ -9090,7 +8967,7 @@ Console.Write(bartMachinePima.Summary());
 System.out.print(bartMachinePima.summary());
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only python -->
@@ -9099,23 +8976,7 @@ training data, with the error rates of the rows and of the columns. `confusion_m
 out-of-fold ones below). The out-of-fold Brier score of each grid point, from the lowest:
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-bartMachine v2.3.0 for classification
-
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
-training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
-
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
-
-confusion matrix:
-
-           predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
-
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift python -->
 
@@ -9213,22 +9074,14 @@ IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> 
         Report.round(brier[g], 4)));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
+<!-- only go rust erlang ruby javascript python matlab -->
 
 <!-- end only -->
 <!-- only csharp -->
-```text
-  k num_trees oos_error
-2.0 50 0.1559
-2.0 200 0.1569
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java php swift -->
-```text
-  k num_trees oos_error
-2 50 0.1559
-2 200 0.1569
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift -->
 
@@ -9358,25 +9211,11 @@ BartModel bartMachinePimaDefault = BartModel.fit(xPima, diabetesResponse, BartOp
 System.out.print(bartMachinePimaDefault.summary(null, 0.7));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-bartMachine v2.3.0 for classification
-
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
-training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
-
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
-
-confusion matrix:
-
-           predicted No predicted Yes model errors
-actual No       177.000        46.000        0.206
-actual Yes       13.000        96.000        0.119
-use errors        0.068         0.324        0.178
-
-```
+<!-- output -->
 
 <!-- end only -->
 This lowers the error for "Yes" to {{go rust java csharp erlang ruby javascript python matlab stata: 11%,}} {{php swift: 11.0%,}} at the expense of
@@ -9522,7 +9361,9 @@ fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(oosErrors.Brier), R7(oosErrors.
 <!-- only go rust erlang matlab -->
 <!-- R: 2969 2979 -->
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 ```stata
 display "brier_score = " %9.7f r(brier_score)
@@ -9530,12 +9371,7 @@ display "log_loss = " %9.7f r(log_loss)
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-           predicted No predicted Yes model errors
-actual No       199.000        24.000        0.108
-actual Yes       46.000        63.000        0.422
-use errors        0.188         0.276        0.211
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
@@ -9565,14 +9401,11 @@ ClassificationErrors oosErrors = Bart.classificationErrors(isNo, oosProbabilitie
 System.out.println("brier_score " + Report.signif(oosErrors.brier(), 7) + "\nlog_loss " + Report.signif(oosErrors.logLoss(), 7));
 ```
 <!-- end only -->
-<!-- only java csharp php swift stata -->
+<!-- only stata -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-brier_score 0.1504092
-log_loss 0.4653977
-```
+<!-- output -->
 
 <!-- end only -->
 Probabilities of "No" and class labels:
@@ -9677,7 +9510,9 @@ DataTable firstTwo = pima.without("type").rows(0, 2).table();
 System.out.println(Arrays.stream(bartMachinePima.predict(firstTwo)).mapToObj(v -> Report.round(v, 3)).collect(Collectors.joining(" ")));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only matlab -->
 <!-- R: 3000 3006 -->
 <!-- end only -->
@@ -9688,9 +9523,7 @@ io:format("~p~n", [ClassesFirstTwo]).
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-0.41 0.892
-```
+<!-- output -->
 <!-- end only -->
 <!-- only rust -->
 ```rust
@@ -9709,8 +9542,8 @@ fmt.Println(Must(model.PredictClasses(ctx, firstTwo, 0.5)))
 
 <!-- end only -->
 <!-- only matlab stata -->
-In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the share of
-samples, again counting the model itself, with a *lower or equal* error. For `age`:
+In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
+share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -9732,7 +9565,7 @@ Console.WriteLine(string.Join(" ", bartMachinePima.Classify(firstTwo, 0.5)));
 System.out.println(String.join(" ", bartMachinePima.classify(firstTwo, 0.5)));
 ```
 <!-- end only -->
-<!-- only java csharp php swift matlab stata -->
+<!-- only matlab stata -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -9751,16 +9584,14 @@ bartmachine.plot(ageTest);
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-Yes No
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift matlab -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python -->
-In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the share of
-samples, again counting the model itself, with a *lower or equal* error. For `age`:
+In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
+share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
 <!-- end only -->
 <!-- only python -->
@@ -9846,14 +9677,14 @@ System.out.println("p = " + Report.signif(ageTest.pValue(), 7));
 Plots.permutationTest(ageTest, true, xPima.rows(), "bartMachine test for importance of age").savePng(figures.resolve("cov_test_age.png"), 600, 450);
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only javascript -->
 ![age](images/permutation_test_age.png)
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-p = 0.00990099
-```
+<!-- output -->
 <!-- end only -->
 <!-- only go rust erlang ruby -->
 ![The test of {{go rust erlang: age](vignette/cov_test_age.png)}} {{ruby: age](images/vignette_permutation_test_age.png)}}
@@ -10062,13 +9893,11 @@ for (int i = 0; i < 2; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-ci_lower ci_upper
-0.136 0.737
-0.712 0.99
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
@@ -10486,22 +10315,15 @@ for (int i = 0; i < 3; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only matlab -->
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits;
 `estimates(causal)` gives them as a table (a struct in Octave), here printed with broom's names:
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-causal effects of a binary treatment (continuous response)
-n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 7 units
-
- estimand estimate     sd lower_95 upper_95   n
-      ATE    1.299 0.1027    1.092    1.498 500
-      ATT    1.307 0.1097    1.089    1.517 263
-      ATC     1.29 0.1082    1.081    1.509 237
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift matlab -->
 
@@ -10615,17 +10437,14 @@ for (int i = 0; i < 3; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only stata -->
 `predict` with `cate` gives the individual effects.
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-term  estimate std.error  conf.low conf.high   n
-ATE   1.298856 0.1027012  1.091851  1.498197 500
-ATT   1.307159 0.1096629  1.089061  1.516982 263
-ATC   1.289643 0.1081605  1.080963  1.509333 237
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift stata -->
 
@@ -11106,7 +10925,7 @@ for (int i = 0; i < 2; i++) {
 }
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
 <!-- only python -->
@@ -11117,11 +10936,7 @@ median_survival
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-         53    81   107   145   167   181
-[1,]  0.939 0.881 0.828 0.775 0.724 0.679
-[2,]   0.97 0.939 0.911  0.88 0.851 0.824
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab stata -->
@@ -11226,7 +11041,9 @@ for (int i = 0; i < 2; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only python -->
 ```python
 rmst = pd.DataFrame({"estimate": curves["rmst_mean"], "sd": curves["rmst_sd"], "lower": curves["rmst_lower"], "upper": curves["rmst_upper"]})
@@ -11235,11 +11052,7 @@ rmst.round(1)
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-estimate lower upper
-     284   210   363
-     457   332   624
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab stata -->
@@ -11346,17 +11159,15 @@ for (int i = 0; i < 2; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only matlab -->
 The hazard ratio of women to men (`hazardRatio`) compares the average hazard over all patients as women with that over all patients as men, at every
 time of the grid and over the whole grid (the last row, R's row "average", shown here):
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-estimate   sd lower upper
-   257.5 15.6 226.9   287
-   301.4 14.5 271.4 328.3
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift matlab -->
 
@@ -11492,14 +11303,11 @@ System.out.printf("average %s %s %s %s%n", Report.signif(hr.get("mean")[last], 7
         Report.signif(hr.get("lower")[last], 7), Report.signif(hr.get("upper")[last], 7));
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
+<!-- only go rust erlang ruby javascript python matlab -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-   time estimate   median     lower     upper
-average 0.6878696 0.6786875 0.5031516 0.9258533
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
@@ -11752,22 +11560,11 @@ for (int c = 0; c < 2; c++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
-```text
-, , event_1
-
-       0.6254741  1.6173695 12.7674382
-[1,]       0.324       0.66      0.846
-[2,]       0.132      0.235      0.303
-
-, , event_2
-
-       0.6254741  1.6173695 12.7674382
-[1,]       0.054      0.099      0.144
-[2,]       0.297      0.546      0.689
-
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only swift -->
@@ -12011,16 +11808,11 @@ for (int i = 0; i < 3; i++) {
 }
 ```
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
+<!-- only go rust erlang ruby javascript python matlab -->
 
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-      x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.883 0.165 0.545 1.198
-2 0.808       29        2    3.689 0.297 3.131 4.301
-3 0.385       42        1    2.184 0.335 1.459 2.857
-```
+<!-- output -->
 
 <!-- end only -->
 <!-- only swift -->
@@ -12208,7 +12000,9 @@ for (int i = 0; i < 2; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only python -->
 ```python
 print(f"y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, "
@@ -12216,11 +12010,7 @@ print(f"y_hat is the posterior mean of E(y | x) with its credible interval; the 
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1    1.407    0.632    2.599        0    9.076    0.741    5.417
-2    3.351    2.293    4.765        0    9.533    0.183    4.102
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php swift python -->
 
@@ -12464,7 +12254,9 @@ for (int i = 0; i < 3; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only matlab -->
 <!-- R: 3517 3535 -->
 <!-- end only -->
@@ -12483,12 +12275,7 @@ The individual effects are all the same (the last line, their smallest and large
 The individual effects are all the same.
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-  estimand estimate        sd    lower    upper   n
-1      ATE 1.463629 0.1083797 1.245276 1.684756 500
-2      ATT 1.463629 0.1083797 1.245276 1.684756 247
-3      ATC 1.463629 0.1083797 1.245276 1.684756 253
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php ruby javascript swift python matlab -->
 
@@ -12561,7 +12348,9 @@ double[] cate = constrained.fitResults().get("cate_mean");
 System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + " " + Report.signif(Arrays.stream(cate).max().orElseThrow(), 7));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only matlab -->
 ```matlab
 friedmanX = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_train.csv')), 'y');
@@ -12626,9 +12415,7 @@ p y_new.map { |v| v.round(6) }
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
-```text
-1.463629 1.463629
-```
+<!-- output -->
 <!-- end only -->
 <!-- only java csharp php ruby javascript swift python matlab -->
 
@@ -12650,10 +12437,10 @@ cross-validated choice of a variable selection rule, the posterior weights of th
 R's `check_assumption_homoskedasticity` and `check_assumption_independence`, {{go rust php erlang python: the prior's estimate of $\sigma^2$, and}}
 {{java csharp swift: and}} {{ruby: a Shapiro-Wilk test with more than the 3 decimals of the QQ-plot's title, and}} {{javascript: a Shapiro-Wilk test
 with more than three decimals, and}} {{matlab: a Shapiro-Wilk test of its own (its $p$ value is in the title of the QQ plot, to three decimals), and}}
-{{stata: the posterior draws of $f(\mathbf{x})$,}} the additions to the sampler of R's version 2.3.0 (a linear part and random
-intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal {{go rust java csharp php erlang ruby javascript swift python
-matlab: forests).}} {{stata: forests), recurrent events, and some results of the models built on the fits (the hazard ratio, the cumulative incidence,
-the standard deviation of the RMST and the interval of the median).}}
+{{stata: the posterior draws of $f(\mathbf{x})$,}} the additions to the sampler of R's version 2.3.0 (a linear part and random intercepts, censored
+and ordinal responses, heteroskedastic BART, Bayesian causal {{go rust java csharp php erlang ruby javascript swift python matlab: forests).}}
+{{stata: forests), recurrent events, and some results of the models built on the fits (the hazard ratio, the cumulative incidence, the standard
+deviation of the RMST and the interval of the median).}}
 
 <!-- only matlab -->
 The numbers of this vignette are written for `check_vignette.py` when the environment variable `BARTMACHINE_VIGNETTE_NUMBERS` names a file:

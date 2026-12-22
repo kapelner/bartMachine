@@ -605,8 +605,6 @@ mean of its last 50%, and so works even with a single chain. Its text is R's `pr
 Console.Write(bartMachineFr.ConvergenceDiagnostics(xFr, numThreads: threads));
 ```
 
-```text
-```
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
 above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
@@ -646,8 +644,6 @@ for (int i = 0; i < 2; i++)
 }
 ```
 
-```text
-```
 
 The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
 1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
@@ -845,8 +841,6 @@ PermutationTestResult linearity = Bart.LinearityTest(x, y, new BartOptions { Num
 Console.WriteLine($"p_val = {Report.Signif(linearity.PValue, 7)}");
 ```
 
-```text
-```
 
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
 value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
