@@ -83,7 +83,7 @@ checks, so they match the current version:
 Python, Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift and Stata have packages that run the same engine: for
 the same data, options and seed they give R's numbers bit for bit, and they read and write the same model file.
 [bindings/LANGUAGES.md](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md) lists how to install each, what
-each can and cannot do yet compared with R (ordinal models, the sampler additions, Bayesian causal forests and `linearity_test` are
+each can and cannot do yet compared with R (ordinal models, the sampler additions and Bayesian causal forests are
 R only), and each one's names for R's functions and arguments. Check it before promising a feature in another language.
 
 Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/run test-lang LANG`):
