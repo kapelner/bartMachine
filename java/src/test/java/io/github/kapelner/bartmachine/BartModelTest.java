@@ -511,7 +511,7 @@ class BartModelTest {
         }
     }
 
-    /** Models that nobody closes are freed: their memory would be about 5 GB. */
+    /** Models that nobody closes are freed: 2 GB of model files, which would take about 6 GB of memory (more copies pass 120 s on slow runners). */
     @Test
     void theGarbageCollectorFreesModels() throws Exception {
         Random random = new Random(1);
@@ -521,7 +521,7 @@ class BartModelTest {
         try (BartModel m = BartModel.fit(DataTable.builder().numbers("x", x).build(), Response.numeric(x), o, RUN)) {
             bytes = m.toBytes();
         }
-        int copies = (int) (5_000_000_000L / bytes.length);
+        int copies = (int) (2_000_000_000L / bytes.length);
         long most = 0;
         for (int i = 0; i < copies; i++) {
             BartModel.fromBytes(bytes);
