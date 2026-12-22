@@ -8,6 +8,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - Indexes are from 0 everywhere, as Ruby's (README, "Indexing"): `convergence_diagnostics(rows:)` takes rows from 0 and its results `row`,
   `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `cross_validate(folds:)` takes
   folds 0, ..., `num_folds` - 1 (was 1, ..., `num_folds`). `node_table` and `leaves` were and are from 0.
+- `record_time`, the position in the grid `times` of each person-time record (`fit_results` of the survival, competing-risks and
+  recurrent-event models, and `RecurrentModel#predict`), is from 0 like every other index (was from 1, as the C interface's): `times[record_time]`.
 - Argument names follow R's 2.1.0 scheme: `conf_level:` (was `coverage:`) in the intervals, plots and wrapper models (and
   `WrapperModel#conf_level`, was `#coverage`), `num_draws_per_row:` (was `draws_per_row:`), `tree_counts` in `rmse_by_num_trees` (the
   positional list and the result's member, was `num_trees`), and `prob_rule:` in `predict_class` (was `threshold:`).

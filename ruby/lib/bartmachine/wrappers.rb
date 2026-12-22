@@ -67,7 +67,7 @@ module BartMachine
     # @return [Hash{String => Array}] what only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws (a row
     #   of draws per row), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged,
     #   propensity (if any). Survival, competing risks and recurrent: the person-time records record_subject (from 0), record_time (the
-    #   position in the grid, from 1), record_y and, for recurrent events, record_num_previous, record_time_since.
+    #   position in the grid times, from 0), record_y and, for recurrent events, record_num_previous, record_time_since.
     def fit_results = WrapperModel.results(@core.fit_results)
 
     # @return [String] the model as a file of version 3 of the engine's format. It holds neither the training data nor {#fit_results}.
@@ -93,7 +93,10 @@ module BartMachine
     def self.results(entries)
       entries.to_h do |name, dims, values|
         dim = dims.unpack("l*")
-        [name, dim.size == 2 ? Data.matrix(values, dim[0]) : values.unpack("d*")]
+        values = dim.size == 2 ? Data.matrix(values, dim[0]) : values.unpack("d*")
+        # record_time: the C interface gives the position in the grid from 1; Ruby indexes from 0
+        values = values.map { |v| v - 1 } if name == "record_time"
+        [name, values]
       end
     end
 
@@ -196,7 +199,7 @@ module BartMachine
     def times = summary["times"]
 
     # For subjects with covariates x and their histories: the times of their events (increasing) and the ends of their follow-up.
-    # @return [Hash{String => Array}] per record (subject and grid time of its follow-up): record_subject (from 0), record_time (from 1),
+    # @return [Hash{String => Array}] per record (subject and grid time of its follow-up): record_subject (from 0), record_time (from 0),
     #   record_y, record_num_previous, record_time_since, intensity_mean, intensity_sd, intensity_lower, intensity_upper, cumulative_mean,
     #   cumulative_lower, cumulative_upper; per subject: expected_draws (a row of draws per subject), expected_mean, expected_sd,
     #   expected_lower, expected_upper, the expected number of events up to the end of its follow-up

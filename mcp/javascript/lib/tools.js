@@ -476,7 +476,7 @@ export class Session {
       const times = m.times;
       rows = summaryRows(r, "expected");
       extra.records = tableRows({
-        subject: r.record_subject.map((v) => v + 1), time: r.record_time.map((v) => times[v - 1]), num_previous: r.record_num_previous,
+        subject: r.record_subject.map((v) => v + 1), time: r.record_time.map((v) => times[v]), num_previous: r.record_num_previous,
         time_since: r.record_time_since, y: r.record_y, intensity: r.intensity_mean, intensity_lower: r.intensity_lower, intensity_upper: r.intensity_upper,
         cumulative: r.cumulative_mean, cumulative_lower: r.cumulative_lower, cumulative_upper: r.cumulative_upper,
       });

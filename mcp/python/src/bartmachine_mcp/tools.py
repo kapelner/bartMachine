@@ -502,7 +502,7 @@ class Session:
             r = m.predict(X, histories_of(a, table), numbers_of(table, a["end_time"], "end_time"), conf_level=conf_level_of(a), **self.threads)
             rows = summary_rows(r, "expected")
             extra["records"] = table_rows(
-                subject=r["record_subject"].astype(int) + 1, time=m.times[r["record_time"].astype(int) - 1], num_previous=r["record_num_previous"],
+                subject=r["record_subject"].astype(int) + 1, time=m.times[r["record_time"].astype(int)], num_previous=r["record_num_previous"],
                 time_since=r["record_time_since"], y=r["record_y"], intensity=r["intensity_mean"], intensity_lower=r["intensity_lower"],
                 intensity_upper=r["intensity_upper"], cumulative=r["cumulative_mean"], cumulative_lower=r["cumulative_lower"], cumulative_upper=r["cumulative_upper"])
             note = "expected number of events of each row by its end time; records holds the intensity and cumulative events at each grid time"

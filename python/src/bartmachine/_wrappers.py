@@ -24,7 +24,10 @@ _KINDS = {"causal": 10, "survival": 11, "competing_risks": 12, "recurrent": 13, 
 
 
 def _results(pairs: list[tuple[str, Floats]]) -> Results:
-    return {name: values for name, values in pairs}
+    results = {name: values for name, values in pairs}
+    if "record_time" in results:  # the C interface gives the position in the grid from 1; Python indexes from 0
+        results["record_time"] = results["record_time"] - 1
+    return results
 
 
 def _vector(name: str, values: Any, num_rows: int) -> Floats:
@@ -152,7 +155,7 @@ class WrapperModel:
         """What only fitting gives, at the rows of the training data (empty after loading). Causal: ``cate_draws`` (rows x draws),
         ``cate_mean``, ``cate_sd``, ``cate_lower``, ``cate_upper``, ``mu_0``, ``mu_1``, ``sd_0``, ``sd_1``, ``sd_factual``,
         ``sd_counterfactual``, ``flagged``, ``propensity`` (if estimated or given). Survival, competing risks and recurrent: the person-time
-        records ``record_subject`` (from 0), ``record_time`` (the position in the grid, from 1), ``record_y`` and, for recurrent events,
+        records ``record_subject`` (from 0), ``record_time`` (the position in the grid ``times``, from 0), ``record_y`` and, for recurrent events,
         ``record_num_previous``, ``record_time_since``."""
         return _results(self._core.fit_results())
 
@@ -249,7 +252,7 @@ class RecurrentModel(WrapperModel):
     def predict(self, X: Any, event_times: Sequence[Sequence[float]], end_time: Sequence[float] | Floats, *, conf_level: float | None = None,
                 num_threads: int | None = None) -> Results:
         """For subjects with covariates X and their histories (the times of their events, increasing, and the ends of their follow-up): per
-        record (subject and grid time of its follow-up) ``record_subject`` (from 0), ``record_time`` (from 1), ``record_y``,
+        record (subject and grid time of its follow-up) ``record_subject`` (from 0), ``record_time`` (the position in ``times``, from 0), ``record_y``,
         ``record_num_previous``, ``record_time_since``, ``intensity_mean``, ``intensity_sd``, ``intensity_lower``, ``intensity_upper``,
         ``cumulative_mean``, ``cumulative_lower``, ``cumulative_upper``; per subject ``expected_draws`` (subjects x draws), ``expected_mean``,
         ``expected_sd``, ``expected_lower``, ``expected_upper``: the expected number of events up to the end of the follow-up."""

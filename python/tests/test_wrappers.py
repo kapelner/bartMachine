@@ -70,6 +70,9 @@ def expected(kind):
     for line in (FOLDER / f"{kind}_predictions.txt").read_text().splitlines():
         label, *values = line.split(" ")
         out[label] = [float(v) for v in values]  # float() reads "inf" and every shortest repr exactly
+        if label.endswith(".record_time"):
+            # the reference files hold the C interface's position in the grid, from 1; the package gives it from 0
+            out[label] = [v - 1 for v in out[label]]
     return out
 
 
@@ -161,6 +164,7 @@ def test_what_a_model_holds(kind, fitted):
         assert e["estimand"] == ["ATE", "ATT", "ATC"] and e["estimate"].shape == (3,)
     elif kind in ("survival", "competing_risks", "recurrent"):
         assert set(results) >= {"record_subject", "record_time", "record_y"}
+        assert results["record_time"][0] == 0  # the first record of the first subject is at times[0]
         assert len(fitted.times) == (8 if kind != "recurrent" else len(fitted.summary()["times"]))
     else:
         assert results == {}

@@ -46,7 +46,10 @@ class TestWrappers < Minitest::Test
   def expected(kind)
     File.readlines(File.join(FOLDER, "#{kind}_predictions.txt"), chomp: true).to_h do |line|
       label, *values = line.split(" ")
-      [label, values.map { |v| v == "inf" ? Float::INFINITY : Float(v) }]
+      numbers = values.map { |v| v == "inf" ? Float::INFINITY : Float(v) }
+      # the reference files hold record_time as the C interface gives it, from 1; the package gives it from 0
+      numbers = numbers.map { |v| v - 1 } if label.end_with?(".record_time")
+      [label, numbers]
     end
   end
 
@@ -120,7 +123,9 @@ class TestWrappers < Minitest::Test
         assert_equal %w[ATE ATT ATC], model.estimates["estimand"]
         assert_includes results.keys, "propensity"
       when "hurdle" then assert_empty results
-      else assert_includes results.keys, "record_y"
+      else
+        assert_includes results.keys, "record_y"
+        assert_equal 0, results["record_time"].first # the first record of the first subject is at times[0]
       end
       copy = Marshal.load(Marshal.dump(model))
       assert_equal model.class, copy.class
