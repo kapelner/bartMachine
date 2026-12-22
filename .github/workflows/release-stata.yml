@@ -1,5 +1,5 @@
-# Releases the Stata package (stata/), on a tag stata-v* only (foreign_language_releases/stata.md). By hand from the Actions tab it builds and
-# tests the same and publishes nothing.
+# Releases the Stata package (stata/), on a tag stata-v* only (foreign_language_releases/stata.md). By hand from the Actions tab, or on a push to a
+# version branch that touches what it builds from, it builds and tests the same and publishes nothing.
 #
 # The plugin is built for Stata's four platforms by scripts/build_stata_plugin.sh. Stata itself cannot run here (it needs a licence), so each plugin is
 # loaded on its runner by stata/tests/host.py, a stand-in for Stata, and must pass stata/tests, the reference models included.
@@ -13,13 +13,24 @@ name: release-stata
 on:
   push:
     tags: ['stata-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-stata.yml'
+      - '.github/workflows/native-libraries.yml'
+      - 'scripts/build_stata_plugin.sh'
+      - 'scripts/place_stata_package.sh'
+      - 'stata/plugin/**'
+      - 'stata/tests/*.py'
+      - 'stata/bartmachine.pkg'
+      - 'bindings/vendor.py'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-stata
+  group: release-stata-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,8 +46,8 @@ jobs:
       matrix:
         include:
           - {platform: linux-x86_64, runner: ubuntu-24.04}
-          - {platform: macos-aarch64, runner: macos-14}
-          - {platform: macos-x86_64, runner: macos-14}   # built on arm64; tested under Rosetta 2 where the runner has it
+          - {platform: macos-aarch64, runner: macos-15}
+          - {platform: macos-x86_64, runner: macos-15-intel}
           - {platform: windows-x86_64, runner: windows-2022}
     runs-on: ${{ matrix.runner }}
     name: plugin ${{ matrix.platform }}
@@ -67,26 +78,15 @@ jobs:
         run: sh scripts/build_stata_plugin.sh windows-x86_64 native-build/engine native-build/out
 
       - uses: actions/setup-python@v6
-        if: matrix.platform != 'macos-x86_64'
         with:
           python-version: '3.13'
       - name: the tests, with this plugin
-        if: matrix.platform != 'macos-x86_64'
         shell: bash
         run: |
           mkdir -p python/engine && cp -R native-build/engine/. python/engine/
           python -m pip install ./python pytest pandas scipy
           export BARTMACHINE_PLUGIN="$PWD/$(ls native-build/out/*.plugin)"
           python -m pytest stata/tests
-      - name: the Intel plugin loads and fits (Rosetta 2)
-        if: matrix.platform == 'macos-x86_64'
-        run: |
-          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
-            echo "::warning title=macos-x86_64 not loaded::this runner has no Rosetta 2, so the Intel plugin was built but not loaded"
-            exit 0
-          fi
-          BARTMACHINE_PLUGIN="$PWD/native-build/out/bartmachine_macintel64.plugin" arch -x86_64 /usr/bin/python3 -c \
-            'import sys; sys.path.insert(0, "stata/tests"); import host; print(host._call("setup"))'
       - uses: actions/upload-artifact@v7
         with:
           name: stata-plugin-${{ matrix.platform }}
@@ -101,7 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: the tag is the package's version
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           version=$(sed -n '1s/^\*! version \([^ ]*\) .*/\1/p' stata/bartmachine.ado)
           echo "tag $GITHUB_REF_NAME, bartmachine.ado $version"
@@ -121,7 +121,7 @@ jobs:
           path: ${{ runner.temp }}/net/
           if-no-files-found: error
       - name: the branch stata-net
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -132,7 +132,7 @@ jobs:
           git add . && git commit -q -m "bartmachine for Stata, $GITHUB_REF_NAME ($GITHUB_SHA)"
           git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" stata-net
       - name: GitHub release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
