@@ -46,48 +46,6 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 	invisible(out)
 }
 
-#' Check BART Error Assumptions (Deprecated)
-#'
-#' @description
-#' Renamed in 2.3.0 and split by assumption: use \code{\link{check_assumption_error_normality}} for the normal quantile plot and the
-#' Shapiro-Wilk test, and \code{\link{check_assumption_homoskedasticity}} for the residual plot and the tests of constant variance. The old
-#' name works, with a warning once per session, until 4.0.0, and draws and returns what it did.
-#'
-#' @param bart_machine An object of class ``bartMachine''.
-#' @param hetero_plot If ``yhats'', the residuals are plotted against the fitted values of the response. If ``ys'', the residuals are plotted
-#'   against the actual values of the response.
-#' @param verbose If TRUE, prints plots to the active device.
-#'
-#' @return
-#' Invisibly, a list with the two plots, \code{qq_plot} and \code{hetero_plot}.
-#'
-#' @seealso
-#' \code{\link{check_assumption_error_normality}}, \code{\link{check_assumption_homoskedasticity}}
-#'
-#' @author
-#' Adam Kapelner and Justin Bleich
-#' @keywords internal
-#' @export
-check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", verbose = TRUE){
-	assert_class(bart_machine, "bartMachine")
-	assert_choice(hetero_plot, c("yhats", "ys"))
-	assert_flag(verbose)
-	warn_old_function("check_bart_error_assumptions", "use check_assumption_error_normality() and check_assumption_homoskedasticity()")
-	check_model(bart_machine)
-	need_training_data(bart_machine, "check_bart_error_assumptions()")
-	if (bart_machine$pred_type == "classification"){
-		stop("check_bart_error_assumptions() is for regression models: a classification model has no residuals to check.", call. = FALSE)
-	}
-	es = bart_machine$residuals
-	qq_plot = residual_qq_plot(es, shapiro.test(normality_sample(es))$p.value)
-	hetero_plot_obj = residual_plot(bart_machine, hetero_plot)
-	if (verbose){
-		print(qq_plot)
-		print(hetero_plot_obj)
-	}
-	invisible(list(qq_plot = qq_plot, hetero_plot = hetero_plot_obj))
-}
-
 ##private: the normal quantile plot of the residuals, with the Shapiro-Wilk p-value in its title. The dashed reference line passes through
 ##the first and third quartiles, as qqline() draws it (the residuals are not standardized, so a line y = x would be meaningless).
 residual_qq_plot = function(es, normal_p_val){

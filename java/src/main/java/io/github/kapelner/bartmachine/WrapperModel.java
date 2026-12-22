@@ -444,13 +444,14 @@ public final class WrapperModel implements SavedModel {
 
     /**
      * What only fitting gives, at the training rows: causal {@code cate_draws}, {@code cate_mean}, ... and {@code flagged}; survival and the
-     * others the person-time records ({@code record_subject}, from 0, {@code record_time}, R's position in the grid of times, from 1,
+     * others the person-time records ({@code record_subject}, from 0, {@code record_time}, the position in the grid of times, from 0,
      * {@code record_y}, ...). None after loading.
      *
      * @return the results, empty for a model that was loaded
      */
     public Results fitResults() {
-        return results((model, out, arena) -> (int) Native.WRAPPER_FIT_RESULTS.invokeExact(model, out));
+        // record_time: the C interface gives the position in the grid from 1; Java indexes from 0
+        return results((model, out, arena) -> (int) Native.WRAPPER_FIT_RESULTS.invokeExact(model, out)).shifted(-1, "record_time");
     }
 
     /**
@@ -511,7 +512,8 @@ public final class WrapperModel implements SavedModel {
     }
 
     /**
-     * Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records ({@code record_*}),
+     * Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records ({@code record_*};
+     * {@code record_subject} and {@code record_time}, the position in the grid of times, from 0),
      * {@code intensity_mean}, ..., {@code cumulative_mean}, ... per record, {@code expected_draws} (subjects x draws), {@code expected_mean}, ...
      * per subject.
      *
@@ -527,7 +529,7 @@ public final class WrapperModel implements SavedModel {
             throw new IllegalArgumentException("there must be a history and an end time per row of the covariates");
         }
         return results(covariates, (model, table, out, arena) -> (int) Native.WRAPPER_RECURRENT.invokeExact(model, table, offsets(eventTimes, arena),
-                flat(eventTimes, arena), arena.allocateFrom(JAVA_DOUBLE, endTime), confLevel, threads(numThreads), out));
+                flat(eventTimes, arena), arena.allocateFrom(JAVA_DOUBLE, endTime), confLevel, threads(numThreads), out)).shifted(-1, "record_time");
     }
 
     /**

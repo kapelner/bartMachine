@@ -49,9 +49,9 @@ file holds its class labels.
 Every index this package takes or returns counts from 0, as PHP's lists do: rows (the `rows` of `Model::convergenceDiagnostics()` and the
 `row`, `rows` and `chains_f` of its results), folds (the folds given to `Bart::crossValidate()` are 0 to k - 1), posterior draws, trees,
 nodes, daughters, features (`nodeTable()`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves()`) and points of a grid. The
-depth of a node is a count, 0 at the root. R's printed texts (`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1, and so does
-one result of the survival models: `record_time` of `WrapperModel::fitResults()`, R's position in the grid of times, from 1. Event types
-are codes (1, 2, ...), not indexes.
+depth of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel::fitResults()`,
+`WrapperModel::recurrent()`) is the position in the grid of times from 0, as every other index. R's printed texts
+(`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1. Event types are codes (1, 2, ...), not indexes.
 
 ## Requirements and installing
 

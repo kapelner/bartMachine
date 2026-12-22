@@ -463,7 +463,8 @@ public final class WrapperModel: @unchecked Sendable {
     private func take(_ call: (inout OpaquePointer?) -> bart_status) throws -> Results {
         var results: OpaquePointer?
         try check(call(&results))
-        return Results(taking: results!)
+        // record_time: the C interface gives the position in the grid from 1; Swift indexes from 0
+        return Results(taking: results!).shifting(["record_time"], by: -1)
     }
 
     private func take(_ covariates: DataTable, stop: StopFlag?, _ call: (OpaquePointer, inout OpaquePointer?) -> bart_status) throws -> Results {
@@ -471,7 +472,7 @@ public final class WrapperModel: @unchecked Sendable {
         try covariates.withTable { table in
             try RunOptions(threads: 1, stop: stop).run { _, _ in try check(call(table, &results)) }
         }
-        return Results(taking: results!)
+        return Results(taking: results!).shifting(["record_time"], by: -1)
     }
 
     private static func threadCount(_ threads: Int?) throws -> Int32 {
@@ -492,7 +493,8 @@ public final class WrapperModel: @unchecked Sendable {
     }
 
     /// What only fitting gives, at the training rows: causal `cate_draws`, `cate_mean`, ... and `flagged`; survival and the others the
-    /// person-time records (`record_subject`, from 0, `record_time`, `record_y`, ...). None after loading, and none for a hurdle model.
+    /// person-time records (`record_subject`, from 0, `record_time`, the position in the grid `times` of ``summary()``, from 0,
+    /// `record_y`, ...). None after loading, and none for a hurdle model.
     public func fitResults() throws -> Results {
         try take { bart_wrapper_fit_results(model, &$0) }
     }
@@ -546,7 +548,8 @@ public final class WrapperModel: @unchecked Sendable {
         }
     }
 
-    /// Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records (`record_*`),
+    /// Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records (`record_*`;
+    /// `record_subject` and `record_time`, the position in the grid `times` of ``summary()``, from 0),
     /// `intensity_mean`, ..., `cumulative_mean`, ... per record, `expected_draws` (subjects x draws), `expected_mean`, ... per subject.
     /// - Parameters:
     ///   - covariates: a row per subject

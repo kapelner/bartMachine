@@ -11,6 +11,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - Every index counts from 0, as C#'s do (README, Indexing): `ConvergenceOptions.Rows` and the `row`, `rows` and `chains_f` of
   `ConvergenceDiagnostics` (they counted from 1, as R's), and the folds given to `Bart.CrossValidate`, now 0 to k - 1 (they were 1 to k).
   The node table and the leaves already counted trees, nodes and features from 0.
+- `record_time`, the position in the grid of times of each person-time record (`WrapperModel.FitResults()` of the survival, competing-risks
+  and recurrent-event models, and `WrapperModel.Recurrent`), counts from 0 like every other index (it counted from 1, as the C interface's).
 - `BartModel.ConvergenceDiagnostics(training, options, numThreads)`: R's `bart_machine_convergence_diagnostics()` and its printed text, as a
   `ConvergenceDiagnostics` (the values and the text; `ConvergenceOptions` holds R's defaults). `Bart.LinearityTest` (R's `linearity_test()`),
   `Bart.OlsResiduals`, `Bart.PermutationTest(..., stopAlpha:)` and `Bart.PermutationStopAfter` (R's `stop_alpha`), `Bart.ModelMatrix`

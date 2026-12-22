@@ -64,7 +64,7 @@ public static unsafe class Plots
         }
     }
 
-    /// <summary>The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's check_bart_error_assumptions()).</summary>
+    /// <summary>The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's check_assumption_error_normality()).</summary>
     /// <param name="residuals">The response less its prediction, per row.</param>
     /// <returns>The figure.</returns>
     public static Figure ResidualsQq(double[] residuals) => Build(figure =>

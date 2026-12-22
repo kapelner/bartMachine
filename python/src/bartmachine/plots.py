@@ -201,7 +201,7 @@ def _regression(model: BartMachine, what: str) -> None:
 
 
 def error_assumptions(model: BartMachine, X: Any, y: Any, *, against: str = "fitted", num_threads: int | None = None) -> Figure:
-    """Checks of the errors of a regression (R: ``check_bart_error_assumptions``): the normal QQ plot of the residuals at X, y, with the p-value of
+    """Checks of the errors of a regression (R: ``check_assumption_error_normality`` and ``check_assumption_homoskedasticity``): the normal QQ plot of the residuals at X, y, with the p-value of
     the Shapiro-Wilk test of normality, and the residuals against the fitted values (``against="fitted"``) or against y (``"response"``), which shows
     whether their spread is the same everywhere."""
     _regression(model, "the check of the errors")

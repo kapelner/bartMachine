@@ -508,7 +508,7 @@ export class WrapperModel {
   /**
    * What only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws, cate_mean, cate_sd, cate_lower, cate_upper, mu_0,
    * mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity. Survival and recurrent: the person-time records record_subject (from 0), record_time
-   * (from 1), record_y and, for recurrent events, record_num_previous, record_time_since.
+   * (the position in the grid times, from 0), record_y and, for recurrent events, record_num_previous, record_time_since.
    */
   fitResults(): Results;
   /** The model as a file of version 3 of the engine's format, which R and every language's package read. */
@@ -558,7 +558,8 @@ export class RecurrentModel extends WrapperModel {
   static load(path: string): Promise<RecurrentModel>;
   readonly times: Float64Array;
   /**
-   * For subjects with covariates x, the times of their events and the ends of their follow-up: per record record_subject, record_time, record_y,
+   * For subjects with covariates x, the times of their events and the ends of their follow-up: per record record_subject (from 0), record_time (the
+   * position in times, from 0), record_y,
    * record_num_previous, record_time_since, intensity_mean, _sd, _lower, _upper, cumulative_mean, _lower, _upper; per subject expected_draws (subjects x
    * draws), expected_mean, _sd, _lower, _upper.
    */
@@ -646,7 +647,7 @@ export const plots: {
   /** The quantiles at which R's pd_plot evaluates a feature */
   readonly PD_QUANTILES: readonly number[];
   /**
-   * Checks of the errors of a regression (R: check_bart_error_assumptions): the normal QQ plot of the residuals at x, y, with the p-value of the
+   * Checks of the errors of a regression (R: check_assumption_error_normality and check_assumption_homoskedasticity): the normal QQ plot of the residuals at x, y, with the p-value of the
    * Shapiro-Wilk test, and the residuals against the fitted values or, with `against: "response"`, against y.
    */
   errorAssumptions(model: BartMachine, x: Data, y: ArrayLike<number>, options?: CallOptions & { against?: "fitted" | "response" }): Promise<Figure>;

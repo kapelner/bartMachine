@@ -483,6 +483,32 @@ std::vector<std::string> lines_of(const std::string& s) {
   return out;
 }
 
+// The lines of s, each broken further at spaces so that no line is wider than width in the font (a word wider than that stays whole)
+std::vector<std::string> wrapped_lines(const std::string& s, double width, const font::Size& f) {
+  std::vector<std::string> out;
+  for (const std::string& line : lines_of(s)) {
+    std::string current;
+    std::string::size_type start = 0;
+    while (start <= line.size()) {
+      std::string::size_type end = line.find(' ', start);
+      if (end == std::string::npos) {
+        end = line.size();
+      }
+      const std::string word = line.substr(start, end - start);
+      const std::string longer = current.empty() ? word : current + " " + word;
+      if (!current.empty() && Canvas::width_of(longer, f) > width) {
+        out.push_back(current);
+        current = word;
+      } else {
+        current = longer;
+      }
+      start = end + 1;
+    }
+    out.push_back(current);
+  }
+  return out;
+}
+
 // R's pretty(): about n round values that cover [lo, hi]
 std::vector<double> pretty(double lo, double hi, int n = 5) {
   if (!(hi > lo)) {
@@ -639,7 +665,6 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
     }
   }
   const double label_height = label_font.ascent + label_font.descent, tick_height = tick_font.ascent + tick_font.descent;
-  const double left = area.x0 + gap + (p.y_label.empty() ? 0 : label_height * lines_of(p.y_label).size() + gap) + y_tick_width + 2.75 * s + 2 * s;
   double bottom_text = 2.75 * s + 2 * s;
   if (p.categories.empty()) {
     bottom_text += tick_height;
@@ -651,6 +676,9 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
     bottom_text += longest;
   }
   bottom_text += p.x_label.empty() ? 0 : gap + label_height * lines_of(p.x_label).size();
+  // the y label runs along the panel: wrapped to the panel's height, so that a long one does not reach into the title and subtitle above
+  const std::vector<std::string> y_label_lines = wrapped_lines(p.y_label, (area.y1 - gap - bottom_text) - top, label_font);
+  const double left = area.x0 + gap + (y_label_lines.empty() ? 0 : label_height * y_label_lines.size() + gap) + y_tick_width + 2.75 * s + 2 * s;
   double legend_width = 0;
   if (!p.legend.labels.empty()) {
     legend_width = Canvas::width_of(p.legend.title, label_font);
@@ -828,9 +856,9 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
       below += label_height;
     }
   }
-  if (!p.y_label.empty()) {
+  if (!y_label_lines.empty()) {
     double x = area.x0 + gap;
-    for (const std::string& line : lines_of(p.y_label)) {
+    for (const std::string& line : y_label_lines) {
       c.text(x, (panel.y0 + panel.y1) / 2 + Canvas::width_of(line, label_font) / 2, line, label_font, BLACK, true);
       x += label_height;
     }

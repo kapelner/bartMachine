@@ -100,7 +100,7 @@ public enum Plots {
         }
     }
 
-    /// The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's `check_bart_error_assumptions()`).
+    /// The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's `check_assumption_error_normality()`).
     /// - Parameter residuals: the response less its prediction, per row
     public static func residualsQq(_ residuals: [Double]) throws -> Figure {
         try build { bart_plot_residuals_qq(residuals + [0], Int32(residuals.count), $0) }

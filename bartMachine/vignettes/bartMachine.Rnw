@@ -901,8 +901,7 @@ test and the $t$-test of mean zero as a data frame. The Shapiro-Wilk test just r
 normality at the 5\% level ($p = 0.049$); the QQ-plot shows a mild
 departure, mostly in the lower tail. (The dashed line of the
 QQ-plot passes through the quartiles, as \proglang{R}'s \code{qqline}
-does. \code{check\_bart\_error\_assumptions}, which drew this plot and the residual plot of the next section before 2.3.0, still works,
-with a warning.)
+does. \code{check\_bart\_error\_assumptions}, which drew this plot and the residual plot of the next section before 2.3.0, is removed.)
 
 %R> auto_cv <- bartMachineCV(auto_X, auto_y, seed = 1, verbose = FALSE)
 %

@@ -51,7 +51,9 @@ The documentation, with a guide and examples that are tests, is at <https://pkg.
 
 Every index the package takes or returns counts from 0, as Go does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
 `split_feature` and other features, the leaves of `Leaves`, the fold labels of `Folds.Of` (0, 1, ..., k - 1), and the rows and chains of
-`ConvergenceDiagnostics` (`Rows`, and `row`, `rows`, `chains_f` in its results). Where R or the C interface counts from 1 the package converts.
+`ConvergenceDiagnostics` (`Rows`, and `row`, `rows`, `chains_f` in its results), and `record_time` of the person-time records of
+`WrapperModel.FitResults` and `WrapperModel.Recurrent` (the position in the grid `times` of `WrapperModel.Summary`). Where R or the C interface
+counts from 1 the package converts.
 The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The printed text of
 the convergence diagnostics is R's, so it numbers rows from 1.
 

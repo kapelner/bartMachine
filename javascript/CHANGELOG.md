@@ -8,6 +8,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - Indexes are from 0 everywhere, as JavaScript's (README, "Indexing"): `convergenceDiagnostics(x, { rows })` takes rows from 0 and its results
   `row`, `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `crossValidate`'s `folds`
   are 0, ..., `numFolds` - 1 (were 1, ..., `numFolds`). `nodeTable` and `leaves` were and are from 0.
+- `record_time`, the position in the grid `times` of each person-time record (`fitResults()` of the survival, competing-risks and
+  recurrent-event models, and `RecurrentModel.predict`), is from 0 like every other index (was from 1, as the C interface's): `times[record_time]`.
 - Option names follow R's 2.1.0 scheme: `confLevel` (was `coverage`) in the intervals, plots and wrapper models (and the getter
   `WrapperModel.confLevel`, was `coverage`), `numDrawsPerRow` (was `drawsPerRow`), `treeCounts` in `rmseByNumTrees` (the argument and the
   result's field, was `numTrees`), and `probRule` in `predictClass` (was `threshold`). `reduce` is no longer exported.

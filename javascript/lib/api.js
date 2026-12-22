@@ -590,9 +590,11 @@ export function createApi(core, io) {
     addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform",
   };
 
-  // Results of the core, [name, dimensions, numbers] each, as an object: a Float64Array for a vector, a Matrix for a matrix
+  // Results of the core, [name, dimensions, numbers] each, as an object: a Float64Array for a vector, a Matrix for a matrix.
+  // record_time, the position in the grid of a person-time record, is from 1 in the core (as the C interface's), from 0 here.
   function results(entries) {
-    return Object.fromEntries(entries.map(([name, dim, values]) => [name, dim.length === 2 ? new Matrix(values, dim[0], dim[1]) : values]));
+    return Object.fromEntries(entries.map(([name, dim, values]) => [name, dim.length === 2 ? new Matrix(values, dim[0], dim[1])
+      : name === "record_time" ? values.map((v) => v - 1) : values]));
   }
 
   function vector(name, values, rows) {

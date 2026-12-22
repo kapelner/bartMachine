@@ -74,9 +74,10 @@ test_that("covariate tests and linearity test return p-values", {
 test_that("plotting diagnostics return ggplot objects or lists", {
   reg_model <- build_regression_model()
   with_plot_device({
-    plots <- check_bart_error_assumptions(reg_model, verbose = BART_TESTS$verbose)
-    expect_true(inherits(plots$qq_plot, "ggplot"))
-    expect_true(inherits(plots$hetero_plot, "ggplot"))
+    normality <- check_assumption_error_normality(reg_model, plot = BART_TESTS$verbose)
+    expect_true(inherits(attr(normality, "plot"), "ggplot"))
+    variance <- check_assumption_homoskedasticity(reg_model, tests = "white", plot = BART_TESTS$verbose)
+    expect_true(inherits(attr(variance, "plot"), "ggplot"))
   })
 
   with_plot_device({

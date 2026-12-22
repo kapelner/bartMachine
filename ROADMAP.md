@@ -53,8 +53,10 @@ outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still ho
       - R-CMD-check on Windows (release and devel): the crash at the first `bartMachine()` with threads is found (the "windows kernels"
         job of run 50917586215: the AVX2 kernels crash under Rtools' GCC, GCC bug 54412) and fixed in `bart_kernels.cpp` (AVX2 left out
         of GCC builds on Windows). On a170e8b (run 50992279737) the windows-kernels job passes without AVX2, but every job failed on one
-        WARNING: `heteroskedasticity_test.Rd` documented an old default (regenerated; pushed in 52f70d6). Open until
-        R-CMD-check passes on every platform.
+        WARNING: `heteroskedasticity_test.Rd` documented an old default (regenerated; pushed in 52f70d6). On 28622f6
+        (run 51060334750) every job on Linux and macOS, the windows-kernels job and the CRAN extra check pass. Only Windows (release and devel)
+        fails, no longer by a crash: 41 failed expectations in `test-fingerprints.R`, `test-model-file.R` and `test-reference-kinds.R` (seeded
+        results and saved files that differ from the stored ones; cause not looked at yet). Open until R-CMD-check passes on every platform.
       - `cpp-checks` (sanitizers, valgrind, fuzzing): runs on pushes to the version branches that touch the engine or the
         tests. On 52f70d6 (run 51033335531) the static checks, GCC, clang, macOS, asan-ubsan and the R package under asan and valgrind
         pass; the jobs `engine (tsan)` and `engine (fuzz)` fail in their step Test (cause not looked at yet).
@@ -88,42 +90,22 @@ splits the data into separate leaves that each hold one constant.
 
 ### Releasing the other languages: the work done once
 
-Each workflow below is written and passes actionlint; what each needs from the maintainer (accounts, secrets, environments, the split
-repositories) and what its first run must show are in `changes/v2.3.0-lang-ci.md`, `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
+The release workflows are written, and all but MATLAB's and Julia's passed their first run on GitHub (FINISHED.md, 2.3.0); what
+each needs from the maintainer (accounts, secrets, environments, the split repositories) is in `changes/v2.3.0-lang-ci.md`,
+`v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
-`bindings/` or the engine, and the release workflows on their tags only (`<folder>-vX.Y.Z`).
+`bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
+version branches they run as a rehearsal, without publishing. Passed so far: the native libraries, Python, JavaScript, Java, C#, PHP, Swift and Go.
 
-- [ ] **One reusable workflow for the five native libraries** (`linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`,
-      `windows-x86_64`) that the Java jar, the C# package and the PHP split repository carry. Decide and test there, once for all three:
-      Linux in a `manylinux` container (old glibc), OpenMP on macOS (ship `libomp` or build single-threaded), OpenMP on Windows (`vcomp140.dll`
-      or MinGW with a static runtime). Only the Linux x86-64 library was ever built.
-      Workflow written, not yet run (`native-libraries.yml`, with `scripts/build_native_library.sh`, `check_native_library.py` and `place_native_libraries.sh`); open until its first run on GitHub passes.
-- [ ] **Python:** a wheel workflow with cibuildwheel (the platforms of `[tool.cibuildwheel]` in `python/pyproject.toml`; decide on musllinux),
-      publishing to TestPyPI and then PyPI by trusted publishing from the environments `testpypi` and `pypi`.
-      Workflow written, not yet run (`release-python.yml`); open until its first run on GitHub passes.
-- [ ] **JavaScript:** a workflow that builds the Node prebuilds (`npm run prebuild` on five runners), merges `prebuilds/`, builds the wasm files
-      (`npm run build:wasm`) and packs the tarball; publishing through trusted publishing after the first release by hand.
-      Workflow written, not yet run (`release-js.yml`); open until its first run on GitHub passes.
-- [ ] **MATLAB:** a workflow that builds the MEX files with `matlab-actions/setup-matlab` on Linux, Windows and macOS for the GitHub release;
-      a packaging script for the `.mltbx` (`ToolboxOptions`, with a toolbox UUID generated once and never changed, `MinimumMatlabRelease`);
-      decide whether the toolbox gets its own repository (`kapelner/bartmachine-matlab`), since File Exchange follows every release of the
-      repository it is linked to.
-      Workflow written, not yet run (`release-matlab.yml`, `matlab/package_toolbox.m`); open until its first run on GitHub passes.
-- [ ] **Julia:** the TagBot workflow (`subdir: julia`), and a Documenter workflow that deploys `julia/docs` into a subfolder of `gh-pages`
-      (`dirname = "julia"`) next to the pkgdown site, with its deploy key. The Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) still
-      holds a zero commit hash and is not run: run it once locally with BinaryBuilder.
-      Workflow written, not yet run (`julia-tagbot.yml`, `julia-docs.yml`, and a step in `pkgdown.yaml`); open until its first run on GitHub passes.
-- [ ] **Java and C#:** release workflows that take the five libraries and build the jar (`mvn -Prelease`, signed with the GPG key from
-      secrets) and the NuGet package (`dotnet pack -p:AllPlatforms=true`, trusted publishing).
-      Workflow written, not yet run (`release-java.yml`, `release-csharp.yml`); open until its first run on GitHub passes.
-- [ ] **PHP and Swift:** a workflow that keeps the split repositories (`kapelner/bartmachine-php`, `kapelner/bartMachine-swift`) up to date with
-      `git subtree split`, and at a release commits what the main repository ignores (PHP: `lib/` with the five libraries and `engine/`; Swift:
-      `Sources/CBartEngine` from `bindings/vendor.py`) before tagging `X.Y.Z` there. The two repositories are created by the maintainer.
-      Workflow written, not yet run (`split-php-swift.yml`); open until its first run on GitHub passes.
-- [ ] **Go:** a workflow that makes the release branch (never merged back) with the output of `go/vendor_engine.py` committed, and tags
-      `go/vX.Y.Z` on it.
-      Workflow written, not yet run (`release-go.yml`); open until its first run on GitHub passes.
+- [ ] **MATLAB** (`release-matlab.yml`, `matlab/package_toolbox.m`): the first run (51035888817, 2026-12-22) built the toolbox and the Octave
+      package, but its four MEX jobs failed in MATLAB R2023b. Fixes for Linux, Windows and tables are merged (30c2815), not yet run
+      on GitHub; three printed summaries on Intel Macs are still wrong. Also decide whether the toolbox gets its own repository
+      (`kapelner/bartmachine-matlab`), since File Exchange follows every release of the repository it is linked to.
+- [ ] **Julia**: `julia-docs.yml` failed its first run (51035888980, 2026-12-22), since the manual's vignette compares its numbers with R's from
+      before the engine change of `sample_k`; the fix is merged (30c2815) and needs the new `bindings/vignette/r_outputs.txt` pushed
+      too. `julia-tagbot.yml` and the step in `pkgdown.yaml` run only from `master`, so they are not tested yet. Put the commit of the release into
+      the Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) before its pull request.
 
 ### The other languages: what R does that they don't yet
 

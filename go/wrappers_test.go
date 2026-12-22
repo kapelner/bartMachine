@@ -166,6 +166,9 @@ func expectedWrapperPredictions(t *testing.T, kind string) []line {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if strings.HasSuffix(l.name, ".record_time") {
+				v-- // the reference files hold record_time as the C interface gives it, from 1; the package gives it from 0
+			}
 			l.values = append(l.values, v)
 		}
 		out = append(out, l)
@@ -207,6 +210,9 @@ func TestWrapperFitsGiveTheReferenceBytes(t *testing.T) {
 			fitted := must(m.FitResults())(t)
 			if (len(fitted) == 0) != (kind == "hurdle") {
 				t.Errorf("%s: fit results %v", kind, fitted.Names())
+			}
+			if a := fitted.Get("record_time"); kind != "causal" && kind != "hurdle" && (a == nil || a.Values[0] != 0) {
+				t.Errorf("%s: the first record is not at times[0]: %v", kind, a)
 			}
 			if n == 4 {
 				sameLines(t, kind+" with 4 threads", wrapperPredictions(t, d, kind, m), expectedWrapperPredictions(t, kind))

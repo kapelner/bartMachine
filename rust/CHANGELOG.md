@@ -18,6 +18,8 @@ Added since the first draft:
 - Every index counts from 0, as Rust does (README, "Indexing"): `Folds::Given` takes the folds 0, ..., k - 1 (were 1, ..., k), and
   `ConvergenceOptions::rows` and the `row`, `rows` and `chains_f` of the convergence diagnostics' results count from 0 (were from 1, as R). The
   node table and `Model::leaves` were already from 0; their documentation now says so.
+- `record_time`, the position in the grid of times of each person-time record (`WrapperModel::fit_results` of the survival, competing-risks
+  and recurrent-event models, and `WrapperModel::recurrent`), counts from 0 like every other index (it counted from 1, as the C interface's).
 - The vignette has R's section 6, "Models built on the fits" (causal effects, survival on `lung`, competing risks, recurrent events, hurdle, and
   prior weights, constraints and missing values), follows R's vignette of the 2.3.0 defaults, and is checked against its outputs.
 - The models built on the existing fits, of the engine of bartMachine 2.3.0: `Options::fit_causal`, `fit_survival`, `fit_competing_risks`,

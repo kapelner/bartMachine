@@ -125,7 +125,10 @@ fn expected(kind: &str) -> Vec<(String, Vec<f64>)> {
             let mut fields = line.split(' ');
             let name = fields.next().unwrap().to_string();
             // Rust's parser is exact and reads "inf"
-            (name, fields.filter(|f| !f.is_empty()).map(|f| f.parse::<f64>().unwrap()).collect())
+            let values: Vec<f64> = fields.filter(|f| !f.is_empty()).map(|f| f.parse::<f64>().unwrap()).collect();
+            // the reference files hold record_time as the C interface gives it, from 1; the crate gives it from 0
+            let values = if name.ends_with(".record_time") { values.iter().map(|v| v - 1.0).collect() } else { values };
+            (name, values)
         })
         .collect()
 }
@@ -144,6 +147,9 @@ fn fitted_models_have_the_bytes_of_the_reference() {
         assert_eq!(fitted.is_empty(), kind == "hurdle", "{kind}");
         if kind == "causal" {
             assert_eq!(fitted["cate_draws"].dims, [d.n(), model.num_samples()]);
+        } else if kind != "hurdle" {
+            // the first record of the first subject is at times[0]
+            assert_eq!(fitted["record_time"].values[0], 0.0, "{kind}");
         }
         let path = std::env::temp_dir().join(format!("bartmachine-rust-{kind}-{}.bart", std::process::id()));
         model.save(&path).unwrap();

@@ -620,6 +620,12 @@ func (m *WrapperModel) results(ctx context.Context, f func(s *session, threads C
 			return err
 		}
 		r = takeResults(out)
+		// record_time, the position in the grid of times of a person-time record: C counts it from 1, Go from 0
+		if a := r.Get("record_time"); a != nil {
+			for i := range a.Values {
+				a.Values[i]--
+			}
+		}
 		return nil
 	})
 	return r, err
@@ -652,7 +658,9 @@ func (s *session) text(write func(buffer *C.char, size *C.size_t) C.bart_status)
 	return strings.TrimRight(string(out), "\x00"), err
 }
 
-// FitResults returns what only fitting gives, at the training rows; it is empty after loading.
+// FitResults returns what only fitting gives, at the training rows; it is empty after loading. Survival, competing risks and recurrent events:
+// the person-time records record_subject (from 0), record_time (the position in the grid times of Summary, from 0), record_y and, for
+// recurrent events, record_num_previous, record_time_since.
 func (m *WrapperModel) FitResults() (Results, error) {
 	return m.results(context.Background(), func(s *session, _ C.int32_t, out **C.bart_results) (C.bart_status, error) {
 		return C.bart_wrapper_fit_results(m.model, out), nil
@@ -709,8 +717,9 @@ func (m *WrapperModel) HazardRatio(ctx context.Context, rows1, rows0 *Table, eve
 	})
 }
 
-// Recurrent returns, for recurrent events, the person-time records of new subjects with their histories (as for FitRecurrent), the intensity
-// and its cumulative sum per record, and the expected number of events per subject.
+// Recurrent returns, for recurrent events, the person-time records of new subjects with their histories (as for FitRecurrent; record_subject
+// and record_time, the position in the grid of times, from 0), the intensity and its cumulative sum per record, and the expected number of
+// events per subject.
 func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime []float64, confLevel float64) (Results, error) {
 	if x == nil {
 		return nil, errNil

@@ -69,7 +69,7 @@ public final class Plots {
     }
 
     /**
-     * The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's {@code check_bart_error_assumptions()}).
+     * The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's {@code check_assumption_error_normality()}).
      *
      * @param residuals the response less its prediction, per row
      * @return the figure
@@ -80,7 +80,7 @@ public final class Plots {
 
     /**
      * Residuals against the fitted values or the response, to see whether their spread is the same everywhere (R's
-     * {@code check_bart_error_assumptions()}).
+     * {@code check_assumption_homoskedasticity()}).
      *
      * @param x the fitted values or the response, per row
      * @param residuals the response less its prediction, per row

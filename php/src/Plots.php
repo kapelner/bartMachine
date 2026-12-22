@@ -49,7 +49,7 @@ final class Plots
     }
 
     /**
-     * The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's check_bart_error_assumptions()).
+     * The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's check_assumption_error_normality()).
      *
      * @param list<float> $residuals the response less its prediction, per row
      */

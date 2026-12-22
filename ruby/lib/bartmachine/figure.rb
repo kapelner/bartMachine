@@ -93,7 +93,7 @@ module BartMachine
 
     module_function
 
-    # Checks of the errors of a regression (R: check_bart_error_assumptions): the normal QQ plot of the residuals at x, y, with the p-value of the
+    # Checks of the errors of a regression (R: check_assumption_error_normality and check_assumption_homoskedasticity): the normal QQ plot of the residuals at x, y, with the p-value of the
     # Shapiro-Wilk test of normality, and the residuals against the fitted values, or with `against: :response` against y.
     # @return [Figure]
     def error_assumptions(model, x, y, against: :fitted, num_threads: nil)

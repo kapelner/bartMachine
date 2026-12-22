@@ -184,7 +184,7 @@ same_length(a, b) = length(a) == length(b) || throw(ArgumentError("the arguments
 """
     plot_residuals_qq(residuals)
 
-The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality. As the first plot of R's `check_bart_error_assumptions()`.
+The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality. As R's `check_assumption_error_normality()`.
 """
 function plot_residuals_qq(residuals)
     r = doubles(residuals)
@@ -194,7 +194,7 @@ end
 """
     plot_residuals(x, residuals; against = :fitted)
 
-The residuals against the fitted values, or with `against = :response` against the response. As the second plot of R's `check_bart_error_assumptions()`.
+The residuals against the fitted values, or with `against = :response` against the response. As R's `check_assumption_homoskedasticity()`.
 """
 function plot_residuals(x, residuals; against::Symbol = :fitted)
     against in (:fitted, :response) || throw(ArgumentError("against must be :fitted or :response"))

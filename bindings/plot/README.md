@@ -13,8 +13,8 @@ The R package draws its plots with ggplot2. The other languages draw the same fi
 
 | Figure | R function | Builder |
 |---|---|---|
-| QQ plot of the residuals, with the Shapiro-Wilk p-value | `check_bart_error_assumptions()` | `bart_plot_residuals_qq` |
-| residuals against fitted values or the response | `check_bart_error_assumptions()` | `bart_plot_residuals_vs` |
+| QQ plot of the residuals, with the Shapiro-Wilk p-value | `check_assumption_error_normality()` | `bart_plot_residuals_qq` |
+| residuals against fitted values or the response | `check_assumption_homoskedasticity()` | `bart_plot_residuals_vs` |
 | sigma^2 by iteration | `plot_convergence_diagnostics()` | `bart_plot_sigsqs` |
 | share of trees accepting, by iteration and chain | `plot_convergence_diagnostics()` | `bart_plot_acceptance` |
 | nodes and depths of the trees | `plot_convergence_diagnostics()` | `bart_plot_tree_num_nodes`, `bart_plot_tree_depths` |

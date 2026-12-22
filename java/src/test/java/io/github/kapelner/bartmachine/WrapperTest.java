@@ -114,7 +114,12 @@ class WrapperTest {
         Map<String, double[]> out = new LinkedHashMap<>();
         for (String line : Files.readAllLines(DIRECTORY.resolve(kind + "_predictions.txt"))) {
             String[] fields = line.split(" ");
-            out.put(fields[0], Arrays.stream(fields, 1, fields.length).mapToDouble(WrapperTest::parse).toArray());
+            double[] values = Arrays.stream(fields, 1, fields.length).mapToDouble(WrapperTest::parse).toArray();
+            if (fields[0].endsWith(".record_time")) {
+                // the reference files hold record_time as the C interface gives it, from 1; the package gives it from 0
+                values = Arrays.stream(values).map(v -> v - 1).toArray();
+            }
+            out.put(fields[0], values);
         }
         return out;
     }
@@ -200,6 +205,7 @@ class WrapperTest {
                 assertEquals(rows(), fitted.matrix("cate_draws").rows());
             } else if (!kind.equals("hurdle")) {
                 assertTrue(fitted.has("record_subject"));
+                assertEquals(0.0, fitted.get("record_time")[0], 0.0); // the first record of the first subject is at times[0]
             }
         }
     }

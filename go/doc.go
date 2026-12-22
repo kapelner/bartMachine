@@ -78,7 +78,8 @@
 // # Indexing
 //
 // Every index the package takes or returns counts from 0, as Go does: samples, trees, nodes (0 is the root), features, leaves, the folds of
-// [Folds] and the rows and chains of [Model.ConvergenceDiagnostics]. The depth of a node is a count, 0 at the root. R's printed text of the
+// [Folds], the rows and chains of [Model.ConvergenceDiagnostics], and record_time of the person-time records of [WrapperModel.FitResults] and
+// [WrapperModel.Recurrent] (the position in the grid of times). The depth of a node is a count, 0 at the root. R's printed text of the
 // convergence diagnostics numbers rows from 1, as R does.
 //
 // # Models built on the fits

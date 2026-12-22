@@ -40,7 +40,9 @@ const same = (a, b) => Buffer.from(a).equals(Buffer.from(b));
 function expected(kind) {
   return Object.fromEntries(readFileSync(join(FOLDER, `${kind}_predictions.txt`), "utf8").trim().split("\n").map((line) => {
     const [label, ...values] = line.split(" ");
-    return [label, values.map((v) => (v === "inf" ? Infinity : Number(v)))];
+    const numbers = values.map((v) => (v === "inf" ? Infinity : Number(v)));
+    // the reference files hold record_time as the C interface gives it, from 1; the package gives it from 0
+    return [label, label.endsWith(".record_time") ? numbers.map((v) => v - 1) : numbers];
   }));
 }
 
@@ -117,6 +119,7 @@ export function wrapperSuite(name, bart, { threaded }) {
           assert.deepEqual(results, {});
         } else {
           assert.ok("record_y" in results);
+          assert.equal(results.record_time[0], 0); // the first record of the first subject is at times[0]
         }
         assert.match(Object.prototype.toString.call(model), new RegExp(kind));
         model.free();

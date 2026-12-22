@@ -2629,7 +2629,7 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
 - [x] **Stata checks the version of the Python package it finds** (`changes/v2.3.0-lang-ci.md`): before a fit, `bartmachine.ado` reads
       `bartmachine.__version__` and stops with r(498) and the pip command (`pip install "bartmachine==0.1.*"`) if its major and minor
       version differ from the ado's own. Tests: `pytest stata/tests/test_static.py` 80 passed; the CI step tests the check against the fake `sfi`.
-- Written and linted (actionlint with shellcheck), not yet run on GitHub, so their ROADMAP items stay open: `languages.yml` (every language on
+- Written and linted (actionlint with shellcheck) before their first runs on GitHub, which are below: `languages.yml` (every language on
   Linux, macOS and Windows, the reference comparison, the Rust and Erlang packaging dry runs), `native-libraries.yml` (manylinux_2_28 with
   OpenMP; macOS single-threaded; Windows MinGW with static runtimes), `release-java.yml`, `release-csharp.yml`, `split-php-swift.yml`,
   `release-go.yml`, `release-python.yml` (cibuildwheel, manylinux and musllinux), `release-js.yml`, `release-matlab.yml` (with
@@ -2650,6 +2650,24 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
 - [x] **Every language's vignette run on every site build** (`language-vignettes.yml`, called by `pkgdown.yaml`, and on pushes to the
       version branches that touch a vignette's sources): all 12 languages and the one-source check pass on GitHub (run 50873878465,
       commit a83b20b).
+- [x] **The first runs of the release workflows on GitHub** (2026-12-22, commit af98f0e, merged from the branch `release-rehearsal`): everything
+      but publishing, on a push. MATLAB's and Julia's failed and stay in ROADMAP.md. These passed:
+  - [x] **One reusable workflow for the five native libraries** (`native-libraries.yml`, run 51035888679): all five build and reproduce the 300
+        numbers of `predictions.csv` exactly on a runner of their own platform. Linux needs glibc 2.23 at most; macOS is for 11.0 and later,
+        single-threaded; `bart.dll` needs only Windows' own DLLs. `macos-14` is retired: `macos-15` and `macos-15-intel` instead.
+  - [x] **Python** (`release-python.yml`, run 51035888764): the sdist and 24 wheels (manylinux and musllinux, macOS, Windows), each tested with the
+        reference models. Not run: publishing to TestPyPI and PyPI.
+  - [x] **JavaScript** (`release-js.yml`, run 51035888691): five prebuilds, the wasm files and the tarball, installed and checked on five
+        platforms. Not run: publishing to npm.
+  - [x] **Java and C#** (`release-java.yml`, run 51035888861; `release-csharp.yml`, run 51035888840): the jar and the NuGet package with the five
+        libraries. Not run: signing and the uploads, which need the maintainer's accounts.
+  - [x] **PHP and Swift** (`split-php-swift.yml`, run 51035888894): the split, the release commit and its tests. Not run: the pushes, which need
+        the two split repositories and their deploy keys.
+  - [x] **Go** (`release-go.yml`, run 51035888865): the release commit with the engine, its tests and the local tag. Not run: the push of the
+        branch and the tag.
+- [x] **The Yggdrasil recipe run once locally with BinaryBuilder** (0.6.6; Linux glibc and musl, Windows, macOS arm64): the Linux glibc library
+      reproduces the reference numbers. The run found a dead dqrng URL and a misplaced MinGW import library, both
+      fixed.
 
 ## 2.5.0: GPU backend and other languages
 

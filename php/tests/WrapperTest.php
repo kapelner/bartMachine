@@ -148,7 +148,12 @@ final class WrapperTest extends TestCase
         $expected = [];
         foreach (file(self::$dir . "/{$kind}_predictions.txt", FILE_IGNORE_NEW_LINES) as $line) {
             $fields = explode(' ', $line);
-            $expected[array_shift($fields)] = array_map(self::parse(...), $fields);
+            $label = array_shift($fields);
+            $expected[$label] = array_map(self::parse(...), $fields);
+            if (str_ends_with($label, '.record_time')) {
+                // the reference files hold record_time as the C interface gives it, from 1; the package gives it from 0
+                $expected[$label] = array_map(static fn (float $v): float => $v - 1, $expected[$label]);
+            }
         }
         $seen = [];
         foreach (self::predict($model, $numThreads) as $label => $results) {
@@ -199,6 +204,7 @@ final class WrapperTest extends TestCase
             self::assertSame(self::rows(), $fitted->matrix('cate_draws')->rows);
         } elseif ($kind !== 'hurdle') {
             self::assertTrue(isset($fitted['record_subject']));
+            self::assertSame(0.0, $fitted->values('record_time')[0]); // the first record of the first subject is at times[0]
         }
     }
 

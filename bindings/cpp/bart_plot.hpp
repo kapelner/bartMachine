@@ -84,7 +84,7 @@ ShapiroWilk shapiro_wilk(std::vector<double> x);
 
 // ---- The figures of the R package, named after its functions ---------------------------------------------------------------------------
 
-// check_bart_error_assumptions(): the normal QQ plot of the residuals, with the p-value of the Shapiro-Wilk test (of 5000 of them, evenly spaced
+// check_assumption_error_normality(): the normal QQ plot of the residuals, with the p-value of the Shapiro-Wilk test (of 5000 of them, evenly spaced
 // in their order, if there are more), and the residuals against the fitted values (x_is_fitted) or against the response
 Figure residuals_qq(const std::vector<double>& residuals);
 Figure residuals_vs(const std::vector<double>& x, const std::vector<double>& residuals, bool x_is_fitted);

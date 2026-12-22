@@ -47,7 +47,9 @@ struct WrapperReference {
     func expected(_ file: String) throws -> [(String, [Double])] {
         try String(contentsOf: directory.appendingPathComponent(file), encoding: .utf8).split(separator: "\n").map { line in
             let fields = line.split(separator: " ")
-            return (String(fields[0]), fields.dropFirst().map { Double($0)! })
+            let values = fields.dropFirst().map { Double($0)! }
+            // the reference files hold record_time as the C interface gives it, from 1; the package gives it from 0
+            return (String(fields[0]), fields[0].hasSuffix(".record_time") ? values.map { $0 - 1 } : values)
         }
     }
 }
@@ -118,6 +120,7 @@ final class WrapperTests: XCTestCase {
                     XCTAssertEqual(fitted["cate_draws"]?.dims, [r.rows, 100])
                 } else if kind != "hurdle" {
                     XCTAssertNotNil(fitted["record_subject"])
+                    XCTAssertEqual(fitted["record_time"]?.values.first, 0) // the first record of the first subject is at times[0]
                 }
             }
         }

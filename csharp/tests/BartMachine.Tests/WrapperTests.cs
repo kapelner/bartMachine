@@ -114,7 +114,8 @@ public class WrapperTests
     private static void CheckPredictions(string kind, WrapperModel model, int numThreads)
     {
         var expected = File.ReadAllLines(Path.Combine(Folder, $"{kind}_predictions.txt")).Select(l => l.Split(' '))
-            .ToDictionary(f => f[0], f => f[1..].Select(Parse).ToArray());
+            // the reference files hold record_time as the C interface gives it, from 1; the package gives it from 0
+            .ToDictionary(f => f[0], f => f[1..].Select(Parse).Select(v => f[0].EndsWith(".record_time") ? v - 1 : v).ToArray());
         var seen = new List<string>();
         foreach ((string label, NamedArrays results) in Predict(model, numThreads))
         {
@@ -175,6 +176,7 @@ public class WrapperTests
         else if (kind != "hurdle")
         {
             Assert.True(fitted.ContainsKey("record_subject"));
+            Assert.Equal(0.0, fitted.Vector("record_time")[0]); // the first record of the first subject is at times[0]
         }
     }
 

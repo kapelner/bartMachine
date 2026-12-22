@@ -309,7 +309,7 @@ classdef BartMachine < handle
         end
 
         function [fig, ax] = plotErrorAssumptions(obj, X, y, varargin)
-            %PLOTERRORASSUMPTIONS Checks of the errors of a regression (R: check_bart_error_assumptions).
+            %PLOTERRORASSUMPTIONS Checks of the errors of a regression (R: check_assumption_error_normality and check_assumption_homoskedasticity).
             %   PLOTERRORASSUMPTIONS(model, X, y) draws the normal QQ plot of the residuals at X, y, with the p-value of the Shapiro-Wilk test of
             %   normality, and the residuals against the fitted values, which shows whether their spread is the same everywhere.
             %   'Against', 'response' plots them against y.

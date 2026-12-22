@@ -77,8 +77,9 @@ read at run time, has no meaning here.
 
 Every index the package takes or returns counts from 0, as Swift does: posterior draws, trees, nodes (0 is the root) and their `left`
 daughters, `split_feature` and other features, the leaves of `BartModel.leaves`, the fold labels of `Folds.given` (0, 1, ..., k - 1), and the
-rows and chains of `BartModel.convergenceDiagnostics` (its `rows:`, and `row`, `rows`, `chains_f` in its values). Where R or the C interface
-counts from 1 the package converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a
+rows and chains of `BartModel.convergenceDiagnostics` (its `rows:`, and `row`, `rows`, `chains_f` in its values), and `record_time` of the
+person-time records of `WrapperModel.fitResults()` and `WrapperModel.recurrent` (the position in the grid `times` of `summary()`). Where R or
+the C interface counts from 1 the package converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a
 leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numbers rows from 1.
 
 ## For AI coding agents

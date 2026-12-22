@@ -330,6 +330,14 @@ pub(crate) fn results(call: impl FnOnce(*mut *mut ffi::bart_results) -> ffi::bar
     Ok(Results::take_raw(out))
 }
 
+/// The person-time records' `record_time`, the position in the grid of times: C counts it from 1, Rust from 0
+fn record_time_from_0(mut results: Results) -> Results {
+    if let Some(array) = results.get_mut("record_time") {
+        array.values.iter_mut().for_each(|v| *v -= 1.0);
+    }
+    results
+}
+
 /// The event histories of recurrent events: subject i's event times, increasing and not after `end_time[i]`, in C's form
 struct Histories {
     offsets: Vec<i32>,
@@ -599,9 +607,11 @@ impl WrapperModel {
     pub fn summary_text(&self) -> Result<String> {
         text_of(|buffer, size| unsafe { ffi::bart_wrapper_summary_text(self.raw(), buffer, size) })
     }
-    /// What only fitting gives, at the training rows; empty after loading
+    /// What only fitting gives, at the training rows; empty after loading. Survival, competing risks and recurrent events: the person-time
+    /// records `record_subject` (from 0), `record_time` (the position in the grid `times` of [`WrapperModel::summary`], from 0), `record_y`
+    /// and, for recurrent events, `record_num_previous`, `record_time_since`.
     pub fn fit_results(&self) -> Result<Results> {
-        results(|out| unsafe { ffi::bart_wrapper_fit_results(self.raw(), out) })
+        results(|out| unsafe { ffi::bart_wrapper_fit_results(self.raw(), out) }).map(record_time_from_0)
     }
 
     // ---- predictions
@@ -634,8 +644,8 @@ impl WrapperModel {
         results(|out| unsafe { ffi::bart_wrapper_hazard_ratio(self.raw(), t1.as_ptr(), t0.as_ptr(), event, conf_level, threads, out) })
     }
 
-    /// Recurrent events at new subjects with their histories (as for fitting): the person-time records, the intensity and its cumulative sum
-    /// per record, and the expected number of events per subject
+    /// Recurrent events at new subjects with their histories (as for fitting): the person-time records (`record_subject` and `record_time`, the
+    /// position in the grid of times, from 0), the intensity and its cumulative sum per record, and the expected number of events per subject
     pub fn recurrent<H: AsRef<[f64]>>(&self, covariates: &Table<'_>, event_times: &[H], end_time: &[f64], conf_level: f64) -> Result<Results> {
         let h = Histories::new(event_times, end_time, covariates.num_rows())?;
         let t = RawTable::new(covariates)?;
@@ -643,6 +653,7 @@ impl WrapperModel {
         results(|out| unsafe {
             ffi::bart_wrapper_recurrent(self.raw(), t.as_ptr(), h.offsets.as_ptr(), h.times.as_ptr(), end_time.as_ptr(), conf_level, threads, out)
         })
+        .map(record_time_from_0)
     }
 
     /// Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and,

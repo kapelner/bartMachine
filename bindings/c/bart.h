@@ -272,7 +272,7 @@ BART_API bart_status bart_figure_png(const bart_figure* figure, int32_t width, i
 BART_API bart_status bart_figure_json(const bart_figure* figure, char* buffer, size_t* size); /* with the closing 0 byte */
 BART_API bart_status bart_png_of(const uint8_t* rgba, int32_t width, int32_t height, uint8_t* buffer, size_t* size);
 
-/* check_bart_error_assumptions(): the QQ plot of the residuals, and the residuals against the fitted values (x_is_fitted) or the response */
+/* check_assumption_error_normality() and check_assumption_homoskedasticity(): the QQ plot of the residuals, and the residuals against the fitted values (x_is_fitted) or the response */
 BART_API bart_status bart_plot_residuals_qq(const double* residuals, int32_t n, bart_figure** out);
 BART_API bart_status bart_plot_residuals_vs(const double* x, const double* residuals, int32_t n, int32_t x_is_fitted, bart_figure** out);
 /* plot_convergence_diagnostics(): need the record of the sampler */

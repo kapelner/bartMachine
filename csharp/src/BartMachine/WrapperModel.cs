@@ -373,7 +373,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     {
         nint result = 0;
         Native.Check(call(&result));
-        return new NamedArrays(result);
+        return new NamedArrays(result).Shifted(-1, "record_time"); // the C interface's position in the grid is from 1; C#'s indexes from 0
     }
 
     private delegate int TableCall(Native.TableHandle table, nint* result);
@@ -390,7 +390,7 @@ public sealed unsafe class WrapperModel : ISavedModel
             result = r;
             return status;
         }));
-        return new NamedArrays(result);
+        return new NamedArrays(result).Shifted(-1, "record_time"); // the C interface's position in the grid is from 1; C#'s indexes from 0
     }
 
     /// <summary>
@@ -418,7 +418,7 @@ public sealed unsafe class WrapperModel : ISavedModel
 
     /// <summary>
     /// What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time records
-    /// ("record_subject", from 0, "record_time", R's position in the grid of times, from 1, "record_y", ...). None after loading, and none for a
+    /// ("record_subject", from 0, "record_time", the position in the grid of times, from 0, "record_y", ...). None after loading, and none for a
     /// hurdle model.
     /// </summary>
     /// <returns>The results.</returns>
@@ -484,7 +484,8 @@ public sealed unsafe class WrapperModel : ISavedModel
     }
 
     /// <summary>
-    /// Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records ("record_*"), "intensity_mean", ...,
+    /// Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records ("record_*"; "record_subject"
+    /// and "record_time", the position in the grid of times, from 0), "intensity_mean", ...,
     /// "cumulative_mean", ... per record, "expected_draws" (subjects x draws), "expected_mean", ... per subject.
     /// </summary>
     /// <param name="covariates">A row per subject.</param>

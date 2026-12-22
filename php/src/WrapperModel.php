@@ -312,7 +312,7 @@ final class WrapperModel
 
     /**
      * What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time
-     * records ("record_subject", from 0, "record_time", R's position in the grid of times, from 1, "record_y", ...). None after loading, and none
+     * records ("record_subject", from 0, "record_time", the position in the grid of times, from 0, "record_y", ...). None after loading, and none
      * for a hurdle model.
      */
     public function fitResults(): Results
@@ -369,7 +369,8 @@ final class WrapperModel
     }
 
     /**
-     * Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records ("record_*"),
+     * Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records ("record_*";
+     * "record_subject" and "record_time", the position in the grid of times, from 0),
      * "intensity_mean", ..., "cumulative_mean", ... per record, "expected_draws" (subjects x draws), "expected_mean", ... per subject.
      *
      * @param array<array<int|float>> $eventTimes the times of the events of every subject, as for fitting
@@ -435,7 +436,8 @@ final class WrapperModel
         $model = $this->handle();
         $out = $this->ffi->new('bart_results*');
         Native::check($call($model, FFI::addr($out)));
-        return new Results($out);
+        // record_time: the C interface gives the position in the grid from 1; this package indexes from 0
+        return (new Results($out))->shifted(-1, 'record_time');
     }
 
     /** @param callable(CData, CData, CData): int $call gets the model, the table and where the results go */
@@ -444,6 +446,6 @@ final class WrapperModel
         $model = $this->handle();
         $out = $this->ffi->new('bart_results*');
         $covariates->use(static fn (CData $table) => Native::run(static fn (): int => $call($model, $table, FFI::addr($out)), null, $timeLimit, false));
-        return new Results($out);
+        return (new Results($out))->shifted(-1, 'record_time');
     }
 }

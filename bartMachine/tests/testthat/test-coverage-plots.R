@@ -21,20 +21,6 @@ test_that("the assumption checks refuse classification and bad plot types", {
   expect_error(check_assumption_homoskedasticity(cov_reg_model(), hetero_plot = "nope", plot = FALSE))
 })
 
-test_that("check_bart_error_assumptions(), renamed in 2.3.0, warns once per session and draws the plots of the two new checks", {
-  m <- cov_reg_model()
-  globals <- bartMachine:::bartMachine_globals
-  warned <- get0("WARNED_OLD_NAMES", envir = globals, inherits = FALSE)
-  assign("WARNED_OLD_NAMES", setdiff(warned, "check_bart_error_assumptions()"), globals)
-  on.exit(assign("WARNED_OLD_NAMES", warned, globals), add = TRUE)
-  expect_warning(old <- check_bart_error_assumptions(m, hetero_plot = "ys", verbose = FALSE), "renamed in bartMachine 2.3.0")
-  expect_silent(check_bart_error_assumptions(m, verbose = FALSE))   # once per session
-  expect_named(old, c("qq_plot", "hetero_plot"))
-  expect_identical(old$qq_plot$labels$title, attr(check_assumption_error_normality(m, plot = FALSE), "plot")$labels$title)
-  expect_identical(old$hetero_plot$data, attr(check_assumption_homoskedasticity(m, tests = "white", hetero_plot = "ys", plot = FALSE), "plot")$data)
-  expect_error(suppressWarnings(check_bart_error_assumptions(cov_class_model(), verbose = FALSE)), "no residuals to check")
-})
-
 test_that("large residual sets are subsampled for the Shapiro-Wilk test and the summary", {
   set.seed(BART_TESTS$seed)
   n <- 5100

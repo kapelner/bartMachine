@@ -28,8 +28,8 @@ length(file), size(pixels(figure; width = 400, height = 300))
 
 | Figure | Function | In R |
 |---|---|---|
-| QQ plot of the residuals, with the Shapiro-Wilk p-value | [`plot_residuals_qq`](@ref) | `check_bart_error_assumptions()` |
-| residuals against fitted values or the response | [`plot_residuals`](@ref) | `check_bart_error_assumptions()` |
+| QQ plot of the residuals, with the Shapiro-Wilk p-value | [`plot_residuals_qq`](@ref) | `check_assumption_error_normality()` |
+| residuals against fitted values or the response | [`plot_residuals`](@ref) | `check_assumption_homoskedasticity()` |
 | sigma^2 by iteration | [`plot_sigsqs`](@ref) | `plot_convergence_diagnostics()` |
 | share of trees accepting, by iteration and chain | [`plot_acceptance`](@ref) | `plot_convergence_diagnostics()` |
 | nodes and depths of the trees | [`plot_tree_num_nodes`](@ref), [`plot_tree_depths`](@ref) | `plot_convergence_diagnostics()` |

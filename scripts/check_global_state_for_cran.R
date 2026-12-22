@@ -42,7 +42,6 @@ check("bart_machine_convergence_diagnostics", bart_machine_convergence_diagnosti
 check("pd_plot", pd_plot(m, "a"))
 check("check_assumption_error_normality", check_assumption_error_normality(m))
 check("check_assumption_homoskedasticity", check_assumption_homoskedasticity(m, num_permutations = 3, seed = 1))
-check("check_bart_error_assumptions", suppressWarnings(check_bart_error_assumptions(m)))   #renamed in 2.3.0
 check("investigate_var_importance", investigate_var_importance(m, num_replicates = 2))
 check("var_selection_by_permute", var_selection_by_permute(m, num_permutations = 3, alpha = 0.25))
 check("cov_importance_test", cov_importance_test(m, "a", num_permutations = 3))
