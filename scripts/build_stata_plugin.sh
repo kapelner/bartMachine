@@ -58,7 +58,7 @@ case $platform in
     wanted='_pginit _stata_call ' ;;
   windows-*)
     needed=$(objdump -p "$plugin" | awk '/DLL Name:/ { print $3 }' | tr '[:upper:]' '[:lower:]')
-    exports=$(objdump -p "$plugin" | awk '/\[Ordinal\/Name Pointer\] Table/ { on = 1; next } on && NF == 0 { on = 0 } on { print $NF }' | sort | tr '\n' ' ')
+    exports=$(objdump -p "$plugin" | awk '/\[Ordinal\/Name Pointer\] Table/ { on = 1; next } on && NF == 0 { on = 0 } on && $1 ~ /^\[/ { print $NF }' | sort | tr '\n' ' ')
     expected=' kernel32.dll user32.dll advapi32.dll msvcrt.dll ucrtbase.dll '
     wanted='pginit stata_call ' ;;
 esac
