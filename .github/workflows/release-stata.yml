@@ -21,6 +21,7 @@ on:
       - 'scripts/build_stata_plugin.sh'
       - 'scripts/place_stata_package.sh'
       - 'stata/plugin/**'
+      - 'stata/tests/*.py'
       - 'stata/bartmachine.pkg'
       - 'bindings/vendor.py'
   workflow_dispatch:
