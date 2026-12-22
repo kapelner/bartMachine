@@ -192,6 +192,7 @@ class WrapperTest {
             Path file = directory.resolve("mod\u00e8le.bart");
             model.save(file);
             assertArrayEquals(expected, Files.readAllBytes(file));
+            assertEquals(Files.readString(DIRECTORY.resolve("summary_" + kind + "_fit.txt")), model.summaryText());
             Results fitted = model.fitResults();
             assertEquals(kind.equals("hurdle"), fitted.names().isEmpty());
             if (kind.equals("causal")) {
@@ -214,6 +215,7 @@ class WrapperTest {
             checkPredictions(kind, model, 4);
             assertArrayEquals(Files.readAllBytes(file), model.toBytes());
             assertTrue(model.fitResults().names().isEmpty());
+            assertEquals(Files.readString(DIRECTORY.resolve("summary_" + kind + "_loaded.txt")), model.summaryText());
             Results summary = model.summary();
             assertEquals(0.95, summary.scalar("conf_level"));
             assertEquals(List.of(new TrainingColumn("x1", List.of()), new TrainingColumn("x2", List.of()), new TrainingColumn("g", levels)),
@@ -254,6 +256,7 @@ class WrapperTest {
             assertThrows(IllegalArgumentException.class, () -> causal.causalEffects(without, null, 0.95, 1));
             causal.close();
             assertThrows(IllegalStateException.class, causal::summary);
+            assertThrows(IllegalStateException.class, causal::summaryText);
             causal.close();
         }
         try (WrapperModel survival = WrapperModel.load(DIRECTORY.resolve("survival.bart"))) {

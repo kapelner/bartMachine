@@ -17,7 +17,7 @@ final class Options
     public readonly int $numTrees;
     /** The number of iterations of each chain that are thrown away at its start */
     public readonly int $numBurnIn;
-    /** The number of draws from the posterior distribution, over all chains */
+    /** The number of draws from the posterior distribution, over all chains. 0 (the default): 1500 for binary classification with a sampled k, else 1000 */
     public readonly int $numSamples;
     /** The number of independent Markov chains; 0 for one per thread. Set it for results that do not depend on the number of threads. */
     public readonly int $numChains;
@@ -56,6 +56,9 @@ final class Options
     public readonly bool $useMissingData;
     /** Whether indicators of missing values become features as well. Needs useMissingData. */
     public readonly bool $missingIndicators;
+    /** Whether the kept trees also hold the average response of the training rows in every leaf, for y_avg and the posterior moments of
+     * Model::nodeTable(). It changes no draw, and the model file never holds them. */
+    public readonly bool $keepLeafYAvg;
     /** From what the rough estimate of the error variance is computed. Regression only. */
     public readonly VarianceEstimate $varianceEstimate;
     /** The rough estimate of the error variance, on the scale of the response squared; null: it is computed. Regression only. */
@@ -92,6 +95,7 @@ final class Options
         ?float $sigSqEst = null,
         ?array $covPriorVec = null,
         ?array $interactionConstraints = null,
+        ?bool $keepLeafYAvg = null,
     ) {
         $d = self::defaults();
         $this->numTrees = $numTrees ?? $d->num_trees;
@@ -122,6 +126,7 @@ final class Options
         $this->sigSqEst = $sigSqEst ?? (is_nan($d->sig_sq_est) ? null : $d->sig_sq_est);
         $this->covPriorVec = $covPriorVec;
         $this->interactionConstraints = $interactionConstraints === null ? null : array_values(array_map(array_values(...), $interactionConstraints));
+        $this->keepLeafYAvg = $keepLeafYAvg ?? $d->keep_leaf_y_avg !== 0;
     }
 
     /**
@@ -186,6 +191,7 @@ final class Options
         $o->factor_orders = $this->factorOrders;
         $o->use_missing_data = (int) $this->useMissingData;
         $o->missing_indicators = (int) $this->missingIndicators;
+        $o->keep_leaf_y_avg = (int) $this->keepLeafYAvg;
         $o->s_sq_y = $this->varianceEstimate->value;
         $o->sig_sq_est = $this->sigSqEst ?? NAN;
         $names = $data->names();

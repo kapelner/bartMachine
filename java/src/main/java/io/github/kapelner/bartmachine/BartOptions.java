@@ -295,6 +295,16 @@ public final class BartOptions {
     }
 
     /**
+     * Whether the kept trees also hold the average response of the training rows in every leaf, for {@link BartModel#nodeTable}'s {@code y_avg}
+     * and posterior moments. It changes no draw, and the model file never holds them.
+     *
+     * @return yes or no
+     */
+    public boolean keepLeafYAvg() {
+        return integer("keep_leaf_y_avg") != 0;
+    }
+
+    /**
      * The relative probabilities of the three proposals of the sampler: to grow, prune and change a tree.
      *
      * @return three weights
@@ -394,7 +404,7 @@ public final class BartOptions {
         /**
          * The number of draws from the posterior distribution, over all chains.
          *
-         * @param numSamples draws
+         * @param numSamples draws; 0 (the default): 1500 for binary classification with a sampled k, else 1000
          * @return this builder
          */
         public Builder numSamples(int numSamples) {
@@ -560,6 +570,17 @@ public final class BartOptions {
          */
         public Builder missingIndicators(boolean missingIndicators) {
             return set("missing_indicators", missingIndicators ? 1 : 0);
+        }
+
+        /**
+         * Whether the kept trees also hold the average response of the training rows in every leaf ({@link BartModel#nodeTable}). It changes no
+         * draw; off by default.
+         *
+         * @param keepLeafYAvg yes or no
+         * @return this builder
+         */
+        public Builder keepLeafYAvg(boolean keepLeafYAvg) {
+            return set("keep_leaf_y_avg", keepLeafYAvg ? 1 : 0);
         }
 
         /**

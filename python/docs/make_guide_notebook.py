@@ -140,6 +140,25 @@ of `num_burn_in`, or use `num_warm_start=10`, which starts the chains from good 
 
 code("model.convergence()")
 
+md("""
+`convergence_diagnostics` is R's `bart_machine_convergence_diagnostics()`: also the bulk and tail ESS and Geweke z-scores of the number of leaves
+and of f(x) at rows of the training data (which a model does not keep, so they are given), printed as R prints them; the numbers are in `results`.
+""")
+
+code("print(model.convergence_diagnostics(X[train], num_rows=20))")
+
+md("""
+The trees themselves: `node_table(sample, X_train)` is R's `extract_raw_node_data()`, a row per node of a posterior draw's trees, and
+`projection_weights(X_train, X_new)` is R's `get_projection_weights()`, how much each training row weighs in each prediction.
+""")
+
+code("""
+nodes = model.node_table(0, X[train])
+print(len(nodes["tree"]), "nodes in the trees of the first draw,", int(nodes["is_leaf"].sum()), "of them leaves")
+weights = model.projection_weights(X[train], X[test][:3])
+print(weights.shape, weights.sum(axis=1))
+""")
+
 code("figure = model.plot_convergence_diagnostics()")
 
 md("""
@@ -230,6 +249,16 @@ for columns in ("x4", ["x6", "x7", "x8", "x9", "x10"]):
     test_result = bartmachine.permutation_test(X[train], y[train], columns, num_permutations=39, **small)
     print(columns, "pseudo R^2", round(test_result.fit, 3), "p-value", test_result.p_value)
 figure = test_result.plot()
+""")
+
+md("""
+`linearity_test` (R's `linearity_test()`) asks whether a linear model misses something: BART is fitted to the residuals of the least-squares
+regression and the permutation test says whether the covariates explain them. `stop_alpha` ends a permutation test early once it cannot reject.
+""")
+
+code("""
+test_result = bartmachine.linearity_test(X[train], y[train], num_permutations=39, stop_alpha=0.05, **small)
+print("pseudo R^2 of the residuals", round(test_result.fit, 3), "p-value", test_result.p_value, "after", len(test_result.permuted_fits), "permutations")
 """)
 
 md("""

@@ -49,23 +49,15 @@ split priors (`cov_prior_vec`).
 2.0.0, 2.1.0 and 2.2.0 do not go to CRAN: CRAN gets 2.3.0 or a later version, straight after 1.4.5. Open are the steps that go
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
-- [ ] Finish the remote checks on the release branch. On 2.1.0 (December 17) macOS, Windows, R-devel, the previous R and CRAN's
-      incoming checks passed; on 2.2.0 (December 17) R-CMD-check failed on Windows (release and devel). First run on 2.3.0 (run
-      50742152197, commit 1416a9d, 2026-12-21): every platform failed, for three reasons.
-      - The fingerprint test's data used R's sin() and rnorm(), whose last bits depend on the platform's libm: every platform but this
-        machine (fixed by the agent-friendliness session: data from runif(), sample() and + - * / only; not yet pushed).
-      - macOS only: R parses decimal text with its R_strtod in long double, which on Apple's ARM processors is double, so 53 of the 799
-        decimal fields of the reference data parse one unit in the last place off, and the fits, model-file bytes and predictions of
-        test-reference-kinds.R and test-model-file.R differed (fixed: the tests read exact .rds copies, `fixtures/make_exact_copies.R`;
-        not yet pushed). The other languages parse with a correctly rounded strtod and passed on macOS.
-      - Windows: the R process crashes silently at the first `bartMachine()` (since 2.2.0 in the tests, since 2.3.0 in the examples),
-        while the C interface's tests with MinGW's GCC, threaded fits included, pass; Julia's Windows tests (MSVC) also crash in a
-        threaded test. Cause unknown: `.github/workflows/windows-crash.yml` fits under gdb with 1 and 2 threads on the next push.
-      Rerun on e77097c (run 50866165826, 2026-12-21): the first two are fixed, macOS, every Ubuntu job and CRAN's extra check pass;
-      Windows (release and devel) still fails. Open until R-CMD-check passes on every platform. Also open: the job without suggested packages (it lacked R.rsp, fixed in the
-      workflow), `cpp-checks` (sanitizers, valgrind, fuzzing), which has not run on GitHub yet (it can only be started by hand once its
-      workflow file is on `master`), and win-builder and mac-builder (`scripts/release_tarball.sh --submit`). Then merge the branch into
-      `master`.
+- [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
+      - R-CMD-check on Windows (release and devel): the crash at the first `bartMachine()` with threads is found (the "windows kernels"
+        job of run 50917586215: the AVX2 kernels crash under Rtools' GCC, GCC bug 54412) and fixed in `bart_kernels.cpp` (AVX2 left out
+        of GCC builds on Windows); open until R-CMD-check passes on Windows with it.
+      - `cpp-checks` (sanitizers, valgrind, fuzzing): never run on GitHub. It now also runs on pushes to the version branches that touch
+        the engine or the tests, so the next such push runs it.
+      - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
+        come by e-mail to the maintainer).
+      Then merge the branch into `master`.
 - [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
       in `calibration/inference/README.md`.
 - [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them
@@ -94,13 +86,6 @@ repositories) and what its first run must show are in `changes/v2.3.0-lang-ci.md
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows on their tags only (`<folder>-vX.Y.Z`).
 
-- [ ] **One CI workflow that tests every language** on Linux, macOS and Windows: build each package against the engine of the commit
-      (`bindings/vendor.py`) and run its tests, with the reference models compared exactly. A language whose toolchain a runner lacks
-      (MATLAB needs `matlab-actions/setup-matlab`, Stata cannot run at all) says so in the job instead of passing silently.
-      Workflow written, not yet run (`languages.yml`); open until its first run on GitHub passes.
-- [ ] **One job that compares every language with the reference models** (`bindings/reference/`, `sha256sum -c SHA256SUMS` first) and
-      fails on any difference in the last bit, so that an engine change that breaks one language shows at once.
-      Workflow written, not yet run (the jobs `engine` and `reference` of `languages.yml`); open until its first run on GitHub passes.
 - [ ] **One reusable workflow for the five native libraries** (`linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`,
       `windows-x86_64`) that the Java jar, the C# package and the PHP split repository carry. Decide and test there, once for all three:
       Linux in a `manylinux` container (old glibc), OpenMP on macOS (ship `libomp` or build single-threaded), OpenMP on Windows (`vcomp140.dll`
@@ -409,9 +394,6 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 
 - [ ] The first releases, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
       Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
-- [ ] **Every language's vignette run on every site build** (`language-vignettes.yml`, called by `pkgdown.yaml`): written, run locally only
-      for Go and Rust; open until its first run on GitHub passes for all 12 languages (MATLAB's headless publish, Swift on the runner's own
-      toolchain and Stata's 4-thread run are the least certain).
 - [ ] As each package is published, link its registry page in the vignette: its row of Table `tab:languages` in the introduction of
       `bartMachine.Rnw` (now registry names only, "None is published yet"), as the introduction links CRAN for R; and the same in the
       README.

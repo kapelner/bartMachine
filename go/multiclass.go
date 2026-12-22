@@ -416,6 +416,19 @@ func (m *MulticlassModel) PredictClasses(ctx context.Context, x *Table) ([]strin
 	return out, nil
 }
 
+// Summary returns R's summary() (and print()) of the model, line for line: the method, the order of the classes or the reference class and the mean
+// covariance of the utilities, the size of the training data, the build and the in-sample confusion matrix. A loaded model, as in R, has no
+// in-sample information.
+func (m *MulticlassModel) Summary() (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
+			return C.bart_multiclass_summary(m.model, buffer, size)
+		})
+		return err
+	})
+	return text, err
+}
+
 // FitResults returns what fitting gives (nothing after loading): p_hat_train, counts, misclassified, brier, log_loss, the numbers of leaves and,
 // for the probit, sigma22.
 func (m *MulticlassModel) FitResults() (Results, error) {

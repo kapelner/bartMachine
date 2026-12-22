@@ -21,7 +21,7 @@ void require(bool ok, const char* message) {
 void check(const Options& o) {
   require(o.num_trees >= 1, "num_trees must be at least 1");
   require(o.num_burn_in >= 0, "num_burn_in must not be negative");
-  require(o.num_samples >= 1, "num_samples must be at least 1");
+  require(o.num_samples >= 0, "num_samples must be at least 1, or 0 for the default");
   require(o.alpha >= 0 && o.alpha <= 1, "alpha must be between 0 and 1");
   require(o.beta >= 0 && std::isfinite(o.beta), "beta must not be negative");
   require(o.k > 0 && std::isfinite(o.k), "k must be positive");
@@ -114,7 +114,7 @@ ModelSpec model_spec(const Options& o, const ModelMatrix& matrix, bool classific
     s.interaction_groups.push_back(columns);
   }
   spec.num_chains = o.num_chains > 0 ? o.num_chains : std::max(1, num_threads);
-  spec.num_samples = o.num_samples;
+  spec.num_samples = num_samples_of(o, classification && s.sample_k);
   spec.has_seed = o.has_seed;
   spec.seed = o.seed;
   return spec;

@@ -20,6 +20,6 @@ export const {
   BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, fit, load, fromBytes, crossValidate, permutationTest, selectVariables,
   varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, fitCausal, fitSurvival,
   fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
-  regressionErrors, classificationErrors, averagePrediction, fitArray,
+  regressionErrors, classificationErrors, averagePrediction, fitArray, ConvergenceDiagnostics, olsResiduals, linearityTest, modelMatrix,
 } = api;
 export default api;

@@ -109,6 +109,8 @@ final class MulticlassTest extends TestCase
         self::assertGreaterThan(0, $calls);
         self::assertTrue(file_get_contents(self::$dir . "/$method.bart") === $model->toBytes());
         $expected = self::expected($method);
+        self::assertSame(ReferenceTest::masked((string) file_get_contents(self::$dir . "/summary_{$method}_fit.txt")),
+            ReferenceTest::masked($model->summary()));
         $fit = $model->fitResults();
         foreach (['p_hat_train', 'counts', 'misclassified', 'brier', 'log_loss'] as $name) {
             self::assertSame($expected["fit.$name"], $fit->values($name), $name);
@@ -153,6 +155,7 @@ final class MulticlassTest extends TestCase
             self::assertSame($expected['credible_intervals'], $intervals);
         }
         self::assertCount(0, $model->fitResults());
+        self::assertStringEqualsFile(self::$dir . "/summary_{$method}_loaded.txt", $model->summary());
         self::assertSame(100, $model->numDraws);
         self::assertSame(10, $model->numTrees);
         self::assertSame(['x1', 'x2', 'g'], array_map(static fn ($c) => $c->name, $model->trainingColumns));

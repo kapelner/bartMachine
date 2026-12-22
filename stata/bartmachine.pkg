@@ -33,6 +33,10 @@ f bartmachine_interactions.ado
 f bartmachine_p.ado
 f bartmachine_pd.ado
 f bartmachine_permtest.ado
+f bartmachine_linearity.ado
+f bartmachine_convergence.ado
+f bartmachine_nodes.ado
+f bartmachine_weights.ado
 f bartmachine_rmse.ado
 f bartmachine_save.ado
 f bartmachine_select.ado
@@ -50,6 +54,10 @@ f bartmachine_importance.sthlp
 f bartmachine_interactions.sthlp
 f bartmachine_pd.sthlp
 f bartmachine_permtest.sthlp
+f bartmachine_linearity.sthlp
+f bartmachine_convergence.sthlp
+f bartmachine_nodes.sthlp
+f bartmachine_weights.sthlp
 f bartmachine_p.sthlp
 f bartmachine_rmse.sthlp
 f bartmachine_save.sthlp

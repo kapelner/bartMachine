@@ -165,9 +165,9 @@ func ExampleClassesOf() {
 	errors, _ := bartmachine.ErrorsOfClassification(isHigh, inSample, 0.5)
 	fmt.Println(errors.Counts[0][0]+errors.Counts[1][1], "of 200 training rows are classified correctly")
 	// Output:
-	// row 1: P(high) = 0.038, in [0.000, 0.232], so low
-	// row 2: P(high) = 0.996, in [0.961, 1.000], so high
-	// 198 of 200 training rows are classified correctly
+	// row 1: P(high) = 0.034, in [0.000, 0.279], so low
+	// row 2: P(high) = 0.999, in [0.990, 1.000], so high
+	// 199 of 200 training rows are classified correctly
 }
 
 // Missing values need no imputation: the trees send them to the left or the right, and can split on whether a value is missing.

@@ -209,15 +209,50 @@ module BartMachine
     # permuted, which tests all of them.
     #
     # @param columns [Array, String, Symbol, Integer, nil] names or numbers from 0
+    # @param stop_alpha [Float, nil] R's stop_alpha: stop early once so many permutations fit at least as well that the p-value cannot fall below it
+    #   (the sequential p-value of Besag and Clifford 1991); permuted_fits is shorter then. nil: all permutations.
     # @return [PermutationTest]
-    def permutation_test(x, y, columns = nil, num_permutations: 100, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+    def permutation_test(x, y, columns = nil, num_permutations: 100, stop_alpha: nil, classification: nil, positive_class: nil, num_threads: nil,
+                         progress: nil, **options)
       arguments, = problem(x, y, classification, positive_class, options)
       which = Array(columns)
       raise ArgumentError, "columns is empty: leave it out to test all columns" if columns && which.empty?
 
       numbers = which.map { |c| Data.index(c, arguments[0].map(&:first)) }
-      fit, p_value, *permuted = Core.permutation_test(*arguments, numbers.pack("l*"), num_permutations, threads(num_threads), progress).unpack("d*")
+      stop_after = stop_alpha.nil? ? 0 : Core.permutation_stop_after(Float(stop_alpha), Integer(num_permutations))
+      fit, p_value, *permuted = Core.permutation_test(*arguments, numbers.pack("l*"), num_permutations, threads(num_threads), progress, stop_after)
+                                    .unpack("d*")
       PermutationTest.new(fit, permuted, p_value, arguments[2], y.to_a.size, numbers.map { |j| arguments[0][j][0] })
+    end
+
+    # The residuals of the least-squares regression of y on the model matrix of x ({model_matrix}), as R's linearity_test() takes them: NaN for
+    # rows with missing values, which the regression leaves out.
+    # @return [Array<Float>]
+    def ols_residuals(x, y)
+      table = Data.training(x)
+      response = numbers(y, "y")
+      raise ArgumentError, "the data have #{Data.size(table)} rows and y #{response.size} values" if Data.size(table) != response.size
+
+      Core.ols_residuals(table, response.pack("d*")).unpack("d*")
+    end
+
+    # R's linearity_test(X = x, y = y): whether y depends on x beyond a linear model. BART is fitted to the residuals of the least-squares
+    # regression ({ols_residuals}), and the omnibus {permutation_test} of that model says whether the covariates explain them.
+    # @return [PermutationTest]
+    def linearity_test(x, y, num_permutations: 100, stop_alpha: nil, num_threads: nil, progress: nil, **options)
+      permutation_test(x, ols_residuals(x, y), num_permutations: num_permutations, stop_alpha: stop_alpha, classification: false,
+                                               num_threads: num_threads, progress: progress, **options)
+    end
+
+    # R's dummify_data(): the matrix the trees of a model of x with these options split on (an indicator per level of a factor and, with
+    # use_missing_data and missing_indicators, the indicators of missing values), NaN where a value is missing, and the names of its columns
+    # (the model's features).
+    # @return [Array(Array<Array<Float>>, Array<String>)] the matrix (a row per row of x) and the names of its columns
+    def model_matrix(x, classification: false, **options)
+      table = Data.training(x)
+      rows = Data.size(table)
+      features, values = Core.model_matrix(table, rows, classification ? true : false, Data.options(options, table.map(&:first)))
+      [Data.matrix(values, rows), features]
     end
 
     # Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).

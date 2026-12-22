@@ -433,6 +433,16 @@ public final class WrapperModel implements SavedModel {
     }
 
     /**
+     * The text R's {@code print()} shows for the model (and {@code summary()} for a causal one), line for line. {@link #summary()} gives the numbers
+     * and {@link #toString()} one line.
+     *
+     * @return the text, ending in a newline
+     */
+    public String summaryText() {
+        return use(model -> Native.text((buffer, size) -> (int) Native.WRAPPER_SUMMARY_TEXT.invokeExact(model, buffer, size)));
+    }
+
+    /**
      * What only fitting gives, at the training rows: causal {@code cate_draws}, {@code cate_mean}, ... and {@code flagged}; survival and the
      * others the person-time records ({@code record_subject}, from 0, {@code record_time}, {@code record_y}, ...). None after loading.
      *

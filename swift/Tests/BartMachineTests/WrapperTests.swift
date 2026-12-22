@@ -111,6 +111,7 @@ final class WrapperTests: XCTestCase {
                 XCTAssertGreaterThan(calls, 0)
                 XCTAssertEqual(model.kind.label, kind)
                 XCTAssertEqual(try Data(contentsOf: r.directory.appendingPathComponent("\(kind).bart")), try model.serialized(), kind)
+                XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("summary_\(kind)_fit.txt"), encoding: .utf8), try model.summaryText())
                 let fitted = try model.fitResults()
                 XCTAssertEqual(kind == "hurdle", fitted.isEmpty)
                 if kind == "causal" {
@@ -140,6 +141,7 @@ final class WrapperTests: XCTestCase {
             }
             XCTAssertEqual(try Data(contentsOf: file), try model.serialized())
             XCTAssertTrue(try model.fitResults().isEmpty)
+            XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("summary_\(kind)_loaded.txt"), encoding: .utf8), try model.summaryText())
             XCTAssertEqual(try model.summary().scalar("conf_level"), 0.95)
             XCTAssertEqual(model.confLevel, 0.95)
             XCTAssertEqual(model.trainingColumns.map(\.name), ["x1", "x2", "g"])
@@ -290,6 +292,11 @@ final class MulticlassTests: XCTestCase {
                                                     run: RunOptions(threads: threads, progress: { _ in calls += 1; return true }))
                 XCTAssertGreaterThan(calls, 0)
                 XCTAssertEqual(try Data(contentsOf: r.directory.appendingPathComponent("\(method).bart")), try model.serialized(), method)
+                func masked(_ text: String) -> String {
+                    text.replacingOccurrences(of: "built in [0-9.]+ (secs|mins)", with: "built in TIME", options: .regularExpression)
+                }
+                let printed = try String(contentsOf: r.directory.appendingPathComponent("summary_\(method)_fit.txt"), encoding: .utf8)
+                XCTAssertEqual(masked(printed), masked(try model.summary()), method)
                 let fit = try model.fitResults()
                 for name in ["p_hat_train", "counts", "misclassified", "brier", "log_loss"] {
                     XCTAssertEqual(try fit.vector(name), expected["fit.\(name)"], name)
@@ -317,6 +324,7 @@ final class MulticlassTests: XCTestCase {
                 XCTAssertEqual(model.classLabels.flatMap { intervals[$0]!.lower + intervals[$0]!.upper }, expected["credible_intervals"])
             }
             XCTAssertTrue(try model.fitResults().isEmpty)
+            XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("summary_\(method)_loaded.txt"), encoding: .utf8), try model.summary())
             XCTAssertEqual(model.numDraws, 100)
             XCTAssertEqual(model.numTrees, 10)
             XCTAssertEqual(model.featureNames, ["x1", "x2", "g_a", "g_b", "g_c"])

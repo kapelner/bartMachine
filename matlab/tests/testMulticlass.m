@@ -77,6 +77,10 @@ for threads = [1 4]
         assert(isequal(results.(key{1})(:), byLabel(want, ['fit.' key{1}])), '%s differs', key{1});
     end
 end
+mask = @(text) regexprep(text, 'built in [0-9.]+ (secs|mins)', 'built in TIME');
+printed = fileread(fullfile(r.folder, ['summary_' method '_fit.txt']));
+assert(strcmp(mask(model.summary()), mask(printed)), 'the summary of %s is not R''s', method);
+assert(strcmp(evalc('disp(model)'), model.summary()), 'disp does not show the summary');
 end
 
 function loaded(method)
@@ -85,6 +89,7 @@ model = bartmachine.load(fullfile(r.folder, [method '.bart']));
 assert(isa(model, 'bartmachine.MulticlassModel') && strcmp(model.Method, method) && strcmp(model.Kind, ['multiclass_' method]));
 assert(isequal(model.Classes, {'hi', 'lo', 'mid'}));
 assert(isempty(fieldnames(model.fitResults())));
+assert(strcmp(model.summary(), fileread(fullfile(r.folder, ['summary_' method '_loaded.txt']))), 'the summary of the loaded %s is not R''s', method);
 want = readLines(fullfile(r.folder, [method '_predictions.txt']));
 for threads = [1 4]
     assert(isequal(reshape(model.predict(first(r.X), 'NumThreads', threads), [], 1), byLabel(want, 'probabilities.mean')));

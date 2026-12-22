@@ -85,6 +85,9 @@ bart::FitOptions options_of(const val& given, bool classification) {
   if (has("mh_prob_steps")) {
     o.step_weights = numbers_of<double>(given["mh_prob_steps"]);
   }
+  if (has("keep_leaf_y_avg")) {  // not in bart_option_names.hpp
+    set("keep_leaf_y_avg", o.keep_leaf_y_avg, given["keep_leaf_y_avg"]);
+  }
   if (has("cov_prior_vec")) {
     o.column_weights = numbers_of<double>(given["cov_prior_vec"]);
   }
@@ -113,6 +116,7 @@ val default_options() {
   val out = val::object();
   for_each_simple_option(o, [&](const char* name, const auto& value) { out.set(name, value); });
   out.set("mh_prob_steps", array_of(o.step_weights));
+  out.set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.set("s_sq_y", std::string("mse"));
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     out.set(name, val::null());
@@ -144,6 +148,32 @@ bart::ShareDone report_to(const val& on_progress) {
     return nullptr;
   }
   return [on_progress](double share) { return !on_progress(share).isFalse(); };  // lib/api.js catches what the user's function throws
+}
+
+val results_of(const bart::Results& r);
+
+// A table or null (columns, rows): what the engine takes as a pointer
+std::unique_ptr<Data> optional_data(const val& columns, int rows) {
+  return columns.isNull() || columns.isUndefined() ? nullptr : std::make_unique<Data>(columns, rows);
+}
+
+val node_table_of(const bart::NodeTable& t) {
+  val out = val::object();
+  const auto put = [&](const char* name, const std::vector<double>& v) { out.set(name, array_of(v)); };
+  put("tree", t.tree);
+  put("node", t.node);
+  put("depth", t.depth);
+  put("is_leaf", t.is_leaf);
+  put("left", t.left);
+  put("split_feature", t.split_feature);
+  put("split_value", t.split_value);
+  put("missing_right", t.missing_right);
+  put("leaf_value", t.leaf_value);
+  put("num_records", t.num_records);
+  put("y_avg", t.y_avg);
+  put("posterior_mean", t.posterior_mean);
+  put("posterior_variance", t.posterior_variance);
+  return out;
 }
 
 class Model {
@@ -234,6 +264,57 @@ class Model {
     const std::vector<double> values = numbers_of<double>(at);
     return fill(table, rows, values.size() * m_.num_samples(),
                 [&](const bart::Table& t, double* to) { m_.partial_dependence(t, feature, values, threads, to); });
+  }
+  // R's bart_machine_convergence_diagnostics(): the training table or null, its rows, num_rows, the rows to check (from 1) and the thresholds
+  val convergence_diagnostics(const val& table, int rows, int num_rows, const val& chosen, double rhat_threshold, double geweke_frac1, double geweke_frac2,
+                              double geweke_z_threshold, int threads) const {
+    return guarded([&] {
+      const auto data = optional_data(table, rows);
+      bart::ConvergenceOptions o;
+      o.num_rows = num_rows;
+      o.rows = numbers_of<int>(chosen);
+      o.rhat_threshold = rhat_threshold;
+      o.geweke_frac1 = geweke_frac1;
+      o.geweke_frac2 = geweke_frac2;
+      o.geweke_z_threshold = geweke_z_threshold;
+      return results_of(m_.convergence_diagnostics(data ? &data->table : nullptr, o, threads));
+    });
+  }
+  // the leaf of every row in every tree: rows x num_samples x num_trees
+  val leaves(const val& table, int rows) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::vector<int> out(static_cast<std::size_t>(rows) * m_.num_samples() * m_.num_trees());
+      m_.leaves(data.table, out.data());
+      return array_of(out);
+    });
+  }
+  // R's node_prediction_training_data_indices(): new rows x num_samples x num_trees x training rows (new table null: the training data)
+  val same_leaf(const val& training, int training_rows, const val& table, int rows) const {
+    return guarded([&] {
+      const Data train(training, training_rows);
+      const auto other = optional_data(table, rows);
+      std::vector<unsigned char> out(static_cast<std::size_t>(other ? rows : training_rows) * m_.num_samples() * m_.num_trees() * training_rows);
+      m_.same_leaf(train.table, other ? &other->table : nullptr, out.data());
+      return copy_of(out, "Uint8Array");
+    });
+  }
+  // R's get_projection_weights(): new rows x training rows
+  val projection_weights(const val& training, int training_rows, const val& table, int rows, int threads) const {
+    return guarded([&] {
+      const Data train(training, training_rows);
+      const auto other = optional_data(table, rows);
+      std::vector<double> out(static_cast<std::size_t>(other ? rows : training_rows) * training_rows);
+      m_.projection_weights(train.table, other ? &other->table : nullptr, threads, out.data());
+      return array_of(out);
+    });
+  }
+  // R's extract_raw_node_data() of a sample (from 0): the columns of bart::NodeTable by name; the training table may be null
+  val node_table(const val& training, int training_rows, int sample) const {
+    return guarded([&] {
+      const auto train = optional_data(training, training_rows);
+      return node_table_of(m_.node_table(train ? &train->table : nullptr, sample));
+    });
   }
 
  private:
@@ -403,6 +484,10 @@ class Wrapper {
   }
   val serialize() const { return copy_of(m_.serialize(), "Uint8Array"); }
   val summary() const { return results_of(m_.summary()); }
+  // R's print() of the model: { value } or { error }
+  val summary_text() const {
+    return guarded([&] { return val(m_.summary_text()); });
+  }
   val fit_results() const { return results_of(m_.fit_results()); }
   val causal_effects(const val& table, int rows, int threads, const val& scores, double conf_level) const {
     return guarded([&] {
@@ -562,6 +647,10 @@ class MulticlassModel {
   val serialize() const { return copy_of(m_.serialize(), "Uint8Array"); }
   val fit_results() const { return results_of(m_.fit_results()); }
   val covariances() const { return array_of(m_.covariances()); }
+  // R's summary() text for this engine's version: { value } or { error }
+  val summary() const {
+    return guarded([&] { return val(m_.summary(BART_VERSION)); });
+  }
   val probabilities(const val& table, int rows, int threads, bool with_draws) const {
     return guarded([&] {
       const Data data(table, rows);
@@ -635,11 +724,11 @@ val cross_validate(const val& table, const val& y, bool classification, const va
 }
 
 val permutation_test(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& columns,
-                     int num_permutations) {
+                     int num_permutations, int stop_after) {
   return guarded([&] {
     const Problem p(table, y, classification, given);
-    const bart::PermutationTest t =
-        bart::permutation_test(p.data.table, p.y.data(), p.options, numbers_of<int>(columns), num_permutations, threads, report_to(on_progress));
+    const bart::PermutationTest t = bart::permutation_test(p.data.table, p.y.data(), p.options, numbers_of<int>(columns), num_permutations, threads,
+                                                           report_to(on_progress), stop_after);
     val out = val::object();
     out.set("fit", t.fit);
     out.set("permuted_fits", array_of(t.permuted_fits));
@@ -826,6 +915,50 @@ val classification_errors(const val& y_given, const val& prob_given, double prob
   });
 }
 
+// convergence_text(results, max_rows_shown): R's print() of convergence diagnostics, of results as results_of() gives them
+val convergence_text(const val& given, int max_rows_shown) {
+  return guarded([&] {
+    bart::Results r;
+    const int n = given["length"].as<int>();
+    for (int i = 0; i < n; i++) {
+      const val entry = given[i];
+      bart::NamedArray a;
+      a.name = entry[0].as<std::string>();
+      const std::vector<int> dim = numbers_of<int>(entry[1]);
+      a.dim.assign(dim.begin(), dim.end());
+      a.values = numbers_of<double>(entry[2]);
+      r.push_back(std::move(a));
+    }
+    return val(bart::BartModel::convergence_text(r, max_rows_shown));
+  });
+}
+
+// the residuals of the least-squares regression of y on the model matrix (R's linearity_test()), NaN where a value is missing
+val ols_residuals(const val& table, const val& response) {
+  return guarded([&] {
+    const std::vector<double> y = numbers_of<double>(response);
+    const Data data(table, static_cast<int>(y.size()));
+    return array_of(bart::ols_residuals_of(data.table, y.data()));
+  });
+}
+
+// [rows x features, names of the features] (R's dummify_data())
+val model_matrix(const val& table, int rows, bool classification, const val& given) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const bart::FitOptions o = options_of(given, classification);
+    val out = val::array();
+    const std::vector<std::string> features = bart::features_of(data.table, o);
+    out.call<void>("push", array_of(bart::model_matrix_of(data.table, o)));
+    out.call<void>("push", array_of(features));
+    return out;
+  });
+}
+
+val permutation_stop_after(double stop_alpha, int num_permutations) {
+  return guarded([&] { return val(bart::permutation_stop_after(stop_alpha, num_permutations)); });
+}
+
 val png_of(const val& given, int width, int height) {
   return guarded([&] {
     const std::vector<unsigned char> pixels = numbers_of<unsigned char>(given);
@@ -855,7 +988,12 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("tree_shapes", &Model::tree_shapes)
       .function("record", &Model::record)
       .function("summary", &Model::summary)
-      .function("num_rows", &Model::num_rows);
+      .function("num_rows", &Model::num_rows)
+      .function("convergence_diagnostics", &Model::convergence_diagnostics)
+      .function("leaves", &Model::leaves)
+      .function("same_leaf", &Model::same_leaf)
+      .function("projection_weights", &Model::projection_weights)
+      .function("node_table", &Model::node_table);
   emscripten::class_<Figure>("Figure")
       .smart_ptr<std::shared_ptr<Figure>>("FigurePointer")
       .function("json", &Figure::json)
@@ -883,6 +1021,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("info", &Wrapper::info)
       .function("serialize", &Wrapper::serialize)
       .function("summary", &Wrapper::summary)
+      .function("summary_text", &Wrapper::summary_text)
       .function("fit_results", &Wrapper::fit_results)
       .function("causal_effects", &Wrapper::causal_effects)
       .function("event_curves", &Wrapper::event_curves)
@@ -900,6 +1039,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .smart_ptr<std::shared_ptr<MulticlassModel>>("MulticlassPointer")
       .function("info", &MulticlassModel::info)
       .function("serialize", &MulticlassModel::serialize)
+      .function("summary", &MulticlassModel::summary)
       .function("fit_results", &MulticlassModel::fit_results)
       .function("covariances", &MulticlassModel::covariances)
       .function("probabilities", &MulticlassModel::probabilities)
@@ -907,4 +1047,8 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("fit_multiclass", &fit_multiclass);
   emscripten::function("deserialize_multiclass", &deserialize_multiclass);
   emscripten::function("multiclass_errors", &multiclass_errors);
+  emscripten::function("convergence_text", &convergence_text);
+  emscripten::function("ols_residuals", &ols_residuals);
+  emscripten::function("model_matrix", &model_matrix);
+  emscripten::function("permutation_stop_after", &permutation_stop_after);
 }

@@ -16,6 +16,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - `BartModel.summary(classLabels:probRule:)`: the text of R's `summary()` and `print()`, line for line, made by the engine (the settings,
   the build time and cores, sigma^2, R-hat, the in-sample fit or the confusion matrix; a loaded model says it has no training data).
   `description` stays one line. `numRows`: the rows of the training data, 0 for a loaded model.
+- `WrapperModel.summaryText()`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
+  `MulticlassModel.summary()`: R's `summary()` / `print()` of a multiclass model, line for line, made by the engine.
 - The engine's new defaults (sparse prior on, `sampleK` drawn for classification only) come from the engine: `BartOptions.sampleK` is now
   `Bool?`, `nil` for that default.
 - `WrapperModel`: the models built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,

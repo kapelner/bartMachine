@@ -67,7 +67,7 @@ Models are freed by the garbage collector.
 -doc """
 The options of a model with their defaults, which are the engine's. Every function that builds models takes them in its map of options.
 
-`num_trees`, `num_burn_in`, `num_samples`, `alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
+`num_trees`, `num_burn_in`, `num_samples` (0 (the default): 1500 for binary classification with a sampled k, else 1000), `alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
 thread), `thin`, `num_cuts`, `dispersed_starts`, `change_any_node`, `sample_k` (`undefined`: the engine's default, which samples `k` for classification only), `sparse`, `num_warm_start`, `factor_orders`, `use_missing_data`,
 `missing_indicators`, `keep_leaf_y_avg` (the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and
 the model file never holds them), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
@@ -365,7 +365,7 @@ info({bartmachine_model, Ref, _, _}) -> guarded(fun() -> {ok, bartmachine_nif:in
 info(_) -> {error, {invalid, <<"this is not a model">>}}.
 
 -doc #{equiv => summary(Model, #{})}.
--spec summary(model()) -> result(binary()).
+-spec summary(model() | wrapper() | multiclass()) -> result(binary()).
 summary(Model) -> summary(Model, #{}).
 
 -doc """
@@ -373,8 +373,12 @@ R's `summary()` (and `print()`) of the model: the text of R's `summary.bartMachi
 confusion matrix. Options: `classes`, `{Other, Target}` as `classes/1` gives them (the target is R's level coded 1; by default the model's, else
 `"1"` and `"0"`), and `prob_rule`, the cut-off of the confusion matrix (R's `prob_rule_class`, 0.5). A loaded model, as in R, has no in-sample
 statistics.
+
+A model built on the fits gives the text of R's `print()` of it (`wrapper_summary/1` gives the numbers), and a multiclass model that of R's
+`summary()`: the method, the order of the classes or the reference class and the mean covariance of the utilities, the size of the training data, the
+build and the in-sample confusion matrix. These take no options.
 """.
--spec summary(model(), options()) -> result(binary()).
+-spec summary(model() | wrapper() | multiclass(), options()) -> result(binary()).
 summary({bartmachine_model, Ref, Classes, _}, Opts) when is_map(Opts) ->
     guarded(fun() ->
         check_keys(Opts, [classes, prob_rule]),
@@ -392,10 +396,14 @@ summary({bartmachine_model, Ref, Classes, _}, Opts) when is_map(Opts) ->
         ProbRule = number(prob_rule, maps:get(prob_rule, Opts, 0.5)),
         bartmachine_nif:summary(Ref, Label1, Label0, float(ProbRule))
     end);
+summary({bartmachine_wrapper, Ref, Threads}, Opts) when is_map(Opts) ->
+    guarded(fun() -> check_keys(Opts, []), bartmachine_nif:wrapper_call(Ref, summary_text, Threads, caller_flag(), undefined) end);
+summary({bartmachine_multiclass, Ref, Threads}, Opts) when is_map(Opts) ->
+    guarded(fun() -> check_keys(Opts, []), bartmachine_nif:multiclass_call(Ref, summary, Threads, caller_flag(), undefined) end);
 summary(_, _) -> {error, {invalid, <<"this is not a model">>}}.
 
 -doc "Prints R's `summary()` of the model (`summary/1`), as R's `print()` does.".
--spec print(model()) -> ok | {error, term()}.
+-spec print(model() | wrapper() | multiclass()) -> ok | {error, term()}.
 print(Model) ->
     case summary(Model, #{}) of
         {ok, Text} -> io:format("~ts", [Text]);

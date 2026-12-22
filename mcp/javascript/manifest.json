@@ -1,0 +1,49 @@
+{
+  "manifest_version": "0.3",
+  "name": "bartmachine",
+  "display_name": "bartMachine",
+  "version": "0.2.0",
+  "description": "Bayesian additive regression trees: predictions with intervals, causal effects, survival and hurdle models",
+  "long_description": "Fits BART models to your data and answers with uncertainty: regression and classification with credible and prediction intervals, causal effects of a treatment, survival and competing risks, recurrent events, zero-inflated responses, variable importance and selection, cross-validation. Everything runs on your computer.",
+  "author": {
+    "name": "Adam Kapelner",
+    "url": "https://github.com/kapelner/bartMachine"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kapelner/bartMachine"
+  },
+  "homepage": "https://kapelner.github.io/bartMachine/",
+  "documentation": "https://github.com/kapelner/bartMachine/tree/master/mcp",
+  "support": "https://github.com/kapelner/bartMachine/issues",
+  "license": "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0",
+  "keywords": [
+    "statistics",
+    "machine learning",
+    "Bayesian",
+    "BART",
+    "causal inference",
+    "survival analysis"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "bin/bartmachine-mcp.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/bin/bartmachine-mcp.js"
+      ],
+      "env": {}
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=20"
+    }
+  }
+}

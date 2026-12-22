@@ -81,4 +81,12 @@ program define bartmachine_causal, eclass
     display as text "Forests: " as result "`bm_roles'" as text "   trees = " as result e(num_trees) as text "   draws = " as result e(num_samples)
     matrix list e(estimates), noheader format(%9.4f)
     display as text "Model " as result "`bm_name'" as text " is in memory; see {help bartmachine_causal} for predict."
+    * what print() of R shows of the model, from the engine
+    local bm_model `bm_name'
+    local bm_probrule 0.5
+    local bm_rc 198
+    python: bartmachine_stata.run("summary")
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
+    }
 end

@@ -352,6 +352,198 @@ public sealed unsafe class BartModel : ISavedModel
 
     internal Native.ModelHandle Handle => model;
 
+    /// <summary>R's <c>bart_machine_convergence_diagnostics()</c> and its <c>print()</c>. Without the training data f(x) is not checked; a model that
+    /// was loaded has the kept draws only, as in R.</summary>
+    /// <param name="training">The data the model was fitted to (a model does not keep them), to check f(x) at training rows; null not to.</param>
+    /// <param name="options">The rows, thresholds and Geweke fractions; null for R's defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <returns>The diagnostics and R's text.</returns>
+    public ConvergenceDiagnostics ConvergenceDiagnostics(BartData? training = null, ConvergenceOptions? options = null, int numThreads = 0)
+    {
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        ConvergenceOptions o = options ?? new ConvergenceOptions();
+        int[] rows = o.Rows?.ToArray() ?? [0];
+        int numRows = training == null ? 0 : o.Rows?.Count ?? o.NumRows;
+        int threads = Bart.Threads(numThreads);
+        ConvergenceDiagnostics? result = null;
+        void Run(nint table)
+        {
+            nint results = 0;
+            fixed (int* r = rows)
+            {
+                Native.Check(Native.bart_convergence_diagnostics(model, table, numRows, o.Rows == null ? null : r, o.RhatThreshold, o.GewekeFrac1,
+                    o.GewekeFrac2, o.GewekeZThreshold, threads, &results));
+            }
+            string text;
+            try
+            {
+                nuint size = 0;
+                Native.Check(Native.bart_convergence_text(results, o.MaxRowsShown, null, &size));
+                byte[] bytes = new byte[size];
+                fixed (byte* to = &MemoryMarshal.GetArrayDataReference(bytes))
+                {
+                    Native.Check(Native.bart_convergence_text(results, o.MaxRowsShown, to, &size));
+                }
+                text = System.Text.Encoding.UTF8.GetString(bytes, 0, bytes.Length - 1);
+            }
+            catch
+            {
+                Native.bart_results_free(results);
+                throw;
+            }
+            result = new ConvergenceDiagnostics(new NamedArrays(results), text);
+        }
+        if (training == null)
+        {
+            Run(0);
+        }
+        else
+        {
+            training.Use(table => Run(table.DangerousGetHandle()));
+        }
+        return result!;
+    }
+
+    /// <summary>The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the "node" column of
+    /// <see cref="NodeTable"/>).</summary>
+    /// <param name="data">Rows with the model's columns.</param>
+    /// <returns>The leaf of row i, draw g and tree m at [i, g, m].</returns>
+    public int[,,] Leaves(BartData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        int n = data.Rows;
+        int[] flat = new int[Bart.CheckedSize((long)n * NumDraws * NumTrees)];
+        data.Use(table =>
+        {
+            fixed (int* to = flat)
+            {
+                Native.Check(Native.bart_leaves(model, table, to));
+            }
+        });
+        int[,,] leaves = new int[n, NumDraws, NumTrees];
+        for (int m = 0; m < NumTrees; m++)
+        {
+            for (int g = 0; g < NumDraws; g++)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    leaves[i, g, m] = flat[i + n * (g + NumDraws * m)];
+                }
+            }
+        }
+        return leaves;
+    }
+
+    /// <summary>R's <c>node_prediction_training_data_indices()</c>: whether a row of new data and a training row reach the same leaf of each tree of
+    /// each draw. <see cref="Leaves"/> gives the same in far less memory.</summary>
+    /// <param name="training">The data the model was fitted to.</param>
+    /// <param name="newData">Other rows with the model's columns, or null for the training rows.</param>
+    /// <returns>For row s of the new data, draw g, tree m and training row i, at [s, g, m, i], whether they share the leaf.</returns>
+    public bool[,,,] SameLeaf(BartData training, BartData? newData = null)
+    {
+        ArgumentNullException.ThrowIfNull(training);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        int n = training.Rows, nStar = newData?.Rows ?? n, g = NumDraws, m = NumTrees;
+        byte[] flat = new byte[Bart.CheckedSize((long)nStar * g * m * n)];
+        training.Use(table =>
+        {
+            void Run(nint other)
+            {
+                fixed (byte* to = flat)
+                {
+                    Native.Check(Native.bart_same_leaf(model, table, other, to));
+                }
+            }
+            if (newData == null)
+            {
+                Run(0);
+            }
+            else
+            {
+                newData.Use(other => Run(other.DangerousGetHandle()));
+            }
+        });
+        bool[,,,] same = new bool[nStar, g, m, n];
+        long at = 0;
+        for (int i = 0; i < n; i++)
+        {
+            for (int t = 0; t < m; t++)
+            {
+                for (int d = 0; d < g; d++)
+                {
+                    for (int s = 0; s < nStar; s++)
+                    {
+                        same[s, d, t, i] = flat[at++] != 0;
+                    }
+                }
+            }
+        }
+        return same;
+    }
+
+    /// <summary>R's <c>get_projection_weights()</c>: for each row of new data, the weight of each training row in its prediction, averaged over the
+    /// draws (the sum over the trees of 1 / (number of trees x the training rows in the leaf) for the training rows in the leaf).</summary>
+    /// <param name="training">The data the model was fitted to.</param>
+    /// <param name="newData">Other rows with the model's columns, or null for the training rows.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <returns>A row per row of the new data and a column per training row.</returns>
+    public double[,] ProjectionWeights(BartData training, BartData? newData = null, int numThreads = 0)
+    {
+        ArgumentNullException.ThrowIfNull(training);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        int n = training.Rows, nStar = newData?.Rows ?? n, threads = Bart.Threads(numThreads);
+        double[] flat = new double[Bart.CheckedSize((long)nStar * n)];
+        training.Use(table =>
+        {
+            void Run(nint other)
+            {
+                fixed (double* to = flat)
+                {
+                    Native.Check(Native.bart_projection_weights(model, table, other, threads, to));
+                }
+            }
+            if (newData == null)
+            {
+                Run(0);
+            }
+            else
+            {
+                newData.Use(other => Run(other.DangerousGetHandle()));
+            }
+        });
+        return Bart.Matrix(nStar, n, flat);
+    }
+
+    /// <summary>R's <c>extract_raw_node_data()</c> of one posterior draw as a table: a row per node of every tree, the trees in their order and the nodes
+    /// of a tree root first. The columns, one number per node (NaN for none): "tree", "node" (the position in the tree, 0 for the root), "depth",
+    /// "is_leaf", "left" (the left daughter; the right one is next), "split_feature" (0-based, as <see cref="FeatureNames"/>), "split_value",
+    /// "missing_right", "leaf_value" (on the scale of the trees), "num_records", "y_avg" (with <see cref="BartOptions.KeepLeafYAvg"/>),
+    /// "posterior_mean" and "posterior_variance" of a leaf value (they need the training data, the mean also y_avg; NaN for a loaded model).</summary>
+    /// <param name="training">The data the model was fitted to, or null (no numbers of records, no posterior moments).</param>
+    /// <param name="draw">The posterior draw, from 0.</param>
+    /// <returns>The table.</returns>
+    public NamedArrays NodeTable(BartData? training, int draw)
+    {
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        NamedArrays? result = null;
+        void Run(nint table)
+        {
+            nint results = 0;
+            Native.Check(Native.bart_node_table(model, table, draw, &results));
+            result = new NamedArrays(results);
+        }
+        if (training == null)
+        {
+            Run(0);
+        }
+        else
+        {
+            training.Use(table => Run(table.DangerousGetHandle()));
+        }
+        return result!;
+    }
+
     /// <summary>
     /// The text R's <c>summary()</c> and <c>print()</c> show for the model, line for line: the settings, the size of the training data, how long the build
     /// took, sigma^2 or the convergence of the chains and, for a model of <c>Fit</c>, how well it fits its training data (for classification the confusion

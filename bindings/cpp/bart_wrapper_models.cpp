@@ -147,7 +147,7 @@ BetweenSlices progress_of(const ShareDone& progress, int num_models, const Optio
     }
     state->last = done;
     const int chains = std::max<int>(1, static_cast<int>(iterations.size()));
-    const double per_chain = o.num_burn_in + std::ceil(static_cast<double>(o.num_samples) / chains) * std::max(1, o.thin);
+    const double per_chain = o.num_burn_in + std::ceil(static_cast<double>(num_samples_of(o, false)) / chains) * std::max(1, o.thin);
     const double within = std::min(1.0, static_cast<double>(done) / (per_chain * chains));
     state->reported = std::max(state->reported, std::min(1.0, (state->model + within) / num_models));
     if (!progress(state->reported)) {

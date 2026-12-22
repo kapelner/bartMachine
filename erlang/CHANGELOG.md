@@ -40,3 +40,4 @@ Added since the first draft:
   `num_draws_per_row`, `prob_rule` (`predict_classes/3`), `num_replicates` (`select_variables/3`, `replicate_inclusion/3`,
   `replicate_interactions/3` and its result) and `holdout_share` (`rmse_by_num_trees/3`). `summary/1` is always a model's summary text; the
   results of a model built on the fits are `wrapper_summary/1`.
+- `summary/1` and `print/1` also take a model built on the fits (R's `print()` of it) and a multiclass model (R's `summary()`), line for line.

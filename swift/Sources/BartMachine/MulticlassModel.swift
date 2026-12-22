@@ -239,6 +239,13 @@ public final class MulticlassModel: @unchecked Sendable {
         return (0..<p.rowCount).map { i in classLabels[p.row(i).indices.max { p[i, $0] < p[i, $1] }!] }
     }
 
+    /// The text R's `summary()` and `print()` show for the model, line for line, ending in a newline: the method, the order of the classes or the
+    /// reference class and the mean covariance of the utilities, the size of the training data, how long the build took and the in-sample confusion
+    /// matrix. A model that was loaded does not keep its training data, so its text says so, as in R. ``description`` stays one line.
+    public func summary() throws -> String {
+        try textOf { bart_multiclass_summary(model, $0, $1) }
+    }
+
     /// What fitting gives (none after loading): `p_hat_train` (n x K), `counts` (K x K, actual by predicted), `misclassified`, `brier`,
     /// `log_loss` of the in-sample probabilities, `num_leaves_1`, ... per forest and, for the probit, `sigma22`.
     public func fitResults() throws -> Results {

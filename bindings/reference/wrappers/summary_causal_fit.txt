@@ -1,8 +1,8 @@
 bartMachine causal effects of a binary treatment (continuous response)
 n = 80 (34 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 2 units
+overlap rule "sd" flags 1 units
 
  estimand estimate      sd lower_95 upper_95  n
-      ATE    1.548 0.09845    1.366    1.745 80
-      ATT    1.548 0.09830    1.354    1.735 34
-      ATC    1.548 0.10112    1.374    1.745 46
+      ATE    1.621 0.08277    1.471    1.766 80
+      ATT    1.622 0.08095    1.466    1.750 34
+      ATC    1.620 0.09222    1.451    1.785 46

@@ -53,13 +53,14 @@ Typed without arguments, {cmd:bartmachine} shows the last model again.
 {syntab:Sampler}
 {synopt:{opt trees(#)}}number of trees in the sum{p_end}
 {synopt:{opt burnin(#)}}first iterations of every chain, which are dropped{p_end}
-{synopt:{opt samples(#)}}posterior draws that are kept, in all chains together{p_end}
+{synopt:{opt samples(#)}}posterior draws that are kept, in all chains together. By default 1500 for classification with a sampled k ({opt samplek}), else 1000{p_end}
 {synopt:{opt chains(#)}}independent chains; 0: one per thread{p_end}
 {synopt:{opt thin(#)}}keep every #th draw of a chain{p_end}
 {synopt:{opt seed(#)}}seed of the random numbers; without it every fit differs{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt dispersedstarts}}start the chains from trees drawn from the prior{p_end}
 {synopt:{opt warmstart(#)}}so many burn-in iterations build every tree anew from its root{p_end}
+{synopt:{opt keepleafyavg}}the kept trees also hold the average response in every leaf, for {helpb bartmachine_nodes}; changes no draw{p_end}
 {synopt:{opt mhprobsteps(# # #)}}how often the sampler tries to grow, prune and change a tree: three weights{p_end}
 {synopt:{opt changeanynode}}the change step may alter any split and not only the lowest ones{p_end}
 
@@ -89,7 +90,7 @@ Typed without arguments, {cmd:bartmachine} shows the last model again.
 Options are written in full and in lowercase: they are read by the package's Python module and cannot be abbreviated.
 An on/off option of the engine can be turned off with {cmd:no} before its name, for example {cmd:nosparse}.{p_end}
 {p 4 6 2}
-An option that is not given has the default of the engine. With engine 2.3.0 these are trees(50), burnin(250), samples(1000), alpha(0.95), beta(2),
+An option that is not given has the default of the engine. With engine 2.3.0 these are trees(50), burnin(250), samples(0) (which stands for 1500 draws for classification with a sampled k and 1000 otherwise), alpha(0.95), beta(2),
 k(2), q(0.9), nu(3), chains(0), thin(1), numcuts(0), warmstart(0), factororders(0), mhprobsteps(2.5 2.5 4) and ssqy(mse). The list of the engine
 that is installed is shown by {cmd:python: import bartmachine; print(bartmachine.default_options())}.{p_end}
 
@@ -116,10 +117,11 @@ installs nothing. It stores {cmd:r(ok)} (1 or 0), {cmd:r(python)} and {cmd:r(bar
 {title:Description}
 
 {pstd}
-{bf:The output} is a header with the model in memory, followed, for a regression or a classification of two classes, by R's {cmd:summary()}
+{bf:The output} is a header with the model in memory, followed by R's {cmd:summary()}
 (what R's {cmd:print()} shows) of the model, line for line, from the engine: the settings, the size of the training data, the time the fit took,
 sigma^2 before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for a classification, the confusion matrix
-(classes named by their value labels). {cmd:bartmachine} without a varlist shows it again; {opt probrule(#)} sets the probability above which the
+(classes named by their value labels); for three or more classes, the method, the order of the classes or the reference class and the mean covariance of
+the utilities, the size, the time and the confusion matrix. {cmd:bartmachine} without a varlist shows it again; {opt probrule(#)} sets the probability above which the
 class {cmd:e(class1)} is predicted in the confusion matrix (R's {cmd:prob_rule_class}; default 0.5). A model loaded with {helpb bartmachine_use}
 has no in-sample information, as in R.{p_end}
 
@@ -222,6 +224,10 @@ of this model.
 {synopt:{helpb bartmachine_pd}}partial dependence of the prediction on a feature{p_end}
 {synopt:{helpb bartmachine_select}}variable selection by permutation (Bleich et al. 2014){p_end}
 {synopt:{helpb bartmachine_permtest}}permutation test of whether predictors matter{p_end}
+{synopt:{helpb bartmachine_linearity}}test of whether the response is linear in the predictors{p_end}
+{synopt:{helpb bartmachine_convergence}}convergence diagnostics of the sampler{p_end}
+{synopt:{helpb bartmachine_nodes}}the nodes of the trees of a posterior sample{p_end}
+{synopt:{helpb bartmachine_weights}}projection weights of the training observations{p_end}
 {synopt:{helpb bartmachine_cv}}cross-validation over a grid of hyperparameters{p_end}
 {synopt:{helpb bartmachine_rmse}}out-of-sample RMSE by number of trees{p_end}
 {synopt:{helpb bartmachine_errors}}the errors of predictions or probabilities, as R computes them (L1, L2, RMSE, pseudo R-squared; misclassification, Brier score, log loss){p_end}

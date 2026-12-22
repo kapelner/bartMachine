@@ -28,3 +28,13 @@ test_that("errors of plots and intervals name the function or argument", {
 	new_y = factor(c(rep("a", 20), rep("z", 20)))
 	expect_error(bart_predict_for_test_data(cfit, X_err, new_y), "new_y has levels the model was not trained on: z")
 })
+
+test_that("variable importance of a multiclass model with one predictor works (a vapply collapsed to a vector)", {
+	set.seed(303)
+	X1 = data.frame(x = runif(60))
+	y3 = factor(c("a", "b", "c")[pmin(3, 1 + floor(3 * X1$x))])
+	m = bartMachine(X1, y3, num_trees = 10, num_burn_in = 30, num_samples = 40, seed = 1, verbose = FALSE)
+	imp = investigate_var_importance(m, num_replicates = 2, plot = FALSE, verbose = FALSE)
+	expect_identical(names(imp$avg_var_props), "x")
+	expect_identical(dim(imp$by_forest), c(3L, 1L))
+})

@@ -7,7 +7,9 @@
 #   macos-arm64: the engine's tests with the NEON code
 on:
   push:
-    branches: [master]
+    # master, and the version branches (v2.3.0, ...): also what lets it run before it is on master, where GitHub first lists a workflow
+    # that can be started by hand
+    branches: [master, 'v[0-9]*']
     paths: ['bartMachine/src/**', 'bartMachine/configure', 'bartMachine/tests/**', 'cpp_tests/**', 'scripts/**', '.github/workflows/cpp-checks.yaml']
   pull_request:
     branches: [master]

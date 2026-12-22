@@ -288,7 +288,11 @@ const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, sub
 
 }  // namespace vector
 
-#if defined(__x86_64__)
+// Not with GCC on 64-bit Windows (MinGW, R's Rtools): it cannot keep the stack 32-byte aligned there (GCC bug 54412), so a spilled AVX
+// register can be stored with an aligned move to a misaligned address, and the process crashes. That is what ended R on Windows at its
+// first model with threads (R-CMD-check of 2.2.0 and 2.3.0; the "windows kernels" job of R-CMD-check: 20 fits ran with the scalar and
+// vector kernels and crashed with avx2). The vector kernels give the same bits. MSVC does not define __x86_64__, so it never built them.
+#if defined(__x86_64__) && !(defined(_WIN32) && defined(__GNUC__) && !defined(__clang__))
 #define BARTMACHINE_AVX2_KERNELS
 #if defined(__clang__)
 #pragma clang attribute push(__attribute__((target("avx2,fma"))), apply_to = function)

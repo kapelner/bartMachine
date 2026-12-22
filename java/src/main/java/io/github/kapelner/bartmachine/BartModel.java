@@ -587,6 +587,172 @@ public final class BartModel implements SavedModel {
     }
 
     /**
+     * R's {@code bart_machine_convergence_diagnostics()} without f(x): sigma^2, k and the number of leaves. For a model that was loaded, which
+     * has the kept draws only, as in R.
+     *
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics convergenceDiagnostics() {
+        return convergenceDiagnostics(null, new ConvergenceOptions(0, null, 1.01, 0.1, 0.5, 1.96, 10), 1);
+    }
+
+    /**
+     * R's {@code bart_machine_convergence_diagnostics()} with its defaults: also f(x) at 50 evenly spaced training rows.
+     *
+     * @param training the data the model was fitted to (a model does not keep them)
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training) {
+        return convergenceDiagnostics(training, ConvergenceOptions.defaults(), RunOptions.defaults().numThreads());
+    }
+
+    /**
+     * R's {@code bart_machine_convergence_diagnostics()} and its {@code print()}.
+     *
+     * @param training the data the model was fitted to, or null when f(x) is not checked ({@code numRows} 0)
+     * @param options the rows, thresholds and Geweke fractions
+     * @param numThreads the most threads the engine uses
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training, ConvergenceOptions options, int numThreads) {
+        Objects.requireNonNull(options);
+        int threads = threads(numThreads);
+        return use(model -> {
+            ConvergenceDiagnostics[] result = new ConvergenceDiagnostics[1];
+            DataTable.Use run = (table, arena) -> {
+                MemorySegment rows = options.rows() == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, options.rows());
+                int numRows = options.rows() == null ? options.numRows() : options.rows().length;
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.CONVERGENCE_DIAGNOSTICS.invokeExact(model, table, numRows, rows, options.rhatThreshold(),
+                        options.gewekeFrac1(), options.gewekeFrac2(), options.gewekeZThreshold(), threads, out));
+                MemorySegment results = out.get(ADDRESS, 0);
+                String text;
+                try {
+                    text = Native.text((buffer, size) -> (int) Native.CONVERGENCE_TEXT.invokeExact(results, options.maxRowsShown(), buffer, size));
+                } catch (RuntimeException e) {
+                    Results.take(results);
+                    throw e;
+                }
+                result[0] = new ConvergenceDiagnostics(Results.take(results), text);
+            };
+            if (training == null) {
+                try (Arena arena = Arena.ofConfined()) {
+                    run.run(MemorySegment.NULL, arena);
+                }
+            } else {
+                training.use(run);
+            }
+            return result[0];
+        });
+    }
+
+    /**
+     * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the {@code node} column of
+     * {@link #nodeTable}).
+     *
+     * @param data rows with the model's columns
+     * @return {@code rows x numDraws x numTrees} numbers, the leaf of row i, draw g and tree m at {@code i + rows * (g + numDraws * m)}
+     */
+    public int[] leaves(DataTable data) {
+        int size = checkedSize((long) data.rows() * numDraws, numTrees);
+        return use(model -> {
+            int[][] result = new int[1][];
+            data.use((table, arena) -> {
+                MemorySegment out = arena.allocate(JAVA_INT, Math.max(1, size));
+                Native.call(() -> (int) Native.LEAVES.invokeExact(model, table, out));
+                result[0] = out.asSlice(0, (long) size * Integer.BYTES).toArray(JAVA_INT);
+            });
+            return result[0];
+        });
+    }
+
+    /**
+     * R's {@code node_prediction_training_data_indices()}: whether a row of new data and a training row reach the same leaf of each tree of each
+     * draw. {@link #leaves} gives the same in far less memory.
+     *
+     * @param training the data the model was fitted to
+     * @param newData other rows with the model's columns, or null for the training rows
+     * @return {@code nStar x numDraws x numTrees x n} flags (1 or 0), that of row s of the new data, draw g, tree m and training row i at
+     *         {@code s + nStar * (g + numDraws * (m + numTrees * i))}
+     */
+    public byte[] sameLeaf(DataTable training, DataTable newData) {
+        int nStar = newData == null ? training.rows() : newData.rows();
+        int size = checkedSize((long) nStar * numDraws * numTrees, training.rows());
+        return use(model -> {
+            byte[][] result = new byte[1][];
+            training.use((table, arena) -> {
+                MemorySegment out = arena.allocate(Math.max(1, size));
+                if (newData == null) {
+                    Native.call(() -> (int) Native.SAME_LEAF.invokeExact(model, table, MemorySegment.NULL, out));
+                } else {
+                    newData.use((other, inner) -> Native.call(() -> (int) Native.SAME_LEAF.invokeExact(model, table, other, out)));
+                }
+                result[0] = out.asSlice(0, size).toArray(JAVA_BYTE);
+            });
+            return result[0];
+        });
+    }
+
+    /**
+     * R's {@code get_projection_weights()}: for each row of new data, the weight of each training row in its prediction, averaged over the draws
+     * (the sum over the trees of 1 / (numTrees x the training rows in the leaf) for the training rows in the leaf).
+     *
+     * @param training the data the model was fitted to
+     * @param newData other rows with the model's columns, or null for the training rows
+     * @param numThreads the most threads the engine uses
+     * @return a row per row of the new data and a column per training row
+     */
+    public Matrix projectionWeights(DataTable training, DataTable newData, int numThreads) {
+        int threads = threads(numThreads);
+        int nStar = newData == null ? training.rows() : newData.rows();
+        int size = checkedSize(nStar, training.rows());
+        return use(model -> {
+            double[][] result = new double[1][];
+            training.use((table, arena) -> {
+                MemorySegment out = arena.allocate(JAVA_DOUBLE, Math.max(1, size));
+                if (newData == null) {
+                    Native.call(() -> (int) Native.PROJECTION_WEIGHTS.invokeExact(model, table, MemorySegment.NULL, threads, out));
+                } else {
+                    newData.use((other, inner) -> Native.call(() -> (int) Native.PROJECTION_WEIGHTS.invokeExact(model, table, other, threads, out)));
+                }
+                result[0] = out.asSlice(0, (long) size * Double.BYTES).toArray(JAVA_DOUBLE);
+            });
+            return new Matrix(nStar, training.rows(), result[0]);
+        });
+    }
+
+    /**
+     * R's {@code extract_raw_node_data()} of one posterior draw as a table: a row per node of every tree, the trees in their order and the nodes of
+     * a tree root first. The columns, one number per node (NaN for none): {@code tree}, {@code node} (the position in the tree, 0 for the root),
+     * {@code depth}, {@code is_leaf}, {@code left} (the left daughter; the right one is next), {@code split_feature} (0-based, as
+     * {@link #featureNames()}), {@code split_value}, {@code missing_right}, {@code leaf_value} (on the scale of the trees), {@code num_records},
+     * {@code y_avg} (with {@link BartOptions.Builder#keepLeafYAvg}), {@code posterior_mean} and {@code posterior_variance} of a leaf value (need the
+     * training data, the mean also {@code y_avg}; NaN for a loaded model).
+     *
+     * @param training the data the model was fitted to, or null (no numbers of records, no posterior moments)
+     * @param draw the posterior draw, from 0
+     * @return the table
+     */
+    public Results nodeTable(DataTable training, int draw) {
+        return use(model -> {
+            Results[] result = new Results[1];
+            DataTable.Use run = (table, arena) -> {
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.NODE_TABLE.invokeExact(model, table, draw, out));
+                result[0] = Results.take(out.get(ADDRESS, 0));
+            };
+            if (training == null) {
+                try (Arena arena = Arena.ofConfined()) {
+                    run.run(MemorySegment.NULL, arena);
+                }
+            } else {
+                training.use(run);
+            }
+            return result[0];
+        });
+    }
+
+    /**
      * The depth of the deepest leaf of every tree.
      *
      * @return {@code depths[draw][tree]}

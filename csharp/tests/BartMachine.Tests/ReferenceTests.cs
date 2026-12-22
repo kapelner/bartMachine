@@ -65,7 +65,7 @@ public class ReferenceTests
         }
     }
 
-    private static string Masked(string text) => Regex.Replace(text, "built in [0-9.]+ (secs|mins)", "built in TIME");
+    internal static string Masked(string text) => Regex.Replace(text, "built in [0-9.]+ (secs|mins)", "built in TIME");
 
     private static void CheckSummary(Reference r, string file, string actual) =>
         Assert.Equal(Masked(File.ReadAllText(Path.Combine(r.Folder, file))), Masked(actual));

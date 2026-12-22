@@ -2,6 +2,7 @@
 
 #include "bart_augment.h"
 #include "bart_diagnostics.h"
+#include "bart_heteroskedasticity.h"
 #include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_model.h"
@@ -259,7 +260,6 @@ bart::Options read_options(const Rcpp::List& options) {
   bart::Options o;
   o.num_trees = Rcpp::as<int>(options["num_trees"]);
   o.num_burn_in = Rcpp::as<int>(options["num_burn_in"]);
-  o.num_samples = Rcpp::as<int>(options["num_iterations_after_burn_in"]);
   o.alpha = Rcpp::as<double>(options["alpha"]);
   o.beta = Rcpp::as<double>(options["beta"]);
   o.k = Rcpp::as<double>(options["k"]);
@@ -267,6 +267,9 @@ bart::Options read_options(const Rcpp::List& options) {
   o.nu = Rcpp::as<double>(options["nu"]);
   o.step_weights = Rcpp::as<std::vector<double>>(options["mh_prob_steps"]);
   const auto given = [&](const char* name) { return !optional_setting(options, name).isNULL(); };
+  if (given("num_iterations_after_burn_in")) {  // else the engine's default, which depends on the model
+    o.num_samples = Rcpp::as<int>(options["num_iterations_after_burn_in"]);
+  }
   if (given("cov_prior_vec")) {
     o.predictor_weights = Rcpp::as<std::vector<double>>(options["cov_prior_vec"]);
   }
@@ -892,6 +895,31 @@ Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, 
   }
   for (double& v : out) {
     v = std::isnan(v) ? NA_REAL : v;
+  }
+  return out;
+}
+
+// The score tests of constant noise variance: Koenker's studentized Breusch-Pagan test on the columns of z (none: not computed) and the
+// special form of White's test on the fitted values; each as (statistic, df, p_value, r_squared, n)
+// [[Rcpp::export]]
+Rcpp::List bart_heteroskedasticity_cpp(Rcpp::NumericMatrix z, Rcpp::NumericVector residuals, Rcpp::NumericVector fitted, int num_threads) {
+  const int n = static_cast<int>(residuals.size());
+  if (fitted.size() != n || (z.ncol() > 0 && z.nrow() != n)) {
+    Rcpp::stop("there must be one residual, one fitted value and one row of the predictors per record");
+  }
+  const std::vector<double> e(residuals.begin(), residuals.end()), yhat(fitted.begin(), fitted.end());
+  auto as_vector = [](const bart::ScoreTest& t) {
+    return Rcpp::NumericVector::create(Rcpp::Named("statistic") = t.statistic, Rcpp::Named("df") = t.df, Rcpp::Named("p_value") = t.p_value,
+                                       Rcpp::Named("r_squared") = t.r_squared, Rcpp::Named("n") = t.n);
+  };
+  Rcpp::List out;
+  try {
+    out["white"] = as_vector(bart::white_special_test(yhat, e));
+    if (z.ncol() > 0) {
+      out["breusch_pagan"] = as_vector(bart::heteroskedasticity_score_test(bart::Columns(z.begin(), n, z.ncol()), e, num_threads));
+    }
+  } catch (const std::exception& ex) {
+    Rcpp::stop(ex.what());
   }
   return out;
 }

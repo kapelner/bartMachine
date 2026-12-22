@@ -320,6 +320,105 @@ public final class BartModel: @unchecked Sendable {
     /// The number of rows of the training data of a model of ``fit(_:_:options:run:)``; 0 for a model that was loaded.
     public var numRows: Int { Int(bart_num_rows(model)) }
 
+    /// R's `bart_machine_convergence_diagnostics()` and its `print()`. Without the training data f(x) is not checked; a model that was loaded has
+    /// the kept draws only, as in R.
+    /// - Parameters:
+    ///   - training: the data the model was fitted to (a model does not keep them), to check f(x) at training rows; `nil` not to
+    ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)
+    ///   - rows: the training rows to check instead, counted from 1
+    ///   - rhatThreshold: R-hat above which a quantity is flagged
+    ///   - gewekeFrac1: the share of the first draws of a chain in Geweke's test
+    ///   - gewekeFrac2: the share of the last draws
+    ///   - gewekeZThreshold: |z| above which a quantity is flagged
+    ///   - maxRowsShown: the most flagged rows that the text lists
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func convergenceDiagnostics(training: DataTable? = nil, numRows: Int = 50, rows: [Int]? = nil, rhatThreshold: Double = 1.01,
+                                       gewekeFrac1: Double = 0.1, gewekeFrac2: Double = 0.5, gewekeZThreshold: Double = 1.96, maxRowsShown: Int = 10,
+                                       threads: Int? = nil) throws -> ConvergenceDiagnostics {
+        let n = try Self.threadCount(threads)
+        let at = (rows ?? []).map { Int32(clamping: $0) } + [0]
+        let count = training == nil ? 0 : Int32(clamping: rows?.count ?? numRows)
+        var out: OpaquePointer?
+        func run(_ table: OpaquePointer?) throws {
+            try check(bart_convergence_diagnostics(model, table, count, rows == nil ? nil : at, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold,
+                                                   n, &out))
+        }
+        if let training { try training.withTable { try run($0) } } else { try run(nil) }
+        let results = out!
+        let text: String
+        do {
+            text = try textOf { bart_convergence_text(results, Int32(clamping: maxRowsShown), $0, $1) }
+        } catch {
+            bart_results_free(results)
+            throw error
+        }
+        return ConvergenceDiagnostics(values: Results(taking: results), text: text)
+    }
+
+    /// The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the `node` column of
+    /// ``nodeTable(training:draw:)``): `rows x numDraws x numTrees` numbers, that of row i, draw g and tree m at `i + rows * (g + numDraws * m)`.
+    public func leaves(_ data: DataTable) throws -> [Int] {
+        var out = [Int32](repeating: 0, count: max(1, data.rowCount * numDraws * numTrees))
+        try data.withTable { table in try check(bart_leaves(model, table, &out)) }
+        return out.prefix(data.rowCount * numDraws * numTrees).map(Int.init)
+    }
+
+    /// R's `node_prediction_training_data_indices()`: whether a row of new data and a training row reach the same leaf of each tree of each draw,
+    /// `nStar x numDraws x numTrees x n` flags, that of row s of the new data, draw g, tree m and training row i at
+    /// `s + nStar * (g + numDraws * (m + numTrees * i))`. ``leaves(_:)`` gives the same in far less memory.
+    /// - Parameters:
+    ///   - training: the data the model was fitted to
+    ///   - newData: other rows with the model's columns, or `nil` for the training rows
+    public func sameLeaf(training: DataTable, newData: DataTable? = nil) throws -> [Bool] {
+        let count = (newData ?? training).rowCount * numDraws * numTrees * training.rowCount
+        var out = [UInt8](repeating: 0, count: max(1, count))
+        try training.withTable { table in
+            if let newData {
+                try newData.withTable { other in try check(bart_same_leaf(model, table, other, &out)) }
+            } else {
+                try check(bart_same_leaf(model, table, nil, &out))
+            }
+        }
+        return out.prefix(count).map { $0 != 0 }
+    }
+
+    /// R's `get_projection_weights()`: for each row of new data (rows), the weight of each training row (columns) in its prediction, averaged over
+    /// the draws (the sum over the trees of 1 / (numTrees x the training rows in the leaf) for the training rows in the leaf).
+    /// - Parameters:
+    ///   - training: the data the model was fitted to
+    ///   - newData: other rows with the model's columns, or `nil` for the training rows
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func projectionWeights(training: DataTable, newData: DataTable? = nil, threads: Int? = nil) throws -> Matrix {
+        let n = try Self.threadCount(threads), nStar = (newData ?? training).rowCount
+        var out = [Double](repeating: 0, count: max(1, nStar * training.rowCount))
+        try training.withTable { table in
+            if let newData {
+                try newData.withTable { other in try check(bart_projection_weights(model, table, other, n, &out)) }
+            } else {
+                try check(bart_projection_weights(model, table, nil, n, &out))
+            }
+        }
+        return Matrix(rowCount: nStar, columnCount: training.rowCount, values: Array(out.prefix(nStar * training.rowCount)))
+    }
+
+    /// R's `extract_raw_node_data()` of one posterior draw as a table: a row per node of every tree, the trees in their order and the nodes of a tree
+    /// root first. The columns, one number per node (NaN for none): `tree`, `node` (the position in the tree, 0 for the root), `depth`, `is_leaf`,
+    /// `left` (the left daughter; the right one is next), `split_feature` (0-based, as ``featureNames``), `split_value`, `missing_right`,
+    /// `leaf_value` (on the scale of the trees), `num_records`, `y_avg` (with ``BartOptions/keepLeafYAvg``), `posterior_mean` and
+    /// `posterior_variance` of a leaf value (they need the training data, the mean also `y_avg`; NaN for a loaded model).
+    /// - Parameters:
+    ///   - training: the data the model was fitted to, or `nil` (no numbers of records, no posterior moments)
+    ///   - draw: the posterior draw, from 0
+    public func nodeTable(training: DataTable?, draw: Int) throws -> Results {
+        var out: OpaquePointer?
+        if let training {
+            try training.withTable { table in try check(bart_node_table(model, table, Int32(clamping: draw), &out)) }
+        } else {
+            try check(bart_node_table(model, nil, Int32(clamping: draw), &out))
+        }
+        return Results(taking: out!)
+    }
+
     /// The depth of the deepest leaf of every tree: `depths[draw][tree]`.
     public func treeDepths() throws -> [[Int]] {
         try counts(numDraws, numTrees) { bart_tree_shapes(self.model, $0, nil) }

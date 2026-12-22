@@ -1,0 +1,203 @@
+# Releases the Rust crates bartmachine-sys and bartmachine (rust/) to crates.io, on a tag rust-vX.Y.Z only (foreign_language_releases/rust.md).
+#
+# bartmachine-sys holds the engine's sources (copied in by bindings/vendor.py; git-ignored, in the crate through `include`) and compiles them
+# on the user's machine with the cc crate; there are no binaries. This workflow packages both crates with `cargo package --workspace` (which
+# also builds each from its packaged sources, bartmachine against the packaged bartmachine-sys), then, on Linux, macOS and Windows, builds the
+# two packaged crates as they are (bartmachine-sys taken from its .crate, not from rust/) and runs the reference tests of the repository
+# (tests/reference.rs, wrappers.rs, multiclass.rs: the reference models, compared exactly) against them. Only then does it publish
+# bartmachine-sys, then bartmachine, by trusted publishing (rust-lang/crates-io-auth-action: a token that lives 30 minutes and is revoked at the
+# end of the job), and make a GitHub release. `cargo publish` packs the crates again from the same tree; cargo's packaging is reproducible, so
+# what is uploaded is what was tested. A crate whose version is on crates.io already is skipped, so a run that failed between the two
+# publishes can be re-run.
+#
+# Checks before anything is built: the tag is rust-v<version of rust/Cargo.toml ([workspace.package])>, bartmachine depends on
+# bartmachine-sys of that same version, that version's major.minor is that of bartMachine/DESCRIPTION (scripts/sync_version.py), and
+# rust/CHANGELOG.md mentions it.
+#
+# Set once by the maintainer (foreign_language_releases/rust.md, "Once"):
+#   - the first release BY HAND: crates.io sets up trusted publishing only for a crate that exists. Run `cargo publish -p bartmachine-sys`,
+#     then `cargo publish -p bartmachine`, from rust/ of the release commit after `foreign_language_releases/ready_releases.sh --check rust`,
+#     with a token of the scopes publish-new and publish-update (`cargo login`); then push the tag rust-vX.Y.Z anyway: this workflow tests,
+#     skips the two published crates and makes the GitHub release;
+#   - then, for EACH of the two crates, on crates.io: Settings, Trusted Publishing, add GitHub: owner kapelner, repository bartMachine,
+#     workflow release-rust.yml, environment crates-io; revoke the token afterwards;
+#   - the environment `crates-io` in the repository settings (a required reviewer is advisable: a version can never be deleted).
+name: release-rust
+
+on:
+  push:
+    tags: ['rust-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rust
+  cancel-in-progress: false
+
+jobs:
+  crates:
+    name: package both crates (with the engine)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: the tag is the crates' version, of the engine's major.minor
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)
+          sys=$(sed -n 's/^bartmachine-sys = { version = "\([^"]*\)".*/\1/p' rust/bartmachine/Cargo.toml)
+          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          echo "tag $GITHUB_REF_NAME, rust/Cargo.toml $version, bartmachine's bartmachine-sys $sys, DESCRIPTION $engine"
+          [ -n "$version" ] || { echo "::error::no version in rust/Cargo.toml"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "rust-v$version" ]; then echo "::error::the tag $GITHUB_REF_NAME does not match version $version in rust/Cargo.toml"; exit 1; fi
+          if [ "$sys" != "$version" ]; then echo "::error::rust/bartmachine/Cargo.toml asks for bartmachine-sys $sys, not $version"; exit 1; fi
+          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          grep -qF "$version" rust/CHANGELOG.md || { echo "::error::rust/CHANGELOG.md does not mention $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng (binaries from Posit's package manager)
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+
+      - name: Copy the engine into rust/bartmachine-sys/engine
+        run: python3 bindings/vendor.py rust/bartmachine-sys/engine
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # --allow-dirty: the engine was just copied into bartmachine-sys/engine (untracked); nothing else differs from the tag
+      - name: cargo package --workspace (builds each crate from its packaged sources)
+        working-directory: rust
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test -z "$(git status --porcelain --untracked-files=no)" || { git status --short; echo "::error::tracked files differ from the tag"; exit 1; }
+          cargo package --workspace --allow-dirty
+          n=$(cargo package --list --allow-dirty -p bartmachine-sys | grep -c '^engine/') || true
+          echo "$n files of the engine in bartmachine-sys"
+          [ "$n" -gt 0 ] || { echo "::error::the engine is not in the crate bartmachine-sys"; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/crates"
+          cp "target/package/bartmachine-sys-$VERSION.crate" "target/package/bartmachine-$VERSION.crate" "$GITHUB_WORKSPACE/crates/"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-crates
+          path: crates/*.crate
+          if-no-files-found: error
+
+  # the two .crate files as crates.io would serve them, unpacked into a workspace of their own whose [patch] takes bartmachine-sys from its
+  # .crate (it is not on crates.io yet); the repository's reference tests are added to bartmachine (the crate leaves /tests out, since they need
+  # bindings/reference, which is copied beside the crates where the tests look for it: ../../bindings/reference from the crate's folder)
+  test:
+    name: test the packaged crates ${{ matrix.os }}
+    needs: crates
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            rust/bartmachine/tests
+            bindings/reference
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: rust-crates
+          path: crates
+      - name: A workspace of the packaged crates, with the reference tests
+        env:
+          VERSION: ${{ needs.crates.outputs.version }}
+        run: |
+          w=$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/packaged
+          mkdir -p "$w/crates" "$w/bindings"
+          for c in bartmachine-sys bartmachine; do tar -xzf "crates/$c-$VERSION.crate" -C "$w/crates"; done
+          cp -R bindings/reference "$w/bindings/"
+          b=$w/crates/bartmachine-$VERSION
+          mkdir -p "$b/tests"
+          # the packaged Cargo.toml lists its targets explicitly (autotests = false): the tests are added by name
+          for t in reference wrappers multiclass; do
+            cp "rust/bartmachine/tests/$t.rs" "$b/tests/"
+            printf '\n[[test]]\nname = "%s"\npath = "tests/%s.rs"\n' "$t" "$t" >> "$b/Cargo.toml"
+          done
+          printf '%s\n' '[workspace]' 'resolver = "2"' "members = [\"bartmachine-sys-$VERSION\", \"bartmachine-$VERSION\"]" '' \
+            '[patch.crates-io]' "bartmachine-sys = { path = \"bartmachine-sys-$VERSION\" }" > "$w/crates/Cargo.toml"
+          cat "$w/crates/Cargo.toml"
+      - name: cargo test (the reference models, exactly)
+        working-directory: ${{ runner.temp }}/packaged/crates
+        run: |
+          cargo tree -p bartmachine --depth 1 | grep bartmachine-sys
+          cargo test --all-features -p bartmachine --test reference --test wrappers --test multiclass
+
+  publish:
+    name: publish to crates.io
+    needs: [crates, test]
+    if: startsWith(github.ref, 'refs/tags/rust-v')
+    runs-on: ubuntu-latest
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/bartmachine/${{ needs.crates.outputs.version }}
+    permissions:
+      contents: write   # the GitHub release
+      id-token: write   # trusted publishing
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - name: Copy the engine into rust/bartmachine-sys/engine
+        run: python3 bindings/vendor.py rust/bartmachine-sys/engine
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: rust-crates
+          path: ${{ runner.temp }}/tested
+      # cargo publish packs again: the .crate it makes must be the one that was tested, byte for byte
+      - name: the crates to publish are the ones tested
+        working-directory: rust
+        env:
+          VERSION: ${{ needs.crates.outputs.version }}
+        run: |
+          cargo package --workspace --allow-dirty --no-verify
+          for c in bartmachine-sys bartmachine; do
+            if cmp "target/package/$c-$VERSION.crate" "$RUNNER_TEMP/tested/$c-$VERSION.crate"; then echo "$c-$VERSION.crate: identical"; else
+              # not identical bytes (a different compression, say): the files inside must be
+              d=$RUNNER_TEMP/cmp/$c; mkdir -p "$d/new" "$d/tested"
+              tar -xzf "target/package/$c-$VERSION.crate" -C "$d/new"; tar -xzf "$RUNNER_TEMP/tested/$c-$VERSION.crate" -C "$d/tested"
+              diff -r "$d/new" "$d/tested" && echo "$c-$VERSION.crate: the same files"
+            fi
+          done
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: cargo publish bartmachine-sys, then bartmachine
+        working-directory: rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ needs.crates.outputs.version }}
+        run: |
+          for c in bartmachine-sys bartmachine; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A 'bartMachine release workflow' "https://crates.io/api/v1/crates/$c/$VERSION")
+            if [ "$code" = 200 ]; then echo "::notice::$c $VERSION is on crates.io already: skipped"; continue; fi
+            # --allow-dirty for the untracked engine; cargo waits until crates.io serves bartmachine-sys before it goes on to bartmachine
+            cargo publish -p "$c" --allow-dirty --no-verify
+          done
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.crates.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --title "Rust $GITHUB_REF_NAME" \
+            --notes "bartmachine-sys and bartmachine $VERSION on crates.io. See rust/CHANGELOG.md." "$RUNNER_TEMP"/tested/*.crate

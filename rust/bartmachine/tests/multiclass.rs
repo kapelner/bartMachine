@@ -79,6 +79,14 @@ fn expected(name: &str) -> HashMap<String, Vec<f64>> {
         .collect()
 }
 
+/// A summary without the build time: "built in 0.06 secs"
+fn masked(text: &str) -> String {
+    let (before, rest) = text.split_once("built in ").expect("no build time");
+    let end = rest.find(" secs").or_else(|| rest.find(" mins")).expect("no unit of the build time");
+    assert!(rest[..end].parse::<f64>().is_ok());
+    format!("{before}built in TIME{}", &rest[end..])
+}
+
 #[test]
 fn fitted_models_have_the_bytes_and_fit_results_of_the_reference() {
     let d = data();
@@ -88,6 +96,8 @@ fn fitted_models_have_the_bytes_and_fit_results_of_the_reference() {
         for threads in [1, 4] {
             let model = options(threads).fit_multiclass(&x, &d["y"], &method_options(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(model.to_bytes().unwrap() == fs::read(folder().join(format!("{name}.bart"))).unwrap(), "{name}, {threads} threads: the bytes differ");
+            let printed = fs::read_to_string(folder().join(format!("summary_{name}_fit.txt"))).unwrap();
+            assert_eq!(masked(&model.summary().unwrap()), masked(&printed), "{name}");
             let fit = model.fit_results().unwrap();
             for key in ["p_hat_train", "counts", "misclassified", "brier", "log_loss"] {
                 assert!(fit[key].values == want[&format!("fit.{key}")], "{name} fit.{key}");
@@ -123,6 +133,7 @@ fn loaded_models_predict_every_number_of_the_reference() {
         assert_eq!(model.feature_names(), ["x1", "x2", "g_a", "g_b", "g_c"]);
         assert_eq!(model.training_columns()[2].levels, ["a", "b", "c"]);
         assert!(model.fit_results().unwrap().is_empty());
+        assert_eq!(model.summary().unwrap(), fs::read_to_string(folder().join(format!("summary_{name}_loaded.txt"))).unwrap());
         assert_eq!(model.predict_classes(&first).unwrap().len(), 10);
         assert!(model.to_bytes().unwrap() == fs::read(&path).unwrap());
         match name {

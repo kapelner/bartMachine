@@ -30,7 +30,9 @@
 //! | models built on the fits | [`Options::fit_causal`], [`Options::fit_survival`], [`Options::fit_competing_risks`], [`Options::fit_recurrent`], [`Options::fit_hurdle`], [`WrapperModel`], [`Results`] |
 //! | three or more classes | [`Options::fit_multiclass`], [`Options::fit_classes`], [`MulticlassModel`] |
 //! | any model file | [`load`], [`from_bytes`], [`Kind`] |
-//! | tuning and tests | [`Options::cross_validate`], [`Options::permutation_test`], [`Options::select_variables`] |
+//! | tuning and tests | [`Options::cross_validate`], [`Options::permutation_test`], [`Options::permutation_test_with_stop`], [`Options::linearity_test`], [`Options::select_variables`] |
+//! | convergence | [`Model::convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
+//! | the trees' nodes | [`Model::node_table`], [`Model::leaves`], [`Model::same_leaf`], [`Model::projection_weights`], [`model_matrix`], [`ols_residuals`] |
 //! | plots | [`plot`], [`Figure`] |
 //! | long calls | [`Options::progress`], [`Stop`] |
 //!
@@ -41,6 +43,7 @@
 //! - `ndarray`: tables from, and matrices to, arrays of the crate [ndarray](https://docs.rs/ndarray).
 #![warn(missing_debug_implementations)]
 
+mod diagnostics;
 mod engine;
 mod error;
 mod errors;
@@ -53,6 +56,7 @@ mod run;
 mod table;
 mod wrappers;
 
+pub use diagnostics::{model_matrix, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};
 pub use engine::{engine_version, Stop};
 pub use error::{Error, Result};
 pub use errors::{classification_errors, regression_errors, ClassificationErrors, RegressionErrors};

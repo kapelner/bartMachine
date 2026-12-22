@@ -138,6 +138,7 @@ fn fitted_models_have_the_bytes_of_the_reference() {
         let model = fit(&d, kind, 1);
         assert_eq!(model.kind().name(), kind);
         assert!(model.to_bytes().unwrap() == bytes, "{kind}: the bytes of the saved model differ");
+        assert_eq!(model.summary_text().unwrap(), fs::read_to_string(folder().join(format!("summary_{kind}_fit.txt"))).unwrap());
         // what only fitting gives, at the training rows
         let fitted = model.fit_results().unwrap();
         assert_eq!(fitted.is_empty(), kind == "hurdle", "{kind}");
@@ -196,6 +197,7 @@ fn loaded_models_predict_every_number_of_the_reference() {
         };
         assert_eq!(roles, expected_roles, "{kind}");
         assert!(model.roles().iter().all(|r| r.num_trees == 10));
+        assert_eq!(model.summary_text().unwrap(), fs::read_to_string(folder().join(format!("summary_{kind}_loaded.txt"))).unwrap());
         let summary = model.summary().unwrap();
         assert!(summary.get("conf_level").is_some(), "{kind}: {:?}", summary.names().collect::<Vec<_>>());
         if kind == "causal" {

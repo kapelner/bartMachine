@@ -261,7 +261,7 @@ impl Options {
     }
 }
 
-fn checked<'y>(data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Response<'y>> {
+pub(crate) fn checked<'y>(data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Response<'y>> {
     let response = response.into();
     if response.y.len() != data.num_rows() {
         return invalid(format!("the response has {} rows and the data have {}", response.y.len(), data.num_rows()));
@@ -433,7 +433,7 @@ impl Run<'_> {
 }
 
 /// The names of the features that a model of this data would have
-fn names_of_features(table: &RawTable<'_>, o: &RawOptions<'_>) -> Result<Vec<String>> {
+pub(crate) fn names_of_features(table: &RawTable<'_>, o: &RawOptions<'_>) -> Result<Vec<String>> {
     let mut size = 0;
     check(unsafe { ffi::bart_feature_names_of(table.as_ptr(), &o.options, std::ptr::null_mut(), &mut size) })?;
     let mut names = vec![0u8; size];

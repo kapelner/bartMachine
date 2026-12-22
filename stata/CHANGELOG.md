@@ -10,6 +10,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   level stays Stata's `level(#)`, in percent.
 - The output of `bartmachine` (a fit, or its replay `bartmachine [, probrule(#)]`, and `bartmachine_use`) ends with R's `summary()` of the
   model, line for line, from the engine (the classes named by their value labels). The vignette shows it for R's summaries.
+- The output for three or more classes and that of `bartmachine_causal`, `bartmachine_survival`, `bartmachine_competing_risks`,
+  `bartmachine_hurdle` and `bartmachine_use` of their models end with R's `print()` of the model too.
 - `bartmachine ..., array(#)`: R's `bartMachineArr(fit, R = #)`, the fit and the engine's replicates, bit for bit, kept as name, name_2, ...
   (`e(arr)`); `predict newvar, average(`e(arr)')` is R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `predict newvar, average(names)`: the average of the posterior means of several models in memory, by the engine (R's `predict()` of a

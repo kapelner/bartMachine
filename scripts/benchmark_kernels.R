@@ -1,5 +1,6 @@
 # Times fits and predictions with the bartMachine of several libraries, given as name=library; called by
-# benchmark_build_modes.sh. name=library#scalar (or #vector, #avx2) uses that version of the kernels instead of the best. The libraries take turns (A B C C B A ...), so that a drift of the machine's speed hits all alike,
+# benchmark_build_modes.sh. name=library#scalar (or #vector, #avx2) uses that version of the kernels instead of the best (#avx2 does not exist in
+# builds by GCC on 64-bit Windows, which leave it out because of GCC bug 54412: see bartMachine/src/bart_kernels.cpp). The libraries take turns (A B C C B A ...), so that a drift of the machine's speed hits all alike,
 # and the ratios to the first one come with a 95% interval over the rounds. Keep a change only if the upper end is at
 # most 0.98 and the results are identical. ROUNDS, CASES (regular expression), CORES: environment.
 args <- commandArgs(trailingOnly = TRUE)

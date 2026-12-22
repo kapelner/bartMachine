@@ -48,7 +48,7 @@ X = [{x1, X1}, {x2, X2}, {x3, X3}, {x4, X4}, {region, Region}].
 Options = #{num_chains => 4, seed => 1, num_threads => 1},
 {ok, Model} = bartmachine:fit(X, Y, Options),
 {ok, Info} = bartmachine:info(Model).
-%% #{num_trees => 50, num_samples => 1000, classification => false,
+%% #{num_trees => 50, num_samples => 0, classification => false,
 %%   features => [<<"x1">>, <<"x2">>, <<"x3">>, <<"x4">>, <<"region_east">>, <<"region_north">>, <<"region_south">>], ...}
 
 {ok, Fitted} = bartmachine:predict(Model, X).                  % bartmachine:regression_errors(Y, Fitted): rmse 0.161, as R computes it
@@ -92,11 +92,11 @@ their texts are sorted (`<<"yes">>`, `true`), here of the one asked for with `ta
 Labels = [case V > 6 of true -> <<"high">>; false -> <<"low">> end || V <- Y],
 {ok, Classifier} = bartmachine:fit(X, Labels, Options#{target => <<"high">>}),
 bartmachine:classes(Classifier).                 % {<<"low">>, <<"high">>}
-bartmachine:predict(Classifier, New).            % {ok, [0.038, 0.996]}
+bartmachine:predict(Classifier, New).            % {ok, [0.034, 0.999]}
 bartmachine:predict_classes(Classifier, New).    % {ok, [<<"low">>, <<"high">>]}
 {ok, InSample} = bartmachine:predict(Classifier, X),
 bartmachine:classification_errors([case L of <<"high">> -> 1.0; _ -> 0.0 end || L <- Labels], InSample, 0.5).
-%% counts [[A, B], [C, D]] with A + D = 198 of the 200 right, as R's summary computes them
+%% counts [[A, B], [C, D]] with A + D = 199 of the 200 right, as R's summary computes them
 ```
 
 ## Missing values

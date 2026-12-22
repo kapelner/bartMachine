@@ -23,7 +23,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ReferenceTest {
     private static final Pattern BUILD_TIME = Pattern.compile("built in [0-9.]+ (secs|mins)");
 
-    private static String masked(String text) {
+    static String masked(String text) {
         return BUILD_TIME.matcher(text).replaceAll("built in TIME");
     }
 

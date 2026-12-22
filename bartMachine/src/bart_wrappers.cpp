@@ -176,6 +176,7 @@ FittedModel fit_one(const Options& user, int p, int C, const ModelMatrix& m, std
   const Options& options = columns.options;
   FittedModel out;
   out.spec = model_spec(options, m, classification, num_threads);
+  out.spec.num_samples = num_samples_of(options, false);  // the same for every model, as their draws are combined
   out.spec.settings.interaction_groups = columns.groups;
   if (out.spec.has_seed && k > 0) {
     out.spec.seed = derive_seed(options.seed, k);

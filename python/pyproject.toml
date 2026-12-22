@@ -57,6 +57,7 @@ ignore_missing_imports = true
 [tool.cibuildwheel]
 build = "cp311-* cp312-* cp313-* cp314-*"
 skip = "*_i686 *-win32"
+# a quick check for local runs of cibuildwheel; .github/workflows/release-python.yml replaces it (CIBW_TEST_COMMAND) with the reference tests
 test-command = "python -c \"import bartmachine, numpy as np; x = np.random.rand(50, 2); print(bartmachine.fit(x, x[:, 0], num_samples=20, num_threads=2))\""
 
 # macOS: Apple's clang has no OpenMP library, so without one the wheels run on one thread (with the same results). To build with it, give CMake

@@ -10,6 +10,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   result's field, was `numTrees`), and `probRule` in `predictClass` (was `threshold`). `reduce` is no longer exported.
 - `model.summary({ labels, probRule })`: R's `summary()` / `print()` of a model, line for line, from the engine; `numRows`. The vignette shows
   it for R's summaries.
+- `summaryText()` of the models built on the fits: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle),
+  and `MulticlassModel`'s `summary()`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine.
 - `fitArray(x, y, numModels = 10, options)`: R's `bartMachineArr(bartMachine(x, y, ...), R = numModels)`, the fit and the engine's replicates,
   bit for bit; with `averagePrediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `averagePrediction(models, x)`: the average of the predictions of several models, by the engine (R's `predict()` of a `bartMachineArr`).

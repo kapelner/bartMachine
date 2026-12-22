@@ -57,6 +57,7 @@ py::dict default_options() {
   py::dict out;
   for_each_simple_option(o, [&](const char* name, const auto& value) { out[name] = value; });
   out["mh_prob_steps"] = py::tuple(py::cast(o.step_weights));
+  out["keep_leaf_y_avg"] = o.keep_leaf_y_avg;  // not in bart_option_names.hpp
   out["s_sq_y"] = "mse";
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     out[name] = py::none();
@@ -79,6 +80,7 @@ bart::FitOptions options(const py::dict& given, bool classification) {
   };
   for_each_simple_option(o, set);
   set("mh_prob_steps", o.step_weights);
+  set("keep_leaf_y_avg", o.keep_leaf_y_avg);
   set("cov_prior_vec", o.column_weights);
   set("interaction_constraints", o.interaction_constraints);
   if (o.factor_orders < 0) {
@@ -437,7 +439,122 @@ PYBIND11_MODULE(_core, m) {
       .def("convergence", [](const bart::BartModel& model) {
         const bart::Convergence c = model.convergence();
         return py::make_tuple(c.rhat, c.ess_bulk, c.ess_tail);
+      })
+      // R's bart_machine_convergence_diagnostics(): the training data (columns, or None when no rows are checked), num_rows or rows (1-based)
+      .def("convergence_diagnostics",
+           [](const bart::BartModel& model, const py::object& columns, int table_rows, int num_rows, const std::vector<int>& rows, double rhat_threshold,
+              double geweke_frac1, double geweke_frac2, double geweke_z_threshold, int num_threads) {
+             std::optional<Data> data;
+             if (!columns.is_none()) {
+               data.emplace(py::cast<py::list>(columns), table_rows);
+             }
+             bart::ConvergenceOptions o;
+             o.num_rows = num_rows;
+             o.rows = rows;
+             o.rhat_threshold = rhat_threshold;
+             o.geweke_frac1 = geweke_frac1;
+             o.geweke_frac2 = geweke_frac2;
+             o.geweke_z_threshold = geweke_z_threshold;
+             const bart::Table* training = data ? &data->table : nullptr;
+             return results(run([&] { return model.convergence_diagnostics(training, o, num_threads); }));
+           })
+      // the leaf of every row in every tree: num_rows x num_samples x num_trees
+      .def("leaves",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows) {
+             const Data data(columns, num_rows);
+             py::array_t<std::int32_t, py::array::f_style> out(std::vector<py::ssize_t>{num_rows, model.num_samples(), model.num_trees()});
+             std::int32_t* to = out.mutable_data();
+             run([&] { model.leaves(data.table, to); });
+             return out;
+           })
+      // R's node_prediction_training_data_indices(): new rows x num_samples x num_trees x training rows (new_columns None: the training data)
+      .def("same_leaf",
+           [](const bart::BartModel& model, const py::list& training, int training_rows, const py::object& new_columns, int new_rows) {
+             const Data train(training, training_rows);
+             std::optional<Data> other;
+             if (!new_columns.is_none()) {
+               other.emplace(py::cast<py::list>(new_columns), new_rows);
+             }
+             const py::ssize_t n = other ? new_rows : training_rows;
+             py::array_t<std::uint8_t, py::array::f_style> out(std::vector<py::ssize_t>{n, model.num_samples(), model.num_trees(), training_rows});
+             std::uint8_t* to = out.mutable_data();
+             const bart::Table* given = other ? &other->table : nullptr;
+             run([&] { model.same_leaf(train.table, given, to); });
+             return out;
+           })
+      // R's get_projection_weights(): new rows x training rows
+      .def("projection_weights",
+           [](const bart::BartModel& model, const py::list& training, int training_rows, const py::object& new_columns, int new_rows, int num_threads) {
+             const Data train(training, training_rows);
+             std::optional<Data> other;
+             if (!new_columns.is_none()) {
+               other.emplace(py::cast<py::list>(new_columns), new_rows);
+             }
+             Matrix out = matrix(other ? new_rows : training_rows, training_rows);
+             double* to = out.mutable_data();
+             const bart::Table* given = other ? &other->table : nullptr;
+             run([&] { model.projection_weights(train.table, given, num_threads, to); });
+             return out;
+           })
+      // R's extract_raw_node_data() of a sample (0-based): the columns of bart::NodeTable, by name
+      .def("node_table", [](const bart::BartModel& model, const py::object& training, int training_rows, int sample) {
+        std::optional<Data> train;
+        if (!training.is_none()) {
+          train.emplace(py::cast<py::list>(training), training_rows);
+        }
+        const bart::NodeTable t = run([&] { return model.node_table(train ? &train->table : nullptr, sample); });
+        py::dict out;
+        const auto put = [&](const char* name, const std::vector<double>& v) { out[name] = py::array_t<double>(v.size(), v.data()); };
+        put("tree", t.tree);
+        put("node", t.node);
+        put("depth", t.depth);
+        put("is_leaf", t.is_leaf);
+        put("left", t.left);
+        put("split_feature", t.split_feature);
+        put("split_value", t.split_value);
+        put("missing_right", t.missing_right);
+        put("leaf_value", t.leaf_value);
+        put("num_records", t.num_records);
+        put("y_avg", t.y_avg);
+        put("posterior_mean", t.posterior_mean);
+        put("posterior_variance", t.posterior_variance);
+        return out;
       });
+
+  // R's print() of convergence diagnostics, of the results of convergence_diagnostics
+  m.def("convergence_text", [](const py::list& given, int max_rows_shown) {
+    bart::Results r;
+    for (const py::handle item : given) {
+      const auto entry = py::cast<py::tuple>(item);
+      const auto values = py::cast<py::array_t<double, py::array::f_style | py::array::forcecast>>(entry[1]);
+      bart::NamedArray a;
+      a.name = py::cast<std::string>(entry[0]);
+      a.values.assign(values.data(), values.data() + values.size());
+      for (py::ssize_t d = 0; d < values.ndim(); d++) {
+        a.dim.push_back(static_cast<int>(values.shape(d)));
+      }
+      r.push_back(std::move(a));
+    }
+    return bart::BartModel::convergence_text(r, max_rows_shown);
+  });
+  // the residuals of the least-squares regression of y on the model matrix of the data (R's linearity_test), NaN where a value is missing
+  m.def("ols_residuals", [](const py::list& columns, const Numbers& y) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const std::vector<double> r = run([&] { return bart::ols_residuals_of(data.table, y.data()); });
+    return py::array_t<double>(r.size(), r.data());
+  });
+  // R's dummify_data(): the model matrix (num_rows x features) and the names of its columns
+  m.def("model_matrix", [](const py::list& columns, int num_rows, bool classification, const py::dict& given) {
+    const Data data(columns, num_rows);
+    const bart::FitOptions o = options(given, classification);
+    const std::vector<std::string> features = bart::features_of(data.table, o);
+    const std::vector<double> values = bart::model_matrix_of(data.table, o);
+    Matrix out = matrix(num_rows, features.size());
+    std::copy(values.begin(), values.end(), out.mutable_data());
+    return py::make_tuple(out, features);
+  });
+  m.def("permutation_stop_after", &bart::permutation_stop_after);
 
   m.def("cross_validate", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& grid, int num_points,
                              const std::vector<int>& fold, int num_folds, int num_threads, const py::object& progress) {
@@ -465,13 +582,13 @@ PYBIND11_MODULE(_core, m) {
   });
 
   m.def("permutation_test", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const std::vector<int>& permuted,
-                               int num_permutations, int num_threads, const py::object& progress) {
+                               int num_permutations, int num_threads, const py::object& progress, int stop_after) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::FitOptions o = options(given, classification);
     const double* response = y.data();
     const bart::ShareDone report = with_lock(progress);
-    const bart::PermutationTest t = run([&] { return bart::permutation_test(data.table, response, o, permuted, num_permutations, num_threads, report); });
+    const bart::PermutationTest t = run([&] { return bart::permutation_test(data.table, response, o, permuted, num_permutations, num_threads, report, stop_after); });
     return py::make_tuple(t.fit, py::array_t<double>(t.permuted_fits.size(), t.permuted_fits.data()), t.p_value);
   });
 
@@ -608,6 +725,7 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("num_samples", &bart::WrapperModel::num_samples)
       .def("num_trees", &bart::WrapperModel::num_trees)
       .def("summary", [](const bart::WrapperModel& model) { return results(model.summary()); })
+      .def("summary_text", &bart::WrapperModel::summary_text)
       .def("fit_results", [](const bart::WrapperModel& model) { return results(model.fit_results()); })
       .def("causal_effects",
            [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& scores, double conf_level, int num_threads) {
@@ -706,6 +824,7 @@ PYBIND11_MODULE(_core, m) {
              run([&] { model.credible_intervals(data.table, conf_level, num_threads, to); });
              return out;
            })
+      .def("summary", [](const bart::Multiclass& model) { return model.summary(BART_VERSION); })
       .def("fit_results", [](const bart::Multiclass& model) { return results(model.fit_results()); })
       .def("covariances",
            [](const bart::Multiclass& model) {

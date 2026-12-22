@@ -190,6 +190,7 @@ final class WrapperTest extends TestCase
         } finally {
             @unlink($file);
         }
+        self::assertStringEqualsFile(self::$dir . "/summary_{$kind}_fit.txt", $model->summaryText());
         $fitted = $model->fitResults();
         self::assertSame($kind === 'hurdle', count($fitted) === 0);
         if ($kind === 'causal') {
@@ -218,6 +219,7 @@ final class WrapperTest extends TestCase
         self::checkPredictions($kind, $model, 4);
         self::assertTrue(file_get_contents($file) === $model->toBytes());
         self::assertCount(0, $model->fitResults());
+        self::assertStringEqualsFile(self::$dir . "/summary_{$kind}_loaded.txt", $model->summaryText());
         self::assertSame(0.95, $model->summary()->scalar('conf_level'));
         self::assertSame(0.95, $model->confLevel);
         self::assertSame(['x1', 'x2', 'g'], array_map(static fn ($c) => $c->name, $model->trainingColumns));
@@ -275,6 +277,7 @@ final class WrapperTest extends TestCase
         });
         $causal->close();
         self::refused(ClosedModelException::class, fn () => $causal->summary());
+        self::refused(ClosedModelException::class, fn () => $causal->summaryText());
         $causal->close();
         $survival = WrapperModel::load(self::$dir . '/survival.bart');
         self::refused(\InvalidArgumentException::class, fn () => $survival->hazardRatio(self::table(0, 10), self::table(10, 20), 3));

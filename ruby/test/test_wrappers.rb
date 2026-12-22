@@ -94,6 +94,14 @@ class TestWrappers < Minitest::Test
       assert_equal got, labelled(model, kind, num_threads: 4)
     end
 
+    # R's print(model) of the fit and of the file loaded, line for line
+    define_method("test_the_printed_summary_of_#{kind}_is_rs") do
+      model = fit(kind)
+      assert_equal File.read(File.join(FOLDER, "summary_#{kind}_fit.txt")), model.summary_text
+      assert_equal model.summary_text, model.to_s
+      assert_equal File.read(File.join(FOLDER, "summary_#{kind}_loaded.txt")), BartMachine.load(File.join(FOLDER, "#{kind}.bart")).summary_text
+    end
+
     define_method("test_what_a_#{kind}_model_holds") do
       model = fit(kind)
       roles = { "causal" => %w[outcome propensity], "survival" => %w[event_1], "competing_risks" => %w[event_1 event_2],

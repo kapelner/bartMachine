@@ -1,0 +1,908 @@
+[
+{
+ "name": "fit_model",
+ "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle. Ordinal and censored regression, heteroskedastic noise, linear parts and random intercepts need the R server (bartMachine::mcp_serve()).",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "response"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Predictor (covariate) columns. Default: every column not otherwise used."
+   },
+   "response": {
+    "type": "string",
+    "description": "Name of the response column."
+   },
+   "task": {
+    "type": "string",
+    "enum": [
+     "auto",
+     "regression",
+     "classification"
+    ],
+    "description": "Default auto: classification if the response is text, boolean or has only the values 0/1."
+   },
+   "multiclass_method": {
+    "type": "string",
+    "enum": [
+     "probit_independent",
+     "probit",
+     "sequential"
+    ],
+    "description": "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, or sequential binary models."
+   },
+   "class_order": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Multiclass: the order of the classes (default: sorted)."
+   },
+   "reference_class": {
+    "type": "string",
+    "description": "Multiclass probit: the reference class."
+   },
+   "prob_rule_class": {
+    "type": "number",
+    "description": "Binary classification: the probability above which predict type class gives the target level (default 0.5)."
+   },
+   "tune": {
+    "type": "boolean",
+    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass; slower. Leave out k, nu and q then."
+   },
+   "k_folds": {
+    "type": "integer",
+    "description": "With tune: the number of folds (default 5)."
+   },
+   "num_trees": {
+    "type": "integer",
+    "description": "Default 50."
+   },
+   "num_burn_in": {
+    "type": "integer",
+    "description": "Default 250."
+   },
+   "num_samples": {
+    "type": "integer",
+    "description": "Posterior samples kept after burn-in. Default 1000."
+   },
+   "num_chains": {
+    "type": "integer",
+    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1; results are reproducible for a given seed, whatever the number of threads."
+   },
+   "k": {
+    "type": "number",
+    "description": "Prior shrinkage of the leaf values (default 2)."
+   },
+   "alpha": {
+    "type": "number",
+    "description": "Tree prior: base of the probability of a split (default 0.95)."
+   },
+   "beta": {
+    "type": "number",
+    "description": "Tree prior: power of the depth penalty (default 2)."
+   },
+   "q": {
+    "type": "number",
+    "description": "Prior of sigma^2: quantile (default 0.9)."
+   },
+   "nu": {
+    "type": "number",
+    "description": "Prior of sigma^2: degrees of freedom (default 3)."
+   },
+   "sparse": {
+    "type": "boolean",
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+   },
+   "use_missing_data": {
+    "type": "boolean",
+    "description": "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."
+   },
+   "missing_indicators": {
+    "type": "boolean",
+    "description": "Also add indicators of missingness as predictors (with use_missing_data)."
+   }
+  }
+ }
+},
+{
+ "name": "fit_causal",
+ "description": "Estimate the causal effect of a binary treatment: the average effects ATE, ATT and ATC with credible intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates. One BART model is fit with the treatment as a covariate (an S-learner); Bayesian causal forests need the R server (bartMachine::mcp_serve()).",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "response",
+   "treatment"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Predictor (covariate) columns. Default: every column not otherwise used."
+   },
+   "response": {
+    "type": "string",
+    "description": "The outcome column: numeric, or with two values for a binary outcome."
+   },
+   "treatment": {
+    "type": "string",
+    "description": "The treatment column: 0/1, boolean, or two values (the second in sorted order is the treatment)."
+   },
+   "method": {
+    "type": "string",
+    "enum": [
+     "s_learner"
+    ],
+    "description": "Only s_learner here."
+   },
+   "propensity": {
+    "type": "boolean",
+    "description": "Estimate the propensity score and add it as a covariate (default true)."
+   },
+   "event_level": {
+    "type": "string",
+    "description": "Binary outcome: the value whose probability the effects are on (default: the second in sorted order, or true)."
+   },
+   "exclude_flagged": {
+    "type": "boolean",
+    "description": "Leave the units without common support out of the averages (default false)."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   },
+   "num_trees": {
+    "type": "integer",
+    "description": "Default 50."
+   },
+   "num_burn_in": {
+    "type": "integer",
+    "description": "Default 250."
+   },
+   "num_samples": {
+    "type": "integer",
+    "description": "Posterior samples kept after burn-in. Default 1000."
+   },
+   "num_chains": {
+    "type": "integer",
+    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1; results are reproducible for a given seed, whatever the number of threads."
+   },
+   "k": {
+    "type": "number",
+    "description": "Prior shrinkage of the leaf values (default 2)."
+   },
+   "alpha": {
+    "type": "number",
+    "description": "Tree prior: base of the probability of a split (default 0.95)."
+   },
+   "beta": {
+    "type": "number",
+    "description": "Tree prior: power of the depth penalty (default 2)."
+   },
+   "q": {
+    "type": "number",
+    "description": "Prior of sigma^2: quantile (default 0.9)."
+   },
+   "nu": {
+    "type": "number",
+    "description": "Prior of sigma^2: degrees of freedom (default 3)."
+   },
+   "sparse": {
+    "type": "boolean",
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+   },
+   "use_missing_data": {
+    "type": "boolean",
+    "description": "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."
+   },
+   "missing_indicators": {
+    "type": "boolean",
+    "description": "Also add indicators of missingness as predictors (with use_missing_data)."
+   }
+  }
+ }
+},
+{
+ "name": "fit_survival",
+ "description": "Fit a discrete-time survival model or, when the event column has more than one type of event, a competing-risks model. Returns a model_id: predict gives survival curves (or cumulative incidence per cause), median survival and restricted mean survival time per row; hazard_ratio compares two groups of rows.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "time",
+   "event"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Predictor (covariate) columns. Default: every column not otherwise used."
+   },
+   "time": {
+    "type": "string",
+    "description": "The column of positive event or censoring times."
+   },
+   "event": {
+    "type": "string",
+    "description": "The event column: 0 for censored, 1 for an event; or 0 and 1, ..., C for C competing types of event."
+   },
+   "num_time_points": {
+    "type": "integer",
+    "description": "Use this many quantiles of the times as the grid instead of every distinct time (smaller, faster)."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   },
+   "num_trees": {
+    "type": "integer",
+    "description": "Default 50."
+   },
+   "num_burn_in": {
+    "type": "integer",
+    "description": "Default 250."
+   },
+   "num_samples": {
+    "type": "integer",
+    "description": "Posterior samples kept after burn-in. Default 1000."
+   },
+   "num_chains": {
+    "type": "integer",
+    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1; results are reproducible for a given seed, whatever the number of threads."
+   },
+   "k": {
+    "type": "number",
+    "description": "Prior shrinkage of the leaf values (default 2)."
+   },
+   "alpha": {
+    "type": "number",
+    "description": "Tree prior: base of the probability of a split (default 0.95)."
+   },
+   "beta": {
+    "type": "number",
+    "description": "Tree prior: power of the depth penalty (default 2)."
+   },
+   "q": {
+    "type": "number",
+    "description": "Prior of sigma^2: quantile (default 0.9)."
+   },
+   "nu": {
+    "type": "number",
+    "description": "Prior of sigma^2: degrees of freedom (default 3)."
+   },
+   "sparse": {
+    "type": "boolean",
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+   },
+   "use_missing_data": {
+    "type": "boolean",
+    "description": "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."
+   },
+   "missing_indicators": {
+    "type": "boolean",
+    "description": "Also add indicators of missingness as predictors (with use_missing_data)."
+   }
+  }
+ }
+},
+{
+ "name": "fit_recurrent",
+ "description": "Fit a model of recurrent events: each row is a subject followed up to end_time, with the times of its events. predict gives the expected number of events by each time and the intensity, for new subjects with their own histories.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "end_time"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Predictor (covariate) columns. Default: every column not otherwise used."
+   },
+   "end_time": {
+    "type": "string",
+    "description": "The column of each subject's end of follow-up."
+   },
+   "event_times": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "description": "Each row's event times, an array per row in the order of the data (empty for none)."
+   },
+   "event_times_column": {
+    "type": "string",
+    "description": "Instead of event_times: a column with each row's event times separated by \";\" (empty for none)."
+   },
+   "num_time_points": {
+    "type": "integer",
+    "description": "Use this many quantiles of the times as the grid."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   },
+   "num_trees": {
+    "type": "integer",
+    "description": "Default 50."
+   },
+   "num_burn_in": {
+    "type": "integer",
+    "description": "Default 250."
+   },
+   "num_samples": {
+    "type": "integer",
+    "description": "Posterior samples kept after burn-in. Default 1000."
+   },
+   "num_chains": {
+    "type": "integer",
+    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1; results are reproducible for a given seed, whatever the number of threads."
+   },
+   "k": {
+    "type": "number",
+    "description": "Prior shrinkage of the leaf values (default 2)."
+   },
+   "alpha": {
+    "type": "number",
+    "description": "Tree prior: base of the probability of a split (default 0.95)."
+   },
+   "beta": {
+    "type": "number",
+    "description": "Tree prior: power of the depth penalty (default 2)."
+   },
+   "q": {
+    "type": "number",
+    "description": "Prior of sigma^2: quantile (default 0.9)."
+   },
+   "nu": {
+    "type": "number",
+    "description": "Prior of sigma^2: degrees of freedom (default 3)."
+   },
+   "sparse": {
+    "type": "boolean",
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+   },
+   "use_missing_data": {
+    "type": "boolean",
+    "description": "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."
+   },
+   "missing_indicators": {
+    "type": "boolean",
+    "description": "Also add indicators of missingness as predictors (with use_missing_data)."
+   }
+  }
+ }
+},
+{
+ "name": "fit_hurdle",
+ "description": "Fit a two-part (hurdle) model for a non-negative response with many zeros, such as spending: one model of whether y > 0 and one of the positive values. predict gives E(y | x) with credible and prediction intervals, P(y = 0 | x) and E(y | x, y > 0).",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "response"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Predictor (covariate) columns. Default: every column not otherwise used."
+   },
+   "response": {
+    "type": "string",
+    "description": "The non-negative response column, with some zeros and at least 5 positive values."
+   },
+   "log_transform": {
+    "type": "boolean",
+    "description": "Model the positive part on the log scale (default true), so predictions are positive."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   },
+   "num_trees": {
+    "type": "integer",
+    "description": "Default 50."
+   },
+   "num_burn_in": {
+    "type": "integer",
+    "description": "Default 250."
+   },
+   "num_samples": {
+    "type": "integer",
+    "description": "Posterior samples kept after burn-in. Default 1000."
+   },
+   "num_chains": {
+    "type": "integer",
+    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1; results are reproducible for a given seed, whatever the number of threads."
+   },
+   "k": {
+    "type": "number",
+    "description": "Prior shrinkage of the leaf values (default 2)."
+   },
+   "alpha": {
+    "type": "number",
+    "description": "Tree prior: base of the probability of a split (default 0.95)."
+   },
+   "beta": {
+    "type": "number",
+    "description": "Tree prior: power of the depth penalty (default 2)."
+   },
+   "q": {
+    "type": "number",
+    "description": "Prior of sigma^2: quantile (default 0.9)."
+   },
+   "nu": {
+    "type": "number",
+    "description": "Prior of sigma^2: degrees of freedom (default 3)."
+   },
+   "sparse": {
+    "type": "boolean",
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+   },
+   "use_missing_data": {
+    "type": "boolean",
+    "description": "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."
+   },
+   "missing_indicators": {
+    "type": "boolean",
+    "description": "Also add indicators of missingness as predictors (with use_missing_data)."
+   }
+  }
+ }
+},
+{
+ "name": "predict",
+ "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y). Classification: probability of the target level, or the class; multiclass: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "intervals": {
+    "type": "string",
+    "enum": [
+     "none",
+     "credible",
+     "prediction"
+    ],
+    "description": "Regression only. Default none."
+   },
+   "type": {
+    "type": "string",
+    "enum": [
+     "prob",
+     "class"
+    ],
+    "description": "Classification only. Default prob."
+   },
+   "rmst_horizon": {
+    "type": "number",
+    "description": "Survival: the end of the restricted mean survival time (default: the last grid time)."
+   },
+   "propensity_column": {
+    "type": "string",
+    "description": "Causal models given their propensity scores: the column with those of the new rows."
+   },
+   "end_time": {
+    "type": "string",
+    "description": "Recurrent events: the column of the new rows' end of follow-up."
+   },
+   "event_times": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "description": "Recurrent events: the new rows' event times."
+   },
+   "event_times_column": {
+    "type": "string",
+    "description": "Recurrent events: instead of event_times, a column of times separated by \";\"."
+   },
+   "output_csv_path": {
+    "type": "string",
+    "description": "Write the main table of predictions to this CSV file instead of returning it (for large data)."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   }
+  }
+ }
+},
+{
+ "name": "hazard_ratio",
+ "description": "Hazard ratio of two groups of rows under a survival or competing-risks model: at each grid time and on average, with credible intervals.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "data_1": {
+    "type": [
+     "array",
+     "object"
+    ],
+    "description": "Rows of the first group (numerator), inline."
+   },
+   "data_1_csv_path": {
+    "type": "string",
+    "description": "Instead of data_1: a CSV file."
+   },
+   "data_0": {
+    "type": [
+     "array",
+     "object"
+    ],
+    "description": "Rows of the second group (denominator), inline."
+   },
+   "data_0_csv_path": {
+    "type": "string",
+    "description": "Instead of data_0: a CSV file."
+   },
+   "event": {
+    "type": "integer",
+    "description": "Competing risks: the type of event whose hazards are compared (default 1)."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   }
+  }
+ }
+},
+{
+ "name": "summarize_model",
+ "description": "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model the numbers of its summary by name and the share of the splits on each predictor, and the printed summary as text.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   }
+  }
+ }
+},
+{
+ "name": "variable_importance",
+ "description": "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "num_replicates": {
+    "type": "integer",
+    "description": "Default 5."
+   }
+  }
+ }
+},
+{
+ "name": "variable_selection",
+ "description": "Select the important predictors by permutation: predictors used more often than under permuted responses. Slower: it refits the model many times.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "num_permutations": {
+    "type": "integer",
+    "description": "Default 50. Fewer than 19 cannot select anything reliably at the 5% level."
+   },
+   "num_replicates": {
+    "type": "integer",
+    "description": "Default 5."
+   }
+  }
+ }
+},
+{
+ "name": "importance_test",
+ "description": "Permutation test of whether predictors matter: refits the model with the given predictors permuted and compares the fit. With no predictors, the omnibus test of all of them. Slower: it refits num_permutations times.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "The predictors to test together (default: all, the omnibus test)."
+   },
+   "num_permutations": {
+    "type": "integer",
+    "description": "Default 100."
+   }
+  }
+ }
+},
+{
+ "name": "error_assumptions",
+ "description": "Check the regression model's error assumptions: the Shapiro-Wilk p-value for normal residuals, and the residuals' spread by decile of the fitted values for heteroskedasticity.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   }
+  }
+ }
+},
+{
+ "name": "convergence_diagnostics",
+ "description": "Convergence of the MCMC: split R-hat across chains and effective sample sizes, of sigma^2 (regression) or of the number of leaves (classification). Needs a model fit with num_chains >= 2. The checks of f(x) at training rows and Geweke's need the R server (bartMachine::mcp_serve()).",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   }
+  }
+ }
+},
+{
+ "name": "partial_dependence",
+ "description": "Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band. For classification it is on the probit scale.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id",
+   "predictor"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "predictor": {
+    "type": "string",
+    "description": "A numeric predictor, or an indicator <column>_<level> of a text column."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   }
+  }
+ }
+},
+{
+ "name": "cross_validate",
+ "description": "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression; misclassification, Brier score and log loss for classification (two or more classes).",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "response"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "response": {
+    "type": "string",
+    "description": "Name of the response column. Text, boolean or 0/1: classification."
+   },
+   "k_folds": {
+    "type": "integer",
+    "description": "Default 5."
+   },
+   "num_trees": {
+    "type": "integer",
+    "description": "Default 50."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   }
+  }
+ }
+},
+{
+ "name": "save_model",
+ "description": "Save a model to a file, to load it later with load_model. The file is the engine's model file, which bartMachine reads in R, Python, JavaScript and every other language, and which cannot run code. A binary classification model's file has no class labels: the answer gives them, to pass to load_model in another session.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id",
+   "path"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "path": {
+    "type": "string"
+   },
+   "format": {
+    "type": "string",
+    "enum": [
+     "bart"
+    ],
+    "description": "Only bart here (rds needs R)."
+   }
+  }
+ }
+},
+{
+ "name": "load_model",
+ "description": "Load a model saved by save_model of any bartMachine MCP server, by bart_machine_save in R or by any other language of bartMachine. A loaded model predicts and summarizes but has no training data. A binary classification model needs its class_labels (known automatically for files saved in this session).",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "path"
+  ],
+  "properties": {
+   "path": {
+    "type": "string"
+   },
+   "class_labels": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Binary classification: the two labels, the one whose probability the model predicts first."
+   }
+  }
+ }
+},
+{
+ "name": "list_models",
+ "description": "The models of this session, with their summaries.",
+ "inputSchema": {
+  "type": "object",
+  "properties": {}
+ }
+}
+]

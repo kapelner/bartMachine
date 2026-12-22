@@ -80,4 +80,12 @@ program define bartmachine_competing_risks, eclass
     display as text "BART: competing risks (`bm_kind')" _col(58) "Number of obs = " as result %8.0f e(N)
     display as text "Forests: " as result "`bm_roles'" as text "   trees = " as result e(num_trees) as text "   draws = " as result e(num_samples)
     display as text "Model " as result "`bm_name'" as text " is in memory; see {help bartmachine_competing_risks} for predict."
+    * what print() of R shows of the model, from the engine
+    local bm_model `bm_name'
+    local bm_probrule 0.5
+    local bm_rc 198
+    python: bartmachine_stata.run("summary")
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
+    }
 end

@@ -12,6 +12,8 @@
 #   PHP:    lib/<os>-<arch>/ with the five libraries of native-libraries.yml (Composer runs no build script), and engine/ (the engine's sources,
 #           for vendor/bin/bartmachine-build on other platforms)
 #   Swift:  Sources/CBartEngine, the engine's sources from bindings/vendor.py, which SwiftPM compiles (one thread)
+# Before the tag, that commit is tested as users get it: PHP's against the reference model's predictions (lib/linux-x86_64), Swift's with
+# `swift test` (the reference models and the package's other tests).
 # A tag of a split repository is never moved: the job refuses if X.Y.Z exists there.
 #
 # Set once by the maintainer: create the two repositories (empty), add to each a deploy key with write access, and put the private keys in the
@@ -129,6 +131,11 @@ jobs:
           composer validate --strict
           composer install --no-dev --no-interaction --quiet
           php -d ffi.enable=1 -r 'require "vendor/autoload.php"; echo "engine ", Kapelner\BartMachine\Bart::engineVersion(), " from lib/\n";'
+          # the commit to be tagged, as Composer installs it (lib/linux-x86_64), against the reference model's predictions (==)
+          consumer=$RUNNER_TEMP/consumer
+          mkdir -p "$consumer/vendor" && cp "$GITHUB_WORKSPACE/scripts/install_all_language_packages_checks/consumer.php" "$consumer/"
+          printf '<?php\nreturn require %s;\n' "'$RELEASE/vendor/autoload.php'" > "$consumer/vendor/autoload.php"
+          php -d ffi.enable=1 "$consumer/consumer.php" "$GITHUB_WORKSPACE/bindings/reference/regression"
           rm -rf vendor composer.lock
           git add -f .gitignore lib engine
       - name: Swift - Sources/CBartEngine
@@ -139,6 +146,9 @@ jobs:
           sed -i -e '\#^Sources/CBartEngine/$#d' .gitignore
           swift package dump-package > /dev/null   # the Swift Package Index requires valid output
           swift build
+          # the package's tests on the commit to be tagged (the reference models, exactly), bindings/reference taken from the main repository
+          BARTMACHINE_REFERENCE="$GITHUB_WORKSPACE/bindings/reference" swift test
+          rm -rf .build
           git add -f .gitignore Sources/CBartEngine
       - name: commit, tag ${{ env.V }} and push the tag
         if: env.MODE == 'release'

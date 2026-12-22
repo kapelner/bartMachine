@@ -378,7 +378,7 @@ high and high
 `Options` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle model,
 ...; the defaults are the engine's), and the threads, progress function and time limit of a plain fit. Results are `Results`: arrays by R's
 names, `$results['cate_mean']` a list of floats for a vector and a `Matrix` for a matrix; `bart.h` lists every name. `summary()` is what R's
-`print()` and `$estimates` show; `fitResults()` what only fitting gives. Predictions take the model's `confLevel` unless given another.
+`print()` and `$estimates` show and `summaryText()` the text of R's `print()`, line for line; `fitResults()` is what only fitting gives. Predictions take the model's `confLevel` unless given another.
 
 A causal model of a treatment `z` that helps more when `w1` is large:
 

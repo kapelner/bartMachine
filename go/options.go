@@ -30,7 +30,7 @@ type Options struct {
 	NumTrees int
 	// NumBurnIn is the number of first iterations of every chain that are thrown away. Large data may need more than the default.
 	NumBurnIn int
-	// NumSamples is the number of posterior draws that are kept, over all chains.
+	// NumSamples is the number of posterior draws that are kept, over all chains. 0 (the default): 1500 for binary classification with a sampled k, else 1000.
 	NumSamples int
 	// Alpha and Beta are the prior of the trees: a node at depth d is split with probability Alpha (1 + d)^-Beta.
 	Alpha, Beta float64

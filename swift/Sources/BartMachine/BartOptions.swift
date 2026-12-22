@@ -23,7 +23,7 @@ public struct BartOptions: Sendable {
     public var numTrees: Int
     /// The number of iterations of each chain that are thrown away at its start.
     public var numBurnIn: Int
-    /// The number of draws from the posterior distribution, over all chains.
+    /// The number of draws from the posterior distribution, over all chains. 0 (the default): 1500 for binary classification with a sampled k, else 1000.
     public var numSamples: Int
     /// The number of independent Markov chains; 0 for one per thread. Set it for results that do not depend on the number of threads.
     public var numChains: Int
@@ -62,6 +62,9 @@ public struct BartOptions: Sendable {
     public var useMissingData: Bool
     /// Whether indicators of missing values become features as well. Needs ``useMissingData``.
     public var missingIndicators: Bool
+    /// Whether the kept trees also hold the average response of the training rows in every leaf, for `y_avg` and the posterior moments of
+    /// ``BartModel/nodeTable(training:draw:)``. It changes no draw, and the model file never holds them. Off by default.
+    public var keepLeafYAvg: Bool
     /// From what the rough estimate of the error variance is computed. Regression only.
     public var varianceEstimate: VarianceEstimate
     /// The rough estimate of the error variance, on the scale of the response squared. `nil`: it is computed. Regression only.
@@ -97,6 +100,7 @@ public struct BartOptions: Sendable {
         factorOrders = Int(o.factor_orders)
         useMissingData = o.use_missing_data != 0
         missingIndicators = o.missing_indicators != 0
+        keepLeafYAvg = o.keep_leaf_y_avg != 0
         varianceEstimate = VarianceEstimate(rawValue: o.s_sq_y) ?? .ols
         sigSqEst = o.sig_sq_est.isNaN ? nil : o.sig_sq_est
         covPriorVec = nil
@@ -135,6 +139,7 @@ public struct BartOptions: Sendable {
         o.factor_orders = try Self.int32(factorOrders, "factorOrders")
         o.use_missing_data = useMissingData ? 1 : 0
         o.missing_indicators = missingIndicators ? 1 : 0
+        o.keep_leaf_y_avg = keepLeafYAvg ? 1 : 0
         o.s_sq_y = varianceEstimate.rawValue
         o.sig_sq_est = sigSqEst ?? .nan
         if let weights = covPriorVec, weights.count != data.names.count {

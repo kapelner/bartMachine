@@ -553,6 +553,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_heteroskedasticity_cpp
+Rcpp::List bart_heteroskedasticity_cpp(Rcpp::NumericMatrix z, Rcpp::NumericVector residuals, Rcpp::NumericVector fitted, int num_threads);
+RcppExport SEXP _bartMachine_bart_heteroskedasticity_cpp(SEXP zSEXP, SEXP residualsSEXP, SEXP fittedSEXP, SEXP num_threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type z(zSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type residuals(residualsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type fitted(fittedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_threads(num_threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_heteroskedasticity_cpp(z, residuals, fitted, num_threads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_errors_cpp
 Rcpp::List bart_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector prediction, bool classification, double prob_rule);
 RcppExport SEXP _bartMachine_bart_errors_cpp(SEXP ySEXP, SEXP predictionSEXP, SEXP classificationSEXP, SEXP prob_ruleSEXP) {
@@ -1119,6 +1133,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_settings_cpp", (DL_FUNC) &_bartMachine_bart_settings_cpp, 5},
     {"_bartMachine_bart_sigsq_prior_quantiles_cpp", (DL_FUNC) &_bartMachine_bart_sigsq_prior_quantiles_cpp, 2},
     {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 4},
+    {"_bartMachine_bart_heteroskedasticity_cpp", (DL_FUNC) &_bartMachine_bart_heteroskedasticity_cpp, 4},
     {"_bartMachine_bart_errors_cpp", (DL_FUNC) &_bartMachine_bart_errors_cpp, 4},
     {"_bartMachine_bart_forest_arrays_cpp", (DL_FUNC) &_bartMachine_bart_forest_arrays_cpp, 1},
     {"_bartMachine_bart_compact_forest_cpp", (DL_FUNC) &_bartMachine_bart_compact_forest_cpp, 1},

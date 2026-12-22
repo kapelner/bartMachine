@@ -57,6 +57,13 @@ module BartMachine
     #   times, counts, the settings of the kind)
     def summary = WrapperModel.results(@core.summary)
 
+    # @return [String] R's print() of the model (and summary() of a causal one), line for line
+    def summary_text = @core.summary_text
+
+    # The text of {#summary_text}, so that puts model prints it as R's print(model)
+    # @return [String]
+    def to_s = summary_text
+
     # @return [Hash{String => Array}] what only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws (a row
     #   of draws per row), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged,
     #   propensity (if any). Survival, competing risks and recurrent: the person-time records record_subject (from 0), record_time (the
@@ -81,7 +88,6 @@ module BartMachine
 
     # @return [String]
     def inspect = "#<#{self.class.name} #{kind}, forests #{roles.join(", ")}, #{num_samples} draws, #{features.size} features>"
-    alias to_s inspect
 
     # @private
     def self.results(entries)

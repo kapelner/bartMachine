@@ -69,7 +69,8 @@ enum { BART_OLS = 0, BART_VARIANCE = 1 }; /* for s_sq_y */
 typedef struct {
   size_t size; /* of this struct, set by bart_options_default() */
   int32_t classification; /* 1: the response is 1 for the class whose probability is predicted and 0 for the other */
-  int32_t num_trees, num_burn_in, num_samples;
+  int32_t num_trees, num_burn_in;
+  int32_t num_samples; /* in all chains together; 0 (default): 1500 for binary classification with a sampled k (sample_k), else 1000 */
   double alpha, beta, k, q, nu;
   double mh_prob_steps[3];
   int32_t num_chains; /* 0: one per thread */

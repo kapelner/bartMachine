@@ -23,7 +23,7 @@ public sealed record NamedArray(string Name, long[] Dims, double[] Values)
 }
 
 /// <summary>
-/// Named arrays of numbers, the results of a <see cref="WrapperModel"/>, copied from the engine once, in its order. The names are R's where R has them; every name
+/// Named arrays of numbers, the results of a <see cref="WrapperModel"/>, of <see cref="BartModel.NodeTable"/> and of <see cref="BartModel.ConvergenceDiagnostics"/>, copied from the engine once, in its order. The names are R's where R has them; every name
 /// and its meaning is listed in bindings/c/bart.h at bart_wrapper_summary() and the functions after it.
 /// </summary>
 public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>

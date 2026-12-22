@@ -10,19 +10,21 @@ foreign_language_releases/ready_releases.sh --check ruby
 
 It copies the engine into `ruby/ext/bartmachine/engine`, builds the source gem with `gem build bartmachine.gemspec --strict` and leaves it as
 `foreign_language_releases/temp_install/ruby/out/bartmachine-X.Y.Z.gem`; with `--check` it also installs that file in a throw-away folder and
-loads it. That file is the gem to push: a source gem is the same on every platform. Every step below assumes the script ran cleanly on the
-release commit (version set in `ruby/lib/bartmachine/version.rb`, entry added to `ruby/CHANGELOG.md`, committed, clean `git status`).
+loads it. A source gem is the same on every platform, so that file is what `.github/workflows/release-ruby.yml` will push, built again from
+the tagged commit. Every step below assumes the script ran cleanly on the release commit (version set in `ruby/lib/bartmachine/version.rb`,
+entry added to `ruby/CHANGELOG.md`, committed, clean `git status`).
 
 ## Release, step by step
 
 `OUT=foreign_language_releases/temp_install/ruby/out` below.
 
-1. First release only: make the RubyGems.org account and turn on MFA at the level "UI and API" ("Accounts and one-time setup" below).
+1. First release only: make the RubyGems.org account and turn on MFA at the level "UI and API", create the pending trusted publisher, the
+   environment `rubygems` and the variable `RUBYGEMS_OWNER_ID` ("Accounts and one-time setup" and "Trusted publishing" below).
 2. First release only: check that the name is still free:
    ```sh
    curl -s -o /dev/null -w "%{http_code}\n" https://rubygems.org/api/v1/gems/bartmachine.json      # 404 when free
    ```
-3. Run the gem's tests, which the script does not run (it only installs and loads the gem):
+3. The gem's tests ran with `--check` (`bundle exec rake test`); if you ran the script without it, run them:
    ```sh
    cd ruby && bundle install && bundle exec rake test && cd ..      # compiles first; the engine is already in place
    ```
@@ -38,19 +40,20 @@ release commit (version set in `ruby/lib/bartmachine/version.rb`, entry added to
    gem install --local $OUT/bartmachine-X.Y.Z.gem --install-dir /tmp/bm-gems
    GEM_HOME=/tmp/bm-gems ruby -e 'require "bartmachine"; puts BartMachine::VERSION'
    ```
-6. Tag and push the tag:
-   ```sh
-   git tag -a ruby-vX.Y.Z -m "bartmachine X.Y.Z for Ruby"
-   git push origin ruby-vX.Y.Z
-   ```
-7. Push the gem:
-   ```sh
-   gem signin                                    # first time on this machine; stores a key
-   gem push $OUT/bartmachine-X.Y.Z.gem           # asks for the MFA code; or --otp CODE
-   gem list --remote --exact bartmachine         # shows bartmachine (X.Y.Z), usually within a minute
-   ```
+6. Tag and push the tag: `foreign_language_releases/tag_release.sh X.Y.Z ruby` (`--dry-run` first). The tag `ruby-vX.Y.Z` starts
+   `.github/workflows/release-ruby.yml`, which
+   - checks that the tag is `ruby-v` + `BartMachine::VERSION`, that its major.minor is `bartMachine/DESCRIPTION`'s, and that
+     `ruby/CHANGELOG.md` mentions it;
+   - vendors the engine, builds the gem with `gem build --strict` and checks its files (the engine in, no compiled files);
+   - installs that gem file on Linux, macOS and Windows (compiling the extension) and runs `test_reference.rb`, `test_wrappers.rb` and
+     `test_multiclass.rb` against the installed gem;
+   - then, after the approval of the environment `rubygems` if you gave it a reviewer, pushes that same file by trusted publishing and makes
+     the GitHub release of the tag (not marked latest) with the gem attached.
+7. Check: `gem list --remote --exact bartmachine` shows bartmachine (X.Y.Z), usually within a minute. First release only: delete the variable
+   `RUBYGEMS_OWNER_ID`. If the workflow cannot publish, the tested gem is its artifact `ruby-gem`: push it by hand (`gem signin`, then
+   `gem push bartmachine-X.Y.Z.gem`, which asks for the MFA code).
 8. First release only: add a second owner (`gem owner bartmachine --add OTHER_HANDLE_OR_EMAIL`).
-9. Make a GitHub release for the tag `ruby-vX.Y.Z` with the changelog entry, and announce (below).
+9. Announce (below).
 
 10. First release only, once the package page is up: add its download badge at the top of the repository's `README.md`,
    after the CRAN download badges, and to `ruby/README.md`, then check that it shows a number, not "package not found":
@@ -78,7 +81,8 @@ and `extconf.rb`. Everything below was checked against the linked pages on 2026-
   `lib/bartmachine/bartmachine.so`), so the `.so` is left out by construction; the `find` confirms it.
 - With `--check` it runs `gem install --local --install-dir` on the file and `require "bartmachine"`. `gem install ./name.gem` is the test the
   guide gives ([Make your own gem](https://guides.rubygems.org/make-your-own-gem/)); `--install-dir` is listed by `gem help install` (RubyGems
-  4.0.23). It does not run `rake test` (step 3), and only on Linux.
+  4.0.23). It also runs `bundle exec rake test`, on Linux only; `release-ruby.yml` runs the reference tests against the installed gem on
+  Linux, macOS and Windows.
 - API documentation: `bundle exec rake doc` builds YARD pages locally. rubydoc.info builds documentation for published gems by itself
   (not checked).
 
@@ -95,7 +99,8 @@ and `extconf.rb`. Everything below was checked against the linked pages on 2026-
 3. Owners: the account that first pushes the gem owns it. Add a second owner afterwards so that the gem does not depend on one account:
    `gem owner bartmachine --add OTHER_HANDLE_OR_EMAIL` ([command reference](https://guides.rubygems.org/command-reference/)). RubyGems.org also
    has organizations; not checked.
-4. On GitHub, create an environment named `release` in the repository settings if you use trusted publishing (below).
+4. On GitHub, create an environment named `rubygems` in the repository settings (`release-ruby.yml` publishes from it), with yourself as a
+   required reviewer: a pushed version cannot be pushed again.
 
 ### Is the name free?
 
@@ -159,46 +164,26 @@ A precompiled macOS gem would have to contain `libomp` (statically linked, or th
 ### Trusted publishing or tokens
 
 RubyGems.org supports trusted publishing from GitHub Actions (OIDC, no stored token) and API keys
-([Trusted publishing](https://guides.rubygems.org/trusted-publishing/)). No workflow for the gem exists in `.github/workflows/` yet, so the
-steps above push by hand.
+([Trusted publishing](https://guides.rubygems.org/trusted-publishing/)). `.github/workflows/release-ruby.yml` uses trusted publishing.
 
 #### Trusted publishing for a gem that does not exist yet
 
 1. Log in, open https://rubygems.org/profile/oidc/pending_trusted_publishers and click "Create".
-2. Fill in: Owner name `kapelner`, Repository name `bartMachine`, GitHub Actions workflow name (the file name, e.g. `ruby-gem.yml`),
-   Environment `release`, Gem name `bartmachine`. Leave the two "Workflow Repository" fields empty (they are for reusable workflows in another
-   repository).
+2. Fill in: Owner name `kapelner`, Repository name `bartMachine`, GitHub Actions workflow name `release-ruby.yml`, Environment `rubygems`,
+   Gem name `bartmachine`. Leave the two "Workflow Repository" fields empty (they are for reusable workflows in another repository).
 3. Click "Create Pending trusted publisher". After the first successful push it becomes an ordinary trusted publisher and you become the owner.
+4. In the repository settings on GitHub, set the variable `RUBYGEMS_OWNER_ID` to the numeric id of your rubygems.org account (shown on the
+   pending publishers page): the action passes it as `owner`, which a first push through a pending publisher needs. Delete it after the
+   first release.
 
 For an existing gem the same form is on the gem's page under "Trusted publishers".
 
-The job must have `permissions: id-token: write` and `environment: release`. The guide's example uses the action `rubygems/release-gem@v1`. That
-action does not fit this repository as it is: it assumes the Bundler release tasks ([release-gem](https://github.com/rubygems/release-gem)),
-which `ruby/Rakefile` does not define, it runs in the repository root while the gem is in `ruby/`, and `rake release` creates a tag `v2.3.0`,
-which here would be taken for a version of the R package (tags `v1.4.4`). Use
-[rubygems/configure-rubygems-credentials](https://github.com/rubygems/configure-rubygems-credentials) instead, which exchanges the OIDC token
-for a short-lived key and writes the credentials for the following steps:
-
-```yaml
-  push:
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ruby/setup-ruby@v1
-        with: { ruby-version: ruby, working-directory: ruby, bundler-cache: true }
-      - uses: rubygems/configure-rubygems-credentials@main
-        with: { owner: "YOUR_RUBYGEMS_ACCOUNT_ID" }     # first release through a pending publisher only
-      # vendor the engine (python3 bindings/vendor.py ruby/ext/bartmachine/engine, which needs R's headers or BART_INCLUDE_DIRS), then:
-      - run: bundle exec rake build && gem push pkg/bartmachine-*.gem
-        working-directory: ruby
-```
-
-The README of that action shows `bundle exec rake release` after it, not `gem push` (not checked: that a plain `gem push` picks up the
-credentials). The `owner` input is the numeric account ID shown on the pending publishers page. Pin the action to a release or commit
-instead of `@main`. The inputs `working-directory` and `ruby-version: ruby` of `ruby/setup-ruby` are written from memory (not checked).
+The publishing job has `permissions: id-token: write` and `environment: rubygems`. The guide's example uses the action
+`rubygems/release-gem@v1`, which does not fit this repository: it runs `bundle exec rake release`, which needs the Bundler release tasks
+(`ruby/Rakefile` does not define them) and creates a tag `vX.Y.Z`, which here is a version of the R package. The workflow therefore uses
+[rubygems/configure-rubygems-credentials](https://github.com/rubygems/configure-rubygems-credentials) (the action that `release-gem` calls
+too), which exchanges the OIDC token for a short-lived key and exports it as `GEM_HOST_API_KEY` (checked in its `dist/index.js`, v2.2.0), and
+then runs a plain `gem push` of the tested file. The action has no major-version tag, so it is pinned to `v2.2.0`.
 
 #### API key
 
@@ -234,7 +219,7 @@ There is no human review. What is checked:
 
 ### Tags
 
-The prefix `ruby-` is a suggestion, because plain `v...` tags are versions of the R package.
+`ruby-vX.Y.Z` (made by `tag_release.sh`), because plain `v...` tags are versions of the R package; it is the trigger of `release-ruby.yml`.
 
 ### Announcing
 
@@ -247,7 +232,7 @@ The prefix `ruby-` is a suggestion, because plain `v...` tags are versions of th
    submitted; the usual way is to reply to an issue of the newsletter: not checked).
 4. Other places the search turned up: RubyFlow (a community link log, https://rubyflow.com) and the Short Ruby newsletter, which takes
    proposals as GitHub issues at https://github.com/ShortRuby/submit (both not checked beyond the search result).
-5. A GitHub release for the tag `ruby-vX.Y.Z` with the changelog entry.
+5. The GitHub release of the tag `ruby-vX.Y.Z`, made by `release-ruby.yml` (add the changelog entry to its notes if you like).
 
 ### Later releases and withdrawing a bad one
 

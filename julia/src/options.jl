@@ -51,7 +51,7 @@ The options of a model with their defaults, which are the engine's. Every functi
 |---|---|
 | `num_trees` | the number of trees whose sum is the model |
 | `num_burn_in` | the first iterations of every chain, which are thrown away; large data may need more |
-| `num_samples` | the posterior draws that are kept, over all chains |
+| `num_samples` | the posterior draws that are kept, over all chains. 0 (the default): 1500 for binary classification with a sampled k, else 1000 |
 | `alpha`, `beta` | the prior of the trees: a node at depth d is split with probability `alpha (1 + d)^-beta` |
 | `k` | how strongly the leaves are shrunk towards the middle: more for a larger `k` |
 | `q`, `nu` | the prior of the variance of the errors (regression): the quantile at which its estimate lies, and its degrees of freedom |

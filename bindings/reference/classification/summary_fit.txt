@@ -1,11 +1,11 @@
 bartMachine v2.3.0 for classification
 
 Missing data feature ON
-k sampled: posterior mean 1.38, 95% interval 0.88 to 1.94
+k sampled: posterior mean 1.19, 95% interval 0.36 to 2.20
 training data size: n = 60 and p = 9 
-built in 0.1 secs on 1 core, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+built in 0 secs on 1 core, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
-split R-hat for num leaves: 1.117 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.245 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 

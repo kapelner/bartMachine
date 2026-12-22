@@ -31,7 +31,8 @@ usage: scripts/dev/run <task> [arguments]
   revdep-direct OUT.rds       call the reverse dependencies' bartMachine functions (scripts/revdep/direct_checks.R)
   llms-txt OUTDIR             write llms.txt and llms-full.txt (scripts/dev/build_llms_txt.R)
   skill-recipes               run every recipe of skills/bartmachine/references/recipes.md
-  mcp-test                    test the MCP server in mcp/ over stdio (python3 mcp/test_server.py)
+  mcp-test [SERVER...]        test the MCP servers (r python javascript; default all) over stdio and against each other
+                              (mcp/test_servers.sh); missing toolchains are skipped
   test-lang LANG|all          one language's package tests (python julia javascript matlab java csharp ruby rust go php swift
                               erlang stata), or all 13, as CI runs them, from a copy (scripts/dev/test_lang.sh); missing
                               toolchains are skipped
@@ -175,9 +176,8 @@ case "$task" in
     "$slot" Rscript scripts/dev/check_skill_recipes.R skills/bartmachine/references/recipes.md || exit 1 ;;
 
   mcp-test)
-    ensure_lib || { result "mcp-test fail (installation)"; exit 1; }
-    cd "$root" || exit 1
-    "$slot" python3 mcp/test_server.py || { result "mcp-test fail"; exit 1; } ;;
+    if [ $# -eq 0 ] || [[ " $* " == *" r "* ]]; then ensure_lib || { result "mcp-test fail (installation)"; exit 1; }; fi
+    "$root/mcp/test_servers.sh" "$@" ;;
 
   test-lang)
     "$dev/test_lang.sh" "$@" ;;

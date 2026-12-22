@@ -10,13 +10,13 @@ foreign_language_releases/ready_releases.sh --check erlang
 
 It copies the engine's sources into `erlang/c_src/engine`, runs `rebar3 eunit` (the reference models, exactly), and leaves the Hex tarball
 that `rebar3 hex build` makes, `temp_install/erlang/out/bartmachine-X.Y.Z.tar`, to look through. Every step below assumes the script ran
-cleanly on the release commit (version in `src/bartmachine.app.src`, a line in `CHANGELOG.md`, clean `git status`), and is run in `erlang/`
-of that same checkout: `rebar3 hex publish` builds the package again from `erlang/`, so it needs the `c_src/engine` the script left there.
+cleanly on the release commit (version in `src/bartmachine.app.src`, a line in `CHANGELOG.md`, clean `git status`). The publishing is done by
+`.github/workflows/release-erlang.yml`, started by the tag `erlang-vX.Y.Z`.
 
 ## Release, step by step
 
-1. First release only: an account at <https://hex.pm/signup>, e-mail confirmed, two-factor authentication on; then `rebar3 hex user auth`
-   (see "Accounts and keys").
+1. First release only: an account at <https://hex.pm/signup>, e-mail confirmed, two-factor authentication on; an API key in the repository
+   secret `HEX_API_KEY`, and the environment `hex` (see "Accounts and keys").
 2. Check the tarball's file list: `tar -xOf temp_install/erlang/out/bartmachine-*.tar contents.tar.gz | tar -tzf - | less`. `c_src/engine`
    must be in it (about 500 files), `c_src/obj` and `priv` must not.
 3. Look at the documentation as hexdocs.pm will show it:
@@ -26,17 +26,22 @@ of that same checkout: `rebar3 hex publish` builds the package again from `erlan
    rebar3 ex_doc                                        # then open doc/index.html
    ```
 
-4. Publish the package and its documentation (it shows the files and the metadata and asks before it uploads):
+4. Tag and push the tag: `foreign_language_releases/tag_release.sh X.Y.Z erlang` (`--dry-run` first). The tag `erlang-vX.Y.Z` starts
+   `.github/workflows/release-erlang.yml`, which
+   - checks that the tag is `erlang-v` + the `vsn` of `src/bartmachine.app.src`, that its major.minor is `bartMachine/DESCRIPTION`'s and that
+     `CHANGELOG.md` mentions it;
+   - vendors the engine, runs `rebar3 hex build` and checks the package's files (the engine in, no build products);
+   - unpacks what Hex would get into a folder of its own, adds the reference tests of the repository (`bartmachine_tests`,
+     `bartmachine_wrappers_tests`, `bartmachine_multiclass_tests`) and runs `rebar3 eunit` there (compiling the NIF from the package) on
+     Linux and macOS;
+   - then, after the approval of the environment `hex` if you gave it a reviewer, checks that a new `rebar3 hex build` has the same files,
+     runs `rebar3 hex publish --repo hexpm --yes` with `HEX_API_KEY` (the package and its documentation), and makes the GitHub release of
+     the tag (not marked latest) with the package attached.
 
-   ```sh
-   rebar3 hex publish
-   ```
+   By hand instead, if the workflow cannot publish: `rebar3 hex user auth` once, then `rebar3 hex publish` in `erlang/` of the release commit
+   after the script (it needs the `c_src/engine` the script left there; it shows the files and the metadata and asks before it uploads).
 
-5. Tag and push:
-
-   ```sh
-   v=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION) && git tag erlang-v$v && git push origin erlang-v$v
-   ```
+5. Check the package page <https://hex.pm/packages/bartmachine> and the documentation <https://hexdocs.pm/bartmachine>.
 
 6. Check the install from a new project: `rebar3 new lib try && cd try`, `{deps, [bartmachine]}.` in its `rebar.config`, `rebar3 shell`; and
    from Elixir: `mix new try`, `{:bartmachine, "~> 2.3"}`, `iex -S mix`. A mistake found here can still be replaced within 60 minutes (24 hours
@@ -67,8 +72,13 @@ takes it.
 2. The plugins are in `rebar.config` already (`{project_plugins, [rebar3_ex_doc, rebar3_hex]}`); the Hex documentation puts `rebar3_hex` in
    `~/.config/rebar3/rebar.config` instead, which works as well. The script fetches `rebar3_hex` from hex.pm the first time.
 3. `rebar3 hex user auth` asks for the user name and password and for a local password that protects the stored key.
-4. For CI, a key instead: `rebar3 hex user key generate` (or the dashboard), given to the job as `HEX_API_KEY`. Hex's pages also describe
-   "workload identity" for GitHub Actions; I did not read that page.
+4. For CI, a key instead: `rebar3 hex user key generate` (or the dashboard, Keys) with write access to the API, stored as the repository (or
+   environment `hex`) secret `HEX_API_KEY`; `release-erlang.yml` publishes with it. A key can create a package, so the first release can
+   come from the workflow too. Hex also offers "workload identity" (OIDC, no stored key) for GitHub Actions, but a workload identity cannot
+   create a public package ([rebar3_hex publish](https://rebar3-hex.hexdocs.pm/rebar3_hex_publish.html)); after the first release the key
+   could be replaced by one (not done: the workflow uses the key).
+5. The environment `hex` in the repository settings on GitHub, with yourself as a required reviewer: after 60 minutes (24 hours after the
+   first release) a version can only be retired.
 
 ### What the script does, and what it leaves
 

@@ -42,6 +42,9 @@ Options that are not given keep the engine's defaults.{p_end}
 The engine computes everything; the model is the one that R and the packages for other languages fit for the same data, settings and seed,
 and {helpb bartmachine_save} writes the file that they read. {helpb bartmachine_use} loads it again.
 
+{pstd}
+The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bartmachine_use} shows it for a model from a file.{p_end}
+
 
 {title:Postestimation}
 

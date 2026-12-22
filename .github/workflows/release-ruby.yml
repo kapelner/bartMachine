@@ -1,0 +1,171 @@
+# Releases the Ruby gem bartmachine (ruby/) to RubyGems.org, on a tag ruby-vX.Y.Z only (foreign_language_releases/ruby.md).
+#
+# The gem is a source gem (platform ruby): it holds the engine's sources, copied in by bindings/vendor.py, and `gem install` compiles the
+# extension on the user's machine. This workflow builds that one file with `gem build --strict`, installs it from the file on Linux, macOS and
+# Windows as a user would (compiling the extension, rice from RubyGems.org) and runs the package's reference tests (test_reference.rb,
+# test_wrappers.rb, test_multiclass.rb: the reference models, compared exactly) against the installed gem; only then does it push that same
+# file, by trusted publishing (OIDC, no stored key), and make a GitHub release.
+#
+# Checks before anything is built: the tag is ruby-v<VERSION of ruby/lib/bartmachine/version.rb>, that version's major.minor is that of
+# bartMachine/DESCRIPTION (scripts/sync_version.py), and ruby/CHANGELOG.md mentions it.
+#
+# Set once by the maintainer (foreign_language_releases/ruby.md, "Accounts and one-time setup"):
+#   - the environment `rubygems` in the repository settings (a required reviewer is advisable: the push cannot be taken back);
+#   - on rubygems.org, a trusted publisher: before the first release a *pending* one
+#     (https://rubygems.org/profile/oidc/pending_trusted_publishers: gem name bartmachine, owner kapelner, repository bartMachine, workflow
+#     release-ruby.yml, environment rubygems); afterwards it is the gem's ordinary trusted publisher. RubyGems.org accepts a pending publisher,
+#     so the first release need not be pushed by hand;
+#   - for that first push only, the repository variable RUBYGEMS_OWNER_ID: the numeric id of the rubygems.org account that is to own the gem
+#     (shown on the pending publishers page). Delete it after the first release. Every owner needs MFA (the gemspec requires it); trusted
+#     publishing needs no code.
+# rubygems/configure-rubygems-credentials has no major-version tag: it is pinned to its release v2.2.0 (the one rubygems/release-gem@v1 uses).
+name: release-ruby
+
+on:
+  push:
+    tags: ['ruby-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ruby
+  cancel-in-progress: false
+
+jobs:
+  gem:
+    name: source gem (with the engine)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: the tag is the gem's version, of the engine's major.minor
+        id: version
+        run: |
+          version=$(sed -n 's/^ *VERSION = "\(.*\)"\.freeze$/\1/p' ruby/lib/bartmachine/version.rb)
+          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          echo "tag $GITHUB_REF_NAME, version.rb $version, DESCRIPTION $engine"
+          [ -n "$version" ] || { echo "::error::no VERSION in ruby/lib/bartmachine/version.rb"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "ruby-v$version" ]; then echo "::error::the tag $GITHUB_REF_NAME does not match version $version in ruby/lib/bartmachine/version.rb"; exit 1; fi
+          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          grep -qF "$version" ruby/CHANGELOG.md || { echo "::error::ruby/CHANGELOG.md does not mention $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng (binaries from Posit's package manager)
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+
+      - name: Copy the engine into ruby/ext/bartmachine/engine
+        run: python3 bindings/vendor.py ruby/ext/bartmachine/engine
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+
+      - name: gem build --strict
+        working-directory: ruby
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/gem"
+          gem build bartmachine.gemspec --strict --output "$GITHUB_WORKSPACE/gem/bartmachine-$VERSION.gem"
+
+      # the engine must be inside (it is git-ignored), compiled files must not
+      - name: Check the gem
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gem=gem/bartmachine-$VERSION.gem
+          tar -xOf "$gem" data.tar.gz | tar -tzf - > "$RUNNER_TEMP/files.txt"
+          echo "$(wc -l < "$RUNNER_TEMP/files.txt") files, $(grep -c '^ext/bartmachine/engine/' "$RUNNER_TEMP/files.txt") under ext/bartmachine/engine/"
+          for f in ext/bartmachine/engine/VERSION ext/bartmachine/engine/LICENSES ext/bartmachine/extconf.rb lib/bartmachine.rb; do
+            grep -qx "$f" "$RUNNER_TEMP/files.txt" || { echo "::error::$f is not in the gem"; exit 1; }
+          done
+          if grep -E '\.(so|o|bundle|dll)$' "$RUNNER_TEMP/files.txt"; then echo "::error::the gem holds compiled files"; exit 1; fi
+          test "$(ruby -rrubygems/package -e 'puts Gem::Package.new(ARGV[0]).spec.version' "$gem")" = "$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ruby-gem
+          path: gem/bartmachine-*.gem
+          if-no-files-found: error
+
+  # the gem as users get it: installed from the file (compiling the extension), then the reference tests against the installed gem, with
+  # ruby/lib not on the load path
+  test:
+    name: install and test ${{ matrix.os }}
+    needs: gem
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      MAKEFLAGS: -j4   # the extension compiles for about 10 minutes on one thread
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            ruby/test
+            bindings/reference
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: ruby-gem
+          path: gem
+      - name: gem install (compiles the extension)
+        run: gem install --no-document gem/bartmachine-*.gem minitest
+      - name: The reference tests against the installed gem
+        env:
+          VERSION: ${{ needs.gem.outputs.version }}
+          BARTMACHINE_REFERENCE: ${{ github.workspace }}/bindings/reference
+        run: |
+          ruby -e 'require "bartmachine"; puts "bartmachine #{BartMachine::VERSION} from #{$LOADED_FEATURES.grep(/bartmachine/).first}"; exit(BartMachine::VERSION == ENV["VERSION"])'
+          ruby -I ruby/test -e 'files = ARGV.dup; ARGV.clear; files.each { |f| require File.expand_path(f) }' \
+            ruby/test/test_reference.rb ruby/test/test_wrappers.rb ruby/test/test_multiclass.rb
+
+  publish:
+    name: push to RubyGems.org
+    needs: [gem, test]
+    if: startsWith(github.ref, 'refs/tags/ruby-v')
+    runs-on: ubuntu-latest
+    environment:
+      name: rubygems
+      url: https://rubygems.org/gems/bartmachine/versions/${{ needs.gem.outputs.version }}
+    permissions:
+      contents: write   # the GitHub release
+      id-token: write   # trusted publishing
+    steps:
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: ruby-gem
+          path: gem
+      # exchanges the job's OIDC token for a short-lived API key (GEM_HOST_API_KEY for the steps below); owner only for the first push
+      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+        with:
+          owner: ${{ vars.RUBYGEMS_OWNER_ID }}
+      - name: gem push (the file that was tested)
+        env:
+          VERSION: ${{ needs.gem.outputs.version }}
+        run: gem push "gem/bartmachine-$VERSION.gem"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gem.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "Ruby $GITHUB_REF_NAME" \
+            --notes "bartmachine $VERSION on RubyGems.org. See ruby/CHANGELOG.md." "gem/bartmachine-$VERSION.gem"

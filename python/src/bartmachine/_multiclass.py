@@ -78,6 +78,15 @@ class MulticlassModel:
     def __repr__(self) -> str:
         return f"<bartmachine.MulticlassModel: {self.method}, {self.num_classes} classes, {self.num_trees} trees, {self.num_samples} draws, {len(self.features)} features>"
 
+    def __str__(self) -> str:
+        return self.summary()
+
+    def summary(self) -> str:
+        """R's ``summary()`` (and ``print()``) of the model, line for line: the method, the order of the classes or the reference class and the mean
+        covariance of the utilities, the size of the training data, the time it took and the in-sample confusion matrix. ``print(model)`` shows it.
+        A loaded model has no in-sample information, as in R."""
+        return self._core.summary()
+
     def __reduce__(self) -> tuple[Any, ...]:
         return _from_bytes_with_labels, (self.to_bytes(), self._labels)
 

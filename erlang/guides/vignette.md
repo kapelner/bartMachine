@@ -803,9 +803,9 @@ end,
 Save("var_selection.png", bartmachine:plot_variable_selection(VS, #{}), 1200, 900).
 ```
 ```text
-local: body_style_convertible engine_type_l
-global max: 
-global SE: 
+local: horsepower curb_weight city_mpg wheel_base width body_style_convertible engine_type_ohc engine_type_l
+global max: horsepower curb_weight
+global SE: horsepower body_style_convertible
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:

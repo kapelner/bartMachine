@@ -382,6 +382,17 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
+     * The text R's {@code summary()} and {@code print()} show for the model, line for line: the method, the order of the classes or the reference class
+     * and the mean covariance of the utilities, the size of the training data, how long the build took and the in-sample confusion matrix. A model that
+     * was loaded does not keep its training data, so its text says so, as in R. {@link #toString()} stays one line.
+     *
+     * @return the text, ending in a newline
+     */
+    public String summary() {
+        return use(model -> Native.text((buffer, size) -> (int) Native.MULTICLASS_SUMMARY.invokeExact(model, buffer, size)));
+    }
+
+    /**
      * What fitting gives (none after loading): {@code p_hat_train} (n x K), {@code counts} (K x K, actual by predicted), {@code misclassified},
      * {@code brier}, {@code log_loss} of the in-sample probabilities, {@code num_leaves_1}, ... per forest and, for the probit, {@code sigma22}.
      *

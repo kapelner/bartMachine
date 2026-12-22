@@ -143,15 +143,7 @@ impl Model {
             None => None,
         };
         let (label_1, label_0) = names.as_ref().map_or((std::ptr::null(), std::ptr::null()), |(a, b)| (a.as_ptr(), b.as_ptr()));
-        let mut size = 0;
-        check(unsafe { ffi::bart_summary(self.raw(), label_1, label_0, prob_rule, std::ptr::null_mut(), &mut size) })?;
-        let mut bytes = vec![0u8; size];
-        check(unsafe { ffi::bart_summary(self.raw(), label_1, label_0, prob_rule, bytes.as_mut_ptr().cast(), &mut size) })?;
-        bytes.truncate(size);
-        while bytes.last() == Some(&0) {
-            bytes.pop();
-        }
-        String::from_utf8(bytes).map_err(|_| Error::Failed("the summary is not UTF-8".into()))
+        text_of(|buffer, size| unsafe { ffi::bart_summary(self.raw(), label_1, label_0, prob_rule, buffer, size) })
     }
     /// The number of rows of the training data, or 0 for a loaded model, whose file does not keep it.
     pub fn num_rows(&self) -> usize {
@@ -342,6 +334,15 @@ pub(crate) fn bytes_of(mut write: impl FnMut(*mut u8, &mut usize) -> ffi::bart_s
     check(write(bytes.as_mut_ptr(), &mut size))?;
     bytes.truncate(size);
     Ok(bytes)
+}
+
+/// A text that C writes into a buffer, with a null at its end, after saying how large it must be
+pub(crate) fn text_of(mut write: impl FnMut(*mut std::ffi::c_char, &mut usize) -> ffi::bart_status) -> Result<String> {
+    let mut bytes = bytes_of(|buffer, size| write(buffer.cast(), size))?;
+    while bytes.last() == Some(&0) {
+        bytes.pop();
+    }
+    String::from_utf8(bytes).map_err(|_| Error::Failed("the summary is not UTF-8".into()))
 }
 
 /// The average of the predictions of several models at the rows of `data`, as R's `predict()` of a `bartMachineArr` (bit for bit): models of the

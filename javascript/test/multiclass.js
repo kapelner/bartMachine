@@ -74,6 +74,15 @@ export function multiclassSuite(name, bart, { threaded }) {
           assert.deepEqual(Array.from((await model.credibleIntervals(first, { confLevel: 0.95, numThreads })).data), want.credible_intervals);
         }
       });
+      test(`the summary of ${method} is R's`, async () => {
+        const mask = (text) => text.replace(/built in [0-9.]+ (secs|mins)/, "built in TIME");
+        const file = (which) => readFileSync(join(FOLDER, `summary_${method}_${which}.txt`), "utf8");
+        assert.equal(mask((await fit(method)).summary()), mask(file("fit")));
+        const loaded = bart.fromBytes(new Uint8Array(bytes));
+        assert.equal(loaded.summary(), file("loaded"));
+        loaded.free();
+        assert.throws(() => loaded.summary(), /freed/);
+      });
     }
 
     test("what a model holds", async () => {

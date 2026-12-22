@@ -20,6 +20,10 @@
    :members:
 .. autoclass:: bartmachine.Convergence
    :members:
+.. autoclass:: bartmachine.ConvergenceDiagnostics
+   :members:
+.. autofunction:: bartmachine.model_matrix
+.. autofunction:: bartmachine.ols_residuals
 .. autofunction:: bartmachine.fit_array
 .. autofunction:: bartmachine.average_prediction
 .. autoexception:: bartmachine.Interrupted
@@ -66,6 +70,7 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
 .. autoclass:: bartmachine.CrossValidation
    :members:
 .. autofunction:: bartmachine.permutation_test
+.. autofunction:: bartmachine.linearity_test
 .. autoclass:: bartmachine.PermutationTest
    :members:
 .. autofunction:: bartmachine.select_variables

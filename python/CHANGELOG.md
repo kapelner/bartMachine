@@ -5,11 +5,18 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- R's `bart_machine_convergence_diagnostics()`: `BartMachine.convergence_diagnostics(X, num_rows=, rows=, rhat_threshold=, geweke_frac1=,
+  geweke_frac2=, geweke_z_threshold=)`, a `ConvergenceDiagnostics` whose `print()` / `text(max_rows_shown)` is R's text and whose `results` are
+  R's numbers. `linearity_test(X, y, num_permutations=, stop_alpha=)` and `ols_residuals`; `permutation_test(..., stop_alpha=)` (R's early
+  stop). The nodes: `leaves`, `same_leaf` (R's `node_prediction_training_data_indices()`), `projection_weights` (`get_projection_weights()`),
+  `node_table` (`extract_raw_node_data()`), given the training data; `model_matrix` (`dummify_data()`); the option `keep_leaf_y_avg`.
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`) in the intervals, plots and wrapper models, `num_draws_per_row`
   (was `draws_per_row`), `num_replicates` in `select_variables` (was `num_for_average`), `tree_counts` (was `sizes`; the attribute of the
   result was `num_trees`) in `rmse_by_num_trees`, and `prob_rule` in `predict_class` (was `threshold`).
 - `BartMachine.summary(labels=None, prob_rule=0.5)` and `print(model)`: R's `summary()` / `print()` of a model, line for line, from the engine
   (`repr` stays one line). The vignette shows it for R's summaries.
+- `WrapperModel.summary_text()`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
+  `MulticlassModel.summary()`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine; `print(model)` shows them.
 - `fit_array(X, y, num_models=10, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = num_models)`, the fit and the engine's replicates, bit
   for bit; with `average_prediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `average_prediction(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a `bartMachineArr`).

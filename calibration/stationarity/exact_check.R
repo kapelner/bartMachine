@@ -127,6 +127,12 @@ Y01 <- as.integer(y > 0)
 probit_linear <- list(augment = list(linear_x = matrix(X_LIN), linear_prior_var = V_LIN), y = Y01,
   settings = list(classification = TRUE, k = 3 / sqrt(SIGSQ_MU)),
   exact = cached(function(leaves) box(ifelse(Y01 == 1, 0, -Inf), ifelse(Y01 == 1, Inf, 0), diag(6) + leaf_cov(leaves, SIGSQ_MU) + V_LIN * XS %o% XS)))
+# a sampled k in a probit model, the default of binary classification: given the variance v of the leaf values the leaves are independent, each the integral of
+# prod pnorm(+-mu) over mu ~ N(0, v), and v ~ InvGamma(shape, rate) is integrated out
+probit_sampled_k <- function(shape, rate) list(y = Y01, settings = list(classification = TRUE, sample_k = TRUE, leaf_var_shape = shape, leaf_var_rate = rate),
+  exact = cached(function(leaves) integrate(Vectorize(function(lv) { sd <- exp(lv / 2)
+    prod(vapply(leaves, function(S) integrate(function(u) dnorm(u) * pnorm(sd * u)^sum(Y01[S] == 1) * pnorm(-sd * u)^sum(Y01[S] == 0), -9, 9, rel.tol = 1e-9)$value, 0)) *
+      exp(-shape * lv - rate * exp(-lv)) }), -10, 10, rel.tol = 1e-8)$value))
 LEVEL <- c(0L, 1L, 1L, 2L, 0L, 2L); CUT_VAR <- 1  # three levels: c_1 = 0, c_2 = exp(d), d ~ N(0, 1)
 ordinal <- list(augment = list(level = LEVEL, num_levels = 3, cut_prior_var = CUT_VAR), y = as.integer(LEVEL > 0),
   settings = list(classification = TRUE, k = 3 / sqrt(SIGSQ_MU)),
@@ -234,6 +240,8 @@ ok <- c(
   check("variance leaves", o = variance_leaves),
   check("variance leaves, change any node", o = variance_leaves, settings = any_node),
   check("probit with a linear part", o = probit_linear),
+  check("probit with a sampled k", o = probit_sampled_k(3, 2)),
+  check("probit with a sampled k, a wide prior", o = probit_sampled_k(1, 0.5)),
   check("ordinal, three levels", o = ordinal),
   check("ordinal, cloglog link", o = ordinal_cloglog),
   check("ordinal, cloglog link, change any node", o = ordinal_cloglog, settings = any_node))

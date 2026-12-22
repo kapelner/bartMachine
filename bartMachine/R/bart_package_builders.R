@@ -6,7 +6,7 @@ BART_NUM_CORES_DEFAULT = 1 #Stay conservative as a default
 build_bart_machine = function(X = NULL, y = NULL, Xy = NULL, 
 		num_trees = 50, #found many times to not get better after this value... so let it be the default, it's faster too 
 		num_burn_in = 250, 
-		num_samples = 1000, 
+		num_samples = NULL, 
 		alpha = 0.95,
 		beta = 2,
 		k = 2,
@@ -59,7 +59,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_data_frame(Xy, null.ok = TRUE)
   assert_int(num_trees, lower = 1)
   assert_int(num_burn_in, lower = 0)
-  assert_int(num_samples, lower = 1)
+  assert_int(num_samples, lower = 1, null.ok = TRUE)
   assert_number(alpha, lower = 0, upper = 1)
   assert_number(beta, lower = 0)
   assert_number(k, lower = .Machine$double.eps)
@@ -174,8 +174,6 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		stop("y must be numeric or a factor; this one is ", class(y)[1], ". For classification, convert it with factor(y).", call. = FALSE)
 	}
 	
-	num_gibbs = num_burn_in + num_samples
-	
 	if (ncol(X) == 0){
 		stop("X has no columns: give at least one predictor.", call. = FALSE)
 	}
@@ -204,7 +202,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	
 	if (anyNA(y_remaining)){
-		stop("y has ", sum(is.na(y)), " missing values: drop those rows (e.g. with complete.cases()) before fitting.", call. = FALSE)
+		stop("y has ", sum(is.na(y)), " missing values: drop those rows (e.g. with complete.cases()) before fitting.", call. = FALSE) #same bits: a count of missing values, exact
 	}
 	if (pred_type == "regression"){
 		if (any(is.infinite(y_remaining))){
@@ -339,6 +337,8 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			change_any_node = change_any_node, sample_k = sample_k, num_warm_start = num_warm_start, sparse = sparse, mem_cache_for_speed = mem_cache_for_speed, seed = seed,
 			keep_leaf_y_avg = keep_leaf_y_avg),
 		pre_process_obj, pred_type != "regression", sample_var_y, as.integer(num_cores))
+	num_samples = engine_settings$num_samples #NULL: resolved by the engine, 1500 for binary classification with a sampled k, else 1000
+	num_gibbs = num_burn_in + num_samples
 	cov_prior_vec = engine_settings$cov_split_prior
 	interaction_constraints = engine_settings$interaction_groups #by column of the model matrix from here on
 	

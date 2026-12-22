@@ -17,7 +17,7 @@ function model = fit(X, y, varargin)
 %   and the options of the model, whose defaults bartmachine.defaultOptions gives:
 %     'NumTrees'            trees in the sum
 %     'NumBurnIn'           first iterations of every chain, which are dropped
-%     'NumSamples'          posterior draws that are kept, in all chains together
+%     'NumSamples'          posterior draws that are kept, in all chains together (0, the default: 1500 for classification with a sampled K, else 1000)
 %     'Alpha', 'Beta'       the prior probability that a node at depth d is split is Alpha * (1 + d)^(-Beta)
 %     'K'                   shrinkage of the leaf values: larger is smoother
 %     'Q', 'Nu'             the prior of sigma^2: the quantile at which the estimate from the data is put, and its degrees of freedom (regression)
@@ -38,6 +38,7 @@ function model = fit(X, y, varargin)
 %     'Seed'                of the random numbers; without it every fit differs
 %     'CovPriorVec'         a weight per column of the data: how often it is proposed for a split
 %     'InteractionConstraints'  a cell of groups of columns (names or numbers) that may interact
+%     'KeepLeafYAvg'        keep the average response in every leaf, for the posterior means of BartMachine.nodeTable; changes no draw
 %
 %   If y has more than two classes (texts, or numbers with 'Classification', true), the result is a bartmachine.MulticlassModel, as from
 %   bartmachine.fitMulticlass, whose options ('Method', 'ClassOrder', ...) fit then takes.

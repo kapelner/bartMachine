@@ -55,6 +55,16 @@ module BartMachine
       code.negative? ? nil : classes[code]
     end
 
+    # R's summary() (and print()) of the model, line for line: the method, the order of the classes or the reference class and the mean covariance of
+    # the utilities, the size of the training data, the time it took and the in-sample confusion matrix. A loaded model has no in-sample information,
+    # as in R.
+    # @return [String]
+    def summary = @core.summary
+
+    # The summary, so that puts model prints it as R's print(model)
+    # @return [String]
+    def to_s = summary
+
     # @return [Hash{String => Array}] what only fitting gives (empty after loading): p_hat_train (a row per row), the in-sample errors counts
     #   (actual by predicted), misclassified, brier, log_loss, num_leaves_<f> per forest and, for the probit, sigma22
     def fit_results = WrapperModel.results(@core.fit_results)
@@ -112,7 +122,6 @@ module BartMachine
 
     # @return [String]
     def inspect = "#<BartMachine::MulticlassModel #{method_name}, #{num_classes} classes, #{num_trees} trees, #{num_samples} draws, #{features.size} features>"
-    alias to_s inspect
 
     # @private column-major numbers as [i][j][k]
     def self.cube(values, a, b, c) = Array.new(a) { |i| Array.new(b) { |j| Array.new(c) { |k| values[i + (a * (j + (b * k)))] } } }

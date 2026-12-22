@@ -259,6 +259,46 @@ double chisq_quantile(double p, double nu) {
   return 2 * portable_exp(t);
 }
 
+// Q(a, y) = 1 - P(a, y) with a = nu / 2 and y = x / 2, the regularized upper incomplete gamma function: below y = a + 1 as 1 - P by
+// the power series (A&S 6.5.29), where Q is not small; above it by the continued fraction of Q itself (A&S 6.5.31, Lentz's method), so
+// that small p-values keep their relative precision. The same series and fraction as chisq_quantile.
+double chisq_upper_tail(double x, double nu) {
+  if (!(nu > 0) || std::isinf(nu) || std::isnan(x)) {
+    return NaN;
+  }
+  if (x <= 0) {
+    return 1;
+  }
+  if (std::isinf(x)) {
+    return 0;
+  }
+  const double a = nu / 2, y = x / 2, t = portable_log(y);
+  if (y < a + 1) {
+    double term = 1, sum = 1;
+    for (int n = 1; n < 100000 && !(term < sum * 1e-17); n++) {
+      term *= y / (a + n);
+      sum += term;
+    }
+    const double cdf = portable_exp(a * t - y - log_gamma(a + 1) + portable_log(sum));
+    return std::max(0.0, 1 - cdf);
+  }
+  const double tiny = 1e-300;
+  double b = y + 1 - a, c = 1 / tiny, d = 1 / b, fraction = d;
+  for (int i = 1; i < 100000; i++) {
+    const double an = -i * (i - a);
+    b += 2;
+    d = an * d + b;
+    d = 1 / (std::fabs(d) < tiny ? tiny : d);
+    c = b + an / c;
+    c = std::fabs(c) < tiny ? tiny : c;
+    fraction *= d * c;
+    if (std::fabs(d * c - 1) < 1e-16) {
+      break;
+    }
+  }
+  return portable_exp(a * t - y - log_gamma(a)) * fraction;
+}
+
 double double_double_divide(double hi, double lo, double d) {
   const double s = hi + lo;
   const double e = two_sum_error(hi, lo, s);

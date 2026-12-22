@@ -19,27 +19,34 @@ same version is on crates.io. Every step below assumes the script ran cleanly on
 
 1. First release only: log in at <https://crates.io> with GitHub, confirm the e-mail address, create a token with the scopes `publish-new` and
    `publish-update`, and run `cargo login` ("Once" below). Check that both names are still free
-   (`https://index.crates.io/ba/rt/bartmachine` and `.../bartmachine-sys` answer 404).
+   (`https://index.crates.io/ba/rt/bartmachine` and `.../bartmachine-sys` answer 404). Create the environment `crates-io` in the repository
+   settings on GitHub.
 2. Look at what docs.rs will show (the script does not build the documentation):
    ```sh
    cd rust
    cargo doc --all-features --no-deps
    ```
-3. Publish `bartmachine-sys`, then `bartmachine`, from `rust/`:
+3. First release only, by hand (crates.io can set up trusted publishing only for a crate that exists): publish `bartmachine-sys`, then
+   `bartmachine`, from `rust/`, then set up trusted publishing for each of the two crates ("Once" below):
    ```sh
    cargo publish -p bartmachine-sys --allow-dirty
    cargo publish --dry-run -p bartmachine          # works only when bartmachine-sys of that version is on crates.io
    cargo publish -p bartmachine
    cd ..
    ```
-4. Tag and push the tag:
-   ```sh
-   git tag -a rust-vX.Y.Z -m "bartmachine X.Y.Z for Rust"
-   git push origin rust-vX.Y.Z
-   ```
+4. Tag and push the tag: `foreign_language_releases/tag_release.sh X.Y.Z rust` (`--dry-run` first). The tag `rust-vX.Y.Z` starts
+   `.github/workflows/release-rust.yml`, which
+   - checks that the tag is `rust-v` + the version of `rust/Cargo.toml`, that `bartmachine` asks for `bartmachine-sys` of that version, that its
+     major.minor is `bartMachine/DESCRIPTION`'s and that `rust/CHANGELOG.md` mentions it;
+   - vendors the engine and runs `cargo package --workspace` (both crates, each built from its packaged sources);
+   - unpacks the two `.crate` files into a workspace of their own (`bartmachine-sys` patched in from its `.crate`), adds the reference tests
+     of the repository (`tests/reference.rs`, `wrappers.rs`, `multiclass.rs`, which the crate leaves out) and runs them on Linux, macOS and
+     Windows;
+   - then, after the approval of the environment `crates-io` if you gave it a reviewer, checks that `cargo publish` packs the same files,
+     publishes `bartmachine-sys`, then `bartmachine` by trusted publishing (a crate already on crates.io, as after step 3, is skipped), and
+     makes the GitHub release of the tag (not marked latest) with the two `.crate` files.
 5. Check the docs.rs builds at <https://docs.rs/crate/bartmachine/latest/builds> (and the same for `bartmachine-sys`).
-6. First release only: set up trusted publishing for each of the two crates, add a second owner (`cargo owner --add <github-handle>`), and
-   revoke the token once trusted publishing works.
+6. First release only: add a second owner (`cargo owner --add <github-handle>`), and revoke the token once trusted publishing has worked.
 7. Announce (below).
 
 8. First release only, once the package page is up: add its download badges at the top of the repository's `README.md`,
@@ -66,11 +73,14 @@ and is something else. Names are first-come, first-served and cannot be reused, 
 2. Create a token at <https://crates.io/settings/tokens> with the scopes `publish-new` and `publish-update`, and run `cargo login` (it is stored in
    `~/.cargo/credentials.toml`). Revoke it after trusted publishing works.
 3. Trusted publishing (no token in CI) can be set up only **after** the first release, which must be made by hand: on crates.io, crate → Settings →
-   Trusted Publishing → add the GitHub repository `kapelner/bartMachine` and the workflow file. The workflow gets a short-lived token with
-   `rust-lang/crates-io-auth-action` and needs `permissions: id-token: write`. It must be configured for each of the two crates.
-   (Source: <https://blog.rust-lang.org/2025/07/11/crates-io-development-update-2025-07> and RFC 3691; I could not read
-   <https://crates.io/docs/trusted-publishing> itself, which needs JavaScript: check the workflow snippet there.) No release workflow for Rust
-   exists in `.github/workflows/` yet; `languages.yml` runs `cargo publish --workspace --dry-run` on changes to `rust/`.
+   Trusted Publishing → add GitHub: owner `kapelner`, repository `bartMachine`, workflow `release-rust.yml`, environment `crates-io`. It must be
+   configured for each of the two crates. `.github/workflows/release-rust.yml` gets a short-lived token with `rust-lang/crates-io-auth-action@v1`
+   (`permissions: id-token: write`), which revokes it at the end of the job.
+   (Source: <https://blog.rust-lang.org/2025/07/11/crates-io-development-update-2025-07>, RFC 3691 and the action's README; I could not read
+   <https://crates.io/docs/trusted-publishing> itself, which needs JavaScript.) `languages.yml` also runs `cargo publish --workspace --dry-run`
+   on changes to `rust/`.
+4. The environment `crates-io` in the repository settings on GitHub, with yourself as a required reviewer: a published version can never be
+   deleted.
 
 ### What the script does, and the details of publishing
 
@@ -86,7 +96,7 @@ and is something else. Names are first-come, first-served and cannot be reused, 
 - The `.crate` file may be 10 MB at most (<https://doc.rust-lang.org/cargo/reference/publishing.html>). `bartmachine-sys` is about 1 MB packed.
 - `license = "MIT AND MPL-2.0 AND BSL-1.0"` of `bartmachine-sys` names the vendored headers of Eigen and Boost too (`engine/LICENSES`).
 - The tests of `bartmachine` need `bindings/reference`, which is not in the crate, so `/tests` is left out of the package. `cargo publish` verifies
-  by building, not by testing, so that is fine.
+  by building, not by testing; `release-rust.yml` adds the reference tests to the unpacked crate and runs them before it publishes.
 
 ### What is checked, and by whom
 
@@ -113,4 +123,6 @@ rustdoc runs. `[package.metadata.docs.rs] all-features = true` shows the `ndarra
 
 ### Checked on this machine / not checked
 
-See `rust/TESTED.md`. Not done anywhere: an actual publish; macOS, Windows and MSVC builds; the trusted-publishing workflow.
+See `rust/TESTED.md`. Not done anywhere: an actual publish; the run of `release-rust.yml` on GitHub. Its test of the packaged crates (the two
+`.crate` files unpacked, the workspace with the `[patch]`, the three reference tests added) was run on this machine on 2026-12-22 and passed,
+and a second `cargo package` of the same tree gave byte-identical `.crate` files.

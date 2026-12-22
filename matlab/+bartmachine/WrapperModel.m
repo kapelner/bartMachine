@@ -19,6 +19,7 @@ classdef WrapperModel < handle
     %     hazardRatio  - survival and competing risks: the ratio of average hazards of two sets of rows
     %     estimates    - causal: R's $estimates (ATE, ATT, ATC)
     %     summary      - what the file holds besides the forests
+    %     summaryText  - R's print() text of the model (disp shows it)
     %     fitResults   - what only fitting gives (empty after loading)
     %     toBytes, save - the model for a file, which R and every language read
     %
@@ -68,6 +69,12 @@ classdef WrapperModel < handle
         function s = summary(obj)
             %SUMMARY What the file holds besides the forests: what R's print and $estimates show (estimates, the grid of times, counts, settings).
             s = bartmachine.internal.bartmex('wsummary', obj.Id);
+        end
+
+        function text = summaryText(obj)
+            %SUMMARYTEXT R's print() of the model (and summary() of a causal one), line for line: a char array. disp(model), and typing the model's
+            %   name, show it.
+            text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('wsummary_text', obj.Id));
         end
 
         function r = fitResults(obj)
@@ -148,7 +155,12 @@ classdef WrapperModel < handle
         end
 
         function disp(obj)
-            fprintf('  bartmachine.WrapperModel: %s, forests %s, %d draws, %d features\n', obj.Kind, strjoin(obj.Roles, ', '), obj.NumSamples, numel(obj.Features));
+            %DISP Shows R's print() of the model.
+            if ~isscalar(obj)
+                fprintf('  %s array of bartmachine.WrapperModel models\n', mat2str(size(obj)));
+                return
+            end
+            fprintf('%s', obj.summaryText());
         end
     end
 

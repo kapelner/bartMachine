@@ -19,7 +19,9 @@ The settings are environment variables read when the package is installed from s
 \code{BARTMACHINE_NATIVE_LTO}, \code{BARTMACHINE_DEBUG_SYMBOLS} (refinements of the tuned build),
 \code{BARTMACHINE_DISABLE_VECTORIZATION}, \code{BARTMACHINE_PGO} and \code{BARTMACHINE_UNITY}. Models are the same for a given
 seed in all of these builds. The inner loops are chosen for the processor when the package is loaded (component
-\code{kernels}: \code{"avx2"}, \code{"vector"} or \code{"scalar"}), and all versions give the same results too.
+\code{kernels}: \code{"avx2"}, \code{"vector"} or \code{"scalar"}), and all versions give the same results too. Builds by GCC on 64-bit
+Windows (Rtools) have no \code{"avx2"}: that compiler cannot keep the stack 32-byte aligned there for the AVX registers it spills (GCC bug
+54412), and the AVX2 versions crashed the first fit, so these builds use \code{"vector"}.
 }
 \examples{
 bart_machine_build_info()$compiler

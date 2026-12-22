@@ -29,6 +29,8 @@ Added since the first draft:
   `sample_k(bool)` sets it. The other defaults are the engine's too (`sparse` is now on by default).
 - `bartmachine-sys` declares the new functions of `bart.h` (`bart_save_version`, `bart_serialize_version`, `bart_fit_causal`, ...,
   `bart_wrapper_*`, `bart_kind_*`, `bart_results_*`).
+- `WrapperModel::summary_text` and `MulticlassModel::summary`: R's `print()` of the models built on the fits and of multiclass models, line for
+  line.
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, also `WrapperOptions::conf_level`), `num_draws_per_row`,
   `prob_rule` (`predict_classes`), `num_replicates` (`Selection`, `replicate_inclusion`, `replicate_interactions` and `ReplicateInteractions`),
   `tree_counts` and `holdout_share` (`rmse_by_num_trees`, `RmseByNumTrees::tree_counts`).

@@ -128,12 +128,13 @@ jobs:
   # CRAN also checks that the package works with only Depends/Imports installed. The matrix above always
   # has every Suggests package, so it cannot see an unguarded use of one. testthat is installed anyway so
   # the tests still run, and R.rsp because R CMD build needs the vignette builder; every other Suggests package is absent.
-  # Windows: R's checks crash on the first fit since 2.2.0 (passed at 2.1.0), while the MinGW builds of the other languages pass. 2.2.0 added the
-  # AVX2 kernels (bart_kernels.cpp, chosen at run time on processors with AVX2), and MinGW's GCC does not keep the stack 32-byte aligned for the
-  # AVX registers it spills (GCC bug 54412). This job installs the package with R's toolchain (Rtools) and fits with each set of kernels in a
-  # process of its own (bartMachine:::bart_kernels_cpp chooses them): if only "avx2" crashes, that is the cause.
+  # Windows: R's checks crashed on the first fit from 2.2.0 to 2.3.0, while the MinGW builds of the other languages passed. This job found the
+  # cause (run 50917586215: scalar and vector ran 20 fits, avx2 crashed): MinGW's GCC does not keep the stack 32-byte aligned on 64-bit Windows for
+  # the AVX registers it spills (GCC bug 54412), so bart_kernels.cpp leaves the AVX2 kernels out of builds by GCC on Windows. The job now keeps
+  # that so: it fits with the kernels that remain, each in a process of its own (bartMachine:::bart_kernels_cpp chooses them), and fails if
+  # "avx2" is available again under Rtools.
   windows-kernels:
-    name: windows kernels (which inner loops crash with Rtools)
+    name: windows kernels (the inner loops of the Rtools build, without AVX2)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -166,10 +167,13 @@ jobs:
           cat("20 fits ok with", use, "\n")
           RCODE
           failed=""
-          for k in scalar vector avx2; do
+          for k in scalar vector; do
             Rscript fits.R "$k" || { echo "kernels $k: exit code $?"; failed="$failed $k"; }
           done
           echo "crashed or failed:${failed:- none}"
+          # GCC bug 54412: the AVX2 kernels must stay out of builds by GCC on Windows
+          if Rscript -e 'quit(status = as.integer("avx2" %in% bartMachine:::bart_kernels_cpp("")))'; then echo "avx2: left out, as it must be"; else
+            echo "::error title=GCC bug 54412::the AVX2 kernels are available in the Rtools build again; they crash there (bart_kernels.cpp)"; failed="$failed avx2"; fi
           [ -z "$failed" ]
 
   R-CMD-check-no-suggests:

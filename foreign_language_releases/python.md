@@ -32,13 +32,10 @@ and imports the wheel in a fresh virtual environment. Neither file is uploaded: 
 
    `gh run download` puts each artifact (`cibw-sdist`, `cibw-wheels-<platform>`) in a folder of its own name. Do not tick `testpypi` here:
    a version can be uploaded to TestPyPI only once, and the tag's run (next step) uploads there again.
-6. Tag and push. The tag starts `release-python.yml`: it checks the tag against `python/pyproject.toml`, builds the sdist and the wheels,
-   publishes to TestPyPI, and then waits for your approval of the `pypi` environment:
-
-   ```sh
-   git tag -a python-vX.Y.Z -m "bartmachine X.Y.Z for Python"
-   git push origin python-vX.Y.Z
-   ```
+6. Tag and push, with `foreign_language_releases/tag_release.sh X.Y.Z python` (it checks the clean tree and the versions, shows the tag
+   `python-vX.Y.Z`, asks, then pushes it; `--dry-run` first to see). The tag starts `release-python.yml`: it checks the tag against
+   `python/pyproject.toml` and that version's major.minor against `bartMachine/DESCRIPTION`, builds the sdist and the wheels, tests every
+   wheel against the reference models (below), publishes to TestPyPI, and then waits for your approval of the `pypi` environment.
 7. While it waits, install from TestPyPI and use it:
 
    ```sh
@@ -86,7 +83,12 @@ job (`pipx run build --sdist`, then checks that `engine/VERSION`, `engine/LICENS
 only one that needs R.
 
 `twine check` verifies that the long description will render on PyPI; `--strict` turns warnings into failures
-([twine](https://twine.readthedocs.io/en/stable/)). It does not test the code: cibuildwheel's `test-command` does, on every wheel.
+([twine](https://twine.readthedocs.io/en/stable/)). It does not test the code: in `release-python.yml` cibuildwheel's test command does, on every
+wheel before anything is uploaded: `tests/test_reference.py`, `test_wrappers.py` and `test_multiclass.py` (the reference models of
+`bindings/reference`, compared exactly) run against the installed wheel, read from a sparse checkout of the repository (the Linux containers see it
+under `/host`); the workflow sets `CIBW_TEST_COMMAND`, `CIBW_TEST_REQUIRES` and `CIBW_TEST_ENVIRONMENT` (`BARTMACHINE_REFERENCE`), replacing the
+quick fit that `[tool.cibuildwheel]` in `python/pyproject.toml` runs when cibuildwheel is used by hand. The pandas test of `test_reference.py` is
+skipped there (pandas is not installed into the test environment).
 
 To build the manylinux wheels on this machine (needs only Docker, [setup](https://cibuildwheel.pypa.io/en/stable/setup/)), give cibuildwheel the
 sdist; it accepts one as its package argument ([options](https://cibuildwheel.pypa.io/en/stable/options/)):

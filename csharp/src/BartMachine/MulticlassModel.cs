@@ -323,6 +323,22 @@ public sealed unsafe class MulticlassModel : ISavedModel
             .Select(i => labels[Enumerable.Range(0, labels.Length).Aggregate((best, k) => p[i, k] > p[i, best] ? k : best)]).ToArray();
     }
 
+    /// <summary>The text R's <c>summary()</c> and <c>print()</c> show for the model, line for line: the method, the order of the classes or the reference
+    /// class and the mean covariance of the utilities, the size of the training data, how long the build took and the in-sample confusion matrix. A model
+    /// that was loaded does not keep its training data, so its text says so, as in R. <see cref="ToString"/> stays one line.</summary>
+    /// <returns>The text, ending in a newline.</returns>
+    public string Summary()
+    {
+        nuint size = 0;
+        Native.Check(Native.bart_multiclass_summary(model, null, &size));
+        byte[] text = new byte[size];
+        fixed (byte* to = &MemoryMarshal.GetArrayDataReference(text))
+        {
+            Native.Check(Native.bart_multiclass_summary(model, to, &size));
+        }
+        return System.Text.Encoding.UTF8.GetString(text, 0, text.Length - 1);
+    }
+
     /// <summary>What fitting gives (none after loading): "p_hat_train" (n x K), "counts" (K x K, actual by predicted), "misclassified", "brier",
     /// "log_loss" of the in-sample probabilities, "num_leaves_1", ... per forest and, for the probit, "sigma22".</summary>
     /// <returns>The results.</returns>

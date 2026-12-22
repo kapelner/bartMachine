@@ -13,38 +13,75 @@ The files of this folder, one per language, were written by the agents that buil
 Steps that could not be checked are marked where they appear. Nothing has been published yet. The R package's release to CRAN is described in
 `R.md`.
 
-## Every release starts with `ready_releases.sh`
+## Who does what
 
-```sh
-foreign_language_releases/ready_releases.sh --check <lang>
-```
+- **`ready_releases.sh` builds and tests on this machine, and publishes nothing.** It is the check before a tag: it copies the engine into each
+  package, builds what each registry takes, checks it, and with `--check` runs the packages' tests and the registries' dry runs.
+- **A pushed tag `<lang>-vX.Y.Z` makes CI publish.** Each release workflow in `.github/workflows/` checks the tag against the package's
+  manifest and its major.minor against `bartMachine/DESCRIPTION`, builds the artifact again from the tagged commit, tests that artifact (not
+  only the source tree) against the reference models, and only then publishes it. `tag_release.sh` makes and pushes the tags.
+- **CRAN and SSC are submitted by hand**, from the files `ready_releases.sh` builds: the R tarball through CRAN's web form (`R.md`), the Stata
+  zip by e-mail to SSC (`stata.md`). Julia goes through Registrator and Yggdrasil (`julia.md`).
 
-`<lang>` is one or more of `R python javascript matlab octave java ruby csharp rust go php swift erlang stata julia` (no language: all of
-them; `octave` builds nothing yet, `julia` has nothing to build). The script copies the engine into the package (`bindings/vendor.py`), builds
-what the registry takes (wheel and sdist, npm tarball, `.mltbx`, jar, gem, `.nupkg`, `.crate`, the Go release branch's content, the PHP and
-Swift split repositories' content, the Hex tarball, the Stata net folder and SSC zip, the R tarball), checks their contents, and with `--check`
-also runs the package's tests and the registry's dry runs. Results go to `foreign_language_releases/temp_install/<lang>/out/` (git-ignored),
-and a summary at the end says what each language made. It builds from the working tree, uncommitted changes included, so a real release runs
-it on the commit being released with a clean `git status`. It makes only Linux x86-64 binaries (the other platforms' come from the workflows
-in `.github/workflows/`), and it uploads, tags and pushes nothing: each language's file starts from what it leaves.
+| Language | Tag | Workflow | Publishes to |
+|---|---|---|---|
+| Python | `python-vX.Y.Z` | `release-python.yml` | TestPyPI, then PyPI after approval (trusted publishing) |
+| JavaScript | `javascript-vX.Y.Z` | `release-js.yml` | npm (trusted publishing, after a first release by hand) |
+| MATLAB, Octave | `matlab-vX.Y.Z` | `release-matlab.yml` | a GitHub release (File Exchange follows it; Octave package attached) |
+| Java | `java-vX.Y.Z` | `release-java.yml` | Maven Central (waits for Publish on the portal) |
+| Ruby | `ruby-vX.Y.Z` | `release-ruby.yml` | RubyGems.org (trusted publishing) |
+| C# | `csharp-vX.Y.Z` | `release-csharp.yml` | nuget.org (trusted publishing) |
+| Rust | `rust-vX.Y.Z` | `release-rust.yml` | crates.io (trusted publishing, after a first release by hand) |
+| Go | `go-vX.Y.Z` | `release-go.yml` | the tag `go/vX.Y.Z` on a release branch, the Go module proxy |
+| PHP, Swift | `php-vX.Y.Z`, `swift-vX.Y.Z` | `split-php-swift.yml` | the tag `X.Y.Z` in the split repository (Packagist, Swift Package Index) |
+| Erlang | `erlang-vX.Y.Z` | `release-erlang.yml` | Hex (API key `HEX_API_KEY`) |
+| Stata | `stata-vX.Y.Z-beta` | none | GitHub `net install` from the tagged commit; SSC by e-mail |
+| Julia | `BartMachine-vX.Y.Z` (TagBot) | `julia-tagbot.yml` | the General registry (Registrator) |
+| R | `vX.Y.Z` | none | CRAN (web form) |
+
+## How a release goes
+
+1. **Commit.** Set the package's version in its manifest (`python3 scripts/sync_version.py --check` must pass), add the entry to its
+   `CHANGELOG.md` and `TESTED.md`, commit, and leave `git status` clean.
+2. **`foreign_language_releases/ready_releases.sh --check <lang>`** on that commit. It builds the artifacts into
+   `foreign_language_releases/temp_install/<lang>/out/` (git-ignored) and runs the tests; a summary at the end says what each language made.
+   It builds from the working tree, uncommitted changes included, which is why step 1 comes first. It makes only Linux x86-64 binaries (the
+   other platforms' come from the workflows).
+3. **`foreign_language_releases/tag_release.sh X.Y.Z <lang>...`** (`--dry-run` first). It checks the clean tree, `sync_version.py --check`
+   and that every named package's manifest says X.Y.Z (Stata's X.Y.Z-beta), prints the tags, asks, then creates them on HEAD and pushes them
+   to origin (at most three per push: GitHub starts no workflow for the tags of a push that creates more than three). It never makes a plain
+   `vX.Y.Z`, and refuses `R` and `julia`.
+4. **CI publishes.** Watch the runs under Actions; approve the environments that ask for it (`pypi`, and any you gave a reviewer). The
+   GitHub releases the workflows make are not marked latest, so the R package's stays the repository's latest.
+
+`<lang>` is one or more of `R python javascript matlab octave java ruby csharp rust go php swift erlang stata julia` for `ready_releases.sh`
+(no language: all of them; `julia` has nothing to build), and the same names without `R` and `julia` for `tag_release.sh` (`octave` is
+tagged with `matlab`). Each language's file starts from what `ready_releases.sh` leaves.
 
 ## Rules for every language
 
-- **Versions.** Every package has its own version, starting at 0.1.0 (Stata: 0.1.0-beta), and reports the version of the engine it contains
-  (`bart_version()`). A new version of the R package is no reason to release the others, and a release of another language does not need one of
-  R. A package is released again when its own code changes, or when the engine changes in a way that matters to it (a correctness fix, a new
-  function it wraps).
-- **Tags.** Plain `vX.Y.Z` tags are the R package's. Every other release is tagged `<folder>-vX.Y.Z` (`python-v0.1.0`, `javascript-v0.1.0`,
-  `stata-v0.1.0-beta`, ...), with exceptions that the tools impose: Go's module in `go/` needs `go/vX.Y.Z` (made by `release-go.yml`, which a tag `go-vX.Y.Z` on the main line starts), Julia's TagBot makes
-  `BartMachine-vX.Y.Z` by itself after the registry has merged a version, and the split repositories of PHP and Swift (Composer and SwiftPM read
-  a package only from the root of a repository) are tagged `X.Y.Z`, as those tools expect.
+- **Versions.** Every package's major.minor is that of `bartMachine/DESCRIPTION`, the engine's: the packages of 2.3.x hold the engine of 2.3,
+  give the same bits for a seed and share its model file. `scripts/sync_version.py` writes the major.minor into every manifest (a new one
+  makes X.Y.0) and `--check` fails on a different one; the release workflows and `tag_release.sh` refuse a tag of another major.minor. The
+  patch number is each package's own: a fix to one language's layer alone is released as X.Y.(Z+1) of that language only, and a new R patch
+  release is no reason to release the others. A new engine (a new major.minor of DESCRIPTION) is a new minor release of every package.
+  Stata's version carries the suffix `-beta` (X.Y.Z-beta). Go, PHP and Swift have no version in a file: their tag is their version. Every
+  package reports the version of the engine it contains (`bart_version()`).
+- **Tags.** Plain `vX.Y.Z` tags are the R package's, made by hand with the CRAN release; nothing else makes them. Every other release is tagged
+  `<folder>-vX.Y.Z` (`python-v2.3.0`, `javascript-v2.3.1`, `stata-v2.3.0-beta`, ...), X.Y being DESCRIPTION's major.minor, and the tag is
+  what starts the language's release workflow. Exceptions that the tools impose: Go's module in `go/` needs `go/vX.Y.Z`, which
+  `release-go.yml` makes on a release branch when the tag `go-vX.Y.Z` is pushed; Julia's TagBot makes `BartMachine-vX.Y.Z` by itself after
+  the registry has merged a version; and the split repositories of PHP and Swift (Composer and SwiftPM read a package only from the root of a
+  repository) get the tag `X.Y.Z` from `split-php-swift.yml` when `php-vX.Y.Z` or `swift-vX.Y.Z` is pushed. A pushed tag is never moved or
+  reused: a bad release is followed by the next patch number.
 - **Before every release of any language:**
   1. `scripts/dev/run checks` and `scripts/dev/run test-cpp` pass, and `sha256sum -c SHA256SUMS` in `bindings/reference/` is clean.
   2. `CHANGELOG.md` and `TESTED.md` of the package are updated (the platforms and versions on which the release was tested) and committed with
      the new version.
   3. `foreign_language_releases/ready_releases.sh --check <lang>` passes on that commit. It vendors the engine from the commit, so the engine in
      the package is that commit's, and runs the package's tests, which compare the reference models exactly. A difference in the last bit means
-     a different engine, not a rounding detail: stop and find out why.
+     a different engine, not a rounding detail: stop and find out why. The release workflow runs the reference tests again, on the artifact it
+     is about to publish.
 - **Prebuilt binaries.** Where a registry takes binaries (PyPI wheels, npm prebuilds, gems for platforms, NuGet runtimes, Maven classifiers,
   Yggdrasil for Julia), they are built in CI on Linux, macOS and Windows, never on a developer's machine. Where it does not (crates.io, Go modules,
   Hex, Composer, the Swift Package Index, MATLAB File Exchange, Stata), the package compiles the engine on the user's machine, which needs a C++17
@@ -52,8 +89,10 @@ in `.github/workflows/`), and it uploads, tags and pushes nothing: each language
 - **CI and the work done once.** The workflows that every release below needs are written in `.github/workflows/` but have not run on GitHub
   yet: `languages.yml` (tests of every language, the comparison with the reference models, the Rust and Erlang dry runs),
   `native-libraries.yml` (the five platforms' `libbart`, reused by the release workflows), `release-python.yml`, `release-js.yml`,
-  `release-matlab.yml`, `release-java.yml`, `release-csharp.yml`, `release-go.yml`, `split-php-swift.yml`, `julia-tagbot.yml` and
-  `julia-docs.yml`. Their first run is part of the first release of each language: expect fixes.
+  `release-matlab.yml`, `release-java.yml`, `release-ruby.yml`, `release-csharp.yml`, `release-rust.yml`, `release-go.yml`,
+  `split-php-swift.yml`, `release-erlang.yml`, `julia-tagbot.yml` and `julia-docs.yml`. Their first run is part of the first release of each
+  language: expect fixes. The header comment of each release workflow lists what the maintainer sets up once (environments, trusted
+  publishers, secrets).
 - **Accounts.** Use the maintainer's own accounts, with two-factor authentication, and trusted publishing (short-lived tokens from GitHub
   Actions) wherever the registry offers it. A first release is often by hand, because several registries can set up trusted publishing only for
   a package that exists.
@@ -71,13 +110,13 @@ in `.github/workflows/`), and it uploads, tags and pushes nothing: each language
 | [MATLAB](matlab.md) | `matlab/` | File Exchange, linked to a GitHub release; Octave Packages | `bartmachine` toolbox | `matlab-vX.Y.Z` | none: File Exchange takes no MEX files, users run `make` | by hand | `bartmachine-X.Y.Z.mltbx`, `bartmachine-mex-linux-x86_64.zip` |
 | [Julia](julia.md) | `julia/` | General registry; binaries through Yggdrasil | `BartMachine`, `bartmachine_jll` | `BartMachine-vX.Y.Z` (TagBot) | Yggdrasil builds them | Yggdrasil pull request, then Registrator (a manual merge for a package in a subfolder) | nothing (`--check` runs `Pkg.test()`) |
 | [Java](java.md) | `java/` | Maven Central | `io.github.kapelner:bartmachine` | `java-vX.Y.Z` | the five native libraries inside the jar, built in CI | `mvn -Prelease deploy` with a user token and a GPG key, then Publish on the portal | the jar, `-sources.jar`, `-javadoc.jar`, Linux library only |
-| [Ruby](ruby.md) | `ruby/` | RubyGems.org | `bartmachine` | `ruby-vX.Y.Z` | source gem, platform gems later | by hand (`gem push`) | `bartmachine-X.Y.Z.gem` |
+| [Ruby](ruby.md) | `ruby/` | RubyGems.org | `bartmachine` | `ruby-vX.Y.Z` | source gem, platform gems later | from CI, through a pending trusted publisher | `bartmachine-X.Y.Z.gem` |
 | [C#](csharp.md) | `csharp/` | NuGet | `BartMachine` | `csharp-vX.Y.Z` | `runtimes/<rid>/native` for five platforms, built in CI | `dotnet nuget push` with an API key if trusted publishing cannot be set up before the package exists | `BartMachine.X.Y.Z.nupkg`, linux-x64 runtime only |
-| [Rust](rust.md) | `rust/` | crates.io | `bartmachine-sys`, `bartmachine` | `rust-vX.Y.Z` | none: compiled by `cc` | by hand (`cargo publish`); trusted publishing afterwards | `bartmachine-sys-X.Y.Z.crate` |
+| [Rust](rust.md) | `rust/` | crates.io | `bartmachine-sys`, `bartmachine` | `rust-vX.Y.Z` | none: compiled by `cc` | by hand (`cargo publish`); `release-rust.yml` with trusted publishing afterwards | `bartmachine-sys-X.Y.Z.crate` |
 | [Go](go.md) | `go/` | the Go module proxy, pkg.go.dev | `github.com/kapelner/bartMachine/go/v2` | `go/vX.Y.Z`, on a release branch that holds the engine's sources | none: cgo compiles it | tag and push | `go/`, the release branch's content |
 | [PHP](php.md) | `php/` | Packagist | `kapelner/bartmachine`, from a split repository (`kapelner/bartmachine-php`) | `php-vX.Y.Z` here, `X.Y.Z` in the split repository | the five native libraries committed to the split repository (Composer runs no build scripts), or sources and `vendor/bin/bartmachine-build` | push the split, submit the repository on Packagist | `split/`, the split repository's content with the Linux library |
 | [Stata](stata.md) | `stata/` | GitHub (`net install`), SSC later | `bartmachine` | `stata-vX.Y.Z-beta` | none: runs on the Python package | beta from GitHub | `net/` (net-install folder), `bartmachine.zip` (for SSC) |
-| [Erlang](erlang.md) | `erlang/` | Hex | `bartmachine` | `erlang-vX.Y.Z` | none: compiled on install | `rebar3 hex publish` by hand | `bartmachine-X.Y.Z.tar` (Hex) |
+| [Erlang](erlang.md) | `erlang/` | Hex | `bartmachine` | `erlang-vX.Y.Z` | none: compiled on install | from CI (`release-erlang.yml`, API key) | `bartmachine-X.Y.Z.tar` (Hex) |
 | [Swift](swift.md) | `swift/` | Swift Package Index | `BartMachine`, from a split repository (`kapelner/bartMachine-swift`) | `swift-vX.Y.Z` here, `X.Y.Z` in the split repository | none: SwiftPM compiles the engine (one thread), or links a system `libbart` | push the split, add it to the Swift Package Index | `split/`, the split repository's content with `Sources/CBartEngine` |
 
 One file per language: [python](python.md), [javascript](javascript.md), [matlab](matlab.md), [julia](julia.md), [java](java.md), [ruby](ruby.md), [csharp](csharp.md), [rust](rust.md), [go](go.md), [php](php.md), [stata](stata.md), [erlang](erlang.md), [swift](swift.md).

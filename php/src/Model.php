@@ -370,6 +370,128 @@ final class Model
     }
 
     /**
+     * R's bart_machine_convergence_diagnostics() and its print(). Without the training data f(x) is not checked; a model that was loaded has the kept
+     * draws only, as in R.
+     *
+     * @param ?DataTable $training the data the model was fitted to (a model does not keep them), to check f(x) at training rows; null not to
+     * @param int $numRows the number of evenly spaced training rows checked (R's num_rows)
+     * @param ?list<int> $rows the training rows to check instead, counted from 1
+     * @param int $maxRowsShown the most flagged rows that the text lists
+     */
+    public function convergenceDiagnostics(
+        ?DataTable $training = null,
+        int $numRows = 50,
+        ?array $rows = null,
+        float $rhatThreshold = 1.01,
+        float $gewekeFrac1 = 0.1,
+        float $gewekeFrac2 = 0.5,
+        float $gewekeZThreshold = 1.96,
+        int $maxRowsShown = 10,
+        int $numThreads = 1,
+    ): ConvergenceDiagnostics {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        $at = $rows === null ? null : Native::ints(array_values($rows));
+        $count = $training === null ? 0 : ($rows === null ? $numRows : count($rows));
+        $out = $ffi->new('bart_results*');
+        $run = static function (?CData $table) use ($ffi, $model, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold, $numThreads,
+            $out): void {
+            Native::check($ffi->bart_convergence_diagnostics($model, $table, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold,
+                Native::threads($numThreads), FFI::addr($out)));
+        };
+        $training === null ? $run(null) : $training->use($run);
+        try {
+            $size = $ffi->new('size_t');
+            Native::check($ffi->bart_convergence_text($out, $maxRowsShown, null, FFI::addr($size)));
+            $buffer = $ffi->new('char[' . max(1, $size->cdata) . ']');
+            Native::check($ffi->bart_convergence_text($out, $maxRowsShown, $buffer, FFI::addr($size)));
+            $text = FFI::string($buffer, $size->cdata - 1);
+        } catch (\Throwable $e) {
+            new Results($out);
+            throw $e;
+        }
+        return new ConvergenceDiagnostics(new Results($out), $text);
+    }
+
+    /**
+     * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the node column of nodeTable()).
+     *
+     * @return list<int> rows x numDraws x numTrees numbers: that of row i, draw g and tree m at i + rows * (g + numDraws * m)
+     */
+    public function leaves(DataTable $data): array
+    {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        $n = $data->rows * $this->numDraws * $this->numTrees;
+        $out = $ffi->new('int32_t[' . Native::size(max(1, $n)) . ']');
+        $data->use(static fn (CData $table) => Native::check($ffi->bart_leaves($model, $table, $out)));
+        return Native::readInts($out, $n);
+    }
+
+    /**
+     * R's node_prediction_training_data_indices(): whether a row of new data and a training row reach the same leaf of each tree of each draw.
+     * leaves() gives the same in far less memory.
+     *
+     * @param ?DataTable $newData other rows with the model's columns, or null for the training rows
+     * @return string nStar x numDraws x numTrees x n bytes, chr(1) or chr(0): that of row s of the new data, draw g, tree m and training row i at
+     *     s + nStar * (g + numDraws * (m + numTrees * i))
+     */
+    public function sameLeaf(DataTable $training, ?DataTable $newData = null): string
+    {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        $n = ($newData ?? $training)->rows * $this->numDraws * $this->numTrees * $training->rows;
+        $out = $ffi->new('uint8_t[' . Native::size(max(1, $n)) . ']');
+        $training->use(static function (CData $table) use ($ffi, $model, $newData, $out): void {
+            $newData === null ? Native::check($ffi->bart_same_leaf($model, $table, null, $out))
+                : $newData->use(static fn (CData $other) => Native::check($ffi->bart_same_leaf($model, $table, $other, $out)));
+        });
+        return FFI::string($out, $n);
+    }
+
+    /**
+     * R's get_projection_weights(): for each row of new data, the weight of each training row in its prediction, averaged over the draws (the sum
+     * over the trees of 1 / (numTrees x the training rows in the leaf) for the training rows in the leaf).
+     *
+     * @param ?DataTable $newData other rows with the model's columns, or null for the training rows
+     * @return Matrix a row per row of the new data and a column per training row
+     */
+    public function projectionWeights(DataTable $training, ?DataTable $newData = null, int $numThreads = 1): Matrix
+    {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        $nStar = ($newData ?? $training)->rows;
+        $n = $nStar * $training->rows;
+        $out = $ffi->new('double[' . Native::size(max(1, $n)) . ']');
+        $threads = Native::threads($numThreads);
+        $training->use(static function (CData $table) use ($ffi, $model, $newData, $out, $threads): void {
+            $newData === null ? Native::check($ffi->bart_projection_weights($model, $table, null, $threads, $out))
+                : $newData->use(static fn (CData $other) => Native::check($ffi->bart_projection_weights($model, $table, $other, $threads, $out)));
+        });
+        return new Matrix($nStar, $training->rows, FFI::string($out, 8 * $n));
+    }
+
+    /**
+     * R's extract_raw_node_data() of one posterior draw as a table: a row per node of every tree, the trees in their order and the nodes of a tree root
+     * first. The columns, one number per node (NAN for none): tree, node (the position in the tree, 0 for the root), depth, is_leaf, left (the left
+     * daughter; the right one is next), split_feature (0-based, as $featureNames), split_value, missing_right, leaf_value (on the scale of the trees),
+     * num_records, y_avg (with Options::$keepLeafYAvg), posterior_mean and posterior_variance of a leaf value (they need the training data, the mean
+     * also y_avg; NAN for a loaded model).
+     *
+     * @param ?DataTable $training the data the model was fitted to, or null (no numbers of records, no posterior moments)
+     * @param int $draw the posterior draw, from 0
+     */
+    public function nodeTable(?DataTable $training, int $draw): Results
+    {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        $out = $ffi->new('bart_results*');
+        $run = static fn (?CData $table) => Native::check($ffi->bart_node_table($model, $table, $draw, FFI::addr($out)));
+        $training === null ? $run(null) : $training->use($run);
+        return new Results($out);
+    }
+
+    /**
      * The depth of the deepest leaf of every tree.
      *
      * @return list<list<int>> an array per draw, with a depth per tree

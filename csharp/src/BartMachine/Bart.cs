@@ -299,26 +299,104 @@ public static unsafe class Bart
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="stopAlpha">R's <c>stop_alpha</c> of <c>cov_importance_test()</c>: stop as soon as the p-value is above it whatever the remaining
+    /// permutations give (the sequential p-value of Besag and Clifford 1991); the permuted fits are then those done. NaN (default): never stop.</param>
     /// <returns>The fits and the p-value.</returns>
     public static PermutationTestResult PermutationTest(BartData data, Response response, BartOptions options, IReadOnlyList<string> columns,
-        int numPermutations, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        int numPermutations, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, double stopAlpha = double.NaN)
     {
+        int stopAfter = PermutationStopAfter(stopAlpha, numPermutations);
         int[] at = columns.Select(data.IndexOf).Append(0).ToArray(); // never empty, so that there is an address
         double[] permuted = new double[Math.Max(1, numPermutations)];
         double fit = 0, pValue = 0;
+        int numDone = 0;
         Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
             double f, p;
-            int status;
+            int done, status;
             fixed (int* c = at)
             fixed (double* fits = permuted)
             {
-                status = Native.bart_permutation_test(table, y, o, c, columns.Count, numPermutations, Threads(numThreads), run.Progress, user, &f, fits, &p);
+                status = Native.bart_permutation_test_ex(table, y, o, c, columns.Count, numPermutations, stopAfter,
+                    Threads(numThreads), run.Progress, user, &f, fits, &done, &p);
             }
-            (fit, pValue) = (f, p);
+            (fit, pValue, numDone) = (f, p, done);
             return status;
         }));
-        return new PermutationTestResult(fit, permuted, pValue);
+        return new PermutationTestResult(fit, permuted[..numDone], pValue);
+    }
+
+    /// <summary>The number of permuted models at least as good as the model after which a permutation test with R's <c>stop_alpha</c> stops:
+    /// max(1, floor(stopAlpha * (numPermutations + 1))), or 0 (never) for NaN.</summary>
+    /// <param name="stopAlpha">Between 0 and 1, or NaN.</param>
+    /// <param name="numPermutations">The number of permutations.</param>
+    /// <returns>The count.</returns>
+    public static int PermutationStopAfter(double stopAlpha, int numPermutations)
+    {
+        int stopAfter;
+        Native.Check(Native.bart_permutation_stop_after(stopAlpha, numPermutations, &stopAfter));
+        return stopAfter;
+    }
+
+    /// <summary>The residuals of the least-squares regression of y on the model matrix of the data (<see cref="ModelMatrix"/> with the default
+    /// settings), as R's <c>linearity_test()</c> computes them; NaN for rows with missing values, which the regression leaves out.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="y">The response.</param>
+    /// <returns>A residual per row.</returns>
+    public static double[] OlsResiduals(BartData data, IReadOnlyList<double> y)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (y.Count != data.Rows)
+        {
+            throw new ArgumentException($"y has {y.Count} values, the data {data.Rows} rows", nameof(y));
+        }
+        double[] values = y.ToArray(), residuals = new double[data.Rows];
+        data.Use(table =>
+        {
+            fixed (double* v = values, r = residuals)
+            {
+                Native.Check(Native.bart_ols_residuals(table, v, r));
+            }
+        });
+        return residuals;
+    }
+
+    /// <summary>R's <c>linearity_test()</c>: whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model
+    /// of the residuals of <see cref="OlsResiduals"/>. A small p-value says that the response is not linear in the predictors.</summary>
+    /// <param name="data">The predictors, without missing values.</param>
+    /// <param name="y">The response.</param>
+    /// <param name="options">The settings of the models; null for the defaults.</param>
+    /// <param name="numPermutations">The most models of permuted data.</param>
+    /// <param name="stopAlpha">R's <c>stop_alpha</c>: stop once the p-value is above it whatever the rest gives; NaN never to stop.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <returns>The test.</returns>
+    public static PermutationTestResult LinearityTest(BartData data, IReadOnlyList<double> y, BartOptions? options = null, int numPermutations = 100,
+        double stopAlpha = double.NaN, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
+        PermutationTest(data, Response.Numeric(OlsResiduals(data, y)), options ?? new BartOptions(), [], numPermutations, numThreads, progress,
+            cancellationToken, stopAlpha);
+
+    /// <summary>The model matrix that the trees of a model of these data and settings split on (R's <c>dummify_data()</c> with the default settings): the
+    /// numeric columns, an indicator per level of every factor and, with UseMissingData and MissingIndicators, the indicators of missing values. Its
+    /// columns are <see cref="FeatureNames"/>; NaN where a value is missing.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="options">The settings; null for the defaults.</param>
+    /// <returns>A row per row of the data and a column per feature.</returns>
+    public static double[,] ModelMatrix(BartData data, BartOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        BartOptions settings = options ?? new BartOptions();
+        int p = FeatureNames(data, settings).Count;
+        double[] values = new double[CheckedSize((long)data.Rows * p)];
+        data.Use(table => settings.ForCall(data, false, o =>
+        {
+            fixed (double* to = values)
+            {
+                Native.Check(Native.bart_model_matrix(table, o, to));
+            }
+        }));
+        return Matrix(data.Rows, p, values);
     }
 
     /// <summary>Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).</summary>

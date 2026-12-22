@@ -23,7 +23,7 @@ THREADS = int(os.environ.get("BARTMACHINE_THREADS", 2))
 SMALL = f"trees(10) burnin(20) samples(40) chains(2) seed(3) threads({THREADS}) nolog"
 TOUSE = "__touse"
 # The temporary names that the ado files make for matrices (tempname), by the local macro that holds them
-MATRICES = ("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd")
+MATRICES = ("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_diagnostics", "m_nodes", "m_weights")
 
 
 class Stata:

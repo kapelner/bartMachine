@@ -33,6 +33,9 @@ if (packageVersion("bartMachine") >= "2.3.0" && requireNamespace("generics", qui
   print(generics::glance(fit))                # one row: size, fit, R-hat (broom style)
   print(head(generics::tidy(fit)))            # a row per predictor: share of the splits
 }
+if (packageVersion("bartMachine") >= "2.3.0") {
+  print(heteroskedasticity_test(fit, num_permutations = 19, seed = 1))   # Breusch-Pagan, White, BART: a small p_value -> heteroskedastic = TRUE
+}
 ```
 
 ## 2. Classification

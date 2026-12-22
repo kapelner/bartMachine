@@ -46,3 +46,8 @@
       cell's tag `helper` (`python/docs/make_vignette.py`). Java's, PHP's and Swift's setup block was split in three (settings; the `Frame` and
       `Report` helpers; the engine's version), the same program, so their helpers collapse as C#'s do. Not on MATLAB's page (`publish` drops the
       line) or Stata's (its converter does not accept it).
+- [x] **`scripts/dev/run vignettes LANG...|all`** (`scripts/dev/vignettes.sh`): every language's vignette end to end on the machine, as the
+      jobs of `language-vignettes.yml` run them, from a copy, in compute slots on 4 threads, every number compared with R's; missing toolchains
+      are skipped, MATLAB needs `BARTMACHINE_USE_MATLAB=1`. First run, 2026-12-21: Python, JavaScript, Java, Ruby, C#, Rust, Go, PHP, Stata,
+      Erlang and Swift ok (MATLAB skipped); Go, Rust and Erlang only after refreshing the outputs their vignettes show, which predate the
+      engine's corrected variable selection.

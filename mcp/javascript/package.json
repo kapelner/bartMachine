@@ -1,0 +1,21 @@
+{
+  "name": "bartmachine-mcp",
+  "version": "0.2.0",
+  "mcpName": "io.github.kapelner/bartmachine",
+  "description": "MCP server for bartMachine: Bayesian additive regression trees (BART) with uncertainty, as tools for AI assistants",
+  "license": "(MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0)",
+  "author": "Adam Kapelner <kapelner@qc.cuny.edu>",
+  "homepage": "https://github.com/kapelner/bartMachine/tree/master/mcp",
+  "repository": { "type": "git", "url": "git+https://github.com/kapelner/bartMachine.git", "directory": "mcp/javascript" },
+  "bugs": "https://github.com/kapelner/bartMachine/issues",
+  "keywords": ["mcp", "model-context-protocol", "bart", "bayesian", "statistics", "machine-learning", "causal-inference", "survival-analysis", "wasm"],
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "bartmachine-mcp": "bin/bartmachine-mcp.js" },
+  "files": ["bin", "lib", "vendor"],
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "prepack": "node scripts/vendor.mjs",
+    "test": "node --test test/*.test.js && python3 ../test_server.py node bin/bartmachine-mcp.js"
+  }
+}

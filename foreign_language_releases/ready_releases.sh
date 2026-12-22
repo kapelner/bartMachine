@@ -60,7 +60,8 @@ RESULTS=()
 TIMES=$(mktemp)
 
 want() { [ ${#ONLY[@]} -eq 0 ] && return 0; for l in "${ONLY[@]}"; do [ "$l" = "$1" ] && return 0; done; return 1; }
-vendor() { python3 "$REPO/bindings/vendor.py" "$1" | tail -1; }   # copies the engine into a package
+# copies the engine into a package; a failure stops the step (the pipe through tail would otherwise hide it)
+vendor() { python3 "$REPO/bindings/vendor.py" "$1" | tail -1; return "${PIPESTATUS[0]}"; }
 fresh() { rm -rf "$T/$1/out"; mkdir -p "$T/$1/out"; }   # temp_install/<lang>/out: this run's artifacts (other files there are kept)
 # copy_tree SRC DEST: the files of SRC that git would commit (tracked and new, not ignored), as they are in the working tree
 copy_tree() {
@@ -131,11 +132,16 @@ python_() {
     export UV_CACHE_DIR=$C/uv
     vendor "$REPO/python/engine"
     rm -rf "$REPO/python/build"   # scikit-build-core's build folder, which would make the build incremental
-    "$SLOT" uv build --sdist --wheel --out-dir "$T/python/out" "$REPO/python"
+    # one interpreter for the build and the check: uv build and uv venv each pick a Python of their own, which can differ (an activated
+    # environment, .python-version files), and a wheel for one Python does not install into another
+    local py
+    py=$(uv python find) || { echo "uv finds no Python"; return 1; }
+    echo "python: $py ($("$py" -c 'import sys; print(sys.version.split()[0])'))"
+    "$SLOT" uv build --python "$py" --sdist --wheel --out-dir "$T/python/out" "$REPO/python"
     tar -tzf "$T/python/out"/bartmachine-*.tar.gz | grep -q /engine/ || { echo "the sdist has no engine"; return 1; }
     if [ "$CHECK" = 1 ]; then
         uvx twine check --strict "$T/python/out"/*
-        uv venv -q "$T/python/out/venv" && uv pip install -q --python "$T/python/out/venv/bin/python" "$T/python/out"/bartmachine-*.whl
+        uv venv -q --python "$py" "$T/python/out/venv" && uv pip install -q --python "$T/python/out/venv/bin/python" "$T/python/out"/bartmachine-*.whl
         "$T/python/out/venv/bin/python" -c 'import bartmachine; print("imports, version", bartmachine.__version__)'
         rm -rf "$T/python/out/venv"
     fi

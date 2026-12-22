@@ -164,6 +164,7 @@ public class WrapperTests
         {
             File.Delete(file);
         }
+        Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{kind}_fit.txt")), model.SummaryText());
         NamedArrays fitted = model.FitResults();
         Assert.Equal(kind == "hurdle", fitted.Count == 0);
         if (kind == "causal")
@@ -193,6 +194,7 @@ public class WrapperTests
         CheckPredictions(kind, model, 4);
         Assert.Equal(File.ReadAllBytes(file), model.ToBytes());
         Assert.Empty(model.FitResults());
+        Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{kind}_loaded.txt")), model.SummaryText());
         Assert.Equal(0.95, model.Summary().Scalar("conf_level"));
         Assert.Equal(0.95, model.ConfLevel);
         Assert.Equal(["x1", "x2", "g"], model.TrainingColumns.Select(c => c.Name));
@@ -236,6 +238,7 @@ public class WrapperTests
         Assert.Throws<ArgumentException>(() => causal.CausalEffects(without));
         causal.Dispose();
         Assert.Throws<ObjectDisposedException>(() => causal.Summary());
+        Assert.Throws<ObjectDisposedException>(() => causal.SummaryText());
         Assert.Throws<ObjectDisposedException>(() => causal.CausalEffects(Table(0, 10)));
         causal.Dispose();
         using (WrapperModel survival = WrapperModel.Load(Path.Combine(Folder, "survival.bart")))

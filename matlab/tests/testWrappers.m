@@ -76,6 +76,8 @@ for threads = [1 4]
     assert(strcmp(model.Kind, kind));
     assert(isequal(model.toBytes(), expected), 'fitting %s with %d threads does not give the bytes of the reference', kind, threads);
 end
+assert(strcmp(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_fit.txt']))), 'the printed summary of %s is not R''s', kind);
+assert(strcmp(evalc('disp(model)'), model.summaryText()), 'disp does not show the summary');
 end
 
 function out = predictions(model, kind, threads)
@@ -96,6 +98,7 @@ r = ref();
 model = bartmachine.load(fullfile(r.folder, [kind '.bart']));
 assert(isa(model, 'bartmachine.WrapperModel') && strcmp(model.Kind, kind));
 assert(isempty(fieldnames(model.fitResults())));
+assert(strcmp(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_loaded.txt']))), 'the printed summary of the loaded %s is not R''s', kind);
 want = readLines(fullfile(r.folder, [kind '_predictions.txt']));
 for threads = [1 4]
     got = predictions(model, kind, threads);

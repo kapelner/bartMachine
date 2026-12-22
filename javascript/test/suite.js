@@ -158,7 +158,9 @@ export function suite(name, bart, { threaded }) {
       assert.deepEqual([...(await bart.fit(missing, Y, { ...SMALL, useMissingData: true, missingIndicators: true })).features], ["x1", "x2", "x3", "M_x2"]);
       const levels = { x: X.map((row) => row[0]), f: X.map((_, i) => `level ${i % 7}`) };
       assert.deepEqual([...(await bart.fit(levels, Y, { ...SMALL, factorOrders: 3 })).features], ["x", "f_order_1", "f_order_2", "f_order_3"]);
-      assert.deepEqual(Object.keys(bart.defaultOptions()).sort(), [...Object.keys(changes), "useMissingData", "missingIndicators", "factorOrders"].sort());
+      assert.deepEqual(Object.keys(bart.defaultOptions()).sort(), [...Object.keys(changes), "useMissingData", "missingIndicators", "factorOrders", "keepLeafYAvg"].sort());
+      // keepLeafYAvg keeps the averages of the leaves in memory only (for nodeTable): the model's bytes are the same
+      assert.ok(Buffer.from((await bart.fit(X, Y, { ...SMALL, keepLeafYAvg: true })).toBytes()).equals(bytes));
     });
 
     test("missing values and levels of new data", async () => {
@@ -243,6 +245,9 @@ export function suite(name, bart, { threaded }) {
       assert.ok((await bart.permutationTest(X, Y, { ...SMALL, columns: ["x2", 2], numPermutations: 9 })).pValue > 0.1);
       assert.equal((await bart.permutationTest(X, Y, { ...SMALL, numPermutations: 9 })).pValue, 0.1);
       await rejects(bart.permutationTest(X, Y, { columns: "x7" }), /there is no column/);
+      // stopAlpha (R's stop_alpha): the test of x2, which does not matter, stops once 2 permuted models fit at least as well
+      const early = await bart.permutationTest(X, Y, { ...SMALL, columns: "x2", numPermutations: 19, stopAlpha: 0.1 });
+      assert.ok(early.permutedFits.length < 19 && early.pValue > 0.1);
     });
 
     test("variable selection", async () => {

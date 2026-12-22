@@ -55,7 +55,8 @@ async function wrappers(): Promise<void> {
   const any = await load("model.bart");
   if (any instanceof bart.SurvivalModel) void any.times;
   const roles: readonly string[] = again.roles;
-  void [cate, ate, curves, roles, survival.numEvents, causal.summary(), causal.fitResults()];
+  const text: string = causal.summaryText();
+  void [text, cate, ate, curves, roles, survival.numEvents, causal.summary(), causal.fitResults()];
 }
 
 async function multiclass(): Promise<void> {
@@ -63,7 +64,8 @@ async function multiclass(): Promise<void> {
   const p: number = (await model.predict({ a: [1] })).get(0, 2);
   const draws: [number, number, number] = (await model.posterior({ a: [1] })).dims;
   const any = await fit({ a: [1, 2, 3] }, ["x", "y", "z"], { method: "probit", referenceClass: "x" });
-  void [p, draws, any, model.classes, model.referenceClass];
+  const text: string = model.summary();
+  void [text, p, draws, any, model.classes, model.referenceClass];
 }
 
 async function refused(): Promise<void> {

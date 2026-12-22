@@ -18,6 +18,7 @@ classdef MulticlassModel < handle
     %     posterior          - every draw of the probabilities: rows x draws x classes
     %     credibleIntervals  - rows x 2 x classes
     %     errors             - counts, misclassified, brier and log_loss of probabilities for classes
+    %     summary            - R's summary() text of the model (disp shows it)
     %     fitResults         - what only fitting gives (empty after loading)
     %     covariances        - probit: the covariance of the utilities of every draw
     %     toBytes, save      - the model for a file, which R and every language read
@@ -106,6 +107,14 @@ classdef MulticlassModel < handle
             e = bartmachine.internal.bartmex('merrors', double(codes(:)) - 1, double(probabilities));
         end
 
+        function text = summary(obj)
+            %SUMMARY R's summary() (and print()) of the model, line for line: a char array.
+            %   SUMMARY(model) gives the method, the order of the classes or the reference class and the mean covariance of the utilities, the size of
+            %   the training data, the time it took and the in-sample confusion matrix. A loaded model has no in-sample information, as in R.
+            %   disp(model), and typing the model's name, show it.
+            text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('msummary', obj.Id));
+        end
+
         function r = fitResults(obj)
             %FITRESULTS What only fitting gives (empty after loading): p_hat_train, counts, misclassified, brier, log_loss, num_leaves_<f> and, for
             %   the probit, sigma22.
@@ -134,8 +143,12 @@ classdef MulticlassModel < handle
         end
 
         function disp(obj)
-            fprintf('  bartmachine.MulticlassModel: %s, %d classes, %d trees, %d draws, %d features\n', obj.Method, obj.NumClasses, obj.NumTrees, ...
-                    obj.NumSamples, numel(obj.Features));
+            %DISP Shows R's print() of the model: its summary.
+            if ~isscalar(obj)
+                fprintf('  %s array of bartmachine.MulticlassModel models\n', mat2str(size(obj)));
+                return
+            end
+            fprintf('%s', obj.summary());
         end
     end
 

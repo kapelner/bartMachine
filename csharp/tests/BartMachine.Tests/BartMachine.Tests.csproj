@@ -16,6 +16,10 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <!-- coverage, for CI only: dotnet test -p:Coverage=true -collect:"XPlat Code Coverage" (coverlet writes coverage.cobertura.xml) -->
+  <ItemGroup Condition="'$(Coverage)' == 'true'">
+    <PackageReference Include="coverlet.collector" Version="10.1.1" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/BartMachine/BartMachine.csproj" />
   </ItemGroup>

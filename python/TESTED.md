@@ -121,6 +121,20 @@ engine re-vendored (the C struct field is now `conf_level`) and the package inst
 - `python docs/check_vignette.py` (`BARTMACHINE_THREADS=4`): **every number equals R's**; `docs/guide.ipynb` made again and run in place without
   error. (The checker also ran Sphinx, whose intersphinx inventories could not be fetched in the sandbox.)
 
+## Convergence diagnostics, the linearity test, the early stop and the nodes (2026-12-22)
+
+The engine re-vendored with the functions added to the C++ interface, the package installed into a fresh venv:
+
+- `pytest python/tests` (with `-W error::UserWarning`): **318 passed, 5 skipped** (the 4 above, and the early stop of `test_diagnostics.py`
+  for classification, whose reference has none). `test_diagnostics.py` fits the reference models of `bindings/reference` and compares with `==`
+  (NaN equal to NaN): `convergence_diagnostics` of the fit, of `model.bart` loaded, of 5 given rows with other thresholds and of a fit with 3
+  thinned chains from dispersed starts against `convergence_*_values.txt`, and its text against `convergence_*.txt`; `ols_residuals`,
+  `model_matrix`, `projection_weights` (1 and 3 threads), `same_leaf` (summed over the training rows, and samples 1 and 2), `node_table` of
+  samples 1 and 40 against `nodes/regression.txt` and `nodes/classification.txt`, also of the loaded model; `leaves` agrees with `same_leaf`;
+  `permutation_test(..., stop_alpha=0.2)` of x2 (1 and 3 threads) and `linearity_test` of `nodes/linearity.txt` (1 and 4 threads); refusals.
+- `docs/guide.ipynb` made again and run in place, with the new cells (the diagnostics' text, the node table and projection weights, the
+  linearity test with an early stop).
+
 ## Not run
 
 - macOS and Windows; CPython 3.11 to 3.13; free-threaded builds; clang and MSVC; a build without OpenMP.

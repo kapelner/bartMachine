@@ -26,6 +26,10 @@ classdef BartMachine < handle
     %     inclusionProportions - the share of the splits on each feature
     %     interactionCounts    - how often two features are split on in one tree
     %     convergence          - R-hat and effective sample sizes
+    %     convergenceDiagnostics - R's bart_machine_convergence_diagnostics(): R-hat, ESS and Geweke z of the sampler's quantities and of f(x)
+    %     leaves, sameLeaf     - the leaf of every row in every tree; where new and training rows share a leaf
+    %     projectionWeights    - the weight of every training row in each prediction
+    %     nodeTable            - the nodes of the trees of a posterior sample (R's extract_raw_node_data)
     %     summary              - R's summary() text of the model (disp shows it)
     %     treeDepths, treeNumNodes - the shapes of the trees
     %     samplerRecord        - sigma^2 and the acceptance of proposals by iteration
@@ -155,6 +159,93 @@ classdef BartMachine < handle
             %   ends of intervals), of the draws of sigma^2 or, for classification, of the number of leaves. NaN where they cannot be computed.
             v = bartmachine.internal.bartmex('convergence', obj.number());
             c = struct('Rhat', v(1), 'EssBulk', v(2), 'EssTail', v(3));
+        end
+
+        function d = convergenceDiagnostics(obj, varargin)
+            %CONVERGENCEDIAGNOSTICS R's bart_machine_convergence_diagnostics(), with R's defaults: a bartmachine.ConvergenceDiagnostics, which
+            %   disp shows as R's print() of it.
+            %   d = CONVERGENCEDIAGNOSTICS(model) checks sigma^2 (regression), k (if sampled) and the number of leaves.
+            %   d = CONVERGENCEDIAGNOSTICS(model, X) also checks f(x) at 50 evenly spaced rows of X, which must be the training data (a model does
+            %   not keep them). Options:
+            %     'NumRows'           so many evenly spaced rows of X (50 by default with X, 0 without)
+            %     'Rows'              the rows of X to check instead, from 1 as R's (and as in the results and the text)
+            %     'RhatThreshold'     R-hat above it is flagged (1.01)
+            %     'GewekeFrac1', 'GewekeFrac2'  the shares of the draws at the start and at the end that Geweke compares (0.1 and 0.5)
+            %     'GewekeZThreshold'  |z| above it is flagged (1.96)
+            %     'NumThreads'        by default the number of processors
+            %   text(d, 'MaxRowsShown', n) is R's print(d, max_rows_shown = n).
+            X = [];
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+                X = varargin{1};
+                varargin = varargin(2:end);
+            end
+            call = bartmachine.internal.ownOptions(varargin, struct('NumRows', [], 'Rows', [], 'RhatThreshold', 1.01, 'GewekeFrac1', 0.1, ...
+                                                                    'GewekeFrac2', 0.5, 'GewekeZThreshold', 1.96, 'NumThreads', []));
+            rows = zeros(1, 0);
+            if ~isempty(call.Rows)
+                if ~(isnumeric(call.Rows) && isreal(call.Rows)), error('bartmachine:type', 'Rows must be row numbers'); end
+                rows = double(call.Rows(:))';
+                count = numel(rows);
+            elseif isempty(call.NumRows)
+                count = 50 * ~isempty(X);
+            else
+                count = double(call.NumRows);
+            end
+            columns = [];
+            if ~isempty(X)
+                columns = bartmachine.internal.toColumns(X, obj.Info);
+            elseif count > 0
+                error('bartmachine:invalid', 'checking f(x) needs the training data X (or ''NumRows'', 0)');
+            end
+            results = bartmachine.internal.bartmex('convergence_diagnostics', obj.number(), columns, count, rows, double(call.RhatThreshold), ...
+                                                   double(call.GewekeFrac1), double(call.GewekeFrac2), double(call.GewekeZThreshold), call.NumThreads);
+            d = bartmachine.ConvergenceDiagnostics(results);
+        end
+
+        function leaf = leaves(obj, X)
+            %LEAVES The leaf that every row of X reaches in every tree, by its node number in the tree (that of nodeTable, from 1 for the root):
+            %   an int32 array rows x NumSamples x NumTrees.
+            leaf = bartmachine.internal.bartmex('leaves', obj.number(), bartmachine.internal.toColumns(X, obj.Info));
+        end
+
+        function same = sameLeaf(obj, Xtrain, Xnew)
+            %SAMELEAF R's node_prediction_training_data_indices(): true where a row of Xnew and a training row reach the same leaf of a tree.
+            %   same = SAMELEAF(model, Xtrain, Xnew) is a logical array of size rows of Xnew x NumSamples x NumTrees x training rows. Xtrain must
+            %   be the data the model was fitted to, which a model does not keep. SAMELEAF(model, Xtrain) is of the training rows themselves.
+            other = [];
+            if nargin > 2 && ~isempty(Xnew), other = bartmachine.internal.toColumns(Xnew, obj.Info); end
+            same = bartmachine.internal.bartmex('same_leaf', obj.number(), bartmachine.internal.toColumns(Xtrain, obj.Info), other);
+        end
+
+        function w = projectionWeights(obj, Xtrain, varargin)
+            %PROJECTIONWEIGHTS R's get_projection_weights(): the weight of every training row in the prediction at every row of Xnew.
+            %   w = PROJECTIONWEIGHTS(model, Xtrain, Xnew) is rows of Xnew x training rows; without Xnew, of the training rows. Xtrain must be
+            %   the data the model was fitted to. PROJECTIONWEIGHTS(..., 'NumThreads', n) uses n threads.
+            other = [];
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+                if ~isempty(varargin{1}), other = bartmachine.internal.toColumns(varargin{1}, obj.Info); end
+                varargin = varargin(2:end);
+            end
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', []));
+            w = bartmachine.internal.bartmex('projection_weights', obj.number(), bartmachine.internal.toColumns(Xtrain, obj.Info), other, call.NumThreads);
+        end
+
+        function t = nodeTable(obj, varargin)
+            %NODETABLE R's extract_raw_node_data() of a posterior sample: a struct of columns with a row per node.
+            %   t = NODETABLE(model, 'Sample', g) is of draw g (from 1, R's g; 1 by default). The trees come in order, and the nodes of a tree root
+            %   first, the two daughters of a node next to each other. The fields: tree (from 1), node (its number in the tree, 1 for the root, as
+            %   LEAVES gives it), depth (0 for the root), is_leaf, left (the node of the left daughter; the right one is the next), split_feature
+            %   (from 1, in Features), split_value (rows with a value at most this go left), missing_right, leaf_value (on the scale of the trees),
+            %   num_records, y_avg, posterior_mean, posterior_variance. NaN where a field does not apply.
+            %   t = NODETABLE(model, Xtrain, ...) with the data the model was fitted to also gives the numbers of training records and the
+            %   posterior moments of the leaves (the mean needs a model fitted with 'KeepLeafYAvg', true, which changes no draw).
+            columns = [];
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+                if ~isempty(varargin{1}), columns = bartmachine.internal.toColumns(varargin{1}, obj.Info); end
+                varargin = varargin(2:end);
+            end
+            call = bartmachine.internal.ownOptions(varargin, struct('Sample', 1));
+            t = bartmachine.internal.bartmex('node_table', obj.number(), columns, double(call.Sample));
         end
 
         function text = summary(obj, varargin)

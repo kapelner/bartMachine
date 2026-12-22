@@ -401,6 +401,21 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <returns>The results.</returns>
     public NamedArrays Summary() => Take(result => Native.bart_wrapper_summary(model, result));
 
+    /// <summary>The text R's <c>print()</c> shows for the model (and <c>summary()</c> for a causal one), line for line. <see cref="Summary"/> gives the
+    /// numbers and <see cref="ToString"/> one line.</summary>
+    /// <returns>The text, ending in a newline.</returns>
+    public string SummaryText()
+    {
+        nuint size = 0;
+        Native.Check(Native.bart_wrapper_summary_text(model, null, &size));
+        byte[] text = new byte[size];
+        fixed (byte* to = &MemoryMarshal.GetArrayDataReference(text))
+        {
+            Native.Check(Native.bart_wrapper_summary_text(model, to, &size));
+        }
+        return System.Text.Encoding.UTF8.GetString(text, 0, text.Length - 1);
+    }
+
     /// <summary>
     /// What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time records
     /// ("record_subject", from 0, "record_time", "record_y", ...). None after loading, and none for a hurdle model.

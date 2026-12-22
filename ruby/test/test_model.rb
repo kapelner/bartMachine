@@ -60,7 +60,7 @@ class TestModel < Minitest::Test
     assert_equal %w[x1 x2 x3 M_x2], BartMachine.fit(missing, Y, use_missing_data: true, missing_indicators: true, **SMALL).features
     levels = { "x" => X.map(&:first), "f" => Array.new(80) { |i| "level #{i % 7}" } }
     assert_equal %w[x f_order_1 f_order_2 f_order_3], BartMachine.fit(levels, Y, factor_orders: 3, **SMALL).features
-    assert_equal BartMachine.default_options.keys.sort, (changes.keys + %i[use_missing_data missing_indicators factor_orders]).sort
+    assert_equal BartMachine.default_options.keys.sort, (changes.keys + %i[use_missing_data missing_indicators factor_orders keep_leaf_y_avg]).sort
   end
 
   def test_missing_values_and_levels_of_new_data

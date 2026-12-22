@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Tests of the bartMachine MCP server over stdio: python3 mcp/test_server.py (needs bartMachine >= 2.3.0 and jsonlite on R's library path,
-e.g. R_LIBS=<library>). Starts the server, calls every tool, and checks the answers; exits 1 on the first failure."""
+"""Tests of a bartMachine MCP server over stdio: starts it, calls every tool, and checks the answers; exits 1 on the first failure.
+
+  python3 mcp/test_server.py                             the R server (needs bartMachine >= 2.3.0 and jsonlite on R's library path, e.g.
+                                                         R_LIBS=<library>); MCP_TEST_SCRIPT=<file> tests a script instead
+  python3 mcp/test_server.py COMMAND [ARGUMENT...]       the server that COMMAND starts: bartmachine-mcp, node mcp/javascript/bin/bartmachine-mcp.js
+
+What only the R server has is tested there, and elsewhere that the server says so. mcp/test_servers.sh tests all three servers."""
 import json, os, random, subprocess, sys, tempfile
 
-here = os.path.dirname(os.path.abspath(__file__))
 # as an MCP client starts it: the server installed with the package (bartMachine >= 2.3.0); MCP_TEST_SCRIPT=<file> tests a script instead
-command = ["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"]
-proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+command = sys.argv[1:] or (["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"])
+proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
 next_id = 0
 
 def call(method, params=None, notify=False):
@@ -46,7 +50,13 @@ call("notifications/initialized", notify=True)
 names = {t["name"] for t in call("tools/list")["result"]["tools"]}
 check({"fit_model", "predict", "variable_importance", "variable_selection", "convergence_diagnostics", "partial_dependence",
        "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle",
-       "hazard_ratio", "summarize_model", "importance_test", "linearity_test", "error_assumptions"} <= names, "tools/list has every tool")
+       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions"} <= names, "tools/list has every tool")
+R_SERVER = "linearity_test" in names
+
+def only_in_r(name, what, **arguments):
+    err, msg = tool(name, **arguments)
+    check(err and "R server" in msg, f"{what}: only in the R server, and this one says so")
+
 regression = [{k: r[k] for k in ("x1", "x2", "g", "y")} for r in rows]
 err, fit = tool("fit_model", data=regression, response="y", num_trees=10, num_chains=2, num_burn_in=50, num_samples=200)
 check(not err and fit["task"] == "regression" and fit["n"] == 60, "fit_model regression")
@@ -65,20 +75,37 @@ with tempfile.TemporaryDirectory() as d:
     err4, p2 = tool("predict", model_id=loaded["model_id"], data=regression[:5])
     check(not err and s["format"] == "bart" and not err2 and loaded["kind"] == "regression" and not err3 and not err4
           and p1["predictions"] == p2["predictions"], "save_model and load_model in the engine's file predict the same")
-    err, s = tool("save_model", model_id=fit["model_id"], path=os.path.join(d, "m.rds"), format="rds")
-    err2, msg = tool("load_model", path=os.path.join(d, "m.rds"))
-    check(not err and err2 and "allow_rds" in msg, "an RDS file is refused without allow_rds")
-    err, loaded_rds = tool("load_model", path=os.path.join(d, "m.rds"), allow_rds=True)
-    check(not err and loaded_rds["training_rmse"] == fit["training_rmse"], "an RDS file loads with allow_rds")
+    rds = os.path.join(d, "m.rds")
+    if R_SERVER:
+        err, s = tool("save_model", model_id=fit["model_id"], path=rds, format="rds")
+        err2, msg = tool("load_model", path=rds)
+        check(not err and err2 and "allow_rds" in msg, "an RDS file is refused without allow_rds")
+        err, loaded_rds = tool("load_model", path=rds, allow_rds=True)
+        check(not err and loaded_rds["training_rmse"] == fit["training_rmse"], "an RDS file loads with allow_rds")
+    else:
+        only_in_r("save_model", "RDS files", model_id=fit["model_id"], path=rds, format="rds")
+        with open(rds, "wb") as f:
+            f.write(b"\x1f\x8b something else")
+        only_in_r("load_model", "reading RDS files", path=rds)
+        only_in_r("load_model", "allow_rds", path=rds, allow_rds=True)
 err, s = tool("summarize_model", model_id=fit["model_id"])
 check(not err and s["kind"] == "regression" and len(s["printed_summary"]) > 0 and s["summary"]["rmse"] == fit["training_rmse"]
       and s["inclusion"][0]["term"] == "x1", "summarize_model")
+if R_SERVER:
+    err, ht = tool("heteroskedasticity_test", model_id=fit["model_id"], num_permutations=9)
+    check(not err and [t["test"] for t in ht["tests"]] == ["breusch_pagan", "white", "bart"] and all(0 < t["p_value"] <= 1 for t in ht["tests"]),
+          "heteroskedasticity_test")
+else:
+    only_in_r("heteroskedasticity_test", "heteroskedasticity_test", model_id=fit["model_id"])
 err, ea = tool("error_assumptions", model_id=fit["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and len(ea["residual_sd_by_fitted"]) > 1, "error_assumptions")
 err, it = tool("importance_test", model_id=fit["model_id"], predictors=["x1"], num_permutations=5)
 check(not err and 0 < it["pval"] <= 1, "importance_test")
-err, lt = tool("linearity_test", data=regression, response="y", predictors=["x1", "x2"], num_permutations=5)
-check(not err and 0 < lt["pval"] <= 1, "linearity_test")
+if R_SERVER:
+    err, lt = tool("linearity_test", data=regression, response="y", predictors=["x1", "x2"], num_permutations=5)
+    check(not err and 0 < lt["pval"] <= 1, "linearity_test")
+else:
+    only_in_r("linearity_test", "linearity_test", data=regression, response="y")
 err, imp = tool("variable_importance", model_id=fit["model_id"], num_replicates=2)
 check(not err and imp["importance"][0]["predictor"] == "x1", "variable_importance ranks x1 first")
 err, d = tool("convergence_diagnostics", model_id=fit["model_id"])
@@ -117,8 +144,11 @@ err, cz = tool("fit_causal", data=causal_rows, response="y", treatment="z", num_
 check(not err and cz["kind"] == "causal" and len(cz["estimates"]) == 3, "fit_causal gives ATE, ATT and ATC")
 err, p = tool("predict", model_id=cz["model_id"], data=[{k: r[k] for k in ("x1", "x2")} for r in causal_rows[:4]])
 check(not err and len(p["predictions"]) == 4 and "estimate" in p["predictions"][0], "predict a causal model: effects at new rows")
-err, bz = tool("fit_causal", data=causal_rows, response="y", treatment="z", method="bcf", num_trees=10, num_burn_in=50, num_samples=200)
-check(not err and bz["method"] == "bcf", "fit_causal with method bcf")
+if R_SERVER:
+    err, bz = tool("fit_causal", data=causal_rows, response="y", treatment="z", method="bcf", num_trees=10, num_burn_in=50, num_samples=200)
+    check(not err and bz["method"] == "bcf", "fit_causal with method bcf")
+else:
+    only_in_r("fit_causal", "Bayesian causal forests", data=causal_rows, response="y", treatment="z", method="bcf")
 surv_rows = []
 for r in rows:
     t = 1 + int(random.expovariate(0.1 + 0.3 * r["x1"]) * 3)
@@ -162,14 +192,39 @@ aft_rows = []
 for r in rows:
     log_t, log_c = 1 + r["x1"] + random.gauss(0, 0.3), random.uniform(0.5, 2.5)
     aft_rows.append({"x1": r["x1"], "x2": r["x2"], "log_time": min(log_t, log_c), "cens": log_t > log_c})
-err, af = tool("fit_model", data=aft_rows, response="log_time", censored_column="cens", num_trees=10, num_burn_in=50, num_samples=200)
-err2, p = tool("predict", model_id=af["model_id"], data=new_x, times=[1, 2, 4, 8])
-check(not err and af.get("censored") and not err2 and len(p["survival"][0]) == 4, "censored regression and survival curves")
 ordinal = [{"x1": r["x1"], "x2": r["x2"], "grade": ("C", "B", "A")[min(2, int(3 * r["x1"]))]} for r in rows]
-err, of = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], num_trees=10, num_burn_in=50, num_samples=200)
-err2, p = tool("predict", model_id=of["model_id"], data=ordinal[:3])
-check(not err and of["task"] == "ordinal" and of["classes"] == ["C", "B", "A"] and not err2 and len(p["predictions"][0]) == 3,
-      "ordinal model")
+if R_SERVER:
+    err, af = tool("fit_model", data=aft_rows, response="log_time", censored_column="cens", num_trees=10, num_burn_in=50, num_samples=200)
+    err2, p = tool("predict", model_id=af["model_id"], data=new_x, times=[1, 2, 4, 8])
+    check(not err and af.get("censored") and not err2 and len(p["survival"][0]) == 4, "censored regression and survival curves")
+    err, of = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], num_trees=10, num_burn_in=50, num_samples=200)
+    err2, p = tool("predict", model_id=of["model_id"], data=ordinal[:3])
+    check(not err and of["task"] == "ordinal" and of["classes"] == ["C", "B", "A"] and not err2 and len(p["predictions"][0]) == 3,
+          "ordinal model")
+else:
+    only_in_r("fit_model", "censored regression", data=aft_rows, response="log_time", censored_column="cens")
+    only_in_r("fit_model", "ordinal models", data=ordinal, response="grade", ordered_levels=["C", "B", "A"])
+    only_in_r("predict", "their survival curves", model_id=fit["model_id"], data=regression[:1], times=[1, 2])
+    # the servers in Python and JavaScript check the arguments, which R's leaves to the functions of the package
+    err, msg = tool("fit_model", data=regression, response="y", trees=10)
+    check(err and "trees" in msg and "num_trees" in msg, "an unknown argument is an error that names the ones there are")
+    err, msg = tool("fit_model", data=regression, response="y", num_trees="ten")
+    check(err and "num_trees" in msg, "an argument of the wrong type is an error")
+    err, cv = tool("cross_validate", data=classification, response="label", k_folds=2, num_trees=10)
+    check(not err and 0 <= cv["misclassification_error"] < 0.5 and cv["log_loss"] > 0, "cross_validate classification")
+    err, msg = tool("variable_importance", model_id=loaded["model_id"])
+    check(err and "training data" in msg, "a loaded model has no training data, and the error says so")
+    err, p = tool("predict", model_id=fit["model_id"], data=[{"x1": 0.5, "x2": 0.5, "g": "new"}])
+    check(not err and "new" in p["warnings"][0], "a value of a text column that the model has not seen gives a warning")
+    with tempfile.TemporaryDirectory() as d:  # the same data from a CSV file
+        path = os.path.join(d, "data.csv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('"x1","x2","g","y"\n' + "".join(f'{r["x1"]!r},{r["x2"]!r},"{r["g"]}",{r["y"]!r}\n' for r in regression))
+        err, same = tool("fit_model", data_csv_path=path, response="y", num_trees=10, num_chains=2, num_burn_in=50, num_samples=200)
+        check(not err and same["training_rmse"] == fit["training_rmse"], "a CSV file gives the same model as the rows inline")
+    check(call("ping")["result"] == {} and call("nope")["error"]["code"] == -32601, "ping, and an unknown method")
+    proc.stdin.write("not json\n"); proc.stdin.flush()
+    check(json.loads(proc.stdout.readline())["error"]["code"] == -32700, "a line that is not JSON is a parse error")
 err, msg = tool("hazard_ratio", model_id=fit["model_id"], data_1=regression[:1], data_0=regression[:1])
 check(err and "survival" in msg, "a tool used on the wrong kind of model says which kinds it takes")
 err, cv = tool("cross_validate", data=regression, response="y", k_folds=2, num_trees=10)
@@ -180,7 +235,36 @@ err, msg = tool("predict", model_id=fit["model_id"], data=[{"x1": 0.5}])
 check(err and "x2" in msg, "missing predictor columns are named")
 err, msg = tool("fit_model", data=regression, response="nope")
 check(err and "nope" in msg, "an unknown response is named")
+# what went wrong once in the R server: data inline lost their digits, arrays of one element became scalars, a seed depended on the threads
+tiny = [{"x": i * 1e-6, "y": float(i % 20)} for i in range(60)]
+for i, r in enumerate(tiny):
+    r["x"] = (i % 20) * 1e-6
+err, tf = tool("fit_model", data=tiny, response="y", num_trees=20, num_burn_in=50, num_samples=100)
+check(not err and tf["training_pseudo_r2"] > 0.9, "inline predictors around 1e-5 keep their digits")
+check(tf["predictors"] == ["x"], "an array of one element stays an array")
+err, sel = tool("variable_selection", model_id=fit["model_id"], num_permutations=20, num_replicates=2)
+check(not err and all(isinstance(sel[k], list) for k in ("selected_local", "selected_global_max", "selected_global_se")), "the selected predictors are arrays")
+err, it = tool("importance_test", model_id=fit["model_id"], predictors=["x1"], num_permutations=2)
+check(not err and it["tested"] == ["x1"], "the tested predictors are an array")
+err, cv = tool("cross_validate", data=[{"x1": r["x1"], "b": int(r["x1"] > 0.5)} for r in rows], response="b", k_folds=2, num_trees=10)
+check(not err and "misclassification_error" in cv and "rmse" not in cv, "cross_validate takes a response of 0 and 1 as classes, as fit_model does")
+err, cv = tool("cross_validate", data=three, response="kind", k_folds=2, num_trees=10)
+check(("fit_model" in cv) if err else ("misclassification_error" in cv and "rmse" not in cv), "cross_validate with three classes: errors of classes, or a refusal")
+err, one = tool("fit_model", data=[{"x1": r["x1"], "kind": r["kind"]} for r in three], response="kind", num_trees=10, num_burn_in=50, num_samples=50)
+err2, imp = tool("variable_importance", model_id=one["model_id"])
+check(not err and (imp["importance"][0]["predictor"] == "x1" if not err2 else not R_SERVER and "multiclass" in imp),
+      "variable_importance of a multiclass model with one predictor (only R has it)")
+
+def seeded(threads):
+    """Predictions of a new server with so many threads"""
+    messages = [("fit_model", dict(data=regression, response="y", num_trees=10, num_burn_in=50, num_samples=50)), ("predict", dict(model_id="m1", data=regression[:5]))]
+    lines = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}}) + "\n" for i, (n, a) in enumerate(messages))
+    done = subprocess.run(command, input=lines, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                          env={**os.environ, "BARTMACHINE_MCP_THREADS": str(threads)})
+    return json.loads(done.stdout.splitlines()[1])["result"]["content"][0]["text"]
+check(seeded(1) == seeded(3), "a seed gives the same predictions for any BARTMACHINE_MCP_THREADS")
 ms = tool("list_models")[1]
-check(len(ms) >= 15 and all("kind" in m for m in ms), "list_models")
-proc.stdin.close(); proc.wait(timeout=30)
-print("RESULT mcp-test ok")
+check(len(ms) >= 14 and all("kind" in m for m in ms), "list_models")
+proc.stdin.close()
+check(proc.wait(timeout=30) == 0, "the server ends when its input does")
+print("RESULT mcp-test ok", " ".join(command))

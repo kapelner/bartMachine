@@ -17,6 +17,8 @@ class LeastSquares {
 
   // the records in the design, ascending
   const std::vector<int>& rows() const { return rows_; }
+  // the number of columns of the design that the regression keeps, the intercept included
+  int design_rank() const { return rank(blocks_); }
   // What the regression leaves unexplained of y (a value per record of the predictors), for every row
   std::vector<double> residuals(const std::vector<double>& y) const;
   // The sum of their squares

@@ -394,7 +394,7 @@ no labels -> low
 `BartOptions` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
 model, ...; the defaults are the engine's), and the threads, progress and cancellation of a plain fit. Results are `NamedArrays`, a
 read-only dictionary of arrays by R's names, with `Vector`, `Matrix` and `Scalar`; `bart.h` lists every name. `Summary()` is what R's
-`print()` and `$estimates` show; `FitResults()` what only fitting gives. Predictions take the model's `ConfLevel` unless given another.
+`print()` and `$estimates` show and `SummaryText()` the text of R's `print()`, line for line; `FitResults()` is what only fitting gives. Predictions take the model's `ConfLevel` unless given another.
 
 A causal model of a treatment `z` that helps more when `w1` is large:
 

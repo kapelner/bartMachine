@@ -68,6 +68,9 @@ end
         model = fit_wrapper_reference(d, histories, kind)
         @test BartMachine.kind(model) === Symbol(kind)
         @test bytes(model) == want
+        text = read(joinpath(WRAPPERS, "summary_$(kind)_fit.txt"), String)  # R's print(), line for line
+        @test summary_text(model) == text
+        @test sprint(show, MIME("text/plain"), model) == rstrip(text, '\n')
         @test isempty(fit_results(model)) == (kind == "hurdle")
         kind == "causal" && @test size(fit_results(model).cate_draws) == (80, 100)
         path = joinpath(mktempdir(), "w.bart")
@@ -97,10 +100,12 @@ end
         @test num_samples(model) == 100 && !use_missing_data(model) && event_level(model) === nothing
         s = model_summary(model)
         @test haskey(s, :conf_level)
+        @test summary_text(model) == read(joinpath(WRAPPERS, "summary_$(kind)_loaded.txt"), String)
         kind == "causal" && @test size(s.estimates) == (3, 4)
         @test occursin(kind, sprint(show, model))
         close(model)
         @test_throws ArgumentError model_summary(model)
+        @test_throws ArgumentError summary_text(model)
         @test sprint(show, model) == "BartWrapperModel (closed)"
         close(model)
     end

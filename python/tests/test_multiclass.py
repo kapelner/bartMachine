@@ -1,6 +1,7 @@
 """Multiclass classification against bindings/reference/multiclass: fitted with its data and settings each method gives the bytes of
 <method>.bart and the numbers of the "fit." lines; loaded, every other number of <method>_predictions.txt, exactly."""
 import pickle
+import re
 
 import numpy as np
 import pytest
@@ -85,6 +86,17 @@ def test_loading_gives_every_number_of_the_reference(method):
         assert model.predict(first(), num_threads=threads).ravel(order="F").tolist() == want["probabilities.mean"]
         assert model.posterior(first(), num_threads=threads).ravel(order="F").tolist() == want["probabilities.draws"]
         assert model.credible_intervals(first(), conf_level=0.95, num_threads=threads).ravel(order="F").tolist() == want["credible_intervals"]
+
+
+def test_the_summary_is_rs(method):
+    """R's print(model) of the fit (the build time masked) and of the file loaded, line for line"""
+    def masked(text):
+        return re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)
+
+    model = fit(method)
+    assert masked(model.summary()) == masked((FOLDER / f"summary_{method}_fit.txt").read_text())
+    assert str(model) == model.summary()
+    assert bartmachine.load(FOLDER / f"{method}.bart").summary() == (FOLDER / f"summary_{method}_loaded.txt").read_text()
 
 
 def test_what_a_model_holds(method):

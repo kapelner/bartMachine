@@ -72,6 +72,7 @@ LONG = {
 }
 FAST = {
     "bart_errors_cpp": "one pass over the responses",
+    "bart_heteroskedasticity_cpp": "one least-squares fit of n rows and p + 1 columns (QR), and one of 3 columns",
     "bart_multiclass_errors_cpp": "one pass over the probabilities",
     "bart_random_folds_cpp": "one pass over the records",
     "bart_settings_cpp": "checks of a few numbers",

@@ -21,7 +21,7 @@ pub enum VarianceEstimate {
 /// ```
 /// use bartmachine::Options;
 /// let options = Options::new().num_trees(100).num_chains(4).seed(1);
-/// assert_eq!((options.num_trees, options.num_samples), (100, 1000));
+/// assert_eq!((options.num_trees, options.num_chains), (100, 4));
 /// ```
 ///
 /// **Reproducible models.** With a [`seed`](Options::seed) *and* [`num_chains`](Options::num_chains) the model is the same on any machine and for any
@@ -33,7 +33,7 @@ pub struct Options {
     pub num_trees: usize,
     /// The first iterations of every chain, which are thrown away. Large data and data with many predictors may need more than the default.
     pub num_burn_in: usize,
-    /// The posterior draws that are kept, over all chains
+    /// The posterior draws that are kept, over all chains. 0 (the default): 1500 for binary classification with a sampled k, else 1000.
     pub num_samples: usize,
     /// The prior of the trees: a node at depth d is split with probability alpha (1 + d)^-beta.
     pub alpha: f64,

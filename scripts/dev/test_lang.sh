@@ -9,6 +9,7 @@
 #   LANG   python julia javascript matlab java csharp ruby rust go php swift erlang stata, or all
 #   BARTMACHINE_USE_MATLAB=1   test matlab/ with MATLAB instead of Octave
 #   KEEP=1                     keep the work directory (its path is printed)
+{  # the whole script is one block, so bash reads all of it before running: editing the file during a run cannot change that run
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 slot="$root/scripts/dev/compute_slot.sh"
@@ -168,3 +169,4 @@ for lang in "${langs[@]}"; do
   if [ "${KEEP:-0}" = 1 ] || [ "$status" = fail ]; then echo "work directory kept: $w"; else rm -rf "$w"; fi
 done
 if [ $failed = 0 ]; then echo "RESULT test-lang ok$summary"; else echo "RESULT test-lang fail$summary"; exit 1; fi
+}

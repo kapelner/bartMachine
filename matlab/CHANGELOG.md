@@ -12,6 +12,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   the result's field `TreeCounts`, was `NumTrees`), and `'ProbRule'` in `predictClass` (was `'Threshold'`).
 - `summary(model, 'Labels', ..., 'ProbRule', ...)` and `disp(model)` (and typing its name): R's `summary()` / `print()` of a model, line for
   line, from the engine. The vignette shows it for R's summaries.
+- `summaryText(model)` of a `WrapperModel`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
+  `summary(model)` of a `MulticlassModel`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine; `disp(model)` shows them.
 - `bartmachine.fitArray(X, y, numModels, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = numModels)`, the fit and the engine's
   replicates, bit for bit; with `averagePrediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `bartmachine.averagePrediction(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a

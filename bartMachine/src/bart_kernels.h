@@ -67,7 +67,8 @@ constexpr int BLOCK = 64;
 
 // The version in use
 const Kernels& kernels();
-// The names of the versions that this processor can run, the best one last ("scalar" and "vector" always, "avx2")
+// The names of the versions that this processor can run, the best one last ("scalar" and "vector" always, "avx2" where the processor has
+// AVX2 and FMA, except in builds by GCC on 64-bit Windows: GCC bug 54412, see bart_kernels.cpp)
 std::vector<std::string> kernel_names();
 // Uses the version of that name from now on (for tests and benchmarks); false if this processor cannot run it
 bool use_kernels(const std::string& name);

@@ -239,6 +239,23 @@ final class MulticlassModel
     }
 
     /**
+     * The text R's summary() and print() show for the model, line for line: the method, the order of the classes or the reference class and the
+     * mean covariance of the utilities, the size of the training data, how long the build took and the in-sample confusion matrix. A model that was
+     * loaded does not keep its training data, so its text says so, as in R.
+     *
+     * @return string the text, ending in a newline
+     */
+    public function summary(): string
+    {
+        $model = $this->handle();
+        $size = $this->ffi->new('size_t');
+        Native::check($this->ffi->bart_multiclass_summary($model, null, FFI::addr($size)));
+        $buffer = $this->ffi->new('char[' . max(1, $size->cdata) . ']');
+        Native::check($this->ffi->bart_multiclass_summary($model, $buffer, FFI::addr($size)));
+        return FFI::string($buffer, $size->cdata - 1);
+    }
+
+    /**
      * What fitting gives (none after loading): p_hat_train (n x K), counts (K x K, actual by predicted), misclassified, brier, log_loss of the
      * in-sample probabilities, num_leaves_1, ... per forest and, for the probit, sigma22.
      */

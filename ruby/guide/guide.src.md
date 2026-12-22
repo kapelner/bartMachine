@@ -75,7 +75,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 |---|---|
 | `num_trees` | trees in the sum |
 | `num_burn_in` | first iterations of every chain, which are dropped |
-| `num_samples` | posterior draws that are kept, in all chains together |
+| `num_samples` | posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000 |
 | `alpha`, `beta` | the prior probability that a node at depth d is split is alpha (1 + d)^(-beta) |
 | `k` | shrinkage of the leaf values: larger is smoother |
 | `q`, `nu` | the prior of sigma^2: the quantile at which the estimate from the data is put, and its degrees of freedom (regression) |
@@ -140,6 +140,13 @@ values of `num_burn_in`, or use `num_warm_start: 10`, which starts the chains fr
 ```ruby
 p model.convergence
 puts format("sigma^2: mean %.2f over %d draws", model.sigsqs.sum / model.sigsqs.size, model.sigsqs.size)
+```
+
+`convergence_diagnostics` is R's `bart_machine_convergence_diagnostics()`: R-hat, effective sample sizes and Geweke z-scores of sigma^2, the
+number of leaves and f(x) at rows of the training data (which a model does not keep, so they are given), and `puts` prints R's text.
+
+```ruby
+puts model.convergence_diagnostics(x_train, num_rows: 20)
 ```
 
 ### Plots
@@ -245,6 +252,14 @@ real model is compared with the fits of the permuted ones (R: `cov_importance_te
   test_result = BartMachine.permutation_test(x_train, y[train], columns, num_permutations: 39, num_trees: 20, **small)
   puts format("%-28s pseudo R^2 %.3f, p-value %.3f", Array(columns).join(" "), test_result.fit, test_result.p_value)
 end
+```
+
+With `stop_alpha:` the test stops as soon as the p-value cannot fall below it (R's early stop). `linearity_test` (R's) asks whether y
+depends on x beyond a linear model: it tests all columns on the residuals of the least-squares regression.
+
+```ruby
+linear = BartMachine.linearity_test(x_train, y[train], num_permutations: 39, stop_alpha: 0.05, num_trees: 20, **small)
+puts format("linearity test: p-value %.3f after %d permutations", linear.p_value, linear.permuted_fits.size)
 ```
 
 Variable selection (Bleich et al. 2014) compares each feature's share of the splits with its shares when the response is permuted, by three rules

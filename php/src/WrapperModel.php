@@ -298,6 +298,19 @@ final class WrapperModel
     }
 
     /**
+     * The text R's print() shows for the model (and summary() for a causal one), line for line, ending in a newline. summary() gives the numbers.
+     */
+    public function summaryText(): string
+    {
+        $model = $this->handle();
+        $size = $this->ffi->new('size_t');
+        Native::check($this->ffi->bart_wrapper_summary_text($model, null, FFI::addr($size)));
+        $buffer = $this->ffi->new('char[' . max(1, $size->cdata) . ']');
+        Native::check($this->ffi->bart_wrapper_summary_text($model, $buffer, FFI::addr($size)));
+        return FFI::string($buffer, $size->cdata - 1);
+    }
+
+    /**
      * What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time
      * records ("record_subject", from 0, "record_time", "record_y", ...). None after loading, and none for a hurdle model.
      */

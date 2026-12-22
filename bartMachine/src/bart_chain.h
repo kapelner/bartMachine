@@ -191,6 +191,10 @@ class Chain {
   void set_sums(Node* node, bool known);
   void sample_sigsq();
   void sample_leaf_variance();
+  void move_level_and_scale();
+  double ln_probit_likelihood(const double* fit, double scale, double shift) const;
+  template <class LnDensity>
+  double slice_step(double width, const LnDensity& ln_density);
   void start_sparse_prior();
   void sample_split_probabilities();
   void sample_failed_picks(Node* node);

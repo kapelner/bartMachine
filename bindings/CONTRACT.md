@@ -45,11 +45,13 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
    curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions). Results are named arrays: read
    them once, by name, into the language's own types (a data frame or table where the language has one, else a record of arrays), and keep R's names
    where R has them. Save and load as for item 5: version 3 of the file, which R also reads; loading any file first asks `bart_kind_of()`, so that one
-   `load` function of the package returns the right kind of model.
+   `load` function of the package returns the right kind of model. The text of R's `print()` (`bart_wrapper_summary_text()`) is `summary_text` in the
+   language's casing, and what printing the model shows where the plain model's summary is.
 
 10. Multiclass classification (`bart::Multiclass`, `bart_fit_multiclass()` and `bart_multiclass_*()`): a response with more than two class labels makes a
     multiclass model, as in R, with the method (probit_independent by default), class order and reference class as options. It gives the class
-    probabilities (means and draws), their credible intervals, the predicted class, and the in-sample errors. The file stores the class labels.
+    probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). The file stores the class
+    labels.
 
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.
@@ -58,7 +60,8 @@ belongs to the thread; no exception may leave a callback into C; matrices are co
 
 The package's own test tool runs them. They include: both reference models (`reference/README.md`), bit for bit, with no tolerance; that `model.bart` loads and predicts the same,
 and so does `model_v1.bart` (the version 1 file of 2.2); that saving gives the same bytes (`model.bart`, version 2); the five models of
-`reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly); 1 and 4 threads give the same; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
+`reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
+printed summary of `summary_*.txt`, the build time masked); 1 and 4 threads give the same; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
 ## The guide

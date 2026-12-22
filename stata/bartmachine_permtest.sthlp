@@ -15,12 +15,13 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_permtest} [{it:predictors}] {ifin} [{cmd:,} {opt permutations(#)} {it:options}]
+{cmd:bartmachine_permtest} [{it:predictors}] {ifin} [{cmd:,} {opt permutations(#)} {opt stopalpha(#)} {it:options}]
 
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
 {synopt:{opt permutations(#)}}number of permutations; default of the Python package: 100{p_end}
+{synopt:{opt stopalpha(#)}}stop early once so many permuted models fit at least as well that the p-value cannot fall below this (R's stop_alpha; the sequential p-value of Besag and Clifford 1991); by default no early stop{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
 {synopt:{it:options of the models}}any option of {helpb bartmachine} for the sampler, the prior and the splits, to change those of the fit{p_end}
@@ -60,7 +61,7 @@ Not run in Stata (see the note at the top).{p_end}
 {p2col 5 24 28 2: Scalars}{p_end}
 {synopt:{cmd:r(p)}}p-value{p_end}
 {synopt:{cmd:r(fit)}}fit of the model of the data{p_end}
-{synopt:{cmd:r(num_permutations)}}number of permutations{p_end}
+{synopt:{cmd:r(num_permutations)}}number of permutations done{p_end}
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:r(tested)}}the predictors tested; empty: all{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}

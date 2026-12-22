@@ -50,7 +50,7 @@ export interface ModelOptions {
   numTrees?: number | null;
   /** First iterations of every chain, which are dropped */
   numBurnIn?: number | null;
-  /** Posterior draws that are kept, in all chains together */
+  /** Posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000 */
   numSamples?: number | null;
   /** Base of the prior probability that a node is split */
   alpha?: number | null;
@@ -298,6 +298,12 @@ export class MulticlassModel {
   readonly referenceClass: Label | null;
   /** What only fitting gives (empty after loading): p_hat_train, counts, misclassified, brier, log_loss, num_leaves_<f>, sigma22 (probit) */
   fitResults(): Results;
+  /**
+   * R's `summary()` (and `print()`) of the model, line for line: the method, the order of the classes or the reference class and the mean covariance
+   * of the utilities, the size of the training data, the time it took and the in-sample confusion matrix. A loaded model has no in-sample
+   * information, as in R.
+   */
+  summary(): string;
   /** probit: the covariance of the utilities of every kept draw ((K - 1) x (K - 1) x numSamples); else empty */
   covariances(): Float64Array;
   /** The posterior mean probability of each class: rows x classes */
@@ -399,6 +405,8 @@ export class WrapperModel {
   readonly confLevel: number;
   /** What the file holds besides the forests: what R's print() and $estimates show (estimates, the grid of times, counts, settings) */
   summary(): Results;
+  /** R's `print()` of the model (and `summary()` of a causal one), line for line */
+  summaryText(): string;
   /**
    * What only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws, cate_mean, cate_sd, cate_lower, cate_upper, mu_0,
    * mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity. Survival and recurrent: the person-time records record_subject (from 0), record_time

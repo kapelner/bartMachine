@@ -10,6 +10,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   positional list and the result's member, was `num_trees`), and `prob_rule:` in `predict_class` (was `threshold:`).
 - `Model#summary(labels: nil, prob_rule: 0.5)`, and `to_s`, so `puts model` prints R's `summary()` / `print()` of a model, line for line, from the
   engine (`inspect` stays one line). The vignette shows it for R's summaries.
+- `WrapperModel#summary_text`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
+  `MulticlassModel#summary`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine; `puts model` prints them.
 - `BartMachine.fit_array(x, y, num_models = 10, ...)`: R's `bartMachineArr(bartMachine(x, y, ...), R = num_models)`, the fit and the engine's
   replicates, bit for bit; with `average_prediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `BartMachine.average_prediction(models, x)`: the average of the predictions of several models, by the engine (R's `predict()` of a
@@ -25,6 +27,15 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   and `fit_multiclass` with `method:` (`probit_independent`, the default; `sequential`, `probit`), `class_order:`, `reference_class:`,
   `gamma_variance:`, `phi_df:`, `phi_scale:`, `num_mc:`; probabilities, their draws and intervals, `predict_class`, `fit_results`, `errors`,
   `covariances`, Marshal. The file holds the labels of the classes.
+- `Model#convergence_diagnostics(x = nil, num_rows:, rows:, rhat_threshold: 1.01, geweke_frac1: 0.1, geweke_frac2: 0.5, geweke_z_threshold: 1.96)`:
+  R's `bart_machine_convergence_diagnostics()` (R-hat, bulk and tail ESS, Geweke z of sigma^2, k, the number of leaves and f(x) at rows of the
+  training data, rows numbered from 1 as in R), a `ConvergenceDiagnostics` whose `to_s` / `text(max_rows_shown: 10)` is R's `print()`.
+- `stop_alpha:` in `permutation_test` (R's early stop, the sequential p-value of Besag and Clifford); `BartMachine.linearity_test(x, y)` (R's
+  `linearity_test()`), `BartMachine.ols_residuals(x, y)` and `BartMachine.model_matrix(x, **options)` (R's `dummify_data()`: the matrix and the
+  names of its features).
+- The nodes: `Model#leaves(x)`, `#same_leaf(x_train, x_new = nil)` (R's `node_prediction_training_data_indices()`), `#projection_weights(x_train,
+  x_new = nil)` (R's `get_projection_weights()`) and `#node_table(sample = 0, x_train = nil)` (R's `extract_raw_node_data()`, sample from 0), with
+  the option `keep_leaf_y_avg:` (the posterior means of the leaves; it changes no draw).
 - `sample_k:` takes -1 (the engine's new default: for classification only), 0 or 1 as well as true and false; `sparse` is on by default (engine 2.3.0).
 
 - The models built on the fits of bartMachine 2.3.0: `BartMachine.fit_causal`, `fit_survival`, `fit_competing_risks`, `fit_recurrent` and

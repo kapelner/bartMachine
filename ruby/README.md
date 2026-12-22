@@ -43,6 +43,8 @@ parallel (`brew install libomp` on macOS; without it everything runs on one thre
 | `Model#summary`, `#to_s` (`puts model`) | R's `summary()` / `print()` of a model, line for line (`inspect` stays one line) |
 | `BartMachine.regression_errors`, `.classification_errors`, `.average_prediction`, `.fit_array` | R's errors, the average of several models, R's `bartMachineArr` |
 | `BartMachine.cross_validate`, `.permutation_test`, `.select_variables`, `.var_importance`, `.interactions`, `.rmse_by_num_trees` | many models |
+| `Model#convergence_diagnostics`, `BartMachine.linearity_test`, `.ols_residuals`, `.model_matrix` | R's convergence diagnostics (`puts` prints R's text), linearity test and model matrix |
+| `Model#leaves`, `#same_leaf`, `#projection_weights`, `#node_table` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
 | `BartMachine.fit_multiclass`, `MulticlassModel` | three or more classes (`fit` makes one when y has more than two) |
 | `BartMachine.fit_causal`, `.fit_survival`, `.fit_competing_risks`, `.fit_recurrent`, `.fit_hurdle` | the models built on the fits (below) |

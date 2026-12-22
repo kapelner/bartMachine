@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kapelner\BartMachine\Tests;
+
+use Kapelner\BartMachine\ConvergenceDiagnostics;
+use Kapelner\BartMachine\Model;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/** R's bart_machine_convergence_diagnostics() and its print() of the reference models (make_convergence_reference.R), number for number. */
+final class ConvergenceTest extends TestCase
+{
+    private static function check(Reference $r, string $name, ConvergenceDiagnostics $d): void
+    {
+        $values = NodesTest::numbersOf("{$r->directory}/convergence_{$name}_values.txt");
+        $names = $d->values->names();
+        sort($names);
+        $expected = array_keys($values);
+        sort($expected);
+        self::assertSame($expected, $names, $name);
+        foreach ($values as $key => $numbers) {
+            NodesTest::same($values, $key, $d->values->values($key));
+        }
+        self::assertSame((string) file_get_contents("{$r->directory}/convergence_$name.txt"), $d->text, $name);
+        self::assertSame($d->text, (string) $d);
+    }
+
+    public static function names(): array
+    {
+        return [['regression'], ['classification']];
+    }
+
+    #[DataProvider('names')]
+    public function testTheDiagnosticsAreRs(string $kind): void
+    {
+        $r = new Reference($kind);
+        $model = $r->fit(1);
+        self::check($r, 'fit', $model->convergenceDiagnostics($r->data, numThreads: 2));
+        if ($kind === 'regression') {
+            self::check($r, 'rows', $model->convergenceDiagnostics($r->data, rows: [5, 1, 60, 22, 37], rhatThreshold: 1.05, gewekeFrac1: 0.2,
+                gewekeFrac2: 0.4, gewekeZThreshold: 1.0, maxRowsShown: 1));
+            $three = Model::fit($r->data, $r->response, $r->options->with(numChains: 3, thin: 2, dispersedStarts: true), 2);
+            self::check($r, 'uneven', $three->convergenceDiagnostics($r->data, numRows: 7));
+        }
+        self::check($r, 'loaded', Model::load("{$r->directory}/model.bart")->convergenceDiagnostics());
+        $this->expectException(\InvalidArgumentException::class);
+        $model->convergenceDiagnostics($r->data, rows: [61]);
+    }
+}

@@ -75,7 +75,7 @@ final class ReferenceTest extends TestCase
         return [['regression'], ['classification']];
     }
 
-    private static function masked(string $text): string
+    public static function masked(string $text): string
     {
         return (string) preg_replace('/built in [0-9.]+ (secs|mins)/', 'built in TIME', $text);
     }

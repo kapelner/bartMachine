@@ -120,6 +120,7 @@ fitted_bytes_test_() ->
              {ok, W} = fit(D, H, Kind, 1),
              ?assertEqual(Kind, bartmachine:kind(W)),
              ?assert(bartmachine:to_binary(W) =:= {ok, bytes(Kind)}),
+             ?assertEqual(file:read_file(file(["wrappers", "summary_" ++ atom_to_list(Kind) ++ "_fit.txt"])), bartmachine:summary(W)),
              {ok, Fitted} = bartmachine:fit_results(W),
              ?assertEqual(Kind =:= hurdle, map_size(Fitted) =:= 0)
          end || Kind <- kinds()],
@@ -150,6 +151,8 @@ loaded_predictions_test_() ->
              ?assertEqual(maps:get(Kind, Roles), [Name || {Name, 10} <- R]),
              ?assertEqual([<<"x1">>, <<"x2">>, <<"g_a">>, <<"g_b">>, <<"g_c">>], F),
              ?assertEqual([{<<"x1">>, []}, {<<"x2">>, []}, {<<"g">>, [<<"a">>, <<"b">>, <<"c">>]}], C),
+             ?assertEqual(file:read_file(file(["wrappers", "summary_" ++ atom_to_list(Kind) ++ "_loaded.txt"])), bartmachine:summary(W)),
+             ?assertMatch({error, {invalid, _}}, bartmachine:summary(W, #{prob_rule => 0.5})),
              {ok, S} = bartmachine:wrapper_summary(W),
              ?assert(maps:is_key(conf_level, S)),
              Kind =:= causal andalso ?assertEqual([4, 4, 4], [length(Row) || Row <- maps:get(estimates, S)])

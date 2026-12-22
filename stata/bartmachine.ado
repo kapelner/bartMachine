@@ -148,17 +148,15 @@ program define Display
         display as text "note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples()."
     }
     display as text "Model " as result "`e(model_name)'" as text " is in memory (engine `e(engine_version)'); see {help bartmachine} for what can be done with it."
-    * the summary() of R (what its print() shows) of a regression or a classification of two classes, from the engine: settings, size, time,
-    * sigma^2, R-hat and the in-sample errors or the confusion matrix (with the threshold of probrule())
-    if !(e(num_classes) >= 3 & e(num_classes) < .) {
-        local bm_model `"`e(model_name)'"'
-        local bm_probrule `probrule'
-        local bm_rc 198
-        LoadPython
-        python: bartmachine_stata.run("summary")
-        if "`bm_rc'" != "0" {
-            exit `bm_rc'
-        }
+    * the summary() of R (what its print() shows), from the engine: settings, size, time, sigma^2, R-hat and the in-sample errors or the confusion
+    * matrix (for two classes with the threshold of probrule())
+    local bm_model `"`e(model_name)'"'
+    local bm_probrule `probrule'
+    local bm_rc 198
+    LoadPython
+    python: bartmachine_stata.run("summary")
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
     }
 end
 

@@ -13,7 +13,9 @@
 #' @param num_trees The number of trees to be grown in the sum-of-trees model.
 #' @param num_burn_in Number of MCMC samples to be discarded as ``burn-in''. Large or sparse problems may need many more
 #'   than the default; see the section ``Length of the burn-in'' below.
-#' @param num_samples Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.
+#' @param num_samples Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}. Default (\code{NULL}, since version 2.3.0): 1500 for binary
+#'   classification with a sampled \code{k} (\code{sample_k}, the default there), whose draws are more autocorrelated, so that the effective number of draws of
+#'   \eqn{f(x)} is about that of 1000 draws with a fixed \code{k}; 1000 for all other models. A longer burn-in did not have that effect.
 #' @param alpha Base hyperparameter in tree prior for whether a node is nonterminal or not.
 #' @param beta Power hyperparameter in tree prior for whether a node is nonterminal or not.
 #' @param k For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.
@@ -125,7 +127,8 @@
 #'   package stochtree, where \eqn{m} is \code{num_trees}. For classification (since version 2.3.0) its mean is the variance of the leaf values that \code{k} sets,
 #'   \eqn{9/(k^2 m)}{9 / (k^2 m)} (rate \eqn{18/(k^2 m)}{18 / (k^2 m)}, \eqn{4.5/m} at \code{k = 2}); stochtree's rate \eqn{1/m} shrank the trees too much where few of many predictors
 #'   matter (credible intervals of the probabilities covered 0.86 instead of 0.98 with 300 predictors and 250 records). The draws are in \code{fit$ks}, a matrix like \code{fit$sigsqs}; \code{summary} gives their mean, and
-#'   \code{\link{bart_machine_convergence_diagnostics}} how well they mix, which is often not very well, although the predictions do. Default (\code{NULL}, since version 2.3.0): \code{TRUE} for
+#'   \code{\link{bart_machine_convergence_diagnostics}} how well they mix. \code{k} mixes more slowly than the predictions; since version 2.3.0 models for binary classification also move \code{k} together with
+#'   all leaf values, with the latent responses integrated out, which gives it several times as many effective draws. Default (\code{NULL}, since version 2.3.0): \code{TRUE} for
 #'   binary classification, where in the package's calibration study it lowered the Brier score on real data, and \code{FALSE} (\code{k} is fixed) for regression, where it made no difference,
 #'   and for multiclass and ordinal models, for which it was not studied. Before 2.3.0 the default was \code{FALSE}.
 #'
@@ -374,7 +377,7 @@ bartMachine = function(
 	Xy = NULL, 
     num_trees = 50, #found many times to not get better after this value... so let it be the default, it's faster too 
     num_burn_in = 250, 
-    num_samples = 1000, 
+    num_samples = NULL, 
     alpha = 0.95,
     beta = 2,
     k = 2,
@@ -427,7 +430,7 @@ bartMachine = function(
   assert_data_frame(Xy, null.ok = TRUE)
   assert_int(num_trees, lower = 1)
   assert_int(num_burn_in, lower = 0)
-  assert_int(num_samples, lower = 1)
+  assert_int(num_samples, lower = 1, null.ok = TRUE)
   assert_number(alpha, lower = 0, upper = 1)
   assert_number(beta, lower = 0)
   assert_number(k, lower = .Machine$double.eps)

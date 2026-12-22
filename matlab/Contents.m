@@ -25,6 +25,7 @@
 % Methods of a model (help bartmachine.BartMachine)
 %   predict, predictClass, posterior, credibleIntervals, predictionIntervals, partialDependence
 %   sigsqs, splitCounts, inclusionProportions, interactionCounts, convergence, treeDepths, treeNumNodes, samplerRecord
+%   convergenceDiagnostics (a bartmachine.ConvergenceDiagnostics, shown as R's print()), leaves, sameLeaf, projectionWeights, nodeTable
 %   toBytes, save, delete
 %   plotConvergenceDiagnostics, plotErrorAssumptions, plotYVsYhat, plotSigsqsHistogram, plotPartialDependence
 %
@@ -34,7 +35,10 @@
 %   bartmachine.crossValidate     - out-of-fold predictions over a grid of hyperparameters
 %   bartmachine.regressionErrors  - L1, L2, RMSE and pseudo R^2 of predictions, as R's
 %   bartmachine.classificationErrors - counts, misclassification, Brier score and log loss of probabilities, as R's
-%   bartmachine.permutationTest   - tests whether columns matter
+%   bartmachine.permutationTest   - tests whether columns matter ('StopAlpha' stops early)
+%   bartmachine.linearityTest     - tests whether y depends on X beyond a linear model (R's linearity_test)
+%   bartmachine.olsResiduals      - the residuals of the least-squares regression of y on X
+%   bartmachine.modelMatrix       - the matrix the trees split on and the names of its columns (R's dummify_data)
 %   bartmachine.selectVariables   - chooses the features that matter
 %   bartmachine.varImportance     - the share of the splits of each feature, over several models
 %   bartmachine.interactions      - how often pairs of features interact

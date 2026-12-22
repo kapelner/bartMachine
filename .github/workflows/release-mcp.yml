@@ -1,0 +1,167 @@
+# Builds and tests the MCP servers in Python and JavaScript (mcp/python, mcp/javascript): the wheel and sdist of the PyPI package bartmachine-mcp, the
+# tarball of the npm package bartmachine-mcp, and the one-click extensions for Claude Desktop (.mcpb).
+#
+#   workflow_dispatch      build and test only
+#   tag mcp-vX.Y.Z         also publish: to PyPI and npm by trusted publishing, and the extensions as assets of a GitHub release. The tag must be the
+#                          version of mcp/python/src/bartmachine_mcp/__init__.py, which the manifests share (mcp/python/tests/test_units.py)
+#
+# The Python server depends on bartmachine from PyPI, so the package must be published first (python-v2.3.0): until then only the tests, which compile
+# python/, can pass. The npm package carries the WebAssembly build and does not need the package bartmachine on npm.
+#
+# Maintainer setup, once: on PyPI a pending trusted publisher (project bartmachine-mcp, workflow release-mcp.yml, environment pypi). npm has no pending
+# trusted publishers: publish the artifact npm-tarball of a run by hand the first time (npm publish bartmachine-mcp-X.Y.Z.tgz), then set the trusted
+# publisher (workflow release-mcp.yml, environment npm) and the repository variable NPM_MCP_TRUSTED_PUBLISHING to 'true'. Then mcp/README.md, "Publishing".
+name: release-mcp
+
+on:
+  push:
+    tags: ['mcp-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-mcp-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v7
+
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mcp/python/src/bartmachine_mcp/__init__.py)
+          [ "$GITHUB_REF_NAME" = "mcp-v$version" ] || { echo "::error::the tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+
+      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng; jsonlite and the others are for the R server
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - run: Rscript -e 'install.packages(c("Rcpp", "RcppEigen", "BH", "dqrng", "ggplot2", "checkmate", "matrixStats", "jsonlite"))'
+
+      # the version with which release-js.yml builds the package bartmachine
+      - uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 3.1.69
+      - name: Build the WebAssembly engine
+        run: python3 bindings/vendor.py javascript/engine && JOBS=4 bash javascript/scripts/build_wasm.sh
+
+      - name: Install the R package
+        run: |
+          mkdir "$RUNNER_TEMP/lib"
+          scripts/dev/install_private.sh "$RUNNER_TEMP/lib"
+          echo "R_LIBS=$RUNNER_TEMP/lib" >> "$GITHUB_ENV"
+      - name: Test the servers in R, Python and JavaScript, and against each other
+        run: |
+          mcp/test_servers.sh | tee "$RUNNER_TEMP/test.log"
+          # here a skipped server is a failure
+          grep -q '^RESULT mcp-test ok r=ok python=ok javascript=ok same-answers=ok$' "$RUNNER_TEMP/test.log"
+
+      - name: Build the packages and the extensions
+        run: |
+          uv build -o pypi mcp/python && rm -f pypi/.gitignore
+          mkdir npm && (cd mcp/javascript && npm pack --pack-destination ../../npm)
+          python3 mcp/build_mcpb.py mcpb
+          npx -y @anthropic-ai/mcpb validate mcp/python/manifest.json
+          npx -y @anthropic-ai/mcpb validate mcp/javascript/manifest.json
+          sha256sum pypi/* npm/* mcpb/*
+
+      - name: Test the npm tarball and the JavaScript extension as they are installed
+        run: |
+          mkdir "$RUNNER_TEMP/user" "$RUNNER_TEMP/extension"
+          (cd "$RUNNER_TEMP/user" && npm init -y > /dev/null && npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/npm/*.tgz)
+          python3 mcp/test_server.py "$RUNNER_TEMP/user/node_modules/.bin/bartmachine-mcp"
+          (cd "$RUNNER_TEMP/extension" && unzip -q "$GITHUB_WORKSPACE"/mcpb/bartmachine-javascript-*.mcpb)
+          python3 mcp/test_server.py node "$RUNNER_TEMP/extension/bin/bartmachine-mcp.js"
+
+      - uses: actions/upload-artifact@v7
+        with: { name: pypi, path: pypi, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { name: npm-tarball, path: npm, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { name: mcpb, path: mcpb, if-no-files-found: error }
+
+  # the server on the other platforms: the npm package is the same file everywhere
+  javascript:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: mcp
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v8
+        with: { name: npm-tarball, path: npm }
+      - run: |
+          npm init -y > /dev/null && npm install --no-audit --no-fund ./npm/*.tgz
+          python mcp/test_server.py node node_modules/bartmachine-mcp/bin/bartmachine-mcp.js
+
+  pypi:
+    needs: [build, javascript]
+    if: startsWith(github.ref, 'refs/tags/mcp-v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/bartmachine-mcp/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: pypi, path: dist }
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  npm:
+    needs: [build, javascript]
+    if: startsWith(github.ref, 'refs/tags/mcp-v') && vars.NPM_MCP_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/bartmachine-mcp
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm install -g npm@latest && npm --version
+      - uses: actions/download-artifact@v8
+        with: { name: npm-tarball, path: npm }
+      - run: npm publish --access public npm/*.tgz
+
+  extensions:
+    needs: [build, javascript]
+    if: startsWith(github.ref, 'refs/tags/mcp-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: mcpb, path: mcpb }
+      - run: gh release create "$GITHUB_REF_NAME" mcpb/*.mcpb --repo "$GITHUB_REPOSITORY" --title "bartMachine MCP servers ${GITHUB_REF_NAME#mcp-v}" --notes "The MCP servers in Python and JavaScript. Claude Desktop - open a .mcpb file to install it (bartmachine-javascript works without anything else). Setup of every client - mcp/README.md." --latest=false
+        env:
+          GH_TOKEN: ${{ github.token }}

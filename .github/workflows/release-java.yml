@@ -63,13 +63,15 @@ jobs:
           server-id: central
           server-username: MAVEN_CENTRAL_USERNAME
           server-password: MAVEN_CENTRAL_PASSWORD
-      - name: the tag is the POM's version
+      - name: the tag is the POM's version, of the engine's major.minor
         working-directory: java
         run: |
           tag=${GITHUB_REF_NAME#java-v}
           pom=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
           echo "tag $GITHUB_REF_NAME, pom.xml $pom"
           if [ "$tag" != "$pom" ]; then echo "::error::the tag says $tag but java/pom.xml says $pom"; exit 1; fi
+          engine=$(sed -n 's/^Version: *//p' ../bartMachine/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
+          if [ "${pom%.*}" != "${engine%.*}" ]; then echo "::error::java/pom.xml has $pom, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
           grep -qF "$pom" CHANGELOG.md || { echo "::error::java/CHANGELOG.md does not mention $pom"; exit 1; }
       - uses: actions/download-artifact@v8
         with:
@@ -92,6 +94,12 @@ jobs:
           jar=target/bartmachine-${GITHUB_REF_NAME#java-v}.jar
           unzip -l "$jar" | grep 'bartmachine/native/'
           test "$(unzip -l "$jar" | grep -cE 'bartmachine/native/[^/]+/(libbart\.so|libbart\.dylib|bart\.dll)$')" = 5
+      # the jar just deployed, as a user gets it (its own Linux x86-64 library, no Maven), against the reference model's predictions (==).
+      # The deployment is not public until Publish on the portal: if this fails, press Drop there instead.
+      - name: the deployed jar reproduces the reference model
+        run: |
+          java --enable-native-access=ALL-UNNAMED -cp "java/target/bartmachine-${GITHUB_REF_NAME#java-v}.jar" \
+            scripts/install_all_language_packages_checks/Consumer.java bindings/reference/regression
       - uses: actions/upload-artifact@v7
         with:
           name: java-release

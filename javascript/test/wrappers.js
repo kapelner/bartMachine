@@ -90,6 +90,14 @@ export function wrapperSuite(name, bart, { threaded }) {
         for (const key of Object.keys(want)) assert.deepEqual(got[key], want[key], key); // exact: no tolerance
         assert.deepEqual(labelled(await predictions(model, kind, many)), got);
       });
+      test(`the printed summary of ${kind} is R's`, async () => {
+        const file = (which) => readFileSync(join(FOLDER, `summary_${kind}_${which}.txt`), "utf8");
+        assert.equal((await fit(kind)).summaryText(), file("fit"));
+        const loaded = bart.fromBytes(new Uint8Array(reference));
+        assert.equal(loaded.summaryText(), file("loaded"));
+        loaded.free();
+        assert.throws(() => loaded.summaryText(), /freed/);
+      });
       test(`what a ${kind} model holds`, async () => {
         const model = await fit(kind);
         const roles = { causal: ["outcome", "propensity"], survival: ["event_1"], competing_risks: ["event_1", "event_2"], recurrent: ["intensity"], hurdle: ["zero", "positive"] }[kind];

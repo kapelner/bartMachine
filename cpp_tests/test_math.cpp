@@ -104,3 +104,14 @@ TEST_CASE("quantiles are not fused multiply-adds, so they have the same bits in 
   }
   CHECK(checked == 8000);
 }
+
+TEST_CASE("chisq_upper_tail gives R's pchisq(lower.tail = FALSE), also for tiny p-values") {
+  CHECK_THAT(bart::chisq_upper_tail(3.841458820694124, 1), WithinRel(4.9999999999999982e-02, 1e-12));
+  CHECK_THAT(bart::chisq_upper_tail(10, 2), WithinRel(6.7379469990854670e-03, 1e-12));
+  CHECK_THAT(bart::chisq_upper_tail(100, 10), WithinRel(5.4497019829205302e-17, 1e-10));
+  CHECK_THAT(bart::chisq_upper_tail(0.5, 7), WithinRel(9.9944648139042513e-01, 1e-12));
+  CHECK_THAT(bart::chisq_upper_tail(2, 0.5), WithinRel(6.7921132010108937e-02, 1e-12));
+  CHECK(bart::chisq_upper_tail(0, 3) == 1);
+  CHECK(bart::chisq_upper_tail(std::numeric_limits<double>::infinity(), 3) == 0);
+  CHECK(std::isnan(bart::chisq_upper_tail(1, 0)));
+}

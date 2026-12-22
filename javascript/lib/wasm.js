@@ -69,6 +69,21 @@ class CoreModel {
   num_rows() {
     return this.#model.num_rows();
   }
+  convergence_diagnostics(...args) {
+    return job(() => this.#model.convergence_diagnostics(...args));
+  }
+  leaves(...args) {
+    return job(() => this.#model.leaves(...args));
+  }
+  same_leaf(...args) {
+    return job(() => this.#model.same_leaf(...args));
+  }
+  projection_weights(...args) {
+    return job(() => this.#model.projection_weights(...args));
+  }
+  node_table(...args) {
+    return job(() => this.#model.node_table(...args));
+  }
   raw() {
     return this.#model;
   }
@@ -91,6 +106,9 @@ class CoreWrapper {
   }
   summary() {
     return this.#model.summary();
+  }
+  summary_text() {
+    return unwrap(this.#model.summary_text());
   }
   fit_results() {
     return this.#model.fit_results();
@@ -129,6 +147,9 @@ class CoreMulticlass {
   }
   fit_results() {
     return this.#model.fit_results();
+  }
+  summary() {
+    return unwrap(this.#model.summary());
   }
   covariances() {
     return this.#model.covariances();
@@ -200,6 +221,10 @@ export function createWasmApi(module, io) {
     },
     deserialize_multiclass: (bytes) => new CoreMulticlass(unwrap(module.deserialize_multiclass(bytes))),
     multiclass_errors: (...args) => unwrap(module.multiclass_errors(...args)),
+    convergence_text: (results, maxRowsShown) => unwrap(module.convergence_text(results, maxRowsShown)),
+    ols_residuals: (table, y) => unwrap(module.ols_residuals(table, y)),
+    model_matrix: (...args) => unwrap(module.model_matrix(...args)),
+    permutation_stop_after: (stopAlpha, numPermutations) => unwrap(module.permutation_stop_after(stopAlpha, numPermutations)),
   };
   return createApi(core, io);
 }

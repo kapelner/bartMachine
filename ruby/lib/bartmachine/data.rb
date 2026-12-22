@@ -155,6 +155,16 @@ module BartMachine
       Core.reduce(values.pack("d*"), rows.size, rows.empty? ? 0 : rows.first.size, of_rows, mean, skip_nan).unpack("d*")
     end
 
+    # Column-major values (the first index fastest) as nested Arrays, [i][j][k]... for dimensions dims
+    def shaped(values, dims)
+      return values if dims.size == 1
+
+      return [] if dims[0].zero?
+      return Array.new(dims[0]) { shaped([], dims[1..]) } if values.empty?
+
+      values.each_slice(dims[0]).to_a.transpose.map { |v| shaped(v, dims[1..]) }
+    end
+
     # Column-major numbers as an Array of rows
     def matrix(packed, rows, format = "d*")
       values = packed.unpack(format)

@@ -143,6 +143,7 @@ ENGINE_OPTIONS = {
     "seed": ("seed", "int"),
     "covpriorvec": ("cov_prior_vec", "reals"),
     "interactionconstraints": ("interaction_constraints", "groups"),
+    "keepleafyavg": ("keep_leaf_y_avg", "flag"),
 }
 # Options of every command that computes
 COMMON_OPTIONS = {"threads": "int", "nolog": "flag", "log": "flag"}
@@ -1159,9 +1160,9 @@ def select():
 
 
 def permtest():
-    """bartmachine_permtest [varlist] [if] [in] [, permutations(#) options]"""
+    """bartmachine_permtest [varlist] [if] [in] [, permutations(#) stopalpha(#) options]"""
     fitted = _model()
-    mine, given = read_options(_get("bm_options"), {"permutations": "int", **COMMON_OPTIONS})
+    mine, given = read_options(_get("bm_options"), {"permutations": "int", "stopalpha": "real", **COMMON_OPTIONS})
     columns = [term[2:] if term.startswith("i.") else term for term in _get("bm_vars").split()]
     for var in columns:
         if var not in fitted.indepvars:
@@ -1169,11 +1170,18 @@ def permtest():
     options = _refit_options(fitted, given)
     X, y, kind = _training_data(fitted, _get("bm_touse"), options)
     arguments = {"num_permutations": mine["permutations"]} if "permutations" in mine else {}
+    if "stopalpha" in mine:
+        arguments["stop_alpha"] = mine["stopalpha"]
     report, finish = _progress(_log(mine))
     try:
         result = _bm().permutation_test(X, y, columns or None, num_threads=_threads(mine), progress=report, **kind, **arguments, **options)
     finally:
         finish()
+    _permtest_results(fitted, result, columns)
+
+
+def _permtest_results(fitted, result, columns, what=None):
+    """What bartmachine_permtest and bartmachine_linearity return and show"""
     fitted.results["permtest"] = result
     fits = result.permuted_fits.tolist()
     _set("bm_p", result.p_value)
@@ -1185,9 +1193,121 @@ def permtest():
         _matrix(_get("bm_m_permuted"), [[v] for v in fits], [f"p{j + 1}" for j in range(len(fits))], ["fit"])
         _set("bm_has_matrix", 1)
     measure = "share misclassified" if result.classification else "pseudo R-squared"
-    _say(f"Permutation test of {'all predictors' if not columns else ' '.join(columns)}")
+    _say(what or f"Permutation test of {'all predictors' if not columns else ' '.join(columns)}")
     _say(f"  {measure} of the model: {result.fit:.4f}")
     _say(f"  permutations: {len(fits)}    p-value: {result.p_value:.4f}")
+
+
+def linearity():
+    """bartmachine_linearity [if] [in] [, permutations(#) stopalpha(#) options]: R's linearity_test() of the response of the model on its predictors:
+    a model of the residuals of the least-squares regression, and the permutation test of all predictors of it"""
+    fitted = _model()
+    if fitted.model.classification:
+        raise StataError(198, "the linearity test is for regressions; the model is a classification")
+    mine, given = read_options(_get("bm_options"), {"permutations": "int", "stopalpha": "real", **COMMON_OPTIONS})
+    options = _refit_options(fitted, given)
+    X, y, _ = _training_data(fitted, _get("bm_touse"), options)
+    bm = _bm()
+    residuals = bm.ols_residuals(X, y)
+    arguments = {"num_permutations": mine["permutations"]} if "permutations" in mine else {}
+    if "stopalpha" in mine:
+        arguments["stop_alpha"] = mine["stopalpha"]
+    report, finish = _progress(_log(mine))
+    try:
+        result = bm.permutation_test(X, residuals, None, classification=False, num_threads=_threads(mine), progress=report, **arguments, **options)
+    finally:
+        finish()
+    _permtest_results(fitted, result, [], "Linearity test: permutation test of all predictors in a model of the residuals of the linear regression")
+
+
+def convergence():
+    """bartmachine_convergence [if] [in] [, numrows(#) rows(numlist) rhatthreshold(#) gewekefrac1(#) gewekefrac2(#) gewekezthreshold(#)
+    maxrowsshown(#) threads(#)]: R's bart_machine_convergence_diagnostics() and its print()"""
+    fitted = _model()
+    own = {"numrows": "int", "rows": "ints", "rhatthreshold": "real", "gewekefrac1": "real", "gewekefrac2": "real", "gewekezthreshold": "real",
+           "maxrowsshown": "int", "threads": "int"}
+    mine, _ = read_options(_get("bm_options"), own, engine=False)
+    arguments = {python: mine[stata] for stata, python in (("rhatthreshold", "rhat_threshold"), ("gewekefrac1", "geweke_frac1"),
+                                                           ("gewekefrac2", "geweke_frac2"), ("gewekezthreshold", "geweke_z_threshold"))
+                 if stata in mine}
+    X = None
+    if fitted.num_rows and mine.get("numrows") != 0:
+        # the training data: the estimation sample, or the observations of if and in, which must be those of the fit
+        X, incomplete, _ = _predictors(fitted.indepvars, fitted.factorvars, _get("bm_touse"))
+        n = len(next(iter(X.values()))) if X else 0
+        if n != fitted.num_rows:
+            raise StataError(198, f"the model was fitted to {fitted.num_rows} observations and {n} are selected: give those of the fit (if, in)")
+    elif "rows" in mine:
+        raise StataError(198, "rows() needs the training data, which a model loaded from a file does not have")
+    if "rows" in mine:
+        arguments["rows"] = mine["rows"]
+    elif "numrows" in mine:
+        arguments["num_rows"] = mine["numrows"]
+    diagnostics = fitted.model.convergence_diagnostics(X, num_threads=_threads(mine), **arguments)
+    fitted.results["convergence_diagnostics"] = diagnostics
+    r = diagnostics.results
+    names = ["quantity", "row", "rhat", "ess_bulk", "ess_tail", "flag", "geweke_z_max", "geweke_flag"]
+    count = len(r["quantity"])
+    label = {0: "sigsq", 1: "k", 2: "num_leaves"}
+    stripe = [f"row{int(row)}" if int(q) == 3 else label[int(q)] for q, row in zip(r["quantity"], r["row"])]
+    _set("bm_has_matrix", 0)
+    if count <= MATRIX_ROWS:
+        _matrix(_get("bm_m_diagnostics"), [[float(r[name][i]) for name in names] for i in range(count)], stripe, names)
+        _set("bm_has_matrix", 1)
+    _set("bm_max_rhat", float(r["max_rhat"][0]))
+    _set("bm_converged", float(r["converged"][0]))
+    _set("bm_num_chains", float(r["num_chains"][0]))
+    _set("bm_draws_per_chain", float(r["draws_per_chain"][0]))
+    _set("bm_rows", " ".join(str(int(v)) for v in r["rows"]))
+    for line in diagnostics.text(mine.get("maxrowsshown", 10)).rstrip("\n").split("\n"):
+        _say(line)
+
+
+def nodes():
+    """bartmachine_nodes [if] [in] [, sample(#)]: R's extract_raw_node_data(g = #), a row per node of the trees of posterior sample #, in
+    r(nodes); with the training data (the estimation sample) the numbers of records and the posterior moments of the leaves"""
+    fitted = _model()
+    mine, _ = read_options(_get("bm_options"), {"sample": "int"}, engine=False)
+    sample = mine.get("sample", 1)
+    if not 1 <= sample <= fitted.model.num_samples:
+        raise StataError(198, f"sample() must be between 1 and {fitted.model.num_samples}")
+    X = None
+    if fitted.num_rows:
+        X, _, _ = _predictors(fitted.indepvars, fitted.factorvars, _get("bm_touse"))
+        if not X or len(next(iter(X.values()))) != fitted.num_rows:
+            X = None
+    table = fitted.model.node_table(sample - 1, X)
+    names = list(table)
+    count = len(table["tree"])
+    if count > MATRIX_ROWS:
+        raise StataError(198, f"the trees of the sample have {count} nodes, more than a matrix holds ({MATRIX_ROWS})")
+    _matrix(_get("bm_m_nodes"), [[float(table[name][i]) for name in names] for i in range(count)], [f"n{i + 1}" for i in range(count)], names)
+    _set("bm_num_nodes", count)
+    _set("bm_num_leaves", int(sum(table["is_leaf"])))
+    _set("bm_sample", sample)
+    _set("bm_with_data", 0 if X is None else 1)
+    _say(f"Nodes of the trees of posterior sample {sample}: {count} ({int(sum(table['is_leaf']))} leaves) in r(nodes)"
+         + ("" if X is not None else "; without the training data, no numbers of records or posterior moments"))
+
+
+def weights():
+    """bartmachine_weights [if] [in]: R's get_projection_weights(): the weight of every training observation (the estimation sample) in the
+    prediction at each observation of if and in, in r(weights)"""
+    fitted = _model()
+    if not fitted.num_rows or _get("bm_esample") == "":
+        raise StataError(198, "the projection weights need the training data: the estimation sample of a fit in this session")
+    mine, _ = read_options(_get("bm_options"), {"threads": "int"}, engine=False)
+    training, _, _ = _predictors(fitted.indepvars, fitted.factorvars, _get("bm_esample"))
+    if len(next(iter(training.values()))) != fitted.num_rows:
+        raise StataError(198, "the estimation sample changed since the fit")
+    at, _, _ = _predictors(fitted.indepvars, fitted.factorvars, _get("bm_touse"))
+    rows = len(next(iter(at.values())))
+    if rows > MATRIX_ROWS or fitted.num_rows > MATRIX_ROWS:
+        raise StataError(198, f"r(weights) would have more than {MATRIX_ROWS} rows or columns: select fewer observations with if or in")
+    w = fitted.model.projection_weights(training, at, num_threads=_threads(mine))
+    _matrix(_get("bm_m_weights"), w.tolist(), [f"r{i + 1}" for i in range(rows)], [f"t{j + 1}" for j in range(fitted.num_rows)])
+    _set("bm_num_rows", rows)
+    _say(f"Projection weights of {fitted.num_rows} training observations at {rows} observations in r(weights)")
 
 
 def cv():
@@ -1934,20 +2054,27 @@ def errors():
 
 
 def summary():
-    """After a fit and on replay (bartmachine [, probrule(#)]): R's summary() (print()) of the model, line for line, from the engine"""
-    fitted = _model()
+    """After a fit, bartmachine_use and on replay (bartmachine [, probrule(#)]): R's summary() (print()) of the model, line for line, from the
+    engine. probrule() is for a classification of two classes."""
+    fitted = _model(any_kind=True)
     model = fitted.model
     rule = float(_get("bm_probrule") or 0.5)
     if not 0 <= rule <= 1:
         raise StataError(198, "probrule() must be between 0 and 1")
-    labels = []
-    if model.classification:
-        if fitted.labels is not None:
-            labels = list(fitted.labels)
-        elif fitted.classes is not None:
-            labels = [number_text(fitted.classes[1]), number_text(fitted.classes[0])]
+    if fitted.kind == "multiclass":
+        text = model.summary()
+    elif fitted.kind not in ("regression", "classification"):  # a model built on the fits
+        text = model.summary_text()
+    else:
+        labels = []
+        if model.classification:
+            if fitted.labels is not None:
+                labels = list(fitted.labels)
+            elif fitted.classes is not None:
+                labels = [number_text(fitted.classes[1]), number_text(fitted.classes[0])]
+        text = model.summary(labels or None, prob_rule=rule)
     _say("")
-    for line in model.summary(labels or None, prob_rule=rule).rstrip("\n").split("\n"):
+    for line in text.rstrip("\n").split("\n"):
         _say(line)
 
 
@@ -2007,6 +2134,7 @@ COMMANDS = {
     "fit": fit, "predict": predict, "importance": importance, "interactions": interactions, "select": select, "permtest": permtest, "cv": cv,
     "rmse": rmse, "pd": pd, "save": save, "use": use, "draws": draws, "drop": drop, "graph": graph, "graph_data": graph_data,
     "causal": causal, "survival": survival, "competing_risks": competing_risks, "hurdle": hurdle, "errors": errors, "summary": summary, "setup": setup,
+    "linearity": linearity, "convergence": convergence, "nodes": nodes, "weights": weights,
 }
 
 

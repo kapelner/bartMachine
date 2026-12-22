@@ -95,6 +95,8 @@ class MulticlassTest {
             assertTrue(calls.get() > 0);
             assertArrayEquals(Files.readAllBytes(DIRECTORY.resolve(method + ".bart")), model.toBytes());
             Map<String, double[]> expected = expected(method);
+            assertEquals(ReferenceTest.masked(Files.readString(DIRECTORY.resolve("summary_" + method + "_fit.txt"))),
+                    ReferenceTest.masked(model.summary()));
             Results fit = model.fitResults();
             for (String name : List.of("p_hat_train", "counts", "misclassified", "brier", "log_loss")) {
                 assertArrayEquals(expected.get("fit." + name), fit.get(name), name);
@@ -130,6 +132,7 @@ class MulticlassTest {
                 }
                 assertArrayEquals(expected.get("credible_intervals"), ends.stream().mapToDouble(Double::doubleValue).toArray());
             }
+            assertEquals(Files.readString(DIRECTORY.resolve("summary_" + method + "_loaded.txt")), model.summary());
             assertTrue(model.fitResults().names().isEmpty());
             assertEquals(100, model.numDraws());
             assertEquals(10, model.numTrees());
@@ -185,5 +188,6 @@ class MulticlassTest {
         MulticlassModel model = MulticlassModel.load(DIRECTORY.resolve("sequential.bart"));
         model.close();
         assertThrows(IllegalStateException.class, () -> model.probabilities(table(0, 10), 1));
+        assertThrows(IllegalStateException.class, model::summary);
     }
 }

@@ -319,6 +319,120 @@ public final class Bart {
     }
 
     /**
+     * R's {@code cov_importance_test(..., stop_alpha)}: {@link #permutationTest} that stops as soon as the p-value is above {@code stopAlpha}
+     * whatever the remaining permutations give (the sequential p-value of Besag and Clifford 1991). The permuted fits are those of the permutations
+     * done, the first ones of the test without a stop; the p-value is (b + 1) / (permutations done + 1).
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models
+     * @param columns the columns whose rows are permuted; empty for all of them
+     * @param numPermutations the most models of permuted data
+     * @param stopAlpha between 0 and 1, or NaN never to stop
+     * @param run the number of threads (the result does not depend on it) and the progress function
+     * @return the fit, the permuted fits done and the p-value
+     */
+    public static PermutationTest permutationTest(DataTable data, Response response, BartOptions options, List<String> columns, int numPermutations,
+            double stopAlpha, RunOptions run) {
+        int stopAfter = permutationStopAfter(stopAlpha, numPermutations);
+        PermutationTest[] result = new PermutationTest[1];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, columns.size()));
+            int numColumns = columns.size();
+            for (int i = 0; i < numColumns; i++) {
+                at.setAtIndex(JAVA_INT, i, data.indexOf(columns.get(i)));
+            }
+            MemorySegment fit = arena.allocate(JAVA_DOUBLE);
+            MemorySegment permuted = arena.allocate(JAVA_DOUBLE, Math.max(1, numPermutations));
+            MemorySegment done = arena.allocate(JAVA_INT);
+            MemorySegment p = arena.allocate(JAVA_DOUBLE);
+            MemorySegment which = numColumns == 0 ? MemorySegment.NULL : at;
+            Native.call(() -> (int) Native.PERMUTATION_TEST_EX.invokeExact(table, y, o, which, numColumns,
+                    numPermutations, stopAfter, run.numThreads(), stub, MemorySegment.NULL, fit, permuted, done, p), progress);
+            result[0] = new PermutationTest(fit.get(JAVA_DOUBLE, 0), permuted.asSlice(0, (long) done.get(JAVA_INT, 0) * Double.BYTES).toArray(JAVA_DOUBLE),
+                    p.get(JAVA_DOUBLE, 0));
+        });
+        return result[0];
+    }
+
+    /**
+     * The number of permuted models at least as good as the model after which a permutation test with R's {@code stop_alpha} stops:
+     * max(1, floor(stopAlpha * (numPermutations + 1))), or 0 (never) for NaN.
+     *
+     * @param stopAlpha between 0 and 1, or NaN
+     * @param numPermutations the number of permutations
+     * @return the count
+     */
+    public static int permutationStopAfter(double stopAlpha, int numPermutations) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(JAVA_INT);
+            Native.call(() -> (int) Native.PERMUTATION_STOP_AFTER.invokeExact(stopAlpha, numPermutations, out));
+            return out.get(JAVA_INT, 0);
+        }
+    }
+
+    /**
+     * The residuals of the least-squares regression of {@code y} on the model matrix of the data ({@link #modelMatrix} with the default
+     * settings), as R's {@code linearity_test()} computes them; NaN for rows with missing values, which the regression leaves out.
+     *
+     * @param data the predictors
+     * @param y the response
+     * @return a residual per row
+     */
+    public static double[] olsResiduals(DataTable data, double[] y) {
+        if (y.length != data.rows()) {
+            throw new IllegalArgumentException("y has " + y.length + " values, the data " + data.rows() + " rows");
+        }
+        double[][] out = new double[1][];
+        data.use((table, arena) -> {
+            MemorySegment residuals = arena.allocate(JAVA_DOUBLE, Math.max(1, y.length));
+            Native.call(() -> (int) Native.OLS_RESIDUALS.invokeExact(table, arena.allocateFrom(JAVA_DOUBLE, y), residuals));
+            out[0] = residuals.asSlice(0, (long) y.length * Double.BYTES).toArray(JAVA_DOUBLE);
+        });
+        return out[0];
+    }
+
+    /**
+     * R's {@code linearity_test()}: whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model of
+     * the residuals of {@link #olsResiduals}. A small p-value says that the response is not linear in the predictors.
+     *
+     * @param data the predictors, without missing values
+     * @param y the response
+     * @param options the settings of the models
+     * @param numPermutations the most models of permuted data (R's default is 100)
+     * @param stopAlpha R's {@code stop_alpha}: stop once the p-value is above it whatever the rest gives; NaN never to stop
+     * @param run the number of threads and the progress function
+     * @return the test
+     */
+    public static PermutationTest linearityTest(DataTable data, double[] y, BartOptions options, int numPermutations, double stopAlpha,
+            RunOptions run) {
+        return permutationTest(data, Response.numeric(olsResiduals(data, y)), options, List.of(), numPermutations, stopAlpha, run);
+    }
+
+    /**
+     * The model matrix that the trees of a model of these data and settings split on (R's {@code dummify_data()} with the default settings): the
+     * numeric columns, an indicator per level of every factor and, with {@code useMissingData} and {@code missingIndicators}, the indicators of
+     * missing values. Its columns are {@link #featureNames}; NaN where a value is missing.
+     *
+     * @param data the predictors
+     * @param options the settings, or null for the defaults
+     * @return a row per row of the data and a column per feature
+     */
+    public static Matrix modelMatrix(DataTable data, BartOptions options) {
+        BartOptions settings = options == null ? BartOptions.defaults() : options;
+        int p = featureNames(data, settings, false).size();
+        double[][] out = new double[1][];
+        int size = BartModel.checkedSize(data.rows(), p);
+        data.use((table, arena) -> {
+            MemorySegment o = settings.forCall(data, false, arena);
+            MemorySegment matrix = arena.allocate(JAVA_DOUBLE, Math.max(1, size));
+            Native.call(() -> (int) Native.MODEL_MATRIX.invokeExact(table, o, matrix));
+            out[0] = matrix.asSlice(0, (long) size * Double.BYTES).toArray(JAVA_DOUBLE);
+        });
+        return new Matrix(data.rows(), p, out[0]);
+    }
+
+    /**
      * Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
      *
      * <p>The models always have uniform split probabilities, so {@code sparse} in {@code options} is ignored: the sparse prior piles the splits of

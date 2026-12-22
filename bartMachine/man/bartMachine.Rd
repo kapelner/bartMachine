@@ -11,7 +11,7 @@ bartMachine(
   Xy = NULL,
   num_trees = 50,
   num_burn_in = 250,
-  num_samples = 1000,
+  num_samples = NULL,
   alpha = 0.95,
   beta = 2,
   k = 2,
@@ -65,7 +65,7 @@ build_bart_machine(
   Xy = NULL,
   num_trees = 50,
   num_burn_in = 250,
-  num_samples = 1000,
+  num_samples = NULL,
   alpha = 0.95,
   beta = 2,
   k = 2,
@@ -129,7 +129,9 @@ most probable levels), and \code{\link{get_cutpoints}} the draws of the cutpoint
 \item{num_burn_in}{Number of MCMC samples to be discarded as ``burn-in''. Large or sparse problems may need many more
 than the default; see the section ``Length of the burn-in'' below.}
 
-\item{num_samples}{Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.}
+\item{num_samples}{Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}. Default (\code{NULL}, since version 2.3.0): 1500 for binary
+classification with a sampled \code{k} (\code{sample_k}, the default there), whose draws are more autocorrelated, so that the effective number of draws of
+\eqn{f(x)} is about that of 1000 draws with a fixed \code{k}; 1000 for all other models. A longer burn-in did not have that effect.}
 
 \item{alpha}{Base hyperparameter in tree prior for whether a node is nonterminal or not.}
 
@@ -268,7 +270,8 @@ inverse gamma with shape 3. For regression its rate is \eqn{\widehat{Var}(y)/(2m
 package stochtree, where \eqn{m} is \code{num_trees}. For classification (since version 2.3.0) its mean is the variance of the leaf values that \code{k} sets,
 \eqn{9/(k^2 m)}{9 / (k^2 m)} (rate \eqn{18/(k^2 m)}{18 / (k^2 m)}, \eqn{4.5/m} at \code{k = 2}); stochtree's rate \eqn{1/m} shrank the trees too much where few of many predictors
 matter (credible intervals of the probabilities covered 0.86 instead of 0.98 with 300 predictors and 250 records). The draws are in \code{fit$ks}, a matrix like \code{fit$sigsqs}; \code{summary} gives their mean, and
-\code{\link{bart_machine_convergence_diagnostics}} how well they mix, which is often not very well, although the predictions do. Default (\code{NULL}, since version 2.3.0): \code{TRUE} for
+\code{\link{bart_machine_convergence_diagnostics}} how well they mix. \code{k} mixes more slowly than the predictions; since version 2.3.0 models for binary classification also move \code{k} together with
+all leaf values, with the latent responses integrated out, which gives it several times as many effective draws. Default (\code{NULL}, since version 2.3.0): \code{TRUE} for
 binary classification, where in the package's calibration study it lowered the Brier score on real data, and \code{FALSE} (\code{k} is fixed) for regression, where it made no difference,
 and for multiclass and ordinal models, for which it was not studied. Before 2.3.0 the default was \code{FALSE}.}
 

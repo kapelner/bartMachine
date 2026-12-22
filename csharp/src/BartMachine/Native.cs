@@ -28,6 +28,7 @@ internal static unsafe partial class Native
         public int NumInteractionGroups;
         public int* InteractionGroupStarts;
         public int* InteractionColumns;
+        public int KeepLeafYAvg;
     }
 
     /// <summary>bart_grid</summary>
@@ -222,6 +223,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial byte* bart_wrapper_feature_name(WrapperHandle model, int feature);
     [LibraryImport(Library)] internal static partial byte* bart_wrapper_event_level(WrapperHandle model);
     [LibraryImport(Library)] internal static partial int bart_wrapper_summary(WrapperHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_summary_text(WrapperHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_wrapper_fit_results(WrapperHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_causal_effects(WrapperHandle model, TableHandle covariates, double* propensityScores, double confLevel, int numThreads, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_event_curves(WrapperHandle model, TableHandle covariates, double horizon, double confLevel, int numThreads, nint* results);
@@ -250,6 +252,17 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial byte* bart_multiclass_feature_name(MulticlassHandle model, int feature);
     [LibraryImport(Library)] internal static partial int bart_multiclass_probabilities(MulticlassHandle model, TableHandle data, int numThreads, double* mean, double* draws);
     [LibraryImport(Library)] internal static partial int bart_multiclass_credible_intervals(MulticlassHandle model, TableHandle data, double confLevel, int numThreads, double* intervals);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_summary(MulticlassHandle model, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_convergence_diagnostics(ModelHandle model, nint training, int numRows, int* rows, double rhatThreshold, double gewekeFrac1, double gewekeFrac2, double gewekeZThreshold, int numThreads, nint* result);
+    [LibraryImport(Library)] internal static partial int bart_convergence_text(nint diagnostics, int maxRowsShown, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_ols_residuals(TableHandle data, double* y, double* result);
+    [LibraryImport(Library)] internal static partial int bart_permutation_stop_after(double stopAlpha, int numPermutations, int* result);
+    [LibraryImport(Library)] internal static partial int bart_permutation_test_ex(TableHandle data, double* y, Options* options, int* columns, int numColumns, int numPermutations, int stopAfter, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* fit, double* permutedFits, int* numDone, double* pValue);
+    [LibraryImport(Library)] internal static partial int bart_model_matrix(TableHandle data, Options* options, double* result);
+    [LibraryImport(Library)] internal static partial int bart_leaves(ModelHandle model, TableHandle data, int* result);
+    [LibraryImport(Library)] internal static partial int bart_same_leaf(ModelHandle model, TableHandle training, nint newData, byte* result);
+    [LibraryImport(Library)] internal static partial int bart_projection_weights(ModelHandle model, TableHandle training, nint newData, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_node_table(ModelHandle model, nint training, int sample, nint* result);
     [LibraryImport(Library)] internal static partial int bart_multiclass_fit_results(MulticlassHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_multiclass_errors(int* y, double* prob, int numRows, int numClasses, nint* results);
     [LibraryImport(Library)] internal static partial int bart_multiclass_covariances(MulticlassHandle model, double* result);

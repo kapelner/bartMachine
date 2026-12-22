@@ -96,6 +96,9 @@ class WrapperModel:
 
     # ---- What is in it
 
+    def __str__(self) -> str:
+        return self.summary_text()
+
     @property
     def kind(self) -> str:
         """``"causal"``, ``"survival"``, ``"competing_risks"``, ``"recurrent"`` or ``"hurdle"``."""
@@ -140,6 +143,10 @@ class WrapperModel:
         """What the file holds besides the forests, by name: what R's ``print()`` and ``$estimates`` show (estimates, the grid of times,
         counts, the settings of the kind)."""
         return _results(self._core.summary())
+
+    def summary_text(self) -> str:
+        """R's ``print()`` of the model (and ``summary()`` of a causal one), line for line. ``print(model)`` shows it."""
+        return self._core.summary_text()
 
     def fit_results(self) -> Results:
         """What only fitting gives, at the rows of the training data (empty after loading). Causal: ``cate_draws`` (rows x draws),

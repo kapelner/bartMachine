@@ -88,6 +88,9 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   `pd_plot()`, `rmse_by_num_trees()`, the sigma^2 estimate of `summary()`, the tree-depth and node plots, the sigma^2 histogram, the choice
   of `var_selection_by_permute_cv()` and the normalisation of `mh_prob_steps`. Results can differ from 2.2.0 in the last bits only (at most
   1e-12 relative); seeded fits are unchanged.
+* Correction (Windows): the package no longer crashes at its first model fitted with more than one thread. The engine's AVX2 versions of its
+  inner loops were compiled with Rtools' GCC, which cannot keep the stack 32-byte aligned on 64-bit Windows (GCC bug 54412); on Windows they
+  are now left out, and the other versions give the same results.
 * Correction: with `use_missing_data = TRUE`, a missing value of a factor in the new data is missing in the dummy of every level, as in
   the training data. Before, the factor kept only the levels of the rows being predicted, so the value was missing in the dummies of those
   levels and 0 in the others, and a row's prediction depended on which other rows were predicted with it (alone, its value counted as

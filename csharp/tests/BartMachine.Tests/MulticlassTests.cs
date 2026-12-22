@@ -77,6 +77,7 @@ public class MulticlassTests
         Assert.True(calls > 0);
         Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, $"{method}.bart")), model.ToBytes());
         Dictionary<string, double[]> expected = Expected(method);
+        Assert.Equal(ReferenceTests.Masked(File.ReadAllText(Path.Combine(Folder, $"summary_{method}_fit.txt"))), ReferenceTests.Masked(model.Summary()));
         NamedArrays fit = model.FitResults();
         foreach (string name in new[] { "p_hat_train", "counts", "misclassified", "brier", "log_loss" })
         {
@@ -103,6 +104,7 @@ public class MulticlassTests
         using ISavedModel saved = Bart.Load(file);
         MulticlassModel model = Assert.IsType<MulticlassModel>(saved);
         Assert.Equal(["hi", "lo", "mid"], model.ClassLabels);
+        Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{method}_loaded.txt")), model.Summary());
         Dictionary<string, double[]> expected = Expected(method);
         BartData first = Table(0, 10);
         foreach (int threads in new[] { 1, 4 })
@@ -179,5 +181,6 @@ public class MulticlassTests
         MulticlassModel model = MulticlassModel.Load(Path.Combine(Folder, "sequential.bart"));
         model.Dispose();
         Assert.Throws<ObjectDisposedException>(() => model.Probabilities(Table(0, 10)));
+        Assert.Throws<ObjectDisposedException>(() => model.Summary());
     }
 }

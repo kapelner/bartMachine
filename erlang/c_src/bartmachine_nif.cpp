@@ -535,6 +535,20 @@ ERL_NIF_TERM nif_fit(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
+// The text that write(buffer, size) gives, as {ok, Binary}
+template <class F>
+ERL_NIF_TERM text_term(ErlNifEnv* env, F write) {
+  std::size_t size = 0;
+  if (write(nullptr, &size) != BART_OK) {
+    return error_of(env, BART_INVALID, bart_last_error());
+  }
+  std::vector<char> text(size + 1);
+  if (write(text.data(), &size) != BART_OK) {
+    return error_of(env, BART_INVALID, bart_last_error());
+  }
+  return ok(env, binary_of(env, std::string(text.data())));
+}
+
 // summary(Model, Label1, Label0, ProbRule) -> {ok, Binary}: R's summary() of the model; the labels are binaries, or undefined for "1" and "0"
 ERL_NIF_TERM nif_summary(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -547,15 +561,7 @@ ERL_NIF_TERM nif_summary(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     }
     const char* l1 = named ? label_1.c_str() : nullptr;
     const char* l0 = named ? label_0.c_str() : nullptr;
-    std::size_t size = 0;
-    if (bart_summary(m, l1, l0, prob_rule, nullptr, &size) != BART_OK) {
-      return error_of(env, BART_INVALID, bart_last_error());
-    }
-    std::vector<char> text(size + 1);
-    if (bart_summary(m, l1, l0, prob_rule, text.data(), &size) != BART_OK) {
-      return error_of(env, BART_INVALID, bart_last_error());
-    }
-    return ok(env, binary_of(env, std::string(text.data())));
+    return text_term(env, [&](char* buffer, std::size_t* size) { return bart_summary(m, l1, l0, prob_rule, buffer, size); });
   });
 }
 
@@ -1394,7 +1400,7 @@ ERL_NIF_TERM results_term(ErlNifEnv* env, bart_results* r) {
   return ok(env, enif_make_list_from_array(env, items.data(), static_cast<unsigned>(items.size())));
 }
 
-// wrapper_call(Model, What, Threads, CallerFlag, UserFlag). What: summary, fit_results, {causal_effects, Columns, NumRows, Scores, ConfLevel},
+// wrapper_call(Model, What, Threads, CallerFlag, UserFlag). What: summary_text (-> {ok, Binary}), summary, fit_results, {causal_effects, Columns, NumRows, Scores, ConfLevel},
 // {event_curves, Columns, NumRows, Horizon, ConfLevel}, {hazard_ratio, Columns1, NumRows1, Columns0, NumRows0, Event, ConfLevel},
 // {recurrent, Columns, NumRows, Offsets, EventTimes, EndTime, ConfLevel}, {hurdle, Columns, NumRows, ConfLevel, Seed, KeepDraws}
 ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
@@ -1409,6 +1415,9 @@ ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     bart_results* out = nullptr;
     std::string message;
     bart_status status;
+    if (is_atom(env, what, "summary_text")) {
+      return text_term(env, [&](char* buffer, std::size_t* size) { return bart_wrapper_summary_text(m, buffer, size); });
+    }
     if (is_atom(env, what, "summary") || is_atom(env, what, "fit_results")) {
       status = is_atom(env, what, "summary") ? bart_wrapper_summary(m, &out) : bart_wrapper_fit_results(m, &out);
       if (status != BART_OK) {
@@ -1661,7 +1670,7 @@ ERL_NIF_TERM nif_multiclass_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[])
   });
 }
 
-// multiclass_call(Model, What, Threads, CallerFlag, UserFlag). What: fit_results, covariances, {probabilities, Columns, NumRows} (-> {Mean, Draws}),
+// multiclass_call(Model, What, Threads, CallerFlag, UserFlag). What: summary (-> {ok, Binary}), fit_results, covariances, {probabilities, Columns, NumRows} (-> {Mean, Draws}),
 // {credible_intervals, Columns, NumRows, ConfLevel}
 ERL_NIF_TERM nif_multiclass_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -1673,6 +1682,9 @@ ERL_NIF_TERM nif_multiclass_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[])
     }
     const std::size_t k = bart_multiclass_num_classes(m), draws = bart_multiclass_num_samples(m);
     const ERL_NIF_TERM what = argv[1];
+    if (is_atom(env, what, "summary")) {
+      return text_term(env, [&](char* buffer, std::size_t* size) { return bart_multiclass_summary(m, buffer, size); });
+    }
     if (is_atom(env, what, "fit_results")) {
       bart_results* out = nullptr;
       const bart_status status = bart_multiclass_fit_results(m, &out);

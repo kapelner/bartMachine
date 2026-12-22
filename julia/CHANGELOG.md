@@ -37,7 +37,8 @@ Added since the first draft:
   `bart_replicates`); the vignette's "averaging several models" now gives R's models.
 - `summary_text(model; classes, prob_rule)`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`); the REPL shows
   it for a model (`show` with `MIME"text/plain"`), while `print` and `show(io, model)` stay one line; `num_rows(model)`. The vignette prints the
-  summaries with it.
+  summaries with it. Also for a `BartWrapperModel` (R's `print()` of causal, survival, competing risks, recurrent and hurdle models) and a
+  `BartMulticlassModel`.
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, in every function and `default_wrapper_options()`),
   `num_draws_per_row`, `prob_rule` (`predict_classes`), `num_replicates` (`select_variables`, `replicate_inclusion`, `replicate_interactions` and
   its result), `holdout_share` (`rmse_by_num_trees`, whose result has `tree_counts`).

@@ -149,8 +149,9 @@ public struct NamedArray: Sendable, Equatable {
     }
 }
 
-/// Named arrays of numbers, the results of a ``WrapperModel``, copied from the engine once, in its order. The names are R's where R has them;
-/// every name and its meaning is listed in `bindings/c/bart.h` at `bart_wrapper_summary()` and the functions after it.
+/// Named arrays of numbers, the results of a ``WrapperModel``, of ``BartModel/nodeTable(training:draw:)`` and of convergence diagnostics, copied from
+/// the engine once, in its order. The names are R's where R has them; every name and its meaning is listed in `bindings/c/bart.h` at
+/// `bart_wrapper_summary()` and the functions after it.
 public struct Results: Sendable, RandomAccessCollection {
     /// The arrays, in the engine's order.
     public let arrays: [NamedArray]
@@ -477,6 +478,12 @@ public final class WrapperModel: @unchecked Sendable {
         try take { bart_wrapper_summary(model, &$0) }
     }
 
+    /// The text R's `print()` shows for the model (and `summary()` for a causal one), line for line, ending in a newline. ``summary()`` gives the
+    /// numbers and ``description`` one line.
+    public func summaryText() throws -> String {
+        try textOf { bart_wrapper_summary_text(model, $0, $1) }
+    }
+
     /// What only fitting gives, at the training rows: causal `cate_draws`, `cate_mean`, ... and `flagged`; survival and the others the
     /// person-time records (`record_subject`, from 0, `record_time`, `record_y`, ...). None after loading, and none for a hurdle model.
     public func fitResults() throws -> Results {
@@ -569,6 +576,15 @@ public final class WrapperModel: @unchecked Sendable {
             try take(covariates, stop: stop) { bart_wrapper_hurdle(model, $0, level, hasSeed ? s : nil, keepDraws ? 1 : 0, n, &$1) }
         }
     }
+}
+
+/// The text that `call` writes into a buffer after giving its size, with the null at its end
+func textOf(_ call: (UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<Int>) -> bart_status) throws -> String {
+    var size = 0
+    try check(call(nil, &size))
+    var text = [CChar](repeating: 0, count: max(1, size))
+    try check(call(&text, &size))
+    return String(cString: text)
 }
 
 extension WrapperModel: CustomStringConvertible {

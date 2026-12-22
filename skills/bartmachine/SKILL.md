@@ -49,6 +49,10 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     `verbose = FALSE`. Error messages say which argument to change and how: read them before retrying.
 11. **Results as data** (2.3.0): `summary(fit, verbose = FALSE)` returns the printed numbers as a list; `generics::glance(fit)` gives
     one row (size, fit, R-hat) and `generics::tidy(fit)` a row per predictor (share of the splits).
+12. **Constant noise variance** (2.3.0): `heteroskedasticity_test(fit)` tests it three ways (Breusch-Pagan: variance linear in the
+    predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in the mean). If one
+    rejects, or the residual plot of `check_bart_error_assumptions(fit)` fans out, refit with `heteroskedastic = TRUE` for honest
+    prediction intervals.
 
 ## Recipes
 

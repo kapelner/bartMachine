@@ -5,6 +5,40 @@ module BartMachine
   # they are worth, for means and for the ends of intervals.
   Convergence = Struct.new(:rhat, :ess_bulk, :ess_tail)
 
+  # R's `bart_machine_convergence_diagnostics()`, made by {Model#convergence_diagnostics}: R-hat (rank-normalised split), bulk and tail ESS and
+  # Geweke z-scores of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at rows of the training data, with the flags. `puts`
+  # prints R's text.
+  #
+  # {#results} has an entry per result under R's names: per quantity (sigma^2, k, number of leaves, then the rows) "quantity" (0 sigma^2, 1 k,
+  # 2 number of leaves, 3 f(x)), "row" (the row number from 1, as R's; NaN but for f(x)), "rhat", "ess_bulk", "ess_tail", "flag",
+  # "geweke_z_max", "geweke_flag", "geweke_z" (a row per quantity, a value per chain); and "max_rhat", "converged", "num_chains",
+  # "draws_per_chain", "thin", "draws_per_chain_f", "chains_f", "rows", "rhat_threshold", "geweke_frac", "geweke_z_threshold",
+  # "dispersed_starts", "classification". NaN is R's NA.
+  class ConvergenceDiagnostics
+    # @private
+    def initialize(entries)
+      @entries = entries.freeze
+      @results = WrapperModel.results(entries).freeze
+    end
+
+    # @return [Hash{String => Array}] the results by name: a vector is an Array of Floats, a matrix an Array of rows
+    attr_reader :results
+
+    # @return [Array] the result of that name
+    def [](name) = @results.fetch(name.to_s)
+
+    # R's print() of the diagnostics, line for line.
+    # @param max_rows_shown [Integer] rows of f(x) named among those flagged
+    # @return [String]
+    def text(max_rows_shown: 10) = Core.convergence_text(@entries, Integer(max_rows_shown))
+
+    # @return [String] {#text}, so that puts prints it as R's print()
+    def to_s = text
+
+    # @return [String]
+    def inspect = "#<BartMachine::ConvergenceDiagnostics #{@results["quantity"]&.size} quantities, converged: #{@results["converged"]&.first == 1}>"
+  end
+
   # A fitted model, made by {BartMachine.fit}, {BartMachine.load} or {BartMachine.from_bytes}.
   #
   # It does not change and several threads can use it at once. New data (`x` in the methods) have the columns of the training data by name, in any order, or, as rows
@@ -60,6 +94,64 @@ module BartMachine
 
     # @return [Convergence] whether the chains agree and how many independent draws they are worth
     def convergence = Convergence.new(*@core.convergence.unpack("d*"))
+
+    # R's `bart_machine_convergence_diagnostics()`, with R's defaults; `puts` of the result prints R's text.
+    # @param x the training data, needed to check f(x) at its rows (a model does not keep them); without them f(x) is not checked
+    # @param num_rows [Integer, nil] so many evenly spaced rows of x to check (R's default 50, and 0 without x)
+    # @param rows [Array<Integer>, nil] the row numbers to check instead, from 1 as R's (and as in the results and the text)
+    # @return [ConvergenceDiagnostics]
+    def convergence_diagnostics(x = nil, num_rows: nil, rows: nil, rhat_threshold: 1.01, geweke_frac1: 0.1, geweke_frac2: 0.5, geweke_z_threshold: 1.96,
+                                num_threads: nil)
+      data, n = x.nil? ? [nil, 0] : table(x)
+      chosen = rows.nil? ? [] : rows.to_a.map { |r| Integer(r) }
+      count = if rows.nil?
+                num_rows.nil? ? (x.nil? ? 0 : 50) : Integer(num_rows)
+              else
+                chosen.size
+              end
+      raise ArgumentError, "checking f(x) needs the training data x (or num_rows: 0)" if (count.positive? || !chosen.empty?) && x.nil?
+
+      entries = @core.convergence_diagnostics(data, n, count, chosen.pack("l*"), Float(rhat_threshold), Float(geweke_frac1), Float(geweke_frac2),
+                                              Float(geweke_z_threshold), BartMachine.threads(num_threads))
+      ConvergenceDiagnostics.new(entries)
+    end
+
+    # The leaf that every row of x reaches in every tree, by its position in the tree (that of {#node_table}).
+    # @return [Array<Array<Array<Integer>>>] [row][sample][tree]
+    def leaves(x)
+      data, rows = table(x)
+      Data.shaped(@core.leaves(data, rows).unpack("l*"), [rows, num_samples, num_trees])
+    end
+
+    # R's `node_prediction_training_data_indices()`: whether a row of x_new (by default the training data) and a training row reach the same leaf
+    # of a tree. x_train must be the data the model was fitted to, which a model does not keep.
+    # @return [Array] [new row][sample][tree][training row] of true and false
+    def same_leaf(x_train, x_new = nil)
+      training, n = table(x_train)
+      other, m = x_new.nil? ? [nil, 0] : table(x_new)
+      flags = @core.same_leaf(training, n, other, m).unpack("C*").map { |v| v == 1 }
+      Data.shaped(flags, [x_new.nil? ? n : m, num_samples, num_trees, n])
+    end
+
+    # R's `get_projection_weights()`: the weight of every training row in the prediction at every row of x_new (by default the training data).
+    # x_train must be the data the model was fitted to.
+    # @return [Array<Array<Float>>] a row per row of x_new with a weight per training row
+    def projection_weights(x_train, x_new = nil, num_threads: nil)
+      training, n = table(x_train)
+      other, m = x_new.nil? ? [nil, 0] : table(x_new)
+      Data.matrix(@core.projection_weights(training, n, other, m, BartMachine.threads(num_threads)), x_new.nil? ? n : m)
+    end
+
+    # R's `extract_raw_node_data()` of posterior sample `sample` (from 0): a row per node, the trees in order and the nodes of a tree root first,
+    # as columns "tree", "node", "depth", "is_leaf", "left" (the left daughter; the right is the next), "split_feature" (from 0, in {#features}),
+    # "split_value", "missing_right", "leaf_value", "num_records", "y_avg", "posterior_mean", "posterior_variance" (NaN where not defined). With
+    # x_train, the data the model was fitted to, the numbers of records and the posterior moments of the leaves (the mean needs the option
+    # keep_leaf_y_avg).
+    # @return [Hash{String => Array<Float>}]
+    def node_table(sample = 0, x_train = nil)
+      training, n = x_train.nil? ? [nil, 0] : table(x_train)
+      @core.node_table(training, n, Integer(sample)).to_h { |name, values| [name, values.unpack("d*")] }
+    end
 
     # @return [Array<Array<Integer>>] the depth of the deepest leaf of every tree, a row per draw
     def tree_depths = Data.matrix(@core.tree_shapes[0], num_samples, "l*")

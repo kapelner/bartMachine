@@ -13,6 +13,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"unsafe"
 )
@@ -630,6 +631,25 @@ func (m *WrapperModel) Summary() (Results, error) {
 	return m.results(context.Background(), func(s *session, _ C.int32_t, out **C.bart_results) (C.bart_status, error) {
 		return C.bart_wrapper_summary(m.model, out), nil
 	})
+}
+
+// SummaryText returns R's print() of the model (and summary() of a causal one), line for line. Summary gives the numbers.
+func (m *WrapperModel) SummaryText() (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
+			return C.bart_wrapper_summary_text(m.model, buffer, size)
+		})
+		return err
+	})
+	return text, err
+}
+
+// text returns the text that write puts into a buffer, after giving its size with the null at its end.
+func (s *session) text(write func(buffer *C.char, size *C.size_t) C.bart_status) (string, error) {
+	out, err := s.bytes(func(buffer *C.uchar, size *C.size_t) C.bart_status {
+		return write((*C.char)(unsafe.Pointer(buffer)), size)
+	})
+	return strings.TrimRight(string(out), "\x00"), err
 }
 
 // FitResults returns what only fitting gives, at the training rows; it is empty after loading.

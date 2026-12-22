@@ -262,6 +262,28 @@ model_summary(model::BartWrapperModel) = results(model) do m, _, out
 end
 
 """
+    summary_text(model::BartWrapperModel)
+
+R's `print()` of the model (and `summary()` of a causal one), line for line. The REPL shows it for a model, as R prints one (`show` with
+`MIME"text/plain"`); `print(model)` and `show(io, model)` give one line. [`model_summary`](@ref) gives the numbers.
+"""
+summary_text(model::BartWrapperModel) = kind_text(:bart_wrapper_summary_text, model)
+
+# The text that the C function `name`(model, buffer, size) writes
+function kind_text(name::Symbol, model)
+    size = Ref{Csize_t}(0)
+    function call(buffer)
+        GC.@preserve model buffer begin
+            engine((_, _) -> ccall(sym(name), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), handle(model), buffer, size))
+        end
+    end
+    call(C_NULL)
+    text = Vector{UInt8}(undef, size[])
+    call(text)
+    return String(text[1:end-1])  # without the null at the end
+end
+
+"""
     fit_results(model::BartWrapperModel)
 
 What only fitting gives, at the training rows (causal: `cate_draws`, `cate_mean`, ...; survival and recurrent events: the person-time records); empty
@@ -390,6 +412,11 @@ function Base.show(io::IO, model::BartWrapperModel)
     isopen(model) || return print(io, "BartWrapperModel (closed)")
     forests = join(("$name ($trees trees)" for (name, trees) in roles(model)), ", ")
     print(io, "BartWrapperModel for $(kind(model)): $forests, $(num_samples(model)) posterior draws")
+end
+
+function Base.show(io::IO, ::MIME"text/plain", model::BartWrapperModel)
+    isopen(model) || return show(io, model)
+    print(io, rstrip(summary_text(model), '\n'))
 end
 
 # ---- files: version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads
@@ -596,6 +623,20 @@ end
 function Base.show(io::IO, model::BartMulticlassModel)
     isopen(model) || return print(io, "BartMulticlassModel (closed)")
     print(io, "BartMulticlassModel ($(multiclass_method(model))): classes $(join(class_names(model), ", ")), $(num_trees(model)) trees per forest, $(num_samples(model)) posterior draws")
+end
+
+"""
+    summary_text(model::BartMulticlassModel)
+
+R's `summary()` (and `print()`) of the model, line for line: the method, the order of the classes or the reference class and the mean covariance of
+the utilities, the size of the training data, the build and the in-sample confusion matrix. The REPL shows it for a model. A model that was read, as in
+R, has no in-sample information.
+"""
+summary_text(model::BartMulticlassModel) = kind_text(:bart_multiclass_summary, model)
+
+function Base.show(io::IO, ::MIME"text/plain", model::BartMulticlassModel)
+    isopen(model) || return show(io, model)
+    print(io, rstrip(summary_text(model), '\n'))
 end
 
 function mcall(f, model::BartMulticlassModel, X; stop = nothing)

@@ -100,10 +100,10 @@ def masked(text):
 
 
 def summary_in_log(log, reference):
-    """The summary that a text log caught (from its line "bartMachine v" up to the next command) equals a summary_*.txt of the reference, the
+    """The summary that a text log caught (from its line "bartMachine ..." up to the next command) equals a summary_*.txt of the reference, the
     time of the build masked"""
     lines = Path(log).read_text().splitlines()
-    first = next(i for i, line in enumerate(lines) if line.startswith("bartMachine v"))
+    first = next(i for i, line in enumerate(lines) if line.startswith("bartMachine "))
     shown = []
     for line in lines[first:]:
         if line.startswith(". ") or line.startswith("------") or line.startswith("      name:"):  # the next command, or the end of the log

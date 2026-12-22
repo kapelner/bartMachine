@@ -119,6 +119,14 @@ def test_loading_gives_every_number_of_the_reference(kind):
         assert got[name] == want[name], name  # exact: no tolerance
 
 
+def test_the_printed_summary_is_rs(kind, fitted):
+    """R's print(model) of the fit and of the file loaded, line for line"""
+    assert fitted.summary_text() == (FOLDER / f"summary_{kind}_fit.txt").read_text()
+    assert str(fitted) == fitted.summary_text()
+    assert bartmachine.load(FOLDER / f"{kind}.bart").summary_text() == (FOLDER / f"summary_{kind}_loaded.txt").read_text()
+    assert repr(fitted).startswith("<bartmachine.")
+
+
 def test_one_and_four_threads_give_the_same(kind, fitted):
     assert fit(kind, num_threads=1).to_bytes() == fitted.to_bytes()
     assert fit(kind, num_threads=4).to_bytes() == fitted.to_bytes()

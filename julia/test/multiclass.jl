@@ -25,6 +25,8 @@ expected_multiclass(method) = Dict(map(readlines(joinpath(MULTICLASS, "$(method)
 end)
 
 @testset "multiclass classification" begin
+    mask(text) = replace(text, r"built in [0-9.]+ (secs|mins)" => "built in TIME")  # R's print(), but for the build time
+    summary_file(name) = mask(read(joinpath(MULTICLASS, name), String))
     _, d = read_columns("multiclass", "data.csv")
     X = (x1 = numbers(d["x1"]), x2 = numbers(d["x2"]), g = d["g"])
     first = map(c -> c[1:10], X)
@@ -33,6 +35,7 @@ end)
         for num_threads in (1, 4)
             model = fit(BartMulticlassModel, X, d["y"]; num_threads, multiclass_settings(method)...)
             @test bytes(model) == read(joinpath(MULTICLASS, "$method.bart"))
+            @test mask(summary_text(model)) == summary_file("summary_$(method)_fit.txt")
             fit_r = fit_results(model)
             for key in ("p_hat_train", "counts", "misclassified", "brier", "log_loss")
                 @test vec(collect(getfield(fit_r, Symbol(key)))) == want["fit.$key"]
@@ -68,7 +71,11 @@ end)
             @test reference_class(model) === nothing
         end
         @test occursin(method, sprint(show, model))
+        @test summary_text(model) == read(joinpath(MULTICLASS, "summary_$(method)_loaded.txt"), String)
+        @test sprint(show, MIME("text/plain"), model) == rstrip(summary_text(model), '\n')
         close(model)
+        @test_throws ArgumentError summary_text(model)
+        @test sprint(show, MIME("text/plain"), model) == "BartMulticlassModel (closed)"
         @test_throws ArgumentError class_probabilities(model, first)
     end
     @testset "refusals" begin

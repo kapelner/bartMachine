@@ -25,7 +25,7 @@ class Options(TypedDict, total=False):
 
     num_trees: int | None  #: trees in the sum
     num_burn_in: int | None  #: first iterations of every chain, which are dropped
-    num_samples: int | None  #: posterior draws that are kept, in all chains together
+    num_samples: int | None  #: posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000
     alpha: float | None  #: base of the prior probability that a node is split
     beta: float | None  #: how fast that probability falls with the depth of the node
     k: float | None  #: shrinkage of the leaf values: larger is smoother
@@ -48,6 +48,7 @@ class Options(TypedDict, total=False):
     seed: int | None  #: of the random numbers; without it every fit differs
     cov_prior_vec: Sequence[float] | None  #: a weight per column of the data: how often it is proposed for a split
     interaction_constraints: Sequence[Sequence[int | str]] | None  #: groups of columns (names or numbers from 0) that may interact
+    keep_leaf_y_avg: bool | None  #: the kept trees also hold the average response in every leaf (for :meth:`BartMachine.node_table`); changes no draw
 
 
 def default_options() -> dict[str, Any]:
@@ -111,6 +112,30 @@ class Convergence(NamedTuple):
     rhat: float  #: split R-hat, which is close to 1 (below 1.01, or at least 1.05) if the chains agree
     ess_bulk: float  #: effective number of independent draws, for means
     ess_tail: float  #: the same for the ends of intervals
+
+
+@dataclass(frozen=True)
+class ConvergenceDiagnostics:
+    """R's ``bart_machine_convergence_diagnostics()``: R-hat (rank-normalised split), bulk and tail ESS and Geweke z-scores of sigma^2
+    (regression), k (if sampled), the number of leaves and f(x) at rows of the training data, with the flags. ``print()`` shows R's text.
+
+    :attr:`results` has an entry per result under R's names: per quantity (sigma^2, k, number of leaves, then the rows) ``quantity`` (0 sigma^2,
+    1 k, 2 number of leaves, 3 f(x)), ``row`` (the row number from 1, as R's; NaN but for f(x)), ``rhat``, ``ess_bulk``, ``ess_tail``, ``flag``,
+    ``geweke_z_max``, ``geweke_flag``, ``geweke_z`` (quantities x chains); and ``max_rhat``, ``converged``, ``num_chains``, ``draws_per_chain``,
+    ``thin``, ``draws_per_chain_f``, ``chains_f``, ``rows``, ``rhat_threshold``, ``geweke_frac``, ``geweke_z_threshold``, ``dispersed_starts``,
+    ``classification``. NaN is R's NA."""
+
+    results: dict[str, Floats]
+
+    def text(self, max_rows_shown: int = 10) -> str:
+        """R's ``print()`` of the diagnostics, line for line; ``max_rows_shown``: rows of f(x) named among those flagged."""
+        return _core.convergence_text(list(self.results.items()), int(max_rows_shown))
+
+    def __str__(self) -> str:
+        return self.text()
+
+    def __getitem__(self, name: str) -> Floats:
+        return self.results[name]
 
 
 class BartMachine:
@@ -208,6 +233,65 @@ class BartMachine:
     def convergence(self) -> Convergence:
         """Whether the chains agree and how many independent draws they are worth."""
         return Convergence(*self._core.convergence())
+
+    def convergence_diagnostics(
+        self,
+        X: Any = None,
+        *,
+        num_rows: int | None = None,
+        rows: Sequence[int] | None = None,
+        rhat_threshold: float = 1.01,
+        geweke_frac1: float = 0.1,
+        geweke_frac2: float = 0.5,
+        geweke_z_threshold: float = 1.96,
+        num_threads: int | None = None,
+    ) -> ConvergenceDiagnostics:
+        """R's ``bart_machine_convergence_diagnostics()``, with R's defaults; ``print()`` of the result is R's text.
+
+        :param X: the training data, needed to check f(x) at its rows (a model does not keep them); without it f(x) is not checked.
+        :param num_rows: so many evenly spaced rows of X to check (R's default 50, and 0 without X).
+        :param rows: the row numbers to check instead, from 1 as R's (and as in the results and the text)."""
+        table, n = (None, 0) if X is None else self._table(X)
+        if rows is not None:
+            chosen = [int(r) for r in rows]
+            count = len(chosen)
+        else:
+            chosen = []
+            count = (0 if X is None else 50) if num_rows is None else int(num_rows)
+        if (count > 0 or chosen) and X is None:
+            raise ValueError("checking f(x) needs the training data X (or num_rows=0)")
+        out = self._core.convergence_diagnostics(table, n, count, chosen, float(rhat_threshold), float(geweke_frac1), float(geweke_frac2),
+                                                 float(geweke_z_threshold), _threads(num_threads))
+        return ConvergenceDiagnostics(dict(out))
+
+    def leaves(self, X: Any) -> Ints:
+        """The leaf that every row reaches in every tree, by its position in the tree (that of :meth:`node_table`): rows x ``num_samples`` x
+        ``num_trees``."""
+        return self._core.leaves(*self._table(X))
+
+    def same_leaf(self, X_train: Any, X_new: Any = None) -> NDArray[np.bool_]:
+        """R's ``node_prediction_training_data_indices()``: True where a row of X_new (by default the training data) and a training row reach
+        the same leaf of a tree, new rows x ``num_samples`` x ``num_trees`` x training rows. X_train must be the data the model was fitted to,
+        which a model does not keep."""
+        training, n = self._table(X_train)
+        other, m = (None, 0) if X_new is None else self._table(X_new)
+        return self._core.same_leaf(training, n, other, m).view(np.bool_)
+
+    def projection_weights(self, X_train: Any, X_new: Any = None, *, num_threads: int | None = None) -> Floats:
+        """R's ``get_projection_weights()``: the weight of every training row in the prediction at every row of X_new (by default the training
+        data), new rows x training rows. X_train must be the data the model was fitted to."""
+        training, n = self._table(X_train)
+        other, m = (None, 0) if X_new is None else self._table(X_new)
+        return self._core.projection_weights(training, n, other, m, _threads(num_threads))
+
+    def node_table(self, sample: int = 0, X_train: Any = None) -> dict[str, Floats]:
+        """R's ``extract_raw_node_data()`` of posterior sample ``sample`` (from 0): a row per node, the trees in order and the nodes of a tree
+        root first, as columns ``tree``, ``node``, ``depth``, ``is_leaf``, ``left`` (the left daughter; the right is the next), ``split_feature``
+        (from 0, in :attr:`features`), ``split_value``, ``missing_right``, ``leaf_value``, ``num_records``, ``y_avg``, ``posterior_mean``,
+        ``posterior_variance`` (NaN where not defined). With X_train, the data the model was fitted to, the numbers of records and the posterior
+        moments of the leaves (the mean needs ``keep_leaf_y_avg``)."""
+        training, n = (None, 0) if X_train is None else self._table(X_train)
+        return self._core.node_table(training, n, int(sample))
 
     def tree_depths(self) -> Ints:
         """The depth of the deepest leaf of every tree: ``num_samples`` x ``num_trees``."""
@@ -531,6 +615,7 @@ def permutation_test(
     columns: Sequence[int | str] | int | str | None = None,
     *,
     num_permutations: int = 100,
+    stop_alpha: float | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -538,14 +623,50 @@ def permutation_test(
     **options: Unpack[Options],
 ) -> PermutationTest:
     """Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response
-    is permuted, which tests all of them."""
+    is permuted, which tests all of them.
+
+    :param stop_alpha: R's ``stop_alpha``: stop early once so many permutations fit at least as well that the p-value cannot fall below it
+        (the sequential p-value of Besag and Clifford 1991); ``permuted_fits`` is shorter then. None: all permutations."""
     problem = _Problem(X, y, classification, positive_class, options)
     which = [] if columns is None else [columns] if isinstance(columns, (int, str, np.integer)) else list(columns)
     if columns is not None and not which:
         raise ValueError("columns is empty: leave it out to test all columns")
     numbers = [_column_number(c, problem.names) for c in which]
-    result = _core.permutation_test(*problem.args, numbers, num_permutations, _threads(num_threads), progress)
+    stop_after = 0 if stop_alpha is None else _core.permutation_stop_after(float(stop_alpha), int(num_permutations))
+    result = _core.permutation_test(*problem.args, numbers, num_permutations, _threads(num_threads), progress, stop_after)
     return PermutationTest(*result, problem.classes is not None, len(problem.y), tuple(problem.names[j] for j in numbers))
+
+
+def ols_residuals(X: Any, y: Any) -> Floats:
+    """The residuals of the least-squares regression of y on the model matrix of X (:func:`model_matrix`), as R's ``linearity_test()`` takes
+    them: NaN for rows with missing values, which the regression leaves out."""
+    table, _ = training_table(X)
+    return _core.ols_residuals(table, np.ascontiguousarray(y, dtype=np.float64))
+
+
+def linearity_test(
+    X: Any,
+    y: Any,
+    *,
+    num_permutations: int = 100,
+    stop_alpha: float | None = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> PermutationTest:
+    """R's ``linearity_test(X = X, y = y)``: whether y depends on X beyond a linear model. BART is fitted to the residuals of the least-squares
+    regression (:func:`ols_residuals`), and the omnibus :func:`permutation_test` of that model says whether the covariates explain them."""
+    return permutation_test(X, ols_residuals(X, y), num_permutations=num_permutations, stop_alpha=stop_alpha, classification=False,
+                            num_threads=num_threads, progress=progress, **options)
+
+
+def model_matrix(X: Any, *, classification: bool = False, **options: Unpack[Options]) -> tuple[Floats, list[str]]:
+    """R's ``dummify_data()``: the matrix the trees of a model of X with these options split on (an indicator per level of a factor, and
+    with ``use_missing_data`` and ``missing_indicators`` the indicators of missing values), NaN where a value is missing, and the names of its
+    columns (the model's ``features``)."""
+    table, rows = training_table(X)
+    names = [c[0] for c in table]
+    return _core.model_matrix(table, rows, bool(classification), _options(options, names))
 
 
 @dataclass(frozen=True)

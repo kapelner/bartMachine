@@ -406,7 +406,8 @@ null -> low
 `fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle`. Each takes the covariates as a `DataTable`, its responses, the
 `BartOptions` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
 model, ...; the defaults are the engine's). Results are `Results`: arrays of numbers by R's names, vectors as `double[]` and matrices as
-`Matrix`; `bart.h` lists every name. `summary()` is what R's `print()` and `$estimates` show; `fitResults()` what only fitting gives.
+`Matrix`; `bart.h` lists every name. `summary()` is what R's `print()` and `$estimates` show and `summaryText()` the text of
+R's `print()`, line for line; `fitResults()` is what only fitting gives.
 
 A causal model of a treatment `z` that helps more when `w1` is large:
 

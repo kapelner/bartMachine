@@ -23,6 +23,7 @@ wrapper_settings = function(dots, X, added = character()){
 	for (name in names(dots)){
 		a[name] = list(dots[[name]])
 	}
+	if (is.null(a$num_samples)) a$num_samples = 1000 #the same for all models of a wrapper, as their draws are combined
 	assert_int(a$num_trees, lower = 1)
 	assert_int(a$num_burn_in, lower = 0)
 	assert_int(a$num_samples, lower = 1)

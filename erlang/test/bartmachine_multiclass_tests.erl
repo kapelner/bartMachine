@@ -52,6 +52,10 @@ fitted_test_() ->
              [begin
                   {ok, M} = bartmachine:fit_multiclass(X, Y, (settings(Method))#{num_threads => Threads}),
                   ?assert(bartmachine:to_binary(M) =:= {ok, bytes(Method)}),
+                  Mask = fun(Text) -> re:replace(Text, "built in [0-9.]+ (secs|mins)", "built in TIME", [{return, binary}]) end,
+                  {ok, Printed} = file:read_file(file(["summary_" ++ atom_to_list(Method) ++ "_fit.txt"])),
+                  {ok, Summary} = bartmachine:summary(M),
+                  ?assertEqual(Mask(Printed), Mask(Summary)),
                   {ok, Fit} = bartmachine:multiclass_fit_results(M),
                   [?assert({K, flat(maps:get(K, Fit))} =:= {K, maps:get(<<"fit.", (atom_to_binary(K))/binary>>, Want)})
                    || K <- [p_hat_train, counts, misclassified, brier, log_loss]],
@@ -88,6 +92,7 @@ loaded_test_() ->
              #{classes := [<<"hi">>, <<"lo">>, <<"mid">>], num_samples := 100, num_trees := 10, features := [<<"x1">>, <<"x2">>, <<"g_a">>, <<"g_b">>, <<"g_c">>],
                method := Method} = Info,
              ?assertEqual({ok, #{}}, bartmachine:multiclass_fit_results(M)),
+             ?assertEqual(file:read_file(file(["summary_" ++ atom_to_list(Method) ++ "_loaded.txt"])), bartmachine:summary(M)),
              {ok, Classes} = bartmachine:predict_multiclass(M, First),
              ?assertEqual(10, length(Classes)),
              ?assert(bartmachine:to_binary(M) =:= {ok, bytes(Method)}),

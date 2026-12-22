@@ -363,7 +363,7 @@ fmt.Println(Must(bartMachine.Summary()))
 bartMachine v2.3.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -1044,9 +1044,9 @@ figure, err = vs.Plot(len(vs.Features))
 SavePNG("var_selection.png", figure, err, 1200, 900)
 ```
 ```text
-local: body_style_convertible engine_type_l
-global max: 
-global SE: 
+local: horsepower curb_weight city_mpg wheel_base width body_style_convertible engine_type_ohc engine_type_l
+global max: horsepower curb_weight
+global SE: horsepower body_style_convertible
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:

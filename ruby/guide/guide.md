@@ -102,7 +102,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 ```
 
 ```
-num_trees: 50, num_burn_in: 250, num_samples: 1000, alpha: 0.95
+num_trees: 50, num_burn_in: 250, num_samples: 0, alpha: 0.95
 beta: 2.0, k: 2.0, q: 0.9, nu: 3.0
 num_chains: 0, thin: 1, num_cuts: 0, dispersed_starts: false
 change_any_node: false, sample_k: -1, sparse: true, num_warm_start: 0
@@ -115,7 +115,7 @@ interaction_constraints: nil
 |---|---|
 | `num_trees` | trees in the sum |
 | `num_burn_in` | first iterations of every chain, which are dropped |
-| `num_samples` | posterior draws that are kept, in all chains together |
+| `num_samples` | posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000 |
 | `alpha`, `beta` | the prior probability that a node at depth d is split is alpha (1 + d)^(-beta) |
 | `k` | shrinkage of the leaf values: larger is smoother |
 | `q`, `nu` | the prior of sigma^2: the quantile at which the estimate from the data is put, and its degrees of freedom (regression) |
@@ -593,7 +593,7 @@ BartMachine::HurdleModel, same predictions: true
 
 `summary` holds what the file stores besides the trees (for the causal model the estimates, for survival the grid and the counts) and
 `fit_results` what only fitting gives at the training rows (for the causal model the individual effects, for survival the person-time
-records); a loaded model has no `fit_results`.
+records); a loaded model has no `fit_results`. `puts model` prints R's `print()` of the model (also `summary_text`).
 
 ## Speed and threads
 

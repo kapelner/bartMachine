@@ -2266,6 +2266,170 @@ R> round(calc_prediction_intervals(het, new), 2)
 %
 \noindent The true standard deviations are 0.2, 0.6 and 1.0.
 
+When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in
+two ways. Its prediction intervals have one width everywhere, too wide where
+the noise is small and too narrow where it is large; and the noisiest rows
+pull its estimate of the mean as hard as the quietest ones. Here the mean is
+linear and the standard deviation is $0.05 + 2.5 x_1^2$, growing with $x_1$;
+$x_3$ is noise:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(6)
+R> f <- function(X) 5 * X$x1 + 3 * X$x2
+R> s <- function(X) 0.05 + 2.5 * X$x1^2
+R> X_train <- data.frame(x1 = runif(500), x2 = runif(500), x3 = runif(500))
+R> X_test <- data.frame(x1 = runif(2000), x2 = runif(2000), x3 = runif(2000))
+R> y_train <- f(X_train) + rnorm(500, 0, s(X_train))
+R> y_test <- f(X_test) + rnorm(2000, 0, s(X_test))
+R> plain <- bartMachine(X_train, y_train, seed = 6, num_chains = 1,
++    verbose = FALSE)
+R> het <- bartMachine(X_train, y_train, heteroskedastic = TRUE, seed = 6,
++    num_chains = 1, verbose = FALSE)
+\end{CodeInput}
+\end{CodeChunk}
+%
+\noindent The residual plot of the model with one $\sigma^2$
+(Figure~\ref{fig:heteroskedastic_residuals}) shows the problem at once: the
+residuals fan out as the fitted values grow, which they would not if the
+noise had one variance.
+%
+%R> fig("heteroskedastic_residuals_5", {
+%R>   set.seed(6)
+%R>   X_train <- data.frame(x1 = runif(500), x2 = runif(500), x3 = runif(500))
+%R>   y_train <- 5 * X_train$x1 + 3 * X_train$x2 + rnorm(500, 0, 0.05 + 2.5 * X_train$x1^2)
+%R>   plain <- bartMachine(X_train, y_train, seed = 6, num_chains = 1, verbose = FALSE)
+%R>   print(check_bart_error_assumptions(plain, hetero_plot = "yhats", verbose = FALSE)$hetero_plot)
+%R> }, width = 5.4, height = 4)
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.5\textwidth]{heteroskedastic_residuals_5.png}
+\caption{Residuals against fitted values of the model with one $\sigma^2$ on
+data whose noise grows with $x_1$: the spread of the residuals grows with the
+fitted values, the sign that \code{heteroskedastic = TRUE} is needed.}
+\label{fig:heteroskedastic_residuals}
+\end{figure}
+%
+\noindent On new data, the heteroskedastic model estimates the mean better,
+since it weights each row by $1/s^2(\x)$ (the error is that of the posterior
+mean against the true mean, which a simulation knows):
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> error <- function(m) sqrt(mean((f(X_test) - predict(m, X_test))^2))
+R> round(c(plain = error(plain), heteroskedastic = error(het)), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+          plain heteroskedastic
+          0.504           0.302
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent and its 95\% prediction intervals hold near 95\% of new responses
+wherever they are, while those of the model with one $\sigma^2$ hold all of
+them where the noise is low and 0.711 where it is high:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> noise <- cut(s(X_test), quantile(s(X_test), 0:3 / 3),
++    include.lowest = TRUE, labels = c("low", "middle", "high"))
+R> coverage <- function(m){
++    pi <- calc_prediction_intervals(m, X_test)
++    tapply(y_test >= pi[, "pi_lower"] & y_test <= pi[, "pi_upper"], noise, mean)
++  }
+R> round(rbind(plain = coverage(plain), heteroskedastic = coverage(het)), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+                  low middle  high
+plain           1.000  0.992 0.711
+heteroskedastic 0.946  0.973 0.906
+\end{CodeOutput}
+\end{CodeChunk}
+
+\subsubsection{Testing for heteroskedasticity}\label{subsubsec:heteroskedasticity_test}
+
+A residual plot shows a fan like that of Figure~\ref{fig:heteroskedastic_residuals}, but not every kind of non-constant variance shows so
+plainly. \code{heteroskedasticity\_test} tests constant variance in three ways, each looking for a different kind:
+%
+\begin{itemize}
+\item \code{"breusch\_pagan"}, Koenker's studentized form of the Breusch-Pagan test \citep{Koenker1981}: $nR^2$ of the least-squares
+regression of the squared residuals on the predictors, $\chi^2$ with as many degrees of freedom as predictors under constant variance. It
+sees variance that changes linearly with the predictors, and is robust to non-normal noise.
+\item \code{"white"}, the special form of White's test \citep{White1980}: the same with the fitted values and their squares in place of the
+predictors, $\chi^2_2$. It sees variance that follows the mean, as a fan does.
+\item \code{"bart"}, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-$R^2$, with the
+same model fitted to permuted squared residuals (\code{cov\_importance\_test} without covariates, Section~\ref{subsec:variable_effects}). It sees
+variance that depends on the predictors in any way, also on a predictor that is not in the mean, at the cost of \code{num\_permutations}
+short fits.
+\end{itemize}
+%
+\noindent On the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations
+allow:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> heteroskedasticity_test(plain, seed = 6)
+\end{CodeInput}
+\begin{CodeOutput}
+           test  statistic df      p_value   n
+1 breusch_pagan 98.6986820  3 2.959951e-21 500
+2         white 74.8543705  2 5.566471e-17 500
+3          bart  0.5242429 NA 1.960784e-02 500
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent and with the same predictors and constant noise none does:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> y_flat <- f(X_train) + rnorm(500, 0, 1)
+R> plain_flat <- bartMachine(X_train, y_flat, seed = 6, num_chains = 1,
++    verbose = FALSE)
+R> heteroskedasticity_test(plain_flat, seed = 6)
+\end{CodeInput}
+\begin{CodeOutput}
+           test statistic df   p_value   n
+1 breusch_pagan 1.1065051  3 0.7755040 500
+2         white 2.0114700  2 0.3657757 500
+3          bart 0.1661536 NA 0.5098039 500
+\end{CodeOutput}
+\end{CodeChunk}
+
+The tests use the model's in-sample residuals. We first expected out-of-fold residuals (\code{residuals = "out\_of\_fold"}, from models of
+the other folds with the model's settings) to be better, since in-sample residuals of BART are shrunk toward zero. A study of their error
+rates showed the opposite (Table~\ref{tab:heteroskedasticity_tests}; \code{calibration/heteroskedasticity/} in the repository): under
+constant variance, in-sample residuals keep the tests at their level, while out-of-fold residuals reject too often, at 8 to 13.5\% for a 5\%
+test, because the fold models predict worse at the edges of the data, so that the variance of their residuals changes with the predictors
+even when the noise's does not. The out-of-fold option remains, documented as liberal. The same study measured how often each test finds
+three kinds of non-constant variance. Each test earns its place: Breusch-Pagan and White find variance that changes linearly or with the
+mean, and only the BART test finds a variance that depends on a predictor that is not in the mean.
+%
+\begin{table}[!htb]
+\centering
+\begin{tabular}{lccc}
+\hline
+& Breusch-Pagan & White & BART \\
+\hline
+\multicolumn{4}{l}{\emph{Constant variance: rejections at 5\% (should be about 5\%), in-sample residuals}} \\
+$n = 200$ & 5.0\% & 6.5\% & 4.3\% \\
+$n = 500$ & 4.5\% & 7.5\% & \\
+\multicolumn{4}{l}{\emph{Non-constant variance: power at 5\%, $n = 200$ / $n = 500$}} \\
+fan ($\sigma = 0.05 + 2.5x_1^2$, the example above) & 100 / 100\% & 100 / 100\% & 83 / 100\% \\
+linear in $x_1$ ($\sigma = 0.5 + x_1$) & 100 / 100\% & 90 / 100\% & 47 / 63\% \\
+U-shaped in $x_3$, not in the mean ($\sigma = 0.2 + 2|x_3 - 0.5|$) & 7 / 7\% & 0 / 3\% & 67 / 87\% \\
+\hline
+\end{tabular}
+\caption{Error rates and power of the three tests of \code{heteroskedasticity\_test}, with the mean $5x_1 + 3x_2$ and $x_1, x_2, x_3$
+uniform, on plain bartMachine fits (default settings, one chain) and 39 permutations for the BART test: 200 data sets for each $n$ under
+constant variance (400 for the BART test, $n = 200$ only), 30 for each design and $n$ otherwise.}
+\label{tab:heteroskedasticity_tests}
+\end{table}
+
+Choosing \code{heteroskedastic = TRUE} because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a
+moderate heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever
+prediction intervals matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the
+two models' intervals differ.
+
 \subsection{Bayesian Causal Forests}\label{subsec:bcf}
 
 \code{bart\_machine\_bcf} fits the Bayesian causal forest of

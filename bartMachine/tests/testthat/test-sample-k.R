@@ -55,3 +55,26 @@ test_that("bartMachineCV does not cross-validate k if it is sampled, unless aske
   expect_identical(unique(classes$cv_stats[, "k"]), 2)
   expect_true(classes$sample_k)
 })
+
+test_that("k mixes well in binary classification: it moves with all leaf values, the latent responses integrated out", {
+  set.seed(5)
+  X_probit = data.frame(a = runif(250), b = runif(250), c = runif(250))
+  y_probit = factor(rbinom(250, 1, pnorm(3 * X_probit$a - 2 * X_probit$b - 1)), levels = 0 : 1)
+  ks = bartMachine(X_probit, y_probit, num_trees = 200, num_burn_in = 250, num_samples = 2000, num_chains = 2, seed = 1, verbose = FALSE)$fit$ks
+  #drawn given all leaf values alone, log(k) has a lag-20 autocorrelation of 0.53 to 0.74 here (6 seeds); with the joint move -0.05 to 0.12
+  lag_20 = mean(apply(log(ks[-(1 : 251), ]), 2, function(v) acf(v, 20, plot = FALSE)$acf[21]))
+  expect_lt(lag_20, 0.3)
+})
+
+test_that("the default number of draws is 1500 for binary classification with a sampled k and 1000 otherwise", {
+  small = function(y, ...) bartMachine(X, y, num_trees = 2, num_burn_in = 5, num_chains = 1, seed = 1, verbose = FALSE, ...)
+  y_class = factor(ifelse(y > 2, "u", "v"))
+  expect_equal(small(y)$num_iterations_after_burn_in, 1000)
+  expect_equal(small(y, sample_k = TRUE)$num_iterations_after_burn_in, 1000)
+  classes = small(y_class)
+  expect_equal(classes$num_iterations_after_burn_in, 1500)
+  expect_equal(ncol(bart_machine_get_posterior(classes, X[1 : 3, ])$y_hat_posterior_samples), 1500)
+  expect_equal(small(y_class, sample_k = FALSE)$num_iterations_after_burn_in, 1000)
+  expect_equal(small(y_class, num_samples = 40)$num_iterations_after_burn_in, 40)
+  expect_equal(small(factor(rep(c("a", "b", "c"), 40)))$num_iterations_after_burn_in, 1000)
+})

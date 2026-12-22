@@ -307,6 +307,8 @@ final class Bart
      * @param Response|array<int|float> $response
      * @param list<string> $columns the names of the columns to test; none for all of them, by permuting the response
      * @param int $numPermutations the number of models of permuted data; the p-value is at least 1 / ($numPermutations + 1)
+     * @param ?float $stopAlpha R's stop_alpha of cov_importance_test(): stop as soon as the p-value is above it whatever the remaining permutations
+     *     give (the sequential p-value of Besag and Clifford 1991); the permuted fits are then those done. null: never stop
      */
     public static function permutationTest(
         DataTable $data,
@@ -317,16 +319,95 @@ final class Bart
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
+        ?float $stopAlpha = null,
     ): PermutationTest {
         $ffi = Library::ffi();
+        $stopAfter = self::permutationStopAfter($stopAlpha ?? NAN, $numPermutations);
         $at = Native::ints(array_map($data->indexOf(...), array_values($columns)));
         $fit = $ffi->new('double');
         $p = $ffi->new('double');
+        $done = $ffi->new('int32_t');
         $permuted = $ffi->new('double[' . max(1, $numPermutations) . ']');
         self::build($data, self::response($response), $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_permutation_test($table, $y, FFI::addr($o), $at, count($columns), $numPermutations, Native::threads($numThreads), $callback, null,
-                FFI::addr($fit), $permuted, FFI::addr($p)));
-        return new PermutationTest($fit->cdata, Native::readDoubles($permuted, max(0, $numPermutations)), $p->cdata);
+            $ffi->bart_permutation_test_ex($table, $y, FFI::addr($o), $at, count($columns), $numPermutations, $stopAfter, Native::threads($numThreads),
+                $callback, null, FFI::addr($fit), $permuted, FFI::addr($done), FFI::addr($p)));
+        return new PermutationTest($fit->cdata, Native::readDoubles($permuted, $done->cdata), $p->cdata);
+    }
+
+    /**
+     * The number of permuted models at least as good as the model after which a permutation test with R's stop_alpha stops:
+     * max(1, floor($stopAlpha * ($numPermutations + 1))), or 0 (never) for NAN.
+     */
+    public static function permutationStopAfter(float $stopAlpha, int $numPermutations): int
+    {
+        $ffi = Library::ffi();
+        $out = $ffi->new('int32_t');
+        Native::check($ffi->bart_permutation_stop_after($stopAlpha, $numPermutations, FFI::addr($out)));
+        return $out->cdata;
+    }
+
+    /**
+     * The residuals of the least-squares regression of y on the model matrix of the data (modelMatrix() with the default settings), as R's
+     * linearity_test() computes them; NAN for rows with missing values, which the regression leaves out.
+     *
+     * @param list<int|float> $y the response
+     * @return list<float> a residual per row
+     */
+    public static function olsResiduals(DataTable $data, array $y): array
+    {
+        if (count($y) !== $data->rows) {
+            throw new \InvalidArgumentException('y has ' . count($y) . " values, the data {$data->rows} rows");
+        }
+        $ffi = Library::ffi();
+        $values = Native::doubles(array_map(floatval(...), array_values($y)));
+        $out = $ffi->new('double[' . max(1, $data->rows) . ']');
+        $data->use(static fn (CData $table) => Native::check($ffi->bart_ols_residuals($table, $values, $out)));
+        return Native::readDoubles($out, $data->rows);
+    }
+
+    /**
+     * R's linearity_test(): whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model of the
+     * residuals of olsResiduals(). A small p-value says that the response is not linear in the predictors.
+     *
+     * @param DataTable $data the predictors, without missing values
+     * @param list<int|float> $y the response
+     * @param ?float $stopAlpha R's stop_alpha: stop once the p-value is above it whatever the rest gives; null never to stop
+     * @param ?callable(float): mixed $progress as for Model::fit()
+     */
+    public static function linearityTest(
+        DataTable $data,
+        array $y,
+        ?Options $options = null,
+        int $numPermutations = 100,
+        ?float $stopAlpha = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+    ): PermutationTest {
+        return self::permutationTest($data, Response::numeric(self::olsResiduals($data, $y)), $options ?? new Options(), [], $numPermutations, $numThreads,
+            $progress, $timeLimit, $stopAlpha);
+    }
+
+    /**
+     * The model matrix that the trees of a model of these data and settings split on (R's dummify_data() with the default settings): the numeric
+     * columns, an indicator per level of every factor and, with useMissingData and missingIndicators, the indicators of missing values. Its columns
+     * are featureNames(); NAN where a value is missing.
+     *
+     * @return Matrix a row per row of the data and a column per feature
+     */
+    public static function modelMatrix(DataTable $data, ?Options $options = null): Matrix
+    {
+        $ffi = Library::ffi();
+        $options ??= new Options();
+        $p = count(self::featureNames($data, $options));
+        $n = $data->rows * $p;
+        $out = $ffi->new('double[' . Native::size(max(1, $n)) . ']');
+        $data->use(static function (CData $table) use ($ffi, $data, $options, $out): void {
+            [$o, $keep] = $options->forCall($data, false);
+            Native::check($ffi->bart_model_matrix($table, FFI::addr($o), $out));
+            unset($keep);
+        });
+        return new Matrix($data->rows, $p, FFI::string($out, 8 * $n));
     }
 
     /**

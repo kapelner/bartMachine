@@ -201,6 +201,9 @@ func TestWrapperFitsGiveTheReferenceBytes(t *testing.T) {
 			if !bytes.Equal(must(m.MarshalBinary())(t), want) {
 				t.Errorf("%s with %d threads: the bytes of the saved model differ", kind, n)
 			}
+			if text := must(m.SummaryText())(t); text != string(referenceFile(t, "wrappers", "summary_"+kind+"_fit.txt")) {
+				t.Errorf("%s: the printed summary is not R's:\n%s", kind, text)
+			}
 			fitted := must(m.FitResults())(t)
 			if (len(fitted) == 0) != (kind == "hurdle") {
 				t.Errorf("%s: fit results %v", kind, fitted.Names())
@@ -260,8 +263,14 @@ func TestWrapperFilesPredictTheReference(t *testing.T) {
 				t.Errorf("estimates %v", e.Dims)
 			}
 		}
+		if text := must(m.SummaryText())(t); text != string(referenceFile(t, "wrappers", "summary_"+kind+"_loaded.txt")) {
+			t.Errorf("%s: the printed summary of the loaded model is not R's:\n%s", kind, text)
+		}
 		// using a model after it is closed
 		m.Close()
+		if _, err := m.SummaryText(); !errors.Is(err, ErrClosed) {
+			t.Errorf("after Close: %v", err)
+		}
 		if _, err := m.Summary(); !errors.Is(err, ErrClosed) {
 			t.Errorf("after Close: %v", err)
 		}

@@ -27,6 +27,11 @@ inline Options multiclass_options(Options options) {
   return options;
 }
 
+// Options::num_samples, with its default filled in
+inline int num_samples_of(const Options& options, bool classification_with_sampled_k) {
+  return options.num_samples > 0 ? options.num_samples : classification_with_sampled_k ? 1500 : 1000;
+}
+
 // The quantile that sets the scale of the prior of sigma^2. Throws if it is numerically zero.
 double sigsq_prior_quantile(double nu, double q);
 

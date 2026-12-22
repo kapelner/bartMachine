@@ -145,6 +145,10 @@ bart_convergence_cpp <- function(draws, geweke_first, geweke_last, probit = FALS
     .Call(`_bartMachine_bart_convergence_cpp`, draws, geweke_first, geweke_last, probit)
 }
 
+bart_heteroskedasticity_cpp <- function(z, residuals, fitted, num_threads) {
+    .Call(`_bartMachine_bart_heteroskedasticity_cpp`, z, residuals, fitted, num_threads)
+}
+
 bart_errors_cpp <- function(y, prediction, classification, prob_rule) {
     .Call(`_bartMachine_bart_errors_cpp`, y, prediction, classification, prob_rule)
 }

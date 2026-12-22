@@ -4,7 +4,7 @@
 
 use crate::engine::{all_threads, check, int, text, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
-use crate::model::bytes_of;
+use crate::model::{bytes_of, text_of};
 use crate::options::RawOptions;
 use crate::{Matrix, Model, Options, Run, Table, TrainingColumn};
 use bartmachine_sys as ffi;
@@ -277,14 +277,21 @@ impl Results {
             }
         }
         let r = Free(pointer);
+        unsafe { Results::copy_raw(r.0) }
+    }
+    /// Copies results of the engine, which stay
+    ///
+    /// # Safety
+    /// `pointer` must be results of the engine that are not freed.
+    pub(crate) unsafe fn copy_raw(pointer: *const ffi::bart_results) -> Results {
         let mut arrays = Vec::new();
         unsafe {
-            for i in 0..ffi::bart_results_count(r.0) {
-                let length = ffi::bart_results_length(r.0, i).max(0) as usize;
-                let values = ffi::bart_results_values(r.0, i);
+            for i in 0..ffi::bart_results_count(pointer) {
+                let length = ffi::bart_results_length(pointer, i).max(0) as usize;
+                let values = ffi::bart_results_values(pointer, i);
                 let values = if length == 0 || values.is_null() { Vec::new() } else { std::slice::from_raw_parts(values, length).to_vec() };
-                let dims = (0..ffi::bart_results_num_dims(r.0, i)).map(|d| ffi::bart_results_dim(r.0, i, d).max(0) as usize).collect();
-                arrays.push(NamedArray { name: text(ffi::bart_results_name(r.0, i)), dims, values });
+                let dims = (0..ffi::bart_results_num_dims(pointer, i)).map(|d| ffi::bart_results_dim(pointer, i, d).max(0) as usize).collect();
+                arrays.push(NamedArray { name: text(ffi::bart_results_name(pointer, i)), dims, values });
             }
         }
         Results { arrays }
@@ -314,7 +321,7 @@ impl std::ops::Index<&str> for Results {
     }
 }
 
-fn results(call: impl FnOnce(*mut *mut ffi::bart_results) -> ffi::bart_status) -> Result<Results> {
+pub(crate) fn results(call: impl FnOnce(*mut *mut ffi::bart_results) -> ffi::bart_status) -> Result<Results> {
     let mut out = std::ptr::null_mut();
     check(call(&mut out))?;
     Ok(Results::take_raw(out))
@@ -584,6 +591,10 @@ impl WrapperModel {
     /// ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. The names are in `bart.h`.
     pub fn summary(&self) -> Result<Results> {
         results(|out| unsafe { ffi::bart_wrapper_summary(self.raw(), out) })
+    }
+    /// R's `print()` of the model (and `summary()` of a causal one), line for line; [`WrapperModel::summary`] gives the numbers
+    pub fn summary_text(&self) -> Result<String> {
+        text_of(|buffer, size| unsafe { ffi::bart_wrapper_summary_text(self.raw(), buffer, size) })
     }
     /// What only fitting gives, at the training rows; empty after loading
     pub fn fit_results(&self) -> Result<Results> {

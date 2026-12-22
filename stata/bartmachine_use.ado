@@ -43,6 +43,14 @@ program define bartmachine_use, eclass
         ereturn local cmdline `"bartmachine_use `0'"'
         ereturn local cmd "bartmachine_`bm_kind'"
         display as text "Model " as result "`bm_name'" as text " (`bm_kind', forests `bm_roles') loaded; see {help bartmachine_use}."
+        * what print() of R shows of the model, from the engine
+        local bm_model `bm_name'
+        local bm_probrule 0.5
+        local bm_rc 198
+        python: bartmachine_stata.run("summary")
+        if "`bm_rc'" != "0" {
+            exit `bm_rc'
+        }
         exit
     }
     ereturn clear

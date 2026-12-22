@@ -47,7 +47,7 @@ as_frame <- function(data, path, what = "data") {
     if (!file.exists(path)) stop(what, "_csv_path: no file at ", path)
     df <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
   } else if (!is.null(data)) {
-    df <- jsonlite::fromJSON(jsonlite::toJSON(data, auto_unbox = TRUE, null = "null", na = "null"))
+    df <- jsonlite::fromJSON(jsonlite::toJSON(data, auto_unbox = TRUE, null = "null", na = "null", digits = I(17)))   # 17 significant digits: every double round-trips exactly
     df <- as.data.frame(df, stringsAsFactors = FALSE, check.names = FALSE)
   } else stop("give the ", what, ", either inline as \"", what, "\" or as a file in \"", what, "_csv_path\"")
   if (!nrow(df)) stop("the ", what, " have no rows")
@@ -136,7 +136,7 @@ model_summary <- function(id, fit) {
   kind <- kind_of(fit)
   s <- list(model_id = id, kind = kind)
   if (inherits(fit, "bartMachine")) {
-    s <- c(s, list(task = fit$pred_type, n = fit$n, num_predictors = ncol(fit$X), predictors = colnames(fit$X),
+    s <- c(s, list(task = fit$pred_type, n = fit$n, num_predictors = ncol(fit$X), predictors = I(colnames(fit$X)),
                    num_trees = fit$num_trees, num_burn_in = fit$num_burn_in, num_samples = fit$num_iterations_after_burn_in,
                    num_chains = fit$num_chains))
     if (fit$pred_type == "regression") {
@@ -145,7 +145,7 @@ model_summary <- function(id, fit) {
       s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
       if (is_censored(fit)) s$censored <- TRUE
     } else if (fit$pred_type %in% c("multiclass", "ordinal")) {
-      s$classes <- fit$y_levels
+      s$classes <- I(fit$y_levels)
       if (fit$pred_type == "multiclass") s$multiclass_method <- fit$multiclass_method
       s$training_misclassification <- fit$misclassification_error
     } else {
@@ -154,17 +154,17 @@ model_summary <- function(id, fit) {
     }
   } else if (kind == "causal") {
     s <- c(s, list(method = fit$method %||% "s_learner", estimates = fit$estimates, num_flagged = fit$num_flagged,
-                   conf_level = fit$conf_level, covariates = names(fit$X)))
+                   conf_level = fit$conf_level, covariates = I(names(fit$X))))
   } else if (kind == "bcf") {
     s <- c(s, list(ate = mean(fit$ate_draws), ate_lower = unname(stats::quantile(fit$ate_draws, 0.025)),
                    ate_upper = unname(stats::quantile(fit$ate_draws, 0.975)), num_trees = fit$num_trees,
-                   num_effect_trees = fit$num_effect_trees, covariates = names(fit$X)))
+                   num_effect_trees = fit$num_effect_trees, covariates = I(names(fit$X))))
   } else if (kind %in% c("survival", "competing_risks", "recurrent")) {
     s <- c(s, list(counts = fit$counts, num_grid_times = length(fit$times), first_time = min(fit$times), last_time = max(fit$times),
-                   num_event_types = length(fit$models), conf_level = fit$conf_level, covariates = names(fit$X)))
+                   num_event_types = length(fit$models), conf_level = fit$conf_level, covariates = I(names(fit$X))))
   } else if (kind == "hurdle") {
     s <- c(s, list(n = fit$num_rows, num_zeros = fit$num_zeros, log_transform = fit$log_transform, conf_level = fit$conf_level,
-                   covariates = names(fit$X)))
+                   covariates = I(names(fit$X))))
   }
   s
 }
@@ -190,7 +190,7 @@ conf_prop <- list(conf_level = list(type = "number", description = "Level of the
 BART_OPTIONS <- list(
   num_trees = list(type = "integer", description = "Default 50."),
   num_burn_in = list(type = "integer", description = "Default 250."),
-  num_samples = list(type = "integer", description = "Posterior samples kept after burn-in. Default 1000."),
+  num_samples = list(type = "integer", description = "Posterior samples kept after burn-in. Default 1000, or 1500 for binary classification."),
   num_chains = list(type = "integer", description = "Default 1. Use 4 to check convergence with convergence_diagnostics."),
   seed = list(type = "integer", description = "Default 1; results are reproducible for a given seed, whatever the number of threads."),
   k = list(type = "number", description = "Prior shrinkage of the leaf values (default 2)."),
@@ -203,8 +203,10 @@ BART_OPTIONS <- list(
   missing_indicators = list(type = "boolean", description = "Also add indicators of missingness as predictors (with use_missing_data).")
 )
 bart_args <- function(a) {
-  args <- list(seed = as.integer(a$seed %||% 1L))
-  for (opt in setdiff(names(BART_OPTIONS), "seed")) if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
+  # num_chains defaults to 1, as the schema says: bartMachine's own default is a chain per thread, which would make seeded results
+  # depend on BARTMACHINE_MCP_THREADS
+  args <- list(seed = as.integer(a$seed %||% 1L), num_chains = as.integer(a$num_chains %||% 1L))
+  for (opt in setdiff(names(BART_OPTIONS), c("seed", "num_chains"))) if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
   args
 }
 schema <- function(required, ...) list(type = "object", required = as.list(required), properties = c(...))
@@ -494,8 +496,9 @@ TOOLS <- list(
       need_kind(fit, c("regression", "classification", "multiclass", "ordinal"), "variable_importance")
       imp <- quietly(investigate_var_importance(fit, num_replicates = a$num_replicates %||% 5L, plot = FALSE, verbose = FALSE))
       o <- order(-imp$avg_var_props)
-      list(importance = data.frame(predictor = names(imp$avg_var_props)[o], inclusion_proportion = unname(imp$avg_var_props[o]),
-                                   sd = unname(imp$sd_var_props[o])))
+      out <- data.frame(predictor = names(imp$avg_var_props)[o], inclusion_proportion = unname(imp$avg_var_props[o]))
+      if (!is.null(imp$sd_var_props)) out$sd <- unname(imp$sd_var_props[o])   # multiclass models have no sd over replicates
+      list(importance = out)
     }),
 
   variable_selection = list(
@@ -508,8 +511,8 @@ TOOLS <- list(
       need_kind(fit, c("regression", "classification"), "variable_selection")
       sel <- quietly(var_selection_by_permute(fit, num_permutations = a$num_permutations %||% 50L, num_replicates = a$num_replicates %||% 5L,
                                               plot = FALSE, verbose = FALSE))
-      list(selected_local = sel$important_vars_local_names, selected_global_max = sel$important_vars_global_max_names,
-           selected_global_se = sel$important_vars_global_se_names,
+      list(selected_local = I(sel$important_vars_local_names), selected_global_max = I(sel$important_vars_global_max_names),
+           selected_global_se = I(sel$important_vars_global_se_names),
            note = "local is the most inclusive rule, global_max the most conservative")
     }),
 
@@ -526,7 +529,7 @@ TOOLS <- list(
       t <- quietly(cov_importance_test(fit, covariates = covs, num_permutations = as.integer(a$num_permutations %||% 100L), plot = FALSE, verbose = FALSE))
       list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
            permuted_error = as.list(stats::quantile(t$permutation_samples_of_error, c(0, 0.05, 0.5, 0.95, 1))),
-           tested = if (is.null(covs)) "all predictors (omnibus)" else covs,
+           tested = if (is.null(covs)) "all predictors (omnibus)" else I(covs),
            note = "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter")
     }),
 
@@ -564,6 +567,25 @@ TOOLS <- list(
            note = "a small normality_pval suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity (fit_model heteroskedastic)")
     }),
 
+  heteroskedasticity_test = list(
+    description = paste("Test whether a regression model's noise has constant variance (heteroskedasticity_test): Koenker's Breusch-Pagan",
+                        "test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART",
+                        "permutation test (variance that depends on the predictors in any way, also on one that is not in the mean).",
+                        "A small p_value suggests refitting with fit_model heteroskedastic true."),
+    inputSchema = schema("model_id", model_id_prop, list(
+      tests = list(type = "array", items = list(type = "string", enum = list("breusch_pagan", "white", "bart")), description = "Default: all three."),
+      num_permutations = list(type = "integer", description = "For the bart test. Default 50; its smallest p-value is 1 / (num_permutations + 1)."),
+      seed = list(type = "integer", description = "Default 1."))),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "regression", "heteroskedasticity_test")
+      tests <- if (length(a$tests)) as.character(unlist(a$tests)) else c("breusch_pagan", "white", "bart")
+      t <- quietly(heteroskedasticity_test(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
+                                           seed = as.integer(a$seed %||% 1L)))
+      attr(t, "residuals") <- NULL
+      list(tests = t, note = "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart")
+    }),
+
   convergence_diagnostics = list(
     description = "Convergence of the MCMC: R-hat across chains and effective sample sizes. Needs a model fit with num_chains >= 2.",
     inputSchema = schema("model_id", model_id_prop),
@@ -596,9 +618,14 @@ TOOLS <- list(
       num_trees = list(type = "integer", description = "Default 50."), seed = list(type = "integer", description = "Default 1."))),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
-      y <- column_of(df, a$response, "response"); if (is.factor(y)) y <- droplevels(y)
+      y <- column_of(df, a$response, "response")
+      if (is.numeric(y) && all(stats::na.omit(y) %in% c(0, 1))) y <- factor(y)      # as fit_model: 0/1 is classification
+      if (is.factor(y)) {
+        y <- droplevels(y)
+        if (nlevels(y) > 2) stop("cross_validate supports regression and two classes; for more classes, fit_model with tune true cross-validates the multiclass model")
+      }
       cv <- quietly(k_fold_cv(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L,
-                              num_trees = a$num_trees %||% 50L, seed = a$seed %||% 1L, verbose = FALSE))
+                              num_trees = a$num_trees %||% 50L, seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE))
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL
       cv
     }),
@@ -623,7 +650,7 @@ TOOLS <- list(
       }
       quietly(bart_machine_save(object, a$path))
       if (kind_of(fit) == "classification" && is.null(fit$additions)) {
-        out$class_labels <- fit$y_levels
+        out$class_labels <- I(fit$y_levels)
         assign(normalizePath(a$path), fit$y_levels, envir = saved_labels)
       }
       out

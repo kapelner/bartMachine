@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bartmachine-mcp"
+description = "MCP server for bartMachine: Bayesian additive regression trees (BART) with uncertainty, as tools for AI assistants"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Adam Kapelner", email = "kapelner@qc.cuny.edu" }]
+keywords = ["mcp", "model-context-protocol", "BART", "Bayesian", "regression", "classification", "causal inference", "survival analysis", "uncertainty"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+]
+dependencies = ["bartmachine>=2.3.0,<3", "numpy>=1.26"]
+dynamic = ["version"]
+
+[project.scripts]
+bartmachine-mcp = "bartmachine_mcp.server:main"
+
+[project.urls]
+Homepage = "https://github.com/kapelner/bartMachine/tree/master/mcp"
+Issues = "https://github.com/kapelner/bartMachine/issues"
+
+[tool.hatch.version]
+path = "src/bartmachine_mcp/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bartmachine_mcp"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE"]

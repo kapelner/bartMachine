@@ -288,7 +288,6 @@ fn wrong_arguments() {
     for (o, name) in [
         (small().num_trees(0), "num_trees"),
         (small().alpha(2.0), "alpha"),
-        (small().num_samples(0), "num_samples"),
         (small().cov_prior_vec([1.0]), "cov_prior_vec"),
         (small().interaction_constraints([["x7"]]), "x7"),
         (small().num_trees(usize::MAX), "num_trees is too large"),

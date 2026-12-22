@@ -77,6 +77,14 @@ TEST_CASE("options") {
   o.sample_k = 1;
   CHECK(bart::model_spec(o, m, false, 1).settings.sample_k);
   o.sample_k = -1;
+  // the default number of draws depends on whether k is sampled in a binary classification; a given one is used as it is
+  CHECK(o.num_samples == 0);
+  CHECK(bart::model_spec(o, m, true, 1).num_samples == 1500);
+  CHECK(bart::model_spec(o, m, false, 1).num_samples == 1000);
+  CHECK(bart::model_spec(bart::multiclass_options(o), m, true, 1).num_samples == 1000);
+  o.num_samples = 700;
+  CHECK(bart::model_spec(o, m, true, 1).num_samples == 700);
+  o.num_samples = 0;
   // constraints are on columns of the data: a factor brings all its dummies
   o.interaction_constraints = {{0, 2}, {1}};
   CHECK(bart::model_spec(o, m, false, 1).settings.interaction_groups == std::vector<std::vector<int>>{{2, 3, 1}, {0}});

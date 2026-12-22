@@ -56,7 +56,9 @@ pip install ./python
 | `sigsqs`, `split_counts`, `inclusion_proportions`, `interaction_counts`, `convergence`, `tree_depths`, `sigsq_record` | what is in a model |
 | `summary()`, `print(model)` | R's `summary()` / `print()` of a model, line for line (`repr` stays one line) |
 | `regression_errors`, `classification_errors`, `average_prediction`, `fit_array` | R's errors, the average of several models, R's `bartMachineArr` |
-| `cross_validate`, `permutation_test`, `select_variables`, `var_importance`, `interactions`, `rmse_by_num_trees` | many models |
+| `cross_validate`, `permutation_test` (with `stop_alpha`), `linearity_test`, `select_variables`, `var_importance`, `interactions`, `rmse_by_num_trees` | many models |
+| `convergence_diagnostics` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
+| `leaves`, `same_leaf`, `projection_weights`, `node_table`, `model_matrix`, `ols_residuals` | the nodes of the trees and the data the trees see (R's `extract_raw_node_data()`, `get_projection_weights()`, `dummify_data()`, ...) |
 | `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
 | `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |
 | `fit_multiclass`, `MulticlassModel` | three or more classes (`fit` makes one when y has more than two) |

@@ -117,6 +117,25 @@ These data have very little noise, which makes the chains of sigma^2 slow: R-hat
 4.64), as is common: predictions settle long before sigma^2 does.
 Look at R-hat before trusting intervals. [`Model::plot_sigsqs`](crate::Model::plot_sigsqs) draws the chains.
 
+[`Model::convergence_diagnostics`](crate::Model::convergence_diagnostics) is R's `bart_machine_convergence_diagnostics()`: R-hat, the effective
+sample sizes and Geweke's z-scores of sigma^2, of the number of leaves and of f(x) at rows of the training data, numbers equal to R's. A model does
+not keep its training data, so they are given again; `Display` is R's `print()` of the diagnostics:
+
+```
+use bartmachine::{guide, ConvergenceOptions, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
+let diagnostics = model.convergence_diagnostics(Some(&table), &ConvergenceOptions::new().num_rows(20))?;
+let text = diagnostics.to_string();
+assert!(text.starts_with("bartMachine convergence diagnostics"));
+assert!(text.contains("f(x) at 20 training rows"));
+// a row per quantity: sigma^2, the number of leaves, then the 20 rows
+assert_eq!(diagnostics.results()["rhat"].values.len(), 22);
+assert_eq!(diagnostics.converged(), Some(false));
+# Ok::<(), bartmachine::Error>(())
+```
+
 # Classification
 
 A response of two classes is made with [`Response`](crate::Response). The model predicts the probability of one class: by default of the
@@ -132,16 +151,16 @@ let labels: Vec<&str> = d.y.iter().map(|&y| if y > 6.0 { "high" } else { "low" }
 let options = Options::new().num_chains(4).seed(1).num_threads(1);
 let model = options.fit(&table, Response::target_class(&labels, "high")?)?;
 assert_eq!(model.classes(), Some(["low", "high"]));
-assert_eq!(format!("{:.3?}", model.predict(&new)?), "[0.038, 0.996]");
+assert_eq!(format!("{:.3?}", model.predict(&new)?), "[0.034, 0.999]");
 assert_eq!(model.predict_classes(&new, 0.5)?, ["low", "high"]);
 
 let credible = model.credible_intervals(&new, 0.95)?;
-assert_eq!(format!("{:.3} to {:.3}", credible[0].lower, credible[0].upper), "0.000 to 0.232");
+assert_eq!(format!("{:.3} to {:.3}", credible[0].lower, credible[0].upper), "0.000 to 0.279");
 
 // the confusion matrix as R's summary computes it: 1 for the class whose probability the model predicts
 let is_high: Vec<f64> = labels.iter().map(|&l| f64::from(l == "high")).collect();
 let errors = bartmachine::classification_errors(&is_high, &model.predict(&table)?, 0.5)?;
-assert_eq!(errors.counts[0][0] + errors.counts[1][1], 198); // of 200 right
+assert_eq!(errors.counts[0][0] + errors.counts[1][1], 199); // of 200 right
 # Ok::<(), bartmachine::Error>(())
 ```
 
@@ -213,6 +232,59 @@ permuted share of any feature, `global_se` lies between. Here all three take the
 selection always have uniform split probabilities, whatever `sparse` says: the sparse prior (on by default since bartMachine 2.3.0) piles the splits
 of every model, those of permuted responses included, onto a few features, which raised the cutoffs until nothing was taken. [`Options::replicate_inclusion`](crate::Options::replicate_inclusion) and
 [`Options::replicate_interactions`](crate::Options::replicate_interactions) repeat the counts over several models, to see how stable they are.
+
+A permutation test can stop early, as R's `stop_alpha` lets it: once so many permuted models fit at least as well as the model that its p-value must
+be above `stop_alpha`, further permutations cannot change the verdict
+([`Options::permutation_test_with_stop`](crate::Options::permutation_test_with_stop)). [`Options::linearity_test`](crate::Options::linearity_test)
+is R's `linearity_test()`: the test of all columns for a model of the residuals of a linear model, whose fit is better than chance if the response
+is not linear in the data:
+
+```
+use bartmachine::{guide, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let small = Options::new().num_trees(20).num_samples(200).num_chains(4).seed(1).num_threads(1);
+// x4 does not matter: the test stops once its p-value must be above 0.2
+let x4 = small.permutation_test_with_stop(&table, &d.y, &["x4"], 19, 0.2)?;
+assert!(x4.permuted_fits.len() < 19 && x4.p_value > 0.2);
+// y is not linear in the features
+let linearity = small.linearity_test(&table, &d.y, 19, None)?;
+assert_eq!(linearity.p_value, 0.05);
+# Ok::<(), bartmachine::Error>(())
+```
+
+# The trees and their nodes
+
+The functions of R on the nodes of the trees take the training data again, as a model does not keep them.
+[`Model::node_table`](crate::Model::node_table) is R's `extract_raw_node_data()`: a row per node of every tree of a posterior sample;
+[`Model::projection_weights`](crate::Model::projection_weights) is R's `get_projection_weights()`, the weights that the training responses get in a
+prediction; [`Model::leaves`](crate::Model::leaves) gives the leaf of every row in every tree (and [`Model::same_leaf`](crate::Model::same_leaf) R's
+`node_prediction_training_data_indices()`); [`model_matrix`](crate::model_matrix) is R's `dummify_data()`, the features the trees split on:
+
+```
+use bartmachine::{guide, model_matrix, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+# let new = Table::new().numbers("x1", vec![0.5, 0.9])?.numbers("x2", vec![0.5, 0.9])?.numbers("x3", vec![0.5, 0.1])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "east"])?;
+let model = Options::new().num_trees(20).num_samples(200).num_chains(1).seed(1).num_threads(1).fit(&table, &d.y)?;
+
+let nodes = model.node_table(Some(&table), 0)?;
+let leaves = nodes["is_leaf"].values.iter().filter(|&&leaf| leaf == 1.0).count();
+// every training row is in one leaf of each tree
+let records: f64 = nodes["num_records"].values.iter().zip(&nodes["is_leaf"].values).filter(|(_, &leaf)| leaf == 1.0).map(|(n, _)| n).sum();
+assert_eq!(records, 20.0 * 200.0);
+assert!(leaves >= 20);
+
+// each row of new data gives weights to the training rows that add up to 1
+let weights = model.projection_weights(&table, Some(&new))?;
+assert_eq!((weights.num_rows(), weights.num_columns()), (2, 200));
+assert!((weights.row(0).sum::<f64>() - 1.0).abs() < 1e-12);
+
+let (names, matrix) = model_matrix(&table, None)?;
+assert_eq!(names, ["x1", "x2", "x3", "x4", "region_east", "region_north", "region_south"]);
+assert_eq!(matrix.num_rows(), 200);
+# Ok::<(), bartmachine::Error>(())
+```
 
 # Cross-validation
 

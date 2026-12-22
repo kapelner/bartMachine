@@ -41,7 +41,7 @@ allows). Stata has most of these through its commands: see its row below.
 - Ordinal models and the additions to the sampler: a linear part, random intercepts, censored and interval-censored regression (and the
   survival curves of an accelerated failure time model), heteroskedastic noise.
 - Bayesian causal forests (`bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`).
-- `linearity_test`, and the early stop of permutation tests (`stop_alpha`).
+- `linearity_test`, `heteroskedasticity_test` (2.3.0), and the early stop of permutation tests (`stop_alpha`).
 - The full convergence diagnostics (`bart_machine_convergence_diagnostics`: Geweke z, the number of leaves, f(x) at chosen rows, the flags,
   and its printout). The other languages give R-hat and ESS only.
 - The printed summaries of the causal, survival, competing-risks, recurrent and hurdle models, and of multiclass models: the other languages
@@ -108,5 +108,6 @@ C# capitalizes every method (`Predict`, `CredibleIntervals`, `WrapperModel.FitCa
 
 ## For agents without a language
 
-The MCP server, which comes with the R package (`Rscript -e "bartMachine::mcp_serve()"`, `mcp/README.md`), gives assistants that don't write code fits, predictions with intervals, causal, survival and hurdle models, tests
-and diagnostics as tools, on R.
+The MCP servers (`mcp/README.md`) give assistants that don't write code fits, predictions with intervals, causal, survival and hurdle models, tests and
+diagnostics as tools. There are three, with the same tools and model files: in R, with the R package (`Rscript -e "bartMachine::mcp_serve()"`), in Python
+(`uvx bartmachine-mcp`) and in JavaScript (`npx -y bartmachine-mcp`), the last two once they are published. What only R has (above) only the R server has.

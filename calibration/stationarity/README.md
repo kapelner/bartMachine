@@ -7,6 +7,8 @@ things to know when running it:
 
 * The cells are correlated, so a single ratio well above 1 happens by chance: overlapping interaction constraints first gave 1.76,
   and with 40 runs of 600,000 draws 0.70 and 1.03. Repeat with other seeds and more draws before believing one.
+* `probit with a sampled k` covers the default of binary classification, in which `k` also moves together with all leaf values, the latent responses integrated
+  out (`Chain::move_level_and_scale`).
 * It does find errors: the first version of `change_any_node`, which kept the split values of the nodes below the changed one, failed
   it. A split value must belong to a record of the node, and after the change it may not. See `Chain::carry_rule` for the fix.
 

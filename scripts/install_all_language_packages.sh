@@ -59,7 +59,7 @@ step() {  # step LANGUAGE FUNCTION
 }
 needs_build() { [ "$REBUILD" = 1 ] || [ ! -e "$1" ]; }   # needs_build BUILT-FILE
 native_new() { [ -e "$WORK/native_built" ]; }   # libbart.so was compiled in this run: the jar and the nupkg must take it
-vendor() { python3 "$REPO/bindings/vendor.py" "$1" | tail -1; }   # copies the engine into a package
+vendor() { python3 "$REPO/bindings/vendor.py" "$1" | tail -1; return "${PIPESTATUS[0]}"; }   # copies the engine into a package; fails if the copy did
 bashrc_line() {  # adds a line to ~/.bashrc once
     grep -qxF "$1" ~/.bashrc 2>/dev/null || { echo "$1" >> ~/.bashrc; echo "added to ~/.bashrc: $1"; }
 }

@@ -15,6 +15,8 @@
 # Go, Rust and Erlang: when the outputs shown in the vignette are not those its code prints (after a change of the engine), the first run writes
 # them into the copy and a second run must pass, as on CI; the line of the language then says "outputs refreshed": the committed vignette's
 # outputs are stale (the next CI run, or the language's own tool, refreshes them).
+# All in one block, so that bash reads the whole file before running it: an edit while it runs cannot change what runs.
+{
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 slot="$root/scripts/dev/compute_slot.sh"
@@ -22,6 +24,12 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 # caches that a sandbox cannot write, as in test_lang.sh
 if [ -z "${UV_CACHE_DIR:-}" ] && ! { mkdir -p "$HOME/.cache/uv" && [ -w "$HOME/.cache/uv" ]; } 2>/dev/null; then export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"; fi
 if [ -z "${CARGO_HOME:-}" ] && ! [ -w "$HOME/.cargo" ]; then export CARGO_HOME="${TMPDIR:-/tmp}/cargo-home"; fi
+# Go's caches, likewise
+if [ -z "${GOCACHE:-}" ] && ! { mkdir -p "$HOME/.cache/go-build" && [ -w "$HOME/.cache/go-build" ]; } 2>/dev/null; then export GOCACHE="${TMPDIR:-/tmp}/go-build"; fi
+if [ -z "${GOMODCACHE:-}" ] && ! { mkdir -p "$HOME/go/pkg/mod" && [ -w "$HOME/go/pkg/mod" ]; } 2>/dev/null; then export GOMODCACHE="${TMPDIR:-/tmp}/go-mod"; fi
+# npm takes a proxy from its own settings, not from https_proxy: pass it on where one is set (as in a sandbox)
+proxy="${HTTPS_PROXY:-${https_proxy:-}}"
+if [ -n "$proxy" ]; then export npm_config_https_proxy="$proxy" npm_config_proxy="${HTTP_PROXY:-${http_proxy:-$proxy}}"; fi
 export BARTMACHINE_THREADS=4 OMP_NUM_THREADS=4 MPLBACKEND=Agg CI=true DOTNET_NOLOGO=1 CGO_ENABLED=1
 ALL=(python javascript matlab java ruby csharp rust go php stata erlang swift)
 
@@ -33,6 +41,15 @@ copy() {
   local w; w="$(mktemp -d "${TMPDIR:-/tmp}/vignettes-XXXXXX")"
   (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings bartMachine/DESCRIPTION LICENSE 'bartMachine/src/bart_*' \
      scripts/vignette scripts/install_all_language_packages_checks | tar -cf - -T -) | tar -C "$w" -xf -
+  # the data that the vignettes download (Pima.te, lung; bindings/vignette/README.md), once, where they look first: the working tree's copy,
+  # else curl (which takes the proxy that some languages' own downloads ignore); each vignette checks their SHA-256 itself
+  local d="$w/bindings/vignette/data/downloaded" f url
+  mkdir -p "$d"
+  for f in Pima.te.csv lung.csv; do
+    if [ -s "$root/bindings/vignette/data/downloaded/$f" ]; then cp "$root/bindings/vignette/data/downloaded/$f" "$d/"; continue; fi
+    url="https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"; [ $f = lung.csv ] && url="https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
+    curl -fsSL -o "$d/$f" "$url" >&2 || rm -f "$d/$f"
+  done
   echo "$w"
 }
 
@@ -172,3 +189,5 @@ for lang in "${langs[@]}"; do
   if [ "${KEEP:-0}" = 1 ] || [ "$status" = fail ]; then echo "work directory kept: $w (log: $log)"; else rm -rf "$w"; fi
 done
 if [ $failed = 0 ]; then echo "RESULT vignettes ok$summary"; else echo "RESULT vignettes fail$summary"; exit 1; fi
+exit
+}

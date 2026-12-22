@@ -1,34 +1,58 @@
 # bartMachine MCP server
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI agents and assistants fit and use BART models
-without writing R. It comes with the R package: `bartMachine::mcp_serve()` serves it over stdio, needing R, bartMachine (>= 2.3.0) and jsonlite.
+without writing code. There are three, with the same tools on the same engine, and model files pass between them:
+
+| Server | Start | Needs | Has |
+|---|---|---|---|
+| R | `Rscript -e "bartMachine::mcp_serve()"` | R, bartMachine (>= 2.3.0), jsonlite | every tool |
+| Python (`python/`) | `uvx bartmachine-mcp` | [uv](https://docs.astral.sh/uv/) | all but what is marked R below; several threads |
+| JavaScript (`javascript/`) | `npx -y bartmachine-mcp` | Node 20 or later | the same as Python; one thread, nothing to compile (WebAssembly) |
+
+The packages for Python and JavaScript are not published yet (see "Publishing"): until then use the R server.
 
 ## Tools
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part and random intercepts. With `tune: true` it uses `bartMachineCV`, multiclass included |
-| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or, in R, ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. R also: censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part and random intercepts. With `tune: true` the settings are chosen by cross-validation, multiclass included |
+| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or, in R, a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
 | `fit_hurdle` | Two-part model of a non-negative response with many zeros |
-| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival; also censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle). Can write a CSV file |
+| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival; in R also censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle). Can write a CSV file |
 | `hazard_ratio` | Hazard ratio of two groups of rows under a survival or competing-risks model |
-| `summarize_model` | Kind, settings, training fit or estimates, and R's printed summary as text |
+| `summarize_model` | Kind, settings, training fit or estimates, and the printed summary as text |
 | `variable_importance` | Inclusion proportions per predictor |
 | `variable_selection` | Permutation-based selection, with three thresholds |
 | `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`) |
-| `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`) |
+| `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`). R only |
+| `heteroskedasticity_test` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART. R only |
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_bart_error_assumptions`) |
-| `convergence_diagnostics` | R-hat and effective sample sizes (for models fit with `num_chains` >= 2) |
+| `convergence_diagnostics` | R-hat and effective sample sizes (for models fit with `num_chains` >= 2). Python and JavaScript check sigma^2 or the number of leaves only, R also f(x) at training rows |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
 | `cross_validate` | k-fold out-of-sample error |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
 
 Errors come back as tool errors that say what to change (an unknown column, a missing predictor, a response with the wrong
-type, a tool used on a kind of model it does not take).
+type, a tool used on a kind of model it does not take, something that only the R server has).
 
 ## Setup
+
+### Python and JavaScript
+
+[`python/README.md`](python/README.md) and [`javascript/README.md`](javascript/README.md) have the configuration for every client. In Claude Code:
+
+```sh
+claude mcp add bartmachine -- uvx bartmachine-mcp        # Python
+claude mcp add bartmachine -- npx -y bartmachine-mcp     # JavaScript
+```
+
+**Claude Desktop, with one click**: open a `.mcpb` file from the [releases](https://github.com/kapelner/bartMachine/releases).
+`bartmachine-javascript-<version>.mcpb` works without anything else; `bartmachine-python-<version>.mcpb` fits large models faster (Claude Desktop
+installs Python and the package with uv).
+
+### R
 
 Install R, then the package and jsonlite. That is the whole setup: the server comes with the package (bartMachine >= 2.3.0) and is
 started by `bartMachine::mcp_serve()`; there is nothing to clone or download.
@@ -77,12 +101,18 @@ or install the plugin, which brings this server and the bartMachine skill:
   has no training data, so tools that refit (importance, selection, tests) need the original model. `format: "rds"` keeps
   everything, for R only; `load_model` reads RDS files only with `allow_rds: true`, since they can contain code: load only files
   you trust. A causal model of `method: "bcf"` is saved as its Bayesian causal forest and loads as a model of kind `bcf`.
-- `BARTMACHINE_MCP_THREADS` sets the engine's threads (default 2). Results for a given `seed` are the same for any number.
+- `BARTMACHINE_MCP_THREADS` sets the engine's threads (default 2; the JavaScript server has one). Results for a given `seed` are the same for any
+  number and in all three servers.
 - For large data, pass `data_csv_path` instead of inline rows, and use `predict` with `output_csv_path`.
 - The server's code is `bartMachine/inst/mcp/bartmachine_mcp.R` (installed with the package). `mcp/bartmachine_mcp.R` only calls
   `bartMachine::mcp_serve()`, for configurations that name that file.
-- Tests: `scripts/dev/run mcp-test` (`python3 mcp/test_server.py`, which starts `bartMachine::mcp_serve()`), with bartMachine >= 2.3.0
-  and jsonlite on R's library path.
+- The Python and JavaScript servers have no dependency but the engine's package. Their tool definitions are
+  `python/src/bartmachine_mcp/tools.json`, of which `javascript/lib/tools.json` is a copy (a test compares them); names and arguments follow R's.
+  The JavaScript server carries a copy of the WebAssembly build of `javascript/` (`vendor/`, not in git, made by `npm run vendor`) and does not
+  depend on the npm package `bartmachine`, whose installation compiles the addon on platforms without a prebuild.
+- Tests: `scripts/dev/run mcp-test [r] [python] [javascript]` (`test_servers.sh`). `test_server.py` calls every tool of one server, and
+  `test_same_answers.py` compares the servers' numbers and loads each one's model files in the others. The JavaScript server is skipped without
+  an up-to-date WebAssembly build in `javascript/wasm`.
 
 ## Publishing (maintainer)
 
@@ -92,3 +122,17 @@ or install the plugin, which brings this server and the bartMachine skill:
   on GitHub. Then run `mcp-publisher login github` and `mcp-publisher publish` in this folder. Not before 2.3.0 is released
   (ROADMAP.md, "CRAN release of 2.3.0 or later"), so that the image holds a released version.
 - Raise `version` in `server.json`, the image tag and `SERVER_VERSION` in `bartMachine/inst/mcp/bartmachine_mcp.R` together.
+- Python and JavaScript: the workflow `release-mcp` builds and tests the PyPI package, the npm package and the `.mcpb` extensions, and publishes
+  them for a tag `mcp-vX.Y.Z` (its header has the setup needed once). The PyPI package needs `bartmachine` on PyPI first; the npm package and the
+  JavaScript extension need nothing. Raise the version in `python/src/bartmachine_mcp/__init__.py`, `javascript/package.json` and both
+  `manifest.json` together.
+- Then add the packages to `packages` in `server.json`, raise its `version` (a published version of the registry cannot change) and run
+  `mcp-publisher publish` again. The registry refuses a package that is not published yet, so they are not in the file now. It checks the owner by
+  `mcp-name` in `python/README.md` and `mcpName` in `javascript/package.json`, which are there:
+
+  ```json
+  { "registryType": "pypi", "identifier": "bartmachine-mcp", "version": "0.2.0", "runtimeHint": "uvx", "transport": { "type": "stdio" } },
+  { "registryType": "npm", "identifier": "bartmachine-mcp", "version": "0.2.0", "runtimeHint": "npx", "transport": { "type": "stdio" } },
+  { "registryType": "mcpb", "identifier": "https://github.com/kapelner/bartMachine/releases/download/mcp-v0.2.0/bartmachine-javascript-0.2.0.mcpb",
+    "fileSha256": "<sha256sum of the file>", "transport": { "type": "stdio" } }
+  ```

@@ -2,7 +2,8 @@
 # sdist by cibuildwheel, so that what users compile from the sdist is what the wheels were built from. Publishes by trusted publishing (OIDC,
 # no token): TestPyPI first, then PyPI after the approval that the `pypi` environment asks for.
 #
-#   tag python-vX.Y.Z    build, check the tag against python/pyproject.toml, publish to TestPyPI, then to PyPI
+#   tag python-vX.Y.Z    build, check the tag against python/pyproject.toml (and its major.minor against bartMachine/DESCRIPTION), test every
+#                        wheel against the reference models, publish to TestPyPI, then to PyPI
 #   workflow_dispatch    build only; with "testpypi" ticked, also publish to TestPyPI (a version can be uploaded only once there too)
 #
 # Maintainer setup, once (foreign_language_releases/python.md, sections 1 and 4): the environments `testpypi` and `pypi` in the repository
@@ -51,6 +52,12 @@ jobs:
             echo "::error::the tag $GITHUB_REF_NAME does not match version $version in python/pyproject.toml"
             exit 1
           fi
+          # every package carries the engine's major.minor, bartMachine/DESCRIPTION's (scripts/sync_version.py)
+          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          if [ "${version%.*}" != "${engine%.*}" ]; then
+            echo "::error::python/pyproject.toml has $version, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"
+            exit 1
+          fi
 
       # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng (binaries from Posit's package manager)
       - uses: r-lib/actions/setup-r@v2
@@ -96,6 +103,14 @@ jobs:
           - { name: macos-x86_64, os: macos-15-intel }
           - { name: windows-x86_64, os: windows-latest }
     steps:
+      # the tests and the reference models that every wheel is tested with (neither is in the sdist); python/src is left out, so the tests
+      # can only import the installed wheel
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            python/tests
+            bindings/reference
+
       - uses: actions/download-artifact@v8
         with:
           name: cibw-sdist
@@ -105,7 +120,25 @@ jobs:
         shell: bash
         run: echo "SDIST=$(ls sdist/bartmachine-*.tar.gz)" >> "$GITHUB_ENV"
 
-      # The configuration is [tool.cibuildwheel] of the pyproject.toml inside the sdist. macOS: Apple's clang has no OpenMP, CMake finds none,
+      # The test of every wheel, before anything is uploaded: the reference models (regression and classification, 1 and 4 threads), the
+      # wrappers (causal, survival, competing risks, recurrent events, hurdle) and multiclass, compared exactly, with the wheel installed in
+      # cibuildwheel's test environment. The tests run from a temporary folder; they are read from this checkout, which the Linux builds see
+      # under /host (cibuildwheel mounts the runner's root there), and python/tests/conftest.py finds bindings/reference beside them
+      # (BARTMACHINE_REFERENCE says so explicitly). Paths with forward slashes, which Windows takes as well.
+      - name: The test command of cibuildwheel
+        shell: bash
+        run: |
+          w=$(cygpath -m "$GITHUB_WORKSPACE" 2>/dev/null || echo "$GITHUB_WORKSPACE")
+          [ "$RUNNER_OS" = Linux ] && w=/host$w
+          t=$w/python/tests
+          {
+            echo "CIBW_TEST_REQUIRES=pytest>=8"
+            echo "CIBW_TEST_COMMAND=python -m pytest -p no:cacheprovider -q $t/test_reference.py $t/test_wrappers.py $t/test_multiclass.py"
+            echo "CIBW_TEST_ENVIRONMENT=BARTMACHINE_REFERENCE=$w/bindings/reference BARTMACHINE_THREADS=2"
+          } | tee -a "$GITHUB_ENV"
+          ls python/tests/test_reference.py python/tests/test_wrappers.py python/tests/test_multiclass.py bindings/reference/SHA256SUMS
+
+      # The configuration is [tool.cibuildwheel] of the pyproject.toml inside the sdist, whose test-command the variables above replace. macOS: Apple's clang has no OpenMP, CMake finds none,
       # and the wheels run on one thread with the same results (see the comment in python/pyproject.toml). The minimum macOS is that of the
       # Node addon (javascript/binding.gyp). Windows: MSVC's OpenMP needs vcomp140.dll, which cibuildwheel does not bundle by itself (it has
       # no default repair step on Windows), so delvewheel copies it into the wheel.

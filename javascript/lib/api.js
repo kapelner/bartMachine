@@ -351,6 +351,36 @@ export function createApi(core, io) {
     return { args: [table, numbers, classes !== null, engineOptions(options, names, also), threads(options)], classes, names, rows };
   }
 
+  // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.convergenceDiagnostics}); its text is R's print()
+  class ConvergenceDiagnostics {
+    #entries;
+    constructor(entries) {
+      this.#entries = entries;
+      this.results = Object.freeze(results(entries));
+    }
+    // R's print() of the diagnostics, line for line; maxRowsShown: rows of f(x) named among those flagged
+    text(maxRowsShown = 10) {
+      if (!Number.isInteger(maxRowsShown) || maxRowsShown < 0) throw invalid("maxRowsShown must be a whole number, at least 0");
+      return guardedCore(() => core.convergence_text(this.#entries, maxRowsShown));
+    }
+    toString() {
+      return this.text();
+    }
+    // console.log() in Node shows the text
+    [Symbol.for("nodejs.util.inspect.custom")]() {
+      return this.text();
+    }
+    get [Symbol.toStringTag]() {
+      return "bartmachine.ConvergenceDiagnostics";
+    }
+  }
+
+  const wholeNumbers = (values, name) =>
+    Int32Array.from(values, (v) => {
+      if (!Number.isInteger(v)) throw invalid(`${name} must be whole numbers`);
+      return v;
+    });
+
   class BartMachine {
     #core;
     #info;
@@ -447,6 +477,63 @@ export function createApi(core, io) {
         sigsqs: r.sigsqs.length > 0 ? new Matrix(r.sigsqs, rows, r.num_chains) : null,
         acceptance: r.acceptance.length > 0 ? new Matrix(r.acceptance, rows, r.num_chains) : null,
       };
+    }
+    // R's bart_machine_convergence_diagnostics(), with R's defaults. x: the training data, needed to check f(x) at its rows (a model does not keep
+    // them); numRows evenly spaced rows of them (50; 0 without x) or the rows numbered from 1 (as R's, the results and the text)
+    async convergenceDiagnostics(x = null, options = {}) {
+      const coreModel = this.#alive();
+      const given = x !== null && x !== undefined;
+      const { numRows, rows, rhatThreshold = 1.01, gewekeFrac1 = 0.1, gewekeFrac2 = 0.5, gewekeZThreshold = 1.96 } = options;
+      let chosen = new Int32Array(0), count;
+      if (rows !== undefined && rows !== null) {
+        chosen = wholeNumbers(rows, "rows");
+        count = chosen.length;
+      } else {
+        count = numRows ?? (given ? 50 : 0);
+        if (!Number.isInteger(count) || count < 0) throw invalid("numRows must be a whole number, at least 0");
+      }
+      if (count > 0 && !given) throw invalid("checking f(x) needs the training data x (or numRows: 0)");
+      const [table, n] = given ? newTable(x, this.columns) : [null, 0];
+      const thresholds = [rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold].map(Number);
+      const entries = await run(options, () => coreModel.convergence_diagnostics(table, n, count, chosen, ...thresholds, threads(options)));
+      return new ConvergenceDiagnostics(entries);
+    }
+    // The leaf of every row of x in every tree, by its position in the tree (that of nodeTable): rows x numSamples x numTrees
+    async leaves(x, options = {}) {
+      const coreModel = this.#alive();
+      const [table, rows] = newTable(x, this.columns);
+      const data = await run(options, () => coreModel.leaves(table, rows));
+      return { data, dims: [rows, this.numSamples, this.numTrees] };
+    }
+    // the training data and new data (null: the training data) as the core takes them
+    #trainingAndNew(xTrain, xNew) {
+      const [training, n] = newTable(xTrain, this.columns);
+      const [other, m] = xNew === null || xNew === undefined ? [null, 0] : newTable(xNew, this.columns);
+      return [training, n, other, other === null ? n : m];
+    }
+    // R's node_prediction_training_data_indices(): 1 where a row of xNew (by default the training data) and a training row reach the same leaf of a
+    // tree, new rows x numSamples x numTrees x training rows. xTrain must be the data the model was fitted to, which a model does not keep.
+    async sameLeaf(xTrain, xNew = null, options = {}) {
+      const coreModel = this.#alive();
+      const [training, n, other, m] = this.#trainingAndNew(xTrain, xNew);
+      const data = await run(options, () => coreModel.same_leaf(training, n, other, other === null ? 0 : m));
+      return { data, dims: [m, this.numSamples, this.numTrees, n] };
+    }
+    // R's get_projection_weights(): the weight of every training row in the prediction at every row of xNew (by default the training data), new rows x
+    // training rows. xTrain must be the data the model was fitted to.
+    async projectionWeights(xTrain, xNew = null, options = {}) {
+      const coreModel = this.#alive();
+      const [training, n, other, m] = this.#trainingAndNew(xTrain, xNew);
+      const data = await run(options, () => coreModel.projection_weights(training, n, other, other === null ? 0 : m, threads(options)));
+      return new Matrix(data, m, n);
+    }
+    // R's extract_raw_node_data() of posterior sample `sample` (from 0): a column per name, a row per node. With xTrain, the data the model was fitted
+    // to, also the numbers of records and the posterior moments of the leaves (the mean needs keepLeafYAvg).
+    async nodeTable(sample = 0, xTrain = null, options = {}) {
+      const coreModel = this.#alive();
+      if (!Number.isInteger(sample)) throw invalid("sample must be a whole number, from 0");
+      const [training, n] = xTrain === null || xTrain === undefined ? [null, 0] : newTable(xTrain, this.columns);
+      return run(options, () => coreModel.node_table(training, n, sample));
     }
     // for the figures: the model of the core
     [CORE]() {
@@ -592,6 +679,10 @@ export function createApi(core, io) {
     }
     summary() {
       return results(this.#alive().summary());
+    }
+    // R's print() of the model (and summary() of a causal one), line for line
+    summaryText() {
+      return guardedCore(() => this.#alive().summary_text());
     }
     fitResults() {
       return results(this.#alive().fit_results());
@@ -788,6 +879,10 @@ export function createApi(core, io) {
     fitResults() {
       return results(this.#alive().fit_results());
     }
+    // R's summary() (and print()) of the model, line for line
+    summary() {
+      return guardedCore(() => this.#alive().summary());
+    }
     covariances() {
       return this.#alive().covariances();
     }
@@ -955,12 +1050,15 @@ export function createApi(core, io) {
   }
 
   async function permutationTest(x, y, options = {}) {
-    const p = problem(x, y, options, ["columns", "numPermutations"]);
+    const p = problem(x, y, options, ["columns", "numPermutations", "stopAlpha"]);
     const none = options.columns === undefined || options.columns === null;
     const which = none ? [] : Array.isArray(options.columns) ? options.columns : [options.columns];
     if (!none && which.length === 0) throw invalid("columns is empty: leave it out to test all columns");
     const numbers = Int32Array.from(which, (c) => indexOf(c, p.names));
-    const result = await run(options, (report) => core.permutation_test(...p.args, report, numbers, options.numPermutations ?? 100));
+    const numPermutations = options.numPermutations ?? 100;
+    const { stopAlpha } = options;
+    const stopAfter = stopAlpha === undefined || stopAlpha === null ? 0 : guardedCore(() => core.permutation_stop_after(Number(stopAlpha), numPermutations));
+    const result = await run(options, (report) => core.permutation_test(...p.args, report, numbers, numPermutations, stopAfter));
     const title = numbers.length === 0 ? "bartMachine omnibus test for covariate importance" : "bartMachine test for importance of covariate(s)";
     const a = { fit: result.fit, permuted_fits: result.permuted_fits, p_value: result.p_value, classification: p.classes !== null, num_rows: p.rows };
     return {
@@ -969,6 +1067,33 @@ export function createApi(core, io) {
       pValue: result.p_value,
       figure: (given = {}) => new Figure([coreFigure("permutation_test", { ...a, title: given.title ?? title })]),
     };
+  }
+
+  // The residuals of the least-squares regression of y on the model matrix of x (modelMatrix), as R's linearity_test() takes them: NaN for rows
+  // with missing values, which the regression leaves out
+  function olsResiduals(x, y) {
+    const [table, rows] = trainingTable(x);
+    const values = floats(y, "y");
+    if (values.length !== rows) throw invalid(`the data have ${rows} rows and the response ${values.length} values`);
+    return guardedCore(() => core.ols_residuals(table, values));
+  }
+
+  // R's linearity_test(X = x, y = y): whether y depends on x beyond a linear model. BART is fitted to the residuals of the least-squares regression
+  // (olsResiduals), and the omnibus permutationTest of that model says whether the covariates explain them.
+  async function linearityTest(x, y, options = {}) {
+    for (const name of ["columns", "classification", "positiveClass"]) {
+      if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is not an option of the linearity test`);
+    }
+    return permutationTest(x, olsResiduals(x, y), { ...options, classification: false });
+  }
+
+  // R's dummify_data(): the matrix the trees of a model of x with these options split on (rows x features: an indicator per level of a factor and,
+  // with useMissingData and missingIndicators, those of missing values; NaN where a value is missing) and the names of its columns (the features)
+  function modelMatrix(x, options = {}) {
+    const [table, rows] = trainingTable(x);
+    const engine = engineOptions(options, table.map((c) => c[0]));
+    const [values, features] = guardedCore(() => core.model_matrix(table, rows, options.classification ?? false, engine));
+    return { matrix: new Matrix(values, rows, features.length), features: Array.from(features) };
   }
 
   const floats = (x, name) => {
@@ -1099,7 +1224,7 @@ export function createApi(core, io) {
     BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, fit, load, fromBytes, crossValidate,
     permutationTest, selectVariables, varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
     fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
-    regressionErrors, classificationErrors, averagePrediction, fitArray,
+    regressionErrors, classificationErrors, averagePrediction, fitArray, ConvergenceDiagnostics, olsResiduals, linearityTest, modelMatrix,
     // internal, not part of the API: the engine's sums and means, for the tests and the vignette (as Python's bartmachine._core.reduce)
     [INTERNAL]: { reduce },
   };

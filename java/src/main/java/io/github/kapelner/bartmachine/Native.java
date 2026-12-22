@@ -1,6 +1,7 @@
 package io.github.kapelner.bartmachine;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
@@ -16,6 +17,7 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -44,7 +46,8 @@ final class Native {
             JAVA_INT.withName("has_seed"), JAVA_INT.withName("seed"),
             ADDRESS.withName("cov_prior_vec"),
             JAVA_INT.withName("num_interaction_groups"), MemoryLayout.paddingLayout(4),
-            ADDRESS.withName("interaction_group_starts"), ADDRESS.withName("interaction_columns"));
+            ADDRESS.withName("interaction_group_starts"), ADDRESS.withName("interaction_columns"),
+            JAVA_INT.withName("keep_leaf_y_avg"), MemoryLayout.paddingLayout(4));
 
     /** bart_grid */
     static final MemoryLayout GRID = MemoryLayout.structLayout(
@@ -193,6 +196,7 @@ final class Native {
     static final MethodHandle WRAPPER_FEATURE_NAME = function("bart_wrapper_feature_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
     static final MethodHandle WRAPPER_EVENT_LEVEL = function("bart_wrapper_event_level", FunctionDescriptor.of(ADDRESS, ADDRESS));
     static final MethodHandle WRAPPER_SUMMARY = returnsInt("bart_wrapper_summary", ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_SUMMARY_TEXT = returnsInt("bart_wrapper_summary_text", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_FIT_RESULTS = returnsInt("bart_wrapper_fit_results", ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_CAUSAL_EFFECTS =
             returnsInt("bart_wrapper_causal_effects", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
@@ -230,6 +234,19 @@ final class Native {
     static final MethodHandle MULTICLASS_PROBABILITIES = returnsInt("bart_multiclass_probabilities", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
     static final MethodHandle MULTICLASS_CREDIBLE_INTERVALS =
             returnsInt("bart_multiclass_credible_intervals", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle MULTICLASS_SUMMARY = returnsInt("bart_multiclass_summary", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle CONVERGENCE_DIAGNOSTICS = returnsInt("bart_convergence_diagnostics", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_DOUBLE,
+            JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle CONVERGENCE_TEXT = returnsInt("bart_convergence_text", ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle OLS_RESIDUALS = returnsInt("bart_ols_residuals", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle PERMUTATION_STOP_AFTER = returnsInt("bart_permutation_stop_after", JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle PERMUTATION_TEST_EX = returnsInt("bart_permutation_test_ex", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,
+            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle MODEL_MATRIX = returnsInt("bart_model_matrix", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle LEAVES = returnsInt("bart_leaves", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle SAME_LEAF = returnsInt("bart_same_leaf", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle PROJECTION_WEIGHTS = returnsInt("bart_projection_weights", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle NODE_TABLE = returnsInt("bart_node_table", ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle MULTICLASS_FIT_RESULTS = returnsInt("bart_multiclass_fit_results", ADDRESS, ADDRESS);
     static final MethodHandle MULTICLASS_ERRORS = returnsInt("bart_multiclass_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle MULTICLASS_COVARIANCES = returnsInt("bart_multiclass_covariances", ADDRESS, ADDRESS);
@@ -265,6 +282,23 @@ final class Native {
             MemorySegment out = arena.allocate(JAVA_DOUBLE, Math.max(1, length));
             call(() -> (int) REDUCE.invokeExact(in, n, m, ofRows ? 1 : 0, mean ? 1 : 0, skipNaN ? 1 : 0, out));
             return length == 0 ? new double[0] : out.asSlice(0, (long) length * Double.BYTES).toArray(JAVA_DOUBLE);
+        }
+    }
+
+    /** A call that writes a text into a buffer or, without one, its size with the null at its end. */
+    @FunctionalInterface
+    interface TextCall {
+        int run(MemorySegment buffer, MemorySegment size) throws Throwable;
+    }
+
+    /** The text that the call writes. */
+    static String text(TextCall call) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment size = arena.allocate(JAVA_LONG);
+            call(() -> call.run(MemorySegment.NULL, size));
+            MemorySegment buffer = arena.allocate(BartModel.checkedSize(size.get(JAVA_LONG, 0), 1));
+            call(() -> call.run(buffer, size));
+            return new String(buffer.asSlice(0, size.get(JAVA_LONG, 0) - 1).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
         }
     }
 

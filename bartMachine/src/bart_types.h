@@ -29,7 +29,9 @@ struct PriorVariance {
 struct Options {
   int num_trees = 50;
   int num_burn_in = 250;
-  int num_samples = 1000;  // in all chains together
+  // in all chains together. 0 (the default since 2.3.0): 1500 for binary classification with a sampled k, whose draws are more
+  // autocorrelated, else 1000, also in the models of several forests (bart_wrappers.h), whose draws are combined
+  int num_samples = 0;
   double alpha = 0.95, beta = 2;
   double k = 2;
   double q = 0.9, nu = 3;

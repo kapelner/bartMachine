@@ -2110,6 +2110,15 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       is double; `make_reference_kinds.R` calls it) writes an .rds of the doubles next to each data, event-time and prediction
       fixture, `helper-exact-fixtures.R`'s `exact_fixture()` reads it, and a test checks the copies equal R's parse of the text
       where that parse is exact. The three tests pass locally (210); macOS on the next push.
+- [x] **The first R-CMD-check runs of 2.3.0** (remote checks on the release branch). On 2.1.0 (December 17) macOS, Windows, R-devel,
+      the previous R and CRAN's incoming checks passed; on 2.2.0 (December 17) Windows failed. First run on 2.3.0 (run 50742152197,
+      commit 1416a9d, 2026-12-21): every platform failed, for three reasons. The fingerprint test's data used R's sin() and rnorm(),
+      whose last bits depend on the platform's libm (fixed by the agent-friendliness session: runif(), sample() and + - * / only).
+      macOS: R's decimal parser (R_strtod, long double = double on Apple's ARM processors) read 53 of the 799 decimal fields of the
+      reference data a unit in the last place off (fixed: exact .rds copies of the fixtures, above). Windows: a silent crash at the first
+      `bartMachine()` (debugged and fixed by the user). Rerun on e77097c (run 50866165826, 2026-12-21): macOS, every Ubuntu job
+      (release, devel, devel with development dependencies, the previous R, CRAN's incoming checks, and the job without suggested
+      packages, which lacked R.rsp before) and CRAN's extra check pass; Windows still failed there.
 
 ### Additions to the sampler
 
@@ -2427,6 +2436,17 @@ stay open in ROADMAP.
       agent-friendliness session), how an assistant starts it (`claude mcp add bartmachine -- Rscript -e "bartMachine::mcp_serve()"`), what
       it offers, and the Agent Skill in `skills/bartmachine`. Rebuilt with the website article and the language pages; fresh, no
       unresolved references.
+- [x] A second example in `subsec:heteroskedastic` (2026-12-22, from the agent-friendliness session's study
+      `calibration/investigate_hetero_vignette/`: heteroskedastic BART had the smaller error of the mean, test RMSE and interval score in
+      all 24 runs of three designs x 8 seeds): noise growing with x1; the plain fit's residual plot (`fig:heteroskedastic_residuals`,
+      `hetero_plot = "yhats"`) fans out; out of sample the error of the mean is 0.302 against 0.504, and the 95% prediction intervals
+      cover 0.946 / 0.973 / 0.906 by noise third against 1.000 / 0.992 / 0.711. Rerun on the current tree: the same numbers. Rebuilt; fresh,
+      no unresolved references.
+- [x] Subsubsection "Testing for heteroskedasticity" (`subsubsec:heteroskedasticity_test`, 2026-12-22) for the agent-friendliness session's
+      `heteroskedasticity_test()`: the Breusch-Pagan (Koenker's studentized form), White and BART permutation tests; on the heteroskedastic
+      example all three reject, with the same predictors and constant noise none does (both outputs reproduced on a fresh install);
+      Table `tab:heteroskedasticity_tests` with the level and power of their study (`calibration/heteroskedasticity/`); Koenker (1981) and
+      White (1980) in `v70i04.bib`. Rebuilt: 75 pages, fresh, no unresolved references.
 
 ### Releasing the other languages: the work done once
 
@@ -2443,6 +2463,15 @@ stay open in ROADMAP.
   equal in 60 rows; cibuildwheel lists 24 wheels; the sdist (544 engine files) passes `twine check --strict`; `npm pack --dry-run` packs the
   engine and wasm files; MATLAB R2026b builds the .mltbx. The decisions and what the maintainer must set up are in
   `changes/v2.3.0-lang-ci.md`, `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
+- [x] **One CI workflow that tests every language**, with **one job that compares every language with the reference models**
+      (`languages.yml`, its jobs `engine` and `reference`): first full pass on GitHub on commit a83b20b (run 50873878467, 2026-12-22),
+      on Linux, macOS and Windows. The runs before it found and fixed: CRLF checkouts on Windows (no `.gitattributes`; now `* text=auto
+      eol=lf` with binary types and the byte-compared reference folders `-text`), Octave's package name on Ubuntu 26.04 (`octave-dev`)
+      and its missing font, `cargo publish --dry-run --allow-dirty` for the vendored engine, a Go test fused by arm64 (the bindings
+      session), Ruby's SIGUSR1 and PHP's preload tests on Windows, and the guides' variable-selection examples after the new cutoffs.
+- [x] **Every language's vignette run on every site build** (`language-vignettes.yml`, called by `pkgdown.yaml`, and on pushes to the
+      version branches that touch a vignette's sources): all 12 languages and the one-source check pass on GitHub (run 50873878465,
+      commit a83b20b).
 
 ## 2.5.0: GPU backend and other languages
 

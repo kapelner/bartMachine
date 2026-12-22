@@ -536,7 +536,174 @@ void Chain::sample_leaf_variance() {
   }
   const double half = 0.5 * static_cast<double>(node_list_.size());
   sigsq_mu_ = rng_.inverse_gamma(s_.leaf_var_shape + half, 1 / (leaf_var_rate_ + 0.5 * squares));
+  if (s_.classification && !extension_) {
+    move_level_and_scale();
+  }
   ks_[iteration_] = k_of(sigsq_mu_);
+}
+
+// The sum of weight[i] log Phi(x[i]) (weight null: 1 each). Overwrites x
+static double sum_ln_normal_cdfs(double* x, const double* weight, int n) {
+  const int AT_ONCE = 16;  // the product of so many probabilities above 1e-12 cannot underflow, so one logarithm does for them
+  double sum = 0, p[AT_ONCE];
+  for (int from = 0; from < n; from += AT_ONCE) {
+    const int num = std::min(AT_ONCE, n - from);
+    double* const at = x + from;
+    double lowest = at[0];
+    for (int i = 1; i < num; i++) {
+      lowest = std::min(lowest, at[i]);
+    }
+    kernels().normal_cdfs(at, p, num);
+    if (lowest > -7 && weight == nullptr) {
+      double product = 1;
+      for (int i = 0; i < num; i++) {
+        product *= p[i];
+      }
+      sum += portable_log(product);
+      continue;
+    }
+    for (int i = 0; i < num; i++) {
+      double ln_p;
+      if (at[i] > -7) {
+        ln_p = portable_log(p[i]);
+      } else if (at[i] > -30) {  // the kernel clamps small probabilities
+        ln_p = portable_log(normal_cdf_unclamped(at[i]));
+      } else {  // the first terms of the asymptotic series, before the probability underflows
+        const double squared = at[i] * at[i];
+        ln_p = -0.5 * squared - portable_log(-at[i]) - 0.91893853320467274178 - 1 / squared;
+      }
+      sum += weight == nullptr ? ln_p : weight[from + i] * ln_p;
+    }
+  }
+  return sum;
+}
+
+// The log likelihood of binary responses, with the latent variables integrated out, if the sum of the trees is scale * fit + shift
+double Chain::ln_probit_likelihood(const double* fit, double scale, double shift) const {
+  double sum = 0, x[RECORDS_AT_ONCE];
+  for (int from = 0; from < n_; from += RECORDS_AT_ONCE) {
+    const int num = std::min(RECORDS_AT_ONCE, n_ - from);
+    const double* const y = y_->y.data() + from;
+    for (int i = 0; i < num; i++) {
+      x[i] = (2 * y[i] - 1) * (scale * fit[from + i] + shift);  // y is 1 or 0
+    }
+    sum += sum_ln_normal_cdfs(x, nullptr, num);
+  }
+  return sum;
+}
+
+// A slice sampling step (Neal 2003) from 0 in an interval of a given width, without stepping out, which would take more evaluations of the density
+template <class LnDensity>
+double Chain::slice_step(double width, const LnDensity& ln_density) {
+  const double height = ln_density(0.0) + portable_log(rng_.uniform());
+  double low = -width * rng_.uniform(), high = low + width;
+  while (high - low > 1e-12) {
+    const double x = low + rng_.uniform() * (high - low);
+    if (ln_density(x) > height) {
+      return x;
+    }
+    (x < 0 ? low : high) = x;
+  }
+  return 0;
+}
+
+// A joint move of k and all leaf values for probit models with a sampled k; the leaves are those of node_list_.
+// Given all the leaf values k can hardly move, as there are many, and given the latent variables the fits can hardly move, so the move integrates the
+// latent variables out, which are drawn afresh before they are used again. Two kinds of steps alternate. One adds the same amount to all leaf values, which
+// moves the level of the fits. The other multiplies the leaf values and their standard deviation by exp(u): the scaled leaf values keep their prior density
+// and the Jacobian cancels the number of leaves, which leaves the prior of the variance and the likelihood (interweaving: Yu & Meng 2011).
+// The steps use an approximate likelihood, of the fits in bins, and one Metropolis-Hastings step with the likelihood of all records corrects for that (Christen &
+// Fox 2005). It needs steps that are reversible together, hence their order, the same forwards and backwards, and an approximation that is the same function
+// seen from the old and from the new state, hence bins that divide the range of the fits, which move with them.
+void Chain::move_level_and_scale() {
+  complete_residuals();
+  double* __restrict fit = scratch_y_left_.data();
+  double lowest = INF, highest = -INF;
+  for (int i = 0; i < n_; i++) {
+    fit[i] = y_trans_[i] - residuals_[i];
+    lowest = std::min(lowest, fit[i]);
+    highest = std::max(highest, fit[i]);
+  }
+  const int BINS = 64;
+  double count[2 * BINS] = {}, mean[2 * BINS] = {}, sign[2 * BINS];
+  const double per_unit = highest > lowest ? BINS / (highest - lowest) : 0;
+  for (int i = 0; i < n_; i++) {
+    const int bin = std::min(BINS - 1, static_cast<int>((fit[i] - lowest) * per_unit)) + (y_->y[i] == 1 ? BINS : 0);
+    count[bin] += 1;
+    mean[bin] += fit[i];
+  }
+  int num_bins = 0;
+  for (int b = 0; b < 2 * BINS; b++) {
+    if (count[b] > 0) {
+      mean[num_bins] = mean[b] / count[b];
+      sign[num_bins] = b < BINS ? -1 : 1;
+      count[num_bins++] = count[b];
+    }
+  }
+  const auto approximate_ln_likelihood = [&](double scale, double shift) {
+    double x[2 * BINS];
+    for (int b = 0; b < num_bins; b++) {
+      x[b] = sign[b] * (scale * mean[b] + shift);
+    }
+    return sum_ln_normal_cdfs(x, count, num_bins);
+  };
+
+  double sum = 0;
+  for (const Node* leaf : node_list_) {
+    sum += leaf->leaf_value;
+  }
+  const double num = static_cast<double>(node_list_.size()), num_trees = s_.num_trees;
+  // several posterior standard deviations, which fall with the square root of n; any width is valid
+  const double width = std::min(1.0, 16 / std::sqrt(static_cast<double>(n_)));
+  double factor = 1, shift = 0, variance = sigsq_mu_;  // the fits become factor * fit + shift
+  for (int step = 0; step < 5; step++) {
+    if (step % 2 == 0) {
+      const double d = slice_step(2 * width, [&](double x) {
+        const double add = x / num_trees;
+        return approximate_ln_likelihood(factor, shift + x) - add * (2 * sum + num * add) / (2 * variance);
+      });
+      const double add = d / num_trees;
+      sum += num * add;
+      shift += d;
+    } else {
+      const double u = slice_step(width, [&](double x) {
+        const double by = portable_exp(x);
+        return approximate_ln_likelihood(factor * by, shift * by) - 2 * s_.leaf_var_shape * x - leaf_var_rate_ / (variance * by * by);
+      });
+      const double by = portable_exp(u);
+      factor *= by;
+      shift *= by;
+      sum *= by;
+      variance *= by * by;
+    }
+  }
+  const double ln_ratio = ln_probit_likelihood(fit, factor, shift) - ln_probit_likelihood(fit, 1, 0) -
+                          (approximate_ln_likelihood(factor, shift) - approximate_ln_likelihood(1, 0));
+  if (portable_log(rng_.uniform()) < ln_ratio) {
+    const double add = shift / num_trees;
+    sigsq_mu_ = variance;
+    for (Node* leaf : node_list_) {
+      leaf->leaf_value = factor * leaf->leaf_value + add;
+    }
+    for (Tree& tree : trees_) {
+      for (double& value : tree.value) {
+        value = factor * value + add;
+      }
+    }
+    for (int i = 0; i < n_; i++) {
+      residuals_[i] = y_trans_[i] - (factor * fit[i] + shift);
+    }
+  }
+  if (iteration_ % 100 == 0) {
+    // The factors multiply the rounding errors of the residuals too, which would grow without bound over many iterations, so now and then the residuals
+    // are computed from the trees
+    std::copy(y_trans_.begin(), y_trans_.end(), residuals_.begin());
+    for (const Tree& tree : trees_) {
+      for (int i = 0; i < n_; i++) {
+        residuals_[i] -= tree.value[tree.leaf_of[i]];
+      }
+    }
+  }
 }
 
 void Chain::sample_sigsq() {

@@ -3,7 +3,7 @@
 
 use crate::engine::{all_threads, check, int, text, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
-use crate::model::bytes_of;
+use crate::model::{bytes_of, text_of};
 use crate::options::RawOptions;
 use crate::wrappers::{Kind, NamedArray, Results};
 use crate::{AnyModel, Matrix, Options, Run, Table, TrainingColumn};
@@ -345,6 +345,12 @@ impl MulticlassModel {
                 labels[best].clone()
             })
             .collect())
+    }
+    /// R's `summary()` (and `print()`) of the model, line for line: the method, the order of the classes or the reference class and the mean
+    /// covariance of the utilities, the size of the training data, the build and the in-sample confusion matrix. A loaded model, as in R, has no
+    /// in-sample information.
+    pub fn summary(&self) -> Result<String> {
+        text_of(|buffer, size| unsafe { ffi::bart_multiclass_summary(self.raw(), buffer, size) })
     }
     /// What fitting gives (none after loading): `p_hat_train`, `counts`, `misclassified`, `brier`, `log_loss`, the numbers of leaves and, for the
     /// probit, `sigma22`

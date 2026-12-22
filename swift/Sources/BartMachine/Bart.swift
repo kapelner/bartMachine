@@ -393,15 +393,61 @@ public enum Bart {
     ///   - numPermutations: the number of models of permuted data; the p-value is at least 1 / (numPermutations + 1)
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func permutationTest(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), columns: [String] = [],
-                                       numPermutations: Int, run: RunOptions = RunOptions()) throws -> PermutationTest {
+                                       numPermutations: Int, stopAlpha: Double = .nan, run: RunOptions = RunOptions()) throws -> PermutationTest {
+        let stopAfter = try permutationStopAfter(stopAlpha, numPermutations: numPermutations)
         let at = try columns.map(data.index(of:)) + [0] // never empty, so that there is an address
         var fit = 0.0, pValue = 0.0
+        var done: Int32 = 0
         var permuted = [Double](repeating: 0, count: max(1, numPermutations))
         try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_permutation_test(table, y, o, at, Int32(columns.count), int32(numPermutations), try run.threadCount(), progress, user,
-                                            &fit, &permuted, &pValue))
+            try check(bart_permutation_test_ex(table, y, o, at, Int32(columns.count), int32(numPermutations), int32(stopAfter), try run.threadCount(),
+                                               progress, user, &fit, &permuted, &done, &pValue))
         }
-        return PermutationTest(fit: fit, permutedFits: Array(permuted.prefix(max(0, numPermutations))), pValue: pValue)
+        return PermutationTest(fit: fit, permutedFits: Array(permuted.prefix(Int(done))), pValue: pValue)
+    }
+
+    /// The number of permuted models at least as good as the model after which a permutation test with R's `stop_alpha` stops:
+    /// max(1, floor(stopAlpha * (numPermutations + 1))), or 0 (never) for NaN.
+    public static func permutationStopAfter(_ stopAlpha: Double, numPermutations: Int) throws -> Int {
+        var out: Int32 = 0
+        try check(bart_permutation_stop_after(stopAlpha, int32(numPermutations), &out))
+        return Int(out)
+    }
+
+    /// The residuals of the least-squares regression of `y` on the model matrix of the data (``modelMatrix(_:options:)`` with the default settings),
+    /// as R's `linearity_test()` computes them; NaN for rows with missing values, which the regression leaves out.
+    public static func olsResiduals(_ data: DataTable, _ y: [Double]) throws -> [Double] {
+        guard y.count == data.rowCount else { throw BartError.invalidArgument("y has \(y.count) values, the data \(data.rowCount) rows") }
+        var out = [Double](repeating: 0, count: max(1, y.count))
+        try data.withTable { table in try check(bart_ols_residuals(table, y + [0], &out)) }
+        return Array(out.prefix(y.count))
+    }
+
+    /// R's `linearity_test()`: whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model of the
+    /// residuals of ``olsResiduals(_:_:)``. A small p-value says that the response is not linear in the predictors.
+    /// - Parameters:
+    ///   - data: the predictors, without missing values
+    ///   - y: the response
+    ///   - options: the settings of the models
+    ///   - numPermutations: the most models of permuted data
+    ///   - stopAlpha: R's `stop_alpha`: stop once the p-value is above it whatever the rest gives; NaN never to stop
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func linearityTest(_ data: DataTable, _ y: [Double], options: BartOptions = BartOptions(), numPermutations: Int = 100,
+                                     stopAlpha: Double = .nan, run: RunOptions = RunOptions()) throws -> PermutationTest {
+        try permutationTest(data, .numeric(try olsResiduals(data, y)), options: options, numPermutations: numPermutations, stopAlpha: stopAlpha,
+                            run: run)
+    }
+
+    /// The model matrix that the trees of a model of these data and settings split on (R's `dummify_data()` with the default settings): the numeric
+    /// columns, an indicator per level of every factor and, with `useMissingData` and `missingIndicators`, the indicators of missing values; a row
+    /// per row of the data, its columns ``featureNames(_:options:classification:)``, NaN where a value is missing.
+    public static func modelMatrix(_ data: DataTable, options: BartOptions = BartOptions()) throws -> Matrix {
+        let p = try featureNames(data, options: options).count
+        var out = [Double](repeating: 0, count: max(1, data.rowCount * p))
+        try data.withTable { table in
+            try options.withCOptions(for: data, classification: false) { o in try check(bart_model_matrix(table, o, &out)) }
+        }
+        return Matrix(rowCount: data.rowCount, columnCount: p, values: Array(out.prefix(data.rowCount * p)))
     }
 
     /// Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).

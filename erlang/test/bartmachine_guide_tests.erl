@@ -59,13 +59,13 @@ guide_test_() ->
         {ok, Classifier} = bartmachine:fit(X, Labels, (options())#{target => <<"high">>}),
         ?assertEqual({<<"low">>, <<"high">>}, bartmachine:classes(Classifier)),
         {ok, P} = bartmachine:predict(Classifier, new()),
-        ?assertEqual(["0.038", "0.996"], fs(3, P)),
+        ?assertEqual(["0.034", "0.999"], fs(3, P)),
         ?assertEqual({ok, [<<"low">>, <<"high">>]}, bartmachine:predict_classes(Classifier, new())),
         %% the confusion matrix as R's summary computes it: 1 for the class whose probability the model predicts
         {ok, InSample} = bartmachine:predict(Classifier, X),
         {ok, #{counts := [[Right1, _], [_, Right2]]}} =
             bartmachine:classification_errors([case L of <<"high">> -> 1.0; _ -> 0.0 end || L <- Labels], InSample, 0.5),
-        ?assertEqual(198, Right1 + Right2),
+        ?assertEqual(199, Right1 + Right2),
 
         %% missing values
         {_, X3} = lists:keyfind(x3, 1, X),

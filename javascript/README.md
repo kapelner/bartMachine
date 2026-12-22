@@ -548,7 +548,7 @@ true true
 
 `fitCompetingRisks` takes event codes 1, 2, ... (0: censored) and adds the cumulative incidence; `fitRecurrent(x, eventTimes, endTime)` takes the
 times of each subject's events and the end of its follow-up, and its `predict` new histories. `summary()` holds what the file stores besides the
-trees (for the causal model the estimates, for survival the grid and the counts), `fitResults()` what only fitting gives at the training rows. No
+trees (for the causal model the estimates, for survival the grid and the counts), `summaryText()` is R's `print()` of the model, `fitResults()` what only fitting gives at the training rows. No
 plots are offered for these models yet.
 
 ## Stopping, progress and threads

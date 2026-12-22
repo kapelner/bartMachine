@@ -40,6 +40,8 @@ Added since the first draft:
   `bart_replicates`); the vignette's "averaging several models" now gives R's models.
 - `Model::summary` and `Model::summary_with`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`), with the
   classes of the model in the confusion matrix by default; `Model::num_rows`. `Debug` stays short. The vignette prints the summaries with them.
+- `WrapperModel::summary_text` and `MulticlassModel::summary`: R's `print()` of the other kinds of models, line for line (the engine's
+  `bart_wrapper_summary_text` and `bart_multiclass_summary`).
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, also `WrapperOptions::conf_level`), `num_draws_per_row`,
   `prob_rule` (`predict_classes`), `num_replicates` (`Selection`, `replicate_inclusion`, `replicate_interactions` and `ReplicateInteractions`),
   `tree_counts` and `holdout_share` (`rmse_by_num_trees`, `RmseByNumTrees::tree_counts`).

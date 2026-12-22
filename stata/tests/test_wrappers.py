@@ -1,5 +1,7 @@
 """The models built on the fits and the models of three or more classes, through the functions that their ado files call, against
 bindings/reference/wrappers and bindings/reference/multiclass: the fits give the bytes of the reference files, and predict gives their numbers."""
+import re
+
 import pytest
 
 import bartmachine_stata
@@ -50,6 +52,11 @@ FITS = {
 }
 
 
+def shown(stata, model):
+    """The summary that the ado files show after a fit or bartmachine_use, without the line breaks around it"""
+    return stata.ok("summary", model=model, probrule="0.5").shown.strip("\n")
+
+
 def expected(path):
     out = {}
     for line in path.read_text().splitlines():
@@ -66,8 +73,12 @@ def test_a_fit_gives_the_bytes_of_the_reference_and_predict_its_numbers(stata, k
     options = stata_options(WRAPPERS / "options.txt", "survival" if kind in ("survival", "competing_risks") else None)
     result = stata.ok(command, indepvars="x1 x2 g", factorvars="g", options=options, m_results="__res", **roles)
     assert result.macros["kind"] == kind and int(result.macros["n"]) == 80
+    # what the output of the fit, and of bartmachine_use, ends with: R's print(model)
+    assert shown(stata, "bartmachine") == (WRAPPERS / f"summary_{kind}_fit.txt").read_text().rstrip("\n")
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     assert (tmp_path / "m.bart").read_bytes() == (WRAPPERS / f"{kind}.bart").read_bytes()
+    stata.ok("use", file=str(tmp_path / "m.bart"), options="name(loaded)", m_results="__res")
+    assert shown(stata, "loaded") == (WRAPPERS / f"summary_{kind}_loaded.txt").read_text().rstrip("\n")
     # predict at the first 10 rows, with the coverage of the reference (0.95)
     stata.set_data(wrapper_data(), touse=[1] * 10 + [0] * 70)
     want = expected(WRAPPERS / f"{kind}_predictions.txt")
@@ -136,6 +147,8 @@ def test_three_classes_give_the_bytes_of_the_reference(stata, method, tmp_path):
         options += f" {name.replace('_', '')}({numbers})"
     result = stata.ok("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options=options)
     assert result.macros["num_classes"] == "3" and result.macros["method"] == method and result.macros["classes"] == "hi lo mid"
+    mask = lambda text: re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)  # noqa: E731
+    assert mask(shown(stata, "bartmachine")) == mask((MULTICLASS / f"summary_{method}_fit.txt").read_text()).rstrip("\n")
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     assert (tmp_path / "m.bart").read_bytes() == (MULTICLASS / f"{method}.bart").read_bytes()
     stata.set_data(columns, labels, touse=[1] * 10 + [0] * (len(columns["y"]) - 10))
@@ -148,6 +161,7 @@ def test_three_classes_give_the_bytes_of_the_reference(stata, method, tmp_path):
     # bartmachine_use gives the model back, with its classes
     stata.ok("use", file=str(tmp_path / "m.bart"), options="name(again)", m_results="__res")
     assert stata.state.locals["bm_kind"] == "multiclass"
+    assert shown(stata, "again") == (MULTICLASS / f"summary_{method}_loaded.txt").read_text().rstrip("\n")
 
 
 def test_a_model_built_on_the_fits_is_saved_and_loaded(stata, tmp_path):

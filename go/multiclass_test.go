@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,6 +72,8 @@ func expectedMulticlass(t *testing.T, method string) map[string][]float64 {
 }
 
 func TestMulticlassFitsGiveTheReference(t *testing.T) {
+	buildTime := regexp.MustCompile(`built in [0-9.]+ (secs|mins)`)
+	mask := func(text string) string { return buildTime.ReplaceAllString(text, "built in TIME") }
 	_, d := readColumns(t, "multiclass", "data.csv")
 	x := multiclassTable(t, d, len(d["x1"]))
 	for _, method := range multiclassMethods {
@@ -80,6 +83,9 @@ func TestMulticlassFitsGiveTheReference(t *testing.T) {
 			model := must(FitMulticlass(background, x, d["y"], opts, m))(t)
 			if !bytes.Equal(must(model.MarshalBinary())(t), referenceFile(t, "multiclass", method+".bart")) {
 				t.Errorf("%s with %d threads: the bytes of the saved model differ", method, threads)
+			}
+			if text := must(model.Summary())(t); mask(text) != mask(string(referenceFile(t, "multiclass", "summary_"+method+"_fit.txt"))) {
+				t.Errorf("%s: the summary is not R's:\n%s", method, text)
 			}
 			fit := must(model.FitResults())(t)
 			for _, key := range []string{"p_hat_train", "counts", "misclassified", "brier", "log_loss"} {
@@ -149,7 +155,13 @@ func TestMulticlassFilesPredictTheReference(t *testing.T) {
 				t.Error("a reference class")
 			}
 		}
+		if text := must(model.Summary())(t); text != string(referenceFile(t, "multiclass", "summary_"+method+"_loaded.txt")) {
+			t.Errorf("%s: the summary of the loaded model is not R's:\n%s", method, text)
+		}
 		model.Close()
+		if _, err := model.Summary(); !errors.Is(err, ErrClosed) {
+			t.Errorf("after Close: %v", err)
+		}
 		if _, err := model.Probabilities(background, first); !errors.Is(err, ErrClosed) || model.Kind() != 0 {
 			t.Errorf("after Close: %v", err)
 		}

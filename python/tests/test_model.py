@@ -87,7 +87,7 @@ def test_every_option_is_used(data):
     assert plain.features == ["x1", "x2", "x3"]
     levels = {"x": X[:, 0], "f": [f"level {i % 7}" for i in range(80)]}
     assert bartmachine.fit(levels, y, factor_orders=3, **SMALL).features == ["x", "f_order_1", "f_order_2", "f_order_3"]
-    assert set(changes) | {"use_missing_data", "missing_indicators", "factor_orders"} == set(bartmachine.default_options())
+    assert set(changes) | {"use_missing_data", "missing_indicators", "factor_orders", "keep_leaf_y_avg"} == set(bartmachine.default_options())
 
 
 def test_interaction_constraints_hold(data):

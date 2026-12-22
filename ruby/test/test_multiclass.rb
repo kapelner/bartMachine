@@ -64,6 +64,15 @@ class TestMulticlass < Minitest::Test
       end
     end
 
+    # R's print(model) of the fit (the build time masked) and of the file loaded, line for line
+    define_method("test_the_summary_of_#{method}_is_rs") do
+      mask = ->(text) { text.gsub(/built in [0-9.]+ (secs|mins)/, "built in TIME") }
+      model = fit(method)
+      assert_equal mask.call(File.read(File.join(FOLDER, "summary_#{method}_fit.txt"))), mask.call(model.summary)
+      assert_equal model.summary, model.to_s
+      assert_equal File.read(File.join(FOLDER, "summary_#{method}_loaded.txt")), BartMachine.load(File.join(FOLDER, "#{method}.bart")).summary
+    end
+
     define_method("test_loading_#{method}_gives_every_number_of_the_reference") do
       model = BartMachine.load(File.join(FOLDER, "#{method}.bart"))
       assert_instance_of BartMachine::MulticlassModel, model

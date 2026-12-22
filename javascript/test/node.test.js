@@ -3,8 +3,10 @@ import { plotSuite } from "./plots.js";
 import { suite } from "./suite.js";
 import { wrapperSuite } from "./wrappers.js";
 import { multiclassSuite } from "./multiclass.js";
+import { diagnosticsSuite } from "./diagnostics.js";
 
 suite("node", bart, { threaded: true });
 plotSuite("node", bart, { files: true });
 wrapperSuite("node", bart, { threaded: true });
 multiclassSuite("node", bart, { threaded: true });
+diagnosticsSuite("node", bart, { threaded: true });

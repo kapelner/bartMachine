@@ -38,6 +38,8 @@ Added since the first draft:
   R's models.
 - `Model.Summary` and `Model.SummaryWith`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`), with the classes
   of the model in the confusion matrix by default; `Model.NumRows`; `Model.String`, a line. The vignette prints the summaries with them.
+- `WrapperModel.SummaryText` and `MulticlassModel.Summary`: R's `print()` of the other kinds of models, line for line (the engine's
+  `bart_wrapper_summary_text` and `bart_multiclass_summary`).
 - Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`; `WrapperOptions.ConfLevel`), `numDrawsPerRow`, `probRule`
   (`PredictClasses`), `Selection.NumReplicates` and `ReplicateInteractions.NumReplicates`, `RMSEByNumTrees.TreeCounts` with `treeCounts` and
   `holdoutShare`; `TestColumns` is now `PermuteColumns`.

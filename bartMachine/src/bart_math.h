@@ -21,6 +21,8 @@ double log_gamma(double x);
 
 // The p quantile of the chi-squared distribution with nu degrees of freedom, also for small nu
 double chisq_quantile(double p, double nu);
+// The upper tail P(X > x) of the chi-squared distribution with nu degrees of freedom: a p-value, accurate also when it is tiny
+double chisq_upper_tail(double x, double nu);
 
 // The rounding error of s = a + b, so that a + b = s + error exactly (Knuth's TwoSum)
 inline double two_sum_error(double a, double b, double s) {

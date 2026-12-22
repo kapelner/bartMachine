@@ -225,6 +225,9 @@ Call call_of(const mxArray* given) {
       o.interaction_constraints.push_back(integers_of(mxGetCell(v, g), "interaction_constraints", 1));
     }
   }
+  if (const mxArray* v = field(given, "keep_leaf_y_avg")) {  // not in bart_option_names.hpp
+    o.keep_leaf_y_avg = scalar_of(v) != 0;
+  }
   if (const mxArray* v = field(given, "classification")) {
     o.classification = scalar_of(v) != 0;
   }
@@ -239,7 +242,7 @@ mxArray* default_options() {
   bart::FitOptions o;
   std::vector<const char*> names;
   for_each_simple_option(o, [&](const char* name, const auto&) { names.push_back(name); });
-  for (const char* name : {"mh_prob_steps", "s_sq_y", "sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"mh_prob_steps", "keep_leaf_y_avg", "s_sq_y", "sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     names.push_back(name);
   }
   mxArray* out = mxCreateStructMatrix(1, 1, static_cast<int>(names.size()), names.data());
@@ -251,6 +254,7 @@ mxArray* default_options() {
     }
   });
   mxSetField(out, 0, "mh_prob_steps", matrix(o.step_weights, 1, o.step_weights.size()));
+  mxSetField(out, 0, "keep_leaf_y_avg", mxCreateLogicalScalar(o.keep_leaf_y_avg));  // not in bart_option_names.hpp
   mxSetField(out, 0, "s_sq_y", mxCreateString("mse"));
   return out;  // the others are empty: not set
 }
@@ -568,6 +572,51 @@ bart::plot::Figure figure_of(const std::string& kind, const mxArray* given) {
 
 mxArray* features_of(const Problem& p) { return texts(bart::features_of(p.data.table, p.call.options)); }
 
+// Data that may be left out: [] (or anything empty that is not a cell) is none
+std::optional<Data> optional_data(const mxArray* a) {
+  std::optional<Data> out;
+  if (!(mxIsEmpty(a) && !mxIsCell(a))) {
+    out.emplace(a);
+  }
+  return out;
+}
+
+// Results from a struct of results_of() (or one like it): the fields in their order, each as its numbers, column-major
+bart::Results results_from(const mxArray* s) {
+  require(s != nullptr && mxIsStruct(s) && mxGetNumberOfElements(s) == 1, "the results must be a struct");
+  bart::Results r;
+  for (int f = 0; f < mxGetNumberOfFields(s); f++) {
+    const mxArray* v = mxGetFieldByNumber(s, 0, f);
+    bart::NamedArray a;
+    a.name = mxGetFieldNameByNumber(s, f);
+    if (v != nullptr && mxIsLogical(v)) {
+      const mxLogical* p = mxGetLogicals(v);
+      for (mwSize i = 0; i < mxGetNumberOfElements(v); i++) {
+        a.values.push_back(p[i] ? 1 : 0);
+      }
+    } else {
+      if (!is_numbers(v)) {
+        throw std::invalid_argument("the result " + a.name + " must be numbers");
+      }
+      a.values = numbers_of(v);
+    }
+    const mwSize* dims = mxGetDimensions(v);
+    for (mwSize d = 0; d < mxGetNumberOfDimensions(v); d++) {
+      a.dim.push_back(static_cast<int>(dims[d]));
+    }
+    r.push_back(std::move(a));
+  }
+  return r;
+}
+
+// Numbers from 0 (NaN: none) counted from 1, as MATLAB counts
+std::vector<double> from_one(std::vector<double> v) {
+  for (double& x : v) {
+    x += 1;  // NaN stays NaN
+  }
+  return v;
+}
+
 void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   require(nrhs >= 1, "a command is missing");
   const std::string command = text_of(in[0]);
@@ -684,6 +733,92 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     const bart::Convergence c = model_of(in[1]).convergence();
     out[0] = matrix(std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail}, 1, 3);
+  } else if (command == "convergence_diagnostics") {
+    // (model, training data or [], num_rows, rows from 1, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold, threads): R's
+    // bart_machine_convergence_diagnostics() as a struct of its results
+    arguments(9);
+    const bart::BartModel m = model_of(in[1]);  // a copy, which shares the trees
+    const std::optional<Data> training = optional_data(in[2]);
+    bart::ConvergenceOptions o;
+    o.num_rows = integer_of(in[3], "NumRows");
+    o.rows = integers_of(in[4], "Rows");
+    o.rhat_threshold = scalar_of(in[5]);
+    o.geweke_frac1 = scalar_of(in[6]);
+    o.geweke_frac2 = scalar_of(in[7]);
+    o.geweke_z_threshold = scalar_of(in[8]);
+    const int threads = integer_of(in[9], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.convergence_diagnostics(training ? &training->table : nullptr, o, threads)); });
+  } else if (command == "convergence_text") {  // (results, max rows shown): R's print() of convergence diagnostics
+    arguments(2);
+    out[0] = text(bart::BartModel::convergence_text(results_from(in[1]), integer_of(in[2], "MaxRowsShown")));
+  } else if (command == "leaves") {  // (model, data): int32 rows x samples x trees, the leaf of every row by its position in the tree from 1
+    arguments(2);
+    const bart::BartModel m = model_of(in[1]);
+    const Data data(in[2]);
+    const mwSize dims[3] = {static_cast<mwSize>(data.table.num_rows), static_cast<mwSize>(m.num_samples()), static_cast<mwSize>(m.num_trees())};
+    out[0] = mxCreateNumericArray(3, dims, mxINT32_CLASS, mxREAL);
+    int* to = static_cast<int*>(mxGetData(out[0]));
+    watched(nullptr, [&](const bart::ShareDone&) { m.leaves(data.table, to); });
+    for (mwSize i = 0; i < mxGetNumberOfElements(out[0]); i++) {
+      to[i]++;
+    }
+  } else if (command == "same_leaf") {  // (model, training data, new data or []): logical new rows x samples x trees x training rows
+    arguments(3);
+    const bart::BartModel m = model_of(in[1]);
+    const Data training(in[2]);
+    const std::optional<Data> other = optional_data(in[3]);
+    const mwSize dims[4] = {static_cast<mwSize>(other ? other->table.num_rows : training.table.num_rows), static_cast<mwSize>(m.num_samples()),
+                            static_cast<mwSize>(m.num_trees()), static_cast<mwSize>(training.table.num_rows)};
+    out[0] = mxCreateLogicalArray(4, dims);
+    static_assert(sizeof(mxLogical) == 1, "mxLogical must be a byte");
+    unsigned char* to = reinterpret_cast<unsigned char*>(mxGetLogicals(out[0]));
+    watched(nullptr, [&](const bart::ShareDone&) { m.same_leaf(training.table, other ? &other->table : nullptr, to); });
+  } else if (command == "projection_weights") {  // (model, training data, new data or [], threads): new rows x training rows
+    arguments(4);
+    const bart::BartModel m = model_of(in[1]);
+    const Data training(in[2]);
+    const std::optional<Data> other = optional_data(in[3]);
+    const int threads = integer_of(in[4], "NumThreads");
+    out[0] = mxCreateDoubleMatrix(other ? other->table.num_rows : training.table.num_rows, training.table.num_rows, mxREAL);
+    double* to = mxGetPr(out[0]);
+    watched(nullptr, [&](const bart::ShareDone&) { m.projection_weights(training.table, other ? &other->table : nullptr, threads, to); });
+  } else if (command == "node_table") {  // (model, training data or [], sample from 1): R's extract_raw_node_data(), a column per field
+    arguments(3);
+    const bart::BartModel& m = model_of(in[1]);
+    const std::optional<Data> training = optional_data(in[2]);
+    const bart::NodeTable t = m.node_table(training ? &training->table : nullptr, integer_of(in[3], "Sample") - 1);
+    const char* names[] = {"tree", "node", "depth", "is_leaf", "left", "split_feature", "split_value", "missing_right", "leaf_value", "num_records",
+                           "y_avg", "posterior_mean", "posterior_variance"};
+    const std::vector<double>* columns[] = {&t.tree, &t.node, &t.depth, &t.is_leaf, &t.left, &t.split_feature, &t.split_value, &t.missing_right,
+                                            &t.leaf_value, &t.num_records, &t.y_avg, &t.posterior_mean, &t.posterior_variance};
+    out[0] = mxCreateStructMatrix(1, 1, 13, names);
+    for (int j = 0; j < 13; j++) {
+      // the numbers of trees, nodes and features count from 1, as MATLAB's
+      const bool counted = j == 0 || j == 1 || j == 4 || j == 5;
+      const std::vector<double> v = counted ? from_one(*columns[j]) : *columns[j];
+      mxSetField(out[0], 0, names[j], matrix(v, v.size(), 1));
+    }
+  } else if (command == "stop_after") {  // (stop_alpha, permutations): the stop_after of a permutation test
+    arguments(2);
+    out[0] = mxCreateDoubleScalar(bart::permutation_stop_after(scalar_of(in[1]), integer_of(in[2], "NumPermutations")));
+  } else if (command == "ols_residuals") {  // (data, y): the residuals of the least-squares regression of y on the model matrix, NaN where missing
+    arguments(2);
+    const Data data(in[1]);
+    const std::vector<double> y = numbers_of(in[2]);
+    if (y.size() != static_cast<std::size_t>(data.table.num_rows)) {
+      throw std::invalid_argument("the data have " + std::to_string(data.table.num_rows) + " rows and the response " + std::to_string(y.size()) + " values");
+    }
+    const std::vector<double> r = bart::ols_residuals_of(data.table, y.data());
+    out[0] = matrix(r, r.size(), 1);
+  } else if (command == "model_matrix") {  // (data, options): R's dummify_data(), rows x features, and the names of the features
+    arguments(2);
+    const Data data(in[1]);
+    const Call c = call_of(in[2]);
+    const std::vector<std::string> features = bart::features_of(data.table, c.options);
+    out[0] = matrix(bart::model_matrix_of(data.table, c.options), data.table.num_rows, features.size());
+    if (nlhs > 1) {
+      out[1] = texts(features);
+    }
   } else if (command == "predict" || command == "posterior" || command == "credible" || command == "prediction" || command == "partial") {
     // (model, data, threads, ...): conf_level; conf_level and number of draws per row; the number of the feature and the values
     require(nrhs >= 4, "the number of arguments is wrong");
@@ -759,13 +894,14 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       const std::vector<double> predictions = bart::cross_validate(p.data.table, p.y.data(), p.call.options, grid, fold, num_folds, p.call.num_threads, report);
       out[0] = matrix(predictions, p.y.size(), grid.num_points);
     });
-  } else if (command == "permutation") {  // (data, y, options, columns, permutations)
-    arguments(5);
+  } else if (command == "permutation") {  // (data, y, options, columns, permutations, stop_after: 0 for none)
+    arguments(6);
     const Problem p(in[1], in[2], in[3]);
     const std::vector<int> columns = integers_of(in[4], "Columns", 1);
-    const int permutations = integer_of(in[5], "NumPermutations");
+    const int permutations = integer_of(in[5], "NumPermutations"), stop_after = integer_of(in[6], "the stop");
     watched(p.call.progress, [&](const bart::ShareDone& report) {
-      const bart::PermutationTest t = bart::permutation_test(p.data.table, p.y.data(), p.call.options, columns, permutations, p.call.num_threads, report);
+      const bart::PermutationTest t =
+          bart::permutation_test(p.data.table, p.y.data(), p.call.options, columns, permutations, p.call.num_threads, report, stop_after);
       const char* names[] = {"Fit", "PermutedFits", "PValue"};
       out[0] = mxCreateStructMatrix(1, 1, 3, names);
       mxSetField(out[0], 0, "Fit", mxCreateDoubleScalar(t.fit));
@@ -952,6 +1088,9 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "wsummary") {
     arguments(1);
     out[0] = results_of(found_in(wrappers(), in[1]).summary());
+  } else if (command == "wsummary_text") {  // (model): R's print() text
+    arguments(1);
+    out[0] = text(found_in(wrappers(), in[1]).summary_text());
   } else if (command == "wfit_results") {
     arguments(1);
     out[0] = results_of(found_in(wrappers(), in[1]).fit_results());
@@ -1040,6 +1179,9 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     const std::vector<unsigned char> b = found_in(multiclasses(), in[1]).serialize();
     out[0] = bytes(b.data(), b.size());
+  } else if (command == "msummary") {  // (model): R's summary() text
+    arguments(1);
+    out[0] = text(found_in(multiclasses(), in[1]).summary(BART_VERSION));
   } else if (command == "mfit_results") {
     arguments(1);
     out[0] = results_of(found_in(multiclasses(), in[1]).fit_results());

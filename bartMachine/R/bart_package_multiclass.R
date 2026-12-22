@@ -266,11 +266,12 @@ var_importance_multiclass = function(bart_machine, type, plot, num_var_plot, bot
 	names(props) = if (bart_machine$multiclass_method == "sequential") paste(y_levels[bart_machine$fit$forest_class + 1L], "vs later") else
 		y_levels[bart_machine$fit$forest_class + 1L]
 	features = unique(unlist(lapply(props, names)))
-	by_forest = t(vapply(props, function(v){
+	#a forest per row: built explicitly, since vapply returns a vector, not a matrix, when the model has one predictor
+	by_forest = matrix(vapply(props, function(v){
 		out = setNames(rep(0, length(features)), features)
 		out[names(v)] = v
 		out
-	}, numeric(length(features))))
+	}, numeric(length(features))), nrow = length(props), ncol = length(features), byrow = TRUE, dimnames = list(names(props), features))
 	#the mean over the forests, summed in forest order in the engine (colMeans sums in long double, whose bits differ between platforms)
 	avg_var_props = sort(setNames(bart_summarize_rows_cpp(t(by_forest), 0.95)$mean, features), decreasing = TRUE)
 	if (num_var_plot == Inf){
