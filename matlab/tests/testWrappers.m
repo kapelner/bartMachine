@@ -68,6 +68,10 @@ bytes = fread(file, Inf, '*uint8')';
 fclose(file);
 end
 
+function summaryIs(text, expected, kind)
+assert(strcmp(text, expected), 'the printed summary of %s is not R''s. It is\n%s\nand R''s is\n%s', kind, text, expected);
+end
+
 function fitted(kind)
 r = ref();
 expected = fileBytes(fullfile(r.folder, [kind '.bart']));
@@ -76,7 +80,7 @@ for threads = [1 4]
     assert(strcmp(model.Kind, kind));
     assert(isequal(model.toBytes(), expected), 'fitting %s with %d threads does not give the bytes of the reference', kind, threads);
 end
-assert(strcmp(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_fit.txt']))), 'the printed summary of %s is not R''s', kind);
+summaryIs(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_fit.txt'])), kind);
 assert(strcmp(evalc('disp(model)'), model.summaryText()), 'disp does not show the summary');
 end
 
@@ -98,7 +102,7 @@ r = ref();
 model = bartmachine.load(fullfile(r.folder, [kind '.bart']));
 assert(isa(model, 'bartmachine.WrapperModel') && strcmp(model.Kind, kind));
 assert(isempty(fieldnames(model.fitResults())));
-assert(strcmp(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_loaded.txt']))), 'the printed summary of the loaded %s is not R''s', kind);
+summaryIs(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_loaded.txt'])), ['the loaded ' kind]);
 want = readLines(fullfile(r.folder, [kind '_predictions.txt']));
 for threads = [1 4]
     got = predictions(model, kind, threads);

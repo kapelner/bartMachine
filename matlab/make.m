@@ -4,6 +4,8 @@ function make(varargin)
 %   Octave uses the one it was built with. In a checkout of the repository the engine is copied first with
 %       python3 ../bindings/vendor.py engine
 %   MAKE('noopenmp') leaves OpenMP out: everything then runs on one thread, with the same results.
+%   MAKE('static') links GCC's C++ runtime statically (Linux), for a MEX file that other machines and older releases of MATLAB load: MATLAB brings
+%   its own libstdc++, which can be older than the compiler's (.github/workflows/release-matlab.yml builds so).
 %   MAKE('nointerrupt') does without MATLAB's undocumented utIsInterruptPending, so that Ctrl+C stops a call only when it is over.
 here = fileparts(mfilename('fullpath'));
 engine = fullfile(here, 'engine');
@@ -40,13 +42,23 @@ if exist('OCTAVE_VERSION', 'builtin')
 else
     arguments = [{'-R2018a', define}, includes, {'-outdir', target, '-output', 'bartmex'}];
     if ispc
+        % std::mutex as compiled by Visual Studio 2022 17.10 and later crashes with the older MSVCP140.dll that MATLAB up to about R2024a loads;
+        % the macro is Microsoft's way back to the constructor that every version of the DLL supports
+        arguments{end + 1} = '-D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR';
         if openmp, arguments{end + 1} = 'COMPFLAGS=$COMPFLAGS /openmp /std:c++17'; end
     else
         flags = ['-O3 -std=c++17' quiet];
+        link = '';
         if openmp
             flags = [flags ' -fopenmp'];
-            arguments{end + 1} = 'LDFLAGS=$LDFLAGS -fopenmp';
+            link = ' -fopenmp';
         end
+        if any(strcmp(varargin, 'static')) && ~ismac
+            link = [link ' -static-libgcc'];
+            % before MATLAB's own LINKLIBS, whose -lstdc++ asks for the shared library whatever -static-libstdc++ says
+            arguments{end + 1} = 'LINKLIBS=-Wl,--as-needed -Wl,-Bstatic -lstdc++ -Wl,-Bdynamic $LINKLIBS';
+        end
+        if ~isempty(link), arguments{end + 1} = ['LDFLAGS=$LDFLAGS' link]; end
         arguments{end + 1} = ['CXXFLAGS=$CXXFLAGS ' flags];
         arguments{end + 1} = 'CXXOPTIMFLAGS=-O3 -DNDEBUG -DEIGEN_NO_DEBUG';
     end

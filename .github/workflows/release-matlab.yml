@@ -112,10 +112,22 @@ jobs:
           release: ${{ env.MATLAB_RELEASE }}
           cache: true
 
+      # diagnosis (2026-12-22): on Intel Macs three printed summaries differ from R's; the digits are counted in long double, whose precision and
+      # rounding the x87 control word sets (0x37f is the system's). Remove when it is settled.
+      - name: The x87 control word in MATLAB
+        if: matrix.name == 'maci64'
+        continue-on-error: true
+        uses: matlab-actions/run-command@v3
+        with:
+          command: >-
+            f = fopen('x87.c', 'w'); fprintf(f, '%s', '#include "mex.h"', newline, '#include <fenv.h>', newline, '#include <xmmintrin.h>', newline, 'void mexFunction(int a, mxArray** b, int c, const mxArray** d)
+            { unsigned short w; __asm__("fnstcw %0" : "=m"(w)); mexPrintf("x87 control word %x, fegetround %x, MXCSR %x, long double %d bytes", w, fegetround(), _mm_getcsr(), (int) sizeof(long double)); }');
+            fclose(f); mex x87.c; x87
+
       # make.m compiles into +bartmachine/+internal; runTests ends with an error if a test fails (macOS: no OpenMP, one thread)
       - uses: matlab-actions/run-command@v3
         with:
-          command: cd matlab; make; disp(mexext); addpath tests; runTests
+          command: cd matlab; make('static'); disp(mexext); addpath tests; runTests
 
       - name: Zip the MEX file
         shell: bash

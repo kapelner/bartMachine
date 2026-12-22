@@ -17,7 +17,7 @@ if isnumeric(X) || islogical(X)
     end
     values = arrayfun(@(j) X(:, j), 1:size(X, 2), 'UniformOutput', false);
 else
-    if exist('istable', 'file') && istable(X)
+    if isa(X, 'table')   % not exist('istable', 'file'), which is false in R2023b
         given = X.Properties.VariableNames;
         values = cellfun(@(name) X.(name), given, 'UniformOutput', false);
     elseif isstruct(X) && isscalar(X)
