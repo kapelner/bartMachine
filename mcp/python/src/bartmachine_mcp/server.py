@@ -1,6 +1,7 @@
 """The Model Context Protocol over stdio: one JSON-RPC message per line. Nothing but protocol messages is written to stdout."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -11,7 +12,7 @@ import bartmachine
 
 from . import __version__
 from .data import ToolError, for_json
-from .tools import DEFINITIONS, NOT_HERE, Session
+from .tools import DEFINITIONS, NOT_HERE, Drawn, Session
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
@@ -60,14 +61,19 @@ class Server:
         name = params.get("name")
         if name not in self.session.tools and name not in NOT_HERE:
             return _failure(number, -32602, f"unknown tool: {name}")
+        images: list[dict[str, str]] = []
         try:
-            answer, is_error = json.dumps(for_json(self.session.call(name, params.get("arguments") or {})), ensure_ascii=False), False
+            answer, is_error = self.session.call(name, params.get("arguments") or {}), False
+            if isinstance(answer, Drawn):
+                images = [{"type": "image", "data": base64.b64encode(answer.png).decode("ascii"), "mimeType": "image/png"}]
+                answer = answer.answer
+            answer = json.dumps(for_json(answer), ensure_ascii=False)
         except (ToolError, ValueError, TypeError, OSError, RuntimeError, MemoryError) as e:  # the engine's messages say what is wrong
-            answer, is_error = f"Error: {e or type(e).__name__}", True
+            answer, images, is_error = f"Error: {e or type(e).__name__}", [], True
         except Exception as e:  # a defect of the server
             traceback.print_exc(file=sys.stderr)
-            answer, is_error = f"Error: internal error of the server ({type(e).__name__}: {e})", True
-        return _success(number, {"content": [{"type": "text", "text": answer}], "isError": is_error})
+            answer, images, is_error = f"Error: internal error of the server ({type(e).__name__}: {e})", [], True
+        return _success(number, {"content": [{"type": "text", "text": answer}, *images], "isError": is_error})
 
 
 def _success(number: Any, result: Any) -> dict[str, Any]:
