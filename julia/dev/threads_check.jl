@@ -1,7 +1,7 @@
 # Reproduces the test set "tasks share a model" of test/runtests.jl, which crashes on Windows (a segmentation fault, with the engines of MSVC and
 # of MinGW's GCC alike; Linux and macOS pass) in parts, so that the part that crashes names the cause. 4 tasks at once, 5 rounds:
 #   predict      predict with one model
-#   errors       call fit with invalid options and read the error message of their own thread
+#   errors       call bart_machine with invalid options and read the error message of their own thread
 #   mixed        both of these in the same tasks, without garbage collections
 #   predict_gc   predictions and a garbage collection after each
 #   errors_gc    errors and a garbage collection after each
@@ -26,7 +26,7 @@ catch e
 end
 
 println("Julia ", VERSION, " with ", Threads.nthreads(), " threads; engine ", get(ENV, "BARTMACHINE_LIBRARY", "(the package's)"))
-model = fit(BartModel, X, Y; SMALL...)
+model = bart_machine(X, Y; SMALL...)
 expected = predict(model, X)
 
 function stage(name, work)
@@ -44,9 +44,9 @@ end
 
 predict_ok() = predict(model, X) == expected
 error_ok(t) = occursin(t % 2 == 0 ? "num_trees" : "alpha",
-                       message(() -> fit(BartModel, X, Y; SMALL..., (t % 2 == 0 ? (; num_trees = 0) : (; alpha = 2))...)))
+                       message(() -> bart_machine(X, Y; SMALL..., (t % 2 == 0 ? (; num_trees = 0) : (; alpha = 2))...)))
 gc_ok() = (GC.gc(false); true)
-julia_error_ok() = occursin("no option", message(() -> fit(BartModel, X, Y; SMALL..., no_such_option = 1)))
+julia_error_ok() = occursin("no option", message(() -> bart_machine(X, Y; SMALL..., no_such_option = 1)))
 function engine_status_ok()
     data, response = BartMachine.problem(X, Y, nothing)
     o = BartMachine.merged((; SMALL..., num_trees = 0))

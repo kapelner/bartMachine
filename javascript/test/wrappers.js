@@ -51,11 +51,11 @@ export function wrapperSuite(name, bart, { threaded }) {
   function fit(kind, extra = {}) {
     const options = { ...COMMON, numThreads: 1, ...extra };
     switch (kind) {
-      case "causal": return bart.fitCausal(X, numbers("treatment"), numbers("y"), options);
-      case "survival": return bart.fitSurvival(X, numbers("time"), numbers("event"), { ...EVENTS, ...options });
-      case "competing_risks": return bart.fitCompetingRisks(X, numbers("time"), numbers("cause"), { ...EVENTS, ...options });
-      case "recurrent": return bart.fitRecurrent(X, HISTORIES, numbers("end_time"), options);
-      default: return bart.fitHurdle(X, numbers("y_hurdle"), options);
+      case "causal": return bart.bartMachineCausal(X, numbers("treatment"), numbers("y"), options);
+      case "survival": return bart.bartMachineSurvival(X, numbers("time"), numbers("event"), { ...EVENTS, ...options });
+      case "competing_risks": return bart.bartMachineCompetingRisks(X, numbers("time"), numbers("cause"), { ...EVENTS, ...options });
+      case "recurrent": return bart.bartMachineRecurrent(X, HISTORIES, numbers("end_time"), options);
+      default: return bart.bartMachineHurdle(X, numbers("y_hurdle"), options);
     }
   }
   async function predictions(model, kind, numThreads = 1) {
@@ -63,7 +63,7 @@ export function wrapperSuite(name, bart, { threaded }) {
     switch (kind) {
       case "causal": return { effects: await model.predict(first, o) };
       case "survival":
-      case "competing_risks": return { curves: await model.predict(first, o), hazard_ratio: await model.hazardRatio(first, rows(10, 20), { ...o, event: 1 }) };
+      case "competing_risks": return { curves: await model.predict(first, o), hazard_ratio: await model.bartMachineHazardRatio(first, rows(10, 20), { ...o, event: 1 }) };
       case "recurrent": return { recurrent: await model.predict(first, HISTORIES.slice(0, 10), numbers("end_time").slice(0, 10), o) };
       default: return { hurdle: await model.predict(first, o) };
     }
@@ -94,11 +94,11 @@ export function wrapperSuite(name, bart, { threaded }) {
       });
       test(`the printed summary of ${kind} is R's`, async () => {
         const file = (which) => readFileSync(join(FOLDER, `summary_${kind}_${which}.txt`), "utf8");
-        assert.equal((await fit(kind)).summaryText(), file("fit"));
+        assert.equal((await fit(kind)).summary(), file("fit"));
         const loaded = bart.fromBytes(new Uint8Array(reference));
-        assert.equal(loaded.summaryText(), file("loaded"));
+        assert.equal(loaded.summary(), file("loaded"));
         loaded.free();
-        assert.throws(() => loaded.summaryText(), /freed/);
+        assert.throws(() => loaded.summary(), /freed/);
       });
       test(`what a ${kind} model holds`, async () => {
         const model = await fit(kind);
@@ -124,7 +124,7 @@ export function wrapperSuite(name, bart, { threaded }) {
         assert.match(Object.prototype.toString.call(model), new RegExp(kind));
         model.free();
         assert.throws(() => model.toBytes(), /freed/);
-        assert.throws(() => model.summary(), /freed/);
+        assert.throws(() => model.summaryValues(), /freed/);
       });
     }
 
@@ -140,19 +140,19 @@ export function wrapperSuite(name, bart, { threaded }) {
       assert.throws(() => bart.CausalModel.fromBytes(bytes("survival")), /survival model, not a causal/);
       assert.throws(() => bart.HurdleModel.fromBytes(new Uint8Array(readFileSync(join(REFERENCE, "regression", "model.bart")))), (e) => e.code === "INVALID");
       const holes = { ...X, x1: [NaN, ...X.x1.slice(1)] };
-      await assert.rejects(bart.fitHurdle(holes, numbers("y_hurdle"), { ...COMMON, numThreads: 1 }), /missing/);
+      await assert.rejects(bart.bartMachineHurdle(holes, numbers("y_hurdle"), { ...COMMON, numThreads: 1 }), /missing/);
       const hurdle = bart.fromBytes(bytes("hurdle"));
       await assert.rejects(hurdle.predict({ x1: [null], x2: [0.5], g: ["a"] }), /missing/);
-      await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { numTree: 10 }), /no option/);
-      await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { factorOrders: 2, ...COMMON, numThreads: 1 }), /factor_orders/);
-      await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { confLevel: 1.5, ...COMMON, numThreads: 1 }), /conf_level/);
-      await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { numTimePoints: 4 }), /not an option of this model/);
-      await assert.rejects(bart.fitCausal(X, numbers("treatment"), numbers("y"), { overlapRule: "max" }), /overlapRule/);
-      await assert.rejects(bart.fitSurvival(X, numbers("time"), numbers("cause")), /fitCompetingRisks/);
-      await assert.rejects(bart.fitCompetingRisks(X, numbers("time"), numbers("event")), /fitSurvival/);
-      await assert.rejects(bart.fitSurvival(X, numbers("time"), numbers("event"), { addedWeights: [1], ...COMMON, numThreads: 1 }), /added_weights/);
-      await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle").slice(0, 5)), /per row/);
-      await assert.rejects(bart.fromBytes(bytes("causal")).predict(rows(0, 3), { propensity: [0.5, 0.5, 0.5] }), /propensity/);
+      await assert.rejects(bart.bartMachineHurdle(X, numbers("y_hurdle"), { numTree: 10 }), /no option/);
+      await assert.rejects(bart.bartMachineHurdle(X, numbers("y_hurdle"), { factorOrders: 2, ...COMMON, numThreads: 1 }), /factor_orders/);
+      await assert.rejects(bart.bartMachineHurdle(X, numbers("y_hurdle"), { confLevel: 1.5, ...COMMON, numThreads: 1 }), /conf_level/);
+      await assert.rejects(bart.bartMachineHurdle(X, numbers("y_hurdle"), { numTimePoints: 4 }), /not an option of this model/);
+      await assert.rejects(bart.bartMachineCausal(X, numbers("treatment"), numbers("y"), { overlapRule: "max" }), /overlapRule/);
+      await assert.rejects(bart.bartMachineSurvival(X, numbers("time"), numbers("cause")), /bartMachineCompetingRisks/);
+      await assert.rejects(bart.bartMachineCompetingRisks(X, numbers("time"), numbers("event")), /bartMachineSurvival/);
+      await assert.rejects(bart.bartMachineSurvival(X, numbers("time"), numbers("event"), { addedWeights: [1], ...COMMON, numThreads: 1 }), /added_weights/);
+      await assert.rejects(bart.bartMachineHurdle(X, numbers("y_hurdle").slice(0, 5)), /per row/);
+      await assert.rejects(bart.fromBytes(bytes("causal")).predict(rows(0, 3), { newPropensity: [0.5, 0.5, 0.5] }), /propensity/);
       await assert.rejects(hurdle.predict({ x1: [0.1], g: ["a"] }), /no column/);
     });
 
@@ -162,11 +162,11 @@ export function wrapperSuite(name, bart, { threaded }) {
       assert.ok(same((await fit("hurdle", { logTransform: true })).toBytes(), base));
       assert.deepEqual([...(await fit("causal", { propensity: false })).roles], ["outcome"]);
       const given = await fit("causal", { propensity: new Array(N).fill(0.5), overlapRule: "chisq", excludeFlagged: true });
-      const effects = await given.predict(rows(0, 4), { propensity: [0.5, 0.5, 0.5, 0.5], confLevel: 0.5 });
+      const effects = await given.predict(rows(0, 4), { newPropensity: [0.5, 0.5, 0.5, 0.5], confLevel: 0.5 });
       assert.equal(effects.cate_draws.rows, 4);
       const weighted = await fit("survival", { covPriorVec: [1, 1, 1], addedWeights: [2] });
       assert.ok(!same(weighted.toBytes(), readFileSync(join(FOLDER, "survival.bart"))));
-      assert.deepEqual(Array.from((await (await fit("survival")).predict(rows(0, 3), { horizon: 0.5 })).rmst_horizon), [0.5]);
+      assert.deepEqual(Array.from((await (await fit("survival")).predict(rows(0, 3), { rmstHorizon: 0.5 })).rmst_horizon), [0.5]);
       const alone = await fit("causal", { interactionConstraints: [["x1", "x2", "g", "propensity_score"], ["treatment"]] });
       const cate = alone.fitResults().cate_mean;
       assert.ok(cate.every((v) => Math.abs(v - cate[0]) < 1e-12));
@@ -189,10 +189,10 @@ export function wrapperSuite(name, bart, { threaded }) {
       const path = join(mkdtempSync(join(tmpdir(), "bart-")), "m.bart");
       const model = await fit("hurdle");
       if (threaded) {
-        await model.save(path);
+        await model.bartMachineSave(path);
         assert.ok(same(readFileSync(path), readFileSync(join(FOLDER, "hurdle.bart"))));
-        assert.ok((await bart.load(path)) instanceof bart.HurdleModel);
-        assert.ok((await bart.HurdleModel.load(path)) instanceof bart.HurdleModel);
+        assert.ok((await bart.bartMachineLoad(path)) instanceof bart.HurdleModel);
+        assert.ok((await bart.bartMachineLoad(path)) instanceof bart.HurdleModel);
       }
     });
   });

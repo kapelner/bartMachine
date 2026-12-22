@@ -16,12 +16,12 @@ The build compiles the engine: it needs a C++17 compiler and nothing else.
 use bartmachine::{Options, Table};
 
 let table = Table::new().numbers("area", &area)?.factor("city", &city)?;
-let model = Options::new().num_chains(4).seed(1).fit(&table, &price)?;
+let model = Options::new().num_chains(4).seed(1).bart_machine(&table, &price)?;
 println!("{}", model.summary()?);   // R's print() of the model
 
 let mean = model.predict(&new_homes)?;
-let intervals = model.prediction_intervals(&new_homes, 0.95)?;
-model.save("homes.bart")?;      // read by R, Python, Julia, ... too
+let intervals = model.calc_prediction_intervals(&new_homes, 0.95, None)?;
+model.bart_machine_save("homes.bart")?;      // read by R, Python, Julia, ... too
 ```
 
 ## Tuning, and R's messages
@@ -30,12 +30,12 @@ model.save("homes.bart")?;      // read by R, Python, Julia, ... too
 use bartmachine::{CvOptions, Folds, Grid, Options, Search};
 
 let options = Options::new().seed(1).verbose(true);          // prints what R prints, and its warnings to the standard error
-let tuned = options.fit_cv(&table, &price, &CvOptions::new().num_trees_cvs([50, 200]).k_cvs([2.0, 3.0, 5.0]))?;    // R's bartMachineCV()
+let tuned = options.bart_machine_cv(&table, &price, &CvOptions::new().num_trees_cvs([50, 200]).k_cvs([2.0, 3.0, 5.0]))?;    // R's bartMachineCV()
 let mean = tuned.model.predict(&new_homes)?;                 // a model of all rows, like any other
 println!("{:?}", tuned.cv_stats);                            // the settings tried, best first
-let searched = options.fit_cv(&table, &price, &CvOptions::new().search(Search::Halving))?;    // or Random, Bayesopt; see searched.cv_trials
+let searched = options.bart_machine_cv(&table, &price, &CvOptions::new().search(Search::Halving))?;    // or Random, Bayesopt; see searched.cv_trials
 
-let cv = options.cross_validate(&table, &price, &Grid::new().k([2.0, 3.0, 5.0]), &Folds::Random(5))?;
+let cv = options.k_fold_cv(&table, &price, &Grid::new().k([2.0, 3.0, 5.0]), &Folds::KFolds(5))?;
 println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() of every point: predictions, errors, the best
 ```
 
@@ -47,19 +47,19 @@ The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart
 use bartmachine::{AnyModel, Options, WrapperOptions};
 
 let options = Options::new().num_chains(2).seed(1);
-let causal = options.fit_causal(&covariates, &treatment, &y, &WrapperOptions::new())?;
-let ate = &causal.summary()?["estimates"];                 // ATE, ATT, ATC by mean, sd, lower, upper
-let survival = options.fit_survival(&covariates, &time, &event, &WrapperOptions::new().num_time_points(8))?;
-let curves = survival.event_curves(&new_rows, None, 0.95)?; // curves["survival_mean"], curves["rmst"], ...
-survival.save("survival.bart")?;                           // version 3 of the model file, which R reads too
-if let AnyModel::Wrapper(model) = bartmachine::load("survival.bart")? { assert_eq!(model.kind().name(), "survival"); }
+let causal = options.bart_machine_causal(&covariates, &treatment, &y, &WrapperOptions::new())?;
+let ate = &causal.summary_values()?["estimates"];          // ATE, ATT, ATC by mean, sd, lower, upper
+let survival = options.bart_machine_survival(&covariates, &time, &event, &WrapperOptions::new().num_time_points(8))?;
+let curves = survival.predict_survival(&new_rows, None, 0.95)?; // curves["survival_mean"], curves["rmst"], ...
+survival.bart_machine_save("survival.bart")?;                           // version 3 of the model file, which R reads too
+if let AnyModel::Wrapper(model) = bartmachine::bart_machine_load("survival.bart")? { assert_eq!(model.kind().name(), "survival"); }
 ```
 
-Also `fit_competing_risks`, `fit_recurrent` and `fit_hurdle`. Three or more classes: `options.fit_classes(&table, &labels)` gives an
-`AnyModel::Multiclass` as R's `bartMachine()` does, and `fit_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
-default, the correlated probit, or sequential models). What the features do in it: `partial_dependence` and `var_importance` of the model and
-`options.multiclass_permutation_test`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
-`plot::multiclass_partial_dependence`, `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
+Also `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`. Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
+`AnyModel::Multiclass` as R's `bartMachine()` does, and `bart_machine_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
+default, the correlated probit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
+`options.cov_importance_test_multiclass`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
+`MulticlassPartialDependence::figure`, `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
@@ -69,17 +69,17 @@ R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / 
 use bartmachine::{BcfOptions, ExtendedOptions, Options};
 
 let options = Options::new().num_chains(4).seed(1);
-let mixed = options.fit_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
+let mixed = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
 let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
-let slopes = &mixed.linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
-let aft = options.fit_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
-let curves = aft.aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
-let ordinal = options.fit_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;
-let grades = ordinal.predict_classes(&new_rows, 0.5)?;
+let slopes = &mixed.get_linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
+let aft = options.bart_machine_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
+let curves = aft.bart_machine_aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
+let ordinal = options.bart_machine_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;
+let grades = ordinal.predict_class(&new_rows, 0.5)?;
 
-let forest = Options::for_bcf().seed(1).fit_bcf(&covariates, &treatment, &y, &BcfOptions::new())?;    // propensity scores estimated by default
-let averages = &forest.summary()?["estimates"];              // ATE, ATT, ATC by mean, sd, lower, upper
-let effects = &forest.effects(&new_rows, None, 0.95)?["cate_mean"];
+let forest = Options::for_bcf().seed(1).bart_machine_bcf(&covariates, &treatment, &y, &BcfOptions::new())?;    // propensity scores estimated by default
+let averages = &forest.summary_values()?["estimates"];       // ATE, ATT, ATC by mean, sd, lower, upper
+let effects = &forest.bcf_effects(&new_rows, None, 0.95)?["cate_mean"];
 ```
 
 The [guide](https://docs.rs/bartmachine/latest/bartmachine/guide/index.html) goes through the rest; every example in it is a test. The
@@ -103,7 +103,7 @@ let independent = model.check_assumption_independence(&IndependenceOptions::new(
 let normal = model.check_assumption_error_normality(&NormalityOptions::new())?;
 if let Some(qq) = &normal.figure { std::fs::write("qq.png", qq.png(600, 450, 1.0)?)?; }        // as R, the first and the last draw a plot; plot(false): none
 let row = model.glance()?;                                                                     // rmse, r_squared, rhat, ...
-let used = model.tidy(false)?;                                                                 // how much the trees use every feature
+let used = model.tidy(CountType::Splits)?;                                                        // how much the trees use every feature
 ```
 
 `summary_values` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
@@ -111,7 +111,7 @@ let used = model.tidy(false)?;                                                  
 ## Indexing
 
 Every index the crate takes or returns counts from 0, as Rust does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
-`split_feature` and other features, the leaves of `Model::leaves`, the fold labels of `Folds::Given` (0, 1, ..., k - 1), and the rows and chains
+`split_feature` and other features, the leaves of `Model::leaves`, the fold labels of `Folds::FoldsVec` (0, 1, ..., k - 1), and the rows and chains
 of the convergence diagnostics (`ConvergenceOptions::rows`, and `row`, `rows`, `chains_f` in its results), and `record_time` of the person-time
 records of `WrapperModel::fit_results` and `WrapperModel::recurrent` (the position in the grid `times` of `WrapperModel::summary`). Where R or
 the C interface counts from 1 the crate converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The

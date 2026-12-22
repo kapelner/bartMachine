@@ -33,21 +33,21 @@ class ReferenceTest {
 
     private static void check(Reference r, BartModel model, int numThreads) throws IOException {
         assertArrayEquals(r.column("predictions.csv", "mean"), model.predict(r.data, numThreads));
-        Intervals credible = model.credibleIntervals(r.data, 0.95, numThreads);
+        Intervals credible = model.calcCredibleIntervals(r.data, 0.95, numThreads);
         assertArrayEquals(r.column("predictions.csv", "credible_lower"), credible.lower());
         assertArrayEquals(r.column("predictions.csv", "credible_upper"), credible.upper());
-        assertArrayEquals(r.column("posterior_row1.csv", "draw"), model.posterior(r.data, numThreads).row(0));
+        assertArrayEquals(r.column("posterior_row1.csv", "draw"), model.bartMachineGetPosterior(r.data, numThreads).row(0));
         assertEquals(r.response.isClassification(), model.isClassification());
         if (!model.isClassification()) {
-            Intervals future = model.predictionIntervals(r.data, 0.95, 0, numThreads);
+            Intervals future = model.calcPredictionIntervals(r.data, 0.95, 0, numThreads);
             assertArrayEquals(r.column("predictions.csv", "prediction_lower"), future.lower());
             assertArrayEquals(r.column("predictions.csv", "prediction_upper"), future.upper());
-            assertArrayEquals(r.column("sigsqs.csv", "sigsq"), model.sigsqs());
+            assertArrayEquals(r.column("sigsqs.csv", "sigsq"), model.getSigsqs());
         }
         List<String> features = r.header("split_counts.csv");
         assertEquals(features, model.featureNames());
         Map<String, List<String>> expected = r.csv("split_counts.csv");
-        int[][] counts = model.splitCounts();
+        int[][] counts = model.getVarCountsOverChain();
         assertEquals(100, counts.length);
         for (int g = 0; g < counts.length; g++) {
             for (int j = 0; j < features.size(); j++) {
@@ -67,12 +67,12 @@ class ReferenceTest {
             String sum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(model.toBytes()));
             assertTrue(Files.readString(Reference.DIRECTORY.resolve("SHA256SUMS")).contains(sum + "  " + name + "/model.bart"));
             Path file = directory.resolve("mod\u00e8le.bart");
-            model.save(file);
+            model.bartMachineSave(file);
             assertArrayEquals(expected, Files.readAllBytes(file));
             byte[] version1 = Files.readAllBytes(r.directory.resolve("model_v1.bart"));
             assertArrayEquals(version1, model.toBytes(1));
             assertArrayEquals(expected, model.toBytes(2));
-            model.save(file, 1);
+            model.bartMachineSave(file, 1);
             assertArrayEquals(version1, Files.readAllBytes(file));
             assertThrows(IllegalArgumentException.class, () -> model.toBytes(3));
         }
@@ -92,7 +92,7 @@ class ReferenceTest {
             }
             assertTrue(model.toString().startsWith("BartModel["));
         }
-        try (BartModel model = BartModel.load(r.directory.resolve("model.bart"))) {
+        try (BartModel model = (BartModel) Bart.bartMachineLoad(r.directory.resolve("model.bart"))) {
             assertEquals(0, model.numRows());
             checkSummary(r, "summary_loaded.txt", model.summary(labels, 0.5));
             checkSummary(r, "summary_loaded.txt", model.summary());
@@ -105,7 +105,7 @@ class ReferenceTest {
         Reference r = new Reference(name);
         Path file = r.directory.resolve("model_v1.bart");
         assertEquals(name, Bart.kindOf(Files.readAllBytes(file)).label());
-        try (SavedModel saved = Bart.load(file)) {
+        try (SavedModel saved = Bart.bartMachineLoad(file)) {
             BartModel model = assertInstanceOf(BartModel.class, saved);
             assertEquals(name.equals("regression") ? ModelKind.REGRESSION : ModelKind.CLASSIFICATION, model.kind());
             check(r, model, 1);
@@ -118,7 +118,7 @@ class ReferenceTest {
     @ValueSource(strings = {"regression", "classification"})
     void theFileOfTheReferenceGivesTheSame(String name) throws IOException {
         Reference r = new Reference(name);
-        try (BartModel model = BartModel.load(r.directory.resolve("model.bart"))) {
+        try (BartModel model = (BartModel) Bart.bartMachineLoad(r.directory.resolve("model.bart"))) {
             check(r, model, 1);
             check(r, model, 4);
             assertEquals(List.of(new TrainingColumn("x1", List.of()), new TrainingColumn("x2", List.of()),

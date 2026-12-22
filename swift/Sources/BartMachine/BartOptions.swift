@@ -63,7 +63,7 @@ public struct BartOptions: Sendable {
     /// Whether indicators of missing values become features as well. Needs ``useMissingData``.
     public var missingIndicators: Bool
     /// Whether the kept trees also hold the average response of the training rows in every leaf, for `y_avg` and the posterior moments of
-    /// ``BartModel/nodeTable(training:draw:)``. It changes no draw, and the model file never holds them. Off by default.
+    /// ``BartModel/extractRawNodeData(training:g:)``. It changes no draw, and the model file never holds them. Off by default.
     public var keepLeafYAvg: Bool
     /// From what the rough estimate of the error variance is computed. Regression only.
     public var varianceEstimate: VarianceEstimate
@@ -244,9 +244,9 @@ public struct RunOptions {
     public var progress: ((Double) -> Bool)?
     /// Stops the call from elsewhere.
     public var stop: StopFlag?
-    /// Whether what R prints with `verbose = TRUE` is printed, line for line: the messages of ``Bart/fit(_:_:options:run:)``,
-    /// ``Bart/fitCv(_:_:options:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
-    /// ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
+    /// Whether what R prints with `verbose = TRUE` is printed, line for line: the messages of ``Bart/bartMachineClasses(_:_:options:run:)``,
+    /// ``Bart/bartMachineClassesCV(_:_:options:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
+    /// ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
     public var verbose: Bool
 

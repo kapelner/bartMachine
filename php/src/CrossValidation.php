@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Kapelner\BartMachine;
 
 /**
- * The result of Bart::crossValidate(): the out-of-fold predictions and the errors of R's k_fold_cv() at every point of the grid, computed by the
+ * The result of Bart::kFoldCv(): the out-of-fold predictions and the errors of R's k_fold_cv() at every point of the grid, computed by the
  * engine. The errors of regression are null for classification, and those of classification for regression.
  */
 final class CrossValidation
@@ -25,7 +25,7 @@ final class CrossValidation
      * @param ?list<float> $misclassificationError classification: the share of rows whose class is predicted wrongly, rounded to 3 decimals as in R
      * @param ?list<float> $brierScore classification: the Brier score
      * @param ?list<float> $logLoss classification: the mean negative log likelihood
-     * @param list<float> $oosError the error that decides: the RMSE or, for classification, what $loss names (the Brier score by default)
+     * @param list<float> $oosError the error that decides: the RMSE or, for classification, what $lossFunction names (the Brier score by default)
      * @param ?int $best the point with the smallest $oosError, from 0; null if none is defined
      * @param list<Options> $points the options at every point
      */

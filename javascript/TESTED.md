@@ -1,6 +1,6 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-22.
+Nothing here is called tested that was not run. Last run: 2026-12-23.
 
 ## Run
 
@@ -30,7 +30,7 @@ On Linux x86-64 (Ubuntu 26.04 under WSL2), Node 22.22.1, engine 2.2.0:
   tens of dollars. Not reproduced, as the vignette says: the replicate models of `bartMachineArr`, the split probabilities of the sparse prior, R's full
   convergence diagnostics (only sigma^2's R-hat and ESS are compared), `var_selection_by_permute_cv`, and R's figure of the RMSE by up to 5,000 trees
   (the package defaults are run instead, and no number of it is compared).
-- After `crossValidate` learned lists of points (2026-12-18), the node and WebAssembly suites above were run again: 29 and 28 passed. The test
+- After `kFoldCv` learned lists of points (2026-12-18), the node and WebAssembly suites above were run again: 29 and 28 passed. The test
   "cross-validation" checks that a list of points gives the columns of the product grid that has them, that pairs of nu and q work, and the errors.
 - `examples/browser/serve.js`: started, and its page and the `.wasm` file were fetched with the right content types.
 
@@ -52,7 +52,7 @@ On 2026-12-18, Node 22.22.1, node-gyp 12.1.0, g++ 15, Emscripten 3.1.69, the eng
 - Also, in both: loading each file of `wrappers/` gives every number of `<kind>_predictions.txt` exactly (1 and 4 threads in Node); loading
   each multiclass file gives every number of its predictions file (probabilities, their draws, intervals); loading `model.bart` and
   `model_v1.bart` (version 1) of both references predicts exactly, saves as version 2, and `toBytes({ version: 1 })` gives `model_v1.bart`;
-  roles, trees, draws, columns, features, `confLevel`, `fitResults`, `estimates`, `free`; `load`/`fromBytes` return the class of each kind; refusals
+  roles, trees, draws, columns, features, `confLevel`, `fitResults`, `estimates`, `free`; `bartMachineLoad`/`fromBytes` return the class of each kind; refusals
   (a wrong kind's class, missing values without `useMissingData`, unknown and misplaced options, `factorOrders`, `confLevel`, `overlapRule`, event
   codes, `addedWeights`, lengths, propensity scores, missing columns; for multiclass two classes, unknown classes, `classOrder` with another
   method, `method`, a multiclass option with two classes); options that change the model; progress, stopping by `onProgress` and by a signal.
@@ -71,9 +71,9 @@ On 2026-12-18, Node 22.22.1, node-gyp 12.1.0, g++ 15, Emscripten 3.1.69, the eng
 
 ## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
 
-- Suites after the engine's reductions, errors (`regressionErrors`, `classificationErrors`), `averagePrediction` and `fitArray` were added:
+- Suites after the engine's reductions, errors (`regressionErrors`, `classificationErrors`), `predictBartMachineArr` and `bartMachineArr` were added:
   `node --test test/node.test.js`: **66 tests, 66 passed**; `node --test test/wasm.test.js`: **65 tests, 65 passed**; `tsc` on the types: no
-  errors. Among them: `fitArray` of the reference fit with 2 more models, averaged, equals `bindings/reference/{regression,classification}/
+  errors. Among them: `bartMachineArr` of the reference fit with 2 more models, averaged, equals `bindings/reference/{regression,classification}/
   array_predictions.csv` exactly, in Node and in WebAssembly.
 - **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks): `python3 scripts/check_vignette.py` built
   `docs/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with R's "Averaging Several Models" (line 2285), the saved
@@ -82,15 +82,15 @@ On 2026-12-18, Node 22.22.1, node-gyp 12.1.0, g++ 15, Emscripten 3.1.69, the eng
 
 ## R's summary() through the engine's bart_summary (2026-12-19)
 
-- `model.summary({ labels, probRule })` and `numRows`: `node --test test/node.test.js`: **68 tests, 68 passed**; `test/wasm.test.js`: **67 tests,
-  67 passed**; `tsc`: no errors. The summary test (Node and WebAssembly) compares the reference fit (1 thread; labels "1", "0"; `probRule: 0.7`)
+- `model.summary({ labels, probRuleClass })` and `numRows`: `node --test test/node.test.js`: **68 tests, 68 passed**; `test/wasm.test.js`: **67 tests,
+  67 passed**; `tsc`: no errors. The summary test (Node and WebAssembly) compares the reference fit (1 thread; labels "1", "0"; `probRuleClass: 0.7`)
   and `model.bart` loaded with `bindings/reference/*/summary_*.txt`, the build time masked: equal.
 - The vignette prints R's summaries with `model.summary()`: `python3 scripts/check_vignette.py`: the whole text of blocks 599, 1562, 2544 and 2609
   equals R's, and **every number equals R's** (73 numbers and 4 summaries). `README.md` (made again) shows `model.summary()`.
 
 ## Option names of R's 2.1.0 scheme, and reduce made internal (2026-12-19)
 
-After the renames (`confLevel`, `numDrawsPerRow`, `treeCounts`, `probRule` in `predictClass`, the getter `WrapperModel.confLevel`; the C++ of the
+After the renames (`confLevel`, `numDrawsPerRow`, `treeCounts`, `probRuleClass` in `predictClass`, the getter `WrapperModel.confLevel`; the C++ of the
 addon and of WebAssembly too) and with `reduce` no longer exported (kept under `Symbol.for("bartmachine.internal")` for the tests and the
 vignette), the engine re-vendored (the C struct field is now `conf_level`), the addon rebuilt (`node-gyp rebuild`) and WebAssembly rebuilt
 (`scripts/build_wasm.sh`, Emscripten):
@@ -101,8 +101,8 @@ vignette), the engine re-vendored (the C struct field is now `conf_level`), the 
 
 ## Convergence diagnostics, the nodes, the linearity test and the early stop of permutation tests (2026-12-22)
 
-After `convergenceDiagnostics` / `ConvergenceDiagnostics`, `leaves`, `sameLeaf`, `projectionWeights`, `nodeTable`, the option `keepLeafYAvg`,
-`permutationTest`'s `stopAlpha`, `linearityTest`, `olsResiduals` and `modelMatrix` were added to the addon, to WebAssembly and to `lib/api.js`,
+After `bartMachineConvergenceDiagnostics` / `ConvergenceDiagnostics`, `leaves`, `nodePredictionTrainingDataIndices`, `getProjectionWeights`, `extractRawNodeData`, the option `keepLeafYAvg`,
+`covImportanceTest`'s `stopAlpha`, `linearityTest`, `olsResiduals` and `dummifyData` were added to the addon, to WebAssembly and to `lib/api.js`,
 the engine re-vendored (`npm run vendor`, the tree of 2026-12-22 08:37), the addon rebuilt (`node-gyp rebuild`, g++ 15.2) and WebAssembly rebuilt
 (`scripts/build_wasm.sh`, Emscripten 3.1.69), on Node 22.22.1:
 
@@ -110,10 +110,10 @@ the engine re-vendored (`npm run vendor`, the tree of 2026-12-22 08:37), the add
   `tests/test_diagnostics.py`, runs in both: of the two reference models, every number of `bart_machine_convergence_diagnostics()` against
   `bindings/reference/*/convergence_*_values.txt` (with `===`, NaN equal to NaN) and its text against `convergence_*.txt`, line for line: of the
   fit (R's defaults, 50 rows), of `model.bart` loaded (no rows), and for the regression of the rows 5, 1, 60, 22, 37 with other thresholds and
-  `maxRowsShown` 1 and of the fit with 3 chains, `thin` 2 and dispersed starts at 7 rows; `olsResiduals`, `modelMatrix` (its features too),
-  `projectionWeights` (1 and 3 threads, and of the loaded model), `sameLeaf` (the counts and the first two samples), `nodeTable` of samples 1 and 40
+  `maxRowsShown` 1 and of the fit with 3 chains, `thin` 2 and dispersed starts at 7 rows; `olsResiduals`, `dummifyData` (its features too),
+  `getProjectionWeights` (1 and 3 threads, and of the loaded model), `nodePredictionTrainingDataIndices` (the counts and the first two samples), `extractRawNodeData` of samples 1 and 40
   (all 13 columns, with and without the training data, and of the loaded model) against `nodes/regression.txt` and `nodes/classification.txt`;
-  that `leaves` agrees with `sameLeaf` everywhere; that `keepLeafYAvg` leaves the bytes of `model.bart`; the early stop with `stopAlpha` 0.2 (1 and
+  that `leaves` agrees with `nodePredictionTrainingDataIndices` everywhere; that `keepLeafYAvg` leaves the bytes of `model.bart`; the early stop with `stopAlpha` 0.2 (1 and
   3 threads) and `linearityTest` of `wrappers/data.csv` (1 and 4 threads) against `nodes/regression.txt` and `nodes/linearity.txt`, bit for bit;
   and the refusals. All equal R's. "every option is used" now lists `keepLeafYAvg` among the options that do not change the model.
 - `tsc -p test/tsconfig.json` (TypeScript 5.9.3): no errors, with the new uses and refusals in `test/types.test-d.ts`.
@@ -129,12 +129,25 @@ Node 22.22.1, g++ 15.2.0, Emscripten 3.1.69, on Linux x86-64 (WSL2):
   (`skills/bartmachine/references/recipes_javascript.md`) as one module.
 - `scripts/build_wasm.sh`, then `node --test test/wasm.test.js`: **116 tests, 116 passed**.
 - The new `test/studies.js` runs in both and compares every result of `bindings/reference/studies` with `===`, but the scaled projection weights to a
-  relative 1e-10, and the texts line for line: `crossValidate`, `fitCv` over the grid, with more settings, and by the random, halving and Bayesian search,
-  `selectVariablesCv`, `splitCounts` and `inclusionProportions` by trees, `splitProbabilities`, `splitConcentrations`, `projectionWeights` with
-  `regressionKludge`, the diagnostics of the three multiclass methods, and `fitCv` of three classes. Also: `verbose` on and off, refusals, and stopping
-  `fitCv` and `selectVariablesCv` with `onProgress`.
+  relative 1e-10, and the texts line for line: `kFoldCv`, `bartMachineCV` over the grid, with more settings, and by the random, halving and Bayesian search,
+  `varSelectionByPermuteCv`, `getVarCountsOverChain` and `getVarPropsOverChain` by trees, `splitProbabilities`, `splitConcentrations`, `getProjectionWeights` with
+  `regressionKludge`, the diagnostics of the three multiclass methods, and `bartMachineCV` of three classes. Also: `verbose` on and off, refusals, and stopping
+  `bartMachineCV` and `varSelectionByPermuteCv` with `onProgress`.
 - `tsc -p test/tsconfig.json` (TypeScript 5.9.3): no errors, with the new uses and refusals in `test/types.test-d.ts`.
 - Not run again: `scripts/build_readme.mjs` (the README's new sections have no code blocks), the vignette and `typedoc`.
+
+## R's names, the checks of the noise and the multiclass functions (2026-12-23)
+
+Node 22.22.1, g++ 15.2.0, on Linux x86-64 (WSL2), after the functions and options took R's names:
+
+- `scripts/dev/run test-lang javascript`: `node --test test/node.test.js`: **148 tests, 148 passed**, and the recipes of the Agent Skill
+  (`skills/bartmachine/references/recipes_javascript.md`), as one program. New: `bartPredictForTestData` (the reference's predictions, and the errors that the engine
+  gives of them), `bartMachineGetSdPosterior`, `pdPlot` with and without its figure; partial dependence, importance and the permutation test of three or more classes,
+  and the checks of the noise, against `bindings/reference/checks`; the plot of `checkAssumptionHomoskedasticity` shows the residuals that were tested, in sample and
+  out of fold; the old names are gone.
+- The WebAssembly build, made by `npm run build:wasm`: `node --test test/wasm.test.js`: **147 tests, 147 passed**.
+- `tsc -p test/tsconfig.json`: no errors. `node scripts/build_readme.mjs`: the README ran from start to end.
+- Not run again: the vignette, whose source still has the names of before, `typedoc` and the page of `examples/browser`.
 
 ## Not run
 

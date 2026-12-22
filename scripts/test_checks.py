@@ -165,7 +165,7 @@ for name, where in (("the (option)", [g for g in languages if g != "stata"]), ("
     if result.stdout.count(f"has no public {name}\n") != len(where):
         failures += 1
         print(f"check_parity.py takes {name} for an option:\n{result.stdout}{result.stderr}")
-for name in ("predict, of", "bartmachine_causal, the", "bartmachine_weights, observations", "predict, cate probrule", "bartmachine_graph, errors"):
+for name in ("predict, of", "bart_machine_causal, the", "get_projection_weights, observations", "predict, cate probrule", "bartmachine_graph, errors"):
     result = parity({MANIFEST: with_cell("linearity_test", "stata", name)}, "--write")
     if f"has no public {name}\n" not in result.stdout:
         failures += 1

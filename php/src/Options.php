@@ -57,7 +57,7 @@ final class Options
     /** Whether indicators of missing values become features as well. Needs useMissingData. */
     public readonly bool $missingIndicators;
     /** Whether the kept trees also hold the average response of the training rows in every leaf, for y_avg and the posterior moments of
-     * Model::nodeTable(). It changes no draw, and the model file never holds them. */
+     * Model::extractRawNodeData(). It changes no draw, and the model file never holds them. */
     public readonly bool $keepLeafYAvg;
     /** From what the rough estimate of the error variance is computed. Regression only. */
     public readonly VarianceEstimate $varianceEstimate;

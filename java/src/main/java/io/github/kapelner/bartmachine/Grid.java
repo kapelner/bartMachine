@@ -10,7 +10,7 @@ import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Settings to compare by {@link Bart#crossValidate}. What a grid does not name keeps its value in the {@link BartOptions}. */
+/** Settings to compare by {@link Bart#kFoldCv}. What a grid does not name keeps its value in the {@link BartOptions}. */
 public final class Grid {
     private static final List<String> NAMES = List.of("k", "q", "nu", "alpha", "num_trees");
     private final List<double[]> points;

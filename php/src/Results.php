@@ -8,7 +8,7 @@ use FFI;
 use FFI\CData;
 
 /**
- * Named arrays of numbers, the results of a WrapperModel, of Model::nodeTable() and of Bart::fitCv(), copied from the engine once, in its order. The names are R's where R has them; every
+ * Named arrays of numbers, the results of a WrapperModel, of Model::extractRawNodeData() and of Bart::bartMachineCV(), copied from the engine once, in its order. The names are R's where R has them; every
  * name and its meaning is listed in bindings/c/bart.h at bart_wrapper_summary() and the functions after it.
  *
  * `$results['cate_mean']` is a list of floats for a vector and a Matrix for a matrix; values() gives the numbers of either as a list (column by

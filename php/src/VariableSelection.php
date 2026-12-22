@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine;
 
-/** The result of Bart::selectVariables(): the features chosen by the three rules of Bleich et al. (2014). */
+/** The result of Bart::varSelectionByPermute(): the features chosen by the three rules of Bleich et al. (2014). */
 final class VariableSelection
 {
     /**

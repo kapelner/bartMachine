@@ -88,7 +88,7 @@ func TestConvergenceDiagnosticsAreThoseOfR(t *testing.T) {
 		training := referenceTable(t, kind)
 		model := fitReference(t, kind, 2)
 		defer model.Close()
-		d := must(model.ConvergenceDiagnostics(background, training, nil))(t)
+		d := must(model.BartMachineConvergenceDiagnostics(background, training, nil))(t)
 		sameDiagnostics(t, kind, "convergence_fit", d)
 		if converged, known := d.Converged(); converged || !known {
 			t.Fatal("the reference models have not converged")
@@ -96,7 +96,7 @@ func TestConvergenceDiagnosticsAreThoseOfR(t *testing.T) {
 		if kind == "regression" {
 			// R's rows 5, 1, 60, 22, 37, from 0
 			o := &ConvergenceOptions{Rows: []int{4, 0, 59, 21, 36}, RhatThreshold: 1.05, GewekeFrac1: 0.2, GewekeFrac2: 0.4, GewekeZThreshold: 1, MaxRowsShown: 1}
-			rows := must(model.ConvergenceDiagnostics(background, training, o))(t)
+			rows := must(model.BartMachineConvergenceDiagnostics(background, training, o))(t)
 			sameDiagnostics(t, kind, "convergence_rows", rows)
 			// the base: the first f(x) entry is row 4 (R's 5), the rows checked start at row 0 (R's 1), and the chains used for f(x) at 0
 			quantity, row := rows.Results.Values("quantity"), rows.Results.Values("row")
@@ -106,11 +106,11 @@ func TestConvergenceDiagnosticsAreThoseOfR(t *testing.T) {
 			}
 			opts, y := referenceProblem(t, kind, 2)
 			opts.NumChains, opts.Thin, opts.DispersedStarts = 3, 2, true
-			uneven := must(Fit(background, training, y, opts))(t)
+			uneven := must(BartMachine(background, training, y, opts))(t)
 			defer uneven.Close()
 			o = DefaultConvergenceOptions()
 			o.NumRows = 7
-			sameDiagnostics(t, kind, "convergence_uneven", must(uneven.ConvergenceDiagnostics(background, training, o))(t))
+			sameDiagnostics(t, kind, "convergence_uneven", must(uneven.BartMachineConvergenceDiagnostics(background, training, o))(t))
 		}
 		// refusals: a row beyond the data (60 rows: 0 to 59) or before it, f(x) without the training data, thresholds out of range
 		for _, o := range []*ConvergenceOptions{
@@ -119,21 +119,21 @@ func TestConvergenceDiagnosticsAreThoseOfR(t *testing.T) {
 			{NumRows: 0, RhatThreshold: 1.01, GewekeFrac1: 0.6, GewekeFrac2: 0.5, GewekeZThreshold: 1.96},
 			{NumRows: 0, RhatThreshold: 0.99, GewekeFrac1: 0.1, GewekeFrac2: 0.5, GewekeZThreshold: 1.96},
 		} {
-			if _, err := model.ConvergenceDiagnostics(background, training, o); err == nil {
+			if _, err := model.BartMachineConvergenceDiagnostics(background, training, o); err == nil {
 				t.Fatalf("%+v was accepted", o)
 			}
 		}
-		if _, err := model.ConvergenceDiagnostics(background, nil, nil); err == nil {
+		if _, err := model.BartMachineConvergenceDiagnostics(background, nil, nil); err == nil {
 			t.Fatal("f(x) without the training data was accepted")
 		}
 
-		loaded := must(Load(filepath.Join("..", "bindings", "reference", kind, "model.bart")))(t)
+		loaded := must(loadAs[*Model](filepath.Join("..", "bindings", "reference", kind, "model.bart")))(t)
 		defer loaded.Close()
 		o := DefaultConvergenceOptions()
 		o.NumRows = 0
-		sameDiagnostics(t, kind, "convergence_loaded", must(loaded.ConvergenceDiagnostics(background, nil, o))(t))
+		sameDiagnostics(t, kind, "convergence_loaded", must(loaded.BartMachineConvergenceDiagnostics(background, nil, o))(t))
 		loaded.Close()
-		if _, err := loaded.ConvergenceDiagnostics(background, nil, o); err != ErrClosed {
+		if _, err := loaded.BartMachineConvergenceDiagnostics(background, nil, o); err != ErrClosed {
 			t.Fatal("a closed model gave diagnostics")
 		}
 	}
@@ -147,7 +147,7 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 		_, data := readColumns(t, kind, "data.csv")
 		y := floats(t, data["y"])
 		sameNumbers(t, "ols_residuals", must(OLSResiduals(training, y))(t), expected["ols_residuals"])
-		names, matrix, err := ModelMatrix(training, nil)
+		names, matrix, err := DummifyData(training, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,26 +158,26 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 
 		opts, response := nodeOptions(t, kind)
 		opts.KeepLeafYAvg = true
-		withNames, withOptions, err := ModelMatrix(training, opts)
+		withNames, withOptions, err := DummifyData(training, opts)
 		if err != nil || len(withNames) != withOptions.Cols {
 			t.Fatal(err, withNames)
 		}
 		sameNumbers(t, "x1 of the model matrix with the options", withOptions.Data[:60], floats(t, data["x1"]))
 
-		model := must(Fit(background, training, response, opts))(t)
+		model := must(BartMachine(background, training, response, opts))(t)
 		defer model.Close()
 		g, m, n := model.NumSamples(), model.NumTrees(), 60
-		weights := must(model.ProjectionWeights(background, training, firstK))(t)
+		weights := must(model.GetProjectionWeights(background, training, nil, firstK))(t)
 		if weights.Rows != k || weights.Cols != n {
 			t.Fatal(weights.Dims())
 		}
 		sameNumbers(t, "projection_weights", weights.Data, expected["projection_weights"])
-		all := must(model.ProjectionWeights(background, training, nil))(t)
+		all := must(model.GetProjectionWeights(background, training, nil, nil))(t)
 		for i := range n {
 			sameNumbers(t, "projection_weights of the training rows", all.Data[i*n:i*n+k], weights.Data[i*k:(i+1)*k])
 		}
 
-		same := must(model.SameLeaf(background, training, firstK))(t)
+		same := must(model.NodePredictionTrainingDataIndices(background, training, firstK))(t)
 		counts := make([]float64, k*g*m)
 		firstTwo := make([]float64, k*2*m*n)
 		for i := range n {
@@ -207,7 +207,7 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 				for sample := range g {
 					for s := range k {
 						if (leavesK[s+k*(sample+g*tree)] == leaves[i+n*(sample+g*tree)]) != same[s+k*(sample+g*(tree+m*i))] {
-							t.Fatal("Leaves and SameLeaf disagree")
+							t.Fatal("Leaves and NodePredictionTrainingDataIndices disagree")
 						}
 					}
 				}
@@ -215,7 +215,7 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 		}
 
 		for _, sample := range []int{0, 39} {
-			nodes := must(model.NodeTable(training, sample))(t)
+			nodes := must(model.ExtractRawNodeData(training, sample))(t)
 			if len(nodes) != 13 {
 				t.Fatal(nodes.Names())
 			}
@@ -227,7 +227,7 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 				name := "nodes_" + strconv.Itoa(sample+1) + "." + column.Name
 				sameNumbers(t, name, column.Values, expected[name])
 			}
-			without := must(model.NodeTable(nil, sample))(t)
+			without := must(model.ExtractRawNodeData(nil, sample))(t)
 			for _, v := range append(slices.Clone(without.Values("num_records")), without.Values("posterior_variance")...) {
 				if !math.IsNaN(v) {
 					t.Fatal("numbers of records without the training data")
@@ -235,10 +235,10 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 			}
 			sameNumbers(t, "leaf_value without the training data", without.Values("leaf_value"), nodes.Values("leaf_value"))
 		}
-		if _, err := model.NodeTable(firstK, 0); err == nil {
+		if _, err := model.ExtractRawNodeData(firstK, 0); err == nil {
 			t.Fatal("training data of another size were accepted")
 		}
-		if _, err := model.NodeTable(training, g); err == nil {
+		if _, err := model.ExtractRawNodeData(training, g); err == nil {
 			t.Fatal("a sample beyond the last was accepted")
 		}
 
@@ -248,7 +248,7 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer loaded.Close()
-		nodes := must(loaded.NodeTable(training, 39))(t)
+		nodes := must(loaded.ExtractRawNodeData(training, 39))(t)
 		sameNumbers(t, "nodes_40.num_records", nodes.Values("num_records"), expected["nodes_40.num_records"])
 		sameNumbers(t, "nodes_40.leaf_value", nodes.Values("leaf_value"), expected["nodes_40.leaf_value"])
 		for _, v := range append(slices.Clone(nodes.Values("y_avg")), nodes.Values("posterior_variance")...) {
@@ -256,7 +256,7 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 				t.Fatal("a loaded model has y_avg or posterior variances")
 			}
 		}
-		sameNumbers(t, "projection_weights", must(loaded.ProjectionWeights(background, training, firstK))(t).Data, expected["projection_weights"])
+		sameNumbers(t, "projection_weights", must(loaded.GetProjectionWeights(background, training, nil, firstK))(t).Data, expected["projection_weights"])
 
 		// cov_importance_test(covariates = "x2", num_permutations = 19, stop_alpha = 0.2)
 		if stopAfter, ok := expected["permutation.stop_after"]; ok {
@@ -265,7 +265,7 @@ func TestNodesAndModelMatrixAreThoseOfR(t *testing.T) {
 			}
 			for _, threads := range []int{1, 3} {
 				opts.NumThreads = threads
-				test := must(PermuteColumnsWithStop(background, training, response, opts, []string{"x2"}, 19, 0.2))(t)
+				test := must(CovImportanceTest(background, training, response, opts, []string{"x2"}, 19, 0.2))(t)
 				sameNumbers(t, "permutation.fit", []float64{test.Fit}, expected["permutation.fit"])
 				sameNumbers(t, "permutation.permuted_fits", test.PermutedFits, expected["permutation.permuted_fits"])
 				sameNumbers(t, "permutation.p_value", []float64{test.PValue}, expected["permutation.p_value"])

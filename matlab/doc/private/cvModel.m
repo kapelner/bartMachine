@@ -13,7 +13,7 @@ for alpha = alphaCvs
         end
     end
 end
-cv = bartmachine.crossValidate(X, y, points, 'NumFolds', 5, 'Seed', 1, 'NumChains', 1);
+cv = bartmachine.kFoldCv(X, y, points, 'KFolds', 5, 'Seed', 1, 'NumChains', 1);
 rmse = zeros(1, numel(points));
 for j = 1:numel(points)
     e = bartmachine.regressionErrors(y, cv.Predictions(:, j));   % by the engine, as R's
@@ -24,5 +24,5 @@ best = points(b);
 stats = [[points.K]', [points.Nu]', [points.Q]', [points.NumTrees]', [points.Alpha]', rmse(:)];
 [~, order] = sort(rmse);
 stats = stats(order, :);
-model = bartmachine.fit(X, y, 'K', best.K, 'Nu', best.Nu, 'Q', best.Q, 'NumTrees', best.NumTrees, 'Alpha', best.Alpha, 'Seed', 1, 'NumChains', 4);
+model = bartmachine.bartMachine(X, y, 'K', best.K, 'Nu', best.Nu, 'Q', best.Q, 'NumTrees', best.NumTrees, 'Alpha', best.Alpha, 'Seed', 1, 'NumChains', 4);
 end

@@ -3,7 +3,7 @@ package io.github.kapelner.bartmachine;
 import java.util.List;
 
 /**
- * The result of {@link Bart#variableImportance}: how much models of the same data use each feature.
+ * The result of {@link Bart#investigateVarImportance}: how much models of the same data use each feature.
  *
  * @param featureNames the features, in the order of the model
  * @param inclusion the share of every feature (columns) in every model (rows)

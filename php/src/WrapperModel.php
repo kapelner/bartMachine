@@ -12,8 +12,8 @@ use FFI\CData;
  * bart_machine_hurdle(): one class for the five kinds ($kind), whose methods for another kind throw an InvalidArgumentException with the engine's
  * message.
  *
- * Results are Results objects: named arrays, with R's names. summary() is what R's print() and $estimates show, fitResults() what only fitting
- * gives (none after loading). The model is saved as version 3 of the model file, which R's bart_machine_load() reads; Bart::load() reads any file.
+ * Results are Results objects: named arrays, with R's names. summaryValues() is what R's print() and $estimates show, fitResults() what only fitting
+ * gives (none after loading). The model is saved as version 3 of the model file, which R's bart_machine_load() reads; Bart::bartMachineLoad() reads any file.
  * Its memory is freed when the object is destroyed, or by close(). A $confLevel of null is that of the model ($this->confLevel).
  */
 final class WrapperModel
@@ -66,7 +66,13 @@ final class WrapperModel
         $this->trainingColumns = $columns;
         $level = $ffi->bart_wrapper_event_level($model);
         $this->eventLevel = $level === null ? null : (string) $level;
-        $this->confLevel = $this->summary()->scalar('conf_level');
+        $this->confLevel = $this->summaryValues()->scalar('conf_level');
+    }
+
+    /** @internal takes over a model that the engine built */
+    public static function of(CData $model): self
+    {
+        return new self($model);
     }
 
     /** @return list<string> the roles of the forests, in order */
@@ -79,8 +85,9 @@ final class WrapperModel
      * @param list<string> $added
      * @param callable(FFI, CData, CData, CData, ?CData, CData): int $call gets the library, the table, the options, the model's options, the
      *     progress function and where the model goes
+     * @internal
      */
-    private static function build(DataTable $covariates, int $numValues, ?Options $options, ?WrapperOptions $wrapperOptions, ?callable $progress,
+    public static function build(DataTable $covariates, int $numValues, ?Options $options, ?WrapperOptions $wrapperOptions, ?callable $progress,
         ?float $timeLimit, array $added, callable $call): self
     {
         if ($numValues !== $covariates->rows) {
@@ -97,129 +104,11 @@ final class WrapperModel
     }
 
     /**
-     * Causal effects of a binary treatment on a response (R's bart_machine_causal()): BART models of the outcome and, by default, of the propensity
-     * score; the conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
-     *
-     * @param array<int|float> $treatment 0 or 1 per row
-     * @param array<int|float> $y the response
-     * @param ?Options $options the settings of the fits (classification is not one of them); null: the defaults
-     * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call
-     * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
-     * @param bool $verbose has no effect: as in R, these models print nothing when they are built
-     */
-    public static function fitCausal(DataTable $covariates, array $treatment, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
-    {
-        if (count($treatment) !== count($y)) {
-            throw new \InvalidArgumentException('the treatment has ' . count($treatment) . ' values, the response ' . count($y));
-        }
-        $z = Native::doubles(array_values($treatment));
-        $ys = Native::doubles(array_values($y));
-        $wrapperOptions ??= new WrapperOptions();
-        $added = $wrapperOptions->propensity === WrapperOptions::PROPENSITY_NONE ? ['treatment'] : ['treatment', 'propensity_score'];
-        return self::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, $added,
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_causal($table, $z, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
-    }
-
-    /**
-     * Survival (R's bart_machine_survival()): a discrete-time BART model of the hazard on a grid of times.
-     *
-     * @param array<int|float> $time the positive time of every row
-     * @param array<int> $event 1 for an event, 0 for censoring, per row
-     * @param ?callable(float): mixed $progress as for fitCausal()
-     * @param bool $verbose as for fitCausal()
-     */
-    public static function fitSurvival(DataTable $covariates, array $time, array $event, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
-    {
-        foreach ($event as $e) {
-            if ($e !== 0 && $e !== 1) {
-                throw new \InvalidArgumentException('the events of survival are 0 (censored) or 1; use fitCompetingRisks() for more types');
-            }
-        }
-        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit);
-    }
-
-    /**
-     * Competing risks (R's bart_machine_competing_risks()): a discrete-time BART model of the cause-specific hazards on a grid of times.
-     *
-     * @param array<int|float> $time the positive time of every row
-     * @param array<int> $event the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
-     * @param ?callable(float): mixed $progress as for fitCausal()
-     * @param bool $verbose as for fitCausal()
-     */
-    public static function fitCompetingRisks(DataTable $covariates, array $time, array $event, ?Options $options = null,
-        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
-    {
-        if ($event === [] || max($event) < 2) {
-            throw new \InvalidArgumentException('competing risks need at least two types of event (codes 1, 2, ...); use fitSurvival() for one');
-        }
-        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit);
-    }
-
-    private static function fitEvents(DataTable $covariates, array $time, array $event, ?Options $options, ?WrapperOptions $wrapperOptions,
-        int $numThreads, ?callable $progress, ?float $timeLimit): self
-    {
-        if (count($time) !== count($event)) {
-            throw new \InvalidArgumentException('the times have ' . count($time) . ' values, the events ' . count($event));
-        }
-        foreach ($event as $e) {
-            if (!is_int($e)) {
-                throw new \InvalidArgumentException('the events must be integers');
-            }
-        }
-        $t = Native::doubles(array_values($time));
-        $e = Native::ints(array_values($event));
-        return self::build($covariates, count($time), $options, $wrapperOptions, $progress, $timeLimit, ['time'],
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_events($table, $t, $e, $o, $w, Native::threads($numThreads), $callback, null, $out));
-    }
-
-    /**
-     * Recurrent events (R's bart_machine_recurrent()): a BART model of the intensity of events given the history of each subject.
-     *
-     * @param array<array<int|float>> $eventTimes the times of the events of every subject (a row of the covariates), increasing and not after its
-     *     end time; an empty array for none
-     * @param array<int|float> $endTime the end of the observation of every subject
-     * @param ?callable(float): mixed $progress as for fitCausal()
-     * @param bool $verbose as for fitCausal()
-     */
-    public static function fitRecurrent(DataTable $covariates, array $eventTimes, array $endTime, ?Options $options = null,
-        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
-    {
-        if (count($eventTimes) !== count($endTime)) {
-            throw new \InvalidArgumentException('there are ' . count($eventTimes) . ' histories and ' . count($endTime) . ' end times');
-        }
-        [$offsets, $times] = self::histories($eventTimes);
-        $end = Native::doubles(array_values($endTime));
-        return self::build($covariates, count($endTime), $options, $wrapperOptions, $progress, $timeLimit, ['time', 'num_previous', 'time_since'],
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_recurrent($table, $offsets, $times, $end, $o, $w, Native::threads($numThreads), $callback, null, $out));
-    }
-
-    /**
-     * A hurdle model (R's bart_machine_hurdle()) of a response that is zero or positive: a BART model of whether it is zero and one of its positive
-     * values.
-     *
-     * @param array<int|float> $y the response, not negative, with zeros and at least 5 positive values
-     * @param ?callable(float): mixed $progress as for fitCausal()
-     * @param bool $verbose as for fitCausal()
-     */
-    public static function fitHurdle(DataTable $covariates, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): self
-    {
-        $ys = Native::doubles(array_values($y));
-        return self::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, [],
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_hurdle($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
-    }
-
-    /**
      * @param array<array<int|float>> $eventTimes
      * @return array{CData, CData} the offsets from 0 and all times, as the engine wants them
+     * @internal
      */
-    private static function histories(array $eventTimes): array
+    public static function histories(array $eventTimes): array
     {
         $offsets = [0];
         $all = [];
@@ -231,16 +120,6 @@ final class WrapperModel
             $offsets[] = count($all);
         }
         return [Native::ints($offsets), Native::doubles($all)];
-    }
-
-    /** Reads a model built on the fits that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved. */
-    public static function load(string $file): self
-    {
-        $bytes = @file_get_contents($file);
-        if ($bytes === false) {
-            throw new BartException("cannot read the file $file");
-        }
-        return self::fromBytes($bytes);
     }
 
     /** Reads a model from the bytes that toBytes() gives. */
@@ -257,14 +136,14 @@ final class WrapperModel
     }
 
     /** Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept. */
-    public function save(string $file): void
+    public function bartMachineSave(string $file): void
     {
         if (@file_put_contents($file, $this->toBytes()) === false) {
             throw new BartException("cannot write the file $file");
         }
     }
 
-    /** The content of the file that save() writes. */
+    /** The content of the file that bartMachineSave() writes. */
     public function toBytes(): string
     {
         $model = $this->handle();
@@ -297,15 +176,15 @@ final class WrapperModel
      * lower, upper), "ate_draws", "att_draws", "atc_draws", the counts and the settings; survival, competing risks and recurrent events: "times",
      * the counts; hurdle: the counts and the settings. Every kind has "conf_level".
      */
-    public function summary(): Results
+    public function summaryValues(): Results
     {
         return $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_wrapper_summary($model, $out));
     }
 
     /**
-     * The text R's print() shows for the model (and summary() for a causal one), line for line, ending in a newline. summary() gives the numbers.
+     * The text R's print() shows for the model (and summaryValues() for a causal one), line for line, ending in a newline. summaryValues() gives the numbers.
      */
-    public function summaryText(): string
+    public function summary(): string
     {
         $model = $this->handle();
         return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_wrapper_summary_text($model, $buffer, $size));
@@ -330,7 +209,7 @@ final class WrapperModel
     public function tidy(?float $confLevel = null): array
     {
         $this->requireCausal();
-        return AverageEffect::of($this->summary(), $confLevel ?? $this->confLevel);
+        return AverageEffect::of($this->summaryValues(), $confLevel ?? $this->confLevel);
     }
 
     /**
@@ -357,14 +236,14 @@ final class WrapperModel
     /**
      * Causal effects at new rows: "cate_draws" (rows x draws), "cate_mean", "cate_sd", "cate_lower", "cate_upper", "mu_0", "mu_1", "sd_0", "sd_1".
      *
-     * @param ?array<int|float> $propensityScores the rows' propensity scores if the model was given scores, else null
+     * @param ?array<int|float> $newPropensity the rows' propensity scores if the model was given scores, else null
      * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about columns and levels that the training data did not have
      */
-    public function causalEffects(DataTable $covariates, ?array $propensityScores = null, ?float $confLevel = null, int $numThreads = 1,
+    public function predictCausal(DataTable $covariates, ?array $newPropensity = null, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null, bool $verbose = false): Results
     {
         $this->warn($covariates, $verbose);
-        $scores = $propensityScores === null ? null : Native::doubles(array_values($propensityScores));
+        $scores = $newPropensity === null ? null : Native::doubles(array_values($newPropensity));
         $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_wrapper_causal_effects($model, $table, $scores, $confLevel, Native::threads($numThreads), $out));
@@ -375,16 +254,16 @@ final class WrapperModel
      * time (INF where the curve does not reach 1/2), and their averages over the rows, as R's predict(): "times", "survival_mean" (times x rows),
      * ..., "rmst_mean", ... (names in bart.h).
      *
-     * @param ?float $horizon the end of the RMST; null for the last time of the grid
-     * @param bool $verbose as for causalEffects()
+     * @param ?float $rmstHorizon the end of the RMST; null for the last time of the grid
+     * @param bool $verbose as for predictCausal()
      */
-    public function eventCurves(DataTable $covariates, ?float $horizon = null, ?float $confLevel = null, int $numThreads = 1,
+    public function predictSurvival(DataTable $covariates, ?float $rmstHorizon = null, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null, bool $verbose = false): Results
     {
         $this->warn($covariates, $verbose);
         $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_wrapper_event_curves($model, $table, $horizon ?? NAN, $confLevel, Native::threads($numThreads), $out));
+            $this->ffi->bart_wrapper_event_curves($model, $table, $rmstHorizon ?? NAN, $confLevel, Native::threads($numThreads), $out));
     }
 
     /**
@@ -392,17 +271,17 @@ final class WrapperModel
      * (last): "mean", "median", "lower", "upper" (R's bart_machine_hazard_ratio()).
      *
      * @param int $event the type of event, from 1
-     * @param bool $verbose as for causalEffects()
+     * @param bool $verbose as for predictCausal()
      */
-    public function hazardRatio(DataTable $rows1, DataTable $rows0, int $event = 1, ?float $confLevel = null, int $numThreads = 1,
+    public function bartMachineHazardRatio(DataTable $newData1, DataTable $newData0, int $event = 1, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null, bool $verbose = false): Results
     {
-        $this->warn($rows1, $verbose);
-        $this->warn($rows0, $verbose);
+        $this->warn($newData1, $verbose);
+        $this->warn($newData0, $verbose);
         $confLevel ??= $this->confLevel;
-        return $this->takeAt($rows1, $timeLimit, function (CData $model, CData $first, CData $out) use ($rows0, $event, $confLevel, $numThreads): int {
+        return $this->takeAt($newData1, $timeLimit, function (CData $model, CData $first, CData $out) use ($newData0, $event, $confLevel, $numThreads): int {
             $status = 0;
-            $rows0->use(function (CData $second) use ($model, $first, $out, $event, $confLevel, $numThreads, &$status): void {
+            $newData0->use(function (CData $second) use ($model, $first, $out, $event, $confLevel, $numThreads, &$status): void {
                 $status = $this->ffi->bart_wrapper_hazard_ratio($model, $first, $second, $event, $confLevel, Native::threads($numThreads), $out);
             });
             return $status;
@@ -416,9 +295,9 @@ final class WrapperModel
      *
      * @param array<array<int|float>> $eventTimes the times of the events of every subject, as for fitting
      * @param array<int|float> $endTime the end of the observation of every subject
-     * @param bool $verbose as for causalEffects()
+     * @param bool $verbose as for predictCausal()
      */
-    public function recurrent(DataTable $covariates, array $eventTimes, array $endTime, ?float $confLevel = null, int $numThreads = 1,
+    public function predictRecurrent(DataTable $covariates, array $eventTimes, array $endTime, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null, bool $verbose = false): Results
     {
         $this->warn($covariates, $verbose);
@@ -437,9 +316,9 @@ final class WrapperModel
      * "positive_mean", and with $keepDraws "mean_draws" and "predictive_draws" (rows x draws).
      *
      * @param ?int $seed the seed of the predictive draws; null for the model's (a fresh one if it has none)
-     * @param bool $verbose as for causalEffects()
+     * @param bool $verbose as for predictCausal()
      */
-    public function hurdle(DataTable $covariates, ?float $confLevel = null, ?int $seed = null, bool $keepDraws = false, int $numThreads = 1,
+    public function predictHurdle(DataTable $covariates, ?float $confLevel = null, ?int $seed = null, bool $keepDraws = false, int $numThreads = 1,
         ?float $timeLimit = null, bool $verbose = false): Results
     {
         $this->warn($covariates, $verbose);

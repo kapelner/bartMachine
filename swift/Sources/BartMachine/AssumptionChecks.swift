@@ -18,7 +18,7 @@ public struct AssumptionTest: Sendable {
     public let n: Int
 }
 
-/// What ``BartModel/checkAssumptionHomoskedasticity(training:tests:numFolds:numPermutations:numTrees:seed:heteroPlot:plot:run:)``,
+/// What ``BartModel/checkAssumptionHomoskedasticity(training:tests:residuals:kFolds:numPermutations:numTrees:seed:heteroPlot:plot:run:)``,
 /// ``BartModel/checkAssumptionIndependence(order:groups:coordinates:tests:maxLag:kNeighbors:numPermutations:bartPermutations:numTrees:seed:run:)`` and
 /// ``BartModel/checkAssumptionErrorNormality(plot:)`` find.
 public struct AssumptionChecks: Sendable {
@@ -68,24 +68,29 @@ private func withOptional<T, R>(_ values: [T]?, _ body: (UnsafePointer<T>?) thro
 extension BartModel {
     /// R's `check_assumption_homoskedasticity()`: tests whether the noise has the same variance everywhere. `breusch_pagan` sees a variance that changes
     /// linearly with the predictors, `white` one that changes with the mean, and `bart`, a permutation test of a BART model of the squared residuals, one that
-    /// depends on the predictors in any way. The result has R's plot, the residuals against the fitted values. If a test rejects,
+    /// depends on the predictors in any way. The result has R's plot, the tested residuals against their fitted values. If a test rejects,
     /// ``ExtendedOptions/heteroskedastic`` may give better intervals. Only for a regression that was fitted in this program.
     /// - Parameters:
     ///   - training: the data the model was fitted to
     ///   - tests: R's names of the tests to run; empty: all three
-    ///   - numFolds: 0 for the in-sample residuals (R's default); else the residuals are the out-of-fold ones of so many folds (R's
-    ///     `residuals = "out_of_fold"`, `k_folds`), with which the tests reject too often
+    ///   - residuals: the residuals to test: `in_sample`, or `out_of_fold` for those of models of `kFolds` folds, with which the tests reject too often
+    ///   - kFolds: the number of folds of the out-of-fold residuals
     ///   - numPermutations: of the test `bart`: the number of permuted fits
     ///   - numTrees: of the test `bart`: the number of trees of its models
     ///   - seed: the seed of the folds and of the test `bart`; `nil` for a fresh one
     ///   - heteroPlot: what the residuals are drawn against: `yhats`, the fitted values, or `ys`, the response
     ///   - plot: whether the result has the figure
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public func checkAssumptionHomoskedasticity(training: DataTable, tests: [String] = [], numFolds: Int = 0, numPermutations: Int = 50, numTrees: Int = 20,
-                                                seed: Int32? = nil, heteroPlot: String = "yhats", plot: Bool = true,
+    public func checkAssumptionHomoskedasticity(training: DataTable, tests: [String] = [], residuals: String = "in_sample", kFolds: Int = 5,
+                                                numPermutations: Int = 50, numTrees: Int = 20, seed: Int32? = nil, heteroPlot: String = "yhats", plot: Bool = true,
                                                 run: RunOptions = RunOptions()) throws -> AssumptionChecks {
         guard ["yhats", "ys"].contains(heteroPlot) else { throw BartError.invalidArgument("heteroPlot must be \"yhats\" or \"ys\", not \"\(heteroPlot)\"") }
-        let codes = try AssumptionChecks.codes(tests), threads = try run.threadCount()
+        guard ["in_sample", "out_of_fold"].contains(residuals) else {
+            throw BartError.invalidArgument("residuals must be \"in_sample\" or \"out_of_fold\", not \"\(residuals)\"")
+        }
+        let outOfFold = residuals == "out_of_fold"
+        guard !outOfFold || kFolds >= 2 else { throw BartError.invalidArgument("kFolds must be at least 2") }
+        let codes = try AssumptionChecks.codes(tests), threads = try run.threadCount(), numFolds = outOfFold ? kFolds : 0
         var results: OpaquePointer?
         try training.withTable { table in
             try run.run { progress, user in

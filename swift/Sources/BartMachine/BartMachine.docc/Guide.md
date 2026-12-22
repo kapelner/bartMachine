@@ -80,7 +80,7 @@ seed are set, which make the result the same on every machine and for any number
 var options = BartOptions()
 options.numChains = 4
 options.seed = 1
-let model = try BartModel.fit(x, .numeric(yTrain), options: options)
+let model = try Bart.bartMachine(x, .numeric(yTrain), options: options)
 print(model)
 
 func text(_ value: Double, _ digits: Int = 3) -> String { String(format: "%.\(digits)f", value) }
@@ -101,8 +101,8 @@ model and set the probability of its confusion matrix.
 how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
 
 ```swift
-let credible = try model.credibleIntervals(xNew, confLevel: 0.95)
-let prediction = try model.predictionIntervals(xNew, confLevel: 0.95)
+let credible = try model.calcCredibleIntervals(xNew, confLevel: 0.95)
+let prediction = try model.calcPredictionIntervals(xNew, confLevel: 0.95)
 let covered = (0..<100).filter { prediction.lower[$0] <= yNew[$0] && yNew[$0] <= prediction.upper[$0] }.count
 print("first held-out row: predicted \(text(predicted[0], 2)), credible [\(text(credible.lower[0], 2)), \(text(credible.upper[0], 2))], "
     + "prediction [\(text(prediction.lower[0], 2)), \(text(prediction.upper[0], 2))], observed \(text(yNew[0], 2))")
@@ -117,9 +117,9 @@ first held-out row: predicted 7.86, credible [6.05, 9.63], prediction [5.23, 10.
 All draws are there too, as a ``Matrix`` with a row per row of the data and a column per draw, and the draws of the error variance:
 
 ```swift
-let draws = try model.posterior(xNew)
+let draws = try model.bartMachineGetPosterior(xNew)
 print("\(draws.rowCount) x \(draws.columnCount), the first draws of the first row: \(draws.row(0).prefix(3).map { text($0) }.joined(separator: ", "))")
-let sigma = Bart.mean(try model.sigsqs().map { $0.squareRoot() })
+let sigma = Bart.mean(try model.getSigsqs().map { $0.squareRoot() })
 print("posterior mean of sigma: \(text(sigma)) (the data were made with 1)")
 ```
 
@@ -142,11 +142,11 @@ print("R-hat \(text(c.rhat)), effective sample size \(text(c.essBulk, 0)) (bulk)
 R-hat 1.466, effective sample size 8 (bulk) and 22 (tail) of 1000 draws
 ```
 
-`convergenceDiagnostics(training: x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
+`bartMachineConvergenceDiagnostics(training: x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
 the predictions at 50 training rows (a model does not keep its data, so they are given), and Geweke's z-scores of every chain:
 
 ```swift
-print(try model.convergenceDiagnostics(training: x), terminator: "")
+print(try model.bartMachineConvergenceDiagnostics(training: x), terminator: "")
 ```
 
 ```text
@@ -170,7 +170,7 @@ settled, and the four chains disagree. BART chains mix slowly. A longer burn-in 
 var longer = options
 longer.numBurnIn = 2000
 longer.thin = 10
-let settled = try BartModel.fit(x, .numeric(yTrain), options: longer)
+let settled = try Bart.bartMachine(x, .numeric(yTrain), options: longer)
 let s = try settled.convergence()
 let difference = zip(try settled.predict(xNew), predicted).map { abs($0 - $1) }.max()!
 print("burn-in 2000, every 10th draw: R-hat \(text(s.rhat)), effective sample size \(text(s.essBulk, 0)) (bulk) and \(text(s.essTail, 0)) (tail)")
@@ -193,7 +193,7 @@ the one that `Response.classes(_:positive:)` names.
 
 ```swift
 let classes = try Response.classes(yTrain.map { $0 > 14 ? "high" : "low" }, positive: "high")
-let classifier = try BartModel.fit(x, classes, options: options)
+let classifier = try Bart.bartMachine(x, classes, options: options)
 let probability = try classifier.predict(xNew)
 let classCounts = try Bart.classificationErrors(yNew.map { $0 > 14 ? 1 : 0 }, probability).counts // [actual][predicted], 0 = "high"
 let right = classCounts[0][0] + classCounts[1][1]
@@ -221,14 +221,14 @@ for j in 1..<5 {
     try xHoles.append("x\(j + 1)", numbers: Array(columns[j][..<200]))
 }
 do {
-    _ = try BartModel.fit(xHoles, .numeric(yTrain), options: options)
+    _ = try Bart.bartMachine(xHoles, .numeric(yTrain), options: options)
 } catch {
     print("refused: \(error)")
 }
 var withMissing = options
 withMissing.useMissingData = true
 withMissing.missingIndicators = true
-let m = try BartModel.fit(xHoles, .numeric(yTrain), options: withMissing)
+let m = try Bart.bartMachine(xHoles, .numeric(yTrain), options: withMissing)
 print(m.featureNames.joined(separator: ", "))
 var one = DataTable()
 try one.append("x1", numbers: [Double.nan])
@@ -253,7 +253,7 @@ bartMachine. A level in new data that the training data did not have is none of 
 The inclusion proportions are the shares of the predictors among all splits of the model:
 
 ```swift
-for (feature, share) in zip(model.featureNames, try model.inclusionProportions()) {
+for (feature, share) in zip(model.featureNames, try model.getVarPropsOverChain()) {
     print(feature.padding(toLength: 4, withPad: " ", startingAt: 0), text(share))
 }
 ```
@@ -271,13 +271,13 @@ x9   0.015
 x10  0.008
 ```
 
-They vary from model to model. `Bart.variableImportance` builds several models and gives the shares of each, and `Bart.selectVariables` asks
+They vary from model to model. `Bart.investigateVarImportance` builds several models and gives the shares of each, and `Bart.varSelectionByPermute` asks
 which shares are larger than they would be if the response had nothing to do with the predictors, by building models of a permuted response
 (Bleich et al. 2014). Its three rules differ in how strict they are. R's defaults are 10 models to average, 100 permutations and 20 trees;
 the numbers here are smaller to keep the guide fast.
 
 ```swift
-let selection = try Bart.selectVariables(x, .numeric(yTrain), options: options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05)
+let selection = try Bart.varSelectionByPermute(x, .numeric(yTrain), options: options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05)
 print("local:      \(selection.local.joined(separator: ", "))")
 print("global SE:  \(selection.globalSe.joined(separator: ", "))")
 print("global max: \(selection.globalMax.joined(separator: ", "))")
@@ -289,12 +289,12 @@ global SE:  x1, x2, x3, x4
 global max: x1, x2, x3, x4
 ```
 
-`Bart.permutationTest` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the fits
+`Bart.covImportanceTest` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the fits
 of models in which the rows of these columns are permuted:
 
 ```swift
-let useless = try Bart.permutationTest(x, .numeric(yTrain), options: options, columns: ["x6", "x7", "x8", "x9", "x10"], numPermutations: 20)
-let useful = try Bart.permutationTest(x, .numeric(yTrain), options: options, columns: ["x4"], numPermutations: 20)
+let useless = try Bart.covImportanceTest(x, .numeric(yTrain), options: options, covariates: ["x6", "x7", "x8", "x9", "x10"], numPermutations: 20)
+let useful = try Bart.covImportanceTest(x, .numeric(yTrain), options: options, covariates: ["x4"], numPermutations: 20)
 print("x6 to x10: p = \(text(useless.pValue)); x4: p = \(text(useful.pValue)) (the smallest possible with 20 permutations is \(text(1.0 / 21)))")
 ```
 
@@ -304,15 +304,15 @@ x6 to x10: p = 0.381; x4: p = 0.048 (the smallest possible with 20 permutations 
 
 ## Cross-validation
 
-`Bart.crossValidate` predicts every row by models that did not see it, for every combination of the values of a ``Grid``, and gives the error
+`Bart.kFoldCv` predicts every row by models that did not see it, for every combination of the values of a ``Grid``, and gives the error
 of each. Build the final model with the best settings.
 
 ```swift
-let cv = try Bart.crossValidate(x, .numeric(yTrain), options: options, grid: Grid(k: [2, 3, 5], numTrees: [20, 50]), folds: .random(5))
+let cv = try Bart.kFoldCv(x, .numeric(yTrain), options: options, grid: Grid(k: [2, 3, 5], numTrees: [20, 50]), kFolds: 5)
 for (g, at) in cv.points.enumerated() {
     print("k = \(Int(at.k)), \(at.numTrees) trees: RMSE \(text(cv.errors[g]))\(g == cv.best ? "  <- best" : "")")
 }
-let best = try BartModel.fit(x, .numeric(yTrain), options: cv.points[cv.best])
+let best = try Bart.bartMachine(x, .numeric(yTrain), options: cv.points[cv.best])
 print(best)
 ```
 
@@ -326,13 +326,13 @@ k = 5, 50 trees: RMSE 1.554
 BartModel(regression, 50 trees, 1000 draws, 10 features)
 ```
 
-`Bart.fitCv`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its ``CvOptions`` can
+`Bart.bartMachineCV`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its ``CvOptions`` can
 also search between the values given instead of trying them all (`search`), and `verbose` prints what R prints:
 
 ```swift
 var tries = CvOptions()
-(tries.numTreesCvs, tries.kCvs, tries.nuQCvs, tries.folds) = ([20, 50], [2, 3], [(nu: 3, q: 0.9)], .random(3))
-let tuned = try BartModel.fitCv(x, .numeric(yTrain), options: options, cvOptions: tries, run: RunOptions(verbose: true))
+(tries.numTreesCvs, tries.kCvs, tries.nuQCvs, tries.kFolds) = ([20, 50], [2, 3], [(nu: 3, q: 0.9)], 3)
+let tuned = try Bart.bartMachineCV(x, .numeric(yTrain), options: options, cvOptions: tries, run: RunOptions(verbose: true))
 print("RMSE \(text(try tuned.cvStats.vector("oos_error")[0])) with \(tuned.model.numTrees) trees")
 ```
 
@@ -345,19 +345,19 @@ print("RMSE \(text(try tuned.cvStats.vector("oos_error")[0])) with \(tuned.model
 RMSE 1.704 with 50 trees
 ```
 
-For classification the Brier score chooses, as in R, unless `loss` names another error. `Bart.selectVariablesCv` chooses among the three rules of
+For classification the Brier score chooses, as in R, unless `lossFunction` names another error. `Bart.varSelectionByPermuteCv` chooses among the three rules of
 variable selection by cross-validation.
 
 ## Partial dependence
 
-How does the prediction depend on one predictor, averaged over the others? `partialDependence` sets the feature to each of some values in
-all rows and averages the predictions, once per posterior draw, so the curve comes with its uncertainty. x3 enters the simulated response as
+How does the prediction depend on one predictor, averaged over the others? `pdPlot` sets the feature to each of some values in
+all rows and averages the predictions, once per posterior draw, so the curve comes with its uncertainty; `figure` of the result is R's plot of it. x3 enters the simulated response as
 `20 (x3 - 0.5)^2`, a parabola with its lowest point at 0.5:
 
 ```swift
 let values = [0.1, 0.3, 0.5, 0.7, 0.9]
-let dependence = try model.partialDependence(x, feature: "x3", values: values)
-for (value, average) in zip(values, dependence.rowMeans) {
+let dependence = try model.pdPlot(x, j: "x3", values: values)
+for (value, average) in zip(values, dependence.averages.rowMeans) {
     print("x3 = \(text(value, 1)): \(text(average, 2))")
 }
 ```
@@ -379,10 +379,10 @@ Charts for example.
 ```swift
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bartmachine-guide-\(UUID().uuidString)")
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-try Plots.yVsYhat(model, data: x, y: yTrain, intervals: .prediction).png(width: 800, height: 600).write(to: folder.appendingPathComponent("fit.png"))
-try Plots.partialDependence(values: values, averages: dependence, feature: "x3", classification: false).png(width: 800, height: 600)
+try Plots.plotYVsYhat(model, data: x, y: yTrain, intervals: .prediction).png(width: 800, height: 600).write(to: folder.appendingPathComponent("fit.png"))
+try dependence.figure!.png(width: 800, height: 600)
     .write(to: folder.appendingPathComponent("x3.png"))
-let image = try Plots.sigsqs(model).image(width: 800, height: 600)
+let image = try Plots.plotConvergenceDiagnostics(model).sigsqs!.image(width: 800, height: 600)
 let json = try Plots.variableSelection(selection).json()
 let panels = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any])["panels"] as! [Any]
 print("\(image.width) x \(image.height) pixels, \(image.rgba.count) bytes; the description of the selection plot has \(panels.count) panels")
@@ -394,27 +394,28 @@ print(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted().
 fit.png, x3.png
 ```
 
-``Plots`` has the residual plots, the plots of the sampler (`sigsqs`, `acceptance`, `treeNumNodes`, `treeDepths`), `yVsYhat`,
-`sigsqHistogram`, `variableImportance`, `interactions`, `partialDependence`, `rmseByNumTrees`, `permutationTest` and `variableSelection`.
+``Plots`` has the residual plots, the four plots of the sampler (`plotConvergenceDiagnostics`), `plotYVsYhat`,
+`sigsqHistogram`, `variableImportance`, `interactions`, `rmseByNumTrees`, `permutationTest` and `variableSelection`;
+that of the partial dependence is the `figure` of `pdPlot`.
 
 ## Saving a model, and sharing it with other languages
 
-`write(to:)` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, Java, C#,
+`bartMachineSave(to:)` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_load()`, Java, C#,
 PHP, ...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the
 names of the classes of a classification model either: keep ``BartModel/classLabels``, and give them when loading. The record of the sampler,
-which `Plots.sigsqs` and `Plots.acceptance` draw, is not in the file. `write(to:version: 1)` and `serialized(version: 1)` write version 1 of
+which `Plots.plotConvergenceDiagnostics` draws, is not in the file. `bartMachineSave(to:version: 1)` and `serialized(version: 1)` write version 1 of
 the file, the layout of bartMachine 2.2, for programs that read only that; every version of the engine reads both.
 
 ```swift
 let file = folder.appendingPathComponent("model.bart")
-try model.write(to: file)
+try model.bartMachineSave(to: file)
 let loaded = try BartModel(contentsOf: file)
 let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as! Int
 print("\(size) bytes; the same predictions: \(try loaded.predict(xNew) == predicted)")
 let bytes = try classifier.serialized()
 let unnamed = try BartModel(serialized: bytes)
 let named = try BartModel(serialized: bytes, classLabels: ClassLabels(negative: "low", positive: "high"))
-print("\(unnamed.classLabels == nil ? "no labels" : "labels") -> \(try named.classify(xNew)[0])")
+print("\(unnamed.classLabels == nil ? "no labels" : "labels") -> \(try named.predictClass(xNew)[0])")
 ```
 
 ```text
@@ -425,11 +426,11 @@ no labels -> low
 ## The models built on the fits: causal effects, survival, recurrent events, hurdle
 
 ``WrapperModel`` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `fitCausal`,
-`fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle`. Each takes the covariates as a ``DataTable``, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `Bart.bartMachineCausal`,
+`Bart.bartMachineSurvival`, `Bart.bartMachineCompetingRisks`, `Bart.bartMachineRecurrent` and `Bart.bartMachineHurdle`. Each takes the covariates as a ``DataTable``, its responses, the
 ``BartOptions`` of its fits and a ``WrapperOptions`` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
 model, ...; the defaults are the engine's), and the ``RunOptions`` of a plain fit. Results are ``Results``: arrays by R's names, with
-`vector`, `matrix` and `scalar`; `bart.h` lists every name. `summary()` is what R's `print()` and `$estimates` show; `fitResults()` what
+`vector`, `matrix` and `scalar`; `bart.h` lists every name. `summaryValues()` is what R's `print()` and `$estimates` show, `summary()` the text of `print()`; `fitResults()` what
 only fitting gives. Predictions take the model's ``WrapperModel/confLevel`` unless given another.
 
 A causal model of a treatment `z` that helps more when `w1` is large:
@@ -449,16 +450,16 @@ try w.append("w1", numbers: w1)
 try w.append("w2", numbers: w2)
 var small = BartOptions()
 (small.numTrees, small.numChains, small.seed) = (50, 2, 7)
-let causal = try WrapperModel.fitCausal(w, treatment: z, y: outcome, options: small, run: RunOptions(threads: 2))
+let causal = try Bart.bartMachineCausal(w, treatment: z, y: outcome, options: small, run: RunOptions(threads: 2))
 print(causal)
-let estimates = try causal.summary().matrix("estimates") // ATE, ATT, ATC by mean, sd, lower, upper
+let estimates = try causal.summaryValues().matrix("estimates") // ATE, ATT, ATC by mean, sd, lower, upper
 for (i, name) in ["ATE", "ATT", "ATC"].enumerated() {
     print(name, String(format: "%.3f [%.3f, %.3f]", estimates[i, 0], estimates[i, 2], estimates[i, 3]))
 }
 var two = DataTable()
 try two.append("w1", numbers: [0.1, 0.9])
 try two.append("w2", numbers: [0.5, 0.5])
-let cate = try causal.causalEffects(two, threads: 2).vector("cate_mean")
+let cate = try causal.predictCausal(two, threads: 2).vector("cate_mean")
 print(String(format: "CATE at w1 = 0.1 and 0.9: %.3f %.3f", cate[0], cate[1]))
 ```
 
@@ -470,7 +471,7 @@ ATC 1.430 [1.352, 1.504]
 CATE at w1 = 0.1 and 0.9: 1.105 1.842
 ```
 
-A survival model on a grid of 10 times; `eventCurves` gives the curves, the restricted mean survival time and the median survival time
+A survival model on a grid of 10 times; `predictSurvival` gives the curves, the restricted mean survival time and the median survival time
 (infinite where a curve stays above 1/2), and `hazardRatio` compares the hazards of two sets of rows:
 
 ```swift
@@ -481,8 +482,8 @@ for i in 0..<nc {
 }
 var grid = WrapperOptions()
 grid.numTimePoints = 10
-let survival = try WrapperModel.fitSurvival(w, time: time, event: events, options: small, wrapperOptions: grid, run: RunOptions(threads: 2))
-let curves = try survival.eventCurves(two, threads: 2)
+let survival = try Bart.bartMachineSurvival(w, time: time, event: events, options: small, wrapperOptions: grid, run: RunOptions(threads: 2))
+let curves = try survival.predictSurvival(two, threads: 2)
 print("\(curves.count) results, such as \(curves.names.prefix(4).joined(separator: ", "))")
 let curve = try curves.matrix("survival_mean") // times x rows
 let rmst = try curves.vector("rmst_mean")
@@ -493,7 +494,7 @@ try high.append("w1", numbers: [0.9])
 try high.append("w2", numbers: [0.5])
 try low.append("w1", numbers: [0.1])
 try low.append("w2", numbers: [0.5])
-let ratio = try survival.hazardRatio(high, low, threads: 2).vector("mean")
+let ratio = try survival.bartMachineHazardRatio(high, low, threads: 2).vector("mean")
 print(String(format: "hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f", ratio.last!))
 ```
 
@@ -503,18 +504,18 @@ S(t) at the last of 10 times: 0.226 and 0.094; RMST 1.900 and 1.226
 hazard ratio of w1 = 0.9 to 0.1, over all times: 1.604
 ```
 
-`fitRecurrent` takes the event times of every subject as an array of arrays, `fitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
-`fitHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
-other package read. ``Bart/load(contentsOf:)`` reads a file of any kind and returns a ``SavedModel``.
+`Bart.bartMachineRecurrent` takes the event times of every subject as an array of arrays, `Bart.bartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring), and
+`Bart.bartMachineHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
+other package read. ``Bart/bartMachineLoad(contentsOf:)`` reads a file of any kind and returns a ``SavedModel``.
 
 ```swift
 let causalFile = folder.appendingPathComponent("causal.bart")
-try causal.write(to: causalFile)
-switch try Bart.load(contentsOf: causalFile) {
+try causal.bartMachineSave(to: causalFile)
+switch try Bart.bartMachineLoad(contentsOf: causalFile) {
 case .wrapper(let loaded):
     print("\(loaded.kind.label), forests \(loaded.roles.joined(separator: ", ")), fit results after loading: \(try loaded.fitResults().count)")
-    print(String(format: "CATE at w1 = 0.9 again: %.3f", try loaded.causalEffects(two, threads: 2).vector("cate_mean")[1]))
-case .bart, .multiclass:
+    print(String(format: "CATE at w1 = 0.9 again: %.3f", try loaded.predictCausal(two, threads: 2).vector("cate_mean")[1]))
+default:
     print("another kind")
 }
 ```
@@ -527,17 +528,17 @@ CATE at w1 = 0.9 again: 1.842
 ## Three or more classes
 
 A response of more than two classes makes a ``MulticlassModel``, as a factor of more than two levels does in R's `bartMachine()`:
-``Bart/fit(_:_:options:run:)`` makes one, and so does `MulticlassModel.fit`, which also takes a ``MulticlassOptions`` (the method:
+``Bart/bartMachineClasses(_:_:options:run:)`` makes one, and so does `Bart.bartMachineMulticlass`, which also takes a ``MulticlassOptions`` (the method:
 `probitIndependent`, R's default, `sequential` or `probit`, and its settings). The file of such a model holds its class labels.
 
 ```swift
 let labels = zip(w1, w2).map { $0 + 0.5 * $1 < 0.5 ? "low" : $0 + 0.5 * $1 < 0.9 ? "mid" : "high" }
-if case .multiclass(let multi) = try Bart.fit(w, try Response.classes(labels), options: small, run: RunOptions(threads: 2)) {
+if case .multiclass(let multi) = try Bart.bartMachineClasses(w, try Response.classes(labels), options: small, run: RunOptions(threads: 2)) {
     print("\(multi.method), classes \(multi.classLabels.joined(separator: ", "))")
-    let probabilities = try multi.probabilities(two, threads: 2) // a row per row, a column per class
-    print(String(format: "P(high | w1 = 0.9) = %.3f; ", probabilities[1, 0]) + "classes of the two rows: \(try multi.classify(two).joined(separator: ", "))")
+    let probabilities = try multi.predict(two, threads: 2) // a row per row, a column per class
+    print(String(format: "P(high | w1 = 0.9) = %.3f; ", probabilities[1, 0]) + "classes of the two rows: \(try multi.predictClass(two).joined(separator: ", "))")
     print(String(format: "in-sample misclassified: %.3f", try multi.fitResults().scalar("misclassified")))
-    try multi.write(to: folder.appendingPathComponent("multi.bart"))
+    try multi.bartMachineSave(to: folder.appendingPathComponent("multi.bart"))
     print(try MulticlassModel(contentsOf: folder.appendingPathComponent("multi.bart")).classLabels.joined(separator: ", "))
 }
 ```
@@ -556,18 +557,18 @@ high, low, mid
 - With `seed` and `numChains` set, the result does not depend on the number of threads. With `numChains` 0 (the default) there is one chain
   per thread, so the result depends on the machine.
 - A model's memory is the engine's and is freed with the object.
-- `BartModel.fitAsync` runs a fit on a thread of its own and stops when its task is cancelled. Synchronous calls take a ``StopFlag``, which
+- `Bart.bartMachineAsync` runs a fit on a thread of its own and stops when its task is cancelled. Synchronous calls take a ``StopFlag``, which
   another thread raises, and a progress function, which can stop them too.
 
 ```swift
-let four = try await BartModel.fitAsync(x, .numeric(yTrain), options: options, threads: 4)
-let single = try BartModel.fit(x, .numeric(yTrain), options: options, run: RunOptions(threads: 1))
+let four = try await Bart.bartMachineAsync(x, .numeric(yTrain), options: options, threads: 4)
+let single = try Bart.bartMachine(x, .numeric(yTrain), options: options, run: RunOptions(threads: 1))
 print("1 and 4 threads give the same model: \(try single.serialized() == four.serialized())")
 
 var slow = options
 slow.numBurnIn = 300_000
 let slowOptions = slow
-let task = Task { try await BartModel.fitAsync(x, .numeric(yTrain), options: slowOptions) }
+let task = Task { try await Bart.bartMachineAsync(x, .numeric(yTrain), options: slowOptions) }
 try await Task.sleep(nanoseconds: 300_000_000)
 task.cancel()
 do {

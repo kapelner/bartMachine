@@ -1,20 +1,19 @@
 function [fig, ax] = plot(result, varargin)
 %bartmachine.plot Draws the result of a function of the toolbox, as the R package does.
-%   bartmachine.plot(result) draws what bartmachine.varImportance, bartmachine.interactions, bartmachine.rmseByNumTrees,
-%   bartmachine.permutationTest or bartmachine.selectVariables returned. [fig, ax] = ... returns the figure and the axes.
+%   bartmachine.plot(result) draws what bartmachine.investigateVarImportance, bartmachine.interactionInvestigator, bartmachine.rmseByNumTrees,
+%   bartmachine.covImportanceTest or bartmachine.varSelectionByPermute returned. [fig, ax] = ... returns the figure and the axes.
 %
 %   Options:
-%     'NumPlot'  only so many of the features, or pairs, with the largest values (all features; 50 pairs)
-%     'Title'    of the plot of a permutation test
+%     'NumVarPlot'  only so many of the features, or pairs, with the largest values (all features; 50 pairs)
+%     'Title'       of the plot of a permutation test
 %
-%   The plots of a model are its methods: plotConvergenceDiagnostics, plotYVsYhat, plotSigsqsHistogram and
-%   plotPartialDependence.
+%   The plots of a model are its methods: plotConvergenceDiagnostics, plotYVsYhat, plotSigsqsHistogram and pdPlot.
 %
-%   See also bartmachine.BartMachine.
+%   See also bartmachine.BartModel.
 if ~(isstruct(result) && isscalar(result) && isfield(result, 'Plot') && isfield(result.Plot, 'Kind'))
-    bartmachine.internal.fail('this is not a result of varImportance, interactions, rmseByNumTrees, permutationTest or selectVariables');
+    bartmachine.internal.fail('this is not a result of investigateVarImportance, interactionInvestigator, rmseByNumTrees, covImportanceTest or varSelectionByPermute');
 end
-call = bartmachine.internal.ownOptions(varargin, struct('NumPlot', [], 'Title', []));
+call = bartmachine.internal.ownOptions(varargin, struct('NumVarPlot', [], 'Title', []));
 a = result.Plot;
 switch a.Kind
     case 'var_importance'
@@ -36,7 +35,7 @@ switch a.Kind
     otherwise
         bartmachine.internal.fail('there is no plot of %s', a.Kind);
 end
-if ~isempty(call.NumPlot) && isfield(a, 'num_plot'), a.num_plot = call.NumPlot; end
+if ~isempty(call.NumVarPlot) && isfield(a, 'num_plot'), a.num_plot = call.NumVarPlot; end
 json = bartmachine.internal.utf8text(bartmachine.internal.bartmex('figure', a.Kind, rmfield(a, 'Kind')));
 [fig, ax] = bartmachine.internal.drawFigure({json}, 1);
 end

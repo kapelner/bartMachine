@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from ._model import BartMachine
     from ._multiclass import MulticlassModel
 
-__all__ = ["PD_QUANTILES", "Figure", "convergence_diagnostics", "partial_dependence", "sigsqs_histogram", "y_vs_yhat"]
+__all__ = ["PD_QUANTILES", "Figure", "plot_convergence_diagnostics", "plot_y_vs_yhat", "sigsqs_histogram"]
 
 MM = 72 / 25.4  # points per millimeter: the sizes of the description are ggplot2's, in mm
 _MARKERS: dict[str, Any] = {"circle": "o", "open_circle": "o", "cross": "x", "star": (8, 2, 0)}
@@ -210,7 +210,7 @@ _CONVERGENCE = {
 }
 
 
-def convergence_diagnostics(model: BartMachine, plots: Sequence[str] = ("sigsqs", "mh_acceptance", "num_nodes", "tree_depths")) -> Figure:
+def plot_convergence_diagnostics(model: BartMachine, plots: Sequence[str] = ("sigsqs", "mh_acceptance", "num_nodes", "tree_depths")) -> Figure:
     """How the sampler went (R: ``plot_convergence_diagnostics``): sigma^2 by iteration (regression), the share of the trees whose proposals were
     accepted, and the numbers of nodes and the depths of the trees. A model that was loaded from a file has no record of its sampler: fit it again."""
     for name in plots:
@@ -222,7 +222,7 @@ def convergence_diagnostics(model: BartMachine, plots: Sequence[str] = ("sigsqs"
     return Figure([_CONVERGENCE[name](model._core) for name in wanted], columns=2 if len(wanted) > 1 else 1)
 
 
-def y_vs_yhat(
+def plot_y_vs_yhat(
     model: BartMachine | ExtendedModel, X: Any, y: Any, *, intervals: str | None = None, conf_level: float = 0.95, in_sample: bool = True, num_threads: int | None = None
 ) -> Figure:
     """The fitted against the actual values of a regression (R: ``plot_y_vs_yhat``), with ``intervals="credible"`` or ``"prediction"`` and whether each
@@ -243,9 +243,9 @@ def y_vs_yhat(
             ends = np.column_stack([given[name] for name in names])
         return Figure([_core.figure_y_vs_yhat(actual, given["mean"].tolist(), ends[:, 0].tolist(), ends[:, 1].tolist(), kinds[intervals], conf_level, in_sample)])
     if intervals == "credible":
-        ends = model.credible_intervals(X, conf_level=conf_level, num_threads=num_threads)
+        ends = model.calc_credible_intervals(X, conf_level=conf_level, num_threads=num_threads)
     elif intervals == "prediction":
-        ends = model.prediction_intervals(X, conf_level=conf_level, num_threads=num_threads)
+        ends = model.calc_prediction_intervals(X, conf_level=conf_level, num_threads=num_threads)
     fitted = model.predict(X, num_threads=num_threads).tolist()
     return Figure([_core.figure_y_vs_yhat(actual, fitted, ends[:, 0].tolist(), ends[:, 1].tolist(), kinds[intervals], conf_level, in_sample)])
 
@@ -256,21 +256,15 @@ def sigsqs_histogram(model: BartMachine, *, conf_level: float = 0.95, sigma: boo
     return Figure([_core.figure_sigsq_histogram(model._core, conf_level, sigma)])
 
 
-#: The quantiles at which R's pd_plot evaluates a feature
+#: The quantiles at which R's ``pd_plot`` evaluates a feature
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
-def partial_dependence(
-    model: BartMachine | MulticlassModel, X: Any, feature: int | str, values: Sequence[float] | NDArray[np.float64], *, conf_level: float = 0.95, num_threads: int | None = None
-) -> Figure:
-    """The partial dependence of the prediction on a feature (R: ``pd_plot``): its average over the rows of X at each of the values, with a credible
-    interval; of a :class:`bartmachine.MulticlassModel` the probability of every class, a panel each. R takes the quantiles :data:`PD_QUANTILES` of the feature: ``np.unique(np.quantile(x, bartmachine.plots.PD_QUANTILES))``."""
+def _partial_dependence(model: BartMachine | MulticlassModel, at: list[float], draws: NDArray[np.float64], name: str, conf_level: float) -> Figure:
+    """The figure of ``pd_plot`` from the averages at the values; of a multiclass model a panel per class"""
     from ._multiclass import MulticlassModel
 
-    at = [float(v) for v in values]
-    draws = model.partial_dependence(X, feature, at, num_threads=num_threads)
-    name = feature if isinstance(feature, str) else model.features[feature]
+    given = draws.ravel(order="F").tolist()
     if isinstance(model, MulticlassModel):
-        labels = model._core.class_labels
-        return Figure([_core.figure_multiclass_partial_dependence(at, draws.ravel(order="F").tolist(), model.num_samples, labels, conf_level, name)])
-    return Figure([_core.figure_partial_dependence(at, draws.ravel(order="F").tolist(), model.num_samples, conf_level, name, model.classification)])
+        return Figure([_core.figure_multiclass_partial_dependence(at, given, model.num_samples, model._core.class_labels, conf_level, name)])
+    return Figure([_core.figure_partial_dependence(at, given, model.num_samples, conf_level, name, model.classification)])

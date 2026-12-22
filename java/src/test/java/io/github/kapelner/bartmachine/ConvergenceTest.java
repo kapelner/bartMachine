@@ -34,15 +34,15 @@ class ConvergenceTest {
     void theDiagnosticsAreRs(String kind) throws IOException {
         Reference r = new Reference(kind);
         try (BartModel model = r.fit(1)) {
-            same(r, "fit", model.convergenceDiagnostics(r.data, ConvergenceOptions.defaults(), 2));
+            same(r, "fit", model.bartMachineConvergenceDiagnostics(r.data, ConvergenceOptions.defaults(), 2));
             if (kind.equals("regression")) {
-                same(r, "rows", model.convergenceDiagnostics(r.data, new ConvergenceOptions(0, null, 1.05, 0.2, 0.4, 1, 1).withRows(4, 0, 59, 21, 36), 1));
+                same(r, "rows", model.bartMachineConvergenceDiagnostics(r.data, new ConvergenceOptions(0, null, 1.05, 0.2, 0.4, 1, 1).withRows(4, 0, 59, 21, 36), 1));
                 BartOptions uneven = r.options.toBuilder().numChains(3).thin(2).dispersedStarts(true).build();
-                try (BartModel three = BartModel.fit(r.data, r.response, uneven, RunOptions.threads(2))) {
-                    same(r, "uneven", three.convergenceDiagnostics(r.data, new ConvergenceOptions(7, null, 1.01, 0.1, 0.5, 1.96, 10), 1));
+                try (BartModel three = Bart.bartMachine(r.data, r.response, uneven, RunOptions.threads(2))) {
+                    same(r, "uneven", three.bartMachineConvergenceDiagnostics(r.data, new ConvergenceOptions(7, null, 1.01, 0.1, 0.5, 1.96, 10), 1));
                 }
             }
-            ConvergenceDiagnostics first = model.convergenceDiagnostics(r.data, ConvergenceOptions.defaults().withRows(0, 59), 1);
+            ConvergenceDiagnostics first = model.bartMachineConvergenceDiagnostics(r.data, ConvergenceOptions.defaults().withRows(0, 59), 1);
             double[] quantity = first.values().get("quantity"), row = first.values().get("row");
             int firstF = 0;
             while (quantity[firstF] != 3) {
@@ -52,12 +52,12 @@ class ConvergenceTest {
             assertEquals(59, row[firstF + 1]);
             assertArrayEquals(new double[] {0, 59}, first.values().get("rows"));
             assertEquals(0, Arrays.stream(first.values().get("chains_f")).min().getAsDouble());
-            assertThrows(IllegalArgumentException.class, () -> model.convergenceDiagnostics(r.data, ConvergenceOptions.defaults().withRows(60), 1));
-            assertThrows(IllegalArgumentException.class, () -> model.convergenceDiagnostics(r.data, ConvergenceOptions.defaults().withRows(-1), 1));
-            assertThrows(IllegalArgumentException.class, () -> model.convergenceDiagnostics(null, ConvergenceOptions.defaults(), 1));
+            assertThrows(IllegalArgumentException.class, () -> model.bartMachineConvergenceDiagnostics(r.data, ConvergenceOptions.defaults().withRows(60), 1));
+            assertThrows(IllegalArgumentException.class, () -> model.bartMachineConvergenceDiagnostics(r.data, ConvergenceOptions.defaults().withRows(-1), 1));
+            assertThrows(IllegalArgumentException.class, () -> model.bartMachineConvergenceDiagnostics(null, ConvergenceOptions.defaults(), 1));
         }
-        try (BartModel loaded = BartModel.load(r.directory.resolve("model.bart"))) {
-            same(r, "loaded", loaded.convergenceDiagnostics());
+        try (BartModel loaded = (BartModel) Bart.bartMachineLoad(r.directory.resolve("model.bart"))) {
+            same(r, "loaded", loaded.bartMachineConvergenceDiagnostics());
         }
     }
 }

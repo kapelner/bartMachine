@@ -9,7 +9,7 @@ Every call that can take long has a `timeLimit` in seconds:
 
 ```php
 try {
-    $model = Model::fit($data, $y, $options, timeLimit: 30.0);
+    $model = Bart::bartMachine($data, $y, $options, timeLimit: 30.0);
 } catch (InterruptedException $e) {
     // "the time limit of 30 seconds is over"
 }
@@ -30,7 +30,7 @@ returns.
 ## A progress function
 
 ```php
-$model = Model::fit($data, $y, $options, progress: function (float $share): bool {
+$model = Bart::bartMachine($data, $y, $options, progress: function (float $share): bool {
     fprintf(STDERR, "\r%3d%%", 100 * $share);
     return true; // false stops the fit with an InterruptedException
 });

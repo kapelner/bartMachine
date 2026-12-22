@@ -1,5 +1,5 @@
 function [columns, count, rows, call] = diagnosticsCall(arguments, info)
-% The arguments of convergenceDiagnostics as the MEX file takes them: the training data ([]: none), how many rows, the rows given, the options
+% The arguments of bartMachineConvergenceDiagnostics as the MEX file takes them: the training data ([]: none), how many rows, the rows given, the options
 X = [];
 if ~isempty(arguments) && ~(ischar(arguments{1}) || isa(arguments{1}, 'string'))
     X = arguments{1};

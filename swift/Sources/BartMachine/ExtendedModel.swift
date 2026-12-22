@@ -29,7 +29,7 @@ public struct ExtendedOptions: Sendable {
     /// The link of an ordinal model.
     public var ordinalLink: OrdinalLink
     /// The probability above which the confusion matrix of ``ExtendedModel/summary()`` predicts the positive class. Classification only.
-    public var probRule: Double
+    public var probRuleClass: Double
 
     private static func defaults() -> bart_extended_options {
         var e = bart_extended_options()
@@ -43,7 +43,7 @@ public struct ExtendedOptions: Sendable {
         heteroskedastic = e.heteroskedastic != 0
         numVarianceTrees = Int(e.num_variance_trees)
         ordinalLink = OrdinalLink(rawValue: e.ordinal_link) ?? .probit
-        probRule = e.prob_rule
+        probRuleClass = e.prob_rule
     }
 
     /// Makes the struct for a call with this response, `nil` if it is not one of a regression.
@@ -62,7 +62,7 @@ public struct ExtendedOptions: Sendable {
         e.heteroskedastic = heteroskedastic ? 1 : 0
         e.num_variance_trees = Int32(clamping: numVarianceTrees)
         e.ordinal_link = ordinalLink.rawValue
-        e.prob_rule = probRule
+        e.prob_rule = probRuleClass
         let count = linearCovariates.count, hasGroups = randomIntercepts != nil, hasUpper = upper != nil
         return try withCStrings(linearCovariates + (randomIntercepts.map { [$0] } ?? [])) { names in
             try ((upper ?? []) + [0]).withUnsafeBufferPointer { ends in
@@ -97,11 +97,11 @@ public final class ExtendedModel: @unchecked Sendable {
     public let numDraws: Int
     /// The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.
     public let labels: [String]
-    /// The covariates that enter linearly, in the order of the columns of `beta` of ``linearPart()``.
+    /// The covariates that enter linearly, in the order of the columns of `beta` of ``getLinearPart()``.
     public let linearCovariates: [String]
     /// The column whose levels have random intercepts, or `nil`.
     public let randomIntercepts: String?
-    /// The groups, in the order of the columns of `random_intercepts` of ``linearPart()``.
+    /// The groups, in the order of the columns of `random_intercepts` of ``getLinearPart()``.
     public let groups: [String]
 
     init(_ model: OpaquePointer) throws {
@@ -125,63 +125,7 @@ public final class ExtendedModel: @unchecked Sendable {
         bart_extended_free(model)
     }
 
-    /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``.
-    /// - Parameters:
-    ///   - data: the predictors, with the linear covariates and the groups among them
-    ///   - response: numbers or two classes, one value per row
-    ///   - options: the settings of the trees and the sampler; weights and interaction constraints are by the columns of the data
-    ///   - extendedOptions: the parts
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fit(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions,
-                           run: RunOptions = RunOptions()) throws -> ExtendedModel {
-        var model: OpaquePointer?
-        let labels = response.classLabels.map { [$0.positive, $0.negative] }
-        try extendedOptions.withCOptions(y: labels == nil ? response.values : nil, rows: data.rowCount) { e in
-            try withCStrings(labels ?? []) { names in
-                try Bart.build(data, response, options, run) { table, y, o, progress, user in
-                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 0, response.classLabels?.positive, 0, $0, $1) }
-                    try check(bart_fit_extended(table, y, labels == nil ? nil : names, o, e, try run.threadCount(), progress, user, &model))
-                }
-            }
-        }
-        return try ExtendedModel(model!)
-    }
-
-    /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.
-    /// - Parameters:
-    ///   - data: the predictors
-    ///   - response: the label of every row
-    ///   - labels: the labels from the lowest to the highest, at least three, each of which occurs
-    ///   - options: the settings of the trees and the sampler
-    ///   - extendedOptions: the link, and a linear part or random intercepts, if any
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fitOrdinal(_ data: DataTable, _ response: [String], labels: [String], options: BartOptions = BartOptions(),
-                                  extendedOptions: ExtendedOptions = ExtendedOptions(), run: RunOptions = RunOptions()) throws -> ExtendedModel {
-        guard response.count == data.rowCount else {
-            throw BartError.invalidArgument("the response has \(response.count) values, the data \(data.rowCount) rows")
-        }
-        let level = try response.map { v -> Int32 in
-            guard let at = labels.firstIndex(of: v) else { throw BartError.invalidArgument("\"\(v)\" is not one of the labels") }
-            return Int32(at)
-        }
-        let threads = try run.threadCount()
-        var model: OpaquePointer?
-        try data.withTable { table in
-            try options.withCOptions(for: data, classification: false) { o in
-                try extendedOptions.withCOptions(y: nil, rows: data.rowCount) { e in
-                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 1, nil, 0, $0, $1) }
-                    try withCStrings(labels) { names in
-                        try run.run { progress, user in
-                            try check(bart_fit_ordinal(table, level, names, Int32(labels.count), o, e, threads, progress, user, &model))
-                        }
-                    }
-                }
-            }
-        }
-        return try ExtendedModel(model!)
-    }
-
-    /// Reads a model that this or any other package of bartMachine's engine, or R's `bart_machine_save()`, saved. ``Bart/load(contentsOf:)`` reads any
+    /// Reads a model that this or any other package of bartMachine's engine, or R's `bart_machine_save()`, saved. ``Bart/bartMachineLoad(contentsOf:)`` reads any
     /// kind.
     public convenience init(contentsOf url: URL) throws {
         try self.init(serialized: Data(contentsOf: url))
@@ -193,11 +137,11 @@ public final class ExtendedModel: @unchecked Sendable {
     }
 
     /// Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.
-    public func write(to url: URL) throws {
+    public func bartMachineSave(to url: URL) throws {
         try serialized().write(to: url)
     }
 
-    /// The content of the file that ``write(to:)`` writes.
+    /// The content of the file that ``bartMachineSave(to:)`` writes.
     public func serialized() throws -> Data {
         try bytesOf { bart_extended_serialize(model, $0, $1) }
     }
@@ -235,12 +179,24 @@ public final class ExtendedModel: @unchecked Sendable {
         return try take(data, stop, verbose) { bart_extended_predict(model, $0, confLevel, keepDraws ? 1 : 0, n, &$1) }
     }
 
+    /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at every row, a row per row and a column per draw;
+    /// R's `sd_hat` is the mean of a row's draws. Only for a heteroskedastic model.
+    /// - Parameters:
+    ///   - newData: new data
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
+    public func bartMachineGetSdPosterior(_ newData: DataTable, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> Matrix {
+        guard isHeteroskedastic else { throw BartError.invalidArgument("This model was not built with heteroskedastic = true.") }
+        return try predict(newData, keepDraws: true, threads: threads, stop: stop, verbose: verbose).matrix("sd_draws")
+    }
+
     /// The most probable label of every row, of an ordinal model.
     /// - Parameters:
     ///   - data: new data
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func classify(_ data: DataTable, threads: Int? = nil, verbose: Bool = false) throws -> [String] {
+    public func predictClass(_ data: DataTable, threads: Int? = nil, verbose: Bool = false) throws -> [String] {
         guard kind == .ordinal else {
             throw BartError.invalidArgument("only an ordinal model gives the most probable label; for two classes compare the mean of predict() with a cutoff")
         }
@@ -249,12 +205,12 @@ public final class ExtendedModel: @unchecked Sendable {
 
     /// R's `get_linear_part()`: what the model has of `beta` (draws x linear covariates, per unit of each), `random_intercepts` (draws x groups) and `tau_sq`
     /// (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
-    public func linearPart() throws -> Results {
+    public func getLinearPart() throws -> Results {
         try take { bart_extended_linear_part(model, &$0) }
     }
 
     /// R's `get_cutpoints()` of an ordinal model: a row per draw and a column per cutpoint, one less than labels.
-    public func cutpoints() throws -> Matrix {
+    public func getCutpoints() throws -> Matrix {
         try take { bart_extended_cutpoints(model, &$0) }.matrix("cutpoints")
     }
 
@@ -264,17 +220,17 @@ public final class ExtendedModel: @unchecked Sendable {
     ///   - data: new data
     ///   - times: increasing times
     ///   - logScale: whether the response is the logarithm of the time
-    ///   - horizon: the end of the restricted mean survival time; `nil` for the last of the times
+    ///   - rmstHorizon: the end of the restricted mean survival time; `nil` for the last of the times
     ///   - confLevel: the probability of the intervals
     ///   - keepDraws: whether to return the draws of the median and of the restricted mean too
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func aftSurvival(_ data: DataTable, times: [Double], logScale: Bool = true, horizon: Double? = nil, confLevel: Double = 0.95,
+    public func bartMachineAftSurvival(_ data: DataTable, times: [Double], logScale: Bool = true, rmstHorizon: Double? = nil, confLevel: Double = 0.95,
                             keepDraws: Bool = false, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
         let n = try RunOptions(threads: threads).threadCount(), at = times + [0] // never empty, so that there is an address
         return try take(data, stop, verbose) {
-            bart_extended_aft_survival(model, $0, at, Int32(times.count), logScale ? 1 : 0, horizon ?? .nan, confLevel, keepDraws ? 1 : 0, n, &$1)
+            bart_extended_aft_survival(model, $0, at, Int32(times.count), logScale ? 1 : 0, rmstHorizon ?? .nan, confLevel, keepDraws ? 1 : 0, n, &$1)
         }
     }
 
@@ -324,4 +280,62 @@ func deserialized(_ data: Data, _ call: (UnsafePointer<UInt8>, Int, inout Opaque
         try withUnsafePointer(to: &none) { try check(call(first ?? $0, data.count, &model)) }
     }
     return model!
+}
+
+extension Bart {
+    /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``.
+    /// - Parameters:
+    ///   - data: the predictors, with the linear covariates and the groups among them
+    ///   - response: numbers or two classes, one value per row
+    ///   - options: the settings of the trees and the sampler; weights and interaction constraints are by the columns of the data
+    ///   - extendedOptions: the parts
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineExtended(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions,
+                           run: RunOptions = RunOptions()) throws -> ExtendedModel {
+        var model: OpaquePointer?
+        let labels = response.classLabels.map { [$0.positive, $0.negative] }
+        try extendedOptions.withCOptions(y: labels == nil ? response.values : nil, rows: data.rowCount) { e in
+            try withCStrings(labels ?? []) { names in
+                try build(data, response, options, run) { table, y, o, progress, user in
+                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 0, response.classLabels?.positive, 0, $0, $1) }
+                    try check(bart_fit_extended(table, y, labels == nil ? nil : names, o, e, try run.threadCount(), progress, user, &model))
+                }
+            }
+        }
+        return try ExtendedModel(model!)
+    }
+
+    /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.
+    /// - Parameters:
+    ///   - data: the predictors
+    ///   - response: the label of every row
+    ///   - labels: the labels from the lowest to the highest, at least three, each of which occurs
+    ///   - options: the settings of the trees and the sampler
+    ///   - extendedOptions: the link, and a linear part or random intercepts, if any
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineOrdinal(_ data: DataTable, _ response: [String], labels: [String], options: BartOptions = BartOptions(),
+                                  extendedOptions: ExtendedOptions = ExtendedOptions(), run: RunOptions = RunOptions()) throws -> ExtendedModel {
+        guard response.count == data.rowCount else {
+            throw BartError.invalidArgument("the response has \(response.count) values, the data \(data.rowCount) rows")
+        }
+        let level = try response.map { v -> Int32 in
+            guard let at = labels.firstIndex(of: v) else { throw BartError.invalidArgument("\"\(v)\" is not one of the labels") }
+            return Int32(at)
+        }
+        let threads = try run.threadCount()
+        var model: OpaquePointer?
+        try data.withTable { table in
+            try options.withCOptions(for: data, classification: false) { o in
+                try extendedOptions.withCOptions(y: nil, rows: data.rowCount) { e in
+                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 1, nil, 0, $0, $1) }
+                    try withCStrings(labels) { names in
+                        try run.run { progress, user in
+                            try check(bart_fit_ordinal(table, level, names, Int32(labels.count), o, e, threads, progress, user, &model))
+                        }
+                    }
+                }
+            }
+        }
+        return try ExtendedModel(model!)
+    }
 }

@@ -88,11 +88,11 @@ public class WrapperTests
         BartData x = Table(0, n);
         return kind switch
         {
-            "causal" => WrapperModel.FitCausal(x, Numbers("treatment", 0, n), Numbers("y", 0, n), options, w, numThreads, progress),
-            "survival" => WrapperModel.FitSurvival(x, Numbers("time", 0, n), Codes("event"), options, w, numThreads, progress),
-            "competing_risks" => WrapperModel.FitCompetingRisks(x, Numbers("time", 0, n), Codes("cause"), options, w, numThreads, progress),
-            "recurrent" => WrapperModel.FitRecurrent(x, Histories, Numbers("end_time", 0, n), options, w, numThreads, progress),
-            "hurdle" => WrapperModel.FitHurdle(x, Numbers("y_hurdle", 0, n), options, w, numThreads, progress),
+            "causal" => Bart.BartMachineCausal(x, Numbers("treatment", 0, n), Numbers("y", 0, n), options, w, numThreads, progress),
+            "survival" => Bart.BartMachineSurvival(x, Numbers("time", 0, n), Codes("event"), options, w, numThreads, progress),
+            "competing_risks" => Bart.BartMachineCompetingRisks(x, Numbers("time", 0, n), Codes("cause"), options, w, numThreads, progress),
+            "recurrent" => Bart.BartMachineRecurrent(x, Histories, Numbers("end_time", 0, n), options, w, numThreads, progress),
+            "hurdle" => Bart.BartMachineHurdle(x, Numbers("y_hurdle", 0, n), options, w, numThreads, progress),
             _ => throw new ArgumentException(kind),
         };
     }
@@ -102,11 +102,11 @@ public class WrapperTests
         BartData first = Table(0, 10);
         return model.Kind switch
         {
-            ModelKind.Causal => [("effects", model.CausalEffects(first, null, 0.95, numThreads))],
+            ModelKind.Causal => [("effects", model.PredictCausal(first, null, 0.95, numThreads))],
             ModelKind.Survival or ModelKind.CompetingRisks =>
-                [("curves", model.EventCurves(first, null, 0.95, numThreads)), ("hazard_ratio", model.HazardRatio(first, Table(10, 20), 1, 0.95, numThreads))],
-            ModelKind.Recurrent => [("recurrent", model.Recurrent(first, Histories[..10], Numbers("end_time", 0, 10), 0.95, numThreads))],
-            ModelKind.Hurdle => [("hurdle", model.Hurdle(first, 0.95, null, false, numThreads))],
+                [("curves", model.PredictSurvival(first, null, 0.95, numThreads)), ("hazard_ratio", model.BartMachineHazardRatio(first, Table(10, 20), 1, 0.95, numThreads))],
+            ModelKind.Recurrent => [("recurrent", model.PredictRecurrent(first, Histories[..10], Numbers("end_time", 0, 10), 0.95, numThreads))],
+            ModelKind.Hurdle => [("hurdle", model.PredictHurdle(first, 0.95, null, false, numThreads))],
             _ => throw new ArgumentException(model.Kind.ToString()),
         };
     }
@@ -158,14 +158,14 @@ public class WrapperTests
         string file = Path.Combine(Path.GetTempPath(), $"mod\u00e8le-{Guid.NewGuid()}.bart");
         try
         {
-            model.Save(file);
+            model.BartMachineSave(file);
             Assert.Equal(expected, File.ReadAllBytes(file));
         }
         finally
         {
             File.Delete(file);
         }
-        Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{kind}_fit.txt")), model.SummaryText());
+        Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{kind}_fit.txt")), model.Summary());
         NamedArrays fitted = model.FitResults();
         Assert.Equal(kind == "hurdle", fitted.Count == 0);
         if (kind == "causal")
@@ -190,14 +190,14 @@ public class WrapperTests
     {
         string file = Path.Combine(Folder, $"{kind}.bart");
         Assert.Equal(kind, Bart.KindName(Bart.KindOf(File.ReadAllBytes(file))));
-        using ISavedModel saved = Bart.Load(file);
+        using ISavedModel saved = Bart.BartMachineLoad(file);
         WrapperModel model = Assert.IsType<WrapperModel>(saved);
         CheckPredictions(kind, model, 1);
         CheckPredictions(kind, model, 4);
         Assert.Equal(File.ReadAllBytes(file), model.ToBytes());
         Assert.Empty(model.FitResults());
-        Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{kind}_loaded.txt")), model.SummaryText());
-        Assert.Equal(0.95, model.Summary().Scalar("conf_level"));
+        Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{kind}_loaded.txt")), model.Summary());
+        Assert.Equal(0.95, model.SummaryValues().Scalar("conf_level"));
         Assert.Equal(0.95, model.ConfLevel);
         Assert.Equal(["x1", "x2", "g"], model.TrainingColumns.Select(c => c.Name));
         Assert.Equal(Levels, model.TrainingColumns[2].Levels);
@@ -210,15 +210,15 @@ public class WrapperTests
         // the defaults of a prediction: the model's conf_level, the last time of the grid
         if (kind is "survival" or "competing_risks")
         {
-            Assert.Equal(model.EventCurves(Table(0, 10), null, 0.95, 1)["rmst_mean"].Values, model.EventCurves(Table(0, 10))["rmst_mean"].Values);
+            Assert.Equal(model.PredictSurvival(Table(0, 10), null, 0.95, 1)["rmst_mean"].Values, model.PredictSurvival(Table(0, 10))["rmst_mean"].Values);
         }
     }
 
     [Fact]
     public void TheSummaryOfACausalModel()
     {
-        using WrapperModel model = WrapperModel.Load(Path.Combine(Folder, "causal.bart"));
-        NamedArrays summary = model.Summary();
+        using WrapperModel model = (WrapperModel)Bart.BartMachineLoad(Path.Combine(Folder, "causal.bart"));
+        NamedArrays summary = model.SummaryValues();
         Assert.Equal(["outcome", "propensity"], model.Roles);
         Assert.Equal(3, summary.Matrix("estimates").GetLength(0));
         Assert.Equal(4, summary.Matrix("estimates").GetLength(1));
@@ -233,19 +233,19 @@ public class WrapperTests
     public void Refusals()
     {
         int n = Rows;
-        WrapperModel causal = WrapperModel.Load(Path.Combine(Folder, "causal.bart"));
-        Assert.Throws<ArgumentException>(() => causal.Hurdle(Table(0, 10), 0.95));
-        Assert.Throws<ArgumentException>(() => causal.EventCurves(Table(0, 10)));
+        WrapperModel causal = (WrapperModel)Bart.BartMachineLoad(Path.Combine(Folder, "causal.bart"));
+        Assert.Throws<ArgumentException>(() => causal.PredictHurdle(Table(0, 10), 0.95));
+        Assert.Throws<ArgumentException>(() => causal.PredictSurvival(Table(0, 10)));
         var without = new BartData { { "x1", Numbers("x1", 0, 10) }, { "x2", Numbers("x2", 0, 10) } };
-        Assert.Throws<ArgumentException>(() => causal.CausalEffects(without));
+        Assert.Throws<ArgumentException>(() => causal.PredictCausal(without));
         causal.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => causal.SummaryValues());
         Assert.Throws<ObjectDisposedException>(() => causal.Summary());
-        Assert.Throws<ObjectDisposedException>(() => causal.SummaryText());
-        Assert.Throws<ObjectDisposedException>(() => causal.CausalEffects(Table(0, 10)));
+        Assert.Throws<ObjectDisposedException>(() => causal.PredictCausal(Table(0, 10)));
         causal.Dispose();
-        using (WrapperModel survival = WrapperModel.Load(Path.Combine(Folder, "survival.bart")))
+        using (WrapperModel survival = (WrapperModel)Bart.BartMachineLoad(Path.Combine(Folder, "survival.bart")))
         {
-            Assert.Throws<ArgumentException>(() => survival.HazardRatio(Table(0, 10), Table(10, 20), 3));
+            Assert.Throws<ArgumentException>(() => survival.BartMachineHazardRatio(Table(0, 10), Table(10, 20), 3));
         }
         byte[] regression = File.ReadAllBytes(Path.Combine(Reference.Root(), "regression", "model.bart"));
         Assert.Throws<ArgumentException>(() => WrapperModel.FromBytes(regression));
@@ -262,16 +262,16 @@ public class WrapperTests
         x1[3] = double.NaN;
         var missing = new BartData { { "x1", x1 }, { "x2", Numbers("x2", 0, n) } };
         missing.Add("g", Data["g"], Levels);
-        Assert.Throws<ArgumentException>(() => WrapperModel.FitHurdle(missing, Numbers("y_hurdle", 0, n), Settings.Options, null, 1));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineHurdle(missing, Numbers("y_hurdle", 0, n), Settings.Options, null, 1));
         // bad options
         Assert.Throws<ArgumentException>(() => Fit("survival", Settings.Options, new WrapperOptions { NumTimePoints = 1 }, 1));
         Assert.Throws<ArgumentException>(() => Fit("causal", Settings.Options, new WrapperOptions { ConfLevel = 2 }, 1));
         Assert.Throws<ArgumentException>(() => Fit("causal", Settings.Options, new WrapperOptions { Propensity = (Propensity)7 }, 1));
         Assert.Throws<ArgumentException>(() => Fit("hurdle", Settings.Options with { NumTrees = 0 }, new WrapperOptions(), 1));
         // event codes, as R checks them
-        Assert.Throws<ArgumentException>(() => WrapperModel.FitSurvival(Table(0, n), Numbers("time", 0, n), Codes("cause"), Settings.Options));
-        Assert.Throws<ArgumentException>(() => WrapperModel.FitCompetingRisks(Table(0, n), Numbers("time", 0, n), Codes("event"), Settings.Options));
-        Assert.Throws<ArgumentException>(() => WrapperModel.FitHurdle(Table(0, n), Numbers("y_hurdle", 0, 10), Settings.Options));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineSurvival(Table(0, n), Numbers("time", 0, n), Codes("cause"), Settings.Options));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineCompetingRisks(Table(0, n), Numbers("time", 0, n), Codes("event"), Settings.Options));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineHurdle(Table(0, n), Numbers("y_hurdle", 0, 10), Settings.Options));
     }
 
     [Fact]
@@ -280,10 +280,10 @@ public class WrapperTests
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
         Assert.Throws<OperationCanceledException>(() =>
-            WrapperModel.FitHurdle(Table(0, Rows), Numbers("y_hurdle", 0, Rows), Settings.Options, null, 1, null, cancel.Token));
+            Bart.BartMachineHurdle(Table(0, Rows), Numbers("y_hurdle", 0, Rows), Settings.Options, null, 1, null, cancel.Token));
         var stopping = new Progress(cancel: new CancellationTokenSource());
         Assert.Throws<OperationCanceledException>(() =>
-            WrapperModel.FitHurdle(Table(0, Rows), Numbers("y_hurdle", 0, Rows), Settings.Options, null, 1, stopping, stopping.Token));
+            Bart.BartMachineHurdle(Table(0, Rows), Numbers("y_hurdle", 0, Rows), Settings.Options, null, 1, stopping, stopping.Token));
         using WrapperModel model = await WrapperModel.FitAsync(() => Fit("hurdle", Settings.Options, new WrapperOptions(), 2));
         Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, "hurdle.bart")), model.ToBytes());
     }
@@ -327,7 +327,7 @@ public class WrapperTests
         using (WrapperModel model = Fit("causal", Settings.Options, new WrapperOptions { PropensityScores = scores }, 1))
         {
             Assert.Equal(["outcome"], model.Roles);
-            Assert.Equal(10, model.CausalEffects(Table(0, 10), scores[..10])["cate_mean"].Values.Length);
+            Assert.Equal(10, model.PredictCausal(Table(0, 10), scores[..10])["cate_mean"].Values.Length);
             Assert.Equal(0.95, model.ConfLevel);
         }
         using (WrapperModel model = Fit("causal", Settings.Options with { InteractionConstraints = [["x1", "treatment"], ["x2", "g"]] }, new WrapperOptions(), 1))
@@ -335,7 +335,7 @@ public class WrapperTests
             Assert.NotEqual(reference, model.ToBytes());
         }
         double[] binary = Numbers("y", 0, n).Select(v => v > 1 ? 1.0 : 0.0).ToArray();
-        using (WrapperModel model = WrapperModel.FitCausal(Table(0, n), Numbers("treatment", 0, n), binary, Settings.Options,
+        using (WrapperModel model = Bart.BartMachineCausal(Table(0, n), Numbers("treatment", 0, n), binary, Settings.Options,
             new WrapperOptions { Binary = true, EventLevel = "high" }, 1))
         {
             Assert.Equal("high", model.EventLevel);
@@ -344,13 +344,13 @@ public class WrapperTests
         using (WrapperModel model = Fit("hurdle", Settings.Options, new WrapperOptions { LogTransform = false }, 1))
         {
             Assert.NotEqual(plain.ToBytes(), model.ToBytes());
-            NamedArrays draws = model.Hurdle(Table(0, 10), 0.9, 3, true, 1);
+            NamedArrays draws = model.PredictHurdle(Table(0, 10), 0.9, 3, true, 1);
             Assert.Equal([10L, 100L], draws["predictive_draws"].Dims);
-            Assert.Equal(draws["predictive_draws"].Values, model.Hurdle(Table(0, 10), 0.9, 3, true, 4)["predictive_draws"].Values);
+            Assert.Equal(draws["predictive_draws"].Values, model.PredictHurdle(Table(0, 10), 0.9, 3, true, 4)["predictive_draws"].Values);
         }
         using (WrapperModel model = Fit("survival", Settings.Options, new WrapperOptions { NumTimePoints = 5 }, 1))
         {
-            Assert.Equal(5, model.Summary()["times"].Values.Length);
+            Assert.Equal(5, model.SummaryValues()["times"].Values.Length);
         }
     }
 }

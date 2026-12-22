@@ -11,7 +11,7 @@ use crate::{Matrix, Model, MulticlassModel, Options, PermutationTest, Response, 
 use bartmachine_sys as ffi;
 use std::sync::Arc;
 
-/// The settings of [`Model::convergence_diagnostics`], with R's defaults
+/// The settings of [`Model::bart_machine_convergence_diagnostics`], with R's defaults
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConvergenceOptions {
     /// The rows of the training data at which f(x) is checked: so many evenly spaced rows (R's `num_rows`, 50; 0: f(x) is not checked)
@@ -55,7 +55,7 @@ impl ConvergenceOptions {
     }
 }
 
-/// What [`Model::convergence_diagnostics`] and [`MulticlassModel::convergence_diagnostics`] give: R's `bart_machine_convergence_diagnostics()`, whose numbers are in
+/// What [`Model::bart_machine_convergence_diagnostics`] and [`MulticlassModel::bart_machine_convergence_diagnostics`] give: R's `bart_machine_convergence_diagnostics()`, whose numbers are in
 /// [`results`](ConvergenceDiagnostics::results) and whose `print()` is [`text`](ConvergenceDiagnostics::text) (and `Display`).
 pub struct ConvergenceDiagnostics {
     raw: RawResults,
@@ -151,9 +151,9 @@ fn diagnose(
 }
 
 impl MulticlassModel {
-    /// [`Model::convergence_diagnostics`] of a multiclass model: the number of leaves of every forest and the probability of every class at rows of the
+    /// [`Model::bart_machine_convergence_diagnostics`] of a multiclass model: the number of leaves of every forest and the probability of every class at rows of the
     /// training data. An error for a loaded model, which has no record of its chains.
-    pub fn convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
+    pub fn bart_machine_convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
         let table = optional_table(training)?;
         let o = options;
         diagnose(o, self.num_threads(), Some(self.shared()), |num_rows, rows, threads, out| unsafe {
@@ -180,7 +180,7 @@ impl Model {
     /// draws only.
     ///
     /// `training`: the training data, as the model does not keep them; needed only to check f(x) (`None` with `num_rows` 0).
-    pub fn convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
+    pub fn bart_machine_convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
         let table = optional_table(training)?;
         let o = options;
         diagnose(o, self.num_threads(), None, |num_rows, rows, threads, out| unsafe {
@@ -200,7 +200,7 @@ impl Model {
     }
 
     /// The leaf that each row of `data` reaches in every tree of every posterior sample, by its position in the tree from 0 (0 is the root; the `node` of
-    /// [`Model::node_table`]): element (i, g, m) at `i + num_rows * (g + num_samples * m)`. Two rows share a leaf where their numbers are equal, as
+    /// [`Model::extract_raw_node_data`]): element (i, g, m) at `i + num_rows * (g + num_samples * m)`. Two rows share a leaf where their numbers are equal, as
     /// R's `node_prediction_training_data_indices()` tells.
     pub fn leaves(&self, data: &Table<'_>) -> Result<Vec<i32>> {
         let table = RawTable::new(data)?;
@@ -212,7 +212,7 @@ impl Model {
     /// R's `node_prediction_training_data_indices()`: whether row s of `new_data` (`None`: the training data) and training row i reach the same
     /// leaf of tree m of sample g, element (s, g, m, i) at `s + n_star * (g + num_samples * (m + num_trees * i))`. [`Model::leaves`] tells the same
     /// in far less memory. `training`: the data the model was fitted to, which it does not keep.
-    pub fn same_leaf(&self, training: &Table<'_>, new_data: Option<&Table<'_>>) -> Result<Vec<bool>> {
+    pub fn node_prediction_training_data_indices(&self, training: &Table<'_>, new_data: Option<&Table<'_>>) -> Result<Vec<bool>> {
         let (t, new) = (RawTable::new(training)?, optional_table(new_data)?);
         let n_star = new_data.map_or(training.num_rows(), |d| d.num_rows());
         let size = self.cells(n_star)?.checked_mul(training.num_rows()).ok_or_else(|| Error::Invalid("the result is too large".into()))?;
@@ -221,33 +221,26 @@ impl Model {
         Ok(out.into_iter().map(|v| v != 0).collect())
     }
 
-    /// R's `get_projection_weights()` (without `regression_kludge`; with it, [`Model::scaled_projection_weights`]): a row per row of `new_data` (`None`: the training data) and a column per
-    /// training row, the average over the samples of the sum over the trees of 1 / (num_trees * the training rows in the leaf) for the training rows
-    /// in the leaf of the row. `training`: the data the model was fitted to.
-    pub fn projection_weights(&self, training: &Table<'_>, new_data: Option<&Table<'_>>) -> Result<Matrix<f64>> {
-        let (t, new) = (RawTable::new(training)?, optional_table(new_data)?);
-        let (n, n_star) = (training.num_rows(), new_data.map_or(training.num_rows(), |d| d.num_rows()));
-        let mut out = vec![0.0; n.checked_mul(n_star).ok_or_else(|| Error::Invalid("the result is too large".into()))?];
-        let threads = int("num_threads", self.num_threads())?;
-        check(unsafe { ffi::bart_projection_weights(self.raw(), t.as_ptr(), pointer_of(&new), threads, out.as_mut_ptr()) })?;
-        Ok(Matrix::from_columns(n_star, n, out))
-    }
-
-    /// [`projection_weights`](Model::projection_weights) with R's `regression_kludge = TRUE`: times the slope of the least-squares line of the
-    /// predictions at `new_data` on the averages of `y`, the response of the training data, with these weights (regression only)
-    pub fn scaled_projection_weights(&self, training: &Table<'_>, y: &[f64], new_data: Option<&Table<'_>>) -> Result<Matrix<f64>> {
-        if y.len() != training.num_rows() {
+    /// R's `get_projection_weights()`: a row per row of `new_data` (`None`: the training data) and a column per training row, the average over the samples of
+    /// the sum over the trees of 1 / (num_trees * the training rows in the leaf) for the training rows in the leaf of the row. `training`: the data the model
+    /// was fitted to. `y`: `None`, or the response of the training data for R's `regression_kludge = TRUE` (regression only), which multiplies the weights by
+    /// the slope of the least-squares line of the predictions at `new_data` on the averages of `y` with these weights.
+    pub fn get_projection_weights(&self, training: &Table<'_>, y: Option<&[f64]>, new_data: Option<&Table<'_>>) -> Result<Matrix<f64>> {
+        if let Some(y) = y.filter(|y| y.len() != training.num_rows()) {
             return invalid(format!("y has {} rows and the training data have {}", y.len(), training.num_rows()));
         }
         let (t, new) = (RawTable::new(training)?, optional_table(new_data)?);
         let (n, n_star) = (training.num_rows(), new_data.map_or(training.num_rows(), |d| d.num_rows()));
         let mut out = vec![0.0; n.checked_mul(n_star).ok_or_else(|| Error::Invalid("the result is too large".into()))?];
         let threads = int("num_threads", self.num_threads())?;
-        check(unsafe { ffi::bart_scaled_projection_weights(self.raw(), t.as_ptr(), y.as_ptr(), pointer_of(&new), threads, out.as_mut_ptr()) })?;
+        check(match y {
+            None => unsafe { ffi::bart_projection_weights(self.raw(), t.as_ptr(), pointer_of(&new), threads, out.as_mut_ptr()) },
+            Some(y) => unsafe { ffi::bart_scaled_projection_weights(self.raw(), t.as_ptr(), y.as_ptr(), pointer_of(&new), threads, out.as_mut_ptr()) },
+        })?;
         Ok(Matrix::from_columns(n_star, n, out))
     }
 
-    /// R's `extract_raw_node_data(model, g = sample + 1)` as a table: a row per node of every tree of posterior sample `sample` (from 0), the trees
+    /// R's `extract_raw_node_data(model, g + 1)` as a table: a row per node of every tree of posterior sample `g` (from 0, where R counts from 1), the trees
     /// in their order, each root first and the two daughters of a node next to each other. Every index counts from 0, as Rust does. Its columns,
     /// of one number per row (NaN: none): `tree` (from 0), `node` (the position in the tree, 0 for the root), `depth` (0 at the root: a count, not an
     /// index), `is_leaf`, `left` (the position of the left daughter; the right one is next; NaN for a leaf), `split_feature`
@@ -255,9 +248,9 @@ impl Model {
     /// rows in the node), `y_avg` (with the option `keep_leaf_y_avg`), `posterior_mean` and `posterior_variance` of a leaf value.
     ///
     /// `training`: the data the model was fitted to, for the numbers of records and the posterior moments; `None` leaves them NaN.
-    pub fn node_table(&self, training: Option<&Table<'_>>, sample: usize) -> Result<Results> {
+    pub fn extract_raw_node_data(&self, training: Option<&Table<'_>>, g: usize) -> Result<Results> {
         let table = optional_table(training)?;
-        let g = int("sample", sample)?;
+        let g = int("g", g)?;
         results(|out| unsafe { ffi::bart_node_table(self.raw(), pointer_of(&table), g, out) })
     }
 
@@ -271,7 +264,7 @@ impl Model {
 /// The model matrix that the trees of a model of `data` would split on, as R's `dummify_data()` with `options` `None`: the names of its columns
 /// and a column for each, the numeric columns, an indicator per level of each factor and, with `use_missing_data` and `missing_indicators` in
 /// `options`, those of missing values. NaN where a value is missing.
-pub fn model_matrix(data: &Table<'_>, options: Option<&Options>) -> Result<(Vec<String>, Matrix<f64>)> {
+pub fn dummify_data(data: &Table<'_>, options: Option<&Options>) -> Result<(Vec<String>, Matrix<f64>)> {
     let defaults = Options::new();
     let o = RawOptions::new(options.unwrap_or(&defaults), data, false)?;
     let table = RawTable::new(data)?;
@@ -283,7 +276,7 @@ pub fn model_matrix(data: &Table<'_>, options: Option<&Options>) -> Result<(Vec<
     Ok((names, Matrix::from_columns(rows, out.len() / rows.max(1), out)))
 }
 
-/// The residuals of the least-squares regression of `y` on [`model_matrix`] of `data`, which R's `linearity_test(X = data, y = y)` models; NaN for
+/// The residuals of the least-squares regression of `y` on [`dummify_data`] of `data`, which R's `linearity_test(X = data, y = y)` models; NaN for
 /// the rows with missing values, which the regression leaves out
 pub fn ols_residuals(data: &Table<'_>, y: &[f64]) -> Result<Vec<f64>> {
     if y.len() != data.num_rows() {
@@ -303,24 +296,15 @@ pub fn permutation_stop_after(stop_alpha: f64, num_permutations: usize) -> Resul
     Ok(out as usize)
 }
 
-impl Options {
-    /// [`Options::permutation_test`] with R's `stop_alpha` (of `cov_importance_test()`): it stops as soon as its p-value must be above
-    /// `stop_alpha` (the sequential p-value of Besag and Clifford 1991), so `permuted_fits` holds the permutations done, and the p-value is
-    /// (b + 1) / (permutations done + 1). The numbers are R's.
-    pub fn permutation_test_with_stop<'y>(
-        &self,
-        data: &Table<'_>,
-        response: impl Into<Response<'y>>,
-        columns: &[&str],
-        num_permutations: usize,
-        stop_alpha: f64,
-    ) -> Result<PermutationTest> {
-        self.run().permutation_test_with_stop(data, response, columns, num_permutations, stop_alpha)
-    }
+/// 0, never to stop, for `None`
+fn stop_after_of(stop_alpha: Option<f64>, num_permutations: usize) -> Result<usize> {
+    stop_alpha.map_or(Ok(0), |alpha| permutation_stop_after(alpha, num_permutations))
+}
 
+impl Options {
     /// R's `linearity_test(X = data, y = y)`: a model of the residuals of the least-squares regression of `y` on the data ([`ols_residuals`]),
     /// whose fit is compared with that of `num_permutations` models of null draws; it is better than theirs if `y` is not linear in the data. `y`
-    /// is the response, not the residuals; no value of `data` may be missing. `stop_alpha`: as [`Options::permutation_test_with_stop`], `None`
+    /// is the response, not the residuals; no value of `data` may be missing. `stop_alpha`: as of [`Options::cov_importance_test`], `None`
     /// for no stop.
     ///
     /// The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its
@@ -336,26 +320,11 @@ impl Options {
 }
 
 impl Run<'_> {
-    pub fn permutation_test_with_stop<'y>(
-        &mut self,
-        data: &Table<'_>,
-        response: impl Into<Response<'y>>,
-        columns: &[&str],
-        num_permutations: usize,
-        stop_alpha: f64,
-    ) -> Result<PermutationTest> {
-        let stop_after = permutation_stop_after(stop_alpha, num_permutations)?;
-        self.permutation_test_stopping(data, response, columns, num_permutations, stop_after)
-    }
-
     pub fn linearity_test(&mut self, data: &Table<'_>, y: &[f64], num_permutations: usize, stop_alpha: Option<f64>) -> Result<PermutationTest> {
         if y.len() != data.num_rows() {
             return invalid(format!("y has {} rows and the data have {}", y.len(), data.num_rows()));
         }
-        let stop_after = match stop_alpha {
-            Some(alpha) => permutation_stop_after(alpha, num_permutations)?,
-            None => 0,
-        };
+        let stop_after = stop_after_of(stop_alpha, num_permutations)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, false)?;
         let mut test = PermutationTest { fit: 0.0, permuted_fits: vec![0.0; num_permutations], p_value: 0.0 };
@@ -381,18 +350,19 @@ impl Run<'_> {
         Ok(test)
     }
 
-    fn permutation_test_stopping<'y>(
+    pub fn cov_importance_test<'y>(
         &mut self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
-        columns: &[&str],
+        covariates: &[&str],
         num_permutations: usize,
-        stop_after: usize,
+        stop_alpha: Option<f64>,
     ) -> Result<PermutationTest> {
+        let stop_after = stop_after_of(stop_alpha, num_permutations)?;
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let columns = columns.iter().map(|name| data.position(name)).collect::<Result<Vec<i32>>>()?;
+        let columns = covariates.iter().map(|name| data.position(name)).collect::<Result<Vec<i32>>>()?;
         let mut test = PermutationTest { fit: 0.0, permuted_fits: vec![0.0; num_permutations], p_value: 0.0 };
         let (n, stop) = (int("num_permutations", num_permutations)?, int("stop_after", stop_after)?);
         let mut done = 0;

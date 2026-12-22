@@ -25,26 +25,26 @@ public class ConvergenceTests
         var r = new Reference(kind);
         using (BartModel model = r.Fit(1))
         {
-            Same(r, "fit", model.ConvergenceDiagnostics(r.Data, numThreads: 2));
+            Same(r, "fit", model.BartMachineConvergenceDiagnostics(r.Data, numThreads: 2));
             if (kind == "regression")
             {
-                Same(r, "rows", model.ConvergenceDiagnostics(r.Data, new ConvergenceOptions
+                Same(r, "rows", model.BartMachineConvergenceDiagnostics(r.Data, new ConvergenceOptions
                 {
                     Rows = [4, 0, 59, 21, 36], RhatThreshold = 1.05, GewekeFrac1 = 0.2, GewekeFrac2 = 0.4, GewekeZThreshold = 1, MaxRowsShown = 1,
                 }, 1));
-                using BartModel three = BartModel.Fit(r.Data, r.Response, r.Options with { NumChains = 3, Thin = 2, DispersedStarts = true }, 2);
-                Same(r, "uneven", three.ConvergenceDiagnostics(r.Data, new ConvergenceOptions { NumRows = 7 }, 1));
+                using BartModel three = Bart.BartMachine(r.Data, r.Response, r.Options with { NumChains = 3, Thin = 2, DispersedStarts = true }, 2);
+                Same(r, "uneven", three.BartMachineConvergenceDiagnostics(r.Data, new ConvergenceOptions { NumRows = 7 }, 1));
             }
-            ConvergenceDiagnostics first = model.ConvergenceDiagnostics(r.Data, new ConvergenceOptions { Rows = [0, 59] }, 1);
+            ConvergenceDiagnostics first = model.BartMachineConvergenceDiagnostics(r.Data, new ConvergenceOptions { Rows = [0, 59] }, 1);
             int firstF = Array.IndexOf(first.Values.Vector("quantity"), 3.0);
             Assert.Equal(0, first.Values.Vector("row")[firstF]); // rows count from 0: the first training row is row 0
             Assert.Equal(59, first.Values.Vector("row")[firstF + 1]);
             Assert.Equal([0.0, 59.0], first.Values.Vector("rows"));
             Assert.Equal(0, first.Values.Vector("chains_f").Min());
-            Assert.Throws<ArgumentException>(() => model.ConvergenceDiagnostics(r.Data, new ConvergenceOptions { Rows = [60] }, 1));
-            Assert.Throws<ArgumentException>(() => model.ConvergenceDiagnostics(r.Data, new ConvergenceOptions { Rows = [-1] }, 1));
+            Assert.Throws<ArgumentException>(() => model.BartMachineConvergenceDiagnostics(r.Data, new ConvergenceOptions { Rows = [60] }, 1));
+            Assert.Throws<ArgumentException>(() => model.BartMachineConvergenceDiagnostics(r.Data, new ConvergenceOptions { Rows = [-1] }, 1));
         }
-        using BartModel loaded = BartModel.Load(Path.Combine(r.Folder, "model.bart"));
-        Same(r, "loaded", loaded.ConvergenceDiagnostics());
+        using BartModel loaded = (BartModel)Bart.BartMachineLoad(Path.Combine(r.Folder, "model.bart"));
+        Same(r, "loaded", loaded.BartMachineConvergenceDiagnostics());
     }
 }

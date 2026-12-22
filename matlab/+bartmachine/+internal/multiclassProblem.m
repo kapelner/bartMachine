@@ -1,18 +1,18 @@
 function [columns, codes, texts, labels, engine, m, call] = multiclassProblem(X, y, arguments, own)
 % What the functions that build multiclass models share: the data, the classes of the rows (from 0) with their texts and labels, the options of the
 % engine and those of the method (m), as the MEX file takes them. own: the calling function's options, a struct with their names and defaults.
-names = {'Method', 'ClassOrder', 'ReferenceClass', 'GammaVariance', 'PhiDf', 'PhiScale', 'NumMc', 'Classification'};
+names = {'MulticlassMethod', 'ClassOrder', 'ReferenceClass', 'GammaVariance', 'PhiDf', 'PhiScale', 'NumMc', 'Classification'};
 for i = 1:numel(names), own.(names{i}) = []; end
 [columns, engine, call] = bartmachine.internal.wrapperProblem(X, arguments, own);
 [codes, labels] = bartmachine.internal.classCodes(y);
 if numel(labels) < 3
-    bartmachine.internal.fail('a multiclass model needs at least 3 classes, and y has %d: use bartmachine.fit for 2', numel(labels));
+    bartmachine.internal.fail('a multiclass model needs at least 3 classes, and y has %d: use bartmachine.bartMachine for 2', numel(labels));
 end
 methods = {'sequential', 'probit_independent', 'probit'};
 m = struct();
-if ~isempty(call.Method)
-    which = find(strcmp(char(call.Method), methods), 1);
-    if isempty(which), bartmachine.internal.fail('Method must be ''sequential'', ''probit_independent'' or ''probit'''); end
+if ~isempty(call.MulticlassMethod)
+    which = find(strcmp(char(call.MulticlassMethod), methods), 1);
+    if isempty(which), bartmachine.internal.fail('MulticlassMethod must be ''sequential'', ''probit_independent'' or ''probit'''); end
     m.method = which - 1;
 end
 if ~isempty(call.ClassOrder), m.class_order = classCode(call.ClassOrder, labels) - 1; end

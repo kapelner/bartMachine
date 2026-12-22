@@ -141,7 +141,7 @@ func said(t *testing.T, f func() error) (out, err string) {
 
 func studyGrid(regression bool) *CVOptions {
 	cv := DefaultCVOptions()
-	cv.NumTreesCVs, cv.KCVs, cv.Folds = []int{5, 10}, []float64{2, 3}, Folds{Num: 3}
+	cv.NumTreesCVs, cv.KCVs, cv.Folds = []int{5, 10}, []float64{2, 3}, Folds{KFolds: 3}
 	if regression {
 		cv.NuQCVs = [][2]float64{{3, 0.9}, {10, 0.75}}
 	}
@@ -165,7 +165,7 @@ func testStudy(t *testing.T, kind string) {
 		chains, threads int
 	}{{"k_fold", 2, 1}, {"k_fold", 2, 3}, {"k_fold_one_chain", 0, 2}} {
 		o := with(func(o *Options) { o.NumChains, o.NumThreads = c.chains, c.threads })
-		cv := must(CrossValidate(background, x, y, o, nil, Folds{Num: 5}))(t)
+		cv := must(KFoldCv(background, x, y, o, nil, Folds{KFolds: 5}))(t)
 		r.same(c.name+".y_hat", cv.Data...)
 		r.same(c.name+".folds", from1(cv.Folds)...)
 		if regression {
@@ -195,7 +195,7 @@ func testStudy(t *testing.T, kind string) {
 			t.Error(cv.Best, cv.Points)
 		}
 	}
-	cv := must(CrossValidateWith(background, x, y, opts, []GridPoint{{NumTrees: 1}, {NumTrees: 10}}, Folds{Num: 3}, LogLoss, 0.5))(t)
+	cv := must(KFoldCvWith(background, x, y, opts, []GridPoint{{NumTrees: 1}, {NumTrees: 10}}, Folds{KFolds: 3}, LogLoss, 0.5))(t)
 	if smallest := slices.Index(cv.OOSError, slices.Min(cv.OOSError)); cv.Best != smallest {
 		t.Error(cv.Best, cv.OOSError)
 	}
@@ -214,7 +214,7 @@ func testStudy(t *testing.T, kind string) {
 			more(cv)
 			cv.CVChainShare = 0.5
 			if !regression {
-				cv.Loss = LogLoss
+				cv.LossFunction = LogLoss
 			}
 		},
 		"random": search(RandomSearch), "halving": search(HalvingSearch), "bayesopt": search(BayesoptSearch),
@@ -225,7 +225,7 @@ func testStudy(t *testing.T, kind string) {
 		o := with(func(o *Options) {
 			o.Progress = func(share float64) error { shares = append(shares, share); return nil }
 		})
-		fit := must(FitCV(background, x, y, o, cv))(t)
+		fit := must(BartMachineCV(background, x, y, o, cv))(t)
 		r.cv(name, fit.CVResults, must(fit.Model.Predict(background, first))(t))
 		if (fit.CVTrials != nil) != (cv.Search != GridSearch) || float64(fit.Model.NumTrees()) != fit.CVStats.Values("num_trees")[0] {
 			t.Error(name, fit.CVTrials, fit.Model)
@@ -239,25 +239,25 @@ func testStudy(t *testing.T, kind string) {
 		t.Helper()
 		cv := DefaultCVOptions()
 		change(cv)
-		_, err := FitCV(background, x, y, opts, cv)
+		_, err := BartMachineCV(background, x, y, opts, cv)
 		wantError(t, err, part)
 	}
 	refused("search_budget", func(cv *CVOptions) { cv.SearchBudget = 3 })
-	refused("num_folds", func(cv *CVOptions) { cv.Folds.Num = 1 })
-	refused("one fold per row", func(cv *CVOptions) { cv.Folds.Of = []int32{0, 1} })
+	refused("num_folds", func(cv *CVOptions) { cv.Folds.KFolds = 1 })
+	refused("one fold per row", func(cv *CVOptions) { cv.Folds.FoldsVec = []int32{0, 1} })
 	if !regression {
 		refused("regression only", func(cv *CVOptions) { cv.NuQCVs = [][2]float64{{3, 0.9}} })
 	}
 	enough := errors.New("enough")
 	stop := with(func(o *Options) { o.Progress = func(float64) error { return enough } })
-	if fit, err := FitCV(background, x, y, stop, studyGrid(regression)); !errors.Is(err, enough) || fit != nil {
+	if fit, err := BartMachineCV(background, x, y, stop, studyGrid(regression)); !errors.Is(err, enough) || fit != nil {
 		t.Error(fit, err)
 	}
 
 	// var_selection_by_permute_cv()
 	selection := DefaultSelectionCV()
-	selection.Folds.Num, selection.NumReplicates, selection.NumPermutations, selection.NumTrees, selection.NumTreesFinal = 3, 2, 39, 10, 10
-	s := must(SelectVariablesCV(background, x, y, opts, selection))(t)
+	selection.Folds.KFolds, selection.NumReplicates, selection.NumPermutations, selection.NumTrees, selection.NumTreesFinal = 3, 2, 39, 10, 10
+	s := must(VarSelectionByPermuteCv(background, x, y, opts, selection))(t)
 	r.same("selection.error_by_method", s.ErrorByMethod.Data...)
 	rule := slices.Index([]string{"local", "global_max", "global_se"}, s.BestMethod)
 	r.same("selection.best_method", float64(rule))
@@ -271,25 +271,25 @@ func testStudy(t *testing.T, kind string) {
 	}
 
 	// what is in the model
-	m := must(Fit(background, x, y, opts))(t)
+	m := must(BartMachine(background, x, y, opts))(t)
 	defer m.Close()
 	var counts []float64
-	for _, c := range must(m.TreeCounts())(t).Data {
+	for _, c := range must(m.GetVarCountsOverChain(CountTrees))(t).Data {
 		counts = append(counts, float64(c))
 	}
 	r.same("tree_counts", counts...)
-	r.same("tree_shares", must(m.TreeInclusionProportions())(t)...)
-	r.same("split_shares", must(m.InclusionProportions())(t)...)
+	r.same("tree_shares", must(m.GetVarPropsOverChain(CountTrees))(t)...)
+	r.same("split_shares", must(m.GetVarPropsOverChain(CountSplits))(t)...)
 	r.same("split_probs", must(m.SplitProbabilities())(t)...)
 	concentrations := must(m.SplitConcentrations())(t)
 	r.same("split_concentrations", concentrations.Data...)
 	if concentrations.Rows != m.NumIterations()+1 || concentrations.Cols != 2 {
 		t.Error(concentrations.Dims())
 	}
-	weights, err := m.ScaledProjectionWeights(background, x, y.y, first)
+	weights, err := m.GetProjectionWeights(background, x, y.y, first)
 	if regression {
 		r.near("scaled_weights", must(weights, err)(t).Data, 1e-10)
-		_, err = m.ScaledProjectionWeights(background, x, y.y[1:], nil)
+		_, err = m.GetProjectionWeights(background, x, y.y[1:], nil)
 		wantError(t, err, "rows")
 	} else {
 		wantError(t, err, "regression")
@@ -303,7 +303,7 @@ func testStudy(t *testing.T, kind string) {
 	wantError(t, err, "loaded")
 	_, err = loaded.SplitConcentrations()
 	wantError(t, err, "loaded")
-	uniform := must(Fit(background, x, y, with(func(o *Options) { o.Sparse = false })))(t)
+	uniform := must(BartMachine(background, x, y, with(func(o *Options) { o.Sparse = false })))(t)
 	defer uniform.Close()
 	_, err = uniform.SplitProbabilities()
 	wantError(t, err, "sparse")
@@ -317,7 +317,7 @@ func testStudy(t *testing.T, kind string) {
 	}
 	fit := func(change func(o *Options)) func() error {
 		return func() error {
-			m, err := Fit(background, x, y, with(change))
+			m, err := BartMachine(background, x, y, with(change))
 			if err == nil {
 				m.Close()
 			}
@@ -349,7 +349,7 @@ func testStudy(t *testing.T, kind string) {
 		return func() error {
 			cv := studyGrid(regression)
 			change(cv)
-			fit, err := FitCV(background, x, y, with(func(o *Options) { o.Verbose = verbose }), cv)
+			fit, err := BartMachineCV(background, x, y, with(func(o *Options) { o.Verbose = verbose }), cv)
 			if err == nil {
 				chosen = fit.CVStats
 				fit.Model.Close()
@@ -376,9 +376,9 @@ func testStudy(t *testing.T, kind string) {
 	quiet("predict", predict(new3))
 	m.SetVerbose(true)
 	for name, f := range map[string]func() error{
-		"Predict": predict(new3), "Posterior": func() error { _, err := m.Posterior(background, new3); return err },
-		"CredibleIntervals": func() error { _, err := m.CredibleIntervals(background, new3, 0.9); return err },
-		"AveragePrediction": func() error { _, err := AveragePrediction(background, []*Model{m, m}, new3); return err },
+		"Predict": predict(new3), "Posterior": func() error { _, err := m.BartMachineGetPosterior(background, new3); return err },
+		"CredibleIntervals":     func() error { _, err := m.CalcCredibleIntervals(background, new3, 0.9); return err },
+		"PredictBartMachineArr": func() error { _, err := PredictBartMachineArr(background, []*Model{m, m}, new3); return err },
 	} {
 		out, err := said(t, f)
 		sameText(t, name, err, texts[kind+".new_data"])
@@ -422,14 +422,14 @@ func TestMessagesOfFewRowsAndPermutations(t *testing.T) {
 			want = texts["permutations.10_0.05"]
 		}
 		for name, f := range map[string]func() error{
-			"SelectVariables": func() error {
-				_, err := SelectVariables(background, x, y, opts, Selection{NumReplicates: 1, NumPermutations: 10, NumTrees: 3, Alpha: 0.05})
+			"VarSelectionByPermute": func() error {
+				_, err := VarSelectionByPermute(background, x, y, opts, Selection{NumReplicates: 1, NumPermutations: 10, NumTrees: 3, Alpha: 0.05})
 				return err
 			},
-			"SelectVariablesCV": func() error {
+			"VarSelectionByPermuteCv": func() error {
 				s := DefaultSelectionCV()
-				s.Folds.Num, s.NumReplicates, s.NumPermutations, s.NumTrees, s.NumTreesFinal = 2, 1, 10, 3, 3
-				_, err := SelectVariablesCV(background, x, y, opts, s)
+				s.Folds.KFolds, s.NumReplicates, s.NumPermutations, s.NumTrees, s.NumTreesFinal = 2, 1, 10, 3, 3
+				_, err := VarSelectionByPermuteCv(background, x, y, opts, s)
 				return err
 			},
 		} {
@@ -445,10 +445,10 @@ func TestStudiesOfMulticlassAreRs(t *testing.T) {
 	x, first, labels := multiclassTable(t, d, len(d["x1"])), multiclassTable(t, d, 9), d["y"]
 	for _, method := range multiclassMethods {
 		opts, m := multiclassOptions(t, 2, method)
-		model := must(FitMulticlass(background, x, labels, opts, m))(t)
+		model := must(BartMachineMulticlass(background, x, labels, opts, m))(t)
 		c := DefaultConvergenceOptions()
 		c.NumRows = 4
-		diagnostics := must(model.ConvergenceDiagnostics(background, x, c))(t)
+		diagnostics := must(model.BartMachineConvergenceDiagnostics(background, x, c))(t)
 		for _, what := range r.of("convergence_" + method) {
 			values := slices.Clone(diagnostics.Results.Values(what))
 			if what == "row" { // from 0 here
@@ -469,23 +469,26 @@ func TestStudiesOfMulticlassAreRs(t *testing.T) {
 		if err := loaded.UnmarshalBinary(must(model.MarshalBinary())(t)); err != nil {
 			t.Fatal(err)
 		}
-		_, err := loaded.ConvergenceDiagnostics(background, x, c)
+		_, err := loaded.BartMachineConvergenceDiagnostics(background, x, c)
 		wantError(t, err, "no record")
 		loaded.Close()
 		model.Close()
-		if _, err := model.ConvergenceDiagnostics(background, x, c); !errors.Is(err, ErrClosed) {
+		if _, err := model.BartMachineConvergenceDiagnostics(background, x, c); !errors.Is(err, ErrClosed) {
 			t.Error(err)
 		}
 	}
 	cv := DefaultCVOptions()
-	cv.NumTreesCVs, cv.KCVs, cv.Folds = []int{5, 10}, []float64{1, 2}, Folds{Num: 3}
+	cv.NumTreesCVs, cv.KCVs, cv.Folds = []int{5, 10}, []float64{1, 2}, Folds{KFolds: 3}
 	for _, threads := range []int{1, 3} {
 		opts, _ := multiclassOptions(t, threads, "")
 		opts.Verbose = true
 		var fit *MulticlassCVFit
-		out, _ := said(t, func() (err error) { fit, err = FitMulticlassCV(background, x, labels, opts, nil, cv); return err })
+		out, _ := said(t, func() (err error) {
+			fit, err = BartMachineMulticlassCV(background, x, labels, opts, nil, cv)
+			return err
+		})
 		sameText(t, "cv", out, texts["multiclass.cv"]+"\n"+texts["multiclass.fit"])
-		r.cv("cv", fit.CVResults, must(fit.Model.Probabilities(background, first))(t).Data)
+		r.cv("cv", fit.CVResults, must(fit.Model.Predict(background, first))(t).Data)
 		if fit.CVTrials != nil {
 			t.Error(fit.CVTrials)
 		}
@@ -494,7 +497,7 @@ func TestStudiesOfMulticlassAreRs(t *testing.T) {
 	opts, _ := multiclassOptions(t, 2, "")
 	small := *cv
 	small.NumTreesCVs, small.KCVs = []int{5}, []float64{2}
-	model, _, err := FitClassesCV(background, x, labels, opts, &small)
+	model, _, err := BartMachineClassesCV(background, x, labels, opts, &small)
 	if _, ok := model.(*MulticlassModel); !ok || err != nil {
 		t.Error(model, err)
 	}
@@ -504,21 +507,21 @@ func TestStudiesOfMulticlassAreRs(t *testing.T) {
 			two[i] = l
 		}
 	}
-	model, tried, err := FitClassesCV(background, x, two, opts, &small)
+	model, tried, err := BartMachineClassesCV(background, x, two, opts, &small)
 	if _, ok := model.(*Model); !ok || err != nil || len(tried.Folds) != len(two) {
 		t.Error(model, err)
 	}
 	searching := *cv
 	searching.Search = RandomSearch
-	_, err = FitMulticlassCV(background, x, labels, opts, nil, &searching)
+	_, err = BartMachineMulticlassCV(background, x, labels, opts, nil, &searching)
 	wantError(t, err, "grid")
 	enough := errors.New("enough")
 	opts.Progress = func(float64) error { return enough }
-	if fit, err := FitMulticlassCV(background, x, labels, opts, nil, cv); !errors.Is(err, enough) || fit != nil {
+	if fit, err := BartMachineMulticlassCV(background, x, labels, opts, nil, cv); !errors.Is(err, enough) || fit != nil {
 		t.Error(fit, err)
 	}
 	opts.Progress, opts.Verbose, opts.NumTrees, opts.NumSamples = nil, true, 5, 10
-	out, _ := said(t, func() error { _, err := FitMulticlass(background, x, labels, opts, nil); return err })
+	out, _ := said(t, func() error { _, err := BartMachineMulticlass(background, x, labels, opts, nil); return err })
 	sameText(t, "fit", out, texts["multiclass.fit"])
 	r.nothingIsLeft()
 }
@@ -533,10 +536,10 @@ func TestWrapperModelsWarnOfNewFeatures(t *testing.T) {
 	opts.NumSamples = 20
 	w := DefaultWrapperOptions()
 	w.Propensity = PropensityNone
-	m := must(FitCausal(background, x, treatment, y.y, opts, w))(t)
+	m := must(BartMachineCausal(background, x, treatment, y.y, opts, w))(t)
 	defer m.Close()
 	new1 := NewTable().Numbers("x1", []float64{1}).Numbers("x2", []float64{1}).Factor("group", []string{"violet"}).Numbers("extra", []float64{1})
-	predict := func() error { _, err := m.CausalEffects(background, new1, nil, 0.95); return err }
+	predict := func() error { _, err := m.PredictCausal(background, new1, nil, 0.95); return err }
 	if out, err := said(t, predict); out+err != "" {
 		t.Error(out, err)
 	}

@@ -1,7 +1,7 @@
 package io.github.kapelner.bartmachine;
 
 /**
- * The result of {@link Bart#fitCv}, R's {@code bartMachineCV()}: the model of all rows with the best setting, and what the cross-validation found.
+ * The result of {@link Bart#bartMachineClassesCV}, R's {@code bartMachineCV()}: the model of all rows with the best setting, and what the cross-validation found.
  *
  * @param <M> the kind of model
  * @param model the model, one like any other

@@ -24,7 +24,7 @@ commit, with a clean `git status`.
 
 2. Try the release: start `release-stata.yml` by hand on the release commit (`gh workflow run release-stata.yml --ref <branch>`). It builds the plugin for
    the four platforms, runs `stata/tests` with each, and publishes nothing. Download its artifact `stata-net`, the folder users will install from,
-   and install it in a Stata: `net install bartmachine, from("<that folder>") replace`, `bartmachine, setup`, `do bartmachine_example.do`.
+   and install it in a Stata: `net install bartmachine, from("<that folder>") replace`, `bart_machine_build_info`, `do bartmachine_example.do`.
 3. Tag and push. The prefix `stata-` keeps the tag apart from the R package's `v...` tags.
 
    ```sh
@@ -35,7 +35,7 @@ commit, with a clean `git status`.
 
    The workflow runs again and, as it was started by a tag, puts the folder on the branch `stata-net` (one commit, the latest release only) and, as a
    zip, on a GitHub release.
-4. In a Stata: `net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace`, then `bartmachine, setup`.
+4. In a Stata: `net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace`, then `bart_machine_build_info`.
 5. First release only: register on Statalist (see "Accounts").
 6. Announce the beta on Statalist and in the repository's README, with the install commands of "The commands users get" (see "Announcing the
    beta").
@@ -160,7 +160,7 @@ In Stata:
 ```stata
 net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace
 net get bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/")
-bartmachine, setup
+bart_machine_build_info
 ```
 
 `net install pkgname [, all replace force from(directory_or_url)]` and `net get` are from
@@ -183,7 +183,7 @@ Nobody reviews a `net install` from GitHub, and in this beta not even the author
    - the statement "this beta runs in StataNow 19.5 MP on Linux, where its test suite passes; it has not yet been tried in Stata 14 to 18, on
      Windows or on macOS";
    - the install steps, in CODE delimiters: the lines of "The commands users get";
-   - what a tester is asked to do: install, run `bartmachine, setup` and `bartmachine_example.do`, and report the log, the Stata version and
+   - what a tester is asked to do: install, run `bart_machine_build_info` and `bartmachine_example.do`, and report the log, the Stata version and
      edition and the operating system;
    - where reports go: https://github.com/kapelner/bartMachine/issues.
 

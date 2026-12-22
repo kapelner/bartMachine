@@ -344,7 +344,7 @@ and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn
 important *a priori*. A default model:
 
 ```go
-bartMachine, err := bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 0, onFourThreads))
+bartMachine, err := bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 0, onFourThreads))
 if err != nil {
 	panic(err)
 }
@@ -405,14 +405,14 @@ above 1.01 suggest that the chains have not converged to the same distribution (
 of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
 relies on the normality of the noise, such as prediction intervals.
 
-Out-of-sample statistics show how much a model overfits. `CrossValidate` gives the out-of-fold predictions of $k$-fold cross-validation; R's
+Out-of-sample statistics show how much a model overfits. `KFoldCv` gives the out-of-fold predictions of $k$-fold cross-validation; R's
 `k_fold_cv` adds the errors, which `ErrorsOfRegression` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of
 the folds have one chain each, as in R:
 
 <!-- helper -->
 ```go
 func KFoldCV(ctx context.Context, x *bartmachine.Table, y []float64, o *bartmachine.Options, kFolds int) string {
-	yHat := Must(bartmachine.CrossValidate(ctx, x, bartmachine.Values(y), o, nil, bartmachine.Folds{Num: kFolds}))
+	yHat := Must(bartmachine.KFoldCv(ctx, x, bartmachine.Values(y), o, nil, bartmachine.Folds{KFolds: kFolds}))
 	e := Must(bartmachine.ErrorsOfRegression(y, yHat.Col(0))) // as R's k_fold_cv computes them
 	return fmt.Sprintf("L1_err %v\nL2_err %v\nrmse %v\nPseudoRsq %v", R7(e.L1), R7(e.L2), R7(e.RMSE), R7(e.PseudoRsq))
 }
@@ -432,11 +432,11 @@ PseudoRsq 0.9141678
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
 
 How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
-5,000 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `RMSEOfNumTrees`; this page does
+5,000 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `RmseByNumTrees`; this page does
 not run it:
 
 ```go,ignore
-rmses, err := bartmachine.RMSEOfNumTrees(ctx, x, bartmachine.Values(y), options(1, 4),
+rmses, err := bartmachine.RmseByNumTrees(ctx, x, bartmachine.Values(y), options(1, 4),
 	[]int{5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000}, 200, 0.3)
 figure, err := rmses.Plot()
 ```
@@ -445,7 +445,7 @@ In R's figure the error falls quickly up to about $m = 50$ and only slowly after
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `CrossValidate` takes the points of the
+default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `KFoldCv` takes the points of the
 grid; the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the first point. The models of the folds have one
 chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose draws are reweighted by the ratio of the
 priors of $\sigma^2$, as in R:
@@ -470,7 +470,7 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 			}
 		}
 	}
-	cv := Must(bartmachine.CrossValidate(ctx, x, bartmachine.Values(y), o(1), grid, bartmachine.Folds{Num: 5}))
+	cv := Must(bartmachine.KFoldCv(ctx, x, bartmachine.Values(y), o(1), grid, bartmachine.Folds{KFolds: 5}))
 	out := CV{Grid: grid}
 	best := 0
 	for g := range grid {
@@ -482,7 +482,7 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 	out.Best = grid[best]
 	final := o(4)
 	final.K, final.Nu, final.Q, final.Alpha, final.NumTrees = out.Best.K, out.Best.Nu, out.Best.Q, out.Best.Alpha, out.Best.NumTrees
-	out.Model = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), final))
+	out.Model = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), final))
 	return out
 }
 ```
@@ -637,14 +637,11 @@ draw:
 
 ```go
 model := bartMachineCV.Model
-figure, err = model.PlotSigSqs()
-SavePNG("sigsqs.png", figure, err, 800, 600)
-figure, err = model.PlotAcceptance()
-SavePNG("acceptance.png", figure, err, 800, 600)
-figure, err = model.PlotTreeNumNodes()
-SavePNG("tree_num_nodes.png", figure, err, 800, 600)
-figure, err = model.PlotTreeDepths()
-SavePNG("tree_depths.png", figure, err, 800, 600)
+plots := Must(model.PlotConvergenceDiagnostics())
+SavePNG("sigsqs.png", plots.Sigsqs, nil, 800, 600)
+SavePNG("acceptance.png", plots.MhAcceptance, nil, 800, 600)
+SavePNG("tree_num_nodes.png", plots.NumNodes, nil, 800, 600)
+SavePNG("tree_depths.png", plots.TreeDepths, nil, 800, 600)
 ```
 
 ![sigma^2 by iteration](vignette/sigsqs.png) ![Acceptance by iteration](vignette/acceptance.png) ![Average number of
@@ -667,7 +664,7 @@ rank-normalized split $\hat{R}$ and the bulk and tail effective sample sizes (Ve
 friedman := ReadCSV(filepath.Join(data, "friedman_chains.csv"))
 xFr, yFr := friedman.Without("y").Table(), friedman.Column("y").Numbers
 dispersed := func(o *bartmachine.Options) { o.DispersedStarts = true }
-bartMachineFr := Must(bartmachine.Fit(ctx, xFr, bartmachine.Values(yFr), options(1, 4, dispersed)))
+bartMachineFr := Must(bartmachine.BartMachine(ctx, xFr, bartmachine.Values(yFr), options(1, 4, dispersed)))
 c := Must(bartMachineFr.Convergence())
 fmt.Printf("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n", c.RHat, c.ESSBulk, c.ESSTail)
 ```
@@ -676,13 +673,13 @@ sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
 <!-- R: 1146 -->
 
-`ConvergenceDiagnostics`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each iteration
+`BartMachineConvergenceDiagnostics`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each iteration
 and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep), and for each
 quantity the largest Geweke $|z|$ over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the mean of its
 last 50%, and so works even with a single chain. Its text is R's `print()` of them:
 
 ```go
-diagnosticsFr := Must(bartMachineFr.ConvergenceDiagnostics(ctx, xFr, nil))
+diagnosticsFr := Must(bartMachineFr.BartMachineConvergenceDiagnostics(ctx, xFr, nil))
 fmt.Print(diagnosticsFr.Text)
 ```
 ```text
@@ -704,8 +701,7 @@ above 1.01 at the default chain lengths. A longer burn-in and longer chains are 
 descent in the first chain:
 
 ```go
-figure, err = bartMachineFr.PlotSigSqs()
-SavePNG("sigsqs_friedman.png", figure, err, 800, 600)
+SavePNG("sigsqs_friedman.png", Must(bartMachineFr.PlotConvergenceDiagnostics("sigsqs")).Sigsqs, nil, 800, 600)
 ```
 
 ![sigma^2 by iteration, four chains from dispersed starts](vignette/sigsqs_friedman.png)
@@ -716,7 +712,7 @@ trees and the prediction time do not change:
 
 ```go
 thinned := func(o *bartmachine.Options) { o.DispersedStarts, o.Thin = true, 20 }
-bartMachineThin := Must(bartmachine.Fit(ctx, xFr, bartmachine.Values(yFr), options(1, 4, thinned)))
+bartMachineThin := Must(bartmachine.BartMachine(ctx, xFr, bartmachine.Values(yFr), options(1, 4, thinned)))
 c = Must(bartMachineThin.Convergence())
 fmt.Printf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f\n", c.RHat, c.ESSBulk, c.ESSTail)
 ```
@@ -725,10 +721,10 @@ sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
 ```
 <!-- R: 1260 -->
 
-The first two rows of its `ConvergenceDiagnostics`, as R's vignette shows them:
+The first two rows of its `BartMachineConvergenceDiagnostics`, as R's vignette shows them:
 
 ```go
-diagnosticsThin := Must(bartMachineThin.ConvergenceDiagnostics(ctx, xFr, nil)).Results
+diagnosticsThin := Must(bartMachineThin.BartMachineConvergenceDiagnostics(ctx, xFr, nil)).Results
 rhat, essBulk, essTail := diagnosticsThin.Values("rhat"), diagnosticsThin.Values("ess_bulk"), diagnosticsThin.Values("ess_tail")
 fmt.Println("  rhat ess_bulk ess_tail")
 for i := range 2 {
@@ -798,7 +794,7 @@ func Ends(intervals []bartmachine.Interval, digits int) string {
 
 ```go
 row100 := automobile.Rows(complete[99:100]).Without("log_price").Table()
-fmt.Println(Ends(Must(bartMachineCV.Model.CredibleIntervals(ctx, row100, 0.95)), 2))
+fmt.Println(Ends(Must(bartMachineCV.Model.CalcCredibleIntervals(ctx, row100, 0.95)), 2))
 ```
 ```text
 8.75 8.99
@@ -806,14 +802,14 @@ fmt.Println(Ends(Must(bartMachineCV.Model.CredibleIntervals(ctx, row100, 0.95)),
 <!-- R: 1310 -->
 
 ```go
-fmt.Println(Ends(Must(bartMachineCV.Model.PredictionIntervals(ctx, row100, 0.95)), 2))
+fmt.Println(Ends(Must(bartMachineCV.Model.CalcPredictionIntervals(ctx, row100, 0.95, 0)), 2))
 ```
 ```text
 8.66 9.07
 ```
 <!-- R: 1318 -->
 
-The prediction interval is wider, as it has the noise too. `Posterior` returns the draws themselves, a row per row of the data and a column per draw,
+The prediction interval is wider, as it has the noise too. `BartMachineGetPosterior` returns the draws themselves, a row per row of the data and a column per draw,
 from which any posterior summary can be computed.
 
 How often do the intervals contain their target? When $f$ is known this can be checked: a credible interval should be compared with the true
@@ -832,7 +828,7 @@ covered := func(intervals []bartmachine.Interval, v []float64) float64 {
 	}
 	return float64(n) / float64(len(v))
 }
-ci := Must(bartMachineFr.CredibleIntervals(ctx, xTest, 0.95))
+ci := Must(bartMachineFr.CalcCredibleIntervals(ctx, xTest, 0.95))
 fmt.Println(covered(ci, fTest))
 ```
 ```text
@@ -841,7 +837,7 @@ fmt.Println(covered(ci, fTest))
 <!-- R: 1356 -->
 
 ```go
-pred := Must(bartMachineFr.PredictionIntervals(ctx, xTest, 0.95))
+pred := Must(bartMachineFr.CalcPredictionIntervals(ctx, xTest, 0.95, 0))
 fmt.Println(covered(pred, yTest))
 ```
 ```text
@@ -855,9 +851,9 @@ interval, a red cross one outside:
 
 ```go
 yHatTest := Must(bartMachineFr.Predict(ctx, xTest))
-figure, err = bartmachine.PlotYVsYHat(fTest[:500], yHatTest[:500], ci[:500], bartmachine.CredibleIntervals, 0.95, false)
+figure, err = bartmachine.PlotYVsYhat(fTest[:500], yHatTest[:500], ci[:500], bartmachine.CredibleIntervals, 0.95, false)
 SavePNG("y_vs_yhat_credible.png", figure, err, 800, 600)
-figure, err = bartmachine.PlotYVsYHat(yTest[:500], yHatTest[:500], pred[:500], bartmachine.PredictionIntervals, 0.95, false)
+figure, err = bartmachine.PlotYVsYhat(yTest[:500], yHatTest[:500], pred[:500], bartmachine.PredictionIntervals, 0.95, false)
 SavePNG("y_vs_yhat_prediction.png", figure, err, 800, 600)
 ```
 
@@ -878,12 +874,12 @@ depend on them.
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
-trees each and the other settings of the cross-validated model). `InclusionOfReplicates` builds those models, and its `Plot` draws the averages with
+trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot` draws the averages with
 95% confidence intervals:
 
 ```go
 twentyTrees := func(o *bartmachine.Options) { cvSettings(o); o.NumTrees = 20 }
-inclusion := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 20, 20, false))
+inclusion := Must(bartmachine.InvestigateVarImportance(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 20, 20, bartmachine.CountSplits))
 figure, err = inclusion.Plot(len(inclusion.Features))
 SavePNG("var_importance.png", figure, err, 1200, 600)
 ```
@@ -895,7 +891,7 @@ predictor, the trees that use it in at least one splitting rule, a predictor tha
 once:
 
 ```go
-byTrees := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 5, 20, true))
+byTrees := Must(bartmachine.InvestigateVarImportance(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 5, 20, bartmachine.CountTrees))
 mean, _ := byTrees.MeanSD()
 top := Seq(0, len(mean))
 slices.SortStableFunc(top, func(a, b int) int { return cmp.Compare(mean[b], mean[a]) })
@@ -912,7 +908,7 @@ horsepower curb_weight width city_mpg length
 ```
 <!-- R: 1490 -->
 
-`SplitCounts` gives the number of splits on each feature in each posterior draw, and `InclusionProportions` their shares.
+`GetVarCountsOverChain` gives the number of splits on each feature in each posterior draw, and `GetVarPropsOverChain` their shares.
 
 ## Tests
 
@@ -931,7 +927,7 @@ permuted instead. The models of the null samples have the settings of the model,
 
 ```go
 covTest := func(columns ...string) *bartmachine.PermutationTest {
-	return Must(bartmachine.PermuteColumns(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100))
+	return Must(bartmachine.CovImportanceTest(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100, 0))
 }
 width := covTest("width")
 bodyStyle := covTest("body_style")
@@ -972,7 +968,7 @@ SavePNG("cov_test_omnibus.png", figure, err, 800, 600)
 ![All covariates](vignette/cov_test_omnibus.png)
 
 R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more (the sequential $p$ value of Besag and Clifford
-1991); without an effect this saves most of the time. So can `PermuteColumnsWithStop`. The tests above build all the null models, as R's vignette
+1991); without an effect this saves most of the time. So can `CovImportanceTest`. The tests above build all the null models, as R's vignette
 does.
 
 ### Is a linear model enough?
@@ -982,7 +978,7 @@ R's `linearity_test`, fits a linear model, builds a model of its residuals and r
 model: if the residuals can be predicted from the predictors, the relationship is not linear.
 
 ```go
-linearity := Must(bartmachine.LinearityTest(ctx, x, y, options(1, 4), 100, math.NaN()))
+linearity := Must(bartmachine.LinearityTest(ctx, x, y, options(1, 4), 100, 0))
 fmt.Println("p_val = ", R7(linearity.PValue))
 ```
 ```text
@@ -1024,8 +1020,11 @@ func PDPlot(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table,
 	for _, p := range []float64{0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95} {
 		values = append(values, Quantile(valuesOf, p))
 	}
-	averages := Must(model.PartialDependence(ctx, x, feature, values))
-	return bartmachine.PlotPartialDependence(values, averages, 0.95, feature, model.IsClassification())
+	dependence, err := model.PdPlot(ctx, x, feature, values, 0.95, true)
+	if err != nil {
+		return nil, err
+	}
+	return dependence.Figure, nil
 }
 ```
 
@@ -1057,7 +1056,7 @@ the missing values are added to the predictors. A model of all 201 automobiles:
 ```go
 xAll, yAll := automobile.Without("log_price").Table(), automobile.Column("log_price").Numbers
 withIndicators := func(o *bartmachine.Options) { o.UseMissingData, o.MissingIndicators = true, true }
-bartMachineMissing := Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 0, onFourThreads, withIndicators)))
+bartMachineMissing := Must(bartmachine.BartMachine(ctx, xAll, bartmachine.Values(yAll), options(1, 0, onFourThreads, withIndicators)))
 fmt.Println(Must(bartMachineMissing.Summary()))
 ```
 ```text
@@ -1105,9 +1104,9 @@ indicators, and suppose that `curb_weight` and `symboling` of the 20th automobil
 
 ```go
 missingData := func(o *bartmachine.Options) { o.UseMissingData = true }
-bartMachine = Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData)))
+bartMachine = Must(bartmachine.BartMachine(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData)))
 xStar := automobile.Rows([]int{19}).Without("log_price")
-fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
+fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
 ```
 ```text
 8.62 8.9
@@ -1120,7 +1119,7 @@ for j := range xStar {
 		xStar[j].Numbers = []float64{math.NaN()}
 	}
 }
-fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
+fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
 ```
 ```text
 8.61 9.31
@@ -1141,7 +1140,7 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 
 ```go
 selection := bartmachine.Selection{NumReplicates: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
-vs := Must(bartmachine.SelectVariables(ctx, xAll, bartmachine.Values(yAll), options(1, 1, missingData), selection))
+vs := Must(bartmachine.VarSelectionByPermute(ctx, xAll, bartmachine.Values(yAll), options(1, 1, missingData), selection))
 byInclusion := func(names []string) string {
 	share := func(name string) float64 { return vs.Inclusion[slices.Index(vs.Features, name)] }
 	sorted := slices.Clone(names)
@@ -1214,9 +1213,9 @@ test = ReadCSV(filepath.Join(data, "friedman_informed_test.csv"))
 x, y = train.Without("y").Table(), train.Column("y").Numbers
 xTest, yTest = test.Without("y").Table(), test.Column("y").Numbers
 notSparse := func(o *bartmachine.Options) { o.Sparse = false }
-bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, notSparse)))
+bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, notSparse)))
 informed := func(o *bartmachine.Options) { o.CovPriorVec = prior }
-bartMachineInformed := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, informed, notSparse)))
+bartMachineInformed := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, informed, notSparse)))
 fmt.Println(R7(RMSE(Must(bartMachine.Predict(ctx, xTest)), yTest)))
 fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 ```
@@ -1233,7 +1232,7 @@ prior means:
 
 ```go
 sparse := func(o *bartmachine.Options) { o.Sparse = true }
-bartMachineSparse := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
+bartMachineSparse := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
 fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 ```
 ```text
@@ -1256,9 +1255,9 @@ which interactions the model uses. On the Friedman function with 10 covariates (
 ```go
 train = ReadCSV(filepath.Join(data, "friedman_interactions_train.csv"))
 x, y = train.Without("y").Table(), train.Column("y").Numbers
-bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4)))
+bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4)))
 twenty := func(o *bartmachine.Options) { o.NumTrees = 20 }
-interactions := Must(bartmachine.InteractionsOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twenty), 25, 20))
+interactions := Must(bartmachine.InteractionInvestigator(ctx, x, bartmachine.Values(y), options(1, 4, twenty), 25, 20))
 figure, err = interactions.Plot(10)
 SavePNG("interactions.png", figure, err, 1200, 600)
 ```
@@ -1280,7 +1279,7 @@ test = ReadCSV(filepath.Join(data, "friedman_interactions_test.csv"))
 xTest, yTest = test.Without("y").Table(), test.Column("y").Numbers
 groups := [][]string{{"X1", "X2"}, {"X3"}, {"X4"}, {"X5"}}
 constrained := func(o *bartmachine.Options) { o.InteractionConstraints = groups }
-bartMachineConstrained := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, constrained)))
+bartMachineConstrained := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, constrained)))
 fmt.Println(R7(RMSE(Must(bartMachine.Predict(ctx, xTest)), yTest)))
 fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 ```
@@ -1304,9 +1303,9 @@ heavy := ReadCSV(filepath.Join(data, "heavy_tailed_train.csv"))
 heavyTest := ReadCSV(filepath.Join(data, "heavy_tailed_test.csv"))
 xHeavy, yHeavy := heavy.Without("y").Table(), heavy.Column("y").Numbers
 xHeavyTest, yHeavyTest := heavyTest.Without("y").Table(), heavyTest.Column("y").Numbers
-bartMachineDefault := Must(bartmachine.Fit(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4)))
+bartMachineDefault := Must(bartmachine.BartMachine(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4)))
 grid100 := func(o *bartmachine.Options) { o.NumCuts = 100 }
-bartMachineGrid := Must(bartmachine.Fit(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4, grid100)))
+bartMachineGrid := Must(bartmachine.BartMachine(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4, grid100)))
 fmt.Println(R7(RMSE(Must(bartMachineDefault.Predict(ctx, xHeavyTest)), yHeavyTest)))
 fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest)))
 ```
@@ -1330,11 +1329,11 @@ of R's vignette). The package does not wrap them yet, so they are left out here;
 The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
 several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
 model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Replicates` builds R's 9 models with the options of the model, and
-`AveragePrediction` averages the predictions as R does (`FitArray` builds all 10 at once):
+`PredictBartMachineArr` averages the predictions as R does (`BartMachineArr` builds all 10 at once):
 
 ```go
 replicates := Must(bartmachine.Replicates(ctx, x, bartmachine.Values(y), options(1, 4), 9))
-yHatArr := Must(bartmachine.AveragePrediction(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
+yHatArr := Must(bartmachine.PredictBartMachineArr(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
 fmt.Println(R7(RMSE(yHatArr, yTest)))
 ```
 ```text
@@ -1350,19 +1349,19 @@ This section saves a model and reads it back, also in another language, and gets
 
 ## Model persistence across sessions and languages
 
-A model is written to a file (`Save`), or turned into bytes (`MarshalBinary`), in the engine's own format, which the packages for every language read
+A model is written to a file (`BartMachineSave`), or turned into bytes (`MarshalBinary`), in the engine's own format, which the packages for every language read
 alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not in the file,
 nor the names of the two classes of a classification model (give them with `SetClasses` after loading).
 
 ```go
-bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4)))
+bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4)))
 demo := filepath.Join(os.TempDir(), "bart_demo.bart")
-if err := bartMachine.Save(demo); err != nil {
+if err := bartMachine.BartMachineSave(demo); err != nil {
 	panic(err)
 }
 firstFour := train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
 fmt.Println(R7(float64(Must(os.Stat(demo)).Size()) / 1e6))
-fmt.Println(slices.Equal(Must(Must(bartmachine.Load(demo)).Predict(ctx, firstFour)), Must(bartMachine.Predict(ctx, firstFour))))
+fmt.Println(slices.Equal(Must(Must(bartmachine.BartMachineLoad(demo)).(*bartmachine.Model).Predict(ctx, firstFour)), Must(bartMachine.Predict(ctx, firstFour))))
 ```
 ```text
 1.29143
@@ -1373,7 +1372,7 @@ true
 In a new program:
 
 ```go
-bartMachine = Must(bartmachine.Load(demo))
+bartMachine = Must(bartmachine.BartMachineLoad(demo)).(*bartmachine.Model)
 firstFour = train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
 fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 ```
@@ -1384,9 +1383,9 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 
 
 
-The functions that need the training data, such as `CrossValidate` and `PermuteColumns`, take it as an argument, so they work with a model that was
+The functions that need the training data, such as `KFoldCv` and `CovImportanceTest`, take it as an argument, so they work with a model that was
 loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the
-record of its sampler (the burn-in and the acceptance of the proposals), which `PlotSigSqs` and `PlotAcceptance` need.
+record of its sampler (the burn-in and the acceptance of the proposals), which `PlotConvergenceDiagnostics` needs.
 
 ## Reproducibility
 
@@ -1398,16 +1397,16 @@ fourThreads := options(1, 4)
 fourThreads.NumThreads = 4
 oneThread := options(1, 4)
 oneThread.NumThreads = 1
-bm4 := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), fourThreads))
-bm1 := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), oneThread))
+bm4 := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), fourThreads))
+bm1 := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), oneThread))
 fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 ```
 ```text
 true
 ```
 
-The seed also decides every random step of the functions that use it: the folds of `CrossValidate`, the permutations of `PermuteColumns` and
-`SelectVariables`, and the models of `InclusionOfReplicates` and `InteractionsOfReplicates`. Calling one of them twice gives the same result; to see
+The seed also decides every random step of the functions that use it: the folds of `KFoldCv`, the permutations of `CovImportanceTest` and
+`VarSelectionByPermute`, and the models of `InvestigateVarImportance` and `InteractionInvestigator`. Calling one of them twice gives the same result; to see
 how much a result varies, use another seed. Without a seed, models differ from run to run.
 
 # Features for classification
@@ -1477,7 +1476,7 @@ for _, k := range []float64{2} {
 		grid = append(grid, bartmachine.GridPoint{K: k, NumTrees: numTrees})
 	}
 }
-cv := Must(bartmachine.CrossValidate(ctx, x, classes, options(1, 4), grid, bartmachine.Folds{Num: 5}))
+cv := Must(bartmachine.KFoldCv(ctx, x, classes, options(1, 4), grid, bartmachine.Folds{KFolds: 5}))
 oosError := make([]float64, len(grid))
 bestPoint := 0
 for g := range grid {
@@ -1488,7 +1487,7 @@ for g := range grid {
 }
 k, m := grid[bestPoint].K, grid[bestPoint].NumTrees
 chosen := func(o *bartmachine.Options) { o.K, o.NumTrees = k, m }
-model = Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads, chosen)))
+model = Must(bartmachine.BartMachine(ctx, x, classes, options(1, 0, onFourThreads, chosen)))
 fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 ```
 ```text
@@ -1570,7 +1569,7 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels:
 
 ```go
-defaultModel := Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads)))
+defaultModel := Must(bartmachine.BartMachine(ctx, x, classes, options(1, 0, onFourThreads)))
 other, target, _ := defaultModel.Classes()
 fmt.Println(Must(defaultModel.SummaryWith([]string{other, target}, 0.7)))
 ```
@@ -1598,7 +1597,7 @@ This lowers the error for "Yes" to 11%, at the expense of more errors for "No". 
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
 ```go
-oos := Must(bartmachine.CrossValidate(ctx, x, classes, options(1, 4), nil, bartmachine.Folds{Num: 10})).Col(0)
+oos := Must(bartmachine.KFoldCv(ctx, x, classes, options(1, 4), nil, bartmachine.Folds{KFolds: 10})).Col(0)
 oosErrors := Must(bartmachine.ErrorsOfClassification(isNo, oos, 0.5)) // as R's k_fold_cv computes them
 fmt.Println(ConfusionMatrix(oos, labels, 0.5))
 fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(oosErrors.Brier), R7(oosErrors.LogLoss))
@@ -1630,7 +1629,7 @@ fmt.Println(strings.Join(probabilitiesOfNo, " "))
 <!-- R: 2945 -->
 
 ```go
-fmt.Println(Must(model.PredictClasses(ctx, firstTwo, 0.5)))
+fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
 ```
 ```text
 [Yes No]
@@ -1640,7 +1639,7 @@ In the permutation tests of *Does a variable matter?*, the share of misclassifie
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
 ```go
-age := Must(bartmachine.PermuteColumns(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100))
+age := Must(bartmachine.CovImportanceTest(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100, 0))
 fmt.Println("p_val = ", R7(age.PValue))
 figure, err = age.Plot(true, len(labels), "bartMachine test for importance of covariate(s): age")
 SavePNG("cov_test_age.png", figure, err, 800, 600)
@@ -1666,7 +1665,7 @@ SavePNG("pd_glu.png", figure, err, 800, 600)
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
 ```go
-fmt.Println(Ends(Must(model.CredibleIntervals(ctx, firstTwo, 0.95)), 3))
+fmt.Println(Ends(Must(model.CalcCredibleIntervals(ctx, firstTwo, 0.95)), 3))
 ```
 ```text
 0.106 0.697
@@ -1674,12 +1673,12 @@ fmt.Println(Ends(Must(model.CredibleIntervals(ctx, firstTwo, 0.95)), 3))
 ```
 <!-- R: 3022 -->
 
-`Posterior` returns the draws of the probabilities.
+`BartMachineGetPosterior` returns the draws of the probabilities.
 
 ## More than two classes
 
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
-classification (`FitMulticlass`, `FitClasses`), but this example is left out.
+classification (`BartMachineMulticlass`, `BartMachineClasses`), but this example is left out.
 
 ## Ordinal responses
 
@@ -1740,9 +1739,9 @@ propensity score is far from those of the other group are flagged (the rule "sd"
 
 ```go
 causalData := ReadCSV(filepath.Join(data, "causal.csv"))
-causal := Must(bartmachine.FitCausal(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers,
+causal := Must(bartmachine.BartMachineCausal(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers,
 	options(1, 4), nil))
-summary := Must(causal.Summary())
+summary := Must(causal.SummaryValues())
 estimates := summary.Get("estimates").Matrix()
 n, treated := summary.Values("num_units")[0], summary.Values("num_treated")[0]
 fmt.Printf("n = %g (%g treated), propensity score as covariate: estimated\n", n, treated)
@@ -1777,7 +1776,7 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
 ```
 <!-- R: 3286 -->
 
-`CausalEffects` gives the individual effects at new rows, and `FitResults` those at the training rows (`cate_mean`, `cate_lower`, ...).
+`PredictCausal` gives the individual effects at new rows, and `FitResults` those at the training rows (`cate_mean`, `cate_lower`, ...).
 
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`WrapperOptions.OverlapRule`: `OverlapSD` or
@@ -1845,9 +1844,9 @@ for i, s := range lung.Column("status").Numbers {
 }
 grid20 := bartmachine.DefaultWrapperOptions()
 grid20.NumTimePoints = 20
-surv := Must(bartmachine.FitSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event, options(1, 4), grid20))
+surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event, options(1, 4), grid20))
 patients := bartmachine.NewTable().Numbers("age", []float64{62, 62}).Numbers("sex", []float64{1, 2}).Numbers("ph.ecog", []float64{1, 1})
-curves := Must(surv.EventCurves(ctx, patients, 365, 0.95))
+curves := Must(surv.PredictSurvival(ctx, patients, 365, 0.95))
 times := curves.Values("times")
 survival := curves.Get("survival_mean").Matrix() // a column per patient
 fmt.Println(strings.Join(Format(times[:6]), " "))
@@ -1901,7 +1900,7 @@ withSex := func(sex float64) *bartmachine.Table {
 	}
 	return bartmachine.NewTable().Numbers("age", lung.Column("age").Numbers).Numbers("sex", sexes).Numbers("ph.ecog", lung.Column("ph.ecog").Numbers)
 }
-hr := Must(surv.HazardRatio(ctx, withSex(2), withSex(1), 1, 0.95))
+hr := Must(surv.BartMachineHazardRatio(ctx, withSex(2), withSex(1), 1, 0.95))
 last := func(name string) float64 { v := hr.Values(name); return R7(v[len(v)-1]) }
 fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower"), last("upper"))
 ```
@@ -1934,9 +1933,9 @@ for i, c := range risksData.Column("cause").Numbers {
 }
 grid15 := bartmachine.DefaultWrapperOptions()
 grid15.NumTimePoints = 15
-risks := Must(bartmachine.FitCompetingRisks(ctx, risksData.Without("time", "cause").Table(), risksData.Column("time").Numbers, cause, options(1, 4),
+risks := Must(bartmachine.BartMachineCompetingRisks(ctx, risksData.Without("time", "cause").Table(), risksData.Column("time").Numbers, cause, options(1, 4),
 	grid15))
-riskPred := Must(risks.EventCurves(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.9, 0.1}).Numbers("x2", []float64{0.1, 0.9}), math.NaN(), 0.95))
+riskPred := Must(risks.PredictSurvival(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.9, 0.1}).Numbers("x2", []float64{0.1, 0.9}), math.NaN(), 0.95))
 riskTimes := riskPred.Values("times")
 incidence := riskPred.Get("incidence_mean").Matrix() // a column per new row, cause after cause
 for c := range 2 {
@@ -1983,8 +1982,8 @@ for i, s := range events.Column("subject").Numbers {
 	eventTimes[int(s)-1] = append(eventTimes[int(s)-1], events.Column("time").Numbers[i])
 }
 xSubjects, endTime := subjects.Without("end_time").Table(), subjects.Column("end_time").Numbers
-recurrent := Must(bartmachine.FitRecurrent(ctx, xSubjects, eventTimes, endTime, options(1, 4), nil))
-expected := Must(recurrent.Recurrent(ctx, xSubjects, eventTimes, endTime, 0.95))
+recurrent := Must(bartmachine.BartMachineRecurrent(ctx, xSubjects, eventTimes, endTime, options(1, 4), nil))
+expected := Must(recurrent.PredictRecurrent(ctx, xSubjects, eventTimes, endTime, 0.95))
 firstThree := func(name string) []string { return RColumn(expected.Values(name)[:3], 3, false) }
 observed := []float64{float64(len(eventTimes[0])), float64(len(eventTimes[1])), float64(len(eventTimes[2]))}
 fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects.Column("x").Numbers[:3], 3, false)},
@@ -2012,8 +2011,8 @@ $1 - p(\mathbf{x})$ and log-normal otherwise.
 
 ```go
 hurdleData := ReadCSV(filepath.Join(data, "hurdle.csv"))
-hurdle := Must(bartmachine.FitHurdle(ctx, hurdleData.Without("y").Table(), hurdleData.Column("y").Numbers, options(1, 4), nil))
-p := Must(hurdle.Hurdle(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers("x2", []float64{0.5, 0.5}), 0.95, nil, false))
+hurdle := Must(bartmachine.BartMachineHurdle(ctx, hurdleData.Without("y").Table(), hurdleData.Column("y").Numbers, options(1, 4), nil))
+p := Must(hurdle.PredictHurdle(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers("x2", []float64{0.5, 0.5}), 0.95, nil, false))
 var hurdleColumns []NamedColumn
 for k, name := range []string{"mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"} {
 	header := []string{"y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"}[k]
@@ -2049,9 +2048,9 @@ constraints := func(o *bartmachine.Options) {
 	o.UseMissingData = true
 	o.InteractionConstraints = [][]string{{"x1", "x2", "propensity_score"}, {"treatment"}}
 }
-constrainedCausal := Must(bartmachine.FitCausal(ctx, optionsData.Without("z", "y").Table(), optionsData.Column("z").Numbers, optionsData.Column("y").Numbers,
+constrainedCausal := Must(bartmachine.BartMachineCausal(ctx, optionsData.Without("z", "y").Table(), optionsData.Column("z").Numbers, optionsData.Column("y").Numbers,
 	options(1, 4, constraints), nil))
-summary = Must(constrainedCausal.Summary())
+summary = Must(constrainedCausal.SummaryValues())
 estimates = summary.Get("estimates").Matrix()
 n, treated = summary.Values("num_units")[0], summary.Values("num_treated")[0]
 fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate", RColumn(estimates.Col(0), 7, true)},

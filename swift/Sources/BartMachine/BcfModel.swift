@@ -12,7 +12,7 @@ public struct BcfOptions: Sendable {
     /// How strongly the values of the leaves of the effect are shrunk.
     public var effectK: Double
     /// The probability of the treatment per row; `nil`: estimated by a probit BART model of the treatment.
-    public var propensityScores: [Double]?
+    public var propensity: [Double]?
     /// The rule that flags units without overlap.
     public var overlapRule: WrapperOptions.OverlapRule
     /// The cutoff of the rule; `nil` for that of the rule.
@@ -49,7 +49,7 @@ public struct BcfOptions: Sendable {
 
     /// Makes the struct for a call with data of this many rows.
     func withCOptions<R>(rows: Int, _ body: (UnsafePointer<bart_bcf_options>) throws -> R) throws -> R {
-        try Self.checkScores(propensityScores, rows: rows)
+        try Self.checkScores(propensity, rows: rows)
         var b = Self.defaults().1
         b.num_effect_trees = Int32(clamping: numEffectTrees)
         b.effect_alpha = effectAlpha
@@ -59,8 +59,8 @@ public struct BcfOptions: Sendable {
         b.overlap_cut = overlapCut ?? .nan
         b.exclude_flagged = excludeFlagged ? 1 : 0
         b.conf_level = confLevel
-        let given = propensityScores != nil
-        return try ((propensityScores ?? []) + [0]).withUnsafeBufferPointer { scores in
+        let given = propensity != nil
+        return try ((propensity ?? []) + [0]).withUnsafeBufferPointer { scores in
             b.propensity_scores = given ? scores.baseAddress : nil
             return try withUnsafePointer(to: &b, body)
         }
@@ -109,30 +109,7 @@ public final class BcfModel: @unchecked Sendable {
     /// 1000 samples), which are not those of a new ``BartOptions``.
     public static var defaultOptions: BartOptions { BartOptions(BcfOptions.defaults().0) }
 
-    /// Builds a model.
-    /// - Parameters:
-    ///   - covariates: the covariates, without missing values and without a column named `propensity`
-    ///   - treatment: 0 or 1 per row, both present
-    ///   - y: the response
-    ///   - options: the settings of the forest of mu and of the sampler: ``defaultOptions``, changed as needed
-    ///   - bcfOptions: the settings of the forest of the effect, the propensity scores and the average effects
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fit(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BcfModel.defaultOptions,
-                           bcfOptions: BcfOptions = BcfOptions(), run: RunOptions = RunOptions()) throws -> BcfModel {
-        guard treatment.count == y.count else {
-            throw BartError.invalidArgument("the treatment has \(treatment.count) values, the response \(y.count)")
-        }
-        var model: OpaquePointer?
-        try bcfOptions.withCOptions(rows: covariates.rowCount) { b in
-            try Bart.build(covariates, .numeric(y), options, run) { table, response, o, progress, user in
-                try printMessages(run.verbose) { bart_bcf_fit_messages(b, $0, $1) }
-                try check(bart_fit_bcf(table, treatment, response, o, b, try run.threadCount(), progress, user, &model))
-            }
-        }
-        return BcfModel(model!)
-    }
-
-    /// Reads a model that this or any other package of bartMachine's engine, or R's `bart_machine_save()`, saved. ``Bart/load(contentsOf:)`` reads any
+    /// Reads a model that this or any other package of bartMachine's engine, or R's `bart_machine_save()`, saved. ``Bart/bartMachineLoad(contentsOf:)`` reads any
     /// kind.
     public convenience init(contentsOf url: URL) throws {
         try self.init(serialized: Data(contentsOf: url))
@@ -144,11 +121,11 @@ public final class BcfModel: @unchecked Sendable {
     }
 
     /// Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.
-    public func write(to url: URL) throws {
+    public func bartMachineSave(to url: URL) throws {
         try serialized().write(to: url)
     }
 
-    /// The content of the file that ``write(to:)`` writes.
+    /// The content of the file that ``bartMachineSave(to:)`` writes.
     public func serialized() throws -> Data {
         try bytesOf { bart_bcf_serialize(model, $0, $1) }
     }
@@ -161,7 +138,7 @@ public final class BcfModel: @unchecked Sendable {
 
     /// The average effects over the training rows: `num_units`, `num_treated`, `ate_draws`; before loading also `att_draws`, `atc_draws`, `estimates` (3 x 4:
     /// ATE, ATT, ATC by mean, sd, lower, upper), `num_averaged` and `num_flagged`.
-    public func results() throws -> Results {
+    public func summaryValues() throws -> Results {
         try take { bart_bcf_results(model, &$0) }
     }
 
@@ -174,16 +151,16 @@ public final class BcfModel: @unchecked Sendable {
     /// `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`.
     /// - Parameters:
     ///   - covariates: new rows
-    ///   - propensityScores: the rows' propensity scores, needed if the model was given its scores; else `nil`
+    ///   - propensity: the rows' propensity scores, needed if the model was given its scores; else `nil`
     ///   - confLevel: the probability of the intervals
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func causalEffects(_ covariates: DataTable, propensityScores: [Double]? = nil, confLevel: Double = 0.95, threads: Int? = nil,
+    public func bcfEffects(_ covariates: DataTable, propensity: [Double]? = nil, confLevel: Double = 0.95, threads: Int? = nil,
                               stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
-        try BcfOptions.checkScores(propensityScores, rows: covariates.rowCount)
+        try BcfOptions.checkScores(propensity, rows: covariates.rowCount)
         let n = try RunOptions(threads: threads).threadCount()
-        return try take(covariates, propensityScores, confLevel, n, stop, verbose)
+        return try take(covariates, propensity, confLevel, n, stop, verbose)
     }
 
     private func take(_ covariates: DataTable, _ scores: [Double]?, _ confLevel: Double, _ threads: Int32, _ stop: StopFlag?, _ verbose: Bool) throws -> Results {
@@ -198,7 +175,7 @@ public final class BcfModel: @unchecked Sendable {
     }
 
     /// The text R's `print()` shows for the model, line for line, ending in a newline. ``description`` stays one line.
-    public func summaryText() throws -> String {
+    public func summary() throws -> String {
         try textOf { bart_bcf_summary_text(model, $0, $1) }
     }
 }
@@ -206,4 +183,29 @@ public final class BcfModel: @unchecked Sendable {
 extension BcfModel: CustomStringConvertible {
     /// The size of the model.
     public var description: String { "BcfModel(\(numTrees) trees, \(numEffectTrees) effect trees, \(numDraws) draws)" }
+}
+
+extension Bart {
+    /// R's `bart_machine_bcf()`: builds a Bayesian causal forest.
+    /// - Parameters:
+    ///   - covariates: the covariates, without missing values and without a column named `propensity`
+    ///   - treatment: 0 or 1 per row, both present
+    ///   - y: the response
+    ///   - options: the settings of the forest of mu and of the sampler: ``BcfModel/defaultOptions``, changed as needed
+    ///   - bcfOptions: the settings of the forest of the effect, the propensity scores and the average effects
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineBcf(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BcfModel.defaultOptions,
+                           bcfOptions: BcfOptions = BcfOptions(), run: RunOptions = RunOptions()) throws -> BcfModel {
+        guard treatment.count == y.count else {
+            throw BartError.invalidArgument("the treatment has \(treatment.count) values, the response \(y.count)")
+        }
+        var model: OpaquePointer?
+        try bcfOptions.withCOptions(rows: covariates.rowCount) { b in
+            try build(covariates, .numeric(y), options, run) { table, response, o, progress, user in
+                try printMessages(run.verbose) { bart_bcf_fit_messages(b, $0, $1) }
+                try check(bart_fit_bcf(table, treatment, response, o, b, try run.threadCount(), progress, user, &model))
+            }
+        }
+        return BcfModel(model!)
+    }
 }

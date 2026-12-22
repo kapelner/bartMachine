@@ -95,9 +95,9 @@ fn reference(kind: &str) -> (Table<'static>, Model) {
     let d = columns(kind);
     let x = table(&d, "group");
     let model = if kind == "regression" {
-        small(11).fit(&x, &numbers(&d["y"]))
+        small(11).bart_machine(&x, &numbers(&d["y"]))
     } else {
-        small(12).use_missing_data(true).missing_indicators(true).fit(&x, Response::classes(&d["y"]).unwrap())
+        small(12).use_missing_data(true).missing_indicators(true).bart_machine(&x, Response::classes(&d["y"]).unwrap())
     };
     (x, model.unwrap())
 }
@@ -125,7 +125,7 @@ fn the_checks_of_the_noise_are_rs() {
         for ((y, f), e) in y.iter().zip(checks.fitted.as_ref().unwrap()).zip(&checks.residuals) {
             assert!((y - f - e).abs() < 1e-12);
         }
-        want.checks("homoskedasticity_folds", &model.check_assumption_homoskedasticity(&x, &quick.clone().num_folds(4)).unwrap());
+        want.checks("homoskedasticity_folds", &model.check_assumption_homoskedasticity(&x, &quick.clone().residuals(Residuals::OutOfFold).k_folds(4)).unwrap());
         want.checks("independence", &model.check_assumption_independence(&along).unwrap());
     }
     let white = model.check_assumption_homoskedasticity(&x, &quick.clone().tests(["white"])).unwrap();
@@ -146,11 +146,22 @@ fn the_checks_of_the_noise_are_rs() {
     assert!(quiet.figure.is_none() && some.figure.is_none());
     let drawn = model.check_assumption_homoskedasticity(&x, &quick).unwrap();
     title(&drawn, "Fitted Values");
-    let of_folds = model.check_assumption_homoskedasticity(&x, &quick.clone().num_folds(4)).unwrap();
-    assert_eq!(of_folds.figure.unwrap().to_json().unwrap(), drawn.figure.unwrap().to_json().unwrap()); // the model's own residuals, as R
-    let by_response = model.check_assumption_homoskedasticity(&x, &quick.clone().hetero_plot(plot::Against::Response)).unwrap();
-    title(&by_response, "Actual Values");
-
+    let in_sample = drawn.figure.unwrap().to_json().unwrap();
+    // the plot shows the residuals that were tested, in sample or out of fold
+    for residuals in [Residuals::InSample, Residuals::OutOfFold] {
+        for against in [plot::Against::Fitted, plot::Against::Response] {
+            let checks = model.check_assumption_homoskedasticity(&x, &quick.clone().residuals(residuals).k_folds(4).hetero_plot(against)).unwrap();
+            let mut at = checks.fitted.unwrap();
+            if against == plot::Against::Response {
+                at.iter_mut().zip(&checks.residuals).for_each(|(f, e)| *f += e);
+            }
+            let (got, by_hand) = (checks.figure.unwrap().to_json().unwrap(), plot::residuals_vs(&at, &checks.residuals, against).unwrap());
+            assert_eq!(got, by_hand.to_json().unwrap());
+            assert_eq!(got.contains("Actual Values"), against == plot::Against::Response);
+            assert_eq!(got == in_sample, (residuals, against) == (Residuals::InSample, plot::Against::Fitted));
+        }
+    }
+    assert!(message(model.check_assumption_homoskedasticity(&x, &quick.clone().residuals(Residuals::OutOfFold).k_folds(1))).contains("k_folds"));
 
     assert!(message(model.check_assumption_homoskedasticity(&x, &quick.clone().tests(["levene"]))).contains("there is no test"));
     assert!(message(model.check_assumption_homoskedasticity(&x, &quick.clone().tests(["ljung_box"]))).contains("ljung_box"));
@@ -167,12 +178,24 @@ fn the_checks_of_the_noise_are_rs() {
 #[test]
 fn summary_glance_and_tidy_are_rs() {
     for kind in ["regression", "classification"] {
-        let (want, (_, model)) = (Expected::new(kind), reference(kind));
+        let (want, (training, model)) = (Expected::new(kind), reference(kind));
         let loaded = Model::from_bytes(&model.to_bytes().unwrap()).unwrap();
         let summary = model.summary_values(0.5).unwrap();
         want.summary("summary", &summary);
         assert_eq!((summary.pred_type, summary.rhat_of), (kind, Some(if kind == "regression" { "sigsq" } else { "num leaves" })));
         assert!(summary.values["time_to_build"].values[0] >= 0.0);
+        // the errors of predictions of the training data are R's in-sample ones, but for the last bits: the summary's are of the sampler's own sums
+        let d = columns(kind);
+        if kind == "regression" {
+            let e = model.bart_predict_for_test_data(&training, numbers(&d["y"]), 0.5).unwrap().regression_errors.unwrap();
+            want.near("summary.L1_err", &[e.l1], 1e-12);
+            want.near("summary.L2_err", &[e.l2], 1e-12);
+            want.near("summary.rmse", &[e.rmse], 1e-12);
+        } else {
+            let counts = model.bart_predict_for_test_data(&training, Response::classes(&d["y"]).unwrap(), 0.5).unwrap().classification_errors.unwrap().counts;
+            let m = &want.0["summary.confusion_matrix"];
+            assert_eq!([m[0], m[1], m[3], m[4]], [counts[0][0], counts[1][0], counts[0][1], counts[1][1]].map(f64::from));
+        }
         want.summary("summary_loaded", &loaded.summary_values(0.5).unwrap());
         let g = model.glance().unwrap();
         for (what, value) in [
@@ -191,8 +214,8 @@ fn summary_glance_and_tidy_are_rs() {
         }
         let g = loaded.glance().unwrap();
         assert_eq!((g.nobs, g.rmse, g.misclassification_error), (None, None, None));
-        for (name, trees) in [("tidy", false), ("tidy_trees", true)] {
-            let (rows, names) = (model.tidy(trees).unwrap(), model.feature_names());
+        for (name, count_type) in [("tidy", CountType::Splits), ("tidy_trees", CountType::Trees)] {
+            let (rows, names) = (model.tidy(count_type).unwrap(), model.feature_names());
             want.same(&format!("{name}.term"), rows.iter().map(|r| names.iter().position(|n| *n == r.term).unwrap() as f64));
             want.same(&format!("{name}.inclusion_proportion"), rows.iter().map(|r| r.inclusion_proportion));
             want.same(&format!("{name}.count"), rows.iter().map(|r| r.count as f64));
@@ -207,7 +230,7 @@ fn summary_glance_and_tidy_are_rs() {
 #[test]
 fn tidy_and_augment_of_a_causal_model_are_rs() {
     let (want, d) = (Expected::new("causal"), columns("wrappers"));
-    let loaded = WrapperModel::load(folder("wrappers").join("causal.bart")).unwrap();
+    let loaded = WrapperModel::try_from(bartmachine::bart_machine_load(folder("wrappers").join("causal.bart")).unwrap()).unwrap();
     for (name, level) in [("tidy", 0.95), ("tidy_80", 0.8)] {
         let rows = loaded.tidy(level).unwrap();
         assert_eq!(rows.iter().map(|r| r.term).collect::<Vec<_>>(), ["ATE", "ATT", "ATC"]);
@@ -218,7 +241,7 @@ fn tidy_and_augment_of_a_causal_model_are_rs() {
         want.same(&format!("{name}.n"), rows.iter().map(|r| r.n as f64));
     }
     let z = numbers(&d["treatment"]);
-    let fitted = small(7).fit_causal(&table(&d, "g"), &z, &numbers(&d["y"]), &WrapperOptions::new()).unwrap();
+    let fitted = small(7).bart_machine_causal(&table(&d, "g"), &z, &numbers(&d["y"]), &WrapperOptions::new()).unwrap();
     let fit = fitted.fit_results().unwrap();
     let rows = fitted.augment(&z).unwrap();
     assert_eq!(rows.len(), z.len());
@@ -228,7 +251,7 @@ fn tidy_and_augment_of_a_causal_model_are_rs() {
     }
     assert!(message(loaded.augment(&z)).contains("training rows"));
     assert!(message(fitted.augment(&z[..1])).contains("1 values"));
-    assert!(message(WrapperModel::load(folder("wrappers").join("hurdle.bart")).unwrap().tidy(0.95)).contains("causal"));
+    assert!(message(WrapperModel::try_from(bartmachine::bart_machine_load(folder("wrappers").join("hurdle.bart")).unwrap()).unwrap().tidy(0.95)).contains("causal"));
 }
 
 const EXTENDED: [(&str, &str); 5] = [
@@ -243,23 +266,23 @@ fn extended(name: &str, verbose: bool) -> ExtendedModel {
     let d = columns("wrappers");
     let (x, y, parts, options) = (table(&d, "g"), numbers(&d["y"]), ExtendedOptions::new(), small(7).verbose(verbose));
     let fitted = match name {
-        "mixed" => options.fit_extended(&x, &y, &parts.linear_covariates(["x2"]).random_intercepts("g")),
-        "mixed_class" => options.fit_extended(&x, Response::classes(&d["event"]).unwrap(), &parts.random_intercepts("g")),
+        "mixed" => options.bart_machine_extended(&x, &y, &parts.linear_covariates(["x2"]).random_intercepts("g")),
+        "mixed_class" => options.bart_machine_extended(&x, Response::classes(&d["event"]).unwrap(), &parts.random_intercepts("g")),
         "censored" => {
             let times: Vec<f64> = numbers(&d["time"]).iter().map(|t| t.ln()).collect();
-            options.fit_extended(&x, &times, &parts.censored(d["event"].iter().map(|e| e == "0").collect::<Vec<_>>()))
+            options.bart_machine_extended(&x, &times, &parts.censored(d["event"].iter().map(|e| e == "0").collect::<Vec<_>>()))
         }
         "ordinal" => {
             let labels: Vec<&str> = y.iter().map(|&v| if v <= 0.8 { "low" } else if v <= 1.6 { "mid" } else { "high" }).collect();
-            options.fit_ordinal(&x, &labels, &["low", "mid", "high"], &parts.linear_covariates(["x2"]))
+            options.bart_machine_ordinal(&x, &labels, &["low", "mid", "high"], &parts.linear_covariates(["x2"]))
         }
         "interval" => {
             let upper: Vec<f64> = y.iter().enumerate().map(|(i, v)| if i % 3 == 0 { v + 0.5 } else { *v }).collect();
-            options.fit_extended(&x, &y, &parts.linear_covariates(["x2"]).y_upper(upper))
+            options.bart_machine_extended(&x, &y, &parts.linear_covariates(["x2"]).y_upper(upper))
         }
         "ordinal_cloglog" => {
             let labels: Vec<&str> = y.iter().map(|&v| if v <= 0.8 { "low" } else if v <= 1.6 { "mid" } else { "high" }).collect();
-            options.fit_ordinal(&x, &labels, &["low", "mid", "high"], &parts.ordinal_link(OrdinalLink::Cloglog))
+            options.bart_machine_ordinal(&x, &labels, &["low", "mid", "high"], &parts.ordinal_link(OrdinalLink::Cloglog))
         }
         "mixed_options" => options
             .num_trees(7)
@@ -269,8 +292,8 @@ fn extended(name: &str, verbose: bool) -> ExtendedModel {
             .sig_sq_est(2.0)
             .use_missing_data(true)
             .missing_indicators(true)
-            .fit_extended(&x, &y, &parts.random_intercepts("g")),
-        _ => options.fit_extended(&x, &y, &parts.heteroskedastic(true).num_variance_trees(5)),
+            .bart_machine_extended(&x, &y, &parts.random_intercepts("g")),
+        _ => options.bart_machine_extended(&x, &y, &parts.heteroskedastic(true).num_variance_trees(5)),
     };
     fitted.unwrap()
 }
@@ -289,7 +312,7 @@ fn summaries_of_the_other_models_are_rs() {
             let at = model.predict(&table(&d, "g"), 0.95, false).unwrap();
             let ends = at["prediction_lower"].values.iter().zip(&at["prediction_upper"].values);
             let future: Vec<Interval> = ends.map(|(&lower, &upper)| Interval { lower, upper }).collect();
-            let figure = plot::y_vs_yhat(&numbers(&d["y"]), &at["mean"].values, Some((&future, plot::Intervals::Prediction)), 0.95, true).unwrap();
+            let figure = plot::plot_y_vs_yhat(&numbers(&d["y"]), &at["mean"].values, Some((&future, plot::Intervals::Prediction)), 0.95, true).unwrap();
             assert!(figure.png(300, 200, 1.0).unwrap().len() > 1000);
         }
         if pred_type == "regression" {
@@ -306,11 +329,11 @@ fn summaries_of_the_other_models_are_rs() {
     }
     let (want, d) = (Expected::new("multiclass"), columns("multiclass"));
     for (name, options) in [
-        ("sequential", MulticlassOptions::new().method(MulticlassMethod::Sequential).class_order(&["lo", "mid", "hi"])),
+        ("sequential", MulticlassOptions::new().multiclass_method(MulticlassMethod::Sequential).class_order(&["lo", "mid", "hi"])),
         ("probit_independent", MulticlassOptions::new()),
-        ("probit", MulticlassOptions::new().method(MulticlassMethod::Probit).reference_class("lo")),
+        ("probit", MulticlassOptions::new().multiclass_method(MulticlassMethod::Probit).reference_class("lo")),
     ] {
-        let summary = small(7).fit_multiclass(&table(&d, "g"), &d["y"], &options).unwrap().summary_values().unwrap();
+        let summary = small(7).bart_machine_multiclass(&table(&d, "g"), &d["y"], &options).unwrap().summary_values().unwrap();
         want.summary(&format!("summary_{name}"), &summary);
         assert_eq!((summary.pred_type, summary.multiclass_method, summary.classes.len()), ("multiclass", Some(name), 3));
     }
@@ -323,17 +346,17 @@ fn importance_partial_dependence_and_the_permutation_test_of_a_multiclass_model_
     for (name, options, forests) in [
         (
             "sequential",
-            MulticlassOptions::new().method(MulticlassMethod::Sequential).class_order(&["lo", "mid", "hi"]),
+            MulticlassOptions::new().multiclass_method(MulticlassMethod::Sequential).class_order(&["lo", "mid", "hi"]),
             vec!["lo vs later", "mid vs later"],
         ),
         ("probit_independent", MulticlassOptions::new(), vec!["hi", "lo", "mid"]),
-        ("probit", MulticlassOptions::new().method(MulticlassMethod::Probit).reference_class("lo"), vec!["hi", "mid"]),
+        ("probit", MulticlassOptions::new().multiclass_method(MulticlassMethod::Probit).reference_class("lo"), vec!["hi", "mid"]),
     ] {
-        let model = small(7).fit_multiclass(&x, y, &options).unwrap();
+        let model = small(7).bart_machine_multiclass(&x, y, &options).unwrap();
         let loaded = MulticlassModel::from_bytes(&model.to_bytes().unwrap()).unwrap();
-        for (what, count_trees) in [("importance", false), ("importance_trees", true)] {
-            let got = model.var_importance(count_trees).unwrap();
-            assert_eq!(got, loaded.var_importance(count_trees).unwrap());
+        for (what, count_type) in [("importance", CountType::Splits), ("importance_trees", CountType::Trees)] {
+            let got = model.investigate_var_importance(count_type).unwrap();
+            assert_eq!(got, loaded.investigate_var_importance(count_type).unwrap());
             assert_eq!((&got.features, &got.forests), (&model.feature_names(), &forests.iter().map(|f| f.to_string()).collect()));
             let mut term: Vec<usize> = (0..got.mean.len()).collect();
             term.sort_by(|&a, &b| got.mean[b].total_cmp(&got.mean[a]));
@@ -345,15 +368,16 @@ fn importance_partial_dependence_and_the_permutation_test_of_a_multiclass_model_
         }
         let values = &want.0[&format!("pd_{name}.values")];
         for m in [&model, &loaded] {
-            let averages = m.partial_dependence(&x, "x1", values).unwrap();
+            let dependence = m.pd_plot(&x, "x1", values, 0.95, true).unwrap();
+            let averages = &dependence.averages;
             assert_eq!(averages.dims, [3, 100, 3]);
             want.same(&format!("pd_{name}.draws"), averages.values.iter().copied());
-            let figure = plot::multiclass_partial_dependence(values, &averages, &m.class_labels(), 0.95, "x1").unwrap();
-            assert_eq!(figure.to_json().unwrap().matches("class probability").count(), 3);
-            assert!(plot::multiclass_partial_dependence(&values[..2], &averages, &m.class_labels(), 0.95, "x1").is_err());
-            assert!(plot::multiclass_partial_dependence(values, &averages, &["a"], 0.95, "x1").is_err());
+            assert_eq!(&dependence.values, values);
+            assert_eq!(dependence.figure.unwrap().to_json().unwrap().matches("class probability").count(), 3);
+            let quiet = m.pd_plot(&x, "x1", values, 0.95, false).unwrap();
+            assert!(quiet.figure.is_none() && quiet.averages == *averages);
         }
-        assert!(message(model.partial_dependence(&x, "x9", values)).contains("x9"));
+        assert!(message(model.pd_plot(&x, "x9", values, 0.95, true)).contains("x9"));
         for (what, permuted) in [("test_g", &["g"][..]), ("test_all", &[])] {
             for threads in [1, 2] {
                 let mut shares = Vec::new();
@@ -361,7 +385,7 @@ fn importance_partial_dependence_and_the_permutation_test_of_a_multiclass_model_
                     shares.push(share);
                     ControlFlow::Continue(())
                 };
-                let test = small(7).num_threads(threads).progress(report).multiclass_permutation_test(&x, y, &options, permuted, 7).unwrap();
+                let test = small(7).num_threads(threads).progress(report).cov_importance_test_multiclass(&x, y, &options, permuted, 7).unwrap();
                 want.same(&format!("{what}_{name}.fit"), [test.fit]);
                 want.same(&format!("{what}_{name}.permuted_fits"), test.permuted_fits.iter().copied());
                 want.same(&format!("{what}_{name}.p_value"), [test.p_value]);
@@ -370,9 +394,9 @@ fn importance_partial_dependence_and_the_permutation_test_of_a_multiclass_model_
                 assert!(figure.to_json().unwrap().contains("Null Samples of Multiclass Brier Scores"));
             }
         }
-        assert!(message(small(7).multiclass_permutation_test(&x, y, &options, &["x9"], 7)).contains("x9"));
-        assert!(small(7).multiclass_permutation_test(&x, y, &options, &[], 0).is_err());
-        let stopped = small(7).progress(|_| ControlFlow::Break(())).multiclass_permutation_test(&x, y, &options, &[], 7);
+        assert!(message(small(7).cov_importance_test_multiclass(&x, y, &options, &["x9"], 7)).contains("x9"));
+        assert!(small(7).cov_importance_test_multiclass(&x, y, &options, &[], 0).is_err());
+        let stopped = small(7).progress(|_| ControlFlow::Break(())).cov_importance_test_multiclass(&x, y, &options, &[], 7);
         assert!(matches!(stopped, Err(Error::Interrupted)));
     }
 }
@@ -382,10 +406,10 @@ fn importance_partial_dependence_and_the_permutation_test_of_a_multiclass_model_
 fn tidy_of_a_causal_forest_without_flagged_units_is_rs() {
     let (want, d) = (Expected::new("causal"), columns("wrappers"));
     let mut bcf = BcfOptions::new().num_effect_trees(5).overlap_cut(0.1).exclude_flagged(true);
-    bcf.propensity_scores = Some(numbers(&d["x1"]).iter().map(|v| 0.3 + 0.4 * v).collect());
+    bcf.propensity = Some(numbers(&d["x1"]).iter().map(|v| 0.3 + 0.4 * v).collect());
     let options = Options::for_bcf().num_trees(10).num_burn_in(50).num_samples(100).num_chains(2).num_threads(2).seed(7);
-    let model = options.fit_bcf(&table(&d, "g"), &numbers(&d["treatment"]), &numbers(&d["y"]), &bcf).unwrap();
-    let summary = model.summary().unwrap();
+    let model = options.bart_machine_bcf(&table(&d, "g"), &numbers(&d["treatment"]), &numbers(&d["y"]), &bcf).unwrap();
+    let summary = model.summary_values().unwrap();
     want.same("forest.num_flagged", summary["num_flagged"].values.iter().copied());
     assert_ne!(summary["ate_draws"].values, summary["averaged_ate_draws"].values);
     for (name, conf_level) in [("forest", 0.95), ("forest_80", 0.8)] {
@@ -409,9 +433,9 @@ fn talk() {
     if let Some(scores) = what.trim_end_matches(" quiet").strip_prefix("bcf") {
         let d = columns("wrappers");
         let mut bcf = BcfOptions::new().num_effect_trees(2);
-        bcf.propensity_scores = (scores == "_given").then(|| vec![0.5; 80]);
+        bcf.propensity = (scores == "_given").then(|| vec![0.5; 80]);
         let options = Options::for_bcf().num_trees(5).num_burn_in(5).num_samples(10).num_chains(1).seed(7).verbose(!what.ends_with(" quiet"));
-        drop(options.fit_bcf(&table(&d, "g"), &numbers(&d["treatment"]), &numbers(&d["y"]), &bcf).unwrap());
+        drop(options.bart_machine_bcf(&table(&d, "g"), &numbers(&d["treatment"]), &numbers(&d["y"]), &bcf).unwrap());
     } else {
         drop(extended(what.trim_end_matches(" quiet"), !what.ends_with(" quiet")));
     }
@@ -445,7 +469,7 @@ fn what_verbose_fits_print() {
 
 #[test]
 fn the_build_of_the_engine() {
-    let info = build_info().unwrap();
+    let info = bart_machine_build_info().unwrap();
     assert_eq!(info.keys().map(String::as_str).collect::<Vec<_>>(), ["compiler", "fast_math", "kernels", "openmp", "version"]);
     assert_eq!(info["version"], engine_version());
 }

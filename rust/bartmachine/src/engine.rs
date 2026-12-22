@@ -160,7 +160,7 @@ thread_local! {
 ///     in_thread.request();
 /// });
 /// let options = Options::new().num_samples(1_000_000).num_threads(1);
-/// let result = stop.run(|| options.fit(&table, &x));
+/// let result = stop.run(|| options.bart_machine(&table, &x));
 /// assert!(matches!(result, Err(Error::Interrupted)));
 /// # Ok::<(), Error>(())
 /// ```

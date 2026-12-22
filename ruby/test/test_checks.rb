@@ -42,7 +42,7 @@ class TestChecks < Minitest::Test
 
   def test_the_checks_have_the_plots_of_r
     ref = REFERENCES["regression"]
-    model = BartMachine.fit(ref.x, ref.y, num_threads: 2, **ref.options)
+    model = BartMachine.bart_machine(ref.x, ref.y, num_threads: 2, **ref.options)
     variance = ->(**o) { model.check_assumption_homoskedasticity(ref.x, tests: "white", seed: 1, **o) }
     { "Sample" => ->(**o) { model.check_assumption_error_normality(**o) }, "Fitted Values" => variance,
       "Actual Values" => ->(**o) { variance.call(hetero_plot: "ys", **o) } }.each do |name, call|
@@ -54,12 +54,14 @@ class TestChecks < Minitest::Test
       assert_nil without.figure
       assert_equal [check.table.to_s, check.residuals], [without.table.to_s, without.residuals]
     end
-    # as in R, the plot is of the residuals of the model itself, also if those of the tests are out of fold
+    # as in R, the plot is of the residuals that were tested
     points = ->(check) { check.figure.description[0]["panels"][0]["layers"].select { |layer| layer["y"] }.max_by { |layer| layer["y"].size } }
     inside, folds = variance.call, variance.call(residuals: "out_of_fold", k_folds: 3)
-    assert_equal inside.residuals, points.call(folds)["y"]
     refute_equal inside.residuals, folds.residuals
-    points.call(inside)["x"].zip(points.call(folds)["x"]) { |a, b| assert_in_delta a, b, 1e-9 }
+    [inside, folds].each { |check| assert_equal [check.fitted, check.residuals], points.call(check).values_at("x", "y") }
+    against_y = points.call(variance.call(residuals: "out_of_fold", k_folds: 3, hetero_plot: "ys"))
+    assert_equal folds.residuals, against_y["y"]
+    against_y["x"].zip(ref.y) { |a, b| assert_in_delta a, b, 1e-9 }
     assert_nil model.check_assumption_independence(order: ref.y, tests: "ljung_box").figure
     assert_match(/hetero_plot/, assert_raises(ArgumentError) { variance.call(hetero_plot: "x") }.message)
     %i[check_homoskedasticity check_independence check_error_normality].each do |name|
@@ -71,7 +73,7 @@ class TestChecks < Minitest::Test
 
   def test_the_checks_are_rs
     ref = REFERENCES["regression"]
-    model = BartMachine.fit(ref.x, ref.y, num_threads: 2, **ref.options)
+    model = BartMachine.bart_machine(ref.x, ref.y, num_threads: 2, **ref.options)
     want = WANT["regression"]
     small = { num_permutations: 19, num_trees: 5, seed: 3, num_threads: THREADS }
     check = model.check_assumption_homoskedasticity(ref.x, **small)
@@ -104,14 +106,14 @@ class TestChecks < Minitest::Test
 
   def test_the_check_with_missing_values_is_rs
     x = REFERENCES["classification"].x
-    model = BartMachine.fit(x, WANT["regression"]["y_missing"], num_trees: 10, num_burn_in: 50, num_samples: 100, num_chains: 2, seed: 12, use_missing_data: true,
+    model = BartMachine.bart_machine(x, WANT["regression"]["y_missing"], num_trees: 10, num_burn_in: 50, num_samples: 100, num_chains: 2, seed: 12, use_missing_data: true,
                                                                 missing_indicators: true, num_threads: 2)
     same_check("homoskedasticity_missing", model.check_assumption_homoskedasticity(x, num_permutations: 19, num_trees: 5, seed: 3, num_threads: THREADS))
   end
 
   REFERENCES.each do |kind, ref|
     define_method("test_summary_tidy_and_glance_are_rs_#{kind}") do
-      model = BartMachine.fit(ref.x, ref.y, classification: ref.classification, num_threads: 2, **ref.options)
+      model = BartMachine.bart_machine(ref.x, ref.y, classification: ref.classification, num_threads: 2, **ref.options)
       loaded = BartMachine.from_bytes(model.to_bytes)
       same_list(kind, "summary", model.summary_values)
       same_list(kind, "summary_loaded", loaded.summary_values)
@@ -156,7 +158,7 @@ class TestChecks < Minitest::Test
       assert_equal TEXTS[name].chomp, out.chomp
     end
     options = { **TestExtended::OPTIONS, num_trees: 7, dispersed_starts: true, thin: 2, num_cuts: 20, sig_sq_est: 2.0, use_missing_data: true, missing_indicators: true }
-    out, = capture_io { BartMachine.fit_extended(TestExtended::X, TestExtended::DATA["event"].map(&:to_i), random_intercepts: "g", verbose: true, **options) }
+    out, = capture_io { BartMachine.bart_machine_extended(TestExtended::X, TestExtended::DATA["event"].map(&:to_i), random_intercepts: "g", verbose: true, **options) }
     assert_equal TEXTS["mixed_options"].chomp, out.chomp
   end
 
@@ -166,16 +168,16 @@ class TestChecks < Minitest::Test
     r = model.predict(x, conf_level: 0.9)
     { nil => [[], []], credible: r.values_at("lower", "upper"), prediction: r.values_at("prediction_lower", "prediction_upper") }.each_with_index do |(intervals, ends), kind|
       figure = BartMachine.const_get(:Core).figure_y_vs_yhat(y.pack("d*"), r["mean"].pack("d*"), ends[0].pack("d*"), ends[1].pack("d*"), kind, 0.9, true)
-      assert_equal BartMachine::Figure.new([figure]).description, BartMachine::Plots.y_vs_yhat(model, x, y, intervals: intervals, conf_level: 0.9).description
+      assert_equal BartMachine::Figure.new([figure]).description, BartMachine::Plots.plot_y_vs_yhat(model, x, y, intervals: intervals, conf_level: 0.9).description
     end
     ordinal = TestExtended::MODELS["ordinal"][1].call(num_threads: 2, **TestExtended::OPTIONS)
-    assert_match(/regression/, assert_raises(ArgumentError) { BartMachine::Plots.y_vs_yhat(ordinal, x, y) }.message)
+    assert_match(/regression/, assert_raises(ArgumentError) { BartMachine::Plots.plot_y_vs_yhat(ordinal, x, y) }.message)
   end
 
   def test_tidy_and_augment_of_a_causal_forest
     x, z, y = TestExtended::X, *TestExtended::DATA.values_at("treatment", "y")
     want = TestExtended.numbers("bcf")
-    model = BartMachine.fit_bcf(x, z, y, num_effect_trees: 5, num_threads: 2, **TestExtended::OPTIONS)
+    model = BartMachine.bart_machine_bcf(x, z, y, num_effect_trees: 5, num_threads: 2, **TestExtended::OPTIONS)
     [model.tidy, model.tidy(conf_level: 0.95)].each do |tidy|
       same(want["causal.estimates"], tidy.values_at("estimate", "std.error", "conf.low", "conf.high").flatten, "tidy")
       same(want["causal.num_averaged"], tidy["n"], "n")
@@ -189,9 +191,9 @@ class TestChecks < Minitest::Test
     assert_match(/loaded/, assert_raises(ArgumentError) { loaded.augment(x, z) }.message)
     # with units flagged and left out of the averages, where the ATE is not the mean effect over all units
     want = WANT["causal"]
-    some = BartMachine.fit_bcf(x, z, y, propensity: x["x1"].map { |v| 0.3 + (0.4 * v) }, num_effect_trees: 5, exclude_flagged: true, overlap_cut: 0.1,
+    some = BartMachine.bart_machine_bcf(x, z, y, propensity: x["x1"].map { |v| 0.3 + (0.4 * v) }, num_effect_trees: 5, exclude_flagged: true, overlap_cut: 0.1,
                                num_threads: 2, **TestExtended::OPTIONS)
-    same(want["forest.num_flagged"], some.summary["num_flagged"], "num_flagged")
+    same(want["forest.num_flagged"], some.summary_values["num_flagged"], "num_flagged")
     [["forest", some.tidy], ["forest", some.tidy(conf_level: 0.95)], ["forest_80", some.tidy(conf_level: 0.8)]].each do |name, tidy|
       %w[estimate std.error conf.low conf.high n].each { |column| same(want["#{name}.#{column}"], tidy[column], "#{name} #{column}") }
     end
@@ -201,11 +203,11 @@ class TestChecks < Minitest::Test
     "probit" => [{ reference_class: "lo" }, %w[hi mid]] }.each do |method, (extra, forests)|
     define_method("test_importance_partial_dependence_and_the_permutation_test_of_#{method}") do
       want = WANT["multiclass"]
-      x, y, options = TestStudies::MULTI_X, TestStudies::MULTI_Y, { method: method, **TestStudies::MULTI, **extra }
-      model = BartMachine.fit_multiclass(x, y, num_threads: 2, **options)
+      x, y, options = TestStudies::MULTI_X, TestStudies::MULTI_Y, { multiclass_method: method, **TestStudies::MULTI, **extra }
+      model = BartMachine.bart_machine_multiclass(x, y, num_threads: 2, **options)
       [model, BartMachine.from_bytes(model.to_bytes)].each do |m|
-        { "importance" => false, "importance_trees" => true }.each do |name, count_trees|
-          got = m.var_importance(count_trees: count_trees)
+        { "importance" => "splits", "importance_trees" => :trees }.each do |name, type|
+          got = m.investigate_var_importance(type: type)
           order = got.features.each_index.sort_by { |j| [-got.mean.values[j], j] }
           assert_equal [forests, model.features], [got.forests, got.features]
           same(want["#{name}_#{method}.term"], order, name)
@@ -213,39 +215,39 @@ class TestChecks < Minitest::Test
           same(want["#{name}_#{method}.by_forest"], got.by_forest.map { |row| row.values_at(*order) }, name)
         end
       end
-      assert_match(/average over the forests/, model.var_importance.figure(num_plot: 2).description[0]["panels"][0]["y_label"])
+      assert_match(/average over the forests/, model.investigate_var_importance.figure(num_var_plot: 2).description[0]["panels"][0]["y_label"])
       values = want["pd_#{method}.values"]
       [1, 2].each do |num_threads|
-        draws = model.partial_dependence(x, "x1", values, num_threads: num_threads)
+        draws = model.pd_plot(x, "x1", values, plot: false, num_threads: num_threads).averages
         assert_equal [3, model.num_samples, 3], [draws.size, draws[0].size, draws[0][0].size]
         same(want["pd_#{method}.draws"], (0...3).flat_map { |k| (0...model.num_samples).flat_map { |g| draws.map { |v| v[g][k] } } }, "partial dependence")
       end
-      figure = BartMachine::Plots.partial_dependence(model, x, 0, values, conf_level: 0.9)
+      figure = model.pd_plot(x, 0, values, conf_level: 0.9).figure
       assert_equal model.classes, figure.description[0]["panels"].map { |panel| panel["title"] }
-      assert_match(/feature/, assert_raises(ArgumentError) { model.partial_dependence(x, "nope", values) }.message)
-      { "test_g" => ["g", "importance of covariate(s): g (multiclass)"], "test_all" => [nil, "omnibus test for covariate importance (multiclass)"] }.each do |name, (columns, title)|
+      assert_match(/feature/, assert_raises(ArgumentError) { model.pd_plot(x, "nope", values) }.message)
+      { "test_g" => ["g", "importance of covariate(s): g (multiclass)"], "test_all" => [nil, "omnibus test for covariate importance (multiclass)"] }.each do |name, (covariates, title)|
         [1, 2].each do |num_threads|
-          t = BartMachine.permutation_test(x, y, columns, num_permutations: 7, num_threads: num_threads, **options)
+          t = BartMachine.cov_importance_test(x, y, covariates, num_permutations: 7, num_threads: num_threads, **options)
           %w[fit permuted_fits p_value].each { |part| same(want["#{name}_#{method}.#{part}"], t[part], "#{name} #{part}") }
           assert_equal [true, y.size], [t.multiclass, t.num_rows]
           assert_includes t.figure.description[0]["panels"][0]["title"], title
         end
       end
-      assert_match(/stop_alpha/, assert_raises(ArgumentError) { BartMachine.permutation_test(x, y, "g", stop_alpha: 0.1, **options) }.message)
-      assert_raises(BartMachine::Interrupted) { BartMachine.permutation_test(x, y, num_permutations: 7, progress: ->(_) { false }, **options) }
+      assert_match(/stop_alpha/, assert_raises(ArgumentError) { BartMachine.cov_importance_test(x, y, "g", stop_alpha: 0.1, **options) }.message)
+      assert_raises(BartMachine::Interrupted) { BartMachine.cov_importance_test(x, y, num_permutations: 7, progress: ->(_) { false }, **options) }
     end
   end
 
   def test_summary_of_the_multiclass_models
     { "sequential" => { class_order: %w[lo mid hi] }, "probit_independent" => {}, "probit" => { reference_class: "lo" } }.each do |method, extra|
-      list = BartMachine.fit_multiclass(TestStudies::MULTI_X, TestStudies::MULTI_Y, method: method, **TestStudies::MULTI, num_threads: 2, **extra).summary_values
+      list = BartMachine.bart_machine_multiclass(TestStudies::MULTI_X, TestStudies::MULTI_Y, multiclass_method: method, **TestStudies::MULTI, num_threads: 2, **extra).summary_values
       same_list("multiclass", "summary_#{method}", list)
       assert_equal [method, %w[hi lo mid]], list.values_at("multiclass_method", "classes")
     end
   end
 
   def test_tidy_and_augment_of_a_causal_model
-    model = BartMachine.load(File.join(Reference::FOLDER, "wrappers", "causal.bart"))
+    model = BartMachine.bart_machine_load(File.join(Reference::FOLDER, "wrappers", "causal.bart"))
     { "tidy" => nil, "tidy_80" => 0.8 }.each do |name, conf_level|
       tidy = model.tidy(conf_level: conf_level)
       assert_equal %w[ATE ATT ATC], tidy.delete("term")
@@ -254,20 +256,20 @@ class TestChecks < Minitest::Test
     x, z, y = TestExtended::X, *TestExtended::DATA.values_at("treatment", "y")
     assert_match(/loaded/, assert_raises(ArgumentError) { model.augment(x, z) }.message)
     small = { num_trees: 5, num_burn_in: 5, num_samples: 10, num_chains: 1, seed: 7 }
-    fitted = BartMachine.fit_causal(x, z, y, **small)
+    fitted = BartMachine.bart_machine_causal(x, z, y, **small)
     data, r = fitted.augment(x, z), fitted.fit_results
     assert_equal %w[x1 x2 g .treatment .fitted], data.keys.first(5)
     assert_equal r["cate_mean"], data[".cate"]
     z.each_with_index { |t, i| assert_equal r[t == 1 ? "mu_1" : "mu_0"][i], data[".fitted"][i] }
 
-    out, = capture_io { BartMachine.fit_bcf(x, z, y, num_effect_trees: 2, verbose: true, **small) }
+    out, = capture_io { BartMachine.bart_machine_bcf(x, z, y, num_effect_trees: 2, verbose: true, **small) }
     assert_equal TEXTS["bcf"].chomp, out.chomp
-    assert_equal ["", ""], capture_io { BartMachine.fit_bcf(x, z, y, propensity: [0.5] * y.size, num_effect_trees: 2, verbose: true, **small) }
-    assert_equal ["", ""], capture_io { BartMachine.fit_bcf(x, z, y, num_effect_trees: 2, **small) }
+    assert_equal ["", ""], capture_io { BartMachine.bart_machine_bcf(x, z, y, propensity: [0.5] * y.size, num_effect_trees: 2, verbose: true, **small) }
+    assert_equal ["", ""], capture_io { BartMachine.bart_machine_bcf(x, z, y, num_effect_trees: 2, **small) }
   end
 
   def test_build_info
-    info = BartMachine.build_info
+    info = BartMachine.bart_machine_build_info
     assert_equal %w[version compiler openmp kernels fast_math], info.keys
     assert_equal [BartMachine.engine_version, false], info.values_at("version", "fast_math")
   end

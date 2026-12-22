@@ -426,31 +426,31 @@ fn added_columns(kind: Kind, w: &WrapperOptions) -> &'static [&'static str] {
 impl Options {
     /// Individual and average treatment effects (R's `bart_machine_causal()`): `treatment` is 0 or 1 per row, `y` the response (0 or 1 with
     /// [`WrapperOptions::binary`]).
-    pub fn fit_causal(&self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        self.run().fit_causal(covariates, treatment, y, wrapper)
+    pub fn bart_machine_causal(&self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().bart_machine_causal(covariates, treatment, y, wrapper)
     }
     /// Survival (R's `bart_machine_survival()`): `time` positive, `event` 1 for an event and 0 for censoring
-    pub fn fit_survival(&self, covariates: &Table<'_>, time: &[f64], event: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        self.run().fit_survival(covariates, time, event, wrapper)
+    pub fn bart_machine_survival(&self, covariates: &Table<'_>, time: &[f64], event: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().bart_machine_survival(covariates, time, event, wrapper)
     }
     /// Competing risks (R's `bart_machine_competing_risks()`): `time` positive, `cause` 0 for censoring and 1, ..., C for the cause, each of
     /// which must occur (C at least 2)
-    pub fn fit_competing_risks(&self, covariates: &Table<'_>, time: &[f64], cause: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        self.run().fit_competing_risks(covariates, time, cause, wrapper)
+    pub fn bart_machine_competing_risks(&self, covariates: &Table<'_>, time: &[f64], cause: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().bart_machine_competing_risks(covariates, time, cause, wrapper)
     }
     /// Recurrent events (R's `bart_machine_recurrent()`): the event times of every subject, increasing and not after its `end_time`
-    pub fn fit_recurrent<H: AsRef<[f64]>>(
+    pub fn bart_machine_recurrent<H: AsRef<[f64]>>(
         &self,
         covariates: &Table<'_>,
         event_times: &[H],
         end_time: &[f64],
         wrapper: &WrapperOptions,
     ) -> Result<WrapperModel> {
-        self.run().fit_recurrent(covariates, event_times, end_time, wrapper)
+        self.run().bart_machine_recurrent(covariates, event_times, end_time, wrapper)
     }
     /// A hurdle model (R's `bart_machine_hurdle()`) of `y`, which is not negative, with zeros and at least 5 positive values
-    pub fn fit_hurdle(&self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        self.run().fit_hurdle(covariates, y, wrapper)
+    pub fn bart_machine_hurdle(&self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().bart_machine_hurdle(covariates, y, wrapper)
     }
 }
 
@@ -472,7 +472,7 @@ impl Run<'_> {
         Ok(model)
     }
 
-    pub fn fit_causal(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+    pub fn bart_machine_causal(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
         rows("treatment", treatment.len(), covariates)?;
         rows("y", y.len(), covariates)?;
         if let Propensity::Given(scores) = &wrapper.propensity {
@@ -483,16 +483,16 @@ impl Run<'_> {
         })
     }
 
-    pub fn fit_survival(&mut self, covariates: &Table<'_>, time: &[f64], event: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+    pub fn bart_machine_survival(&mut self, covariates: &Table<'_>, time: &[f64], event: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
         if event.iter().any(|&e| e != 0 && e != 1) {
-            return invalid("the events of survival are 0 (censored) or 1; use fit_competing_risks for several causes");
+            return invalid("the events of survival are 0 (censored) or 1; use bart_machine_competing_risks for several causes");
         }
         self.fit_events(covariates, time, event, Kind::Survival, wrapper)
     }
 
-    pub fn fit_competing_risks(&mut self, covariates: &Table<'_>, time: &[f64], cause: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+    pub fn bart_machine_competing_risks(&mut self, covariates: &Table<'_>, time: &[f64], cause: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
         if !cause.iter().any(|&c| c > 1) {
-            return invalid("competing risks need at least two causes (1 and 2); use fit_survival for one");
+            return invalid("competing risks need at least two causes (1 and 2); use bart_machine_survival for one");
         }
         self.fit_events(covariates, time, cause, Kind::CompetingRisks, wrapper)
     }
@@ -505,7 +505,7 @@ impl Run<'_> {
         })
     }
 
-    pub fn fit_recurrent<H: AsRef<[f64]>>(
+    pub fn bart_machine_recurrent<H: AsRef<[f64]>>(
         &mut self,
         covariates: &Table<'_>,
         event_times: &[H],
@@ -518,7 +518,7 @@ impl Run<'_> {
         })
     }
 
-    pub fn fit_hurdle(&mut self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+    pub fn bart_machine_hurdle(&mut self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
         rows("y", y.len(), covariates)?;
         self.fit_wrapper(covariates, Kind::Hurdle, wrapper, |t, o, w, threads, progress, user, out| unsafe {
             ffi::bart_fit_hurdle(t, y.as_ptr(), o, w, threads, progress, user, out)
@@ -576,12 +576,8 @@ impl WrapperModel {
 
     // ---- saving: version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads
 
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+    pub fn bart_machine_save(&self, path: impl AsRef<Path>) -> Result<()> {
         Ok(std::fs::write(path, self.to_bytes()?)?)
-    }
-    /// Reads a file of one of these kinds (a regression or classification model is refused: see [`load`](crate::load))
-    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        WrapperModel::from_bytes(&std::fs::read(path)?)
     }
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         bytes_of(|buffer, size| unsafe { ffi::bart_wrapper_serialize(self.raw(), buffer, size) })
@@ -665,15 +661,15 @@ impl WrapperModel {
 
     /// What R's `print()` and `$estimates` show, which the file holds besides the forests: for causal effects `estimates` (3 x 4: ATE, ATT,
     /// ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. The names are in `bart.h`.
-    pub fn summary(&self) -> Result<Results> {
+    pub fn summary_values(&self) -> Result<Results> {
         results(|out| unsafe { ffi::bart_wrapper_summary(self.raw(), out) })
     }
-    /// R's `print()` of the model (and `summary()` of a causal one), line for line; [`WrapperModel::summary`] gives the numbers
-    pub fn summary_text(&self) -> Result<String> {
+    /// R's `print()` of the model (and `summary()` of a causal one), line for line; [`WrapperModel::summary_values`] gives the numbers
+    pub fn summary(&self) -> Result<String> {
         text_of(|buffer, size| unsafe { ffi::bart_wrapper_summary_text(self.raw(), buffer, size) })
     }
     /// What only fitting gives, at the training rows; empty after loading. Survival, competing risks and recurrent events: the person-time
-    /// records `record_subject` (from 0), `record_time` (the position in the grid `times` of [`WrapperModel::summary`], from 0), `record_y`
+    /// records `record_subject` (from 0), `record_time` (the position in the grid `times` of [`WrapperModel::summary_values`], from 0), `record_y`
     /// and, for recurrent events, `record_num_previous`, `record_time_since`.
     pub fn fit_results(&self) -> Result<Results> {
         results(|out| unsafe { ffi::bart_wrapper_fit_results(self.raw(), out) }).map(record_time_from_0)
@@ -682,40 +678,40 @@ impl WrapperModel {
     // ---- predictions
 
     /// Causal: the effects at new rows (`cate_draws`, `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`).
-    /// `propensity_scores`: the rows' if the model was given scores, else `None`.
-    pub fn causal_effects(&self, covariates: &Table<'_>, propensity_scores: Option<&[f64]>, conf_level: f64) -> Result<Results> {
-        if let Some(scores) = propensity_scores {
+    /// `new_propensity`: the rows' if the model was given scores, else `None`.
+    pub fn predict_causal(&self, covariates: &Table<'_>, new_propensity: Option<&[f64]>, conf_level: f64) -> Result<Results> {
+        if let Some(scores) = new_propensity {
             rows("the propensity scores", scores.len(), covariates)?;
         }
         self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
-        let scores = propensity_scores.map_or(std::ptr::null(), <[f64]>::as_ptr);
+        let scores = new_propensity.map_or(std::ptr::null(), <[f64]>::as_ptr);
         let threads = self.threads()?;
         results(|out| unsafe { ffi::bart_wrapper_causal_effects(self.raw(), t.as_ptr(), scores, conf_level, threads, out) })
     }
 
-    /// Survival and competing risks: the curves at new rows on the grid of times, the restricted mean survival time up to `horizon` (`None`:
+    /// Survival and competing risks: the curves at new rows on the grid of times, the restricted mean survival time up to `rmst_horizon` (`None`:
     /// the last time of the grid), median survival times (infinite where the curve never reaches 1/2) and their summaries as R's `predict()`
-    pub fn event_curves(&self, covariates: &Table<'_>, horizon: Option<f64>, conf_level: f64) -> Result<Results> {
+    pub fn predict_survival(&self, covariates: &Table<'_>, rmst_horizon: Option<f64>, conf_level: f64) -> Result<Results> {
         self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
-        results(|out| unsafe { ffi::bart_wrapper_event_curves(self.raw(), t.as_ptr(), horizon.unwrap_or(f64::NAN), conf_level, threads, out) })
+        results(|out| unsafe { ffi::bart_wrapper_event_curves(self.raw(), t.as_ptr(), rmst_horizon.unwrap_or(f64::NAN), conf_level, threads, out) })
     }
 
-    /// Survival and competing risks: the ratio of the average hazards of `event` (from 1) over `rows_1` and over `rows_0` at each time of the
+    /// Survival and competing risks: the ratio of the average hazards of `event` (from 1) over `new_data_1` and over `new_data_0` at each time of the
     /// grid and of their sums (last): `mean`, `median`, `lower`, `upper`
-    pub fn hazard_ratio(&self, rows_1: &Table<'_>, rows_0: &Table<'_>, event: usize, conf_level: f64) -> Result<Results> {
-        self.warn_of(rows_1)?;
-        self.warn_of(rows_0)?;
-        let (t1, t0) = (RawTable::new(rows_1)?, RawTable::new(rows_0)?);
+    pub fn bart_machine_hazard_ratio(&self, new_data_1: &Table<'_>, new_data_0: &Table<'_>, event: usize, conf_level: f64) -> Result<Results> {
+        self.warn_of(new_data_1)?;
+        self.warn_of(new_data_0)?;
+        let (t1, t0) = (RawTable::new(new_data_1)?, RawTable::new(new_data_0)?);
         let (event, threads) = (int("event", event)?, self.threads()?);
         results(|out| unsafe { ffi::bart_wrapper_hazard_ratio(self.raw(), t1.as_ptr(), t0.as_ptr(), event, conf_level, threads, out) })
     }
 
     /// Recurrent events at new subjects with their histories (as for fitting): the person-time records (`record_subject` and `record_time`, the
     /// position in the grid of times, from 0), the intensity and its cumulative sum per record, and the expected number of events per subject
-    pub fn recurrent<H: AsRef<[f64]>>(&self, covariates: &Table<'_>, event_times: &[H], end_time: &[f64], conf_level: f64) -> Result<Results> {
+    pub fn predict_recurrent<H: AsRef<[f64]>>(&self, covariates: &Table<'_>, event_times: &[H], end_time: &[f64], conf_level: f64) -> Result<Results> {
         let h = Histories::new(event_times, end_time, covariates.num_rows())?;
         self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
@@ -729,7 +725,7 @@ impl WrapperModel {
     /// Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and,
     /// with `keep_draws`, `mean_draws` and `predictive_draws`. `seed` of the predictive draws: `None` for the model's (a fresh one if it has
     /// none).
-    pub fn hurdle(&self, covariates: &Table<'_>, conf_level: f64, seed: Option<i32>, keep_draws: bool) -> Result<Results> {
+    pub fn predict_hurdle(&self, covariates: &Table<'_>, conf_level: f64, seed: Option<i32>, keep_draws: bool) -> Result<Results> {
         self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
@@ -738,7 +734,12 @@ impl WrapperModel {
     }
 }
 
-/// A model of any kind, as [`load`] gives it
+/// A model of any kind, as [`bart_machine_load`] gives it. `try_into()` makes the type of its kind of it:
+///
+/// ```no_run
+/// let model: bartmachine::Model = bartmachine::bart_machine_load("model.bart")?.try_into()?;
+/// # Ok::<(), bartmachine::Error>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum AnyModel {
@@ -754,6 +755,23 @@ pub enum AnyModel {
     Bcf(crate::BcfModel),
 }
 
+macro_rules! only {
+    ($($variant:ident: $model:ty),*) => {$(
+        /// An [`Error::Invalid`] that names the kind for a model of another type
+        impl TryFrom<AnyModel> for $model {
+            type Error = Error;
+            fn try_from(model: AnyModel) -> Result<Self> {
+                match model {
+                    AnyModel::$variant(model) => Ok(model),
+                    other => invalid(format!("a model of the kind {} is no AnyModel::{}", other.kind(), stringify!($variant))),
+                }
+            }
+        }
+    )*};
+}
+
+only!(Plain: Model, Wrapper: WrapperModel, Multiclass: crate::MulticlassModel, Extended: crate::ExtendedModel, Bcf: crate::BcfModel);
+
 impl AnyModel {
     pub fn kind(&self) -> Kind {
         match self {
@@ -767,21 +785,21 @@ impl AnyModel {
     }
 }
 
-/// Reads a model file of any kind, as [`Kind::of_bytes`] tells it
+/// R's `bart_machine_load()`: reads a model file of any kind, as [`Kind::of_bytes`] tells it
 ///
 /// ```no_run
-/// match bartmachine::load("model.bart")? {
+/// match bartmachine::bart_machine_load("model.bart")? {
 ///     bartmachine::AnyModel::Plain(model) => println!("{} trees", model.num_trees()),
 ///     bartmachine::AnyModel::Wrapper(model) => println!("a model of the kind {}", model.kind()),
 ///     _ => {}
 /// }
 /// # Ok::<(), bartmachine::Error>(())
 /// ```
-pub fn load(path: impl AsRef<Path>) -> Result<AnyModel> {
+pub fn bart_machine_load(path: impl AsRef<Path>) -> Result<AnyModel> {
     from_bytes(&std::fs::read(path)?)
 }
 
-/// [`load`] from the bytes of a file
+/// [`bart_machine_load`] from the bytes of a file
 pub fn from_bytes(bytes: &[u8]) -> Result<AnyModel> {
     Ok(match Kind::of_bytes(bytes)? {
         Kind::Regression | Kind::Classification => AnyModel::Plain(Model::from_bytes(bytes)?),

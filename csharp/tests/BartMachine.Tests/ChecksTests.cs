@@ -71,7 +71,18 @@ public class ChecksTests
             AssumptionChecks h = model.CheckAssumptionHomoskedasticity(r.Data, Quick, threads, shares);
             Same(want, "homoskedasticity", h);
             Assert.All(r.Response.Values.Select((y, i) => y - h.Fitted![i] - h.Residuals[i]), d => Assert.InRange(d, -1e-12, 1e-12));
-            Same(want, "homoskedasticity_folds", model.CheckAssumptionHomoskedasticity(r.Data, Quick with { NumFolds = 4 }, threads));
+            HomoskedasticityOptions outOfFold = Quick with { Residuals = "out_of_fold", KFolds = 4 };
+            AssumptionChecks folds = model.CheckAssumptionHomoskedasticity(r.Data, outOfFold, threads);
+            Same(want, "homoskedasticity_folds", folds);
+            // the plot shows the residuals that were tested, against their fitted values or the response
+            foreach (AssumptionChecks checks in new[] { h, folds })
+            {
+                using Figure figure = checks.Figure!, same = Plots.ResidualsVs(checks.Fitted!, checks.Residuals);
+                Assert.Equal(same.Json(), figure.Json());
+            }
+            using Figure ys = model.CheckAssumptionHomoskedasticity(r.Data, outOfFold with { Tests = ["white"], HeteroPlot = "ys" }, threads).Figure!,
+                actual = Plots.ResidualsVs(folds.Fitted!.Zip(folds.Residuals, (a, b) => a + b).ToArray(), folds.Residuals, false);
+            Assert.Equal(actual.Json(), ys.Json());
             Same(want, "independence", model.CheckAssumptionIndependence(independence, threads));
             Assert.NotEmpty(shares.All);
         }
@@ -94,8 +105,8 @@ public class ChecksTests
         Same(want, "homoskedasticity", plain);
         Assert.Null(some.Figure);
         Refused("yhats", () => model.CheckAssumptionHomoskedasticity(r.Data, Quick with { HeteroPlot = "x" }));
-        string[] before = ["CheckHomoskedasticity", "CheckIndependence", "CheckErrorNormality", "Residuals"]; // the names before R's
-        Assert.DoesNotContain(new[] { typeof(BartModel), typeof(ExtendedModel), typeof(Plots) }.SelectMany(t => t.GetMethods()), m => before.Contains(m.Name));
+        Refused("out_of_fold", () => model.CheckAssumptionHomoskedasticity(r.Data, Quick with { Residuals = "x" }));
+        Refused("KFolds", () => model.CheckAssumptionHomoskedasticity(r.Data, Quick with { KFolds = 1 }));
 
         Refused("there is no test", () => model.CheckAssumptionHomoskedasticity(r.Data, Quick with { Tests = ["levene"] }));
         Refused("ljung_box", () => model.CheckAssumptionHomoskedasticity(r.Data, Quick with { Tests = ["ljung_box"] }));
@@ -106,6 +117,66 @@ public class ChecksTests
         using BartModel loaded = BartModel.FromBytes(model.ToBytes());
         Refused("loaded model", () => loaded.CheckAssumptionErrorNormality());
         Refused("loaded model", () => loaded.CheckAssumptionIndependence(independence));
+    }
+
+    /// <summary>The functions have R's names, and no others for the same.</summary>
+    [Fact]
+    public void TheNamesBeforeRsAreGone()
+    {
+        string[] old = ["Fit", "FitCv", "FitOrdinal", "FitCausal", "FitSurvival", "FitCompetingRisks", "FitRecurrent", "FitHurdle", "ModelArray", "AveragePrediction",
+            "CrossValidate", "SelectVariables", "SelectVariablesCv", "ModelMatrix", "BuildInfo", "Load", "Save", "Probabilities", "ProbabilityDraws", "Classify",
+            "CausalEffects", "EventCurves", "Recurrent", "Hurdle", "HazardRatio", "Posterior", "CredibleIntervals", "PredictionIntervals", "PartialDependence", "Sigsqs",
+            "SplitCounts", "InclusionProportions", "LinearPart", "Cutpoints", "AftSurvival", "NodeTable", "SameLeaf", "ProjectionWeights", "ScaledProjectionWeights",
+            "ConvergenceDiagnostics", "Acceptance", "YVsYhat", "SummaryText", "Results", "Residuals", "CheckHomoskedasticity", "CheckIndependence", "CheckErrorNormality"];
+        Type[] models = [typeof(BartModel), typeof(MulticlassModel), typeof(ExtendedModel), typeof(WrapperModel), typeof(BcfModel)];
+        Assert.Empty(models.Append(typeof(Bart)).Append(typeof(Plots)).SelectMany(t => t.GetMethods()).Select(m => m.Name).Intersect(old));
+        // BartModel.FitAsync is gone, WrapperModel.FitAsync, which starts any fit, is not; these stay as names of plots of given numbers
+        string[] others = ["FitAsync", "VariableImportance", "Interactions", "PermutationTest"];
+        Assert.Empty(new[] { typeof(Bart), typeof(BartModel), typeof(MulticlassModel) }.SelectMany(t => t.GetMethods()).Select(m => m.Name).Intersect(others));
+    }
+
+    /// <summary>bart_predict_for_test_data() of the training data has the errors of summary().</summary>
+    [Fact]
+    public void ThePredictionsOfTestDataAreRs()
+    {
+        var want = Numbers("regression");
+        var r = new Reference("regression");
+        using BartModel model = r.Fit(2);
+        TestPredictions got = model.BartPredictForTestData(r.Data, r.Response.Values);
+        Assert.Equal(model.Predict(r.Data), got.YHat);
+        Assert.Equal(r.Response.Values.Select((v, i) => v - got.YHat![i]), got.E);
+        Assert.Equal((null, null, null), (got.YHatLabels, got.PHat, got.ClassificationErrors));
+        Assert.Equal(want["summary.L1_err"][0], got.RegressionErrors!.L1, 1e-9);
+        Assert.Equal(want["summary.L2_err"][0], got.RegressionErrors.L2, 1e-9);
+        Assert.Equal(want["summary.rmse"][0], got.RegressionErrors.Rmse, 1e-9);
+        Assert.Equal(want["summary.PseudoRsq"][0], got.RegressionErrors.PseudoRsq, 1e-9);
+        Assert.Throws<InvalidOperationException>(() => model.BartPredictForTestData(r.Data, new string[r.Data.Rows]));
+        Assert.Throws<ArgumentException>(() => model.BartPredictForTestData(r.Data, new double[2]));
+
+        var c = new Reference("classification");
+        using BartModel classifier = c.Fit(2);
+        ClassLabels labels = c.Response.Labels!;
+        string[] y = c.Response.Values.Select(v => v == 1 ? labels.Positive : labels.Negative).ToArray();
+        foreach (double rule in new[] { 0.5, 0.7 })
+        {
+            TestPredictions found = rule == 0.5 ? classifier.BartPredictForTestData(c.Data, y) : classifier.BartPredictForTestData(c.Data, y, rule, 2);
+            Assert.Equal(classifier.Predict(c.Data), found.PHat);
+            Assert.Equal(classifier.PredictClass(c.Data, rule), found.YHatLabels);
+            Assert.Equal((null, null, null), (found.YHat, found.E, found.RegressionErrors));
+            // R's confusion matrix, column by column with the errors in the last row and column
+            double[] confusion = classifier.SummaryValues(rule).Values.Vector("confusion_matrix");
+            int[,] counts = found.ClassificationErrors!.Counts;
+            Assert.Equal(new[] { confusion[0], confusion[1], confusion[3], confusion[4] }, new double[] { counts[0, 0], counts[1, 0], counts[0, 1], counts[1, 1] });
+        }
+        Assert.Equal(Numbers("classification")["summary.confusion_matrix"], classifier.SummaryValues().Values.Vector("confusion_matrix"));
+        Refused("new_y has levels the model was not trained on: zebra", () => classifier.BartPredictForTestData(c.Data, y.Select((v, i) => i == 0 ? "zebra" : v).ToArray()));
+        Refused("labels", () => classifier.BartPredictForTestData(c.Data, new double[c.Data.Rows]));
+        using BartModel unnamed = BartModel.FromBytes(classifier.ToBytes());
+        Assert.Throws<InvalidOperationException>(() => unnamed.BartPredictForTestData(c.Data, y));
+        string file = Path.Combine(Reference.Root(), "classification", "model.bart");
+        using var named = (BartModel)Bart.BartMachineLoad(file, labels);
+        Assert.Equal(labels, named.Labels);
+        Refused("this one is of kind causal", () => Bart.BartMachineLoad(Path.Combine(Reference.Root(), "wrappers", "causal.bart"), labels));
     }
 
     [Theory]
@@ -131,7 +202,7 @@ public class ChecksTests
         foreach (bool trees in new[] { false, true })
         {
             string of = trees ? "tidy_trees." : "tidy.";
-            IReadOnlyList<FeatureUse> tidy = model.Tidy(trees);
+            IReadOnlyList<FeatureUse> tidy = trees ? model.Tidy(CountType.Trees) : model.Tidy();
             Assert.Equal(want[of + "term"], tidy.Select(f => (double)model.FeatureNames.ToList().IndexOf(f.Term)));
             Assert.Equal(want[of + "inclusion_proportion"], tidy.Select(f => f.InclusionProportion));
             Assert.Equal(want[of + "count"], tidy.Select(f => (double)f.Count));
@@ -147,7 +218,7 @@ public class ChecksTests
     public void TidyAndAugmentOfACausalModelAreRs()
     {
         var want = Numbers("causal");
-        using WrapperModel loaded = WrapperModel.Load(Path.Combine(Reference.Root(), "wrappers", "causal.bart"));
+        using WrapperModel loaded = (WrapperModel)Bart.BartMachineLoad(Path.Combine(Reference.Root(), "wrappers", "causal.bart"));
         foreach ((string name, double? level) in new[] { ("tidy", (double?)null), ("tidy_80", 0.8) })
         {
             IReadOnlyList<AverageEffect> t = loaded.Tidy(level);
@@ -159,7 +230,7 @@ public class ChecksTests
             Assert.Equal(want[name + ".n"], t.Select(e => (double)e.N));
         }
         double[] z = ExtendedTests.Numbers("treatment");
-        using WrapperModel fitted = WrapperModel.FitCausal(ExtendedTests.All(), z, ExtendedTests.Numbers("y"),
+        using WrapperModel fitted = Bart.BartMachineCausal(ExtendedTests.All(), z, ExtendedTests.Numbers("y"),
             new BartOptions { NumTrees = 10, NumBurnIn = 50, NumSamples = 100, NumChains = 2, Seed = 7 }, numThreads: 2);
         NamedArrays fit = fitted.FitResults();
         IReadOnlyList<UnitEffect> rows = fitted.Augment(z);
@@ -168,7 +239,7 @@ public class ChecksTests
         Assert.Equal(z.Select((t, i) => fit.Vector(t == 1 ? "mu_1" : "mu_0")[i]), rows.Select(u => u.Fitted));
         Refused("training rows", () => loaded.Augment(z));
         Refused("1 values", () => fitted.Augment([1.0]));
-        using WrapperModel hurdle = WrapperModel.Load(Path.Combine(Reference.Root(), "wrappers", "hurdle.bart"));
+        using WrapperModel hurdle = (WrapperModel)Bart.BartMachineLoad(Path.Combine(Reference.Root(), "wrappers", "hurdle.bart"));
         Refused("causal", () => hurdle.Tidy());
     }
 
@@ -192,7 +263,7 @@ public class ChecksTests
         {
             NamedArrays at = m.Predict(ExtendedTests.All());
             var future = new Intervals(at.Vector("prediction_lower"), at.Vector("prediction_upper"));
-            using Figure figure = Plots.YVsYhat(ExtendedTests.Numbers("y"), at.Vector("mean"), future, IntervalKind.Prediction);
+            using Figure figure = Plots.PlotYVsYhat(ExtendedTests.Numbers("y"), at.Vector("mean"), future, IntervalKind.Prediction);
             Assert.True(figure.Png(300, 200).Length > 1000);
         }
         if (predType == "regression")
@@ -239,18 +310,28 @@ public class ChecksTests
         BartData data = MulticlassTests.Table(0, MulticlassTests.Rows);
         Response response = Response.Classes(MulticlassTests.Data["y"]);
         double[] values = want[$"pd_{method}.values"];
-        using MulticlassModel model = MulticlassModel.Fit(data, response, MulticlassTests.Options, MulticlassTests.OptionsOf(method), 2);
+        using MulticlassModel model = Bart.BartMachineMulticlass(data, response, MulticlassTests.Options, MulticlassTests.OptionsOf(method), 2);
         using MulticlassModel loaded = MulticlassModel.FromBytes(model.ToBytes());
         foreach (MulticlassModel m in new[] { model, loaded })
         {
-            double[,,] averages = m.PartialDependence(data, "x1", values, m == model ? 1 : 3);
+            MulticlassPartialDependence pd = m.PdPlot(data, "x1", values, 0.9, m == model, m == model ? 1 : 3);
+            double[,,] averages = pd.Averages;
+            Assert.Equal(values, pd.Values);
+            if (m == model)
+            {
+                PlotsTests.Check(pd.Figure!, "mid");
+            }
+            else
+            {
+                Assert.Null(pd.Figure);
+            }
             Assert.Equal((values.Length, m.NumDraws, 3), (averages.GetLength(0), averages.GetLength(1), averages.GetLength(2)));
             int n = values.Length, s = m.NumDraws;
             Assert.Equal(want[$"pd_{method}.draws"], Enumerable.Range(0, averages.Length).Select(i => averages[i % n, i / n % s, i / n / s]));
             foreach (bool trees in new[] { false, true })
             {
                 string name = (trees ? "importance_trees_" : "importance_") + method;
-                MulticlassImportance importance = m.VariableImportance(trees);
+                MulticlassImportance importance = trees ? m.InvestigateVarImportance(CountType.Trees) : m.InvestigateVarImportance();
                 int[] order = want[name + ".term"].Select(t => (int)t).ToArray();
                 Assert.Equal(importance.FeatureNames.Count, order.Length);
                 Assert.Equal(want[name + ".mean"], order.Select(j => importance.Mean[j]));
@@ -264,21 +345,20 @@ public class ChecksTests
                 PlotsTests.Check(Plots.VariableImportance(importance, 2), importance.FeatureNames[order[0]]);
             }
         }
-        PlotsTests.Check(Plots.PartialDependence(model, data, "x1", values, 0.9, 2), "mid");
-        Refused("no feature", () => model.PartialDependence(data, "x9", values));
+        Refused("no feature", () => model.PdPlot(data, "x9", values));
         void SameTest(string name, PermutationTestResult got)
         {
             Assert.Equal(want[$"{name}_{method}.fit"], new[] { got.Fit });
             Assert.Equal(want[$"{name}_{method}.permuted_fits"], got.PermutedFits);
             Assert.Equal(want[$"{name}_{method}.p_value"], new[] { got.PValue });
         }
-        PermutationTestResult one = MulticlassModel.PermutationTest(data, response, MulticlassTests.Options, MulticlassTests.OptionsOf(method), ["g"], 7, 2);
+        PermutationTestResult one = MulticlassModel.CovImportanceTest(data, response, MulticlassTests.Options, MulticlassTests.OptionsOf(method), ["g"], 7, 2);
         SameTest("test_g", one);
-        SameTest("test_all", MulticlassModel.PermutationTest(data, response, MulticlassTests.Options, MulticlassTests.OptionsOf(method), null, 7, 1));
+        SameTest("test_all", MulticlassModel.CovImportanceTest(data, response, MulticlassTests.Options, MulticlassTests.OptionsOf(method), null, 7, 1));
         if (method == "probit_independent") // the default method
         {
-            SameTest("test_g", Bart.PermutationTest(data, response, MulticlassTests.Options, ["g"], 7, 2));
-            Refused("early stop", () => Bart.PermutationTest(data, response, MulticlassTests.Options, ["g"], 7, 2, stopAlpha: 0.05));
+            SameTest("test_g", Bart.CovImportanceTest(data, response, MulticlassTests.Options, ["g"], 7, 2));
+            Refused("early stop", () => Bart.CovImportanceTest(data, response, MulticlassTests.Options, ["g"], 7, 2, stopAlpha: 0.05));
         }
         PlotsTests.Check(Plots.MulticlassPermutationTest(one, "a test of g"), "a test of g");
     }
@@ -289,7 +369,7 @@ public class ChecksTests
     [InlineData("probit")]
     public void MulticlassSummariesAreRs(string method)
     {
-        using MulticlassModel model = MulticlassModel.Fit(MulticlassTests.Table(0, MulticlassTests.Rows), Response.Classes(MulticlassTests.Data["y"]),
+        using MulticlassModel model = Bart.BartMachineMulticlass(MulticlassTests.Table(0, MulticlassTests.Rows), Response.Classes(MulticlassTests.Data["y"]),
             MulticlassTests.Options, MulticlassTests.OptionsOf(method), 2);
         SummaryValues summary = model.SummaryValues();
         SameSummary(Numbers("multiclass"), "summary_" + method, summary);
@@ -300,7 +380,7 @@ public class ChecksTests
     [Fact]
     public void TheBuildOfTheLibrary()
     {
-        IReadOnlyDictionary<string, string> info = Bart.BuildInfo();
+        IReadOnlyDictionary<string, string> info = Bart.BartMachineBuildInfo();
         Assert.Equal(["compiler", "fast_math", "kernels", "openmp", "version"], info.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(Bart.EngineVersion, info["version"]);
     }

@@ -10,25 +10,25 @@ from conftest import THREADS
 
 @pytest.fixture(scope="module", params=[1, 4], ids=["1 thread", "4 threads"])
 def fitted(request, ref):
-    return bartmachine.fit(ref.X, ref.y, classification=ref.classification, num_threads=request.param, **ref.options), request.param
+    return bartmachine.bart_machine(ref.X, ref.y, classification=ref.classification, num_threads=request.param, **ref.options), request.param
 
 
 def check(model, ref, num_threads):
     expected = ref.predictions
     assert model.predict(ref.X, num_threads=num_threads).tolist() == expected["mean"]
-    credible = model.credible_intervals(ref.X, num_threads=num_threads)
+    credible = model.calc_credible_intervals(ref.X, num_threads=num_threads)
     assert credible.T.tolist() == [expected["credible_lower"], expected["credible_upper"]]
     if ref.classification:
-        assert len(model.sigsqs) == 0
+        assert len(model.get_sigsqs()) == 0
         with pytest.raises(ValueError, match="prediction intervals are not possible"):
-            model.prediction_intervals(ref.X)
+            model.calc_prediction_intervals(ref.X)
     else:
-        future = model.prediction_intervals(ref.X, num_threads=num_threads)
+        future = model.calc_prediction_intervals(ref.X, num_threads=num_threads)
         assert future.T.tolist() == [expected["prediction_lower"], expected["prediction_upper"]]
-        assert model.sigsqs.tolist() == ref.sigsqs
-    assert model.posterior(ref.X, num_threads=num_threads)[0].tolist() == ref.posterior_row1
+        assert model.get_sigsqs().tolist() == ref.sigsqs
+    assert model.bart_machine_get_posterior(ref.X, num_threads=num_threads)[0].tolist() == ref.posterior_row1
     assert model.features == list(ref.split_counts)
-    assert model.split_counts().T.tolist() == list(ref.split_counts.values())
+    assert model.get_var_counts_over_chain().T.tolist() == list(ref.split_counts.values())
 
 
 def test_fit_reproduces_the_reference(fitted, ref):
@@ -39,15 +39,15 @@ def test_fit_reproduces_the_reference(fitted, ref):
 def test_saving_gives_the_same_bytes(fitted, ref, tmp_path):
     model, _ = fitted
     assert model.to_bytes() == ref.bytes
-    model.save(tmp_path / "model.bart")
+    model.bart_machine_save(tmp_path / "model.bart")
     assert (tmp_path / "model.bart").read_bytes() == ref.bytes
 
 
 def test_an_array_of_models_reproduces_r(ref):
     """The fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit"""
-    models = bartmachine.fit_array(ref.X, ref.y, 3, classification=ref.classification, num_threads=THREADS, **ref.options)
+    models = bartmachine.bart_machine_arr(ref.X, ref.y, 3, classification=ref.classification, num_threads=THREADS, **ref.options)
     assert len(models) == 3 and models[0].to_bytes() == ref.bytes and models[1].to_bytes() != models[2].to_bytes()
-    assert bartmachine.average_prediction(models, ref.X, num_threads=THREADS).tolist() == ref.array_predictions
+    assert bartmachine.predict_bart_machine_arr(models, ref.X, num_threads=THREADS).tolist() == ref.array_predictions
 
 
 def masked(text):
@@ -58,21 +58,21 @@ def test_the_summary_is_rs(ref):
     """summary() of the reference fit (1 thread) and of model.bart loaded: R's print(model), line for line (the build time masked)"""
     folder = ref.path.parent
     labels = ["1", "0"] if ref.classification else None
-    model = bartmachine.fit(ref.X, ref.y, classification=ref.classification, num_threads=1, **ref.options)
+    model = bartmachine.bart_machine(ref.X, ref.y, classification=ref.classification, num_threads=1, **ref.options)
     assert model._core.num_rows == len(ref.y)
     assert masked(model.summary(labels)) == masked((folder / "summary_fit.txt").read_text())
     assert str(model) == model.summary()
     if ref.classification:
         assert model.summary() == model.summary(["1", "0"])  # the classes 0.0 and 1.0 print as R's levels
-        assert masked(model.summary(labels, prob_rule=0.7)) == masked((folder / "summary_fit_prob_rule_0.7.txt").read_text())
-    loaded = bartmachine.load(ref.path)
+        assert masked(model.summary(labels, prob_rule_class=0.7)) == masked((folder / "summary_fit_prob_rule_0.7.txt").read_text())
+    loaded = bartmachine.bart_machine_load(ref.path)
     assert loaded._core.num_rows == 0
     assert masked(loaded.summary(labels)) == masked((folder / "summary_loaded.txt").read_text())
     assert repr(loaded).startswith("<bartmachine.BartMachine:")
 
 
 def test_the_file_of_the_reference_loads(ref):
-    model = bartmachine.load(ref.path)
+    model = bartmachine.bart_machine_load(ref.path)
     check(model, ref, 1)
     assert model.to_bytes() == ref.bytes
     assert model.classification == ref.classification
@@ -80,9 +80,28 @@ def test_the_file_of_the_reference_loads(ref):
     assert model.columns == {"x1": None, "x2": None, "group": ["blue", "green", "red"]}
 
 
+def test_predictions_for_test_data_are_rs(ref):
+    """bart_predict_for_test_data(): the reference's predictions, and the errors that the engine gives of them"""
+    model, want = bartmachine.bart_machine_load(ref.path), np.array(ref.predictions["mean"])
+    got = model.bart_predict_for_test_data(ref.X, ref.y, num_threads=THREADS)
+    if not ref.classification:
+        assert list(got) == ["y_hat", "L1_err", "L2_err", "rmse", "PseudoRsq", "e"] and np.array_equal(got["y_hat"], want) and np.array_equal(got["e"], ref.y - want)
+        assert {name: got[name] for name in ("L1_err", "L2_err", "rmse", "PseudoRsq")} == bartmachine.regression_errors(ref.y, want)
+        return
+    for rule in (0.5, 0.7):
+        got = model.bart_predict_for_test_data(ref.X, ref.y, prob_rule_class=rule)
+        errors = bartmachine.classification_errors(ref.y, want, rule)
+        assert list(got) == ["y_hat", "p_hat", *errors] and np.array_equal(got["p_hat"], want) and got["y_hat"].tolist() == (want > rule).astype(int).tolist()
+        assert np.array_equal(got["counts"], errors["counts"]) and all(got[name] == errors[name] for name in errors if name != "counts")
+    named = bartmachine.bart_machine_load(ref.path, classes=["no", "yes"]).bart_predict_for_test_data(ref.X, np.where(ref.y == 1, "yes", "no"))
+    assert named["log_loss"] == bartmachine.classification_errors(ref.y, want)["log_loss"] and set(named["y_hat"]) <= {"no", "yes"}
+    with pytest.raises(ValueError, match="levels the model was not trained on: maybe. Drop those rows"):
+        model.bart_predict_for_test_data(ref.X, ["maybe"] * len(ref.y))
+
+
 def test_the_version_1_file_of_the_reference_loads(ref):
     """model_v1.bart, the layout of bartMachine 2.2, predicts the same as the reference"""
-    model = bartmachine.load(ref.path.with_name("model_v1.bart"))
+    model = bartmachine.bart_machine_load(ref.path.with_name("model_v1.bart"))
     check(model, ref, 1)
     assert model.to_bytes() == ref.bytes
     assert model.to_bytes(version=1) == ref.path.with_name("model_v1.bart").read_bytes()
@@ -91,10 +110,10 @@ def test_the_version_1_file_of_the_reference_loads(ref):
 def test_pandas_gives_the_same_model(ref):
     pd = pytest.importorskip("pandas")
     frame = pd.DataFrame(ref.X)
-    model = bartmachine.fit(frame, ref.y, classification=ref.classification, num_threads=THREADS, **ref.options)
+    model = bartmachine.bart_machine(frame, ref.y, classification=ref.classification, num_threads=THREADS, **ref.options)
     assert model.to_bytes() == ref.bytes
     frame["group"] = pd.Categorical(frame["group"], categories=["red", "blue", "green"])
     frame["x2"] = frame["x2"].astype("Float64")
-    model = bartmachine.fit(frame, pd.Series(ref.y), classification=ref.classification, num_threads=THREADS, **ref.options)
+    model = bartmachine.bart_machine(frame, pd.Series(ref.y), classification=ref.classification, num_threads=THREADS, **ref.options)
     assert model.to_bytes() == ref.bytes
     assert np.array_equal(model.predict(frame[["group", "x2", "x1"]]), ref.predictions["mean"])

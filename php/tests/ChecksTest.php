@@ -7,11 +7,14 @@ namespace Kapelner\BartMachine\Tests;
 use Kapelner\BartMachine\AssumptionChecks;
 use Kapelner\BartMachine\AverageEffect;
 use Kapelner\BartMachine\Bart;
+use Kapelner\BartMachine\BcfModel;
+use Kapelner\BartMachine\CountType;
 use Kapelner\BartMachine\ExtendedModel;
 use Kapelner\BartMachine\FeatureUse;
 use Kapelner\BartMachine\InterruptedException;
 use Kapelner\BartMachine\Intervals;
 use Kapelner\BartMachine\Model;
+use Kapelner\BartMachine\MulticlassModel;
 use Kapelner\BartMachine\Options;
 use Kapelner\BartMachine\Plots;
 use Kapelner\BartMachine\SummaryValues;
@@ -92,7 +95,16 @@ final class ChecksTest extends TestCase
             foreach ($r->response->values as $i => $y) {
                 self::assertEqualsWithDelta($y, $h->fitted[$i] + $h->residuals[$i], 1e-12);
             }
-            self::same($want, 'homoskedasticity_folds', $model->checkAssumptionHomoskedasticity($r->data, ...self::QUICK, numFolds: 4, numThreads: $threads));
+            $outOfFold = ['residuals' => 'out_of_fold', 'kFolds' => 4, 'numThreads' => $threads];
+            $folds = $model->checkAssumptionHomoskedasticity($r->data, ...self::QUICK, ...$outOfFold);
+            self::same($want, 'homoskedasticity_folds', $folds);
+            // the plot has the residuals that were tested, against their fitted values or the response
+            self::assertSame(Plots::residualsVs($h->fitted, $h->residuals)->json(), $h->figure->json());
+            self::assertSame(Plots::residualsVs($folds->fitted, $folds->residuals)->json(), $folds->figure->json());
+            self::assertFalse($h->figure->json() === $folds->figure->json());
+            $sum = array_map(static fn (float $a, float $b): float => $a + $b, $folds->fitted, $folds->residuals);
+            self::assertSame(Plots::residualsVs($sum, $folds->residuals, false)->json(),
+                $model->checkAssumptionHomoskedasticity($r->data, ...self::QUICK, ...$outOfFold, heteroPlot: 'ys')->figure->json());
             self::same($want, 'independence', $model->checkAssumptionIndependence(...$given, numThreads: $threads, progress: $progress));
             self::assertNotSame([], $shares);
         }
@@ -119,10 +131,8 @@ final class ChecksTest extends TestCase
         self::same($want, 'homoskedasticity', $plain);
         self::assertNull($some->figure);
         StudiesTest::refused('yhats', static fn () => $model->checkAssumptionHomoskedasticity($r->data, heteroPlot: 'x'));
-        foreach (['checkHomoskedasticity', 'checkIndependence', 'checkErrorNormality'] as $before) { // the names before R's
-            self::assertFalse(method_exists(Model::class, $before) || method_exists(ExtendedModel::class, $before));
-        }
-        self::assertFalse(method_exists(Plots::class, 'residuals'));
+        StudiesTest::refused('out_of_fold', static fn () => $model->checkAssumptionHomoskedasticity($r->data, residuals: 'x'));
+        StudiesTest::refused('kFolds', static fn () => $model->checkAssumptionHomoskedasticity($r->data, residuals: 'out_of_fold', kFolds: 1));
 
         StudiesTest::refused('there is no test', static fn () => $model->checkAssumptionHomoskedasticity($r->data, ['levene']));
         StudiesTest::refused('ljung_box', static fn () => $model->checkAssumptionHomoskedasticity($r->data, ['ljung_box']));
@@ -159,12 +169,33 @@ final class ChecksTest extends TestCase
             self::assertSame($want["glance.$what"][0] ?? null, $value === null ? null : (float) $value, $what);
         }
         self::assertSame([null, null, null], [$loaded->glance()->nobs, $loaded->glance()->rmse, $loaded->glance()->misclassificationError]);
-        foreach (['tidy' => false, 'tidy_trees' => true] as $of => $trees) {
-            $tidy = $model->tidy($trees);
+        foreach (['tidy' => CountType::Splits, 'tidy_trees' => CountType::Trees] as $of => $type) {
+            $tidy = $model->tidy($type);
             NodesTest::same($want, "$of.term", array_map(static fn (FeatureUse $f): float => (float) array_search($f->term, $model->featureNames, true), $tidy));
             NodesTest::same($want, "$of.inclusion_proportion", array_column($tidy, 'inclusionProportion'));
             NodesTest::same($want, "$of.count", array_map(static fn (FeatureUse $f): float => (float) $f->count, $tidy));
         }
+        $r = new Reference($name);
+        $tested = $model->bartPredictForTestData($r->data, $name === 'regression' ? $r->response->values : $r->raw['y'], numThreads: 2); // the training rows
+        if ($name === 'regression') {
+            self::assertSame($model->predict($r->data), $tested->yHat);
+            self::assertSame([null, null, null], [$tested->yHatLabels, $tested->pHat, $tested->classificationErrors]);
+            self::assertSame(array_map(static fn (float $y, float $p): float => $y - $p, $r->response->values, $tested->yHat), $tested->e);
+            foreach (['L1_err' => 'l1', 'L2_err' => 'l2', 'rmse' => 'rmse', 'PseudoRsq' => 'pseudoRsq'] as $what => $error) {
+                self::near($want["summary.$what"], [$tested->regressionErrors->$error]);
+            }
+        } else {
+            self::assertSame($model->predict($r->data), $tested->pHat);
+            self::assertSame($model->predictClass($r->data), $tested->yHatLabels);
+            self::assertSame([null, null, null], [$tested->yHat, $tested->e, $tested->regressionErrors]);
+            self::assertEqualsWithDelta($want['glance.misclassification_error'][0], $tested->classificationErrors->misclassified, 5e-4);
+            $strict = $model->bartPredictForTestData($r->data, $r->raw['y'], 0.7);
+            self::assertSame($model->predictClass($r->data, 0.7), $strict->yHatLabels);
+            self::assertEquals(Bart::classificationErrors($r->response->values, $tested->pHat, 0.7), $strict->classificationErrors);
+            StudiesTest::refused('new_y has levels the model was not trained on: x', static fn () => $model->bartPredictForTestData($r->data, array_fill(0, $r->data->rows, 'x')));
+            StudiesTest::refused('names of its classes', static fn () => $loaded->bartPredictForTestData($r->data, $r->raw['y']), \LogicException::class);
+        }
+        StudiesTest::refused('newY has 1 values', static fn () => $model->bartPredictForTestData($r->data, [1]));
         if ($name === 'classification') {
             StudiesTest::refused('regression', static fn () => $model->checkAssumptionErrorNormality());
             StudiesTest::refused('prob_rule', static fn () => $model->summaryValues(1.0));
@@ -175,7 +206,7 @@ final class ChecksTest extends TestCase
     {
         $want = self::numbers('causal');
         $wrappers = dirname(__DIR__, 2) . '/bindings/reference/wrappers';
-        $loaded = WrapperModel::load("$wrappers/causal.bart");
+        $loaded = Bart::bartMachineLoad("$wrappers/causal.bart");
         foreach (['tidy' => null, 'tidy_80' => 0.8] as $name => $level) {
             $t = $loaded->tidy($level);
             self::assertSame(['ATE', 'ATT', 'ATC'], array_column($t, 'term'));
@@ -187,7 +218,7 @@ final class ChecksTest extends TestCase
         ExtendedTest::setUpBeforeClass();
         $z = ExtendedTest::numbers('treatment');
         $options = new Options(numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, seed: 7);
-        $fitted = WrapperModel::fitCausal(ExtendedTest::everyRow(), $z, ExtendedTest::numbers('y'), $options, numThreads: 2);
+        $fitted = Bart::bartMachineCausal(ExtendedTest::everyRow(), $z, ExtendedTest::numbers('y'), $options, numThreads: 2);
         $fit = $fitted->fitResults();
         $columns = $fitted->augment($z);
         self::assertSame(['treatment', 'fitted', 'mu_0', 'mu_1', 'cate', 'cate_sd', 'cate_lower', 'cate_upper', 'flagged'], array_keys($columns));
@@ -197,7 +228,7 @@ final class ChecksTest extends TestCase
         }
         StudiesTest::refused('training rows', static fn () => $loaded->augment($z));
         StudiesTest::refused('1 values', static fn () => $fitted->augment([1]));
-        StudiesTest::refused('causal', static fn () => WrapperModel::load("$wrappers/hurdle.bart")->tidy());
+        StudiesTest::refused('causal', static fn () => Bart::bartMachineLoad("$wrappers/hurdle.bart")->tidy());
     }
 
     public function testTheOtherModelsSummariesAreRs(): void
@@ -218,7 +249,7 @@ final class ChecksTest extends TestCase
             self::assertSame([$predType, 80], [$model->glance()->predType, $model->glance()->nobs]);
             if ($name === 'mixed') { // R's plot_y_vs_yhat() of such a model
                 $at = $model->predict(ExtendedTest::everyRow());
-                $figure = Plots::yVsYhatOf(ExtendedTest::numbers('y'), $at['mean'], new Intervals($at['prediction_lower'], $at['prediction_upper']), Plots::PREDICTION);
+                $figure = Plots::plotYVsYhatOf(ExtendedTest::numbers('y'), $at['mean'], new Intervals($at['prediction_lower'], $at['prediction_upper']), Plots::PREDICTION);
                 self::assertGreaterThan(1000, strlen($figure->png(300, 200)));
             }
             if ($predType === 'regression') {
@@ -259,9 +290,26 @@ final class ChecksTest extends TestCase
         }
     }
 
+    public function testTheNamesAreRs(): void
+    {
+        $before = ['checkHomoskedasticity', 'checkIndependence', 'checkErrorNormality', 'fit', 'fitCv', 'fitOrdinal', 'fitCausal', 'load', 'save', 'classify', 'posterior',
+            'probabilities', 'probabilityDraws', 'credibleIntervals', 'predictionIntervals', 'partialDependence', 'sigsqs', 'splitCounts', 'inclusionProportions',
+            'scaledProjectionWeights', 'convergenceDiagnostics', 'causalEffects', 'eventCurves', 'hazardRatio', 'results', 'summaryText'];
+        foreach ([Bart::class, Model::class, MulticlassModel::class, ExtendedModel::class, WrapperModel::class, BcfModel::class] as $class) {
+            $public = array_map(static fn (\ReflectionMethod $m): string => $m->getName(), (new \ReflectionClass($class))->getMethods(\ReflectionMethod::IS_PUBLIC));
+            self::assertSame([], array_values(array_intersect($before, $public)), $class);
+        }
+        foreach (['residuals', 'partialDependence', 'yVsYhat'] as $name) {
+            self::assertFalse(method_exists(Plots::class, $name), $name);
+        }
+        foreach (['sigsqs', 'acceptance', 'treeNumNodes', 'treeDepths'] as $name) {
+            self::assertTrue((new \ReflectionMethod(Plots::class, $name))->isPrivate(), $name);
+        }
+    }
+
     public function testTheBuildOfTheLibrary(): void
     {
-        $info = Bart::buildInfo();
+        $info = Bart::bartMachineBuildInfo();
         self::assertSame(['version', 'compiler', 'openmp', 'kernels', 'fast_math'], array_keys($info));
         self::assertSame(Bart::engineVersion(), $info['version']);
     }

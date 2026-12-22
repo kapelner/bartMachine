@@ -7,9 +7,9 @@ selection, cross-validation and partial dependence. The package is the C++ engin
 ```python
 import bartmachine
 
-model = bartmachine.fit(X, y, seed=1, num_chains=4)
+model = bartmachine.bart_machine(X, y, seed=1, num_chains=4)
 model.predict(X_new)
-model.prediction_intervals(X_new, conf_level=0.9)
+model.calc_prediction_intervals(X_new, conf_level=0.9)
 ```
 
 ```{toctree}

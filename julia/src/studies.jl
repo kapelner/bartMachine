@@ -1,12 +1,12 @@
 # Functions that build many models
 
 """
-    cross_validate(X, y; grid = (;), folds = 5, loss = :brier, prob_rule = 0.5, target, progress, stop, options...)
+    k_fold_cv(X, y; grid = (;), k_folds = 5, folds_vec = nothing, loss_function = :brier, prob_rule_class = 0.5, target, progress, stop, options...)
 
 Cross-validation as R's `k_fold_cv()`, at every point of a grid. `grid` has values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`, for example
 `(k = [2, 3, 5], num_trees = [50, 200])`; every combination is a model. A vector of named tuples is a list of the points themselves, such as
-`[(nu = 3, q = 0.9), (nu = 10, q = 0.75)]`, for settings that go together. `folds` is a number of folds of random rows (the same for the same `seed`), or
-the fold of every row, 1, 2, .... As in R, a fold's model of a regression has one chain unless `num_chains` is given.
+`[(nu = 3, q = 0.9), (nu = 10, q = 0.75)]`, for settings that go together. `k_folds` is a number of folds of random rows (the same for the same `seed`);
+`folds_vec`, if given, is the fold of every row, 1, 2, .... As in R, a fold's model of a regression has one chain unless `num_chains` is given.
 
 Returns `(; predictions, points, folds, ..., oos_error, best)`: the out-of-fold predictions (a row per row of `X` and a column per point of the grid;
 for classification, probabilities of the target), the points as named tuples, the fold of every row, and the errors, one per point:
@@ -14,14 +14,14 @@ for classification, probabilities of the target), the points as named tuples, th
 - regression: `L1`, `L2`, `rmse` and `pseudo_rsq`;
 - classification: `confusion_matrix` (3 × 3 × points: the actual classes in rows, the predicted ones in columns, in the order of `classes`, the target
   first, and the shares of errors in the margins), `misclassification_error` (rounded to 3 decimals as in R), `brier_score` and `log_loss`; a row is
-  predicted to be of the target class when its probability is above `prob_rule`;
-- `oos_error`, the one to compare: the RMSE or, for classification, what `loss` names (`:brier`, `:log` or `:misclassification`), and `best`, the
+  predicted to be of the target class when its probability is above `prob_rule_class`;
+- `oos_error`, the one to compare: the RMSE or, for classification, what `loss_function` names (`:brier`, `:log` or `:misclassification`), and `best`, the
   position of the point with the smallest (`nothing` if no error is defined).
 
-[`fit_cv`](@ref) also builds the model with the best setting.
+[`bart_machine_cv`](@ref) also builds the model with the best setting.
 """
-function cross_validate(X, y; grid = (;), folds = 5, loss::Symbol = :brier, prob_rule::Real = 0.5, target = nothing, progress = nothing, stop = nothing,
-        options...)
+function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, loss_function::Symbol = :brier, prob_rule_class::Real = 0.5, target = nothing,
+        progress = nothing, stop = nothing, options...)
     o = merged(options)
     data, response = problem(X, y, target)
     if grid isa AbstractVector  # the points themselves
@@ -40,8 +40,8 @@ function cross_validate(X, y; grid = (;), folds = 5, loss::Symbol = :brier, prob
     doubles(name) = name in names ? Float64[p[name] for p in points] : Float64[]
     k, q, nu, alpha = doubles(:k), doubles(:q), doubles(:nu), doubles(:alpha)
     trees = :num_trees in names ? Int32[int32(:num_trees, p.num_trees) for p in points] : Int32[]
-    fold, num_folds = folds isa Integer ? folds_of(nothing, folds, data.num_rows) : folds_of(folds, nothing, data.num_rows)
-    chosen_loss = code_of(:loss, LOSSES, loss)
+    fold, num_folds = folds_of(folds_vec, k_folds, data.num_rows)
+    chosen_loss = code_of(:loss_function, LOSSES, loss_function)
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve k q nu alpha trees fold begin
         # bart_grid
@@ -50,7 +50,7 @@ function cross_validate(X, y; grid = (;), folds = 5, loss::Symbol = :brier, prob
             engine(; progress, stop) do progress, user
                 ccall(sym(:bart_k_fold_cv), Int32,
                     (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Cvoid}, Ptr{Int32}, Int32, Int32, Float64, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                    table, y, c, c_grid, address(fold), num_folds, chosen_loss, prob_rule, threads, progress, user, out)
+                    table, y, c, c_grid, address(fold), num_folds, chosen_loss, prob_rule_class, threads, progress, user, out)
             end
         end
     end
@@ -72,17 +72,20 @@ address(x) = isempty(x) ? C_NULL : pointer(x)
 
 # The folds in C's form: the fold of every row (empty: at random) and their number
 function folds_of(folds, num_folds, num_rows::Integer)
-    folds === nothing && return Int32[], int32(:num_folds, num_folds)
+    if folds === nothing
+        2 <= num_folds <= num_rows || throw(ArgumentError("k_folds must be at least 2 and at most the number of rows"))
+        return Int32[], int32(:k_folds, num_folds)
+    end
     length(folds) == num_rows || throw(ArgumentError("there must be one fold per row"))
-    fold = Int32[int32(:folds, f) for f in folds]
+    fold = Int32[int32(:folds_vec, f) for f in folds]
     return fold, maximum(fold; init = Int32(0))
 end
 
 """
-    permutation_test(X, y; columns = [], num_permutations = 100, stop_alpha = nothing, target, progress, stop, options...)
+    cov_importance_test(X, y; covariates = [], num_permutations = 100, stop_alpha = nothing, target, progress, stop, options...)
 
-Tests whether `columns` of `X` help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations` times.
-With no columns, the test is of all of them, by permuting the response.
+Tests whether `covariates`, columns of `X`, help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations` times.
+Without any, the test is of all of them, by permuting the response.
 
 With `stop_alpha` (R's of `cov_importance_test()`), the test stops as soon as its p-value must be above `stop_alpha` whatever the other permutations
 give (the sequential p-value of Besag and Clifford 1991; [`permutation_stop_after`](@ref) tells after how many permuted models that fit at least as
@@ -94,10 +97,10 @@ probability 1/2), that of the permuted models (those done), and (b + 1) / (permu
 With three or more classes in `y` (and no `target`) the fits are the in-sample multiclass Brier scores, as in R, and the options may also be those of
 [`default_multiclass_options`](@ref); there is no `stop_alpha` then. The result also has `multiclass = true` and the `columns`, for the plot.
 """
-function permutation_test(X, y; columns = String[], num_permutations::Integer = 100, stop_alpha = nothing, target = nothing, progress = nothing,
+function cov_importance_test(X, y; covariates = String[], num_permutations::Integer = 100, stop_alpha = nothing, target = nothing, progress = nothing,
         stop = nothing, options...)
     num_permutations >= 1 || throw(ArgumentError("there must be at least one permutation"))
-    columns = columns isa Union{AbstractString, Symbol} ? [columns] : columns
+    columns = covariates isa Union{AbstractString, Symbol} ? [covariates] : covariates
     if is_multiclass(y, target)
         stop_alpha === nothing || throw(ArgumentError("stop_alpha is not for three or more classes: every permutation is done"))
         return multiclass_permutation_test(X, y, columns, num_permutations, progress, stop, options)
@@ -120,12 +123,13 @@ function permutation_test(X, y; columns = String[], num_permutations::Integer = 
 end
 
 """
-    select_variables(X, y; num_replicates = 10, num_permutations = 100, selection_num_trees = 20, selection_alpha = 0.05,
-                     target, progress, stop, verbose = false, options...)
+    var_selection_by_permute(X, y; num_replicates = 10, num_permutations = 100, num_trees = 20, alpha = 0.05,
+                     target, progress, stop, verbose = false, options = (;), more...)
 
 Finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014). The shares of the splits are averaged over
-`num_replicates` models of the data and compared with those of `num_permutations` models of permuted responses, all with `selection_num_trees` trees:
-few trees make the features compete. Nothing can be chosen if `1 / (num_permutations + 1) > selection_alpha`;
+`num_replicates` models of the data and compared with those of `num_permutations` models of permuted responses, all with `num_trees` trees:
+few trees make the features compete. The other options of the models are keywords too; those that share their name with an argument here, as the `alpha`
+of the prior of the trees, go into the named tuple `options`. Nothing can be chosen if `1 / (num_permutations + 1) > alpha`;
 with `verbose` a warning says so, as in R.
 
 The models always have uniform split probabilities, so a `sparse` among the options is ignored: the sparse prior piles the splits of every model, null
@@ -135,7 +139,7 @@ How much the rules find depends on the data, and not always in the expected dire
 (calibration/inference/var_selection_study.R, 50 data sets per setting) the local rule found all five useful features of Friedman's function with 250
 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful feature fell
 below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful features and in classification 40-65%, where
-the local rule found 60-90%. The error rates kept to `selection_alpha` in every setting. This is a property of the procedures, not of their
+the local rule found 60-90%. The error rates kept to `alpha` in every setting. This is a property of the procedures, not of their
 implementation (run with the models of the R package dbarts they found the same): the global rules guard against any false selection, which costs
 power for weak effects, so the local rule is the one to use when weak effects matter.
 
@@ -143,10 +147,10 @@ Returns `(; features, inclusion, local_names, global_max, global_se, chosen, loc
 features, their average shares, and the names of those chosen by the local rule (the least strict), the global max rule (the strictest) and the
 global SE rule; then, for plots, the choices as a matrix with a column per rule, and what a share must exceed to be chosen by each rule.
 """
-function select_variables(X, y; num_replicates::Integer = 10, num_permutations::Integer = 100, selection_num_trees::Integer = 20,
-        selection_alpha::Real = 0.05, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
-    o = merged(options)
-    verbose && warn_permutations(num_permutations, selection_alpha)
+function var_selection_by_permute(X, y; num_replicates::Integer = 10, num_permutations::Integer = 100, num_trees::Integer = 20,
+        alpha::Real = 0.05, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options::NamedTuple = (;), more...)
+    o = merged((; options..., more...))
+    verbose && warn_permutations(num_permutations, alpha)
     data, response = problem(X, y, target)
     features, inclusion, chosen = String[], Float64[], zeros(Int32, 0, 3)
     local_cutoffs, global_se_cutoffs, global_max_cutoff = Float64[], Float64[], Ref(Inf)
@@ -164,7 +168,7 @@ function select_variables(X, y; num_replicates::Integer = 10, num_permutations::
                 (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Int32, Int32, Float64, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Ptr{Int32},
                     Ptr{Float64}, Ref{Float64}, Ptr{Float64}),
                 table, y, c, int32(:num_replicates, num_replicates), int32(:num_permutations, num_permutations),
-                int32(:selection_num_trees, selection_num_trees), selection_alpha, threads, progress, user, inclusion, chosen,
+                int32(:num_trees, num_trees), alpha, threads, progress, user, inclusion, chosen,
                 local_cutoffs, global_max_cutoff, global_se_cutoffs)
         end
     end
@@ -192,13 +196,14 @@ function names_of_features(table, c::Ref{COptions})
 end
 
 """
-    replicate_inclusion(X, y; num_replicates = 5, num_trees = 20, count_trees = false, target, progress, stop, options...)
+    investigate_var_importance(X, y; num_replicates = 5, num_trees = 20, type = :splits, target, progress, stop, options...)
 
-The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_replicates` models of the data, as R's
+The share of every feature among the splits (`type = :trees`: among the trees that use it) in `num_replicates` models of the data, as R's
 `investigate_var_importance()`: of 20 trees unless `num_trees` is given, as few trees make the features compete for the splits. Returns `(; features, shares, mean, sd)`; `shares` has a row per model and a column per feature.
 """
-function replicate_inclusion(X, y; num_replicates::Integer = 5, num_trees::Integer = 20, count_trees::Bool = false, target = nothing, progress = nothing,
+function investigate_var_importance(X, y; num_replicates::Integer = 5, num_trees::Integer = 20, type::Symbol = :splits, target = nothing, progress = nothing,
         stop = nothing, options...)
+    count_trees = count_trees_of(type)
     o = merged((; options..., num_trees))
     data, response = problem(X, y, target)
     num_replicates >= 1 || throw(ArgumentError("there must be at least one replicate"))
@@ -217,12 +222,12 @@ function replicate_inclusion(X, y; num_replicates::Integer = 5, num_trees::Integ
 end
 
 """
-    replicate_interactions(X, y; num_replicates = 5, num_trees = 20, target, progress, stop, options...)
+    interaction_investigator(X, y; num_replicates = 5, num_trees = 20, target, progress, stop, options...)
 
 How often pairs of features interact, over `num_replicates` models of the data, of 20 trees unless `num_trees` is given, as R's `interaction_investigator()`. Returns
 `(; features, num_replicates, mean, sd)`: matrices of which only elements (i, j) with i <= j are counted; the others are NaN.
 """
-function replicate_interactions(X, y; num_replicates::Integer = 5, num_trees::Integer = 20, target = nothing, progress = nothing, stop = nothing, options...)
+function interaction_investigator(X, y; num_replicates::Integer = 5, num_trees::Integer = 20, target = nothing, progress = nothing, stop = nothing, options...)
     o = merged((; options..., num_trees))
     data, response = problem(X, y, target)
     num_replicates >= 1 || throw(ArgumentError("there must be at least one replicate"))
@@ -239,16 +244,16 @@ function replicate_interactions(X, y; num_replicates::Integer = 5, num_trees::In
 end
 
 """
-    rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates = 4, in_sample = false, holdout_share = 0.3, progress, stop, options...)
+    rmse_by_num_trees(X, y; num_trees = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates = 4, in_sample = false, holdout_share = 0.3, progress, stop, options...)
 
-The RMSE of models with each of `tree_counts` trees (regression; the option `num_trees` is not used), as R's `rmse_by_num_trees()`, with its defaults: on the share
+The RMSE of models with each of `num_trees` trees (regression), as R's `rmse_by_num_trees()`, with its defaults: on the share
 `holdout_share` of the rows, held out at random, or with `in_sample = true` on the training data. Returns `(; tree_counts, in_sample, rmse)`; `rmse` has a row per replicate and a column per number of trees.
 """
-function rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates::Integer = 4, in_sample::Bool = false,
+function rmse_by_num_trees(X, y; num_trees = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates::Integer = 4, in_sample::Bool = false,
         holdout_share::Real = 0.3, progress = nothing, stop = nothing, options...)
     o = merged(options)
     data, response = problem(X, y, nothing)
-    sizes = Int32[int32(:tree_counts, t) for t in tree_counts]
+    sizes = Int32[int32(:num_trees, t) for t in num_trees]
     num_replicates >= 1 && !isempty(sizes) || throw(ArgumentError("there must be a number of trees and a replicate"))
     rmse = Matrix{Float64}(undef, num_replicates, length(sizes))
     with_problem(data, response, o) do table, y, c, threads

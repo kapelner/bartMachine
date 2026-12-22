@@ -12,7 +12,7 @@ var x = new BartData
 };
 double[] expected = File.ReadAllLines(Path.Combine(reference, "predictions.csv")).Skip(1)
     .Select(l => double.Parse(l.Split(',')[0], CultureInfo.InvariantCulture)).ToArray();
-using BartModel model = BartModel.Load(Path.Combine(reference, "model.bart"));
+using var model = (BartModel)Bart.BartMachineLoad(Path.Combine(reference, "model.bart"));
 bool equal = model.Predict(x).SequenceEqual(expected);
 Console.WriteLine($"engine {Bart.EngineVersion}, {rows.Length} rows, equal to predictions.csv: {equal}");
 return equal ? 0 : 1;

@@ -36,7 +36,7 @@ const (
 // MulticlassOptions are the settings of multiclass classification, besides the Options. Start from DefaultMulticlassOptions; nil means the
 // defaults.
 type MulticlassOptions struct {
-	Method MulticlassMethod
+	MulticlassMethod MulticlassMethod
 	// ClassOrder (sequential): the classes in the order of the binary models, all of them or all but the last; nil: their sorted order
 	ClassOrder []string
 	// ReferenceClass (probit): the class whose utility is 0; "": the last
@@ -51,7 +51,7 @@ type MulticlassOptions struct {
 func DefaultMulticlassOptions() *MulticlassOptions {
 	var c C.bart_multiclass_options
 	C.bart_multiclass_options_default(&c, C.sizeof_bart_multiclass_options)
-	return &MulticlassOptions{Method: MulticlassMethod(c.method), GammaVariance: float64(c.gamma_variance), PhiDF: float64(c.phi_df),
+	return &MulticlassOptions{MulticlassMethod: MulticlassMethod(c.method), GammaVariance: float64(c.gamma_variance), PhiDF: float64(c.phi_df),
 		PhiScale: float64(c.phi_scale), NumMC: int(c.num_mc)}
 }
 
@@ -109,7 +109,7 @@ func multiclassProblem(ctx context.Context, x *Table, labels []string, opts *Opt
 		}
 		c := new(C.bart_multiclass_options)
 		C.bart_multiclass_options_default(c, C.sizeof_bart_multiclass_options)
-		c.method = C.int32_t(m.Method)
+		c.method = C.int32_t(m.MulticlassMethod)
 		if m.ClassOrder != nil {
 			order := make([]int32, len(m.ClassOrder))
 			for i, class := range m.ClassOrder {
@@ -137,8 +137,8 @@ func multiclassProblem(ctx context.Context, x *Table, labels []string, opts *Opt
 	})
 }
 
-// FitMulticlass builds a model of labels, three or more classes, at the rows of x. Contexts and Options.Progress work as for Fit.
-func FitMulticlass(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions) (*MulticlassModel, error) {
+// BartMachineMulticlass builds a model of labels, three or more classes, at the rows of x. Contexts and Options.Progress work as for BartMachine.
+func BartMachineMulticlass(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions) (*MulticlassModel, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -165,14 +165,14 @@ func FitMulticlass(ctx context.Context, x *Table, labels []string, opts *Options
 	return model, err
 }
 
-// FitClasses builds a model of class labels as R's bartMachine() does: a classification *Model for two classes, a *MulticlassModel with the
+// BartMachineClasses builds a model of class labels as R's bartMachine() does: a classification *Model for two classes, a *MulticlassModel with the
 // default MulticlassOptions for more.
-func FitClasses(ctx context.Context, x *Table, labels []string, opts *Options) (AnyModel, error) {
+func BartMachineClasses(ctx context.Context, x *Table, labels []string, opts *Options) (AnyModel, error) {
 	classes, _ := classesOf(labels)
 	if len(classes) > 2 {
-		return FitMulticlass(ctx, x, labels, opts, nil)
+		return BartMachineMulticlass(ctx, x, labels, opts, nil)
 	}
-	return Fit(ctx, x, Classes(labels), opts)
+	return BartMachine(ctx, x, Classes(labels), opts)
 }
 
 // A MulticlassModel is a model of three or more classes. The file holds its class labels, so a loaded model has them. Several goroutines can use
@@ -221,8 +221,8 @@ func (m *MulticlassModel) number(f func() C.int32_t) (n int) {
 	return n
 }
 
-// Save writes the model (version 3 of the model file, with the class labels), which R's bart_machine_load() reads too.
-func (m *MulticlassModel) Save(path string) error {
+// BartMachineSave writes the model (version 3 of the model file, with the class labels), which R's bart_machine_load() reads too.
+func (m *MulticlassModel) BartMachineSave(path string) error {
 	data, err := m.MarshalBinary()
 	if err != nil {
 		return err
@@ -230,20 +230,7 @@ func (m *MulticlassModel) Save(path string) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// LoadMulticlass reads a multiclass model file.
-func LoadMulticlass(path string) (*MulticlassModel, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	m := new(MulticlassModel)
-	if err := m.UnmarshalBinary(data); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-// MarshalBinary returns what Save writes to a file.
+// MarshalBinary returns what BartMachineSave writes to a file.
 func (m *MulticlassModel) MarshalBinary() (data []byte, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		data, err = s.bytes(func(buffer *C.uchar, size *C.size_t) C.bart_status {
@@ -428,8 +415,8 @@ func (m *MulticlassModel) at(ctx context.Context, x *Table, size func(n, s, k in
 	return out, n, err
 }
 
-// Probabilities returns the posterior mean of every class probability: a row per row of x, a column per class (in the order of ClassLabels).
-func (m *MulticlassModel) Probabilities(ctx context.Context, x *Table) (*Matrix[float64], error) {
+// Predict returns the posterior mean of every class probability: a row per row of x, a column per class (in the order of ClassLabels).
+func (m *MulticlassModel) Predict(ctx context.Context, x *Table) (*Matrix[float64], error) {
 	out, n, err := m.at(ctx, x, func(n, _, k int) int { return n * k }, func(t *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
 		return C.bart_multiclass_probabilities(m.model, t, threads, out, nil)
 	})
@@ -439,29 +426,32 @@ func (m *MulticlassModel) Probabilities(ctx context.Context, x *Table) (*Matrix[
 	return &Matrix[float64]{Rows: n, Cols: len(out) / max(1, n), Data: out}, nil
 }
 
-// ProbabilityDraws returns every posterior draw of the class probabilities: dimensions rows x draws x classes, the row fastest.
-func (m *MulticlassModel) ProbabilityDraws(ctx context.Context, x *Table) (NamedArray, error) {
+// BartMachineGetPosterior returns every posterior draw of the class probabilities: dimensions rows x draws x classes, the row fastest.
+func (m *MulticlassModel) BartMachineGetPosterior(ctx context.Context, x *Table) (NamedArray, error) {
 	out, n, err := m.at(ctx, x, func(n, s, k int) int { return n * s * k }, func(t *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
 		return C.bart_multiclass_probabilities(m.model, t, threads, nil, out)
 	})
 	return NamedArray{Name: "draws", Dims: []int{n, m.NumSamples(), len(m.ClassLabels())}, Values: out}, err
 }
 
-// CredibleIntervals returns the central intervals of every class probability: dimensions rows x 2 (lower, upper) x classes.
-func (m *MulticlassModel) CredibleIntervals(ctx context.Context, x *Table, confLevel float64) (NamedArray, error) {
+// CalcCredibleIntervals returns the central intervals of every class probability: dimensions rows x 2 (lower, upper) x classes.
+func (m *MulticlassModel) CalcCredibleIntervals(ctx context.Context, x *Table, confLevel float64) (NamedArray, error) {
 	out, n, err := m.at(ctx, x, func(n, _, k int) int { return 2 * n * k }, func(t *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
 		return C.bart_multiclass_credible_intervals(m.model, t, C.double(confLevel), threads, out)
 	})
 	return NamedArray{Name: "credible_intervals", Dims: []int{n, 2, len(m.ClassLabels())}, Values: out}, err
 }
 
-// PredictClasses returns the class of every row with the largest probability.
-func (m *MulticlassModel) PredictClasses(ctx context.Context, x *Table) ([]string, error) {
-	p, err := m.Probabilities(ctx, x)
+// PredictClass returns the class of every row with the largest probability.
+func (m *MulticlassModel) PredictClass(ctx context.Context, x *Table) ([]string, error) {
+	p, err := m.Predict(ctx, x)
 	if err != nil {
 		return nil, err
 	}
-	labels := m.ClassLabels()
+	return mostProbable(p, m.ClassLabels()), nil
+}
+
+func mostProbable(p *Matrix[float64], labels []string) []string {
 	out := make([]string, p.Rows)
 	for i := range out {
 		best, row := 0, p.Row(i)
@@ -472,7 +462,7 @@ func (m *MulticlassModel) PredictClasses(ctx context.Context, x *Table) ([]strin
 		}
 		out[i] = labels[best]
 	}
-	return out, nil
+	return out
 }
 
 // Summary returns R's summary() (and print()) of the model, line for line: the method, the order of the classes or the reference class and the mean
@@ -488,9 +478,33 @@ func (m *MulticlassModel) Summary() (text string, err error) {
 	return text, err
 }
 
-// PartialDependence returns the averages over the rows of x of the class probabilities when feature, one of FeatureNames, has each of values (R's pd_plot()):
-// dimensions values x draws x classes, the value fastest. PlotMulticlassPartialDependence draws them.
-func (m *MulticlassModel) PartialDependence(ctx context.Context, x *Table, feature string, values []float64) (NamedArray, error) {
+// A MulticlassPartialDependence is what MulticlassModel.PdPlot returns.
+type MulticlassPartialDependence struct {
+	// Values are those that the feature was set to.
+	Values []float64
+	// Averages has the average probabilities over the rows: dimensions values x draws x classes, the value fastest.
+	Averages NamedArray
+	// Figure is R's plot of them, a panel per class, or nil if it was not asked for.
+	Figure *Figure
+}
+
+// PdPlot is R's pd_plot() of a multiclass model: the averages over the rows of x of the class probabilities when the feature j, one of FeatureNames, has each
+// of values. plot also draws them, with credible intervals of the probability confLevel, as R does.
+func (m *MulticlassModel) PdPlot(ctx context.Context, x *Table, j string, values []float64, confLevel float64, plot bool) (*MulticlassPartialDependence, error) {
+	averages, err := m.partialDependence(ctx, x, j, values)
+	if err != nil {
+		return nil, err
+	}
+	pd := &MulticlassPartialDependence{Values: values, Averages: averages}
+	if plot {
+		if pd.Figure, err = plotMulticlassPartialDependence(values, averages, m.ClassLabels(), confLevel, j); err != nil {
+			return nil, err
+		}
+	}
+	return pd, nil
+}
+
+func (m *MulticlassModel) partialDependence(ctx context.Context, x *Table, feature string, values []float64) (NamedArray, error) {
 	names, a := m.FeatureNames(), NamedArray{Name: "partial_dependence", Dims: []int{len(values), m.NumSamples(), len(m.ClassLabels())}}
 	err := m.use(ctx, func(s *session) error {
 		j := slices.Index(names, feature)
@@ -518,7 +532,7 @@ func (m *MulticlassModel) PartialDependence(ctx context.Context, x *Table, featu
 	return a, nil
 }
 
-// MulticlassImportance says how much the forests of a multiclass model use every feature. MulticlassModel.VarImportance returns it.
+// MulticlassImportance says how much the forests of a multiclass model use every feature. MulticlassModel.InvestigateVarImportance returns it.
 type MulticlassImportance struct {
 	// Features in the order of FeatureNames
 	Features []string
@@ -530,13 +544,17 @@ type MulticlassImportance struct {
 	ByForest *Matrix[float64]
 }
 
-// VarImportance returns the share of every feature among the splits of every forest, or with countTrees among the uses by its trees (R's
+// InvestigateVarImportance returns the share of every feature among the splits of every forest, or with CountTrees among the uses by its trees (R's
 // investigate_var_importance() of a multiclass model, which fits no other models). A loaded model has it too.
-func (m *MulticlassModel) VarImportance(countTrees bool) (*MulticlassImportance, error) {
+func (m *MulticlassModel) InvestigateVarImportance(countType CountType) (*MulticlassImportance, error) {
+	trees, err := countType.flag()
+	if err != nil {
+		return nil, err
+	}
 	var r Results
-	err := m.use(context.Background(), func(s *session) (err error) {
+	err = m.use(context.Background(), func(s *session) (err error) {
 		r, err = s.results(func(out **C.bart_results) C.bart_status {
-			return C.bart_multiclass_inclusion(m.model, flag(countTrees), out)
+			return C.bart_multiclass_inclusion(m.model, trees, out)
 		})
 		return err
 	})
@@ -554,9 +572,9 @@ func (m *MulticlassModel) VarImportance(countTrees bool) (*MulticlassImportance,
 	return v, nil
 }
 
-// PermuteColumnsMulticlass is PermuteColumns for three or more classes (R's cov_importance_test() of a multiclass model): the fits are in-sample multiclass
+// CovImportanceTestMulticlass is CovImportanceTest for three or more classes (R's cov_importance_test() of a multiclass model): the fits are in-sample multiclass
 // Brier scores, so the smaller the better. The sequential method reports its progress only at the end.
-func PermuteColumnsMulticlass(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions, columns []string,
+func CovImportanceTestMulticlass(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions, covariates []string,
 	numPermutations int) (*PermutationTest, error) {
 	if opts == nil {
 		opts = DefaultOptions()
@@ -566,7 +584,7 @@ func PermuteColumnsMulticlass(ctx context.Context, x *Table, labels []string, op
 	}
 	test := new(PermutationTest)
 	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {
-		positions, err := x.positions(columns)
+		positions, err := x.positions(covariates)
 		if err != nil {
 			return err
 		}
@@ -587,6 +605,31 @@ func PermuteColumnsMulticlass(ctx context.Context, x *Table, labels []string, op
 		return nil, err
 	}
 	return test, nil
+}
+
+// MulticlassTestPredictions are the predictions for data whose classes are known, and their errors: what MulticlassModel.BartPredictForTestData returns.
+type MulticlassTestPredictions struct {
+	// YHat are the predicted classes, and PHat the probabilities: a row per row of the data, a column per class.
+	YHat []string
+	PHat *Matrix[float64]
+	// Errors are those that MulticlassModel.Errors gives: counts, misclassified, brier, log_loss.
+	Errors Results
+}
+
+// BartPredictForTestData is R's bart_predict_for_test_data(): it predicts at the rows of newData, compares with their classes newY and returns both.
+func (m *MulticlassModel) BartPredictForTestData(ctx context.Context, newData *Table, newY []string) (*MulticlassTestPredictions, error) {
+	if err := sameRows("newY", len(newY), newData); err != nil {
+		return nil, err
+	}
+	p, err := m.Predict(ctx, newData)
+	if err != nil {
+		return nil, err
+	}
+	errs, err := m.Errors(newY, p)
+	if err != nil {
+		return nil, err
+	}
+	return &MulticlassTestPredictions{YHat: mostProbable(p, m.ClassLabels()), PHat: p, Errors: errs}, nil
 }
 
 // FitResults returns what fitting gives (nothing after loading): p_hat_train, counts, misclassified, brier, log_loss, the numbers of leaves and,

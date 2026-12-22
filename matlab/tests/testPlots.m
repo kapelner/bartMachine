@@ -7,7 +7,7 @@ function [model, classifier] = fitted()
 persistent kept
 if isempty(kept)
     [X, y, options] = small();
-    kept = {bartmachine.fit(X, y, options{:}), bartmachine.fit(X, y > mean(y), options{:})};
+    kept = {bartmachine.bartMachine(X, y, options{:}), bartmachine.bartMachine(X, y > mean(y), options{:})};
 end
 model = kept{1};
 classifier = kept{2};
@@ -31,7 +31,7 @@ assert(isequal(reduce([0.1 0.2 0.3; 1 2 3], 2, false), [0.1 + 0.2 + 0.3; 6]));
 assert(reduce([1e16; 1; -1e16; 1], 1, false) == 1);  % plain doubles in index order
 [X, y, ~] = small();
 options = fewTrees();
-importance = bartmachine.varImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
+importance = bartmachine.investigateVarImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
 assert(isequal(importance.Mean, reduce(importance.Proportions, 1, true)));
 end
 
@@ -39,12 +39,12 @@ function resultsBehindThePlots()
 [X, y, ~] = small();
 options = fewTrees();
 model = fitted();
-importance = bartmachine.varImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
+importance = bartmachine.investigateVarImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
 assert(isequal(importance.Features, {'x1', 'x2', 'x3'}) && isequal(size(importance.Proportions), [3 3]));
 assert(max(abs(sum(importance.Proportions, 2) - 1)) < 1e-12 && importance.Mean(1) == max(importance.Mean) && all(importance.Sd >= 0));
-byTrees = bartmachine.varImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5, 'CountTrees', true);
+byTrees = bartmachine.investigateVarImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5, 'Type', 'trees');
 assert(~isequal(byTrees.Proportions, importance.Proportions));
-pairs = bartmachine.interactions(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
+pairs = bartmachine.interactionInvestigator(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
 assert(isequal(size(pairs.Mean), [3 3]) && isequal(size(pairs.Sd), [3 3]) && isnan(pairs.Mean(3, 1)) && pairs.Mean(1, 1) >= 0);
 rmses = bartmachine.rmseByNumTrees(X, y, [2 10], options{:}, 'NumReplicates', 2);
 assert(isequal(rmses.TreeCounts, [2 10]) && isequal(size(rmses.Rmses), [2 2]) && mean(rmses.Rmses(:, 2)) < mean(rmses.Rmses(:, 1)));
@@ -58,9 +58,9 @@ assert(isequal(size(depths), [40 10]) && isequal(size(nodes), [40 10]) && all(no
 record = model.samplerRecord();
 assert(isequal([record.NumIterations, record.NumChains, record.NumBurnIn, record.Thin], [40 2 20 1]) && isequal(size(record.Sigsqs), [41 2]));
 % the draw that is kept with the trees of an iteration is the one they were drawn with: that of the iteration before
-assert(isequal([record.Sigsqs(21:40, 1); record.Sigsqs(21:40, 2)], model.sigsqs()));
+assert(isequal([record.Sigsqs(21:40, 1); record.Sigsqs(21:40, 2)], model.getSigsqs()));
 assert(all(record.Acceptance(1, :) == 0) && all(record.Acceptance(:) >= 0 & record.Acceptance(:) <= 1));
-expectError(@() bartmachine.varImportance(X, y, 'NumReplicates', 1), 'at least 2');
+expectError(@() bartmachine.investigateVarImportance(X, y, 'NumReplicates', 1), 'at least 2');
 expectError(@() bartmachine.rmseByNumTrees(X, y, [2 10], 'NumTrees', 5), 'third argument');
 end
 
@@ -68,7 +68,7 @@ function chosen = selection()
 persistent kept
 if isempty(kept)
     [X, y, options] = small();
-    kept = bartmachine.selectVariables(X, y, 'NumReplicates', 2, 'NumPermutations', 20, 'NumTrees', 5, 'NumThreads', options{end}, ...
+    kept = bartmachine.varSelectionByPermute(X, y, 'NumReplicates', 2, 'NumPermutations', 20, 'NumTrees', 5, 'NumThreads', options{end}, ...
                                        'Model', {'NumBurnIn', 20, 'NumSamples', 40, 'NumChains', 2, 'Seed', 3});
 end
 chosen = kept;
@@ -103,7 +103,7 @@ set(0, 'DefaultFigureVisible', 'off');
 drawn(fig, ax, 4, 'convergence');
 [fig, ax] = classifier.plotConvergenceDiagnostics();
 drawn(fig, ax, 3, 'convergence of a classification');
-[fig, ax] = model.plotConvergenceDiagnostics({'treeDepths'});
+[fig, ax] = model.plotConvergenceDiagnostics({'tree_depths'});
 drawn(fig, ax, 1, 'one convergence plot');
 [~, fig, ax] = model.checkAssumptionErrorNormality();
 drawn(fig, ax, 1, 'the normality of the errors');
@@ -120,11 +120,17 @@ drawn(fig, ax, 1, 'credible intervals');
 drawn(fig, ax, 1, 'prediction intervals');
 [fig, ax] = model.plotSigsqsHistogram();
 drawn(fig, ax, 1, 'sigma^2');
-[fig, ax] = model.plotSigsqsHistogram('Sigma', true, 'ConfLevel', 0.5);
+[fig, ax] = model.plotSigsqsHistogram('PlotSigma', true, 'ConfLevel', 0.5);
 drawn(fig, ax, 1, 'sigma');
-[fig, ax] = model.plotPartialDependence(X, 'x1', [0.1 0.3 0.5 0.7 0.9]);
+[pd, fig, ax] = model.pdPlot(X, 'x1', [0.1 0.3 0.5 0.7 0.9]);
 drawn(fig, ax, 1, 'partial dependence');
-[fig, ax] = classifier.plotPartialDependence(X, 1, [0.2 0.5 0.8]);
+assert(isequal(size(pd.Averages), [5 40]) && isequal(pd.Values, [0.1; 0.3; 0.5; 0.7; 0.9]));
+[same, fig, ax] = model.pdPlot(X, 'x1', [0.1 0.3 0.5 0.7 0.9], 'Plot', false);
+assert(isequal(same, pd) && isempty(fig) && isempty(ax));
+before = numel(get(0, 'children'));
+assert(isempty(evalc('model.pdPlot(X, ''x1'', [0.1 0.9]);')) && numel(get(0, 'children')) == before + 1);  % draws and prints nothing
+close(gcf());
+[~, fig, ax] = classifier.pdPlot(X, 1, [0.2 0.5 0.8]);
 drawn(fig, ax, 1, 'partial dependence of a classification');
 end
 
@@ -132,19 +138,19 @@ function plotsOfResults()
 set(0, 'DefaultFigureVisible', 'off');
 [X, y, everything] = small();
 options = fewTrees();
-importance = bartmachine.varImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
+importance = bartmachine.investigateVarImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
 [fig, ax] = bartmachine.plot(importance);
 labels = get(ax, 'XTickLabel');
 assert(numel(cellstr(labels)) == 3 && any(strcmp(cellstr(labels), 'x1')));
 drawn(fig, ax, 1, 'importance');
-[fig, ax] = bartmachine.plot(importance, 'NumPlot', 2);
+[fig, ax] = bartmachine.plot(importance, 'NumVarPlot', 2);
 assert(numel(cellstr(get(ax, 'XTickLabel'))) == 2);
 drawn(fig, ax, 1, 'importance of two');
-[fig, ax] = bartmachine.plot(bartmachine.interactions(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5), 'NumPlot', 3);
+[fig, ax] = bartmachine.plot(bartmachine.interactionInvestigator(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5), 'NumVarPlot', 3);
 drawn(fig, ax, 1, 'interactions');
 [fig, ax] = bartmachine.plot(bartmachine.rmseByNumTrees(X, y, [2 5 10], options{:}, 'NumReplicates', 2));
 drawn(fig, ax, 1, 'rmse by number of trees');
-test = bartmachine.permutationTest(X, y, everything{:}, 'Columns', 'x1', 'NumPermutations', 9);
+test = bartmachine.covImportanceTest(X, y, everything{:}, 'Covariates', 'x1', 'NumPermutations', 9);
 [fig, ax] = bartmachine.plot(test, 'Title', 'a title of mine');
 assert(~isempty(regexp(strjoin(cellstr(get(get(ax, 'Title'), 'String'))', ' '), 'a title of mine', 'once')));
 drawn(fig, ax, 1, 'permutation test');

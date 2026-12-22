@@ -495,7 +495,7 @@ bart::CvOptions cv_options_of(const mxArray* given) {
   if (const mxArray* v = field(given, "alpha_cvs")) o.alpha_cvs = numbers_of(v);
   if (const mxArray* v = field(given, "num_cuts_cvs")) o.num_cuts_cvs = integers_of(v, "NumCutsCvs");
   if (const mxArray* v = field(given, "folds")) o.folds = integers_of(v, "Folds");
-  if (const mxArray* v = field(given, "num_folds")) o.num_folds = integer_of(v, "NumFolds");
+  if (const mxArray* v = field(given, "num_folds")) o.num_folds = integer_of(v, "KFolds");
   if (const mxArray* v = field(given, "search")) o.search = static_cast<bart::CvSearch>(integer_of(v, "Search"));
   if (const mxArray* v = field(given, "search_budget")) o.search_budget = integer_of(v, "SearchBudget");
   if (const mxArray* v = field(given, "loss")) o.loss = static_cast<bart::CvLoss>(integer_of(v, "Loss"));
@@ -1176,7 +1176,7 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       grid.num_points = static_cast<int>(grid.num_trees.size());
     }
     const std::vector<int> fold = integers_of(in[5], "Folds");
-    const int num_folds = integer_of(in[6], "NumFolds");
+    const int num_folds = integer_of(in[6], "KFolds");
     const auto loss = static_cast<bart::CvLoss>(integer_of(in[7], "Loss"));
     const double prob_rule = scalar_of(in[8]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {

@@ -124,7 +124,7 @@ public class StudiesTests
     };
 
     private static CvOptions Grid(bool regression) =>
-        new() { NumTreesCvs = [5, 10], KCvs = [2, 3], NuQCvs = regression ? [(3, 0.9), (10, 0.75)] : null, NumFolds = 3 };
+        new() { NumTreesCvs = [5, 10], KCvs = [2, 3], NuQCvs = regression ? [(3, 0.9), (10, 0.75)] : null, KFolds = 3 };
 
     private static CvOptions More(bool regression) => Grid(regression) with { AlphaCvs = [0.95, 0.5], NumCutsCvs = [0, 20] };
 
@@ -141,7 +141,7 @@ public class StudiesTests
 
         foreach (int threads in new[] { 1, 3 })
         {
-            CrossValidation cv = Bart.CrossValidate(r.Data, r.Response, r.Options, one, 5, threads);
+            CrossValidation cv = Bart.KFoldCv(r.Data, r.Response, r.Options, one, 5, threads);
             expected.All("k_fold.", name => KFold(cv, name));
             Assert.Equal(0, cv.Best);
             Assert.Equal(regression ? cv.Rmse : cv.BrierScore, cv.OosError);
@@ -149,15 +149,15 @@ public class StudiesTests
             Assert.Equal(regression, cv.ConfusionMatrix == null);
             Assert.Equal(!regression, cv.L1Err == null && cv.Rmse == null);
         }
-        CrossValidation oneChain = Bart.CrossValidate(r.Data, r.Response, r.Options with { NumChains = 0 }, one, 5, Threads);
+        CrossValidation oneChain = Bart.KFoldCv(r.Data, r.Response, r.Options with { NumChains = 0 }, one, 5, Threads);
         expected.All("k_fold_one_chain.", name => KFold(oneChain, name));
-        CrossValidation given = Bart.CrossValidate(r.Data, r.Response, r.Options, one, oneChain.Folds, Threads, loss: CvLoss.Misclassification);
+        CrossValidation given = Bart.KFoldCv(r.Data, r.Response, r.Options, one, oneChain.Folds, Threads, lossFunction: CvLoss.Misclassification);
         Assert.Equal(expected.Numbers["k_fold.y_hat"], Flat(given.Predictions));
         if (!regression)
         {
             Assert.Equal(given.MisclassificationError![0], given.OosError[0], 5e-4);
             Assert.Equal(["1", "0"], given.ConfusionMatrix![0].Classes);
-            CrossValidation log = Bart.CrossValidate(r.Data, r.Response, r.Options, new Grid { K = [1, 2, 5] }, 5, Threads, loss: CvLoss.Log, probRule: 0.7);
+            CrossValidation log = Bart.KFoldCv(r.Data, r.Response, r.Options, new Grid { K = [1, 2, 5] }, 5, Threads, lossFunction: CvLoss.Log, probRuleClass: 0.7);
             Assert.Equal(log.LogLoss, log.OosError);
             Assert.Equal(3, log.ConfusionMatrix!.Count);
             Assert.Equal(log.LogLoss!.Min(), log.LogLoss![log.Best]);
@@ -166,7 +166,7 @@ public class StudiesTests
         var cases = new Dictionary<string, CvOptions>
         {
             ["cv"] = Grid(regression),
-            ["cv_more"] = More(regression) with { CvChainShare = 0.5, Loss = regression ? CvLoss.Brier : CvLoss.Log },
+            ["cv_more"] = More(regression) with { CvChainShare = 0.5, LossFunction = regression ? CvLoss.Brier : CvLoss.Log },
             ["random"] = Grid(regression) with { Search = CvSearch.Random, SearchBudget = 6 },
             ["halving"] = Grid(regression) with { Search = CvSearch.Halving, SearchBudget = 6 },
             ["bayesopt"] = Grid(regression) with { Search = CvSearch.Bayesopt, SearchBudget = 6 },
@@ -174,7 +174,7 @@ public class StudiesTests
         foreach (var (name, options) in cases)
         {
             var shares = new Shares();
-            using CvFit<BartModel> fit = BartModel.FitCv(r.Data, r.Response, r.Options, options, Threads, shares);
+            using CvFit<BartModel> fit = Bart.BartMachineCV(r.Data, r.Response, r.Options, options, Threads, shares);
             double[] prediction = fit.Model.Predict(first, Threads);
             expected.All(name + ".", n => OfFit(fit, prediction, n));
             Assert.Equal(name.StartsWith("cv", StringComparison.Ordinal), fit.CvTrials == null);
@@ -184,34 +184,34 @@ public class StudiesTests
             Assert.True(shares.All[0] >= 0 && shares.All[^1] <= 1);
         }
 
-        VariableSelectionCv selection = Bart.SelectVariablesCv(r.Data, r.Response, r.Options, 3, null, 2, 39, 10, 0.05, 10, 0.5, Threads);
+        VariableSelectionCv selection = Bart.VarSelectionByPermuteCv(r.Data, r.Response, r.Options, 3, null, 2, 39, 10, 0.05, 10, 0.5, Threads);
         expected.Same("selection.error_by_method", Flat(selection.ErrorByMethod));
         expected.Same("selection.best_method", [(double)(int)selection.BestMethod]);
         expected.Same("selection.important_vars_cv", selection.ImportantVars.Select(v => (double)selection.FeatureNames.ToList().IndexOf(v)));
         Assert.Equal(selection.Chosen[selection.BestMethod].Order(), selection.ImportantVars.Order());
         Assert.Equal(selection.FeatureNames.Count, selection.Inclusion.Length);
-        VariableSelectionCv again = Bart.SelectVariablesCv(r.Data, r.Response, r.Options, folds: selection.Folds, numReplicates: 2, numPermutations: 39,
+        VariableSelectionCv again = Bart.VarSelectionByPermuteCv(r.Data, r.Response, r.Options, foldsVec: selection.Folds, numReplicates: 2, numPermutations: 39,
             numTrees: 10, numTreesFinal: 10, numThreads: Threads);
         Assert.Equal(selection.ErrorByMethod, again.ErrorByMethod);
 
         using BartModel model = r.Fit(Threads);
-        expected.Same("tree_counts", Flat(model.SplitCounts(countTrees: true), v => v));
-        expected.Same("tree_shares", model.InclusionProportions(countTrees: true));
-        expected.Same("split_shares", model.InclusionProportions());
+        expected.Same("tree_counts", Flat(model.GetVarCountsOverChain(CountType.Trees), v => v));
+        expected.Same("tree_shares", model.GetVarPropsOverChain(CountType.Trees));
+        expected.Same("split_shares", model.GetVarPropsOverChain());
         expected.Same("split_probs", model.SplitProbabilities());
         expected.Same("split_concentrations", Flat(model.SplitConcentrations()));
         if (regression)
         {
-            double[] weights = Flat(model.ScaledProjectionWeights(r.Data, r.Response.Values, first, Threads));
+            double[] weights = Flat(model.GetProjectionWeights(r.Data, r.Response.Values, first, Threads));
             Assert.Equal(expected.Numbers["scaled_weights"].Length, weights.Length);
             Assert.All(expected.Numbers["scaled_weights"].Zip(weights), p => Assert.True(Math.Abs(p.First - p.Second) <= 1e-10 * Math.Abs(p.First), $"{p}"));
             expected.Left.Remove("scaled_weights");
-            Assert.Equal(r.Data.Rows, model.ScaledProjectionWeights(r.Data, r.Response.Values).GetLength(0));
-            Refused("3 values", () => model.ScaledProjectionWeights(r.Data, new double[3], first));
+            Assert.Equal(r.Data.Rows, model.GetProjectionWeights(r.Data, r.Response.Values).GetLength(0));
+            Refused("3 values", () => model.GetProjectionWeights(r.Data, new double[3], first));
         }
         else
         {
-            Refused("regression", () => model.ScaledProjectionWeights(r.Data, r.Response.Values, first));
+            Refused("regression", () => model.GetProjectionWeights(r.Data, r.Response.Values, first));
         }
 
         var three = new BartData
@@ -221,9 +221,9 @@ public class StudiesTests
         };
         var calls = new List<Action>
         {
-            () => model.Predict(three, Threads, verbose: true), () => model.Posterior(three, Threads, verbose: true),
-            () => model.CredibleIntervals(three, 0.95, Threads, verbose: true),
-            regression ? () => model.PredictionIntervals(three, 0.95, 0, Threads, verbose: true) : () => model.Classify(three, 0.5, Threads, verbose: true),
+            () => model.Predict(three, Threads, verbose: true), () => model.BartMachineGetPosterior(three, Threads, verbose: true),
+            () => model.CalcCredibleIntervals(three, 0.95, Threads, verbose: true),
+            regression ? () => model.CalcPredictionIntervals(three, 0.95, 0, Threads, verbose: true) : () => model.PredictClass(three, 0.5, Threads, verbose: true),
         };
         foreach (Action call in calls)
         {
@@ -238,8 +238,8 @@ public class StudiesTests
         using BartModel loaded = BartModel.FromBytes(model.ToBytes());
         Refused("loaded", () => loaded.SplitProbabilities());
         Refused("loaded", () => loaded.SplitConcentrations());
-        Assert.Equal(model.SplitCounts(true), loaded.SplitCounts(true));
-        using BartModel plain = BartModel.Fit(r.Data, r.Response, r.Options with { Sparse = false }, Threads);
+        Assert.Equal(model.GetVarCountsOverChain(CountType.Trees), loaded.GetVarCountsOverChain(CountType.Trees));
+        using BartModel plain = Bart.BartMachine(r.Data, r.Response, r.Options with { Sparse = false }, Threads);
         Refused("sparse", () => plain.SplitProbabilities());
         Assert.Empty(expected.Left);
     }
@@ -267,34 +267,34 @@ public class StudiesTests
     {
         var r = new Reference(kind);
         bool regression = kind == "regression";
-        (string output, string error) = Printed(() => BartModel.Fit(r.Data, r.Response, r.Options, Threads, verbose: true).Dispose());
+        (string output, string error) = Printed(() => Bart.BartMachine(r.Data, r.Response, r.Options, Threads, verbose: true).Dispose());
         SameText(kind + ".fit", output);
         Assert.Empty(error);
         BartOptions all = r.Options with { NumTrees = 7, DispersedStarts = true, Thin = 2, NumCuts = 20, SigSqEst = regression ? 2 : null };
-        SameText(kind + ".fit_all", Printed(() => Bart.Fit(r.Data, r.Response, all, Threads, verbose: true).Dispose()).Out);
+        SameText(kind + ".fit_all", Printed(() => Bart.BartMachineClasses(r.Data, r.Response, all, Threads, verbose: true).Dispose()).Out);
         CvText(r, Grid(regression), kind + ".cv");
         CvOptions random = More(regression) with { Search = CvSearch.Random, SearchBudget = 3 };
         CvText(r, random, kind + ".cv_random");
         Assert.Equal(("", ""), Printed(() =>
         {
-            BartModel.Fit(r.Data, r.Response, r.Options, Threads).Dispose();
-            BartModel.FitCv(r.Data, r.Response, r.Options, Grid(regression), Threads).Dispose();
+            Bart.BartMachine(r.Data, r.Response, r.Options, Threads).Dispose();
+            Bart.BartMachineCV(r.Data, r.Response, r.Options, Grid(regression), Threads).Dispose();
         }));
         if (regression)
         {
             SameText("few_rows.fit", Printed(() =>
-                BartModel.Fit(First(r, 4), r.Response.Values[..4], r.Options with { NumTrees = 5 }, Threads, verbose: true).Dispose()).Out);
-            SameText("permutations.10_0.05", Printed(() => Bart.SelectVariables(r.Data, r.Response, r.Options, 1, 10, 5, 0.05, Threads, verbose: true)).Error);
-            SameText("permutations.100_0.001", Printed(() => Bart.SelectVariables(r.Data, r.Response, r.Options, 1, 100, 5, 0.001, Threads, verbose: true)).Error);
-            SameText("permutations.5_0", Printed(() => Bart.SelectVariablesCv(r.Data, r.Response, r.Options, numFolds: 2, numReplicates: 1, numPermutations: 5,
+                Bart.BartMachine(First(r, 4), r.Response.Values[..4], r.Options with { NumTrees = 5 }, Threads, verbose: true).Dispose()).Out);
+            SameText("permutations.10_0.05", Printed(() => Bart.VarSelectionByPermute(r.Data, r.Response, r.Options, 1, 10, 5, 0.05, Threads, verbose: true)).Error);
+            SameText("permutations.100_0.001", Printed(() => Bart.VarSelectionByPermute(r.Data, r.Response, r.Options, 1, 100, 5, 0.001, Threads, verbose: true)).Error);
+            SameText("permutations.5_0", Printed(() => Bart.VarSelectionByPermuteCv(r.Data, r.Response, r.Options, kFolds: 2, numReplicates: 1, numPermutations: 5,
                 numTrees: 5, alpha: 0, numTreesFinal: 5, numThreads: Threads, verbose: true)).Error);
-            Assert.Equal(("", ""), Printed(() => Bart.SelectVariables(r.Data, r.Response, r.Options, 1, 10, 5, 0.05, Threads)));
-            Assert.Equal(("", ""), Printed(() => Bart.SelectVariables(r.Data, r.Response, r.Options, 1, 19, 5, 0.05, Threads, verbose: true)));
+            Assert.Equal(("", ""), Printed(() => Bart.VarSelectionByPermute(r.Data, r.Response, r.Options, 1, 10, 5, 0.05, Threads)));
+            Assert.Equal(("", ""), Printed(() => Bart.VarSelectionByPermute(r.Data, r.Response, r.Options, 1, 19, 5, 0.05, Threads, verbose: true)));
         }
         else
         {
             Response named = Response.Classes(r.Response.Values.Select(v => v == 1 ? "yes" : "no"));
-            Assert.Contains("where \"yes\" is considered the target level", Printed(() => BartModel.Fit(r.Data, named, r.Options, Threads, verbose: true).Dispose()).Out);
+            Assert.Contains("where \"yes\" is considered the target level", Printed(() => Bart.BartMachine(r.Data, named, r.Options, Threads, verbose: true).Dispose()).Out);
         }
     }
 
@@ -304,12 +304,12 @@ public class StudiesTests
         BartOptions best = r.Options;
         string text = Printed(() =>
         {
-            using CvFit<ISavedModel> fit = Bart.FitCv(r.Data, r.Response, r.Options, cv, Threads, verbose: true);
+            using CvFit<ISavedModel> fit = Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, cv, Threads, verbose: true);
             double First(string column) => fit.CvStats.Vector(column)[0];
             best = best with { NumTrees = (int)First("num_trees"), K = First("k"), Alpha = First("alpha"), NumCuts = double.IsNaN(First("num_cuts")) ? 0 : (int)First("num_cuts") };
             best = r.Response.Labels == null ? best with { Nu = First("nu"), Q = First("q") } : best;
         }).Out;
-        string chosen = Printed(() => BartModel.Fit(r.Data, r.Response, best, Threads, verbose: true).Dispose()).Out;
+        string chosen = Printed(() => Bart.BartMachine(r.Data, r.Response, best, Threads, verbose: true).Dispose()).Out;
         Assert.EndsWith(chosen, text);
         SameText(name, text[..^chosen.Length]);
     }
@@ -323,90 +323,90 @@ public class StudiesTests
         BartOptions options = MulticlassTests.Options;
         foreach (string method in new[] { "sequential", "probit_independent", "probit" })
         {
-            using MulticlassModel model = MulticlassModel.Fit(data, y, options, MulticlassTests.OptionsOf(method), Threads);
-            ConvergenceDiagnostics d = model.ConvergenceDiagnostics(data, new ConvergenceOptions { NumRows = 4 }, Threads);
+            using MulticlassModel model = Bart.BartMachineMulticlass(data, y, options, MulticlassTests.OptionsOf(method), Threads);
+            ConvergenceDiagnostics d = model.BartMachineConvergenceDiagnostics(data, new ConvergenceOptions { NumRows = 4 }, Threads);
             expected.All($"convergence_{method}.", name => name == "row" ? d.Values.Vector(name).Select(v => v + 1) : d.Values.Vector(name));
             SameText("multiclass.convergence_" + method, d.Text);
             Assert.Equal(d.Values.Vector("rhat").Length, d.Values.Vector("class").Length);
             Assert.Equal(2, d.Values.Vector("class")[^1]);
-            Assert.Equal(50 * 3, model.ConvergenceDiagnostics(data).Values.Vector("quantity").Count(q => q == 4));
-            Assert.DoesNotContain(4.0, model.ConvergenceDiagnostics().Values.Vector("quantity"));
-            Assert.Equal(("", ""), Printed(() => model.Probabilities(data, Threads, verbose: true)));
+            Assert.Equal(50 * 3, model.BartMachineConvergenceDiagnostics(data).Values.Vector("quantity").Count(q => q == 4));
+            Assert.DoesNotContain(4.0, model.BartMachineConvergenceDiagnostics().Values.Vector("quantity"));
+            Assert.Equal(("", ""), Printed(() => model.Predict(data, Threads, verbose: true)));
             using MulticlassModel loaded = MulticlassModel.FromBytes(model.ToBytes());
-            Refused("no record", () => loaded.ConvergenceDiagnostics(data));
+            Refused("no record", () => loaded.BartMachineConvergenceDiagnostics(data));
         }
-        var cv = new CvOptions { NumTreesCvs = [5, 10], KCvs = [1, 2], NumFolds = 3 };
+        var cv = new CvOptions { NumTreesCvs = [5, 10], KCvs = [1, 2], KFolds = 3 };
         foreach (int threads in new[] { 1, 3 })
         {
-            using CvFit<ISavedModel> fit = Bart.FitCv(data, y, options, cv, threads);
+            using CvFit<ISavedModel> fit = Bart.BartMachineClassesCV(data, y, options, cv, threads);
             MulticlassModel model = Assert.IsType<MulticlassModel>(fit.Model);
-            double[] prediction = Flat(model.Probabilities(first, 1));
+            double[] prediction = Flat(model.Predict(first, 1));
             expected.All("cv.", name => OfFit(fit, prediction, name));
             Assert.Null(fit.CvTrials);
         }
         Assert.Empty(expected.Left);
-        string chosen = Printed(() => Bart.Fit(data, y, options, Threads, verbose: true).Dispose()).Out;
+        string chosen = Printed(() => Bart.BartMachineClasses(data, y, options, Threads, verbose: true).Dispose()).Out;
         SameText("multiclass.fit", chosen);
-        string text = Printed(() => MulticlassModel.FitCv(data, y, options, null, cv, Threads, verbose: true).Dispose()).Out;
+        string text = Printed(() => Bart.BartMachineMulticlassCV(data, y, options, null, cv, Threads, verbose: true).Dispose()).Out;
         Assert.EndsWith(chosen, text);
         SameText("multiclass.cv", text[..^chosen.Length]);
         var extra = new BartData { { "x1", new double[1] }, { "x2", new double[1] }, { "g", new[] { "zebra" } }, { "extra", new double[1] } };
-        using (MulticlassModel model = MulticlassModel.Fit(data, y, options, null, Threads))
+        using (MulticlassModel model = Bart.BartMachineMulticlass(data, y, options, null, Threads))
         {
             foreach (Action call in new Action[]
             {
-                () => model.Probabilities(extra, Threads, verbose: true), () => model.ProbabilityDraws(extra, Threads, verbose: true),
-                () => model.CredibleIntervals(extra, 0.95, Threads, verbose: true), () => model.Classify(extra, Threads, verbose: true),
+                () => model.Predict(extra, Threads, verbose: true), () => model.BartMachineGetPosterior(extra, Threads, verbose: true),
+                () => model.CalcCredibleIntervals(extra, 0.95, Threads, verbose: true), () => model.PredictClass(extra, Threads, verbose: true),
             })
             {
                 Assert.Contains("extra, g_zebra", Printed(call).Error);
             }
         }
-        Refused("grid", () => Bart.FitCv(data, y, options, new CvOptions { Search = CvSearch.Random }, Threads));
-        Refused("3 classes", () => BartModel.FitCv(data, y, options, cv, Threads));
-        Refused("3 classes", () => Bart.CrossValidate(data, y, options, new Grid { K = [2] }, 3, Threads));
+        Refused("grid", () => Bart.BartMachineClassesCV(data, y, options, new CvOptions { Search = CvSearch.Random }, Threads));
+        Refused("3 classes", () => Bart.BartMachineCV(data, y, options, cv, Threads));
+        Refused("3 classes", () => Bart.KFoldCv(data, y, options, new Grid { K = [2] }, 3, Threads));
     }
 
     [Fact]
     public void WrappersWarnOfNewData()
     {
         var extra = new BartData { { "x1", new double[1] }, { "x2", new double[1] }, { "g", new[] { "zebra" } }, { "extra", new double[1] } };
-        WrapperModel Of(string kind) => WrapperModel.Load(Path.Combine(Reference.Root(), "wrappers", kind + ".bart"));
+        WrapperModel Of(string kind) => (WrapperModel)Bart.BartMachineLoad(Path.Combine(Reference.Root(), "wrappers", kind + ".bart"));
         using WrapperModel hurdle = Of("hurdle"), survival = Of("survival"), causal = Of("causal"), recurrent = Of("recurrent");
         foreach (Action call in new Action[]
         {
-            () => hurdle.Hurdle(extra, seed: 1, verbose: true), () => survival.EventCurves(extra, verbose: true),
-            () => causal.CausalEffects(extra, verbose: true), () => recurrent.Recurrent(extra, [[]], [1.0], verbose: true),
+            () => hurdle.PredictHurdle(extra, seed: 1, verbose: true), () => survival.PredictSurvival(extra, verbose: true),
+            () => causal.PredictCausal(extra, verbose: true), () => recurrent.PredictRecurrent(extra, [[]], [1.0], verbose: true),
         })
         {
             Assert.Contains("extra, g_zebra", Printed(call).Error);
         }
-        Assert.Equal(2, Regex.Count(Printed(() => survival.HazardRatio(extra, extra, verbose: true)).Error, "Warning: "));
-        Assert.Equal(("", ""), Printed(() => hurdle.Hurdle(extra, seed: 1)));
+        Assert.Equal(2, Regex.Count(Printed(() => survival.BartMachineHazardRatio(extra, extra, verbose: true)).Error, "Warning: "));
+        Assert.Equal(("", ""), Printed(() => hurdle.PredictHurdle(extra, seed: 1)));
     }
 
     [Fact]
     public void RefusalsAndStopping()
     {
         Reference r = new("regression"), c = new("classification");
-        Refused("search_budget", () => Bart.FitCv(r.Data, r.Response, r.Options, new CvOptions { SearchBudget = 3 }));
-        Refused("num_folds", () => Bart.FitCv(r.Data, r.Response, r.Options, new CvOptions { NumFolds = 1 }));
-        Refused("k_cvs", () => Bart.FitCv(r.Data, r.Response, r.Options, new CvOptions { KCvs = [] }));
-        Refused("regression only", () => Bart.FitCv(c.Data, c.Response, c.Options, new CvOptions { NuQCvs = [(3, 0.9)] }));
-        Refused("one fold per row", () => Bart.FitCv(r.Data, r.Response, r.Options, new CvOptions { Folds = [0, 1] }));
-        Refused("num_folds", () => Bart.SelectVariablesCv(r.Data, r.Response, r.Options, numFolds: 1));
+        Refused("search_budget", () => Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, new CvOptions { SearchBudget = 3 }));
+        Refused("num_folds", () => Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, new CvOptions { KFolds = 1 }));
+        Refused("k_cvs", () => Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, new CvOptions { KCvs = [] }));
+        Refused("regression only", () => Bart.BartMachineClassesCV(c.Data, c.Response, c.Options, new CvOptions { NuQCvs = [(3, 0.9)] }));
+        Refused("one fold per row", () => Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, new CvOptions { FoldsVec = [0, 1] }));
+        Refused("num_folds", () => Bart.VarSelectionByPermuteCv(r.Data, r.Response, r.Options, kFolds: 1));
         CvOptions small = Grid(true);
         var stopping = new Shares(0.3);
-        Assert.Throws<OperationCanceledException>(() => Bart.FitCv(r.Data, r.Response, r.Options, small, 1, stopping, stopping.Stop.Token));
+        Assert.Throws<OperationCanceledException>(() => Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, small, 1, stopping, stopping.Stop.Token));
         Assert.True(stopping.All.Count >= 1 && stopping.All[^1] < 1);
         var atOnce = new Shares(0);
-        Assert.Throws<OperationCanceledException>(() => Bart.SelectVariablesCv(r.Data, r.Response, r.Options, progress: atOnce, cancellationToken: atOnce.Stop.Token));
+        Assert.Throws<OperationCanceledException>(() => Bart.VarSelectionByPermuteCv(r.Data, r.Response, r.Options, progress: atOnce, cancellationToken: atOnce.Stop.Token));
         var multiclass = new Shares(0);
-        Assert.Throws<OperationCanceledException>(() => Bart.FitCv(MulticlassTests.Table(0, MulticlassTests.Rows), Response.Classes(MulticlassTests.Data["y"]),
+        Assert.Throws<OperationCanceledException>(() => Bart.BartMachineClassesCV(MulticlassTests.Table(0, MulticlassTests.Rows), Response.Classes(MulticlassTests.Data["y"]),
             MulticlassTests.Options, null, Threads, multiclass, multiclass.Stop.Token));
         // the folds that a cross-validation drew, given
-        using CvFit<BartModel> drawn = BartModel.FitCv(r.Data, r.Response, r.Options, small, Threads);
-        using CvFit<BartModel> given = BartModel.FitCv(r.Data, r.Response, r.Options, small with { Folds = drawn.Folds }, Threads);
+        using CvFit<BartModel> drawn = Bart.BartMachineCV(r.Data, r.Response, r.Options, small, Threads);
+        using CvFit<BartModel> given = Bart.BartMachineCV(r.Data, r.Response, r.Options, small with { FoldsVec = drawn.Folds }, Threads);
         Assert.Equal(drawn.Folds, given.Folds);
         Assert.Equal(drawn.CvStats.Vector("oos_error"), given.CvStats.Vector("oos_error"));
         BartModel closed = r.Fit(1);

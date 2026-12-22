@@ -47,7 +47,7 @@ final class Reference {
     }
 
     BartModel fit(int numThreads) {
-        return BartModel.fit(data, response, options, RunOptions.threads(numThreads));
+        return Bart.bartMachine(data, response, options, RunOptions.threads(numThreads));
     }
 
     /** The columns of a file by name. */

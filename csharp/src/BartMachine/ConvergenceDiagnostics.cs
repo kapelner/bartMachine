@@ -1,6 +1,6 @@
 namespace BartMachine;
 
-/// <summary>The settings of <see cref="BartModel.ConvergenceDiagnostics"/>: R's arguments of <c>bart_machine_convergence_diagnostics()</c> and of its
+/// <summary>The settings of <see cref="BartModel.BartMachineConvergenceDiagnostics"/>: R's arguments of <c>bart_machine_convergence_diagnostics()</c> and of its
 /// <c>print()</c>, with R's defaults.</summary>
 public sealed record ConvergenceOptions
 {

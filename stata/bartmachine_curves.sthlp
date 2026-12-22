@@ -15,14 +15,12 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_curves} {ifin} [{cmd:,} {opth times(numlist)} {opt notlog} {opt horizon(#)} {opt level(#)} {opt generate(stub)} {opt draws} {opt verbose} {opt threads(#)}]
+{cmd:bartmachine_curves} {ifin} [{cmd:,} {opt rmst_horizon(#)} {opt level(#)} {opt generate(stub)} {opt draws} {opt verbose} {opt threads(#)}]
 
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opth times(numlist)}}after {cmd:bartmachine} with {opt censored()} or {opt yupper()}, required: the increasing times of the curves{p_end}
-{synopt:{opt notlog}}of such a model: its response is the time itself and not its logarithm{p_end}
-{synopt:{opt horizon(#)}}the end of the restricted mean survival time; default the last time{p_end}
+{synopt:{opt rmst_horizon(#)}}the end of the restricted mean survival time; default the last time{p_end}
 {synopt:{opt level(#)}}coverage of the intervals in percent; default {cmd:c(level)}{p_end}
 {synopt:{opt generate(stub)}}keep the curves of each observation in new variables: see below{p_end}
 {synopt:{opt draws}}with {opt generate()}: also the draws of the median and the restricted mean{p_end}
@@ -36,9 +34,9 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-After {helpb bartmachine_survival} and {helpb bartmachine_competing_risks} at every time of the model's grid, and at {opt times()} after {helpb bartmachine} with a censored
-response of times or their logarithms, an accelerated failure time model (R's {cmd:bart_machine_aft_survival()}). The averages over the observations of {it:if} and {it:in} (by
-default the estimation sample) are in {cmd:r(survival)}, {cmd:r(rmst)} and, for competing risks, {cmd:r(incidence)}: the probability of an event of each cause up to each time.
+After {helpb bart_machine_survival} and {helpb bart_machine_competing_risks} at every time of the model's grid, as R's {cmd:predict()} of such a model. The averages over the observations of {it:if} and {it:in} (by
+default the estimation sample) are in {cmd:r(survival)}, {cmd:r(rmst)} and, for competing risks, {cmd:r(incidence)}: the probability of an event of each cause up to each time. After
+{helpb bart_machine} with a censored response the command is {helpb bart_machine_aft_survival}.
 
 {pstd}
 {opt generate(stub)} makes, for time t (1, 2, ...) and cause c, {it:stub}_s{it:t} (survival), _s_l{it:t} and _s_u{it:t} (its interval), {it:stub}_i{it:c}_{it:t}, _i{it:c}_l_{it:t}
@@ -49,11 +47,9 @@ With {opt draws}, also {it:stub}_median{it:d} and {it:stub}_rmst{it:d} for every
 
 {title:Examples}
 
-{phang2}{cmd:. bartmachine_competing_risks time cause age i.arm, seed(1) chains(4)}{p_end}
+{phang2}{cmd:. bart_machine_competing_risks time cause age i.arm, seed(1) num_chains(4)}{p_end}
 {phang2}{cmd:. bartmachine_curves, generate(c)}{p_end}
 {phang2}{cmd:. matrix list r(incidence)}{p_end}
-{phang2}{cmd:. bartmachine logtime age i.arm, censored(lost) seed(1) chains(4)}{p_end}
-{phang2}{cmd:. bartmachine_curves, times(1 2 5 10)}{p_end}
 
 
 {title:Stored results}

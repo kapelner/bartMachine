@@ -45,7 +45,7 @@ impl Expected {
     fn same(&mut self, name: &str, got: &[f64]) {
         self.near(name, got, 0.0);
     }
-    fn fit_cv<M>(&mut self, name: &str, fit: &CvFit<M>, prediction: &[f64]) {
+    fn same_cv<M>(&mut self, name: &str, fit: &CvFit<M>, prediction: &[f64]) {
         for what in self.names(name) {
             let full = format!("{name}.{what}");
             match what.as_str() {
@@ -135,7 +135,7 @@ impl Case {
         o.use_missing_data(c).missing_indicators(c)
     }
     fn grid(&self) -> CvOptions {
-        let cv = CvOptions::new().num_trees_cvs([5, 10]).k_cvs([2.0, 3.0]).folds(Folds::Random(3));
+        let cv = CvOptions::new().num_trees_cvs([5, 10]).k_cvs([2.0, 3.0]).folds(Folds::KFolds(3));
         if self.regression() {
             cv.nu_q_cvs([(3.0, 0.9), (10.0, 0.75)])
         } else {
@@ -162,7 +162,7 @@ fn study(kind: &'static str) {
 
     // k_fold_cv()
     for (name, chains, threads) in [("k_fold", 2, 1), ("k_fold", 2, 3), ("k_fold_one_chain", 0, 2)] {
-        let cv = options.clone().num_chains(chains).num_threads(threads).cross_validate(&data, case.response(), &Grid::new(), &Folds::Random(5)).unwrap();
+        let cv = options.clone().num_chains(chains).num_threads(threads).k_fold_cv(&data, case.response(), &Grid::new(), &Folds::KFolds(5)).unwrap();
         assert_eq!((cv.best, cv.points.len()), (Some(0), 1));
         expected.same(&format!("{name}.y_hat"), cv.predictions.as_slice());
         assert_eq!(cv.column(0), cv.predictions.column(0)); // it is also the matrix of the predictions
@@ -185,7 +185,7 @@ fn study(kind: &'static str) {
         }
     }
     let grid = Grid::new().num_trees([1, 10]);
-    let cv = options.cross_validate_with(&data, case.response(), &grid, &Folds::Random(3), Loss::Log, 0.5).unwrap();
+    let cv = options.k_fold_cv_with(&data, case.response(), &grid, &Folds::KFolds(3), Loss::Log, 0.5).unwrap();
     assert_eq!(cv.best, Some(usize::from(cv.oos_error[1] < cv.oos_error[0])));
     if !regression {
         assert_eq!(cv.oos_error, cv.classification_errors.iter().map(|e| e.log_loss).collect::<Vec<_>>());
@@ -194,7 +194,7 @@ fn study(kind: &'static str) {
     // bartMachineCV() and its searches
     let more = case.grid().alpha_cvs([0.95, 0.5]).num_cuts_cvs([0, 20]);
     let searches = [("random", Search::Random), ("halving", Search::Halving), ("bayesopt", Search::Bayesopt)];
-    let mut cases = vec![("cv", case.grid()), ("cv_more", more.clone().cv_chain_share(0.5).loss(if regression { Loss::Brier } else { Loss::Log }))];
+    let mut cases = vec![("cv", case.grid()), ("cv_more", more.clone().cv_chain_share(0.5).loss_function(if regression { Loss::Brier } else { Loss::Log }))];
     cases.extend(searches.map(|(name, search)| (name, case.grid().search(search).search_budget(6))));
     for (name, cv) in cases {
         let mut shares = Vec::new();
@@ -202,25 +202,25 @@ fn study(kind: &'static str) {
             shares.push(share);
             ControlFlow::Continue(())
         };
-        let fit = options.progress(&mut report).fit_cv(&data, case.response(), &cv).unwrap();
-        expected.fit_cv(name, &fit, &fit.model.predict(&first).unwrap());
+        let fit = options.progress(&mut report).bart_machine_cv(&data, case.response(), &cv).unwrap();
+        expected.same_cv(name, &fit, &fit.model.predict(&first).unwrap());
         assert_eq!(fit.cv_trials.is_some(), cv.search != Search::Grid);
         assert_eq!(fit.model.num_trees() as f64, fit.cv_stats["num_trees"].values[0]);
         assert!(shares.windows(2).all(|w| w[0] <= w[1]) && shares.iter().all(|s| (0.0..=1.0).contains(s)), "{name}: {shares:?}");
     }
-    let refused = |cv: CvOptions| message(options.fit_cv(&data, case.response(), &cv));
+    let refused = |cv: CvOptions| message(options.bart_machine_cv(&data, case.response(), &cv));
     assert!(refused(CvOptions::new().search_budget(3)).contains("search_budget"));
-    assert!(refused(CvOptions::new().folds(Folds::Random(1))).contains("num_folds"));
-    assert!(refused(CvOptions::new().folds(Folds::Given(vec![0, 1]))).contains("one fold per row"));
+    assert!(refused(CvOptions::new().folds(Folds::KFolds(1))).contains("num_folds"));
+    assert!(refused(CvOptions::new().folds(Folds::FoldsVec(vec![0, 1]))).contains("one fold per row"));
     if !regression {
         assert!(refused(CvOptions::new().nu_q_cvs([(3.0, 0.9)])).contains("regression only"));
     }
-    let stopped = options.progress(|_| ControlFlow::Break(())).fit_cv(&data, case.response(), &case.grid());
+    let stopped = options.progress(|_| ControlFlow::Break(())).bart_machine_cv(&data, case.response(), &case.grid());
     assert!(matches!(stopped, Err(Error::Interrupted)));
 
     // var_selection_by_permute_cv()
-    let selection = SelectionCv { folds: Folds::Random(3), num_replicates: 2, num_permutations: 39, num_trees: 10, num_trees_final: 10, ..Default::default() };
-    let s = options.select_variables_cv(&data, case.response(), &selection).unwrap();
+    let selection = SelectionCv { folds: Folds::KFolds(3), num_replicates: 2, num_permutations: 39, num_trees: 10, num_trees_final: 10, ..Default::default() };
+    let s = options.var_selection_by_permute_cv(&data, case.response(), &selection).unwrap();
     expected.same("selection.error_by_method", s.error_by_method.as_slice());
     let (rule, chosen) = match s.best_method {
         SelectionRule::Local => (0.0, &s.local),
@@ -234,28 +234,28 @@ fn study(kind: &'static str) {
     assert_eq!((s.folds.len(), s.inclusion.len()), (case.rows(), s.features.len()));
 
     // what is in the model
-    let model = options.fit(&data, case.response()).unwrap();
+    let model = options.bart_machine(&data, case.response()).unwrap();
     let values = |shares: Vec<(String, f64)>| shares.into_iter().map(|(_, v)| v).collect::<Vec<_>>();
-    expected.same("tree_counts", &model.tree_counts().unwrap().as_slice().iter().map(|&c| f64::from(c)).collect::<Vec<_>>());
-    expected.same("tree_shares", &values(model.tree_inclusion_proportions().unwrap()));
-    expected.same("split_shares", &values(model.inclusion_proportions().unwrap()));
+    expected.same("tree_counts", &model.get_var_counts_over_chain(CountType::Trees).unwrap().as_slice().iter().map(|&c| f64::from(c)).collect::<Vec<_>>());
+    expected.same("tree_shares", &values(model.get_var_props_over_chain(CountType::Trees).unwrap()));
+    expected.same("split_shares", &values(model.get_var_props_over_chain(CountType::Splits).unwrap()));
     assert_eq!(model.split_probabilities().unwrap()[0].0, "x1");
     expected.same("split_probs", &values(model.split_probabilities().unwrap()));
     let concentrations = model.split_concentrations().unwrap();
     assert_eq!((concentrations.num_rows(), concentrations.num_columns()), (model.num_iterations() + 1, 2));
     expected.same("split_concentrations", concentrations.as_slice());
     let y = case.numbers("y", case.rows());
-    let weights = model.scaled_projection_weights(&data, &y, Some(&first));
+    let weights = model.get_projection_weights(&data, Some(&y), Some(&first));
     if regression {
         expected.near("scaled_weights", weights.unwrap().as_slice(), 1e-10);
-        assert!(message(model.scaled_projection_weights(&data, &y[1..], None)).contains("rows"));
+        assert!(message(model.get_projection_weights(&data, Some(&y[1..]), None)).contains("rows"));
     } else {
         assert!(message(weights).contains("regression"));
     }
     let loaded = Model::from_bytes(&model.to_bytes().unwrap()).unwrap();
     assert!(message(loaded.split_probabilities()).contains("loaded"));
     assert!(message(loaded.split_concentrations()).contains("loaded"));
-    assert!(message(options.clone().sparse(false).fit(&data, case.response()).unwrap().split_probabilities()).contains("sparse"));
+    assert!(message(options.clone().sparse(false).bart_machine(&data, case.response()).unwrap().split_probabilities()).contains("sparse"));
 
     // messages and warnings
     assert_eq!(model.new_data_warning(&case.new_data()).unwrap().as_ref(), Some(&texts[&format!("{kind}.new_data")]));
@@ -304,12 +304,12 @@ fn a_multiclass_model_is_rs() {
     let (case, mut expected, texts) = (Case::new("multiclass"), Expected::new("multiclass"), texts());
     let (data, first, labels, options) = (case.table(case.rows()), case.table(9), &case.columns["y"], case.options());
     for (name, multiclass) in [
-        ("sequential", MulticlassOptions::new().method(MulticlassMethod::Sequential).class_order(&["lo", "mid", "hi"])),
+        ("sequential", MulticlassOptions::new().multiclass_method(MulticlassMethod::Sequential).class_order(&["lo", "mid", "hi"])),
         ("probit_independent", MulticlassOptions::new()),
-        ("probit", MulticlassOptions::new().method(MulticlassMethod::Probit).reference_class("lo")),
+        ("probit", MulticlassOptions::new().multiclass_method(MulticlassMethod::Probit).reference_class("lo")),
     ] {
-        let model = options.fit_multiclass(&data, labels, &multiclass).unwrap();
-        let diagnostics = model.convergence_diagnostics(Some(&data), &ConvergenceOptions::new().num_rows(4)).unwrap();
+        let model = options.bart_machine_multiclass(&data, labels, &multiclass).unwrap();
+        let diagnostics = model.bart_machine_convergence_diagnostics(Some(&data), &ConvergenceOptions::new().num_rows(4)).unwrap();
         for what in expected.names(&format!("convergence_{name}")) {
             let mut values = diagnostics.results()[what.as_str()].values.clone();
             if what == "row" {
@@ -320,24 +320,24 @@ fn a_multiclass_model_is_rs() {
         assert_eq!(diagnostics.results()["class"].values.len(), diagnostics.results()["rhat"].values.len());
         assert_eq!(model.new_data_warning(&data).unwrap(), None);
         let loaded = MulticlassModel::from_bytes(&model.to_bytes().unwrap()).unwrap();
-        assert!(message(loaded.convergence_diagnostics(Some(&data), &ConvergenceOptions::new())).contains("no record"));
+        assert!(message(loaded.bart_machine_convergence_diagnostics(Some(&data), &ConvergenceOptions::new())).contains("no record"));
         drop(model); // the diagnostics keep what their text needs
         assert_eq!(diagnostics.text(10).unwrap().trim_end_matches('\n'), texts[&format!("multiclass.convergence_{name}")]);
     }
-    let cv = CvOptions::new().num_trees_cvs([5, 10]).k_cvs([1.0, 2.0]).folds(Folds::Random(3));
+    let cv = CvOptions::new().num_trees_cvs([5, 10]).k_cvs([1.0, 2.0]).folds(Folds::KFolds(3));
     for threads in [1, 3] {
-        let fit = options.clone().num_threads(threads).fit_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv).unwrap();
-        expected.fit_cv("cv", &fit, fit.model.probabilities(&first).unwrap().as_slice());
+        let fit = options.clone().num_threads(threads).bart_machine_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv).unwrap();
+        expected.same_cv("cv", &fit, fit.model.predict(&first).unwrap().as_slice());
         assert!(fit.cv_trials.is_none());
     }
-    let fit = options.fit_classes_cv(&data, labels, &cv.clone().num_trees_cvs([5]).k_cvs([2.0])).unwrap();
+    let fit = options.bart_machine_classes_cv(&data, labels, &cv.clone().num_trees_cvs([5]).k_cvs([2.0])).unwrap();
     assert!(matches!(fit.model, AnyModel::Multiclass(_)));
     let two: Vec<&str> = labels.iter().map(|l| if l == "lo" { "lo" } else { "other" }).collect();
-    let fit = options.fit_classes_cv(&data, &two, &cv.clone().num_trees_cvs([5]).k_cvs([2.0])).unwrap();
+    let fit = options.bart_machine_classes_cv(&data, &two, &cv.clone().num_trees_cvs([5]).k_cvs([2.0])).unwrap();
     assert!(matches!(&fit.model, AnyModel::Plain(m) if m.classes() == Some(["lo", "other"])));
-    let search = options.fit_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv.clone().search(Search::Random));
+    let search = options.bart_machine_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv.clone().search(Search::Random));
     assert!(message(search).contains("grid"));
-    let stopped = options.progress(|_| ControlFlow::Break(())).fit_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv);
+    let stopped = options.progress(|_| ControlFlow::Break(())).bart_machine_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv);
     assert!(matches!(stopped, Err(Error::Interrupted)));
     expected.nothing_is_left();
 }
@@ -357,25 +357,25 @@ fn talk() {
     println!("BEGIN");
     eprintln!("BEGIN");
     match what.split_once('.').unwrap().1 {
-        "fit" if kind == "multiclass" => drop(options.num_trees(5).num_samples(10).fit_multiclass(&data, labels, &MulticlassOptions::new()).unwrap()),
+        "fit" if kind == "multiclass" => drop(options.num_trees(5).num_samples(10).bart_machine_multiclass(&data, labels, &MulticlassOptions::new()).unwrap()),
         "cv" if kind == "multiclass" => {
-            let cv = CvOptions::new().num_trees_cvs([5, 10]).k_cvs([1.0, 2.0]).folds(Folds::Random(3));
-            drop(options.fit_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv).unwrap());
+            let cv = CvOptions::new().num_trees_cvs([5, 10]).k_cvs([1.0, 2.0]).folds(Folds::KFolds(3));
+            drop(options.bart_machine_multiclass_cv(&data, labels, &MulticlassOptions::new(), &cv).unwrap());
         }
-        "fit" => drop(options.fit(&data, case.response()).unwrap()),
-        "cv" => drop(options.fit_cv(&data, case.response(), &case.grid()).unwrap()),
+        "fit" => drop(options.bart_machine(&data, case.response()).unwrap()),
+        "cv" => drop(options.bart_machine_cv(&data, case.response(), &case.grid()).unwrap()),
         "cv_random" => {
             let cv = case.grid().alpha_cvs([0.95, 0.5]).num_cuts_cvs([0, 20]).search(Search::Random).search_budget(3);
-            drop(options.fit_cv(&data, case.response(), &cv).unwrap());
+            drop(options.bart_machine_cv(&data, case.response(), &cv).unwrap());
         }
         "new_data" => {
-            let mut model = options.verbose(false).fit(&data, case.response()).unwrap();
+            let mut model = options.verbose(false).bart_machine(&data, case.response()).unwrap();
             model.set_verbose(verbose == "true");
             model.predict(&case.new_data()).unwrap();
         }
         _ => {
             let selection = Selection { num_replicates: 1, num_permutations: 10, num_trees: 3, alpha: 0.05 };
-            options.select_variables(&data, case.response(), selection).unwrap();
+            options.var_selection_by_permute(&data, case.response(), selection).unwrap();
         }
     }
     println!("END");
@@ -431,7 +431,7 @@ fn wrapper_models_warn_of_new_features() {
     let n = case.rows();
     let treatment: Vec<f64> = (0..n).map(|i| (i % 2) as f64).collect();
     let options = case.options().num_samples(20);
-    let model = options.fit_causal(&case.table(n), &treatment, &case.numbers("y", n), &WrapperOptions::new().propensity(Propensity::None)).unwrap();
+    let model = options.bart_machine_causal(&case.table(n), &treatment, &case.numbers("y", n), &WrapperOptions::new().propensity(Propensity::None)).unwrap();
     let warning = model.new_data_warning(&case.new_data()).unwrap().unwrap();
     assert!(warning.contains("extra") && warning.contains("group_violet"), "{warning}");
     assert!(!model.verbose() && model.new_data_warning(&case.table(9)).unwrap().is_none());

@@ -1,0 +1,91 @@
+function [model, cv] = bartMachineCV(X, y, varargin)
+%bartmachine.bartMachineCV Chooses the hyperparameters by cross-validation and fits the model with the best ones (R: bartMachineCV).
+%   [model, cv] = bartmachine.bartMachineCV(X, y) tries settings of the number of trees, K, Nu and Q (and Alpha and NumCuts) by cross-validation and builds
+%   the model of all rows with the best one, a bartmachine.BartModel like any other. X and y are as for bartmachine.bartMachine. cv has
+%     CvStats   the settings tried in the order of their errors, the chosen one first (R's cv_stats), a table in MATLAB and a struct of columns in
+%               Octave: k, nu, q, num_trees, oos_error, percent_diff (from the lowest), alpha, num_cuts (NaN: the values of the data) and share (of
+%               the length of the chains that the error is from)
+%     Folds     the fold of every row
+%     CvTrials  the trials of a search in their order, in the same form ([] for a grid)
+%
+%   Options, besides those of bartmachine.bartMachine. What is not given has R's default:
+%     'NumTreesCvs'   the numbers of trees to try ([50 200])
+%     'KCvs'          the values of K ([2 3 5]; [0.5 1 2] for classification, or only 2 if K is sampled)
+%     'NuQCvs'        pairs of Nu and Q, a row each (regression; [3 0.9; 3 0.99; 10 0.75])
+%     'AlphaCvs', 'NumCutsCvs'  the values of Alpha and NumCuts (0: splits at the values of the data), by default those of the options
+%     'KFolds'        5; 'FoldsVec': the fold, 1, 2, ..., of every row, by default at random
+%     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification', which predicts the class above 'ProbRuleClass' (0.5)
+%     'Search'        'grid' (the default) tries every combination; 'random', 'halving' and 'bayesopt' search between the smallest and the largest
+%                     of the values, with the work of 'SearchBudget' settings (by default the size of the grid)
+%     'CvChainShare'  the share of the burn-in and the samples that the models of the folds have (1)
+%     'ShareModels'   whether settings that differ in Nu and Q only share their models where that is accurate (true)
+%     'Verbose'       true prints R's lines about the settings tried, the one chosen and the model built with it
+%
+%   If y has more than two classes, model is a bartmachine.MulticlassModel, from a grid of 'NumTreesCvs', 'KCvs' and 'AlphaCvs' only; the options of
+%   bartmachine.bartMachineMulticlass may be given too, and CvStats has k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error
+%   and percent_diff.
+%
+%   Example:
+%       [model, cv] = bartmachine.bartMachineCV(X, y, 'Search', 'bayesopt', 'SearchBudget', 10, 'Seed', 1, 'NumChains', 4);
+%
+%   See also bartmachine.kFoldCv, bartmachine.bartMachine.
+own = struct('NumTreesCvs', [], 'KCvs', [], 'NuQCvs', [], 'AlphaCvs', [], 'NumCutsCvs', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
+             'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', []);
+if bartmachine.internal.isMulticlass(y, varargin)
+    [columns, codes, texts, labels, engine, m, call] = bartmachine.internal.multiclassProblem(X, y, varargin, own);
+    options = cvOptions(call);
+    messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('mcv_messages', engine, m, options, r));
+    if call.Verbose, messages([]); end
+    [id, r] = bartmachine.internal.bartmex('mfit_cv', columns, codes, texts, engine, m, options);
+    model = bartmachine.MulticlassModel(id, labels);
+else
+    [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
+    options = cvOptions(call);
+    messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('cv_messages', engine, options, r));
+    if call.Verbose, messages([]); end
+    [id, r] = bartmachine.internal.bartmex('fit_cv', columns, numbers, engine, options);
+    model = bartmachine.BartModel(id, classes);
+end
+if call.Verbose
+    messages(r);
+    % then what R prints of the model that is built with the chosen setting
+    if isa(model, 'bartmachine.MulticlassModel')
+        bartmachine.internal.printText(bartmachine.internal.bartmex('mfit_messages', numel(labels), m));
+    else
+        engine.num_trees = r.num_trees(1);
+        engine.num_cuts = r.num_cuts(1);
+        if isnan(engine.num_cuts), engine.num_cuts = 0; end
+        bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y));
+    end
+end
+names = fieldnames(r);
+trial = names(strncmp(names, 'trial_', 6));
+trials = struct();
+for i = 1:numel(trial)
+    trials.(trial{i}(7:end)) = r.(trial{i});
+end
+cv = struct('CvStats', bartmachine.internal.asTable(rmfield(r, [trial; {'folds'}])), 'Folds', r.folds, 'CvTrials', []);
+if ~isempty(trial), cv.CvTrials = bartmachine.internal.asTable(trials); end
+end
+
+function o = cvOptions(call)
+% The options of the cross-validation under the names of the engine; those that are not given are left out
+names = struct('NumTreesCvs', 'num_trees_cvs', 'KCvs', 'k_cvs', 'AlphaCvs', 'alpha_cvs', 'NumCutsCvs', 'num_cuts_cvs', 'KFolds', 'num_folds', ...
+               'FoldsVec', 'folds', 'ProbRuleClass', 'prob_rule', 'SearchBudget', 'search_budget', 'CvChainShare', 'cv_chain_share', 'ShareModels', 'share_models');
+o = struct();
+keys = fieldnames(names);
+for i = 1:numel(keys)
+    value = call.(keys{i});
+    if isempty(value), continue, end
+    if ~((isnumeric(value) || islogical(value)) && isreal(value)), error('bartmachine:type', '%s must be numbers', keys{i}); end
+    o.(names.(keys{i})) = double(value(:)');
+end
+if ~isempty(call.NuQCvs)
+    if ~isnumeric(call.NuQCvs) || size(call.NuQCvs, 2) ~= 2, error('bartmachine:type', 'NuQCvs must have a row [nu q] per pair'); end
+    o.nu_cvs = double(call.NuQCvs(:, 1)');
+    o.q_cvs = double(call.NuQCvs(:, 2)');
+end
+if ~isempty(call.LossFunction), o.loss = bartmachine.internal.choice(call.LossFunction, {'brier', 'log', 'misclassification'}, 'LossFunction'); end
+if ~isempty(call.Search), o.search = bartmachine.internal.choice(call.Search, {'grid', 'random', 'halving', 'bayesopt'}, 'Search'); end
+if isfield(o, 'folds') && ~isfield(o, 'num_folds'), o.num_folds = max(o.folds); end
+end

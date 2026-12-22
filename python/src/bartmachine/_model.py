@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 
 from . import _core
 from . import plots as _plots
-from ._checks import (HOMOSKEDASTICITY_TESTS, INDEPENDENCE_TESTS, AssumptionCheck, check_of, codes_of_groups, codes_of_tests, error_normality, glance_of,
+from ._checks import (HOMOSKEDASTICITY_TESTS, INDEPENDENCE_TESTS, AssumptionCheck, check_of, codes_of_groups, codes_of_tests, draw_or_warn, error_normality, glance_of,
                       summary_values_of, with_hetero_plot)
 from ._data import Table, given_table, new_table, response, training_table
 
@@ -52,7 +52,7 @@ class Options(TypedDict, total=False):
     seed: int | None  #: of the random numbers; without it every fit differs
     cov_prior_vec: Sequence[float] | None  #: a weight per column of the data: how often it is proposed for a split
     interaction_constraints: Sequence[Sequence[int | str]] | None  #: groups of columns (names or numbers from 0) that may interact
-    keep_leaf_y_avg: bool | None  #: the kept trees also hold the average response in every leaf (for :meth:`BartMachine.node_table`); changes no draw
+    keep_leaf_y_avg: bool | None  #: the kept trees also hold the average response in every leaf (for :meth:`BartMachine.extract_raw_node_data`); changes no draw
 
 
 def default_options() -> dict[str, Any]:
@@ -131,7 +131,7 @@ def _folds(folds: Sequence[int] | NDArray[Any] | None, num_folds: int) -> list[i
     if not fold:
         raise ValueError("folds is empty")
     if any(not 0 <= f < num_folds for f in fold):
-        raise ValueError("fold must be 0, ..., num_folds - 1")
+        raise ValueError("fold must be 0, ..., k_folds - 1")
     return [f + 1 for f in fold]
 
 
@@ -234,7 +234,7 @@ class ConvergenceDiagnostics:
 
 
 class BartMachine:
-    """A fitted model, made by :func:`fit`, :func:`load` or :func:`from_bytes`.
+    """A fitted model, made by :func:`bart_machine`, :func:`bart_machine_load` or :func:`from_bytes`.
 
     It cannot be changed and can be used by several threads at once. New data, ``X`` in the methods, are a DataFrame or a dict with the columns of
     the training data by name, in any order, or a matrix with the same columns in the same order. Models can be pickled and copied."""
@@ -255,23 +255,23 @@ class BartMachine:
     def __str__(self) -> str:
         return self.summary()
 
-    def summary(self, labels: Sequence[Any] | None = None, prob_rule: float = 0.5) -> str:
+    def summary(self, labels: Sequence[Any] | None = None, prob_rule_class: float = 0.5) -> str:
         """R's ``summary()`` (and ``print()``) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2
         before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix.
         ``print(model)`` shows it. A loaded model has no in-sample information, as in R.
 
         :param labels: for classification, the names of the class whose probability is predicted and of the other (R's levels coded 1 and 0); by
             default :attr:`classes` (second, then first), or "1" and "0" if the model was loaded without them.
-        :param prob_rule: the class is predicted where its probability is above this, for the confusion matrix (R's ``prob_rule_class``)."""
+        :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix."""
         if labels is None:
             names = [] if self._classes is None or not self.classification else [_label(self._classes[1]), _label(self._classes[0])]
         else:
             names = [_label(v) for v in labels]
             if len(names) != 2:
                 raise ValueError("labels must be the names of the two classes: that whose probability is predicted, then the other")
-        return self._core.summary(names, float(prob_rule))
+        return self._core.summary(names, float(prob_rule_class))
 
-    def summary_values(self, prob_rule: float = 0.5) -> dict[str, Any]:
+    def summary_values(self, prob_rule_class: float = 0.5) -> dict[str, Any]:
         """The numbers of :meth:`summary`, unrounded, by R's names (the list that R's ``summary()`` returns): ``version``, ``pred_type``, ``rhat_of`` (what
         ``rhat`` is of: ``"sigsq"`` or ``"num leaves"``), ``n``, ``p`` (the features), ``num_trees``, ``num_burn_in``, ``num_samples``, ``num_chains``, ``num_cores``,
         ``thin``, ``time_to_build`` (seconds), ``use_missing_data``, ``rhat`` and, if it was sampled, ``k`` (posterior mean and 95% interval); regression:
@@ -279,8 +279,8 @@ class BartMachine:
         ``confusion_matrix`` (3 x 3: the actual classes in rows, the class whose probability is predicted first, the shares of errors in the margins) and
         ``misclassification_error``. What a loaded model does not know is NaN or not there, as in R.
 
-        :param prob_rule: as for :meth:`summary`."""
-        return summary_values_of(self._core.summary_values(float(prob_rule)), _core.engine_version, "classification" if self.classification else "regression",
+        :param prob_rule_class: as for :meth:`summary`."""
+        return summary_values_of(self._core.summary_values(float(prob_rule_class)), _core.engine_version, "classification" if self.classification else "regression",
                                  "num leaves" if self.classification else "sigsq")
 
     def tidy(self, type: str = "splits") -> dict[str, list[Any]]:
@@ -307,7 +307,7 @@ class BartMachine:
         progress: Progress | None = None,
     ) -> AssumptionCheck:
         """R's ``check_assumption_homoskedasticity()``: tests of whether the noise of a regression has the same variance everywhere, as the model assumes. Small
-        p-values say that it has not; :func:`fit` with ``heteroskedastic=True`` then models the variance. For a model that was fitted, not loaded.
+        p-values say that it has not; :func:`bart_machine` with ``heteroskedastic=True`` then models the variance. For a model that was fitted, not loaded.
 
         :param X: the training data.
         :param tests: of ``"breusch_pagan"`` (the squared residuals on the predictors, by least squares), ``"white"`` (on the fitted values and their squares) and
@@ -315,7 +315,7 @@ class BartMachine:
         :param residuals: ``"in_sample"``, or ``"out_of_fold"`` for those of models of ``k_folds`` folds, which reject too often.
         :param num_permutations: of the test ``"bart"``, whose models have ``num_trees`` trees.
         :param seed: of the folds and of the test ``"bart"``.
-        :param hetero_plot: draw the residuals of the model against its fitted values (``"yhats"``) or against the response (``"ys"``).
+        :param hetero_plot: draw the residuals that were tested against the fitted values that they are of (``"yhats"``) or against the response (``"ys"``).
         :param plot: draw them with matplotlib (without it there is a warning and no drawing); the result has the plot as ``figure``."""
         folds = int(k_folds) if _one_of(residuals, ("in_sample", "out_of_fold"), "residuals") else 0
         if folds < 2 and residuals == "out_of_fold":
@@ -323,7 +323,7 @@ class BartMachine:
         against = _one_of(hetero_plot, ("yhats", "ys"), "hetero_plot")
         check = check_of(self._core.check_homoskedasticity(*self._table(X), codes_of_tests(tests, HOMOSKEDASTICITY_TESTS), folds, int(num_permutations),
                                                            int(num_trees), seed, _threads(num_threads), progress))
-        return with_hetero_plot(self._core, check, folds > 0, against) if plot else check
+        return with_hetero_plot(check, against) if plot else check
 
     def check_assumption_independence(
         self, *, order: Any = None, groups: Any = None, coordinates: Any = None, tests: Sequence[str] | str | None = None, max_lag: int | None = None,
@@ -404,22 +404,21 @@ class BartMachine:
         ``missing_indicators``, ``M_<feature>`` for those with missing values."""
         return self._core.features
 
-    @property
-    def sigsqs(self) -> Floats:
-        """The draws of sigma^2, the variance of the errors (regression; empty for classification)."""
+    def get_sigsqs(self) -> Floats:
+        """R's ``get_sigsqs()``: the draws of sigma^2, the variance of the errors (regression; empty for classification)."""
         return self._core.sigsqs
 
-    def split_counts(self, count_trees: bool = False) -> Ints:
-        """The number of splits on each feature in each draw: ``num_samples`` x features.
+    def get_var_counts_over_chain(self, type: str = "splits") -> Ints:
+        """R's ``get_var_counts_over_chain()``: the number of splits on each feature in each draw, ``num_samples`` x features.
 
-        :param count_trees: the number of trees that split on the feature instead (R's ``get_var_counts_over_chain(type = "trees")``)."""
-        return self._core.inclusion_counts(bool(count_trees))
+        :param type: ``"splits"``, or ``"trees"`` for the number of trees that split on the feature."""
+        return self._core.inclusion_counts(bool(_one_of(type, ("splits", "trees"), "type")))
 
-    def inclusion_proportions(self, count_trees: bool = False) -> dict[str, float]:
-        """The share of all splits that are on each feature, a measure of its importance (R's ``get_var_props_over_chain()``).
+    def get_var_props_over_chain(self, type: str = "splits") -> dict[str, float]:
+        """R's ``get_var_props_over_chain()``: the share of all splits that are on each feature, a measure of its importance.
 
-        :param count_trees: the share in the counts of the trees that use the features instead."""
-        return dict(zip(self.features, self._core.inclusion_shares(bool(count_trees))))
+        :param type: ``"splits"``, or ``"trees"`` for the share in the counts of the trees that use the features."""
+        return dict(zip(self.features, self._core.inclusion_shares(bool(_one_of(type, ("splits", "trees"), "type")))))
 
     def split_probabilities(self) -> dict[str, float]:
         """The posterior means of the probabilities with which the sparse prior proposes each feature for a split (R's ``fit$split_probs``). An
@@ -439,7 +438,7 @@ class BartMachine:
         """Whether the chains agree and how many independent draws they are worth."""
         return Convergence(*self._core.convergence())
 
-    def convergence_diagnostics(
+    def bart_machine_convergence_diagnostics(
         self,
         X: Any = None,
         *,
@@ -460,11 +459,11 @@ class BartMachine:
                                                 num_threads))
 
     def leaves(self, X: Any) -> Ints:
-        """The leaf that every row reaches in every tree, by its position in the tree (the ``node`` of :meth:`node_table`, from 0 at the root):
+        """The leaf that every row reaches in every tree, by its position in the tree (the ``node`` of :meth:`extract_raw_node_data`, from 0 at the root):
         rows x ``num_samples`` x ``num_trees``."""
         return self._core.leaves(*self._table(X))
 
-    def same_leaf(self, X_train: Any, X_new: Any = None) -> NDArray[np.bool_]:
+    def node_prediction_training_data_indices(self, X_train: Any, X_new: Any = None) -> NDArray[np.bool_]:
         """R's ``node_prediction_training_data_indices()``: True where a row of X_new (by default the training data) and a training row reach
         the same leaf of a tree, new rows x ``num_samples`` x ``num_trees`` x training rows. X_train must be the data the model was fitted to,
         which a model does not keep."""
@@ -472,7 +471,7 @@ class BartMachine:
         other, m = (None, 0) if X_new is None else self._table(X_new)
         return self._core.same_leaf(training, n, other, m).view(np.bool_)
 
-    def projection_weights(
+    def get_projection_weights(
         self, X_train: Any, X_new: Any = None, *, regression_kludge: bool = False, y_train: Any = None, num_threads: int | None = None
     ) -> Floats:
         """R's ``get_projection_weights()``: the weight of every training row in the prediction at every row of X_new (by default the training
@@ -488,15 +487,15 @@ class BartMachine:
         other, m = (None, 0) if X_new is None else self._table(X_new)
         return self._core.projection_weights(training, n, other, m, _threads(num_threads), y)
 
-    def node_table(self, sample: int = 0, X_train: Any = None) -> dict[str, Floats]:
-        """R's ``extract_raw_node_data()`` of posterior sample ``sample`` (from 0): a row per node, the trees in order and the nodes of a tree
+    def extract_raw_node_data(self, g: int = 0, X_train: Any = None) -> dict[str, Floats]:
+        """R's ``extract_raw_node_data()`` of posterior sample ``g`` (from 0; R's is from 1): a row per node, the trees in order and the nodes of a tree
         root first, as columns ``tree`` (from 0), ``node`` (the position in the tree, from 0 at the root), ``depth`` (0 at the root),
         ``is_leaf``, ``left`` (the node of the left daughter, NaN for a leaf; the right is the next), ``split_feature`` (from 0, in
         :attr:`features`; NaN for a leaf), ``split_value``, ``missing_right``, ``leaf_value``, ``num_records``, ``y_avg``, ``posterior_mean``,
         ``posterior_variance`` (NaN where not defined). With X_train, the data the model was fitted to, the numbers of records and the posterior
         moments of the leaves (the mean needs ``keep_leaf_y_avg``)."""
         training, n = (None, 0) if X_train is None else self._table(X_train)
-        return self._core.node_table(training, n, int(sample))
+        return self._core.node_table(training, n, int(g))
 
     def tree_depths(self) -> Ints:
         """The depth of the deepest leaf of every tree: ``num_samples`` x ``num_trees``."""
@@ -535,25 +534,33 @@ class BartMachine:
     # ---- Plots with matplotlib; :mod:`bartmachine.plots` has the same figures without it
 
     def plot_convergence_diagnostics(self, plots: Sequence[str] = ("sigsqs", "mh_acceptance", "num_nodes", "tree_depths")) -> Any:
-        """Draws :func:`bartmachine.plots.convergence_diagnostics` and returns the matplotlib figure."""
-        return _plots.convergence_diagnostics(self, plots).draw()
+        """Draws :func:`bartmachine.plots.plot_convergence_diagnostics` and returns the matplotlib figure."""
+        return _plots.plot_convergence_diagnostics(self, plots).draw()
 
     def plot_y_vs_yhat(
         self, X: Any, y: Any, *, intervals: str | None = None, conf_level: float = 0.95, in_sample: bool = True, ax: Any = None,
         num_threads: int | None = None,
     ) -> Any:
-        """Draws :func:`bartmachine.plots.y_vs_yhat` and returns the matplotlib figure."""
-        return _plots.y_vs_yhat(self, X, y, intervals=intervals, conf_level=conf_level, in_sample=in_sample, num_threads=num_threads).draw(ax)
+        """Draws :func:`bartmachine.plots.plot_y_vs_yhat` and returns the matplotlib figure."""
+        return _plots.plot_y_vs_yhat(self, X, y, intervals=intervals, conf_level=conf_level, in_sample=in_sample, num_threads=num_threads).draw(ax)
 
     def plot_sigsqs_histogram(self, *, conf_level: float = 0.95, sigma: bool = False, ax: Any = None) -> Any:
         """Draws :func:`bartmachine.plots.sigsqs_histogram` and returns the matplotlib figure."""
         return _plots.sigsqs_histogram(self, conf_level=conf_level, sigma=sigma).draw(ax)
 
-    def plot_partial_dependence(
-        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, conf_level: float = 0.95, ax: Any = None, num_threads: int | None = None
-    ) -> Any:
-        """Draws :func:`bartmachine.plots.partial_dependence` and returns the matplotlib figure."""
-        return _plots.partial_dependence(self, X, feature, values, conf_level=conf_level, num_threads=num_threads).draw(ax)
+    def pd_plot(
+        self, X: Any, j: int | str, values: Sequence[float] | Floats, *, conf_level: float = 0.95, plot: bool = True, ax: Any = None,
+        num_threads: int | None = None, verbose: bool = False,
+    ) -> PartialDependence:
+        """R's ``pd_plot()``: the average prediction over the rows of X if the feature ``j`` had each of the values in all of them, and its plot with a credible
+        interval. For classification on the probit scale.
+
+        :param j: the feature, a name or number (from 0) of :attr:`features`.
+        :param values: R takes the quantiles :data:`bartmachine.plots.PD_QUANTILES` of the feature: ``np.unique(np.quantile(x, bartmachine.plots.PD_QUANTILES))``.
+        :param conf_level: of the interval in the plot.
+        :param plot: draw it with matplotlib (without it there is a warning and no drawing); the result has the plot as ``figure``.
+        :param ax: an Axes to draw into; by default a new figure is made."""
+        return _pd_plot(self, X, j, values, conf_level, plot, ax, num_threads, verbose)
 
     # ---- Predictions
 
@@ -570,38 +577,49 @@ class BartMachine:
             They are ignored in any case."""
         return self._core.predict(*self._table(X, verbose), _threads(num_threads))
 
-    def predict_class(self, X: Any, *, prob_rule: float = 0.5, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
-        """The label of each row: ``classes[1]`` where its probability is above ``prob_rule`` (R's ``prob_rule_class``)."""
+    def predict_class(self, X: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
+        """The label of each row: ``classes[1]`` where its probability is above ``prob_rule_class``."""
         if not self.classification:
             raise ValueError("the model is a regression")
         if self._classes is None:
-            raise ValueError("the model was loaded without the labels of its classes: give them to load() or from_bytes()")
+            raise ValueError("the model was loaded without the labels of its classes: give them to bart_machine_load() or from_bytes()")
         probabilities = self._core.predict(*self._table(X, verbose), _threads(num_threads))
-        labels: NDArray[Any] = np.array(self._classes)[(probabilities > prob_rule).astype(int)]
+        labels: NDArray[Any] = np.array(self._classes)[(probabilities > prob_rule_class).astype(int)]
         return labels
 
-    def posterior(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
-        """Every posterior draw of f, or of the probability: rows x ``num_samples``."""
+    def bart_machine_get_posterior(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
+        """R's ``bart_machine_get_posterior()``: every posterior draw of f, or of the probability: rows x ``num_samples``."""
         return self._core.posterior(*self._table(X, verbose), _threads(num_threads))
 
-    def credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None, verbose: bool = False) -> Floats:
-        """The ends of central intervals for f, or for the probability: rows x 2."""
+    def calc_credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None, verbose: bool = False) -> Floats:
+        """R's ``calc_credible_intervals()``: the ends of central intervals for f, or for the probability: rows x 2."""
         return self._core.credible_intervals(*self._table(X, verbose), conf_level, _threads(num_threads))
 
-    def prediction_intervals(
+    def calc_prediction_intervals(
         self, X: Any, *, conf_level: float = 0.95, num_draws_per_row: int = 0, num_threads: int | None = None, verbose: bool = False
     ) -> Floats:
-        """The ends of central intervals for a new response at each row: rows x 2 (regression). They are the exact quantiles of the posterior
-        predictive distribution or, with ``num_draws_per_row``, those of so many simulated responses."""
+        """R's ``calc_prediction_intervals()``: the ends of central intervals for a new response at each row, rows x 2 (regression). They are the exact
+        quantiles of the posterior predictive distribution or, with ``num_draws_per_row``, those of so many simulated responses."""
         return self._core.prediction_intervals(*self._table(X, verbose), conf_level, num_draws_per_row, _threads(num_threads))
 
-    def partial_dependence(
-        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, num_threads: int | None = None, verbose: bool = False
-    ) -> Floats:
-        """The average prediction over the rows of X if the feature (a name or number of :attr:`features`) had each of the values in all of them:
-        values x ``num_samples``, so that quantiles over a row give an interval. For classification on the probit scale."""
-        number = _column_number(feature, self.features, "feature")
-        return self._core.partial_dependence(*self._table(X, verbose), number, [float(v) for v in values], _threads(num_threads))
+    def bart_predict_for_test_data(
+        self, new_data: Any, new_y: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False
+    ) -> dict[str, Any]:
+        """R's ``bart_predict_for_test_data()``: the predictions for data whose response is known, and their errors. Regression: ``y_hat``, what
+        :func:`regression_errors` gives and ``e``, the errors ``new_y - y_hat``. Classification: ``y_hat`` (the labels predicted), ``p_hat`` (the probabilities of ``classes[1]``) and what
+        :func:`classification_errors` gives.
+
+        :param new_y: the responses; for classification the labels of :attr:`classes`, or 1 and 0 if the model was loaded without them (1 is the class
+            whose probability is predicted).
+        :param prob_rule_class: as in :meth:`predict_class`."""
+        predicted = self.predict(new_data, num_threads=num_threads, verbose=verbose)
+        if not self.classification:
+            return {"y_hat": predicted, **regression_errors(new_y, predicted), "e": _numbers(new_y, "new_y") - predicted}
+        classes = (0, 1) if self._classes is None else self._classes
+        actual = np.asarray(new_y).ravel().tolist()
+        _known_labels(actual, classes)
+        errors = classification_errors([label == classes[1] or _label(label) == _label(classes[1]) for label in actual], predicted, prob_rule_class)
+        return {"y_hat": np.array(classes)[(predicted > prob_rule_class).astype(int)], "p_hat": predicted, **errors}
 
     # ---- Files
 
@@ -613,10 +631,38 @@ class BartMachine:
             that. Every version of this package reads both."""
         return self._core.serialize(int(version))
 
-    def save(self, path: str | os.PathLike[str], version: int = 2) -> None:
-        """Writes :meth:`to_bytes` (of that version) to a file. Note the labels of the classes, which the file does not hold, and give them to
-        :func:`load`; pickle keeps them."""
+    def bart_machine_save(self, path: str | os.PathLike[str], version: int = 2) -> None:
+        """R's ``bart_machine_save()``: writes :meth:`to_bytes` (of that version) to a file. Note the labels of the classes, which the file does not hold, and give them to
+        :func:`bart_machine_load`; pickle keeps them."""
         Path(path).write_bytes(self.to_bytes(version))
+
+
+@dataclass(frozen=True)
+class PartialDependence:
+    """What ``pd_plot`` of a model gives."""
+
+    values: Floats  #: the values of the feature
+    #: the average predictions: values x ``num_samples`` and, of a model of three or more classes, x classes; quantiles over the draws give an interval
+    averages: Floats = field(repr=False)
+    figure: _plots.Figure | None = field(default=None, repr=False)  #: the plot, unless ``plot=False``; of three or more classes a panel each
+
+
+def _pd_plot(model: Any, X: Any, j: int | str, values: Sequence[float] | Floats, conf_level: float, plot: bool, ax: Any, num_threads: int | None,
+             verbose: bool) -> PartialDependence:
+    number = _column_number(j, model.features, "feature")
+    at = [float(v) for v in values]
+    averages = model._core.partial_dependence(*model._table(X, verbose), number, at, _threads(num_threads))
+    figure = None
+    if plot:
+        figure = _plots._partial_dependence(model, at, averages, model.features[number], conf_level)
+        draw_or_warn(figure, 3, ax)
+    return PartialDependence(np.array(at), averages, figure)
+
+
+def _known_labels(given: Sequence[Any], classes: Sequence[Any]) -> None:
+    unknown = [_label(v) for v in dict.fromkeys(given) if v not in classes and _label(v) not in [_label(c) for c in classes]]
+    if unknown:
+        raise ValueError(f"new_y has levels the model was not trained on: {', '.join(unknown)}. Drop those rows.")
 
 
 def _label(value: Any) -> str:
@@ -647,13 +693,13 @@ def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
     return BartMachine(_core.BartModel.deserialize(data), classes)
 
 
-def load(path: str | os.PathLike[str], classes: Sequence[Any] | None = None) -> Any:
-    """A model from a file that :meth:`BartMachine.save` (or the ``save`` of a model of another kind), this engine in another language or
+def bart_machine_load(path: str | os.PathLike[str], classes: Sequence[Any] | None = None) -> Any:
+    """A model from a file that ``bart_machine_save`` of any kind of model, this engine in another language or
     R's ``bart_machine_save()`` wrote, of any kind, as :func:`from_bytes`. classes: as in :func:`from_bytes`."""
     return from_bytes(Path(path).read_bytes(), classes)
 
 
-def fit(
+def bart_machine(
     X: Any,
     y: Any,
     *,
@@ -664,12 +710,12 @@ def fit(
     verbose: bool = False,
     **options: Unpack[Options],
 ) -> Any:
-    """Fits a BART model: a :class:`BartMachine` or, if y has more than two classes, a :class:`MulticlassModel` (as :func:`fit_multiclass`, whose
+    """Fits a BART model: a :class:`BartMachine` or, if y has more than two classes, a :class:`MulticlassModel` (as :func:`bart_machine_multiclass`, whose
     options it then takes too).
 
     As R's ``bartMachine()``, it also makes the models whose sampler does more than the trees, of class :class:`ExtendedModel`: of an ordered pandas categorical
-    with three or more categories (:func:`fit_ordinal`), and with ``linear_covariates``, ``random_intercepts``, ``censored`` or ``y_upper``, or
-    ``heteroskedastic`` (:func:`fit_extended`), whose options it then takes too, with ``ordinal_link`` for the ``link`` of the first.
+    with three or more categories (:func:`bart_machine_ordinal`), and with ``linear_covariates``, ``random_intercepts``, ``censored`` or ``y_upper``, or
+    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too.
 
     :param X: the predictors: a numeric matrix, whose columns are then called x1, x2, ..., a pandas DataFrame, or a dict of columns. Columns of
         texts and categoricals are factors. NaN, None and pandas's NA are missing values, which need ``use_missing_data=True``.
@@ -683,8 +729,8 @@ def fit(
 
     Ctrl+C stops the fit, as every long call of this package, with KeyboardInterrupt. The same data, options, ``seed`` and ``num_chains`` give the same model
     on every machine and for any number of threads."""
-    from ._extended import EXTENDED_OPTIONS, fit_extended, fit_ordinal, ordered_levels
-    from ._multiclass import MULTICLASS_OPTIONS, fit_multiclass, is_multiclass
+    from ._extended import EXTENDED_OPTIONS, bart_machine_extended, bart_machine_ordinal, ordered_levels
+    from ._multiclass import MULTICLASS_OPTIONS, bart_machine_multiclass, is_multiclass
 
     given: dict[str, Any] = dict(options)
     extended = {name: given.pop(name) for name in EXTENDED_OPTIONS if name in given}
@@ -693,16 +739,14 @@ def fit(
         for name in extended:
             if name not in ("linear_covariates", "random_intercepts", "ordinal_link"):
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
-        if "ordinal_link" in extended:
-            extended["link"] = extended.pop("ordinal_link")
-        return fit_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **extended, **given)
+        return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **extended, **given)
     if extended:
         if "ordinal_link" in extended:
-            raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use fit_ordinal")
-        return fit_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
+            raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
+        return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
                             **extended, **given)
     if is_multiclass(y, classification, positive_class):
-        return fit_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **given)
+        return bart_machine_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **given)
     for name in MULTICLASS_OPTIONS:
         if given.get(name) is not None:
             raise TypeError(f"{name} is an option of models of three or more classes, and y has fewer")
@@ -713,7 +757,7 @@ def fit(
     return BartMachine(_core.BartModel.fit(*problem.args, _threads(num_threads), progress), problem.classes)
 
 
-def fit_array(
+def bart_machine_arr(
     X: Any,
     y: Any,
     num_models: int = 10,
@@ -725,8 +769,8 @@ def fit_array(
     verbose: bool = False,
     **options: Unpack[Options],
 ) -> list[BartMachine]:
-    """R's ``bartMachineArr(bartMachine(X, y, ...), R = num_models)``: the model that :func:`fit` gives and ``num_models - 1`` more of the same data
-    and options with other trees (the engine's replicates, whose seeds follow from ``seed``), bit for bit. :func:`average_prediction` averages
+    """R's ``bartMachineArr(bartMachine(X, y, ...), R = num_models)``: the model that :func:`bart_machine` gives and ``num_models - 1`` more of the same data
+    and options with other trees (the engine's replicates, whose seeds follow from ``seed``), bit for bit. :func:`predict_bart_machine_arr` averages
     their predictions as R's ``predict()`` of a ``bartMachineArr``. ``progress`` is called for the first model, then for the others; ``verbose`` is that
     of the first model."""
     if num_models < 1:
@@ -741,7 +785,7 @@ def fit_array(
     return [first] + [BartMachine(core, problem.classes) for core in more]
 
 
-def average_prediction(models: Sequence[BartMachine], X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
+def predict_bart_machine_arr(models: Sequence[BartMachine], X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
     """The average of the predictions of several models at the rows of X, by the engine (R's ``predict()`` of a ``bartMachineArr``): of the
     response or, for classification, of the probability of ``classes[1]``. The models must have the same columns (as models of the same data do)
     and be all regressions or all classifications. ``verbose`` is as in :meth:`BartMachine.predict`."""
@@ -759,16 +803,16 @@ def regression_errors(y: Any, prediction: Any) -> dict[str, float]:
     return {"L1_err": l1, "L2_err": l2, "rmse": rmse, "PseudoRsq": rsq}
 
 
-def classification_errors(y: Any, prob: Any, prob_rule: float = 0.5) -> dict[str, Any]:
+def classification_errors(y: Any, prob: Any, prob_rule_class: float = 0.5) -> dict[str, Any]:
     """The errors of the probabilities of a class, by the engine, with the bits of R's (``k_fold_cv``, the confusion matrix of a model).
 
     :param y: True (or 1) where the row is of the class whose probability ``prob`` is, False (0) otherwise.
-    :param prob_rule: the class is predicted where its probability is above this (R's ``prob_rule_class``).
+    :param prob_rule_class: the class is predicted where its probability is above this.
     :returns: ``counts`` (2 x 2, actual by predicted, that class first), ``misclassification_error`` (the share), ``brier_score`` and ``log_loss``."""
     actual = _numbers(y, "y")
     if not np.isin(actual, (0.0, 1.0)).all():
         raise ValueError("y must be 1 (or True) for the class of the probabilities and 0 (False) otherwise")
-    counts, (misclassified, brier, log_loss) = _core.classification_errors(actual, _numbers(prob, "prob"), float(prob_rule))
+    counts, (misclassified, brier, log_loss) = _core.classification_errors(actual, _numbers(prob, "prob"), float(prob_rule_class))
     return {"counts": counts, "misclassification_error": misclassified, "brier_score": brier, "log_loss": log_loss}
 
 
@@ -787,7 +831,7 @@ class CrossValidation:
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
     #: decimals, as in R), ``brier_score``, ``log_loss``
     errors: dict[str, Floats]
-    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE or, for classification, that of ``loss``
+    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE or, for classification, that of ``loss_function``
     best: int | None  #: the point (from 0) with the smallest ``oos_error``, the first of ties; None if it is defined for none
     #: classification: points x 3 x 3, as R prints it: the actual classes in rows and the predicted in columns, in the order of ``confusion_labels``,
     #: and the shares of errors in the margins; None for a regression
@@ -795,15 +839,15 @@ class CrossValidation:
     confusion_labels: tuple[Any, Any] | None = None  #: the class whose probability is predicted, then the other
 
 
-def cross_validate(
+def k_fold_cv(
     X: Any,
     y: Any,
     grid: Mapping[str, Sequence[float]] | Sequence[Mapping[str, float]] | None = None,
     *,
-    num_folds: int = 5,
-    folds: Sequence[int] | NDArray[Any] | None = None,
-    loss: str = "brier",
-    prob_rule: float = 0.5,
+    k_folds: int = 5,
+    folds_vec: Sequence[int] | NDArray[Any] | None = None,
+    loss_function: str = "brier",
+    prob_rule_class: float = 0.5,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -811,14 +855,14 @@ def cross_validate(
     **options: Unpack[Options],
 ) -> CrossValidation:
     """Out-of-fold predictions and their errors for every combination of values of hyperparameters (R's ``k_fold_cv()`` at each). As in R, the models
-    of the folds of a regression have one chain unless ``num_chains`` is given. :func:`fit_cv` also builds the model with the best setting.
+    of the folds of a regression have one chain unless ``num_chains`` is given. :func:`bart_machine_cv` also builds the model with the best setting.
 
     :param grid: lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
         name varies slowest), or a list of points, each a dict of such values (e.g. to pair ``nu`` and ``q``, as R's ``nu_q_cvs``); the others are as
         in the options.
-    :param folds: the fold, 0, ..., ``num_folds`` - 1, of every row; by default at random.
-    :param loss: for classification, the error that decides which point is the best: ``"brier"``, ``"log"`` or ``"misclassification"``.
-    :param prob_rule: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error."""
+    :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random.
+    :param loss_function: for classification, the error that decides which point is the best: ``"brier"``, ``"log"`` or ``"misclassification"``.
+    :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error."""
     problem = _Problem(X, y, classification, positive_class, options)
     points: list[dict[str, float]]
     if grid is None or isinstance(grid, Mapping):
@@ -837,8 +881,8 @@ def cross_validate(
         if name not in ("k", "q", "nu", "alpha", "num_trees"):
             raise ValueError(f"{name!r} cannot be in the grid: it can have k, q, nu, alpha and num_trees")
     columns = {name: [p[name] for p in points] for name in names}
-    results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds, num_folds), num_folds, _one_of(loss, LOSSES, "loss"),
-                                   float(prob_rule), _threads(num_threads), progress))
+    results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, _one_of(loss_function, LOSSES, "loss"),
+                                   float(prob_rule_class), _threads(num_threads), progress))
     best = float(results["best"][0])
     of_kind = ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.classes is None else ("misclassification_error", "brier_score", "log_loss")
     confusion = None if problem.classes is None else np.stack(np.split(results["confusion_matrix"], len(points), axis=1))
@@ -848,7 +892,7 @@ def cross_validate(
 
 @dataclass(frozen=True)
 class CvFit:
-    """What :func:`fit_cv` gives: the model, and how its setting was chosen."""
+    """What :func:`bart_machine_cv` gives: the model, and how its setting was chosen."""
 
     model: Any  #: of all rows with the best setting: a :class:`BartMachine`, or a :class:`MulticlassModel` for three or more classes
     #: the settings tried, in the order of their errors, the chosen one first (R's ``cv_stats``), as columns: ``k``, ``nu``, ``q``, ``num_trees``,
@@ -868,7 +912,7 @@ def _cv_fit(model: Any, results: Mapping[str, Floats]) -> CvFit:
     return CvFit(model, stats, _folds_of(results), trials or None)
 
 
-def fit_cv(
+def bart_machine_cv(
     X: Any,
     y: Any,
     *,
@@ -877,10 +921,10 @@ def fit_cv(
     nu_q_cvs: Sequence[tuple[float, float]] | None = None,
     alpha_cvs: Sequence[float] | None = None,
     num_cuts_cvs: Sequence[int | None] | None = None,
-    num_folds: int | None = None,
-    folds: Sequence[int] | NDArray[Any] | None = None,
-    loss: str | None = None,
-    prob_rule: float | None = None,
+    k_folds: int | None = None,
+    folds_vec: Sequence[int] | NDArray[Any] | None = None,
+    loss_function: str | None = None,
+    prob_rule_class: float | None = None,
     search: str | None = None,
     search_budget: int | None = None,
     cv_chain_share: float | None = None,
@@ -900,18 +944,18 @@ def fit_cv(
     :param nu_q_cvs: pairs of nu and q, for regression only (by default (3, 0.9), (3, 0.99), (10, 0.75)).
     :param alpha_cvs: values of alpha (by default that of the options).
     :param num_cuts_cvs: values of num_cuts, None or 0 for the values of the data (by default that of the options).
-    :param num_folds: 5 by default.
-    :param folds: the fold, 0, ..., ``num_folds`` - 1, of every row; by default at random, from the seed.
-    :param loss: what classification minimizes: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``; regression takes the RMSE.
-    :param prob_rule: the probability above which the class is predicted, for the misclassification loss (0.5).
+    :param k_folds: 5 by default.
+    :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random, from the seed.
+    :param loss_function: what classification minimizes: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``; regression takes the RMSE.
+    :param prob_rule_class: the probability above which the class is predicted, for the misclassification loss (0.5).
     :param search: ``"grid"`` (the default) tries every combination; ``"random"``, ``"halving"`` and ``"bayesopt"`` search between the smallest and
         the largest of the values.
     :param search_budget: the work of a search, in settings; by default the size of the grid.
     :param cv_chain_share: the share of the burn-in and the samples that the models of the folds have (1).
     :param share_models: settings that differ in (nu, q) only share their models where that is accurate (True).
-    :param progress: as in :func:`fit`, for the folds and the final model together.
+    :param progress: as in :func:`bart_machine`, for the folds and the final model together.
     :param verbose: print what R's ``bartMachineCV(verbose = TRUE)`` prints of the settings and of the final model.
-    :param options: as in :func:`fit`, but for ``num_trees``, ``k``, ``nu`` and ``q``, which are chosen here.
+    :param options: as in :func:`bart_machine`, but for ``num_trees``, ``k``, ``nu`` and ``q``, which are chosen here.
 
     A y of three or more classes gives a multiclass model (whose options it then takes too), with a grid of ``num_trees_cvs``, ``k_cvs`` and
     ``alpha_cvs`` only."""
@@ -919,7 +963,7 @@ def fit_cv(
     from ._multiclass import MULTICLASS_OPTIONS, MulticlassModel, _MulticlassProblem, is_multiclass
 
     if ordered_levels(y) is not None:
-        raise ValueError("an ordinal response is not tuned by cross-validation, as in R: use fit, or give y without the order of its categories")
+        raise ValueError("an ordinal response is not tuned by cross-validation, as in R: use bart_machine, or give y without the order of its categories")
     given: dict[str, Any] = dict(options)
     for name, instead in (("num_trees", "num_trees_cvs"), ("k", "k_cvs"), ("nu", "nu_q_cvs"), ("q", "nu_q_cvs")):
         if given.get(name) is not None:
@@ -938,15 +982,15 @@ def fit_cv(
     for name, values in cv.items():
         if not values:  # which the engine would take for its default
             raise ValueError(f"{name} is empty")
-    if num_folds is not None:
-        cv["num_folds"] = int(num_folds)
-    if folds is not None:
-        cv["folds"] = _folds(folds, 5 if num_folds is None else int(num_folds))
-    if loss is not None:
-        cv["loss"] = _one_of(loss, LOSSES, "loss")
+    if k_folds is not None:
+        cv["num_folds"] = int(k_folds)
+    if folds_vec is not None:
+        cv["folds"] = _folds(folds_vec, 5 if k_folds is None else int(k_folds))
+    if loss_function is not None:
+        cv["loss"] = _one_of(loss_function, LOSSES, "loss")
     if search is not None:
         cv["search"] = _one_of(search, SEARCHES, "search")
-    for name, value in (("prob_rule", prob_rule), ("search_budget", search_budget), ("cv_chain_share", cv_chain_share), ("share_models", share_models)):
+    for name, value in (("prob_rule", prob_rule_class), ("search_budget", search_budget), ("cv_chain_share", cv_chain_share), ("share_models", share_models)):
         if value is not None:
             cv[name] = value
     if is_multiclass(y, classification, positive_class):
@@ -995,10 +1039,10 @@ class PermutationTest:
         return self.figure(title).draw(ax)
 
 
-def permutation_test(
+def cov_importance_test(
     X: Any,
     y: Any,
-    columns: Sequence[int | str] | int | str | None = None,
+    covariates: Sequence[int | str] | int | str | None = None,
     *,
     num_permutations: int = 100,
     stop_alpha: float | None = None,
@@ -1008,9 +1052,9 @@ def permutation_test(
     progress: Progress | None = None,
     **options: Any,
 ) -> PermutationTest:
-    """Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response
+    """Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without covariates the response
     is permuted, which tests all of them. With three or more classes in y the fits are the in-sample multiclass Brier scores, and the options may also be
-    those of :func:`fit_multiclass`; there is no ``stop_alpha`` then, as in R.
+    those of :func:`bart_machine_multiclass`; there is no ``stop_alpha`` then, as in R.
 
     :param stop_alpha: R's ``stop_alpha``: stop early once so many permutations fit at least as well that the p-value cannot fall below it
         (the sequential p-value of Besag and Clifford 1991); ``permuted_fits`` is shorter then. None: all permutations."""
@@ -1019,9 +1063,9 @@ def permutation_test(
 
     if ordered_levels(y) is not None:
         raise ValueError("y is ordered, which makes an ordinal model, for which there is no permutation test (as in R): make it an unordered categorical")
-    which = [] if columns is None else [columns] if isinstance(columns, (int, str, np.integer)) else list(columns)
-    if columns is not None and not which:
-        raise ValueError("columns is empty: leave it out to test all columns")
+    which = [] if covariates is None else [covariates] if isinstance(covariates, (int, str, np.integer)) else list(covariates)
+    if covariates is not None and not which:
+        raise ValueError("covariates is empty: leave it out to test all columns")
     if is_multiclass(y, classification, positive_class):
         if stop_alpha is not None:
             raise ValueError("stop_alpha is for responses of two classes or numbers: with three or more classes every permutation is done")
@@ -1037,7 +1081,7 @@ def permutation_test(
 
 
 def ols_residuals(X: Any, y: Any) -> Floats:
-    """The residuals of the least-squares regression of y on the model matrix of X (:func:`model_matrix`), as R's ``linearity_test()`` takes
+    """The residuals of the least-squares regression of y on the model matrix of X (:func:`dummify_data`), as R's ``linearity_test()`` takes
     them: NaN for rows with missing values, which the regression leaves out."""
     table, _ = training_table(X)
     return _core.ols_residuals(table, np.ascontiguousarray(y, dtype=np.float64))
@@ -1055,7 +1099,7 @@ def linearity_test(
 ) -> PermutationTest:
     """R's ``linearity_test(X = X, y = y)``: whether y depends on X beyond a linear model. BART is fitted to the residuals of the least-squares
     regression (:func:`ols_residuals`), and its pseudo R^2 is compared with those of models of ``num_permutations`` null draws of them, as in the
-    omnibus :func:`permutation_test`. A regression only; neither X nor y may have missing values.
+    omnibus :func:`cov_importance_test`. A regression only; neither X nor y may have missing values.
 
     The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its leverage),
     and gets a random sign, and the residuals of the same regression are taken again. If the noise is independent and symmetric about 0, a random
@@ -1065,7 +1109,7 @@ def linearity_test(
     leverages; strongly skewed noise can still look like non-linearity. In simulations (100 data sets, 19 draws) linear data were rejected at 5%
     in 5% (n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%.
 
-    :param stop_alpha: as in :func:`permutation_test`: stop early once so many null draws fit at least as well that the p-value cannot fall
+    :param stop_alpha: as in :func:`cov_importance_test`: stop early once so many null draws fit at least as well that the p-value cannot fall
         below it; ``permuted_fits`` is shorter then. None: all draws.
     """
     problem = _Problem(X, y, False, None, options)
@@ -1075,7 +1119,7 @@ def linearity_test(
     return PermutationTest(*result, False, len(problem.y), ())
 
 
-def model_matrix(X: Any, *, classification: bool = False, **options: Unpack[Options]) -> tuple[Floats, list[str]]:
+def dummify_data(X: Any, *, classification: bool = False, **options: Unpack[Options]) -> tuple[Floats, list[str]]:
     """R's ``dummify_data()``: the matrix the trees of a model of X with these options split on (an indicator per level of a factor, and
     with ``use_missing_data`` and ``missing_indicators`` the indicators of missing values), NaN where a value is missing, and the names of its
     columns (the model's ``features``)."""
@@ -1094,24 +1138,24 @@ class SelectedVariables:
     global_max_cutoff: float  #: the same for all features, by the global max rule
     global_se_cutoffs: dict[str, float]  #: and of each feature by the global SE rule
 
-    def figure(self, num_plot: int | None = None) -> _plots.Figure:
+    def figure(self, num_var_plot: int | None = None) -> _plots.Figure:
         """The shares of the features with what they must exceed, by the local and by the global rules (R: ``var_selection_by_permute``).
-        num_plot: only so many of the features with the largest shares."""
+        num_var_plot: only so many of the features with the largest shares."""
         features = list(self.inclusion_proportions)
         chosen = [[features.index(name) for name in rule] for rule in (self.local, self.global_max, self.global_se)]
         return _plots.Figure([
             _core.figure_variable_selection(
                 features, list(self.inclusion_proportions.values()), chosen[0], chosen[1], chosen[2], list(self.local_cutoffs.values()), self.global_max_cutoff,
-                list(self.global_se_cutoffs.values()), len(features) if num_plot is None else num_plot,
+                list(self.global_se_cutoffs.values()), len(features) if num_var_plot is None else num_var_plot,
             )
         ])
 
-    def plot(self, num_plot: int | None = None) -> Any:
+    def plot(self, num_var_plot: int | None = None) -> Any:
         """Draws :meth:`figure` with matplotlib and returns its figure."""
-        return self.figure(num_plot).draw()
+        return self.figure(num_var_plot).draw()
 
 
-def select_variables(
+def var_selection_by_permute(
     X: Any,
     y: Any,
     *,
@@ -1140,7 +1184,7 @@ def select_variables(
     classification 40-65%, where the local rule found 60-90%. The error rates kept to ``alpha`` in every setting. This is a property of the
     procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any
     false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
-    :func:`select_variables_cv` chooses the rule by cross-validation.
+    :func:`var_selection_by_permute_cv` chooses the rule by cross-validation.
 
     ``verbose``: warn, as R does, if there are too few permutations for any variable to be selected at this ``alpha``."""
     problem = _Problem(X, y, classification, positive_class, options or {})
@@ -1156,7 +1200,7 @@ def select_variables(
     )
 
 
-#: The rules of :func:`select_variables`, by the engine's numbers
+#: The rules of :func:`var_selection_by_permute`, by the engine's numbers
 RULES = ("local", "global_max", "global_se")
 
 
@@ -1170,18 +1214,18 @@ class SelectedVariablesCV:
     selected: dict[str, list[str]]  #: per rule, the features it selects from all rows
 
 
-def select_variables_cv(
+def var_selection_by_permute_cv(
     X: Any,
     y: Any,
     *,
-    num_folds: int = 5,
-    folds: Sequence[int] | NDArray[Any] | None = None,
+    k_folds: int = 5,
+    folds_vec: Sequence[int] | NDArray[Any] | None = None,
     num_replicates: int = 5,
     num_permutations: int = 100,
     num_trees: int = 20,
     alpha: float = 0.05,
     num_trees_final: int = 50,
-    prob_rule: float = 0.5,
+    prob_rule_class: float = 0.5,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -1189,18 +1233,18 @@ def select_variables_cv(
     verbose: bool = False,
     options: Options | None = None,
 ) -> SelectedVariablesCV:
-    """R's ``var_selection_by_permute_cv()``: which of the three rules of :func:`select_variables` selects the features that predict best out of fold,
+    """R's ``var_selection_by_permute_cv()``: which of the three rules of :func:`var_selection_by_permute` selects the features that predict best out of fold,
     and what that rule selects from all rows. As in R, the models that select have one chain for a regression and one per thread for a classification,
-    whose result therefore depends on ``num_threads``. The arguments are those of :func:`select_variables`, and:
+    whose result therefore depends on ``num_threads``. The arguments are those of :func:`var_selection_by_permute`, and:
 
-    :param folds: the fold, 0, ..., ``num_folds`` - 1, of every row; by default at random, from the seed.
+    :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random, from the seed.
     :param num_trees_final: the trees of the models that predict the left-out rows from the selected features.
-    :param prob_rule: the probability above which a class is predicted."""
+    :param prob_rule_class: the probability above which a class is predicted."""
     problem = _Problem(X, y, classification, positive_class, options or {})
     if verbose:
         _warn_of_few_permutations(num_permutations, alpha)
-    features, pairs = _core.select_variables_cv(*problem.args, _folds(folds, num_folds), num_folds, num_replicates, num_permutations, num_trees, alpha,
-                                                num_trees_final, prob_rule, _threads(num_threads), progress)
+    features, pairs = _core.select_variables_cv(*problem.args, _folds(folds_vec, k_folds), k_folds, num_replicates, num_permutations, num_trees, alpha,
+                                                num_trees_final, prob_rule_class, _threads(num_threads), progress)
     r = dict(pairs)
     return SelectedVariablesCV(
         RULES[int(r["best_method"][0])], [features[int(j)] for j in r["important_vars_cv"]],
@@ -1224,24 +1268,24 @@ class VarImportance:
         """The standard deviation of the shares between the models."""
         return dict(zip(self.features, self.proportions.std(axis=0, ddof=1).tolist()))
 
-    def figure(self, num_plot: int | None = None) -> _plots.Figure:
+    def figure(self, num_var_plot: int | None = None) -> _plots.Figure:
         """The average shares with their standard errors, largest first (R: ``investigate_var_importance``)."""
-        count = len(self.features) if num_plot is None else num_plot
+        count = len(self.features) if num_var_plot is None else num_var_plot
         return _plots.Figure([
             _core.figure_var_importance(self.features, list(self.mean.values()), list(self.sd.values()), len(self.proportions), count)
         ])
 
-    def plot(self, ax: Any = None, num_plot: int | None = None) -> Any:
+    def plot(self, ax: Any = None, num_var_plot: int | None = None) -> Any:
         """Draws :meth:`figure` with matplotlib and returns its figure."""
-        return self.figure(num_plot).draw(ax)
+        return self.figure(num_var_plot).draw(ax)
 
 
-def var_importance(
+def investigate_var_importance(
     X: Any,
     y: Any,
     *,
     num_replicates: int = 5,
-    count_trees: bool = False,
+    type: str = "splits",
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -1250,12 +1294,12 @@ def var_importance(
 ) -> VarImportance:
     """How much of the splits each feature gets, in several models of the data (R: ``investigate_var_importance``).
 
-    :param count_trees: count the trees that use a feature and not its splits.
-    :param options: as in :func:`fit`, but ``num_trees`` is 20 by default here: few trees make the features compete for the splits."""
+    :param type: ``"splits"``, or ``"trees"`` to count the trees that use a feature.
+    :param options: as in :func:`bart_machine`, but ``num_trees`` is 20 by default here: few trees make the features compete for the splits."""
     problem = _Problem(X, y, classification, positive_class, {"num_trees": 20, **options})
     if num_replicates < 2:
         raise ValueError("num_replicates must be at least 2")
-    return VarImportance(*_core.replicate_inclusion(*problem.args, num_replicates, count_trees, _threads(num_threads), progress))
+    return VarImportance(*_core.replicate_inclusion(*problem.args, num_replicates, bool(_one_of(type, ("splits", "trees"), "type")), _threads(num_threads), progress))
 
 
 @dataclass(frozen=True)
@@ -1265,17 +1309,17 @@ class Interactions:
     sd: Floats  #: the standard deviation between the models
     num_replicates: int
 
-    def figure(self, num_plot: int = 50) -> _plots.Figure:
+    def figure(self, num_var_plot: int = 50) -> _plots.Figure:
         """The pairs that interact most, with their standard errors (R: ``interaction_investigator``)."""
         mean, sd = self.mean.ravel(order="F").tolist(), self.sd.ravel(order="F").tolist()
-        return _plots.Figure([_core.figure_interactions(self.features, mean, sd, self.num_replicates, num_plot)])
+        return _plots.Figure([_core.figure_interactions(self.features, mean, sd, self.num_replicates, num_var_plot)])
 
-    def plot(self, ax: Any = None, num_plot: int = 50) -> Any:
+    def plot(self, ax: Any = None, num_var_plot: int = 50) -> Any:
         """Draws :meth:`figure` with matplotlib and returns its figure."""
-        return self.figure(num_plot).draw(ax)
+        return self.figure(num_var_plot).draw(ax)
 
 
-def interactions(
+def interaction_investigator(
     X: Any,
     y: Any,
     *,
@@ -1309,10 +1353,10 @@ class RmseByNumTrees:
         return self.figure().draw(ax)
 
 
-def rmse_by_num_trees(
+def rmse_by_num_trees(  # type: ignore[misc]  # num_trees is one number in the options and several here
     X: Any,
     y: Any,
-    tree_counts: Sequence[int] = (5, 10, 20, 30, 40, 50, 100, 150, 200),
+    num_trees: Sequence[int] = (5, 10, 20, 30, 40, 50, 100, 150, 200),
     *,
     num_replicates: int = 4,
     in_sample: bool = False,
@@ -1321,11 +1365,9 @@ def rmse_by_num_trees(
     progress: Progress | None = None,
     **options: Unpack[Options],
 ) -> RmseByNumTrees:
-    """The error of regressions with each of several numbers of trees (``tree_counts``), on rows that are held out at random or, with ``in_sample``, on
+    """The error of regressions with each of several numbers of trees (``num_trees``), on rows that are held out at random or, with ``in_sample``, on
     the training data (R: ``rmse_by_num_trees``)."""
-    if options.get("num_trees") is not None:
-        raise ValueError("the numbers of trees are given as tree_counts, not as the option num_trees")
     problem = _Problem(X, y, False, None, options)
-    counts = [int(m) for m in tree_counts]
+    counts = [int(m) for m in num_trees]
     rmses = _core.rmse_by_num_trees(problem.table, problem.y, problem.options, counts, num_replicates, in_sample, holdout_share, _threads(num_threads), progress)
     return RmseByNumTrees(counts, rmses, in_sample)

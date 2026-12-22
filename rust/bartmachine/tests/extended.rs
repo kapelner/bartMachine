@@ -133,7 +133,7 @@ fn extended(name: &'static str, kind: Kind, fit: impl Fn(&mut Run<'_>) -> Result
     };
     fitted(1);
     let model = fitted(2);
-    let AnyModel::Extended(loaded) = load(&path).unwrap() else { panic!("{name} is loaded as another kind") };
+    let AnyModel::Extended(loaded) = bart_machine_load(&path).unwrap() else { panic!("{name} is loaded as another kind") };
     assert!(loaded.to_bytes().unwrap() == file);
     for (model, state) in [(&model, "fit"), (&loaded, "loaded")] {
         assert_eq!((model.kind(), model.num_samples(), model.is_ordinal()), (kind, 100, kind == Kind::Ordinal));
@@ -141,27 +141,32 @@ fn extended(name: &'static str, kind: Kind, fit: impl Fn(&mut Run<'_>) -> Result
         let predictions = model.predict(&rows, 0.95, true).unwrap();
         expected.same_results("", &predictions);
         assert!(model.predict(&rows, 0.95, false).unwrap().get("draws").is_none());
-        if model.linear_covariates().is_empty() && model.random_intercepts().is_none() {
-            assert!(message(model.linear_part()).contains("neither"));
+        if model.is_heteroskedastic() {
+            expected.same("sd_draws", model.bart_machine_get_sd_posterior(&rows).unwrap().as_slice());
         } else {
-            expected.same_results("", &model.linear_part().unwrap());
+            assert!(message(model.bart_machine_get_sd_posterior(&rows)).contains("This model was not built with heteroskedastic = true."));
+        }
+        if model.linear_covariates().is_empty() && model.random_intercepts().is_none() {
+            assert!(message(model.get_linear_part()).contains("neither"));
+        } else {
+            expected.same_results("", &model.get_linear_part().unwrap());
         }
         if model.is_ordinal() {
-            expected.same("cutpoints", model.cutpoints().unwrap().as_slice());
+            expected.same("cutpoints", model.get_cutpoints().unwrap().as_slice());
             let classes: Vec<String> = predictions["class"].values.iter().map(|&k| ["low", "mid", "high"][k as usize].to_string()).collect();
-            assert_eq!(model.predict_classes(&rows, 0.5).unwrap(), classes);
+            assert_eq!(model.predict_class(&rows, 0.5).unwrap(), classes);
         } else {
-            assert!(message(model.cutpoints()).contains("ordinal"));
+            assert!(message(model.get_cutpoints()).contains("ordinal"));
         }
         assert_eq!(model.is_censored(), name == "censored" || name == "interval");
         if name == "censored" {
-            expected.same_results("aft.", &model.aft_survival(&rows, &[0.5, 1.0, 2.0], true, None, 0.95, true).unwrap());
+            expected.same_results("aft.", &model.bart_machine_aft_survival(&rows, &[0.5, 1.0, 2.0], true, None, 0.95, true).unwrap());
         }
         assert_eq!(masked(&model.summary().unwrap()), texts[&format!("{name}.{state}")], "{name}.{state}");
         // the trees alone, without the columns of the other parts
         let trees = model.trees().unwrap();
         assert_eq!(trees.training_columns().len(), 3 - model.linear_covariates().len() - usize::from(model.random_intercepts().is_some()));
-        assert!(trees.split_counts().unwrap().as_slice().iter().sum::<i32>() > 0);
+        assert!(trees.get_var_counts_over_chain(CountType::Splits).unwrap().as_slice().iter().sum::<i32>() > 0);
         assert_eq!(model.new_data_warning(&data.first(9)).unwrap(), None);
         let extra = data.first(9).numbers("extra", vec![1.0; 9]).unwrap();
         assert!(model.new_data_warning(&extra).unwrap().unwrap().contains("extra"));
@@ -181,13 +186,13 @@ fn a_linear_part_and_random_intercepts() {
     let data = Data::new();
     let (x, y) = (data.first(data.n), data.numbers("y"));
     extended("mixed", Kind::RandomIntercepts, |run| {
-        let model = run.fit_extended(&x, &y, &ExtendedOptions::new().linear_covariates(["x2"]).random_intercepts("g"))?;
+        let model = run.bart_machine_extended(&x, &y, &ExtendedOptions::new().linear_covariates(["x2"]).random_intercepts("g"))?;
         assert_eq!((model.linear_covariates(), model.random_intercepts(), model.groups()), (vec!["x2".into()], Some("g".into()), ["a", "b", "c"].map(String::from).into()));
-        assert!(model.classes().is_empty() && message(model.predict_classes(&x, 0.5)).contains("regression"));
+        assert!(model.classes().is_empty() && message(model.predict_class(&x, 0.5)).contains("regression"));
         Ok(model)
     });
     extended("mixed_class", Kind::RandomIntercepts, |run| {
-        let model = run.fit_extended(&x, Response::classes(&data.columns["event"])?, &ExtendedOptions::new().random_intercepts("g"))?;
+        let model = run.bart_machine_extended(&x, Response::classes(&data.columns["event"])?, &ExtendedOptions::new().random_intercepts("g"))?;
         assert!(model.is_classification() && model.classes() == ["0", "1"] && model.trees()?.classes() == Some(["0", "1"]));
         Ok(model)
     });
@@ -199,9 +204,9 @@ fn censored_responses() {
     let (x, y) = (data.first(data.n), data.numbers("y"));
     let times: Vec<f64> = data.numbers("time").iter().map(|t| t.ln()).collect();
     let censored: Vec<bool> = data.numbers("event").iter().map(|&e| e == 0.0).collect();
-    extended("censored", Kind::Censored, |run| run.fit_extended(&x, &times, &ExtendedOptions::new().censored(censored.clone())));
+    extended("censored", Kind::Censored, |run| run.bart_machine_extended(&x, &times, &ExtendedOptions::new().censored(censored.clone())));
     let upper: Vec<f64> = y.iter().enumerate().map(|(i, v)| if i % 3 == 0 { v + 0.5 } else { *v }).collect();
-    extended("interval", Kind::LinearPart, |run| run.fit_extended(&x, &y, &ExtendedOptions::new().linear_covariates(["x2"]).y_upper(upper.clone())));
+    extended("interval", Kind::LinearPart, |run| run.bart_machine_extended(&x, &y, &ExtendedOptions::new().linear_covariates(["x2"]).y_upper(upper.clone())));
 }
 
 #[test]
@@ -209,11 +214,11 @@ fn ordinal_responses() {
     let data = Data::new();
     let (x, labels, levels) = (data.first(data.n), data.levels(), ["low", "mid", "high"]);
     extended("ordinal", Kind::Ordinal, |run| {
-        let model = run.fit_ordinal(&x, &labels, &levels, &ExtendedOptions::new().linear_covariates(["x2"]))?;
+        let model = run.bart_machine_ordinal(&x, &labels, &levels, &ExtendedOptions::new().linear_covariates(["x2"]))?;
         assert_eq!(model.classes(), levels);
         Ok(model)
     });
-    extended("ordinal_cloglog", Kind::Ordinal, |run| run.fit_ordinal(&x, &labels, &levels, &ExtendedOptions::new().ordinal_link(OrdinalLink::Cloglog)));
+    extended("ordinal_cloglog", Kind::Ordinal, |run| run.bart_machine_ordinal(&x, &labels, &levels, &ExtendedOptions::new().ordinal_link(OrdinalLink::Cloglog)));
 }
 
 #[test]
@@ -221,7 +226,7 @@ fn heteroskedastic_noise() {
     let data = Data::new();
     let (x, y) = (data.first(data.n), data.numbers("y"));
     extended("heteroskedastic", Kind::Heteroskedastic, |run| {
-        let model = run.fit_extended(&x, &y, &ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5))?;
+        let model = run.bart_machine_extended(&x, &y, &ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5))?;
         assert!(model.is_heteroskedastic());
         Ok(model)
     });
@@ -231,7 +236,7 @@ fn heteroskedastic_noise() {
 fn refusals() {
     let data = Data::new();
     let (x, y, labels) = (data.first(data.n), data.numbers("y"), data.levels());
-    let refused = |parts: ExtendedOptions| message(small().fit_extended(&x, &y, &parts));
+    let refused = |parts: ExtendedOptions| message(small().bart_machine_extended(&x, &y, &parts));
     let parts = ExtendedOptions::new;
     assert!(refused(parts()).contains("none of the parts"));
     assert!(refused(parts().linear_covariates(["x9"])).contains("x9"));
@@ -242,29 +247,29 @@ fn refusals() {
     assert!(refused(parts().linear_covariates(["x1", "x2"]).random_intercepts("g")).contains("at least one predictor"));
     assert!(refused(parts().censored(vec![true; data.n]).y_upper(y.clone())).contains("not both"));
     assert!(refused(parts().censored(vec![true])).contains("per row"));
-    assert!(message(small().fit_ordinal(&x, &labels, &["low", "mid"], &parts())).contains("not one of the levels"));
-    assert!(message(small().fit_ordinal(&x, &labels, &["low", "mid", "high", "top"], &parts())).contains("every level"));
-    assert!(message(small().fit_ordinal(&x, &labels, &["low", "mid", "high"], &parts().censored(vec![true; data.n]))).contains("ordinal"));
+    assert!(message(small().bart_machine_ordinal(&x, &labels, &["low", "mid"], &parts())).contains("not one of the levels"));
+    assert!(message(small().bart_machine_ordinal(&x, &labels, &["low", "mid", "high", "top"], &parts())).contains("every level"));
+    assert!(message(small().bart_machine_ordinal(&x, &labels, &["low", "mid", "high"], &parts().censored(vec![true; data.n]))).contains("ordinal"));
     let file = fs::read(folder("extended").join("bcf_given.bart")).unwrap();
     assert!(message(ExtendedModel::from_bytes(&file)).contains("another kind"));
     assert!(message(WrapperModel::from_bytes(&file)).contains("bcf"));
-    assert!(BcfModel::load(folder("extended").join("mixed.bart")).is_err());
-    assert!(message(small().fit_bcf(&x, &vec![1.0; data.n], &y, &BcfOptions::new())).contains("both values"));
+    assert!(BcfModel::try_from(bart_machine_load(folder("extended").join("mixed.bart")).unwrap()).is_err());
+    assert!(message(small().bart_machine_bcf(&x, &vec![1.0; data.n], &y, &BcfOptions::new())).contains("both values"));
 }
 
 fn causal_forest(name: &'static str, scores: Option<Vec<f64>>) {
     let (data, mut expected, texts) = (Data::new(), Expected::new(name), texts());
     let (x, y, treatment) = (data.first(data.n), data.numbers("y"), data.numbers("treatment"));
     let mut bcf = BcfOptions::new().num_effect_trees(5);
-    bcf.propensity_scores = scores.clone();
+    bcf.propensity = scores.clone();
     let options = |threads| Options::for_bcf().num_trees(10).num_burn_in(50).num_samples(100).num_chains(2).seed(7).num_threads(threads);
     let mut shares = Vec::new();
-    let one = options(1).fit_bcf(&x, &treatment, &y, &bcf).unwrap();
+    let one = options(1).bart_machine_bcf(&x, &treatment, &y, &bcf).unwrap();
     let report = |share| {
         shares.push(share);
         ControlFlow::Continue(())
     };
-    let model = options(2).progress(report).fit_bcf(&x, &treatment, &y, &bcf).unwrap();
+    let model = options(2).progress(report).bart_machine_bcf(&x, &treatment, &y, &bcf).unwrap();
     assert!(shares.windows(2).all(|w| w[0] <= w[1]) && shares.last().is_some_and(|&s| s <= 1.0));
     let file = model.to_bytes().unwrap();
     assert!(one.to_bytes().unwrap() == file);
@@ -272,7 +277,7 @@ fn causal_forest(name: &'static str, scores: Option<Vec<f64>>) {
         assert!(fs::read(folder("extended").join(format!("{name}.bart"))).unwrap() == file, "{name}: the file differs from R's");
     } else {
         let path = std::env::temp_dir().join(format!("bcf_{}.bart", std::process::id()));
-        model.save(&path).unwrap();
+        model.bart_machine_save(&path).unwrap();
         match Command::new("md5sum").arg(&path).output() {
             Ok(output) => assert!(String::from_utf8(output.stdout).unwrap().starts_with(&texts["bcf.md5"]), "bcf: the file differs from R's"),
             Err(_) => eprintln!("SKIPPED: there is no md5sum to compare the file of bcf with"),
@@ -285,16 +290,16 @@ fn causal_forest(name: &'static str, scores: Option<Vec<f64>>) {
     for (model, state) in [(&model, "fit"), (&loaded, "loaded")] {
         assert_eq!((model.num_trees(), model.num_effect_trees(), model.num_samples(), model.estimated_propensity()), (10, 5, 100, scores.is_none()));
         assert_eq!((model.kind(), model.training_columns().len()), (Kind::Bcf, 3));
-        expected.same_results("", &model.effects(&nine, given, 0.95).unwrap());
-        let summary = model.summary().unwrap();
+        expected.same_results("", &model.bcf_effects(&nine, given, 0.95).unwrap());
+        let summary = model.summary_values().unwrap();
         expected.same("ate_draws_training", &summary["ate_draws"].values);
         assert_eq!((summary["num_units"].values[0], summary["num_treated"].values[0]), (data.n as f64, treatment.iter().sum()));
-        assert_eq!(masked(&model.summary_text().unwrap()), texts[&format!("{name}.{state}")]);
+        assert_eq!(masked(&model.summary().unwrap()), texts[&format!("{name}.{state}")]);
         assert_eq!(model.new_data_warning(&nine).unwrap(), None);
         assert!(model.new_data_warning(&data.first(9).numbers("extra", vec![1.0; 9]).unwrap()).unwrap().unwrap().contains("extra"));
     }
     let fitted = model.fit_results().unwrap();
-    expected.same_results("causal.", &model.summary().unwrap());
+    expected.same_results("causal.", &model.summary_values().unwrap());
     expected.same_results("causal.", &fitted);
     expected.same("propensity", &fitted["propensity"].values);
     let effects = model.tidy(0.95).unwrap(); // R's estimates, column by column
@@ -307,12 +312,12 @@ fn causal_forest(name: &'static str, scores: Option<Vec<f64>>) {
     assert!(message(loaded.tidy(0.95)).contains("fitted in this program"));
     assert!(message(loaded.augment(&treatment)).contains("training rows"));
     expected.nothing_is_left();
-    assert!(loaded.fit_results().unwrap().is_empty() && loaded.summary().unwrap().get("estimates").is_none());
+    assert!(loaded.fit_results().unwrap().is_empty() && loaded.summary_values().unwrap().get("estimates").is_none());
     if scores.is_some() {
-        assert!(message(model.effects(&nine, None, 0.95)).contains("propensity scores"));
+        assert!(message(model.bcf_effects(&nine, None, 0.95)).contains("propensity scores"));
     }
-    assert!(message(model.effects(&nine, Some(&[0.5]), 0.95)).contains("per row"));
-    let stopped = options(1).progress(|_| ControlFlow::Break(())).fit_bcf(&x, &treatment, &y, &bcf);
+    assert!(message(model.bcf_effects(&nine, Some(&[0.5]), 0.95)).contains("per row"));
+    let stopped = options(1).progress(|_| ControlFlow::Break(())).bart_machine_bcf(&x, &treatment, &y, &bcf);
     assert!(matches!(stopped, Err(Error::Interrupted)));
 }
 

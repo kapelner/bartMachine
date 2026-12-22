@@ -69,15 +69,15 @@ fit(Name, More) ->
     #{x := X, y := Y, time := Time, event := Event, level := Level} = data(),
     With = fun(Opts) -> maps:merge(More, Opts) end,
     {ok, M} = case Name of
-        mixed -> bartmachine:fit_extended(X, Y, With(#{linear_covariates => [x2], random_intercepts => g}));
-        mixed_class -> bartmachine:fit_extended(X, Event, With(#{random_intercepts => <<"g">>}));
-        censored -> bartmachine:fit_extended(X, [math:log(T) || T <- Time], With(#{censored => [E =:= <<"0">> || E <- Event]}));
+        mixed -> bartmachine:bart_machine_extended(X, Y, With(#{linear_covariates => [x2], random_intercepts => g}));
+        mixed_class -> bartmachine:bart_machine_extended(X, Event, With(#{random_intercepts => <<"g">>}));
+        censored -> bartmachine:bart_machine_extended(X, [math:log(T) || T <- Time], With(#{censored => [E =:= <<"0">> || E <- Event]}));
         interval ->
             Upper = [case I rem 3 of 0 -> V + 0.5; _ -> V end || {I, V} <- lists:zip(lists:seq(0, length(Y) - 1), Y)],
-            bartmachine:fit_extended(X, Y, With(#{y_upper => Upper, linear_covariates => [x2]}));
-        ordinal -> bartmachine:fit_ordinal(X, Level, [low, mid, high], With(#{linear_covariates => [x2]}));
-        ordinal_cloglog -> bartmachine:fit_ordinal(X, Level, [low, mid, high], With(#{ordinal_link => cloglog}));
-        heteroskedastic -> bartmachine:fit_extended(X, Y, With(#{heteroskedastic => true, num_variance_trees => 5}))
+            bartmachine:bart_machine_extended(X, Y, With(#{y_upper => Upper, linear_covariates => [x2]}));
+        ordinal -> bartmachine:bart_machine_ordinal(X, Level, [low, mid, high], With(#{linear_covariates => [x2]}));
+        ordinal_cloglog -> bartmachine:bart_machine_ordinal(X, Level, [low, mid, high], With(#{ordinal_link => cloglog}));
+        heteroskedastic -> bartmachine:bart_machine_extended(X, Y, With(#{heteroskedastic => true, num_variance_trees => 5}))
     end,
     M.
 
@@ -109,7 +109,7 @@ extended(Name, Kind) ->
     Shares = (fun Collect() -> receive {bartmachine_progress, Self, Share} -> [Share | Collect()] after 0 -> [] end end)(),
     ?assert({ok, Bytes} =:= bartmachine:to_binary(Fitted) andalso lists:all(fun(S) -> S >= 0 andalso S =< 1 end, Shares)),
     ?assertEqual({ok, Kind}, bartmachine:kind_of(Bytes)),
-    {ok, Loaded} = bartmachine:load_any(path(["extended", atom_to_list(Name) ++ ".bart"])),
+    {ok, Loaded} = bartmachine:bart_machine_load(path(["extended", atom_to_list(Name) ++ ".bart"])),
     ?assert({ok, Bytes} =:= bartmachine:to_binary(Loaded)),
     Known = ten(X),
     {ok, #{random_intercepts := Group}} = bartmachine:extended_info(Fitted),
@@ -120,7 +120,7 @@ extended(Name, Kind) ->
     [check_extended(Name, Kind, State, M, Want, Known, New) || {State, M} <- [{<<"fit">>, Fitted}, {<<"loaded">>, Loaded}]],
     %% the engine standardizes the linear covariates and turns them back for the in-sample means, which rounds: then not to the last bit
     {ok, #{in_sample_mean := InSample} = OfFit} = bartmachine:extended_fit_results(Fitted),
-    {ok, #{mean := Mean} = Predicted} = bartmachine:extended_predictions(Fitted, X, #{}),
+    {ok, #{mean := Mean} = Predicted} = bartmachine:predict(Fitted, X, #{}),
     Tolerance = case Want of #{beta := _} -> 1.0e-12; _ -> 0 end,
     ?assertEqual([], [{A, B} || {A, B} <- lists:zip(InSample, Mean), abs(A - B) > Tolerance * abs(A)]),
     Kind =:= ordinal andalso ?assertEqual(maps:get(class, OfFit), maps:get(class, Predicted)),
@@ -131,17 +131,17 @@ check_extended(Name, Kind, State, M, Want, Known, New) ->
            linear_covariates := Linear, random_intercepts := Group}} = bartmachine:extended_info(M),
     ?assertEqual(Kind, bartmachine:kind(M)),
     ?assertEqual({lists:member(Name, [censored, interval]), Name =:= heteroskedastic, Name =:= mixed_class}, {Censored, Heteroskedastic, Classification}),
-    {ok, R} = bartmachine:extended_predictions(M, New, #{keep_draws => true}),
+    {ok, R} = bartmachine:predict(M, New, #{keep_draws => true}),
     [begin
          ?assertEqual({Key, is_map_key(Key, Want)}, {Key, is_map_key(Key, R)}),
          is_map_key(Key, R) andalso same(Key, Want, maps:get(Key, R))
      end || Key <- [mean, lower, upper, draws, prediction_lower, prediction_upper, sd_mean, sd_draws, class_probs]],
-    {ok, Without} = bartmachine:extended_predictions(M, New, #{}),
+    {ok, Without} = bartmachine:predict(M, New, #{}),
     ?assertNot(is_map_key(draws, Without)),
     case maps:keys(maps:with([beta, tau_sq], Want)) of
-        [] -> has(bartmachine:linear_part(M), "neither");
+        [] -> has(bartmachine:get_linear_part(M), "neither");
         _ ->
-            {ok, Part} = bartmachine:linear_part(M),
+            {ok, Part} = bartmachine:get_linear_part(M),
             ?assertEqual(lists:sort(maps:keys(maps:with([beta, random_intercepts, tau_sq], Want))), lists:sort(maps:keys(Part))),
             [same(Key, Want, Values) || Key := Values <- Part]
     end,
@@ -149,48 +149,55 @@ check_extended(Name, Kind, State, M, Want, Known, New) ->
         ordinal ->
             #{class := Class, class_draws := Draws} = R,
             same(class, Want, [C - 1 || C <- Class]),  % the levels are numbered from 1 here
-            {ok, Cuts} = bartmachine:cutpoints(M),
+            {ok, Cuts} = bartmachine:get_cutpoints(M),
             same(cutpoints, Want, Cuts),
             ?assertEqual({10, 100, 3}, {length(Draws), length(hd(Draws)), length(hd(hd(Draws)))}),
             ?assert(lists:all(fun(P) -> abs(lists:sum(P) - 1) < 1.0e-9 end, lists:append(Draws))),
             ?assertEqual([<<"low">>, <<"mid">>, <<"high">>], Labels),
-            ?assertEqual({ok, [lists:nth(C, Labels) || C <- Class]}, bartmachine:extended_classes(M, New, #{}));
-        _ -> has(bartmachine:cutpoints(M), "ordinal")
+            ?assertEqual({ok, [lists:nth(C, Labels) || C <- Class]}, bartmachine:predict_class(M, New, #{}));
+        _ -> has(bartmachine:get_cutpoints(M), "ordinal")
     end,
     case Name of
         mixed_class ->
             ?assertEqual([<<"1">>, <<"0">>], Labels),
             ?assertEqual({ok, [case P > 0.7 of true -> <<"1">>; false -> <<"0">> end || P <- maps:get(mean, R)]},
-                         bartmachine:extended_classes(M, New, #{prob_rule => 0.7}));
-        _ when Kind =/= ordinal -> has(bartmachine:extended_classes(M, New, #{}), "no classes");
+                         bartmachine:predict_class(M, New, #{prob_rule_class => 0.7}));
+        _ when Kind =/= ordinal -> has(bartmachine:predict_class(M, New, #{}), "no classes");
         _ -> ok
     end,
     case Name of
         censored ->
-            {ok, Curves} = bartmachine:aft_survival(M, Known, [0.5, 1, 2], #{keep_draws => true}),
+            {ok, Curves} = bartmachine:bart_machine_aft_survival(M, Known, [0.5, 1, 2], #{keep_draws => true}),
             [same(Key, Want, maps:get(binary_to_atom(What), Curves)) || Key := _ <- Want, <<"aft.", What/binary>> <- [atom_to_binary(Key)]],
-            {ok, Short} = bartmachine:aft_survival(M, Known, [0.5, 1], #{horizon => 0.8}),
+            {ok, Short} = bartmachine:bart_machine_aft_survival(M, Known, [0.5, 1], #{rmst_horizon => 0.8}),
             ?assertNot(is_map_key(rmst, Short));
-        interval -> {ok, #{survival_mean := [_, _, _]}} = bartmachine:aft_survival(M, Known, [0.5, 1, 2], #{});  % y_upper is censoring too
-        _ -> {error, {invalid, _}} = bartmachine:aft_survival(M, Known, [0.5, 1, 2], #{})
+        interval -> {ok, #{survival_mean := [_, _, _]}} = bartmachine:bart_machine_aft_survival(M, Known, [0.5, 1, 2], #{});  % y_upper is censoring too
+        _ -> {error, {invalid, _}} = bartmachine:bart_machine_aft_survival(M, Known, [0.5, 1, 2], #{})
+    end,
+    case Heteroskedastic of
+        true ->
+            {ok, Sds} = bartmachine:bart_machine_get_sd_posterior(M, New),
+            same(sd_draws, Want, Sds),
+            [?assert(abs(bartmachine:mean(Draws1) - Sd) < 1.0e-12) || {Draws1, Sd} <- lists:zip(Sds, maps:get(sd_mean, Want))];  % R's sd_hat
+        false -> has(bartmachine:bart_machine_get_sd_posterior(M, New), "This model was not built with heteroskedastic")
     end,
     same_text(Name, State, bartmachine:summary(M)),
     {ok, Trees} = bartmachine:extended_trees(M),
-    {ok, Splits} = bartmachine:split_counts(Trees),
+    {ok, Splits} = bartmachine:get_var_counts_over_chain(Trees),
     {ok, Columns} = bartmachine:training_columns(Trees),
     ?assert(lists:sum(lists:append(Splits)) > 0),
     ?assertEqual(3 - length(Linear) - (case Group of undefined -> 0; _ -> 1 end), length(Columns)),
     Extra = New ++ [{extra, lists:seq(1, 10)}],
-    {[Warning], {ok, _}} = warned(fun() -> bartmachine:extended_predictions(M, Extra, #{verbose => true}) end),
+    {[Warning], {ok, _}} = warned(fun() -> bartmachine:predict(M, Extra, #{verbose => true}) end),
     ?assertNotEqual(nomatch, string:find(Warning, "    extra\n")),
-    {[], {ok, _}} = warned(fun() -> bartmachine:extended_predictions(M, Extra, #{}) end),
-    {[], {ok, _}} = warned(fun() -> bartmachine:extended_predictions(M, Known, #{verbose => true}) end).
+    {[], {ok, _}} = warned(fun() -> bartmachine:predict(M, Extra, #{}) end),
+    {[], {ok, _}} = warned(fun() -> bartmachine:predict(M, Known, #{verbose => true}) end).
 
 refusals_test_() ->
     ?T(begin
            #{x := X, y := Y, level := Level} = data(),
            O = options(1),
-           Fit = fun(Opts) -> bartmachine:fit_extended(X, Y, maps:merge(O, Opts)) end,
+           Fit = fun(Opts) -> bartmachine:bart_machine_extended(X, Y, maps:merge(O, Opts)) end,
            has(Fit(#{}), "none of the parts"),
            has(Fit(#{linear_covariates => [x9]}), "x9"),
            has(Fit(#{linear_covariates => [g]}), "numbers"),
@@ -204,7 +211,7 @@ refusals_test_() ->
            has(Fit(#{censored => Y}), "true or false"),
            has(Fit(#{linear_covariates => [x1, x2], random_intercepts => g}), "at least one predictor"),
            has(Fit(#{heteroskedastic => true, no_such_option => 1}), "no option"),
-           Ordinal = fun(Levels, Opts) -> bartmachine:fit_ordinal(X, Level, Levels, maps:merge(O, Opts)) end,
+           Ordinal = fun(Levels, Opts) -> bartmachine:bart_machine_ordinal(X, Level, Levels, maps:merge(O, Opts)) end,
            has(Ordinal([low, mid, top], #{}), "not one of the levels"),
            has(Ordinal([low, mid, high, top], #{}), "every level"),
            has(Ordinal([low, low, high], #{}), "different"),
@@ -213,7 +220,7 @@ refusals_test_() ->
            bartmachine:stop(Flag),
            ?assertEqual({error, interrupted}, Fit(#{heteroskedastic => true, stop => Flag})),
            ?assertEqual({error, interrupted}, Ordinal([low, mid, high], #{stop => Flag})),
-           {ok, Mixed} = bartmachine:from_binary_any(file(mixed)),
+           {ok, Mixed} = bartmachine:from_binary(file(mixed)),
            {ok, #{linear_covariates := [<<"x2">>], random_intercepts := <<"g">>, groups := [<<"a">>, <<"b">>, <<"c">>], labels := []}} =
                bartmachine:extended_info(Mixed),
            {error, {invalid, _}} = bartmachine:extended_info(3),
@@ -229,7 +236,7 @@ forest_test_() ->
 forest(Name, Scores) ->
     #{x := X, y := Y, treatment := Treatment} = data(),
     Want = expected(Name),
-    Make = fun(Threads) -> {ok, M} = bartmachine:fit_bcf(X, Treatment, Y, (options(Threads))#{num_effect_trees => 5, propensity_scores => Scores}), M end,
+    Make = fun(Threads) -> {ok, M} = bartmachine:bart_machine_bcf(X, Treatment, Y, (options(Threads))#{num_effect_trees => 5, propensity => Scores}), M end,
     Fitted = Make(2),
     {ok, Bytes} = bartmachine:to_binary(Fitted),
     ?assert({ok, Bytes} =:= bartmachine:to_binary(Make(1))),
@@ -237,15 +244,15 @@ forest(Name, Scores) ->
         bcf -> ?assertEqual(maps:get(<<"bcf.md5">>, texts()), binary:encode_hex(erlang:md5(Bytes), lowercase));  % R's file is too large to keep
         _ -> ?assert(Bytes =:= file(Name))
     end,
-    {ok, Loaded} = bartmachine:from_binary_any(Bytes),
+    {ok, Loaded} = bartmachine:from_binary(Bytes),
     ?assert({ok, Bytes} =:= bartmachine:to_binary(Loaded)),
     ?assertEqual({ok, bcf}, bartmachine:kind_of(Bytes)),
     Nine = [{Column, lists:sublist(Values, 9)} || {Column, Values} <- X],
-    Given = case Scores of undefined -> #{}; _ -> #{propensity_scores => lists:sublist(Scores, 9)} end,
+    Given = case Scores of undefined -> #{}; _ -> #{propensity => lists:sublist(Scores, 9)} end,
     [begin
          {ok, Effects} = bartmachine:bcf_effects(M, Nine, Given),
          [same(Key, Want, maps:get(Key, Effects)) || Key <- [ate_draws, cate_mean, cate_draws, cate_lower, cate_upper, mu_0, mu_1]],
-         {ok, #{ate_draws := Draws, num_units := [Units], num_treated := [Treated]}} = bartmachine:bcf_summary(M),
+         {ok, #{ate_draws := Draws, num_units := [Units], num_treated := [Treated]}} = bartmachine:summary_values(M),
          same(ate_draws_training, Want, Draws),
          ?assertEqual({80, round(lists:sum(Treatment))}, {round(Units), round(Treated)}),
          same_text(Name, State, bartmachine:summary(M)),
@@ -255,7 +262,7 @@ forest(Name, Scores) ->
          ?assertNotEqual(nomatch, string:find(Warning, "    extra\n")),
          {[], {ok, _}} = warned(fun() -> bartmachine:bcf_effects(M, Nine, Given#{verbose => true}) end)
      end || {State, M} <- [{<<"fit">>, Fitted}, {<<"loaded">>, Loaded}]],
-    {ok, Averages} = bartmachine:bcf_summary(Fitted),
+    {ok, Averages} = bartmachine:summary_values(Fitted),
     {ok, AtTraining} = bartmachine:bcf_fit_results(Fitted),
     All = maps:merge(AtTraining, Averages),
     [same(Key, Want, maps:get(binary_to_atom(What), All)) || Key := _ <- Want, <<"causal.", What/binary>> <- [atom_to_binary(Key)]],
@@ -278,17 +285,17 @@ forest_options_test_() ->
     ?T(begin
            #{x := X, y := Y, treatment := Treatment} = data(),
            #{num_trees := 200, num_burn_in := 500, num_samples := 1000, num_effect_trees := 50, effect_alpha := 0.25, overlap_rule := sd,
-             propensity_scores := undefined} = bartmachine:default_bcf_options(),
+             propensity := undefined} = bartmachine:default_bcf_options(),
            O = options(1),
-           Fit = fun(Z, Opts) -> bartmachine:fit_bcf(X, Z, Y, maps:merge(O, Opts)) end,
+           Fit = fun(Z, Opts) -> bartmachine:bart_machine_bcf(X, Z, Y, maps:merge(O, Opts)) end,
            has(Fit([1 || _ <- Y], #{}), "both values"),
            has(Fit(tl(Treatment), #{}), "rows"),
-           has(Fit(Treatment, #{propensity_scores => [0.5]}), "rows"),
+           has(Fit(Treatment, #{propensity => [0.5]}), "rows"),
            has(Fit(Treatment, #{overlap_rule => other}), "overlap_rule"),
            has(Fit(Treatment, #{num_variance_trees => 5}), "no option"),
            Flag = bartmachine:new_stop(),
            bartmachine:stop(Flag),
            ?assertEqual({error, interrupted}, Fit(Treatment, #{stop => Flag})),
-           {ok, Small} = bartmachine:fit_bcf(X, Treatment, Y, #{num_samples => 4, num_burn_in => 2, num_chains => 1, seed => 1}),
+           {ok, Small} = bartmachine:bart_machine_bcf(X, Treatment, Y, #{num_samples => 4, num_burn_in => 2, num_chains => 1, seed => 1}),
            {ok, #{num_trees := 200, num_effect_trees := 50}} = bartmachine:bcf_info(Small)
        end).

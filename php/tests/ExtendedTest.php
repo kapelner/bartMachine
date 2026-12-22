@@ -79,10 +79,10 @@ final class ExtendedTest extends TestCase
     public static function fit(string $name, int $numThreads, ?callable $progress = null, bool $verbose = false): ExtendedModel
     {
         $of = static fn (Response|array $response, ExtendedOptions $e): ExtendedModel =>
-            ExtendedModel::fit(self::everyRow(), $response, self::$options, $e, $numThreads, $progress, verbose: $verbose);
+            Bart::bartMachineExtended(self::everyRow(), $response, self::$options, $e, $numThreads, $progress, verbose: $verbose);
         $levels = array_map(static fn (float $v): string => $v <= 0.8 ? 'low' : ($v <= 1.6 ? 'mid' : 'high'), self::$y);
         $ordinal = static fn (ExtendedOptions $e): ExtendedModel =>
-            ExtendedModel::fitOrdinal(self::everyRow(), $levels, self::LABELS, self::$options, $e, $numThreads, $progress, verbose: $verbose);
+            Bart::bartMachineOrdinal(self::everyRow(), $levels, self::LABELS, self::$options, $e, $numThreads, $progress, verbose: $verbose);
         return match ($name) {
             'mixed' => $of(self::$y, new ExtendedOptions(linearCovariates: ['x2'], randomIntercepts: 'g')),
             'mixed_class' => $of(Response::classes(self::$columns['event']), new ExtendedOptions(randomIntercepts: 'g')),
@@ -142,36 +142,44 @@ final class ExtendedTest extends TestCase
             }
             self::assertFalse(isset($m->predict($at)['draws']));
             if (isset($want['beta']) || isset($want['tau_sq'])) {
-                $part = $m->linearPart();
+                $part = $m->getLinearPart();
                 self::assertEqualsCanonicalizing(array_values(array_filter(['beta', 'random_intercepts', 'tau_sq'],
                     static fn (string $k): bool => isset($want[$k]))), $part->names());
                 foreach ($part->names() as $key) {
                     NodesTest::same($want, $key, $part->values($key));
                 }
             } else {
-                StudiesTest::refused('neither', static fn () => $m->linearPart());
+                StudiesTest::refused('neither', static fn () => $m->getLinearPart());
             }
             if ($kind === ModelKind::Ordinal) {
-                NodesTest::same($want, 'cutpoints', StudiesTest::flat($m->cutpoints()));
-                self::assertSame(array_map(static fn (float $c): string => self::LABELS[(int) $c], $want['class']), $m->classify($at, 2));
+                NodesTest::same($want, 'cutpoints', StudiesTest::flat($m->getCutpoints()));
+                self::assertSame(array_map(static fn (float $c): string => self::LABELS[(int) $c], $want['class']), $m->predictClass($at, 2));
             } else {
-                StudiesTest::refused('ordinal', static fn () => $m->cutpoints());
-                StudiesTest::refused('ordinal', static fn () => $m->classify($at), \LogicException::class);
+                StudiesTest::refused('ordinal', static fn () => $m->getCutpoints());
+                StudiesTest::refused('ordinal', static fn () => $m->predictClass($at), \LogicException::class);
             }
             if ($name === 'censored') {
-                $aft = $m->aftSurvival($at, [0.5, 1, 2], keepDraws: true, numThreads: 2);
+                $aft = $m->bartMachineAftSurvival($at, [0.5, 1, 2], keepDraws: true, numThreads: 2);
                 $keys = array_filter(array_keys($want), static fn (string $k): bool => str_starts_with($k, 'aft.'));
                 self::assertNotEmpty($keys);
                 foreach ($keys as $key) {
                     NodesTest::same($want, $key, $aft->values(substr($key, 4)));
                 }
             } elseif (!$m->isCensored) {
-                StudiesTest::refused('censor', static fn () => $m->aftSurvival($at, [1]));
+                StudiesTest::refused('censor', static fn () => $m->bartMachineAftSurvival($at, [1]));
+            }
+            if ($m->isHeteroskedastic) {
+                $draws = $m->bartMachineGetSdPosterior($at, 2);
+                self::assertSame([10, 100], [$draws->rows, $draws->columns]);
+                NodesTest::same($want, 'sd_draws', StudiesTest::flat($draws));
+                self::assertEqualsWithDelta($want['sd_mean'], $draws->rowMeans(), 1e-12); // R's sd_hat
+            } else {
+                StudiesTest::refused('This model was not built with heteroskedastic', static fn () => $m->bartMachineGetSdPosterior($at), \LogicException::class);
             }
             self::sameText("$name.$state", $m->summary());
             $trees = $m->trees();
             self::assertCount(3 - count($m->linearCovariates) - ($m->randomIntercepts === null ? 0 : 1), $trees->trainingColumns);
-            self::assertGreaterThan(0, array_sum(array_map(array_sum(...), $trees->splitCounts())));
+            self::assertGreaterThan(0, array_sum(array_map(array_sum(...), $trees->getVarCountsOverChain())));
         }
         foreach (array_map(null, $fitted->fitResults()['in_sample_mean'], $fitted->predict(self::everyRow())['mean']) as [$a, $b]) {
             self::assertEqualsWithDelta($a, $b, 1e-11);
@@ -190,16 +198,16 @@ final class ExtendedTest extends TestCase
         self::assertSame([200, 500, 1000, 50], [$defaults->numTrees, $defaults->numBurnIn, $defaults->numSamples, (new BcfOptions())->numEffectTrees]);
         $options = $defaults->with(numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, seed: 7);
         $scores = $name === 'bcf' ? null : array_map(static fn (float $v): float => 0.3 + 0.4 * $v, self::numbers('x1'));
-        $bcfOptions = new BcfOptions(numEffectTrees: 5, propensityScores: $scores);
+        $bcfOptions = new BcfOptions(numEffectTrees: 5, propensity: $scores);
         $z = self::numbers('treatment');
         $nine = self::table(range(0, 8));
-        $file = BcfModel::fit(self::everyRow(), $z, self::$y, $options, $bcfOptions)->toBytes();
+        $file = Bart::bartMachineBcf(self::everyRow(), $z, self::$y, $options, $bcfOptions)->toBytes();
         if ($scores === null) { // R's file is too large to keep: its MD5 sum
             self::assertSame(StudiesTest::textsOf(self::$folder . '/messages.txt')['bcf.md5'][0], md5($file));
         } else {
             self::assertTrue(file_get_contents(self::$folder . "/$name.bart") === $file);
         }
-        $fitted = BcfModel::fit(self::everyRow(), $z, self::$y, $options, $bcfOptions, 2);
+        $fitted = Bart::bartMachineBcf(self::everyRow(), $z, self::$y, $options, $bcfOptions, 2);
         $loaded = Bart::fromBytes($file);
         self::assertInstanceOf(BcfModel::class, $loaded);
         foreach (['fit' => $fitted, 'loaded' => $loaded] as $state => $m) {
@@ -207,15 +215,15 @@ final class ExtendedTest extends TestCase
             self::assertSame([ModelKind::Bcf, 100, 10, 5, $scores === null], [$m->kind, $m->numDraws, $m->numTrees, $m->numEffectTrees, $m->estimatedPropensity]);
             self::assertSame(['x1', 'x2', 'g'], array_map(static fn ($c): string => $c->name, $m->trainingColumns));
             self::assertSame(['a', 'b', 'c'], $m->trainingColumns[2]->levels);
-            $got = $m->causalEffects($nine, $scores === null ? null : array_slice($scores, 0, 9), 0.95, 2);
+            $got = $m->bcfEffects($nine, $scores === null ? null : array_slice($scores, 0, 9), 0.95, 2);
             foreach (['ate_draws', 'cate_mean', 'cate_draws', 'cate_lower', 'cate_upper', 'mu_0', 'mu_1'] as $key) {
                 NodesTest::same($want, $key, $got->values($key));
             }
-            NodesTest::same($want, 'ate_draws_training', $m->results()['ate_draws']);
-            self::assertSame([(float) count($z), array_sum($z)], [$m->results()->scalar('num_units'), $m->results()->scalar('num_treated')]);
-            self::sameText("$name.$state", $m->summaryText());
+            NodesTest::same($want, 'ate_draws_training', $m->summaryValues()['ate_draws']);
+            self::assertSame([(float) count($z), array_sum($z)], [$m->summaryValues()->scalar('num_units'), $m->summaryValues()->scalar('num_treated')]);
+            self::sameText("$name.$state", $m->summary());
         }
-        [$results, $fit] = [$fitted->results(), $fitted->fitResults()];
+        [$results, $fit] = [$fitted->summaryValues(), $fitted->fitResults()];
         foreach (array_keys($want) as $key) {
             if (str_starts_with($key, 'causal.')) {
                 $bare = substr($key, 7);
@@ -234,12 +242,12 @@ final class ExtendedTest extends TestCase
         StudiesTest::refused('training rows', static fn () => $loaded->augment($z));
         self::assertSame([], $loaded->fitResults()->names());
         if ($scores !== null) {
-            StudiesTest::refused('propensity scores', static fn () => $fitted->causalEffects($nine));
-            StudiesTest::refused('1 propensity scores', static fn () => $fitted->causalEffects($nine, [0.5]));
+            StudiesTest::refused('propensity scores', static fn () => $fitted->bcfEffects($nine));
+            StudiesTest::refused('1 propensity scores', static fn () => $fitted->bcfEffects($nine, [0.5]));
         }
         $half = $scores === null ? null : [0.5];
-        self::assertStringContainsString('    extra', StudiesTest::printed(static fn () => $loaded->causalEffects(self::extra(), $half, verbose: true))[1][0]);
-        self::assertSame(['', []], StudiesTest::printed(static fn () => $loaded->causalEffects(self::extra(), $half)));
+        self::assertStringContainsString('    extra', StudiesTest::printed(static fn () => $loaded->bcfEffects(self::extra(), $half, verbose: true))[1][0]);
+        self::assertSame(['', []], StudiesTest::printed(static fn () => $loaded->bcfEffects(self::extra(), $half)));
     }
 
     public static function forests(): array
@@ -251,10 +259,10 @@ final class ExtendedTest extends TestCase
     {
         [$mixed, $bcf] = [file_get_contents(self::$folder . '/mixed.bart'), file_get_contents(self::$folder . '/bcf_given.bart')];
         $path = tempnam(sys_get_temp_dir(), 'bart');
-        ExtendedModel::load(self::$folder . '/mixed.bart')->save($path);
+        Bart::bartMachineLoad(self::$folder . '/mixed.bart')->bartMachineSave($path);
         self::assertTrue(file_get_contents($path) === $mixed);
-        BcfModel::load(self::$folder . '/bcf_given.bart')->save($path);
-        self::assertSame('bcf', Bart::load($path)->kind->label());
+        Bart::bartMachineLoad(self::$folder . '/bcf_given.bart')->bartMachineSave($path);
+        self::assertSame('bcf', Bart::bartMachineLoad($path)->kind->label());
         unlink($path);
         self::assertSame(['linear_part', 'random_intercepts', 'ordinal', 'heteroskedastic', 'bcf', 'censored'],
             array_map(static fn (int $code): string => ModelKind::of($code)->label(), range(30, 35)));
@@ -278,7 +286,7 @@ final class ExtendedTest extends TestCase
     {
         $all = self::everyRow();
         $y = self::$y;
-        $fit = static fn (ExtendedOptions $e) => ExtendedModel::fit($all, $y, self::$options, $e);
+        $fit = static fn (ExtendedOptions $e) => Bart::bartMachineExtended($all, $y, self::$options, $e);
         StudiesTest::refused('none of the parts', static fn () => $fit(new ExtendedOptions()));
         StudiesTest::refused('x9', static fn () => $fit(new ExtendedOptions(linearCovariates: ['x9'])));
         StudiesTest::refused('numbers', static fn () => $fit(new ExtendedOptions(linearCovariates: ['g'])));
@@ -291,27 +299,27 @@ final class ExtendedTest extends TestCase
         StudiesTest::refused('1 values', static fn () => $fit(new ExtendedOptions(yUpper: [1])));
         StudiesTest::refused('1 values', static fn () => $fit(new ExtendedOptions(censored: [true])));
         $two = array_map(static fn (int $i): string => $i % 2 === 0 ? 'a' : 'b', array_keys($y));
-        StudiesTest::refused('every level', static fn () => ExtendedModel::fitOrdinal($all, $two, ['a', 'b', 'c'], self::$options));
-        StudiesTest::refused('not one of the labels', static fn () => ExtendedModel::fitOrdinal($all, $two, ['a', 'c', 'd'], self::$options));
-        StudiesTest::refused('needs a regression', static fn () => ExtendedModel::fitOrdinal($all, $two, ['a', 'b', 'c'], self::$options,
+        StudiesTest::refused('every level', static fn () => Bart::bartMachineOrdinal($all, $two, ['a', 'b', 'c'], self::$options));
+        StudiesTest::refused('not one of the labels', static fn () => Bart::bartMachineOrdinal($all, $two, ['a', 'c', 'd'], self::$options));
+        StudiesTest::refused('needs a regression', static fn () => Bart::bartMachineOrdinal($all, $two, ['a', 'b', 'c'], self::$options,
             new ExtendedOptions(censored: self::censored())));
         $z = self::numbers('treatment');
-        StudiesTest::refused('both values', static fn () => BcfModel::fit($all, array_fill(0, count($y), 1), $y));
-        StudiesTest::refused('2 propensity scores', static fn () => BcfModel::fit($all, $z, $y, null, new BcfOptions(propensityScores: [0.5, 0.5])));
-        StudiesTest::refused('interrupted', static fn () => ExtendedModel::fit($all, $y, self::$options, new ExtendedOptions(heteroskedastic: true),
+        StudiesTest::refused('both values', static fn () => Bart::bartMachineBcf($all, array_fill(0, count($y), 1), $y));
+        StudiesTest::refused('2 propensity scores', static fn () => Bart::bartMachineBcf($all, $z, $y, null, new BcfOptions(propensity: [0.5, 0.5])));
+        StudiesTest::refused('interrupted', static fn () => Bart::bartMachineExtended($all, $y, self::$options, new ExtendedOptions(heteroskedastic: true),
             progress: static fn (): bool => false), InterruptedException::class);
-        StudiesTest::refused('interrupted', static fn () => BcfModel::fit($all, $z, $y, progress: static fn (): bool => false), InterruptedException::class);
+        StudiesTest::refused('interrupted', static fn () => Bart::bartMachineBcf($all, $z, $y, progress: static fn (): bool => false), InterruptedException::class);
         self::assertSame(['', []], StudiesTest::printed(static fn () => self::fit('mixed', 2)));
         $stop = static fn (): bool => false; // a stopped fit prints first too
         $estimating = implode("\n", StudiesTest::textsOf(dirname(self::$folder) . '/checks/messages.txt')['bcf']) . "\n";
         self::assertSame(['', []], StudiesTest::printed(static fn () => StudiesTest::refused('interrupted',
-            static fn () => BcfModel::fit($all, $z, $y, progress: $stop), InterruptedException::class)));
+            static fn () => Bart::bartMachineBcf($all, $z, $y, progress: $stop), InterruptedException::class)));
         self::assertSame([$estimating, []], StudiesTest::printed(static fn () => StudiesTest::refused('interrupted',
-            static fn () => BcfModel::fit($all, $z, $y, progress: $stop, verbose: true), InterruptedException::class)));
-        $given = new BcfOptions(propensityScores: array_fill(0, count($y), 0.5));
+            static fn () => Bart::bartMachineBcf($all, $z, $y, progress: $stop, verbose: true), InterruptedException::class)));
+        $given = new BcfOptions(propensity: array_fill(0, count($y), 0.5));
         self::assertSame(['', []], StudiesTest::printed(static fn () => StudiesTest::refused('interrupted',
-            static fn () => BcfModel::fit($all, $z, $y, null, $given, progress: $stop, verbose: true), InterruptedException::class)));
-        self::assertSame(['', []], StudiesTest::printed(static fn () => WrapperModel::fitCausal($all, $z, $y, self::$options, verbose: true)));
+            static fn () => Bart::bartMachineBcf($all, $z, $y, null, $given, progress: $stop, verbose: true), InterruptedException::class)));
+        self::assertSame(['', []], StudiesTest::printed(static fn () => Bart::bartMachineCausal($all, $z, $y, self::$options, verbose: true)));
     }
 
     /** tidy() where flagged units are left out of the averages, against bindings/reference/checks/causal.txt */
@@ -320,8 +328,8 @@ final class ExtendedTest extends TestCase
         $want = NodesTest::numbersOf(dirname(self::$folder) . '/checks/causal.txt');
         $scores = array_map(static fn (float $v): float => 0.3 + 0.4 * $v, self::numbers('x1'));
         $options = BcfModel::defaultOptions()->with(numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, seed: 7);
-        $model = BcfModel::fit(self::everyRow(), self::numbers('treatment'), self::$y, $options,
-            new BcfOptions(numEffectTrees: 5, propensityScores: $scores, overlapCut: 0.1, excludeFlagged: true), numThreads: 2);
+        $model = Bart::bartMachineBcf(self::everyRow(), self::numbers('treatment'), self::$y, $options,
+            new BcfOptions(numEffectTrees: 5, propensity: $scores, overlapCut: 0.1, excludeFlagged: true), numThreads: 2);
         foreach (['forest' => 0.95, 'forest_80' => 0.8] as $name => $level) {
             $effects = $model->tidy($level);
             foreach (['estimate' => 'estimate', 'std.error' => 'stdError', 'conf.low' => 'confLow', 'conf.high' => 'confHigh', 'n' => 'n'] as $of => $property) {
@@ -333,20 +341,20 @@ final class ExtendedTest extends TestCase
     public function testTheOtherSettingsReachTheEngine(): void
     {
         $small = BcfModel::defaultOptions()->with(numTrees: 5, numBurnIn: 20, numSamples: 40, numChains: 1, seed: 1);
-        $fit = static fn (BcfOptions $b): BcfModel => BcfModel::fit(self::everyRow(), self::numbers('treatment'), self::$y, $small, $b);
+        $fit = static fn (BcfOptions $b): BcfModel => Bart::bartMachineBcf(self::everyRow(), self::numbers('treatment'), self::$y, $small, $b);
         $plainModel = $fit(new BcfOptions(numEffectTrees: 4));
-        $plain = $plainModel->results();
+        $plain = $plainModel->summaryValues();
         $otherModel = $fit(new BcfOptions(numEffectTrees: 4, effectAlpha: 0.5, effectBeta: 2, effectK: 1, overlapRule: 'chisq', overlapCut: 0.5,
             excludeFlagged: true, confLevel: 0.5));
-        $other = $otherModel->results();
+        $other = $otherModel->summaryValues();
         self::assertGreaterThan(0, $other->scalar('num_flagged')); // the ATE is then without them, and so are its draws
         foreach ([[$plainModel, 0.95], [$otherModel, 0.5]] as [$model, $level]) {
             $effects = $model->tidy($level);
-            self::assertSame($model->results()->values('estimates'), array_merge(...array_map(static fn (string $c): array => array_column($effects, $c),
+            NodesTest::same(['estimates' => $model->summaryValues()->values('estimates')], 'estimates', array_merge(...array_map(static fn (string $c): array => array_column($effects, $c),
                 ['estimate', 'stdError', 'confLow', 'confHigh'])));
         }
         self::assertNotSame($plain['ate_draws'], $other['ate_draws']);
-        $half = $fit(new BcfOptions(numEffectTrees: 4, confLevel: 0.5))->results();
+        $half = $fit(new BcfOptions(numEffectTrees: 4, confLevel: 0.5))->summaryValues();
         self::assertSame($plain['ate_draws'], $half['ate_draws']);
         [$a, $b] = [$plain['estimates'], $half['estimates']];
         self::assertLessThan($a->get(0, 3) - $a->get(0, 2), $b->get(0, 3) - $b->get(0, 2)); // the 50% interval of the ATE is shorter

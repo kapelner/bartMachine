@@ -20,7 +20,7 @@ layout. Please report what fails, and what works, at {browse "https://github.com
 This is the counterpart in Stata of the vignette of the R package bartMachine, {it:bartMachine: Machine Learning with Bayesian Additive Regression Trees}
 (Kapelner and Bleich 2016, Journal of Statistical Software 70(4), {browse "https://doi.org/10.18637/jss.v070.i04":doi:10.18637/jss.v070.i04}, brought up to
 date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the commands and outputs of the Stata
-package {cmd:bartmachine}.{p_end}
+package {cmd:bart_machine}.{p_end}
 
 {pstd}
 Every block of commands below is in the do-file {cmd:bartmachine_vignette.do} ({cmd:net get bartmachine} copies it), in the order of this page. The output
@@ -73,15 +73,15 @@ The engine is parallelized with OpenMP. A model is built by independent Gibbs ch
 functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
 options of every command that computes decide this:{p_end}
 
-{p 4 6 2}- {cmd:chains()}, the number of chains. Each runs its own burn-in of {cmd:burnin()} iterations and then draws {cmd:samples()}/{cmd:chains()} (rounded up) posterior
+{p 4 6 2}- {cmd:num_chains()}, the number of chains. Each runs its own burn-in of {cmd:num_burn_in()} iterations and then draws {cmd:num_samples()}/{cmd:num_chains()} (rounded up) posterior
 samples, which are pooled. With 0, the default, there is a chain per thread, as in R, where there is a chain per core unless {cmd:num_chains} is set.{p_end}
 {p 4 6 2}- {cmd:threads()}, the number of threads of the engine (by default the environment variable {cmd:BARTMACHINE_THREADS}, or else all processors). It does not
-change any result: with {cmd:seed()} and {cmd:chains()}, a model is the same for every number of threads and on every machine.{p_end}
+change any result: with {cmd:seed()} and {cmd:num_chains()}, a model is the same for every number of threads and on every machine.{p_end}
 
 {pstd}
 R's vignette sets four cores with {cmd:set_bart_machine_num_cores(4)}, so that its models have four chains. To get its numbers, every model here sets
-{cmd:chains(4)} where R leaves it to the number of cores, and the seeds that R gives; the models that R's functions build with one chain (the models of
-the folds of cross-validation for a regression, the models of permuted responses of variable selection) get {cmd:chains(1)}. The models whose summary is
+{cmd:num_chains(4)} where R leaves it to the number of cores, and the seeds that R gives; the models that R's functions build with one chain (the models of
+the folds of cross-validation for a regression, the models of permuted responses of variable selection) get {cmd:num_chains(1)}. The models whose summary is
 printed instead have a chain per thread on four threads ({cmd:threads(4)}), which is the same model, as R's summary mentions the chains only when they
 were set.{p_end}
 
@@ -125,7 +125,7 @@ String variables are factors. After leaving out rows, a factor may lose levels: 
 {bf:Model building.} The default hyperparameters follow Chipman, George and McCulloch (2010): m = 50 trees, α = 0.95, β = 2, k = 2, q = 0.9, ν = 3, and GROW / PRUNE /
 CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 1,000 posterior samples. The covariates are equally important {it:a priori}. A default model:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine log_price `predictors', seed(1) threads(4) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine log_price `predictors', seed(1) threads(4) nolog}{p_end}
 {p 8 12 2}{cmd:. local features_complete `e(features)'}{p_end}
 {p 8 12 2}{cmd:. estimates store default}{p_end}
 
@@ -134,7 +134,7 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
     Predictors: symboling normalized_losses fuel_type aspiration num_doors body_style wheel_drive engine_location wheel_base length width height curb_weight engine_type num_cylinders engine_size fuel_system bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.259   ESS bulk =     12   ESS tail =     77
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -157,7 +157,7 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
 
 {pstd}
 The model is for regression because {cmd:classification} is not given. After its own header (the settings, and the R̂ and effective sample sizes of the
-draws of σ²), {cmd:bartmachine} prints R's summary of a model (what R prints for {cmd:bart_machine}), line for line, from the engine; {cmd:bartmachine} without a
+draws of σ²), {cmd:bart_machine} prints R's summary of a model (what R prints for {cmd:bart_machine}), line for line, from the engine; {cmd:bart_machine} without a
 varlist shows it again:{p_end}
 
 {p 8 12 2}{cmd:. foreach v of varlist fuel_type aspiration body_style wheel_drive engine_location engine_type fuel_system {c -(}}{p_end}
@@ -171,7 +171,7 @@ varlist shows it again:{p_end}
     Predictors: symboling normalized_losses fuel_type aspiration num_doors body_style wheel_drive engine_location wheel_base length width height curb_weight engine_type num_cylinders engine_size fuel_system bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.259   ESS bulk =     12   ESS tail =     77
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -201,13 +201,13 @@ in-sample statistics and tests of the normality and of the zero mean of the resi
 residuals call for caution with what relies on the normality of the noise, such as prediction intervals.{p_end}
 
 {pstd}
-Out-of-sample statistics show how much a model overfits. {helpb bartmachine_cv} without a grid gives the out-of-fold predictions of
-k-fold cross-validation ({cmd:generate()}); R's {cmd:k_fold_cv} adds the errors, which {helpb bartmachine_errors} computes as R does. The
+Out-of-sample statistics show how much a model overfits. {helpb k_fold_cv} without a grid gives the out-of-fold predictions of
+k-fold cross-validation ({cmd:generate()}); R's {cmd:k_fold_cv} adds the errors, which {helpb bart_predict_for_test_data} computes as R does. The
 folds are drawn from the seed, as in R. For regression, the models of the folds have one chain each, as in R:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_cv, folds(10) chains(1) generate(oof) nolog}{p_end}
+{p 8 12 2}{cmd:. k_fold_cv, k_folds(10) num_chains(1) generate(oof) nolog}{p_end}
 {p 8 12 2}{cmd:. list oof1 in 1/7}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors log_price oof1}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data log_price oof1}{p_end}
 {p 8 12 2}{cmd:. display "L1_err = " %9.5f r(L1_err) "   L2_err = " %9.6f r(L2_err) "   rmse = " %9.6f r(rmse) "   PseudoRsq = " %9.7f r(PseudoRsq)}{p_end}
 
     Cross-validation: 1 point of the grid, loss: rmse
@@ -231,9 +231,9 @@ The pseudo-R² is lower out of sample than in sample: the model overfits slightl
 {pstd}
 How does the number of trees m change the out-of-sample error? R's vignette answers with {cmd:rmse_by_num_trees} over 12 numbers of trees from 5 to 5,000
 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same command,
-{helpb bartmachine_rmse}; this page runs it with its defaults (up to 200 trees, 4 replicates):{p_end}
+{helpb rmse_by_num_trees}; this page runs it with its defaults (up to 200 trees, 4 replicates):{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_rmse, nolog}{p_end}
+{p 8 12 2}{cmd:. rmse_by_num_trees, nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph rmse}{p_end}
 
     RMSE of each replicate (rows) by number of trees (columns)
@@ -250,44 +250,44 @@ roughly a hundred times the computing time. That is why 50 is the default.{p_end
 
 {pstd}
 Other hyperparameters may help too. R's {cmd:bartMachineCV} builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default m ∈ {c -(}50, 200{c )-}, k ∈ {c -(}2, 3, 5{c )-} and (ν, q) ∈ {c -(}(3, 0.90), (3, 0.99), (10, 0.75){c )-}. {cmd:bartmachine_cv} takes the points of the grid ({cmd:kgrid()},
-{cmd:nuqgrid()} for the pairs of ν and q, {cmd:treesgrid()}) and returns the options of the winner in {cmd:r(best_options)}, with which the model is fitted again.
+default m ∈ {c -(}50, 200{c )-}, k ∈ {c -(}2, 3, 5{c )-} and (ν, q) ∈ {c -(}(3, 0.90), (3, 0.99), (10, 0.75){c )-}. {cmd:k_fold_cv} takes the points of the grid ({cmd:k_cvs()},
+{cmd:nu_q_cvs()} for the pairs of ν and q, {cmd:num_trees_cvs()}) and returns the options of the winner in {cmd:r(best_options)}, with which the model is fitted again.
 The grid has R's order, in which m changes fastest, as ties go to the first point; the models of the folds have one chain, the final model four.
 Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as in R:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_cv, kgrid(2 3 5) nuqgrid(3 0.9 3 0.99 10 0.75) treesgrid(50 200) chains(1) nolog}{p_end}
+{p 8 12 2}{cmd:. k_fold_cv, k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200) num_chains(1) nolog}{p_end}
 {p 8 12 2}{cmd:. local best `r(best_options)'}{p_end}
 {p 8 12 2}{cmd:. display "the winner: `best'"}{p_end}
-{p 8 12 2}{cmd:. bartmachine log_price `predictors', `best' seed(1) chains(4) threads(`threads') name(cv) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store cv}{p_end}
 
     Cross-validation: 18 points of the grid, loss: rmse
-        1  k(2) nu(3) q(0.9) trees(50)              0.1402181
-        2  k(2) nu(3) q(0.9) trees(200)             0.1283665
-        3  k(2) nu(3) q(0.99) trees(50)             0.1402812
-        4  k(2) nu(3) q(0.99) trees(200)            0.1283312  <- smallest
-        5  k(2) nu(10) q(0.75) trees(50)            0.1400309
-        6  k(2) nu(10) q(0.75) trees(200)           0.1288099
-        7  k(3) nu(3) q(0.9) trees(50)              0.1397271
-        8  k(3) nu(3) q(0.9) trees(200)             0.1349233
-        9  k(3) nu(3) q(0.99) trees(50)             0.1397008
-       10  k(3) nu(3) q(0.99) trees(200)            0.1348291
-       11  k(3) nu(10) q(0.75) trees(50)            0.1396933
-       12  k(3) nu(10) q(0.75) trees(200)           0.1351933
-       13  k(5) nu(3) q(0.9) trees(50)              0.1493806
-       14  k(5) nu(3) q(0.9) trees(200)             0.1506962
-       15  k(5) nu(3) q(0.99) trees(50)             0.1492612
-       16  k(5) nu(3) q(0.99) trees(200)            0.1506091
-       17  k(5) nu(10) q(0.75) trees(50)            0.1493133
-       18  k(5) nu(10) q(0.75) trees(200)           0.1504158
-    the winner: k(2) nu(3) q(0.99) trees(200)
+        1  k(2) nu(3) q(0.9) num_trees(50)              0.1402181
+        2  k(2) nu(3) q(0.9) num_trees(200)             0.1283665
+        3  k(2) nu(3) q(0.99) num_trees(50)             0.1402812
+        4  k(2) nu(3) q(0.99) num_trees(200)            0.1283312  <- smallest
+        5  k(2) nu(10) q(0.75) num_trees(50)            0.1400309
+        6  k(2) nu(10) q(0.75) num_trees(200)           0.1288099
+        7  k(3) nu(3) q(0.9) num_trees(50)              0.1397271
+        8  k(3) nu(3) q(0.9) num_trees(200)             0.1349233
+        9  k(3) nu(3) q(0.99) num_trees(50)             0.1397008
+       10  k(3) nu(3) q(0.99) num_trees(200)            0.1348291
+       11  k(3) nu(10) q(0.75) num_trees(50)            0.1396933
+       12  k(3) nu(10) q(0.75) num_trees(200)           0.1351933
+       13  k(5) nu(3) q(0.9) num_trees(50)              0.1493806
+       14  k(5) nu(3) q(0.9) num_trees(200)             0.1506962
+       15  k(5) nu(3) q(0.99) num_trees(50)             0.1492612
+       16  k(5) nu(3) q(0.99) num_trees(200)            0.1506091
+       17  k(5) nu(10) q(0.75) num_trees(50)            0.1493133
+       18  k(5) nu(10) q(0.75) num_trees(200)           0.1504158
+    the winner: k(2) nu(3) q(0.99) num_trees(200)
     
     Bayesian additive regression trees: regression            Number of obs =      160
     Response: log_price
     Predictors: symboling normalized_losses fuel_type aspiration num_doors body_style wheel_drive engine_location wheel_base length width height curb_weight engine_type num_cylinders engine_size fuel_system bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg
     Trees = 200   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.057   ESS bulk =     80   ESS tail =    107
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model cv is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -312,8 +312,8 @@ Points that differ only in (ν, q) share the models of their folds, whose draws 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
 with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_cv, folds(10) chains(1) generate(oofcv) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors log_price oofcv1}{p_end}
+{p 8 12 2}{cmd:. k_fold_cv, k_folds(10) num_chains(1) generate(oofcv) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data log_price oofcv1}{p_end}
 {p 8 12 2}{cmd:. display "L1_err = " %9.5f r(L1_err) "   L2_err = " %9.6f r(L2_err) "   rmse = " %9.6f r(rmse) "   PseudoRsq = " %9.7f r(PseudoRsq)}{p_end}
 
     Cross-validation: 1 point of the grid, loss: rmse
@@ -324,61 +324,61 @@ with the same folds (which favors it slightly, as its hyperparameters were chose
 
 
 {pstd}
-The hyperparameter α of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too ({cmd:alphagrid()}). Adding the
+The hyperparameter α of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too ({cmd:alpha_cvs()}). Adding the
 value 0.5, which favors smaller trees, doubles the grid to 36 points, run here as two grids of 18, one per value of α (the models of the folds are
 shared only by points that differ in (ν, q), so the errors are the same); the lowest out-of-sample RMSE at each value of α shows that the default
 wins:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_cv, kgrid(2 3 5) nuqgrid(3 0.9 3 0.99 10 0.75) treesgrid(50 200) alphagrid(0.5) chains(1) nolog}{p_end}
+{p 8 12 2}{cmd:. k_fold_cv, k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200) alpha_cvs(0.5) num_chains(1) nolog}{p_end}
 {p 8 12 2}{cmd:. display "alpha 0.5:  " %9.7f r(best_loss)}{p_end}
-{p 8 12 2}{cmd:. bartmachine_cv, kgrid(2 3 5) nuqgrid(3 0.9 3 0.99 10 0.75) treesgrid(50 200) alphagrid(0.95) chains(1) nolog}{p_end}
+{p 8 12 2}{cmd:. k_fold_cv, k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200) alpha_cvs(0.95) num_chains(1) nolog}{p_end}
 {p 8 12 2}{cmd:. display "alpha 0.95: " %9.7f r(best_loss)}{p_end}
 
     Cross-validation: 18 points of the grid, loss: rmse
-        1  alpha(0.5) k(2) nu(3) q(0.9) trees(50)   0.1395367
-        2  alpha(0.5) k(2) nu(3) q(0.9) trees(200)  0.1362865
-        3  alpha(0.5) k(2) nu(3) q(0.99) trees(50)  0.1393937
-        4  alpha(0.5) k(2) nu(3) q(0.99) trees(200) 0.136275  <- smallest
-        5  alpha(0.5) k(2) nu(10) q(0.75) trees(50) 0.1400195
-        6  alpha(0.5) k(2) nu(10) q(0.75) trees(200) 0.1363267
-        7  alpha(0.5) k(3) nu(3) q(0.9) trees(50)   0.1449466
-        8  alpha(0.5) k(3) nu(3) q(0.9) trees(200)  0.1447735
-        9  alpha(0.5) k(3) nu(3) q(0.99) trees(50)  0.1448934
-       10  alpha(0.5) k(3) nu(3) q(0.99) trees(200) 0.1446642
-       11  alpha(0.5) k(3) nu(10) q(0.75) trees(50) 0.1450094
-       12  alpha(0.5) k(3) nu(10) q(0.75) trees(200) 0.144569
-       13  alpha(0.5) k(5) nu(3) q(0.9) trees(50)   0.1530821
-       14  alpha(0.5) k(5) nu(3) q(0.9) trees(200)  0.1616269
-       15  alpha(0.5) k(5) nu(3) q(0.99) trees(50)  0.1530573
-       16  alpha(0.5) k(5) nu(3) q(0.99) trees(200) 0.1615505
-       17  alpha(0.5) k(5) nu(10) q(0.75) trees(50) 0.1529453
-       18  alpha(0.5) k(5) nu(10) q(0.75) trees(200) 0.1610312
+        1  alpha(0.5) k(2) nu(3) q(0.9) num_trees(50)   0.1395367
+        2  alpha(0.5) k(2) nu(3) q(0.9) num_trees(200)  0.1362865
+        3  alpha(0.5) k(2) nu(3) q(0.99) num_trees(50)  0.1393937
+        4  alpha(0.5) k(2) nu(3) q(0.99) num_trees(200) 0.136275  <- smallest
+        5  alpha(0.5) k(2) nu(10) q(0.75) num_trees(50) 0.1400195
+        6  alpha(0.5) k(2) nu(10) q(0.75) num_trees(200) 0.1363267
+        7  alpha(0.5) k(3) nu(3) q(0.9) num_trees(50)   0.1449466
+        8  alpha(0.5) k(3) nu(3) q(0.9) num_trees(200)  0.1447735
+        9  alpha(0.5) k(3) nu(3) q(0.99) num_trees(50)  0.1448934
+       10  alpha(0.5) k(3) nu(3) q(0.99) num_trees(200) 0.1446642
+       11  alpha(0.5) k(3) nu(10) q(0.75) num_trees(50) 0.1450094
+       12  alpha(0.5) k(3) nu(10) q(0.75) num_trees(200) 0.144569
+       13  alpha(0.5) k(5) nu(3) q(0.9) num_trees(50)   0.1530821
+       14  alpha(0.5) k(5) nu(3) q(0.9) num_trees(200)  0.1616269
+       15  alpha(0.5) k(5) nu(3) q(0.99) num_trees(50)  0.1530573
+       16  alpha(0.5) k(5) nu(3) q(0.99) num_trees(200) 0.1615505
+       17  alpha(0.5) k(5) nu(10) q(0.75) num_trees(50) 0.1529453
+       18  alpha(0.5) k(5) nu(10) q(0.75) num_trees(200) 0.1610312
     alpha 0.5:  0.1362750
     Cross-validation: 18 points of the grid, loss: rmse
-        1  alpha(0.95) k(2) nu(3) q(0.9) trees(50)  0.1402181
-        2  alpha(0.95) k(2) nu(3) q(0.9) trees(200) 0.1283665
-        3  alpha(0.95) k(2) nu(3) q(0.99) trees(50) 0.1402812
-        4  alpha(0.95) k(2) nu(3) q(0.99) trees(200) 0.1283312  <- smallest
-        5  alpha(0.95) k(2) nu(10) q(0.75) trees(50) 0.1400309
-        6  alpha(0.95) k(2) nu(10) q(0.75) trees(200) 0.1288099
-        7  alpha(0.95) k(3) nu(3) q(0.9) trees(50)  0.1397271
-        8  alpha(0.95) k(3) nu(3) q(0.9) trees(200) 0.1349233
-        9  alpha(0.95) k(3) nu(3) q(0.99) trees(50) 0.1397008
-       10  alpha(0.95) k(3) nu(3) q(0.99) trees(200) 0.1348291
-       11  alpha(0.95) k(3) nu(10) q(0.75) trees(50) 0.1396933
-       12  alpha(0.95) k(3) nu(10) q(0.75) trees(200) 0.1351933
-       13  alpha(0.95) k(5) nu(3) q(0.9) trees(50)  0.1493806
-       14  alpha(0.95) k(5) nu(3) q(0.9) trees(200) 0.1506962
-       15  alpha(0.95) k(5) nu(3) q(0.99) trees(50) 0.1492612
-       16  alpha(0.95) k(5) nu(3) q(0.99) trees(200) 0.1506091
-       17  alpha(0.95) k(5) nu(10) q(0.75) trees(50) 0.1493133
-       18  alpha(0.95) k(5) nu(10) q(0.75) trees(200) 0.1504158
+        1  alpha(0.95) k(2) nu(3) q(0.9) num_trees(50)  0.1402181
+        2  alpha(0.95) k(2) nu(3) q(0.9) num_trees(200) 0.1283665
+        3  alpha(0.95) k(2) nu(3) q(0.99) num_trees(50) 0.1402812
+        4  alpha(0.95) k(2) nu(3) q(0.99) num_trees(200) 0.1283312  <- smallest
+        5  alpha(0.95) k(2) nu(10) q(0.75) num_trees(50) 0.1400309
+        6  alpha(0.95) k(2) nu(10) q(0.75) num_trees(200) 0.1288099
+        7  alpha(0.95) k(3) nu(3) q(0.9) num_trees(50)  0.1397271
+        8  alpha(0.95) k(3) nu(3) q(0.9) num_trees(200) 0.1349233
+        9  alpha(0.95) k(3) nu(3) q(0.99) num_trees(50) 0.1397008
+       10  alpha(0.95) k(3) nu(3) q(0.99) num_trees(200) 0.1348291
+       11  alpha(0.95) k(3) nu(10) q(0.75) num_trees(50) 0.1396933
+       12  alpha(0.95) k(3) nu(10) q(0.75) num_trees(200) 0.1351933
+       13  alpha(0.95) k(5) nu(3) q(0.9) num_trees(50)  0.1493806
+       14  alpha(0.95) k(5) nu(3) q(0.9) num_trees(200) 0.1506962
+       15  alpha(0.95) k(5) nu(3) q(0.99) num_trees(50) 0.1492612
+       16  alpha(0.95) k(5) nu(3) q(0.99) num_trees(200) 0.1506091
+       17  alpha(0.95) k(5) nu(10) q(0.75) num_trees(50) 0.1493133
+       18  alpha(0.95) k(5) nu(10) q(0.75) num_trees(200) 0.1504158
     alpha 0.95: 0.1283312
 
 
 {pstd}
 R's {cmd:bartMachineCV} can also search the ranges of the values instead of trying every point ({cmd:search = "random"}, {cmd:"halving"} or {cmd:"bayesopt"}), and
-{cmd:sample_k = TRUE} draws k along with the trees, so that one model averages over it. The package has the option {cmd:samplek}, but not the searches.{p_end}
+{cmd:sample_k = TRUE} draws k along with the trees, so that one model averages over it. The package has the option {cmd:sample_k}, but not the searches.{p_end}
 
 {pstd}
 Predictions are made with {cmd:predict}. For the first seven automobiles:{p_end}
@@ -410,14 +410,14 @@ residual plot shows little evidence of heteroskedasticity.{p_end}
 {pstd}
 The package can also check an assumption of the {it:linear} model: that the response is a linear function of the predictors. R's {cmd:linearity_test} fits a
 linear model, builds a model of its residuals and runs the test of all covariates (see {it:Variable effects}) on it. Here {cmd:regress} fits the linear
-model, and {helpb bartmachine_permtest} without variables tests all covariates of the model of its residuals. None of the 100
+model, and {helpb cov_importance_test} without variables tests all covariates of the model of its residuals. None of the 100
 models built on permuted residuals predicted them as well as the model of the actual residuals (p = 1/101): a linear model misses part of the
 relationship.{p_end}
 
 {p 8 12 2}{cmd:. quietly regress log_price symboling normalized_losses num_doors wheel_base length width height curb_weight num_cylinders engine_size bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg i.fuel_type_n i.aspiration_n i.body_style_n i.wheel_drive_n i.engine_location_n i.engine_type_n i.fuel_system_n}{p_end}
 {p 8 12 2}{cmd:. predict ols_res, residuals}{p_end}
-{p 8 12 2}{cmd:. bartmachine ols_res `predictors', seed(1) chains(4) threads(`threads') name(linearity) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_permtest, nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine ols_res `predictors', seed(1) num_chains(4) threads(`threads') name(linearity) nolog}{p_end}
+{p 8 12 2}{cmd:. cov_importance_test, nolog}{p_end}
 {p 8 12 2}{cmd:. estimates restore cv}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      160
@@ -454,35 +454,35 @@ Gibbs sampler to converge. R's {cmd:plot_convergence_diagnostics} draws four plo
 burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted Metropolis-Hastings proposals
 in each iteration (a color per chain), and the average number of nodes and the average depth of the trees in each kept draw:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_graph convergence}{p_end}
+{p 8 12 2}{cmd:. plot_convergence_diagnostics}{p_end}
 
 {pstd}
 Each plot seems to show a stationary process, so the model seems to be burned in. Numerical diagnostics that compare the chains are the subject of the
 next section.{p_end}
 
 {pstd}
-{bf:Multiple chains and convergence diagnostics.} {cmd:chains()} sets the number of chains. Each has its own burn-in of {cmd:burnin()} iterations and draws {cmd:samples()}/{cmd:chains()} (rounded up) samples, which
-are pooled. With {cmd:dispersedstarts}, each chain starts from trees drawn from the tree prior instead of from stumps, so that the chains start in
+{bf:Multiple chains and convergence diagnostics.} {cmd:num_chains()} sets the number of chains. Each has its own burn-in of {cmd:num_burn_in()} iterations and draws {cmd:num_samples()}/{cmd:num_chains()} (rounded up) samples, which
+are pooled. With {cmd:dispersed_starts}, each chain starts from trees drawn from the tree prior instead of from stumps, so that the chains start in
 different places. When the training set is large, several chains with fewer draws each are better than one long chain: Tan et al. (2024) show that the
 number of iterations the BART sampler needs to reach the region of high posterior probability grows with n, and that splitting a fixed budget of draws
 among several chains lowers the RMSE and improves the coverage of credible intervals.{p_end}
 
 {pstd}
-We illustrate with the Friedman function (equation (6) below) with n = 500 and p = 10 predictors, five of which are noise. The header of {cmd:bartmachine}
+We illustrate with the Friedman function (equation (6) below) with n = 500 and p = 10 predictors, five of which are noise. The header of {cmd:bart_machine}
 gives the rank-normalized split R̂ and the bulk and tail effective sample sizes (Vehtari et al. 2021) of the draws of σ² ({cmd:e(rhat)}, {cmd:e(ess_bulk)},
 {cmd:e(ess_tail)}):{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_chains.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x10, chains(4) dispersedstarts seed(1) threads(`threads') name(fr) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, num_chains(4) dispersed_starts seed(1) threads(`threads') name(fr) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store fr}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph convergence}{p_end}
+{p 8 12 2}{cmd:. plot_convergence_diagnostics}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.177   ESS bulk =     16   ESS tail =     42
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model fr is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -520,7 +520,7 @@ Successive draws of a chain are strongly autocorrelated. With {cmd:thin(20)}, a 
 that the same number of draws covers a longer stretch of the chain. The sampling after burn-in takes about 20 times as long, but the memory for the
 trees and the prediction time do not change:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine y x1-x10, chains(4) dispersedstarts thin(20) seed(1) threads(`threads') name(thin) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, num_chains(4) dispersed_starts thin(20) seed(1) threads(`threads') name(thin) nolog}{p_end}
 {p 8 12 2}{cmd:. display "R-hat " %4.2f e(rhat) "   ESS bulk " %6.2f e(ess_bulk) "   ESS tail " %6.2f e(ess_tail)}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      500
@@ -528,7 +528,7 @@ trees and the prediction time do not change:{p_end}
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.174   ESS bulk =     16   ESS tail =     69
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model thin is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -554,7 +554,7 @@ trees and the prediction time do not change:{p_end}
 
 {pstd}
 R̂ hardly changed (from 1.18 to 1.17), though the tail effective sample size rose from 42 to 69, with the same 1,000 draws (in R's vignette the R̂ of
-the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and thinning does not replace a longer burn-in. With {cmd:warmstart(5)}, the
+the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and thinning does not replace a longer burn-in. With {cmd:num_warm_start(5)}, the
 first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn 2023), which can be a
 much faster way to a good start.{p_end}
 
@@ -611,22 +611,22 @@ observations (drawn by R with {cmd:set.seed(13)}):{p_end}
 The 95% credible intervals contain the true f(x) for 97.33% of the new observations, and the 95% prediction intervals contain the new response for
 97.05%. The plots show the first 500 of them, against y and against the true f(x):{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_graph yvsyhat in 1/500, intervals(prediction) outofsample}{p_end}
+{p 8 12 2}{cmd:. plot_y_vs_yhat in 1/500, intervals(prediction) outofsample}{p_end}
 {p 8 12 2}{cmd:. preserve}{p_end}
 {p 8 12 2}{cmd:. replace y = f}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph yvsyhat in 1/500, intervals(credible) outofsample}{p_end}
+{p 8 12 2}{cmd:. plot_y_vs_yhat in 1/500, intervals(credible) outofsample}{p_end}
 {p 8 12 2}{cmd:. restore}{p_end}
 
 {pstd}
 {bf:Use several chains for intervals.} With a single chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data sets
 of the Friedman function, 95% credible intervals from one chain contained the true f(x) only 89% of the time for n = 250 and 85% for n = 1,000; with
 four chains and the same number of draws, 97% for both. In R a model has one chain per core unless {cmd:num_chains} is set; in this package one per
-thread. Set {cmd:chains(4)} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.{p_end}
+thread. Set {cmd:num_chains(4)} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.{p_end}
 
 {pstd}
 {bf:Variable importance.} Which variables are most important? The {it:inclusion proportion} of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's {cmd:investigate_var_importance} averages it over 20 models (here with 20
-trees each and the other settings of the cross-validated model). {helpb bartmachine_importance} builds those models, and
+trees each and the other settings of the cross-validated model). {helpb investigate_var_importance} builds those models, and
 {cmd:bartmachine_graph importance} draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so the
 model is fitted again on these data (the same seed gives the same model):{p_end}
 
@@ -634,8 +634,8 @@ model is fitted again on these data (the same seed gives the same model):{p_end}
 {p 8 12 2}{cmd:. egen nmiss = rowmiss(_all)}{p_end}
 {p 8 12 2}{cmd:. drop if nmiss > 0}{p_end}
 {p 8 12 2}{cmd:. drop nmiss}{p_end}
-{p 8 12 2}{cmd:. bartmachine log_price `predictors', `best' seed(1) chains(4) threads(`threads') name(cv) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_importance, replicates(20) trees(20) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog}{p_end}
+{p 8 12 2}{cmd:. investigate_var_importance, num_replicates(20) num_trees(20) nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph importance}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      160
@@ -643,7 +643,7 @@ model is fitted again on these data (the same seed gives the same model):{p_end}
     Predictors: symboling normalized_losses fuel_type aspiration num_doors body_style wheel_drive engine_location wheel_base length width height curb_weight engine_type num_cylinders engine_size fuel_system bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg
     Trees = 200   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.057   ESS bulk =     80   ESS tail =    107
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model cv is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -709,10 +709,10 @@ model is fitted again on these data (the same seed gives the same model):{p_end}
 
 {pstd}
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
-predictor, the trees that use it in at least one splitting rule ({cmd:counttrees}; R: {cmd:type = "trees"}), a predictor that a tree splits on many times (to
+predictor, the trees that use it in at least one splitting rule ({cmd:type(trees)}; R: {cmd:type = "trees"}), a predictor that a tree splits on many times (to
 fit a nonlinear effect, say) counts once:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_importance, replicates(5) trees(20) counttrees nolog}{p_end}
+{p 8 12 2}{cmd:. investigate_var_importance, num_replicates(5) num_trees(20) type(trees) nolog}{p_end}
 {p 8 12 2}{cmd:. matrix list r(importance), format(%5.3f)}{p_end}
 
     Inclusion proportions: mean and standard deviation over the models
@@ -811,16 +811,16 @@ any relationship between xⱼ and y, build a model of the permuted data and reco
 models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is never
 zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of their
 columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of the
-null samples have the settings of the model, including its number of chains. {cmd:bartmachine_permtest} does this, and {cmd:bartmachine_graph permtest} shows
+null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and {cmd:bartmachine_graph permtest} shows
 the null samples and the model:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_permtest width, nolog}{p_end}
+{p 8 12 2}{cmd:. cov_importance_test width, nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
-{p 8 12 2}{cmd:. bartmachine_permtest body_style, nolog}{p_end}
+{p 8 12 2}{cmd:. cov_importance_test body_style, nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
-{p 8 12 2}{cmd:. bartmachine_permtest width curb_weight city_mpg length horsepower body_style engine_size highway_mpg peak_rpm wheel_base, nolog}{p_end}
+{p 8 12 2}{cmd:. cov_importance_test width curb_weight city_mpg length horsepower body_style engine_size highway_mpg peak_rpm wheel_base, nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
-{p 8 12 2}{cmd:. bartmachine_permtest, nolog}{p_end}
+{p 8 12 2}{cmd:. cov_importance_test, nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
 
     Permutation test of width
@@ -857,13 +857,13 @@ R's {cmd:cov_importance_test} can stop early ({cmd:stop_alpha}), as soon as the 
 {pstd}
 is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x_(-j,i)), the average prediction over the training data with xⱼ set to a value. As BART has a posterior
 distribution, each draw gives such an average, and their quantiles are credible bands. R's {cmd:pd_plot} evaluates it at the 5th, 10th, 20th, ..., 90th
-and 95th percentiles of the predictor, as {helpb bartmachine_pd} does; {cmd:bartmachine_graph pd} draws it:{p_end}
+and 95th percentiles of the predictor, as {helpb pd_plot} does; {cmd:bartmachine_graph pd} draws it:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_pd horsepower}{p_end}
+{p 8 12 2}{cmd:. pd_plot horsepower}{p_end}
 {p 8 12 2}{cmd:. matrix PD = r(pd)}{p_end}
 {p 8 12 2}{cmd:. display "the price at the 5% quantile: " %6.0f exp(PD[1,2]) ", at the 95% quantile: " %6.0f exp(PD[rowsof(PD),2])}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph pd}{p_end}
-{p 8 12 2}{cmd:. bartmachine_pd stroke}{p_end}
+{p 8 12 2}{cmd:. pd_plot stroke}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph pd}{p_end}
 
     Partial dependence on horsepower: posterior mean and 95% credible interval
@@ -902,19 +902,19 @@ yet nonlinear.{p_end}
 
 {pstd}
 {bf:Incorporating missing data.} bartMachine handles missing values natively ("Missing Incorporated in Attributes", Twala et al. 2008; Kapelner and Bleich 2015): a splitting rule
-sends the rows with a missing value to the left or to the right, or splits on whether the value is missing. In Stata {cmd:usemissing} turns this on
-(without it, a missing predictor is an error). With {cmd:missingindicators}, indicators of the missing values are added to the predictors. A model of all
+sends the rows with a missing value to the left or to the right, or splits on whether the value is missing. In Stata {cmd:use_missing_data} turns this on
+(without it, a missing predictor is an error). With {cmd:missing_indicators}, indicators of the missing values are added to the predictors. A model of all
 201 automobiles:{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/automobile.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine log_price `predictors', usemissing missingindicators seed(1) threads(4) name(missing) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine log_price `predictors', use_missing_data missing_indicators seed(1) threads(4) name(missing) nolog}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      201
     Response: log_price
     Predictors: symboling normalized_losses fuel_type aspiration num_doors body_style wheel_drive engine_location wheel_base length width height curb_weight engine_type num_cylinders engine_size fuel_system bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.409   ESS bulk =      9   ESS tail =     42
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model missing is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -952,7 +952,7 @@ replaced by the mean of its column.) The nine new predictors are a level of {cmd
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th automobile were unknown:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine log_price `predictors', usemissing seed(1) chains(4) threads(`threads') name(missing2) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine log_price `predictors', use_missing_data seed(1) num_chains(4) threads(`threads') name(missing2) nolog}{p_end}
 {p 8 12 2}{cmd:. predict lo hi in 20, credible}{p_end}
 {p 8 12 2}{cmd:. list lo hi in 20}{p_end}
 
@@ -961,7 +961,7 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
     Predictors: symboling normalized_losses fuel_type aspiration num_doors body_style wheel_drive engine_location wheel_base length width height curb_weight engine_type num_cylinders engine_size fuel_system bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.060   ESS bulk =     50   ESS tail =    149
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model missing2 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1005,10 +1005,10 @@ exceeds the 1 - α quantile of its own null distribution, the {it:global max} on
 proportions, and the {it:global SE} one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
 predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
-predictors, which raises the cutoffs until hardly anything is selected. {helpb bartmachine_select} applies them, and
+predictors, which raises the cutoffs until hardly anything is selected. {helpb var_selection_by_permute} applies them, and
 {cmd:bartmachine_graph select} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_select, chains(1) nolog}{p_end}
+{p 8 12 2}{cmd:. var_selection_by_permute, num_chains(1) nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph select}{p_end}
 
     Variables selected (features of the model: a factor has one per level)
@@ -1022,7 +1022,7 @@ Which rule is best depends on how sparse the problem is, which is usually unknow
 cross-validation, and here it chooses the local rule; the package does not have it, so it is left out.{p_end}
 
 {pstd}
-{bf:Informed prior information on covariates.} Prior information about the predictors can be given as weights ({cmd:covpriorvec()}), which the engine normalizes into probabilities: covariates believed
+{bf:Informed prior information on covariates.} Prior information about the predictors can be given as weights ({cmd:cov_prior_vec()}), which the engine normalizes into probabilities: covariates believed
 to matter are then proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,{p_end}
 
 {p 8 8 2}y = 10 sin(π x₁ x₂) + 20 (x₃ - 0.5)² + 10 x₄ + 5 x₅ + ε, ε ~ Nₙ(0, σ² I),   (6){p_end}
@@ -1033,16 +1033,16 @@ give the five true covariates ten times the weight of the others and compare the
 
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_informed_train.csv", clear}{p_end}
 {p 8 12 2}{cmd:. local prior : display _dup(5) "10 " _dup(95) "1 "}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x100, nosparse seed(1) chains(4) threads(`threads') name(uninformed) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x100, nosparse seed(1) num_chains(4) threads(`threads') name(uninformed) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store uninformed}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x100, covpriorvec(`prior') nosparse seed(1) chains(4) threads(`threads') name(informed) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x100, cov_prior_vec(`prior') nosparse seed(1) num_chains(4) threads(`threads') name(informed) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store informed}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x100, sparse seed(1) chains(4) threads(`threads') name(sparse) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x100, sparse seed(1) num_chains(4) threads(`threads') name(sparse) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store sparse}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_informed_test.csv", clear}{p_end}
 {p 8 12 2}{cmd:. estimates restore uninformed}{p_end}
 {p 8 12 2}{cmd:. predict yhat_u}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_u}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_u}{p_end}
 {p 8 12 2}{cmd:. display "RMSE, uninformed: " %9.7f r(rmse)}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      500
@@ -1050,7 +1050,7 @@ give the five true covariates ten times the weight of the others and compare the
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 x31 x32 x33 x34 x35 x36 x37 x38 x39 x40 x41 x42 x43 x44 x45 x46 x47 x48 x49 x50 x51 x52 x53 x54 x55 x56 x57 x58 x59 x60 x61 x62 x63 x64 x65 x66 x67 x68 x69 x70 x71 x72 x73 x74 x75 x76 x77 x78 x79 x80 x81 x82 x83 x84 x85 x86 x87 x88 x89 x90 x91 x92 x93 x94 x95 x96 x97 x98 x99 x100
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.695   ESS bulk =      6   ESS tail =     31
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model uninformed is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1075,7 +1075,7 @@ give the five true covariates ten times the weight of the others and compare the
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 x31 x32 x33 x34 x35 x36 x37 x38 x39 x40 x41 x42 x43 x44 x45 x46 x47 x48 x49 x50 x51 x52 x53 x54 x55 x56 x57 x58 x59 x60 x61 x62 x63 x64 x65 x66 x67 x68 x69 x70 x71 x72 x73 x74 x75 x76 x77 x78 x79 x80 x81 x82 x83 x84 x85 x86 x87 x88 x89 x90 x91 x92 x93 x94 x95 x96 x97 x98 x99 x100
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.320   ESS bulk =     10   ESS tail =     83
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model informed is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1100,7 +1100,7 @@ give the five true covariates ten times the weight of the others and compare the
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 x31 x32 x33 x34 x35 x36 x37 x38 x39 x40 x41 x42 x43 x44 x45 x46 x47 x48 x49 x50 x51 x52 x53 x54 x55 x56 x57 x58 x59 x60 x61 x62 x63 x64 x65 x66 x67 x68 x69 x70 x71 x72 x73 x74 x75 x76 x77 x78 x79 x80 x81 x82 x83 x84 x85 x86 x87 x88 x89 x90 x91 x92 x93 x94 x95 x96 x97 x98 x99 x100
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.173   ESS bulk =     16   ESS tail =    173
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model sparse is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1125,7 +1125,7 @@ give the five true covariates ten times the weight of the others and compare the
 
 {p 8 12 2}{cmd:. estimates restore informed}{p_end}
 {p 8 12 2}{cmd:. predict yhat_i}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_i}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_i}{p_end}
 {p 8 12 2}{cmd:. display "RMSE, informed: " %9.7f r(rmse)}{p_end}
 
     Errors of yhat_i for y (500 observations), as R's:
@@ -1141,7 +1141,7 @@ as above are then their prior means:{p_end}
 
 {p 8 12 2}{cmd:. estimates restore sparse}{p_end}
 {p 8 12 2}{cmd:. predict yhat_s}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_s}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_s}{p_end}
 {p 8 12 2}{cmd:. display "RMSE, sparse prior: " %9.7f r(rmse)}{p_end}
 
     Errors of yhat_s for y (500 observations), as R's:
@@ -1152,28 +1152,28 @@ as above are then their prior means:{p_end}
 {pstd}
 In R the posterior means of the weights ({cmd:bart_machine_sparse$fit$split_probs}) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
 and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; the package does not return them. By default the weights of the indicators of a
-factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With {cmd:factororders(30)}, every factor with
+factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With {cmd:factor_orders(30)}, every factor with
 more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two random
 sets of levels, as in flexBART (Deshpande 2025).{p_end}
 
 {pstd}
 {bf:Interaction effect detection.} Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on xⱼ we count the rules on xₖ
 below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models (of 20 trees, with
-{helpb bartmachine_interactions}), they show which interactions the model uses. On the Friedman function with 10 covariates
+{helpb interaction_investigator}), they show which interactions the model uses. On the Friedman function with 10 covariates
 (500 observations, drawn by R with {cmd:set.seed(12)}):{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_interactions_train.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x10, seed(1) chains(4) threads(`threads') name(fr10) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(fr10) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store fr10}{p_end}
-{p 8 12 2}{cmd:. bartmachine_interactions, replicates(25) trees(20) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph interactions, numplot(10)}{p_end}
+{p 8 12 2}{cmd:. interaction_investigator, num_replicates(25) num_trees(20) nolog}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph interactions, num_var_plot(10)}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model fr10 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1201,17 +1201,17 @@ The interaction between x₁ and x₂ is by far the most important one: the mode
 interactions are {it:significant} is not addressed here.{p_end}
 
 {pstd}
-{bf:Interaction constraints.} {cmd:interactionconstraints()} restricts which predictors may interact: groups of predictors, separated by commas. Below splits on predictors of the
+{bf:Interaction constraints.} {cmd:interaction_constraints()} restricts which predictors may interact: groups of predictors, separated by commas. Below splits on predictors of the
 groups, a node may only split on a predictor that shares one group with all of them; predictors in no group are unconstrained. A group of one
 predictor makes its effect additive. In the Friedman function only x₁ and x₂ interact, so we allow that interaction alone, and compare with the
 default model on 1,000 test observations:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine y x1-x10, interactionconstraints(x1 x2, x3, x4, x5) seed(1) chains(4) threads(`threads') name(constrained) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, interaction_constraints(x1 x2, x3, x4, x5) seed(1) num_chains(4) threads(`threads') name(constrained) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store constrained}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_interactions_test.csv", clear}{p_end}
 {p 8 12 2}{cmd:. estimates restore fr10}{p_end}
 {p 8 12 2}{cmd:. predict yhat_d}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_d}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_d}{p_end}
 {p 8 12 2}{cmd:. display "RMSE, default: " %9.7f r(rmse)}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      500
@@ -1219,7 +1219,7 @@ default model on 1,000 test observations:{p_end}
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.115   ESS bulk =     26   ESS tail =    360
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model constrained is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1245,7 +1245,7 @@ default model on 1,000 test observations:{p_end}
 
 {p 8 12 2}{cmd:. estimates restore constrained}{p_end}
 {p 8 12 2}{cmd:. predict yhat_c}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_c}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_c}{p_end}
 {p 8 12 2}{cmd:. display "RMSE, constrained: " %9.7f r(rmse)}{p_end}
 
     Errors of yhat_c for y (1000 observations), as R's:
@@ -1257,19 +1257,19 @@ default model on 1,000 test observations:{p_end}
 The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed prior does.{p_end}
 
 {pstd}
-{bf:Split values from a grid.} By default the value of a splitting rule is drawn from the distinct values of the predictor in the node. With {cmd:numcuts()} it is drawn from a grid of
+{bf:Split values from a grid.} By default the value of a splitting rule is drawn from the distinct values of the predictor in the node. With {cmd:num_cuts()} it is drawn from a grid of
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/heavy_tailed_train.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1 x2 x3, seed(2) chains(4) threads(`threads') name(heavy) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1 x2 x3, seed(2) num_chains(4) threads(`threads') name(heavy) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store heavy}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1 x2 x3, numcuts(100) seed(2) chains(4) threads(`threads') name(grid) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1 x2 x3, num_cuts(100) seed(2) num_chains(4) threads(`threads') name(grid) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store grid}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/heavy_tailed_test.csv", clear}{p_end}
 {p 8 12 2}{cmd:. estimates restore heavy}{p_end}
 {p 8 12 2}{cmd:. predict yhat_h}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_h}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_h}{p_end}
 {p 8 12 2}{cmd:. display "RMSE, default: " %9.5f r(rmse)}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      300
@@ -1277,7 +1277,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     Predictors: x1 x2 x3
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.452   ESS bulk =      8   ESS tail =     42
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model heavy is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1302,7 +1302,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     Predictors: x1 x2 x3
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.061   ESS bulk =     62   ESS tail =    337
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model grid is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1328,7 +1328,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
 
 {p 8 12 2}{cmd:. estimates restore grid}{p_end}
 {p 8 12 2}{cmd:. predict yhat_g}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_g}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_g}{p_end}
 {p 8 12 2}{cmd:. display "RMSE, grid of 100 cuts: " %9.5f r(rmse)}{p_end}
 
     Errors of yhat_g for y (1000 observations), as R's:
@@ -1347,16 +1347,16 @@ responses, heteroskedastic BART and Bayesian causal forests. The package does no
 {pstd}
 {bf:Averaging several models.} The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
 several models averages over such modes. R's {cmd:bartMachineArr} builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 10. {cmd:array(10)} of {cmd:bartmachine} builds the model and R's 9 more, bit for
+model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 10. {cmd:array(10)} of {cmd:bart_machine} builds the model and R's 9 more, bit for
 bit (their names are in {cmd:e(arr)}), and {cmd:predict, average()} averages the predictions as R does, here at the 1,000 test observations of the interaction
 constraints:{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_interactions_train.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x10, array(10) seed(1) chains(4) threads(`threads') name(arr) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, array(10) seed(1) num_chains(4) threads(`threads') name(arr) nolog}{p_end}
 {p 8 12 2}{cmd:. local arr `e(arr)'}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_interactions_test.csv", clear}{p_end}
 {p 8 12 2}{cmd:. predict yhat_arr, average(`arr')}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors y yhat_arr}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_arr}{p_end}
 {p 8 12 2}{cmd:. display "RMSE of the average of the 10 models: " %9.6f r(rmse)}{p_end}
 
     (an array of 10 models, as R's bartMachineArr: arr arr_2 arr_3 arr_4 arr_5 arr_6 arr_7 arr_8 arr_9 arr_10; predict newvar, average(`e(arr)') averages them)
@@ -1366,7 +1366,7 @@ constraints:{p_end}
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model arr is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1394,19 +1394,19 @@ constraints:{p_end}
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.{p_end}
 
 {pstd}
-{bf:Saving models, and sharing them with other languages.} A model is written to a file ({helpb bartmachine_save}) in the engine's own format, which the packages for every language read
+{bf:Saving models, and sharing them with other languages.} A model is written to a file ({helpb bart_machine_save}) in the engine's own format, which the packages for every language read
 alike: R reads it with {cmd:bart_machine_load()}, and a model built here predicts the same in R, Python or Julia.
-{helpb bartmachine_use} loads a model and makes it the current one. The training data are not in the file; {cmd:bartmachine_save} writes
+{helpb bart_machine_load} loads a model and makes it the current one. The training data are not in the file; {cmd:bart_machine_save} writes
 the classes and the roles of the variables in a JSON file beside it. R's example fits {cmd:bartMachine(X, y, seed = 1)} to the Friedman data above and
 saves it; the file written here is R's, byte for byte, so it has R's size, and the model loaded from it predicts R's numbers:{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/friedman_interactions_train.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x10, seed(1) chains(4) threads(`threads') name(demo) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(demo) nolog}{p_end}
 {p 8 12 2}{cmd:. predict yhat_fit in 1/4}{p_end}
 {p 8 12 2}{cmd:. local model "bart_demo.bart"}{p_end}
-{p 8 12 2}{cmd:. bartmachine_save using "`model'", replace}{p_end}
+{p 8 12 2}{cmd:. bart_machine_save using "`model'", replace}{p_end}
 {p 8 12 2}{cmd:. bartmachine_drop demo}{p_end}
-{p 8 12 2}{cmd:. bartmachine_use using "`model'", name(demo)}{p_end}
+{p 8 12 2}{cmd:. bart_machine_load using "`model'", name(demo)}{p_end}
 {p 8 12 2}{cmd:. predict yhat_demo in 1/4}{p_end}
 {p 8 12 2}{cmd:. list yhat_demo in 1/4}{p_end}
 
@@ -1415,7 +1415,7 @@ saves it; the file written here is R's, byte for byte, so it has R's size, and t
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model demo is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1442,7 +1442,7 @@ saves it; the file written here is R's, byte for byte, so it has R's size, and t
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 0
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model demo is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1469,17 +1469,17 @@ saves it; the file written here is R's, byte for byte, so it has R's size, and t
 
 {pstd}
 R's vignette goes on to move this model between languages, through a file of four rows written by R; that example is not repeated here. The commands
-that fit models again ({cmd:bartmachine_cv}, {cmd:bartmachine_permtest}, ...) take the data in memory, so they work with a model that was loaded, given the
+that fit models again ({cmd:k_fold_cv}, {cmd:cov_importance_test}, ...) take the data in memory, so they work with a model that was loaded, given the
 data. A loaded model predicts and gives intervals, and has its draws of σ² and its trees; what it does not have is the record of its sampler (the
 burn-in and the acceptance of the proposals).{p_end}
 
 {pstd}
 {bf:Reproducibility.} {cmd:seed()} makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started from
-the seed, so that with {cmd:chains()} a seeded model is the same for any number of threads, and on every platform:{p_end}
+the seed, so that with {cmd:num_chains()} a seeded model is the same for any number of threads, and on every platform:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine y x1-x10, chains(4) seed(1) threads(4) name(four) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, num_chains(4) seed(1) threads(4) name(four) nolog}{p_end}
 {p 8 12 2}{cmd:. predict p_four}{p_end}
-{p 8 12 2}{cmd:. bartmachine y x1-x10, chains(4) seed(1) threads(1) name(one) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine y x1-x10, num_chains(4) seed(1) threads(1) name(one) nolog}{p_end}
 {p 8 12 2}{cmd:. predict p_one}{p_end}
 {p 8 12 2}{cmd:. count if p_four != p_one}{p_end}
 
@@ -1488,7 +1488,7 @@ the seed, so that with {cmd:chains()} a seeded model is the same for any number 
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model four is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1513,7 +1513,7 @@ the seed, so that with {cmd:chains()} a seeded model is the same for any number 
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model one is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for regression
@@ -1536,8 +1536,8 @@ the seed, so that with {cmd:chains()} a seeded model is the same for any number 
 
 
 {pstd}
-The seed also decides every random step of the commands that use it: the folds of {cmd:bartmachine_cv}, the permutations of {cmd:bartmachine_permtest} and
-{cmd:bartmachine_select}, and the models of {cmd:bartmachine_importance} and {cmd:bartmachine_interactions}. Calling one of them twice gives the same result; to
+The seed also decides every random step of the commands that use it: the folds of {cmd:k_fold_cv}, the permutations of {cmd:cov_importance_test} and
+{cmd:var_selection_by_permute}, and the models of {cmd:investigate_var_importance} and {cmd:interaction_investigator}. Calling one of them twice gives the same result; to
 see how much a result varies, use another seed. Without a seed, models differ from run to run.{p_end}
 
 
@@ -1553,8 +1553,8 @@ repository: they are downloaded from the Rdatasets collection the first time, an
 A model for classification has the same settings except q and ν, as there is no σ². With {cmd:classification}, a response of two values makes a
 classification model; it predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor:
 {cmd:encode} gives "No" the code 1, which {cmd:positive(1)} names. For classification, R's {cmd:bartMachineCV} chooses the hyperparameters by the out-of-fold
-Brier score (the mean squared difference between the predicted probability and the 0/1 outcome; {cmd:loss(brier)}), over m ∈ {c -(}50, 200{c )-}. Since bartMachine
-2.3.0 a model for classification draws k ({cmd:samplek}), so R tries only k = 2, the start of every chain; the models of the folds have four chains here:{p_end}
+Brier score (the mean squared difference between the predicted probability and the 0/1 outcome; {cmd:loss_function(brier)}), over m ∈ {c -(}50, 200{c )-}. Since bartMachine
+2.3.0 a model for classification draws k ({cmd:sample_k}), so R tries only k = 2, the start of every chain; the models of the folds have four chains here:{p_end}
 
 {p 8 12 2}{cmd:. capture mkdir "`data'/downloaded"}{p_end}
 {p 8 12 2}{cmd:. capture confirm file "`data'/downloaded/Pima.te.csv"}{p_end}
@@ -1564,11 +1564,11 @@ Brier score (the mean squared difference between the predicted probability and t
 {p 8 12 2}{cmd:. import delimited using "`data'/downloaded/Pima.te.csv", clear}{p_end}
 {p 8 12 2}{cmd:. drop rownames}{p_end}
 {p 8 12 2}{cmd:. encode type, generate(diabetes)}{p_end}
-{p 8 12 2}{cmd:. bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) chains(4) threads(`threads') nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_cv, kgrid(2) treesgrid(50 200) loss(brier) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) num_chains(4) threads(`threads') nolog}{p_end}
+{p 8 12 2}{cmd:. k_fold_cv, k_cvs(2) num_trees_cvs(50 200) loss_function(brier) nolog}{p_end}
 {p 8 12 2}{cmd:. local best `r(best_options)'}{p_end}
 {p 8 12 2}{cmd:. display "the winner: `best'"}{p_end}
-{p 8 12 2}{cmd:. bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) threads(4) name(pima) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) threads(4) name(pima) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store pima}{p_end}
 
     Bayesian additive regression trees: classification        Number of obs =      332
@@ -1576,7 +1576,7 @@ Brier score (the mean squared difference between the predicted probability and t
     Predictors: npreg glu bp skin bmi ped age
     Trees = 50   draws = 1500   chains = 4   burn-in = 250
     Convergence (number of leaves):  R-hat =  1.065   ESS bulk =     59   ESS tail =    142
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
@@ -1594,9 +1594,9 @@ Brier score (the mean squared difference between the predicted probability and t
     actual Yes       39.000        70.000        0.358
     use errors        0.155         0.125        0.148
     Cross-validation: 2 points of the grid, loss: brier
-        1  k(2) trees(50)                           0.1579962
-        2  k(2) trees(200)                          0.1577152  <- smallest
-    the winner: k(2) trees(200)
+        1  k(2) num_trees(50)                           0.1579962
+        2  k(2) num_trees(200)                          0.1577152  <- smallest
+    the winner: k(2) num_trees(200)
     
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
@@ -1626,7 +1626,7 @@ With k drawn in every model, the grid compares only the numbers of trees: 50 tre
 
 {pstd}
 R's summary of a classification model gives the split R̂ of the number of leaves (there is no σ²) and the confusion matrix of the training data, with
-the error rates of the rows and of the columns. {cmd:bartmachine_errors} makes the same counts of other predictions (the out-of-fold ones below):{p_end}
+the error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} makes the same counts of other predictions (the out-of-fold ones below):{p_end}
 
 {p 8 12 2}{cmd:. estimates restore pima}{p_end}
 {p 8 12 2}{cmd:. bartmachine}{p_end}
@@ -1657,18 +1657,18 @@ the error rates of the rows and of the columns. {cmd:bartmachine_errors} makes t
 {pstd}
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings ({cmd:bartMachine(X, y, prob_rule_class = 0.7, seed = 1)}); the
-threshold does not change the model, only its labels ({cmd:probrule(0.7)}):{p_end}
+threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}):{p_end}
 
-{p 8 12 2}{cmd:. bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) threads(4) name(pima07) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) threads(4) name(pima07) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store pima07}{p_end}
-{p 8 12 2}{cmd:. bartmachine, probrule(0.7)}{p_end}
+{p 8 12 2}{cmd:. bart_machine, prob_rule_class(0.7)}{p_end}
 
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
     Predictors: npreg glu bp skin bmi ped age
     Trees = 50   draws = 1500   chains = 4   burn-in = 250
     Convergence (number of leaves):  R-hat =  1.065   ESS bulk =     59   ESS tail =    142
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
@@ -1691,7 +1691,7 @@ threshold does not change the model, only its labels ({cmd:probrule(0.7)}):{p_en
     Predictors: npreg glu bp skin bmi ped age
     Trees = 50   draws = 1500   chains = 4   burn-in = 250
     Convergence (number of leaves):  R-hat =  1.065   ESS bulk =     59   ESS tail =    142
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
@@ -1715,8 +1715,8 @@ This lowers the error for "Yes" to 12%, at the expense of more errors for "No". 
 problem. Out-of-sample statistics, from 10-fold cross-validation:{p_end}
 
 {p 8 12 2}{cmd:. estimates restore pima07}{p_end}
-{p 8 12 2}{cmd:. bartmachine_cv, folds(10) loss(brier) chains(4) generate(oofp) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors diabetes oofp1, classification positive(1)}{p_end}
+{p 8 12 2}{cmd:. k_fold_cv, k_folds(10) loss_function(brier) num_chains(4) generate(oofp) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_predict_for_test_data diabetes oofp1, classification positive(1)}{p_end}
 {p 8 12 2}{cmd:. matrix list r(counts)}{p_end}
 
     Cross-validation: 1 point of the grid, loss: brier
@@ -1753,7 +1753,7 @@ Probabilities of "No" and class labels:{p_end}
 In the permutation tests of {it:Variable effects}, the share of misclassified rows takes the place of the pseudo-R², and the p value is the share of
 samples, again counting the model itself, with a {it:lower or equal} error. For {cmd:age}:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_permtest age, nolog}{p_end}
+{p 8 12 2}{cmd:. cov_importance_test age, nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
 
     Permutation test of age
@@ -1765,7 +1765,7 @@ samples, again counting the model itself, with a {it:lower or equal} error. For 
 Its p-value is about 0.01, so its effect is significant at the 5% level. Partial dependence is on the probit scale of the probability of "No", which
 falls with glucose roughly linearly:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine_pd glu}{p_end}
+{p 8 12 2}{cmd:. pd_plot glu}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph pd}{p_end}
 
     Partial dependence on glu: posterior mean and 95% credible interval
@@ -1796,7 +1796,7 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 
 {pstd}
 R's vignette then shows a model of three classes, the {cmd:iris} data of R, which are not among the data of this vignette; the package has multiclass
-classification ({cmd:classification} with a response of three or more values, and {cmd:method()} as R's {cmd:multiclass_method}), but this example is left out.{p_end}
+classification ({cmd:classification} with a response of three or more values, and {cmd:multiclass_method()} as R's {cmd:multiclass_method}), but this example is left out.{p_end}
 
 
 {marker wrappers}{...}
@@ -1805,9 +1805,9 @@ classification ({cmd:classification} with a response of three or more values, an
 {pstd}
 bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
 and responses with many zeros. Each derives data from the user's, fits one or more ordinary BART models to them and summarizes their posterior draws,
-all in the C++ engine. In Stata they are {helpb bartmachine_causal}, {helpb bartmachine_survival},
-{helpb bartmachine_competing_risks} and {helpb bartmachine_hurdle}, with {cmd:predict} after them; they
-take the options of {helpb bartmachine} ({cmd:trees()}, {cmd:samples()}, {cmd:seed()}, ...) for every forest, and {cmd:chains(4)} stands for R's 4
+all in the C++ engine. In Stata they are {helpb bart_machine_causal}, {helpb bart_machine_survival},
+{helpb bart_machine_competing_risks} and {helpb bart_machine_hurdle}, with {cmd:predict} after them; they
+take the options of {helpb bart_machine} ({cmd:num_trees()}, {cmd:num_samples()}, {cmd:seed()}, ...) for every forest, and {cmd:num_chains(4)} stands for R's 4
 cores. R draws the data of its examples with its random numbers; the repository has them as CSV files.{p_end}
 
 {pstd}
@@ -1825,7 +1825,7 @@ and one for the propensity score; the effects are differences of the outcome's p
 propensity score is far from those of the other group are flagged (the rule "sd"):{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/causal.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine_causal y z x1 x2, seed(1) chains(4) threads(`threads') name(causal) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine_causal y z x1 x2, seed(1) num_chains(4) threads(`threads') name(causal) nolog}{p_end}
 {p 8 12 2}{cmd:. display "n = " e(N) " (" e(num_treated) " treated); overlap rule sd flags " e(num_flagged) " units"}{p_end}
 
     BART: causal                     Number of obs =      500
@@ -1854,8 +1854,8 @@ table:{p_end}
 
 {pstd}
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
-its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause ({cmd:overlaprule(sd)} or {cmd:overlaprule(chisq)}), and are
-left out of the averages with {cmd:excludeflagged}.{p_end}
+its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause ({cmd:overlap_rule(sd)} or {cmd:overlap_rule(chisq)}), and are
+left out of the averages with {cmd:exclude_flagged}.{p_end}
 
 {pstd}
 {bf:Survival times.} Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid t₁ < … < t_K.
@@ -1866,8 +1866,8 @@ hazards, and every posterior draw of f gives one of the survival function S(tⱼ
 {pstd}
 The survival times of 227 patients with advanced lung cancer, {cmd:lung} of the R package survival, which is under the LGPL, so it is downloaded like
 {cmd:Pima.te}; as in R, the rows with a missing value in the five columns used are left out, and the event is {cmd:status == 2}. The model is a discrete-time
-probit model on a grid of 20 times ({cmd:timepoints(20)}), with the time as a covariate. {cmd:predict} gives the survival probability at a time of the grid
-({cmd:survival(#)}), the median survival time and the restricted mean survival time (RMST) up to a horizon ({cmd:horizon()}) with its credible interval. R's
+probit model on a grid of 20 times ({cmd:num_time_points(20)}), with the time as a covariate. {cmd:predict} gives the survival probability at a time of the grid
+({cmd:survival(#)}), the median survival time and the restricted mean survival time (RMST) up to a horizon ({cmd:rmst_horizon()}) with its credible interval. R's
 hazard ratio of two sets of rows, the standard deviation of the RMST and the interval of the median are not offered by {cmd:predict}; the Python package
 bartmachine has them.{p_end}
 
@@ -1882,7 +1882,7 @@ bartmachine has them.{p_end}
 {p 8 12 2}{cmd:. drop if nmiss > 0}{p_end}
 {p 8 12 2}{cmd:. drop nmiss}{p_end}
 {p 8 12 2}{cmd:. generate died = status == 2}{p_end}
-{p 8 12 2}{cmd:. bartmachine_survival time died age sex phecog, timepoints(20) seed(1) chains(4) threads(`threads') name(surv) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) num_chains(4) threads(`threads') name(surv) nolog}{p_end}
 {p 8 12 2}{cmd:. matrix list e(times)}{p_end}
 {p 8 12 2}{cmd:. preserve}{p_end}
 {p 8 12 2}{cmd:. drop if _n > 2}{p_end}
@@ -1920,8 +1920,8 @@ The first row is a man, the second a woman, both 62 years old with ECOG score 1.
 {pstd}
 The restricted mean survival time up to 365 days, the expected days alive in the first year, with its credible interval:{p_end}
 
-{p 8 12 2}{cmd:. predict rmst, rmst horizon(365)}{p_end}
-{p 8 12 2}{cmd:. predict rmst_lo rmst_hi, credible horizon(365)}{p_end}
+{p 8 12 2}{cmd:. predict rmst, rmst rmst_horizon(365)}{p_end}
+{p 8 12 2}{cmd:. predict rmst_lo rmst_hi, credible rmst_horizon(365)}{p_end}
 {p 8 12 2}{cmd:. list rmst rmst_lo rmst_hi}{p_end}
 
                    rmst       rmst_lo       rmst_hi
@@ -1941,7 +1941,7 @@ grid of 15 times:{p_end}
 
 {p 8 12 2}{cmd:. restore}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/competing_risks.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine_competing_risks time cause x1 x2, timepoints(15) seed(1) chains(4) threads(`threads') name(risks) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog}{p_end}
 {p 8 12 2}{cmd:. matrix list e(times)}{p_end}
 
     BART: competing_risks                     Number of obs =      400
@@ -1967,7 +1967,7 @@ zero with probability 1 - p(x) and log-normal otherwise.{p_end}
 500 rows whose response is 0 with a probability that falls with x₁ (drawn by R with {cmd:set.seed(4)}), predicted at x₁ = 0.1 and 0.9 with x₂ = 0.5:{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/hurdle.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine_hurdle y x1 x2, seed(1) chains(4) threads(`threads') name(hurdle) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine_hurdle y x1 x2, seed(1) num_chains(4) threads(`threads') name(hurdle) nolog}{p_end}
 {p 8 12 2}{cmd:. drop if _n > 2}{p_end}
 {p 8 12 2}{cmd:. replace x1 = cond(_n == 1, 0.1, 0.9)}{p_end}
 {p 8 12 2}{cmd:. replace x2 = 0.5}{p_end}
@@ -1991,19 +1991,19 @@ for both rows. The probability of a zero ({cmd:probzero}) falls from 0.741 to 0.
 
 {pstd}
 {bf:Prior weights, constraints and missing values.} The models add columns after the covariates: {cmd:treatment} and {cmd:propensity_score}, or {cmd:time}. A prior vector with a weight per column of the covariates
-gives the added columns weight 1. An added column that no group of {cmd:interactionconstraints()} names joins every group, so it interacts with every
+gives the added columns weight 1. An added column that no group of {cmd:interaction_constraints()} names joins every group, so it interacts with every
 covariate: by default the treatment effect can vary with the covariates and the hazard with time. A group may also name an added column, which then
 belongs to the groups that name it only. Missing values in the covariates are handled by the trees as in plain models (Kapelner and Bleich 2015), in
 the propensity model and the person-time records too.{p_end}
 
 {pstd}
-The options of the forests apply to every forest of a model: missing values in the covariates ({cmd:usemissing}, {cmd:missingindicators}), prior weights
-({cmd:covpriorvec()}) and interaction constraints, which may name the columns that the model adds (here {cmd:propensity_score} and {cmd:treatment}). 500 rows with
+The options of the forests apply to every forest of a model: missing values in the covariates ({cmd:use_missing_data}, {cmd:missing_indicators}), prior weights
+({cmd:cov_prior_vec()}) and interaction constraints, which may name the columns that the model adds (here {cmd:propensity_score} and {cmd:treatment}). 500 rows with
 a constant effect of 1.5, of which a quarter miss x₂ (drawn by R with {cmd:set.seed(5)}); with the treatment in a group of its own, the effect cannot
 depend on the covariates:{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/wrapper_options.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine_causal y z x1 x2, usemissing interactionconstraints(x1 x2 propensity_score, treatment) seed(1) chains(4) threads(`threads') name(options) nolog}{p_end}
+{p 8 12 2}{cmd:. bart_machine_causal y z x1 x2, use_missing_data interaction_constraints(x1 x2 propensity_score, treatment) seed(1) num_chains(4) threads(`threads') name(options) nolog}{p_end}
 
     BART: causal                     Number of obs =      500
     Forests: outcome propensity   trees = 50   draws = 1000

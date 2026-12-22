@@ -6,7 +6,8 @@ use crate::error::{invalid, Error, Result};
 use crate::model::{bytes_of, some_text, text_of};
 use crate::options::RawOptions;
 use crate::wrappers::{Kind, NamedArray, Results};
-use crate::{AnyModel, Matrix, Options, PermutationTest, Run, Table, TrainingColumn};
+use crate::plot::Figure;
+use crate::{AnyModel, CountType, Matrix, Options, PermutationTest, Run, Table, TrainingColumn};
 use bartmachine_sys as ffi;
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -47,7 +48,7 @@ impl MulticlassMethod {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct MulticlassOptions {
-    pub method: MulticlassMethod,
+    pub multiclass_method: MulticlassMethod,
     /// Sequential: the classes in the order of the binary models (all of them, or all but the last); `None`: their sorted order
     pub class_order: Option<Vec<String>>,
     /// Probit: the class whose utility is 0; `None`: the last
@@ -72,7 +73,7 @@ impl Default for MulticlassOptions {
     fn default() -> Self {
         let m = raw_default();
         MulticlassOptions {
-            method: MulticlassMethod::from_code(m.method),
+            multiclass_method: MulticlassMethod::from_code(m.method),
             class_order: None,
             reference_class: None,
             gamma_variance: m.gamma_variance,
@@ -89,8 +90,8 @@ impl MulticlassOptions {
         MulticlassOptions::default()
     }
     #[must_use]
-    pub fn method(mut self, method: MulticlassMethod) -> Self {
-        self.method = method;
+    pub fn multiclass_method(mut self, method: MulticlassMethod) -> Self {
+        self.multiclass_method = method;
         self
     }
     #[must_use]
@@ -171,7 +172,7 @@ pub(crate) struct RawMulticlassOptions {
 impl RawMulticlassOptions {
     pub fn new(multiclass: &MulticlassOptions, classes: &[String]) -> Result<Self> {
         let mut m = raw_default();
-        m.method = multiclass.method.code();
+        m.method = multiclass.multiclass_method.code();
         let order = match &multiclass.class_order {
             Some(order) => order.iter().map(|c| code_of(classes, c)).collect::<Result<Vec<i32>>>()?,
             None => Vec::new(),
@@ -205,36 +206,36 @@ fn code_of(classes: &[String], label: &str) -> Result<i32> {
 
 impl Options {
     /// A model of a response of three or more classes (any labels; their codes follow the order of their bytes)
-    pub fn fit_multiclass<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
-        self.run().fit_multiclass(data, labels, multiclass)
+    pub fn bart_machine_multiclass<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
+        self.run().bart_machine_multiclass(data, labels, multiclass)
     }
 
     /// A model of class labels, as R's `bartMachine()` makes one: a classification [`Model`](crate::Model) for two classes, a
     /// [`MulticlassModel`] with the default [`MulticlassOptions`] for more
-    pub fn fit_classes<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S]) -> Result<AnyModel> {
+    pub fn bart_machine_classes<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S]) -> Result<AnyModel> {
         let different: BTreeSet<&str> = labels.iter().map(AsRef::as_ref).collect();
         if different.len() > 2 {
-            return Ok(AnyModel::Multiclass(self.fit_multiclass(data, labels, &MulticlassOptions::new())?));
+            return Ok(AnyModel::Multiclass(self.bart_machine_multiclass(data, labels, &MulticlassOptions::new())?));
         }
-        Ok(AnyModel::Plain(self.fit(data, crate::Response::classes(labels)?)?))
+        Ok(AnyModel::Plain(self.bart_machine(data, crate::Response::classes(labels)?)?))
     }
 
-    /// [`permutation_test`](Options::permutation_test) for a response of three or more classes (R's `cov_importance_test()` of a multiclass model): the fits
+    /// [`cov_importance_test`](Options::cov_importance_test) for a response of three or more classes (R's `cov_importance_test()` of a multiclass model): the fits
     /// are in-sample multiclass Brier scores, so the smaller the better. R has no early stop here. The sequential method reports its progress only at the end.
-    pub fn multiclass_permutation_test<S: AsRef<str>>(
+    pub fn cov_importance_test_multiclass<S: AsRef<str>>(
         &self,
         data: &Table<'_>,
         labels: &[S],
         multiclass: &MulticlassOptions,
-        columns: &[&str],
+        covariates: &[&str],
         num_permutations: usize,
     ) -> Result<PermutationTest> {
-        self.run().multiclass_permutation_test(data, labels, multiclass, columns, num_permutations)
+        self.run().cov_importance_test_multiclass(data, labels, multiclass, covariates, num_permutations)
     }
 }
 
 impl Run<'_> {
-    pub fn fit_multiclass<S: AsRef<str>>(&mut self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
+    pub fn bart_machine_multiclass<S: AsRef<str>>(&mut self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
         let classes = RawClasses::new(data, labels)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, false)?;
@@ -262,19 +263,19 @@ impl Run<'_> {
         Ok(model)
     }
 
-    pub fn multiclass_permutation_test<S: AsRef<str>>(
+    pub fn cov_importance_test_multiclass<S: AsRef<str>>(
         &mut self,
         data: &Table<'_>,
         labels: &[S],
         multiclass: &MulticlassOptions,
-        columns: &[&str],
+        covariates: &[&str],
         num_permutations: usize,
     ) -> Result<PermutationTest> {
         let classes = RawClasses::new(data, labels)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, false)?;
         let m = RawMulticlassOptions::new(multiclass, &classes.classes)?;
-        let columns = columns.iter().map(|name| data.position(name)).collect::<Result<Vec<i32>>>()?;
+        let columns = covariates.iter().map(|name| data.position(name)).collect::<Result<Vec<i32>>>()?;
         let n = int("num_permutations", num_permutations)?;
         let mut test = PermutationTest { fit: 0.0, permuted_fits: vec![0.0; num_permutations], p_value: 0.0 };
         with_progress(&mut self.progress, |progress, user| unsafe {
@@ -300,7 +301,30 @@ impl Run<'_> {
     }
 }
 
-/// How much the forests of a multiclass model use every feature, of [`MulticlassModel::var_importance`]
+/// What [`MulticlassModel::pd_plot`] gives
+#[derive(Debug)]
+pub struct MulticlassPartialDependence {
+    /// Those that the feature was set to
+    pub values: Vec<f64>,
+    /// The average probabilities over the rows: dimensions values x draws x classes, the value fastest
+    pub averages: NamedArray,
+    /// R's plot of them, a panel per class, if it was asked for
+    pub figure: Option<Figure>,
+}
+
+/// The predictions for data whose classes are known, and their errors: what [`MulticlassModel::bart_predict_for_test_data`] gives
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MulticlassTestPredictions {
+    /// The predicted classes
+    pub y_hat: Vec<String>,
+    /// Their probabilities: a row per row of the data, a column per class
+    pub p_hat: Matrix<f64>,
+    /// Those that [`MulticlassModel::errors`] gives: `counts`, `misclassified`, `brier`, `log_loss`
+    pub errors: Results,
+}
+
+/// How much the forests of a multiclass model use every feature, of [`MulticlassModel::investigate_var_importance`]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MulticlassImportance {
     /// In the order of [`MulticlassModel::feature_names`]
@@ -361,11 +385,8 @@ impl MulticlassModel {
     }
 
     /// Writes the model (version 3 of the model file, with the class labels), which R's `bart_machine_load()` reads too
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+    pub fn bart_machine_save(&self, path: impl AsRef<Path>) -> Result<()> {
         Ok(std::fs::write(path, self.to_bytes()?)?)
-    }
-    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        MulticlassModel::from_bytes(&std::fs::read(path)?)
     }
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         bytes_of(|buffer, size| unsafe { ffi::bart_multiclass_serialize(self.raw(), buffer, size) })
@@ -458,7 +479,7 @@ impl MulticlassModel {
 
     /// The posterior mean of every class probability: a row per row of `data`, a column per class (in the order of
     /// [`class_labels`](MulticlassModel::class_labels))
-    pub fn probabilities(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
+    pub fn predict(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
         self.warn_of(data)?;
         let t = RawTable::new(data)?;
         let (n, k) = (data.num_rows(), self.num_classes());
@@ -467,7 +488,7 @@ impl MulticlassModel {
         Ok(Matrix::from_columns(n, k, mean))
     }
     /// Every posterior draw of the class probabilities: dimensions rows x draws x classes, the row fastest
-    pub fn probability_draws(&self, data: &Table<'_>) -> Result<NamedArray> {
+    pub fn bart_machine_get_posterior(&self, data: &Table<'_>) -> Result<NamedArray> {
         self.warn_of(data)?;
         let t = RawTable::new(data)?;
         let (n, s, k) = (data.num_rows(), self.num_samples(), self.num_classes());
@@ -476,7 +497,7 @@ impl MulticlassModel {
         Ok(NamedArray { name: "draws".into(), dims: vec![n, s, k], values: draws })
     }
     /// The central intervals of every class probability: dimensions rows x 2 (lower, upper) x classes
-    pub fn credible_intervals(&self, data: &Table<'_>, conf_level: f64) -> Result<NamedArray> {
+    pub fn calc_credible_intervals(&self, data: &Table<'_>, conf_level: f64) -> Result<NamedArray> {
         self.warn_of(data)?;
         let t = RawTable::new(data)?;
         let (n, k) = (data.num_rows(), self.num_classes());
@@ -485,16 +506,27 @@ impl MulticlassModel {
         Ok(NamedArray { name: "credible_intervals".into(), dims: vec![n, 2, k], values: out })
     }
     /// The class of every row with the largest probability
-    pub fn predict_classes(&self, data: &Table<'_>) -> Result<Vec<String>> {
-        let p = self.probabilities(data)?;
+    pub fn predict_class(&self, data: &Table<'_>) -> Result<Vec<String>> {
+        Ok(self.most_probable(&self.predict(data)?))
+    }
+    fn most_probable(&self, p: &Matrix<f64>) -> Vec<String> {
         let labels = self.class_labels();
-        Ok((0..p.num_rows())
+        (0..p.num_rows())
             .map(|i| {
                 let row: Vec<f64> = p.row(i).copied().collect();
                 let best = (0..row.len()).fold(0, |b, k| if row[k] > row[b] { k } else { b });
                 labels[best].clone()
             })
-            .collect())
+            .collect()
+    }
+    /// R's `bart_predict_for_test_data()`: predicts at the rows of `new_data`, compares with their classes `new_y` and gives both
+    pub fn bart_predict_for_test_data<S: AsRef<str>>(&self, new_data: &Table<'_>, new_y: &[S]) -> Result<MulticlassTestPredictions> {
+        if new_y.len() != new_data.num_rows() {
+            return invalid(format!("new_y has {} rows and the data have {}", new_y.len(), new_data.num_rows()));
+        }
+        let p_hat = self.predict(new_data)?;
+        let errors = self.errors(new_y, &p_hat)?;
+        Ok(MulticlassTestPredictions { y_hat: self.most_probable(&p_hat), p_hat, errors })
     }
     /// R's `summary()` (and `print()`) of the model, line for line: the method, the order of the classes or the reference class and the mean
     /// covariance of the utilities, the size of the training data, the build and the in-sample confusion matrix. A loaded model, as in R, has no
@@ -502,10 +534,18 @@ impl MulticlassModel {
     pub fn summary(&self) -> Result<String> {
         text_of(|buffer, size| unsafe { ffi::bart_multiclass_summary(self.raw(), buffer, size) })
     }
-    /// Partial dependence (R's `pd_plot()`): the averages over the rows of `data` of the class probabilities when `feature` (one of
-    /// [`feature_names`](MulticlassModel::feature_names)) has each of `values`. Dimensions values x draws x classes, the value fastest;
-    /// [`plot::multiclass_partial_dependence`](crate::plot::multiclass_partial_dependence) draws them.
-    pub fn partial_dependence(&self, data: &Table<'_>, feature: &str, values: &[f64]) -> Result<NamedArray> {
+    /// R's `pd_plot()`: the averages over the rows of `data` of the class probabilities when the feature `j` (one of
+    /// [`feature_names`](MulticlassModel::feature_names)) has each of `values`. `plot` also draws them, with credible intervals of the probability `conf_level`,
+    /// as R does.
+    pub fn pd_plot(&self, data: &Table<'_>, j: &str, values: &[f64], conf_level: f64, plot: bool) -> Result<MulticlassPartialDependence> {
+        let averages = self.partial_dependence(data, j, values)?;
+        let figure = match plot {
+            true => Some(crate::plot::multiclass_partial_dependence(values, &averages, &self.class_labels(), conf_level, j)?),
+            false => None,
+        };
+        Ok(MulticlassPartialDependence { values: values.to_vec(), averages, figure })
+    }
+    fn partial_dependence(&self, data: &Table<'_>, feature: &str, values: &[f64]) -> Result<NamedArray> {
         let Some(j) = self.feature_names().iter().position(|name| name == feature) else {
             return invalid(format!("the model has no feature \"{feature}\""));
         };
@@ -516,11 +556,11 @@ impl MulticlassModel {
         check(unsafe { ffi::bart_multiclass_partial_dependence(self.raw(), t.as_ptr(), j as i32, values.as_ptr(), n, threads, out.as_mut_ptr()) })?;
         Ok(NamedArray { name: "partial_dependence".into(), dims, values: out })
     }
-    /// The share of every feature among the splits of every forest, or with `count_trees` among the uses by its trees (R's `investigate_var_importance()` of a
+    /// The share of every feature among the splits of every forest, or with [`CountType::Trees`] among the uses by its trees (R's `investigate_var_importance()` of a
     /// multiclass model, which fits no other models). A loaded model has it too.
-    pub fn var_importance(&self, count_trees: bool) -> Result<MulticlassImportance> {
+    pub fn investigate_var_importance(&self, count_type: CountType) -> Result<MulticlassImportance> {
         let mut out = std::ptr::null_mut();
-        check(unsafe { ffi::bart_multiclass_inclusion(self.raw(), count_trees.into(), &mut out) })?;
+        check(unsafe { ffi::bart_multiclass_inclusion(self.raw(), count_type.flag(), &mut out) })?;
         let r = Results::take_raw(out);
         let labels = self.class_labels();
         let later = if self.method() == MulticlassMethod::Sequential { " vs later" } else { "" };

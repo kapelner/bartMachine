@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The settings of {@link Bart#fitCv}, R's arguments of {@code bartMachineCV()} besides those of the model. What is not given has the engine's default,
+ * The settings of {@link Bart#bartMachineClassesCV}, R's arguments of {@code bartMachineCV()} besides those of the model. What is not given has the engine's default,
  * which is R's. The engine checks them.
  */
 public final class CvOptions {
@@ -172,11 +172,11 @@ public final class CvOptions {
         /**
          * The number of random folds, which follow from the seed (5).
          *
-         * @param numFolds at least 2
+         * @param kFolds at least 2
          * @return this builder
          */
-        public Builder numFolds(int numFolds) {
-            values.set(JAVA_INT, at("num_folds"), numFolds);
+        public Builder kFolds(int kFolds) {
+            values.set(JAVA_INT, at("num_folds"), kFolds);
             folds = null;
             return this;
         }
@@ -184,33 +184,33 @@ public final class CvOptions {
         /**
          * Given folds.
          *
-         * @param folds the fold of every row, from 0 to the number of folds - 1
+         * @param foldsVec the fold of every row, from 0 to the number of folds - 1
          * @return this builder
          */
-        public Builder folds(int... folds) {
-            this.folds = folds.clone();
+        public Builder foldsVec(int... foldsVec) {
+            folds = foldsVec.clone();
             return this;
         }
 
         /**
          * The error to minimize, for classification.
          *
-         * @param loss the kind of error
+         * @param lossFunction the kind of error
          * @return this builder
          */
-        public Builder loss(Loss loss) {
-            values.set(JAVA_INT, at("loss"), loss.ordinal());
+        public Builder lossFunction(Loss lossFunction) {
+            values.set(JAVA_INT, at("loss"), lossFunction.ordinal());
             return this;
         }
 
         /**
          * The probability above which the positive class is predicted, for the misclassification error (0.5).
          *
-         * @param probRule between 0 and 1
+         * @param probRuleClass between 0 and 1
          * @return this builder
          */
-        public Builder probRule(double probRule) {
-            values.set(JAVA_DOUBLE, at("prob_rule"), probRule);
+        public Builder probRuleClass(double probRuleClass) {
+            values.set(JAVA_DOUBLE, at("prob_rule"), probRuleClass);
             return this;
         }
 

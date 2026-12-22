@@ -166,7 +166,7 @@ module BartMachine
 
     # Sums or means of the rows (of_rows) or the columns of a matrix (an Array of rows; a vector, an Array of numbers, is one column), by the engine in
     # plain double arithmetic and index order: R's averages bit for bit. skip_nan: leave NaN and nil out of the sums and counts (none left: a mean is NaN, a sum 0).
-    # Internal: what the package averages as R does (the mean shares of var_importance; the vignette's averages).
+    # Internal: what the package averages as R does (the mean shares of investigate_var_importance; the vignette's averages).
     def reduce(x, of_rows:, mean:, skip_nan: false)
       rows = x.to_a.map { |row| row.is_a?(Array) ? row : [row] }
       raise ArgumentError, "the rows of the matrix have different lengths" if rows.map(&:size).uniq.size > 1

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine\Tests;
 
+use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\DataTable;
-use Kapelner\BartMachine\Model;
 use Kapelner\BartMachine\Options;
 use PHPUnit\Framework\TestCase;
 
@@ -91,7 +91,7 @@ final class PreloadTest extends TestCase
             self::assertSame('preload', $answer['ffi.enable']);
             $x = array_map(static fn (int $i): float => $i / 40, range(1, 40));
             $data = DataTable::fromColumns(['x' => $x, 'group' => array_map(static fn (int $i): string => $i % 2 ? 'a' : 'b', range(1, 40))]);
-            $here = Model::fit($data, $x, new Options(numTrees: 5, numBurnIn: 20, numSamples: 20, numChains: 1, seed: 1));
+            $here = Bart::bartMachine($data, $x, new Options(numTrees: 5, numBurnIn: 20, numSamples: 20, numChains: 1, seed: 1));
             self::assertSame($here->predict($data), $answer['predictions']);
             self::assertSame(hash('sha256', $here->toBytes()), $answer['sha256']);
             self::assertSame($query !== '', $answer['calls'] > 0);

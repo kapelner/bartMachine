@@ -73,9 +73,9 @@ type ClassificationErrors struct {
 }
 
 // ErrorsOfClassification returns the errors of prob, the probabilities of the first class, for y, 1 for a row of the first class and 0 for the
-// second; a row is predicted to be of the first class when its probability is above probRule. As R's confusion matrices, Brier score and log
+// second; a row is predicted to be of the first class when its probability is above probRuleClass. As R's confusion matrices, Brier score and log
 // loss, bit for bit.
-func ErrorsOfClassification(y, prob []float64, probRule float64) (ClassificationErrors, error) {
+func ErrorsOfClassification(y, prob []float64, probRuleClass float64) (ClassificationErrors, error) {
 	if len(y) != len(prob) {
 		return ClassificationErrors{}, invalid("there are %d responses and %d probabilities", len(y), len(prob))
 	}
@@ -85,7 +85,7 @@ func ErrorsOfClassification(y, prob []float64, probRule float64) (Classification
 	}
 	counts, out := make([]int32, 4), make([]float64, 3)
 	err = run(context.Background(), func(s *session) error {
-		return s.check(C.bart_classification_errors(s.numbers(y), s.numbers(prob), n, C.double(probRule), s.integers(counts), s.numbers(out)))
+		return s.check(C.bart_classification_errors(s.numbers(y), s.numbers(prob), n, C.double(probRuleClass), s.integers(counts), s.numbers(out)))
 	})
 	return ClassificationErrors{Counts: [2][2]int{{int(counts[0]), int(counts[1])}, {int(counts[2]), int(counts[3])}}, Misclassified: out[0], Brier: out[1],
 		LogLoss: out[2]}, err

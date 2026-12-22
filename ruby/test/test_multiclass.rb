@@ -35,7 +35,7 @@ class TestMulticlass < Minitest::Test
   end
 
   def fit(method, num_threads: 1, **extra)
-    BartMachine.fit_multiclass(X, Y, method: method, num_threads: num_threads, **method_options(method), **COMMON, **extra)
+    BartMachine.bart_machine_multiclass(X, Y, multiclass_method: method, num_threads: num_threads, **method_options(method), **COMMON, **extra)
   end
 
   def expected(method)
@@ -70,11 +70,11 @@ class TestMulticlass < Minitest::Test
       model = fit(method)
       assert_equal mask.call(File.read(File.join(FOLDER, "summary_#{method}_fit.txt"))), mask.call(model.summary)
       assert_equal model.summary, model.to_s
-      assert_equal File.read(File.join(FOLDER, "summary_#{method}_loaded.txt")), BartMachine.load(File.join(FOLDER, "#{method}.bart")).summary
+      assert_equal File.read(File.join(FOLDER, "summary_#{method}_loaded.txt")), BartMachine.bart_machine_load(File.join(FOLDER, "#{method}.bart")).summary
     end
 
     define_method("test_loading_#{method}_gives_every_number_of_the_reference") do
-      model = BartMachine.load(File.join(FOLDER, "#{method}.bart"))
+      model = BartMachine.bart_machine_load(File.join(FOLDER, "#{method}.bart"))
       assert_instance_of BartMachine::MulticlassModel, model
       assert_equal [method, "multiclass_#{method}"], [model.method_name, model.kind]
       assert_equal Y.uniq.sort, model.classes
@@ -82,8 +82,8 @@ class TestMulticlass < Minitest::Test
       want = expected(method)
       [1, 4].each do |threads|
         assert_equal want["probabilities.mean"], flat(model.predict(FIRST, num_threads: threads))
-        assert_equal want["probabilities.draws"], flat3(model.posterior(FIRST, num_threads: threads))
-        assert_equal want["credible_intervals"], flat3(model.credible_intervals(FIRST, conf_level: 0.95, num_threads: threads))
+        assert_equal want["probabilities.draws"], flat3(model.bart_machine_get_posterior(FIRST, num_threads: threads))
+        assert_equal want["credible_intervals"], flat3(model.calc_credible_intervals(FIRST, conf_level: 0.95, num_threads: threads))
       end
     end
   end
@@ -97,34 +97,36 @@ class TestMulticlass < Minitest::Test
     assert(model.predict_class(FIRST).all? { |l| model.classes.include?(l) })
     errors = model.errors(Y.first(10), model.predict(FIRST))
     assert_equal 10, errors["counts"].flatten.sum
+    r = model.bart_predict_for_test_data(FIRST, Y.first(10))
+    assert_equal [model.predict_class(FIRST), model.predict(FIRST), errors], [r["y_hat"], r["p_hat"], r.except("y_hat", "p_hat")]
     copy = Marshal.load(Marshal.dump(model))
     assert_equal [model.to_bytes, model.classes], [copy.to_bytes, copy.classes]
     assert_match(/3 classes/, model.inspect)
     Tempfile.create("m") do |f|
-      model.save(f.path)
-      assert_equal model.to_bytes, BartMachine::MulticlassModel.load(f.path).to_bytes
+      model.bart_machine_save(f.path)
+      assert_equal model.to_bytes, BartMachine::MulticlassModel.from_bytes(File.binread(f.path)).to_bytes
     end
   end
 
   def test_fit_makes_a_multiclass_model_for_three_classes
-    model = BartMachine.fit(X, Y, num_threads: 1, **COMMON)
+    model = BartMachine.bart_machine(X, Y, num_threads: 1, **COMMON)
     assert_instance_of BartMachine::MulticlassModel, model
     assert_equal "probit_independent", model.method_name
     assert_equal File.binread(File.join(FOLDER, "probit_independent.bart")), model.to_bytes
-    numbers = BartMachine.fit(X, Y.map { |v| { "hi" => 3, "lo" => 1, "mid" => 2 }[v] }, classification: true, num_threads: 1, **COMMON, num_samples: 20)
+    numbers = BartMachine.bart_machine(X, Y.map { |v| { "hi" => 3, "lo" => 1, "mid" => 2 }[v] }, classification: true, num_threads: 1, **COMMON, num_samples: 20)
     assert_equal [1, 2, 3], numbers.classes
   end
 
   def test_refusals
-    assert_raises(ArgumentError) { BartMachine.fit_multiclass(X, Y.each_index.map { |i| i.even? ? "a" : "b" }) }
-    assert_raises(ArgumentError) { BartMachine.fit_multiclass(X, Y, method: "sequential", class_order: %w[lo nope]) }
-    error = assert_raises(ArgumentError) { BartMachine.fit_multiclass(X, Y, class_order: %w[lo mid hi], **COMMON, num_threads: 1) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_multiclass(X, Y.each_index.map { |i| i.even? ? "a" : "b" }) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_multiclass(X, Y, multiclass_method: "sequential", class_order: %w[lo nope]) }
+    error = assert_raises(ArgumentError) { BartMachine.bart_machine_multiclass(X, Y, class_order: %w[lo mid hi], **COMMON, num_threads: 1) }
     assert_match(/class_order is only/, error.message)
-    assert_raises(ArgumentError) { BartMachine.fit_multiclass(X, Y, method: "softmax") }
-    assert_raises(ArgumentError) { BartMachine.fit(X, Y.each_index.map(&:to_f), method: "probit") }
-    assert_raises(ArgumentError) { BartMachine.fit_multiclass(X.merge("x1" => [Float::NAN] + X["x1"][1..]), Y, **COMMON, num_threads: 1) }
-    assert_raises(ArgumentError) { BartMachine::CausalModel.load(File.join(FOLDER, "probit.bart")) }
-    assert_raises(ArgumentError) { BartMachine.load(File.join(FOLDER, "probit.bart"), classes: %w[a b]) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_multiclass(X, Y, multiclass_method: "softmax") }
+    assert_raises(ArgumentError) { BartMachine.bart_machine(X, Y.each_index.map(&:to_f), multiclass_method: "probit") }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_multiclass(X.merge("x1" => [Float::NAN] + X["x1"][1..]), Y, **COMMON, num_threads: 1) }
+    assert_raises(ArgumentError) { BartMachine::CausalModel.from_bytes(File.binread(File.join(FOLDER, "probit.bart"))) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_load(File.join(FOLDER, "probit.bart"), classes: %w[a b]) }
   end
 
   def test_progress_and_stopping

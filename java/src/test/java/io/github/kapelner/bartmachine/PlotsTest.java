@@ -3,6 +3,7 @@ package io.github.kapelner.bartmachine;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -82,24 +83,32 @@ class PlotsTest {
         check(Plots.residualsQq(residuals), "p-val");
         check(Plots.residualsVs(fitted, residuals, true), "Fitted Values");
         check(Plots.residualsVs(y, new double[60], false), "\"layers\"");
-        check(Plots.sigsqs(model), "points");
-        check(Plots.acceptance(model), "\"layers\"");
-        check(Plots.treeNumNodes(model), "\"layers\"");
-        check(Plots.treeDepths(model), "\"layers\"");
-        check(Plots.acceptance(classifier), "\"layers\"");
+        ConvergencePlots plots = Plots.plotConvergenceDiagnostics(model);
+        check(plots.sigsqs(), "points");
+        for (Figure figure : List.of(plots.mhAcceptance(), plots.numNodes(), plots.treeDepths())) {
+            check(figure, "\"layers\"");
+        }
+        ConvergencePlots ofClasses = Plots.plotConvergenceDiagnostics(classifier);
+        assertNull(ofClasses.sigsqs());
+        check(ofClasses.mhAcceptance(), "\"layers\"");
+        ConvergencePlots one = Plots.plotConvergenceDiagnostics(model, "num_nodes");
+        assertTrue(one.sigsqs() == null && one.mhAcceptance() == null && one.treeDepths() == null);
+        check(one.numNodes(), "\"layers\"");
+        assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(model, "nodes"));
         for (Plots.IntervalKind kind : Plots.IntervalKind.values()) {
-            check(Plots.yVsYhat(model, regression.data, y, kind, 0.9), "\"layers\"");
+            check(Plots.plotYVsYhat(model, regression.data, y, kind, 0.9), "\"layers\"");
         }
         check(Plots.sigsqHistogram(model, 0.95, false), "bars");
         check(Plots.sigsqHistogram(model, 0.95, true), "bars");
-        check(Plots.partialDependence(model, regression.data, "x1", new double[] {0.1, 0.3, 0.5, 0.7, 0.9}, 0.95), "x1");
-        check(Plots.partialDependence(classifier, classification.data, "x2", new double[] {0.2, 0.8}, 0.95), "x2");
+        check(model.pdPlot(regression.data, "x1", new double[] {0.1, 0.3, 0.5, 0.7, 0.9}).figure(), "x1");
+        check(classifier.pdPlot(classification.data, "x2", new double[] {0.2, 0.8}, 0.9, true, 1).figure(), "x2");
+        assertNull(model.pdPlot(regression.data, "x1", new double[] {0.1}, 0.95, false, 1).figure());
     }
 
     @Test
     void everyPlotOfManyModels() throws IOException {
         BartOptions small = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(2).seed(1).build();
-        VariableImportance importance = Bart.variableImportance(regression.data, regression.response, small, 3, 10, false, RUN);
+        VariableImportance importance = Bart.investigateVarImportance(regression.data, regression.response, small, 3, 10, CountType.SPLITS, RUN);
         assertEquals(model.featureNames(), importance.featureNames());
         assertEquals(3, importance.inclusion().rows());
         assertEquals(1, Arrays.stream(importance.inclusion().row(1)).sum(), 1e-12);
@@ -107,9 +116,9 @@ class PlotsTest {
                 importance.mean()[0], 1e-15);
         assertTrue(importance.sd()[0] > 0);
         check(Plots.variableImportance(importance, 0), "x1");
-        check(Plots.variableImportance(Bart.variableImportance(regression.data, regression.response, small, 1, true, RUN), 3), "x1");
+        check(Plots.variableImportance(Bart.investigateVarImportance(regression.data, regression.response, small, 1, CountType.TREES, RUN), 3), "x1");
 
-        Interactions interactions = Bart.interactions(regression.data, regression.response, small, 3, 10, RUN);
+        Interactions interactions = Bart.interactionInvestigator(regression.data, regression.response, small, 3, 10, RUN);
         assertEquals(5, interactions.mean().rows());
         assertTrue(interactions.mean().get(0, 1) > 0 && Double.isNaN(interactions.mean().get(1, 0)));
         check(Plots.interactions(interactions, 6), "x1 x x2");
@@ -127,17 +136,17 @@ class PlotsTest {
                 () -> Bart.rmseByNumTrees(classification.data, classification.response, classification.options, treeCounts, 2, true, 0.2, RUN));
 
         // R's defaults: 20 trees whatever the options say; 9 numbers of trees, 4 replicates, 30% held out
-        assertArrayEquals(Bart.variableImportance(regression.data, regression.response, small, 2, 20, false, RUN).inclusion().toArray(),
-                Bart.variableImportance(regression.data, regression.response, small, 2, false, RUN).inclusion().toArray());
-        assertArrayEquals(Bart.interactions(regression.data, regression.response, small, 2, 20, RUN).mean().toArray(),
-                Bart.interactions(regression.data, regression.response, small, 2, RUN).mean().toArray());
+        assertArrayEquals(Bart.investigateVarImportance(regression.data, regression.response, small, 2, 20, CountType.SPLITS, RUN).inclusion().toArray(),
+                Bart.investigateVarImportance(regression.data, regression.response, small, 2, RUN).inclusion().toArray());
+        assertArrayEquals(Bart.interactionInvestigator(regression.data, regression.response, small, 2, 20, RUN).mean().toArray(),
+                Bart.interactionInvestigator(regression.data, regression.response, small, 2, RUN).mean().toArray());
         assertArrayEquals(Bart.rmseByNumTrees(regression.data, regression.response, small, new int[] {5, 10, 20, 30, 40, 50, 100, 150, 200}, 4, false, 0.3, RUN)
                 .toArray(), Bart.rmseByNumTrees(regression.data, regression.response, small, RUN).toArray());
 
-        PermutationTest test = Bart.permutationTest(regression.data, regression.response, small, List.of("x1"), 9, RUN);
+        PermutationTest test = Bart.covImportanceTest(regression.data, regression.response, small, List.of("x1"), 9, RUN);
         check(Plots.permutationTest(test, false, 60, "a test of x1"), "a test of x1");
 
-        VariableSelection selection = Bart.selectVariables(regression.data, regression.response, small, new SelectionOptions(2, 19, 10, 0.05), RUN);
+        VariableSelection selection = Bart.varSelectionByPermute(regression.data, regression.response, small, new SelectionOptions(2, 19, 10, 0.05), RUN);
         assertEquals(5, selection.localCutoffs().length);
         for (int j = 0; j < 5; j++) {
             String feature = selection.featureNames().get(j);
@@ -160,7 +169,7 @@ class PlotsTest {
         assertEquals(101, sigsqs.rows());
         assertEquals(2, sigsqs.columns());
         // without thinning, the kept draw g of a chain is row numBurnIn + g of its record
-        double[] kept = model.sigsqs();
+        double[] kept = model.getSigsqs();
         assertArrayEquals(Arrays.copyOfRange(kept, 0, 50), Arrays.copyOfRange(sigsqs.column(0), 50, 100));
         assertArrayEquals(Arrays.copyOfRange(kept, 50, 100), Arrays.copyOfRange(sigsqs.column(1), 50, 100));
         Matrix accepted = model.acceptanceRecord();
@@ -180,18 +189,18 @@ class PlotsTest {
                 splits += (nodes[g][t] - 1) / 2;
             }
         }
-        assertEquals(Arrays.stream(model.splitCounts()).flatMapToInt(Arrays::stream).sum(), splits);
+        assertEquals(Arrays.stream(model.getVarCountsOverChain()).flatMapToInt(Arrays::stream).sum(), splits);
 
         // a file does not hold the record, and the plots of it say so
-        try (BartModel loaded = BartModel.load(regression.directory.resolve("model.bart"))) {
+        try (BartModel loaded = (BartModel) Bart.bartMachineLoad(regression.directory.resolve("model.bart"))) {
             assertEquals(0, loaded.numIterations());
             assertThrows(IllegalArgumentException.class, loaded::sigsqRecord);
-            assertThrows(IllegalArgumentException.class, () -> Plots.sigsqs(loaded));
-            assertThrows(IllegalArgumentException.class, () -> Plots.acceptance(loaded));
-            check(Plots.treeDepths(loaded), "\"layers\"");
+            assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(loaded, "sigsqs"));
+            assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(loaded, "mh_acceptance"));
+            assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(loaded));
+            check(Plots.plotConvergenceDiagnostics(loaded, "num_nodes", "tree_depths").treeDepths(), "\"layers\"");
             check(Plots.sigsqHistogram(loaded, 0.95, false), "bars");
         }
-        assertThrows(IllegalArgumentException.class, () -> Plots.sigsqs(classifier));
     }
 
     @Test
@@ -211,7 +220,7 @@ class PlotsTest {
 
     @Test
     void figuresAreFilesAndCloseOnce(@TempDir Path directory) throws IOException {
-        Figure figure = Plots.treeDepths(model);
+        Figure figure = Plots.plotConvergenceDiagnostics(model, "tree_depths").treeDepths();
         Path file = directory.resolve("depths.png");
         figure.savePng(file, 320, 240);
         assertEquals(320, ImageIO.read(file.toFile()).getWidth());
@@ -233,9 +242,9 @@ class PlotsTest {
             return;
         }
         Map<String, Figure> figures = new LinkedHashMap<>();
-        figures.put("y_vs_yhat", Plots.yVsYhat(model, regression.data, y, Plots.IntervalKind.PREDICTION, 0.95));
-        figures.put("sigsqs", Plots.sigsqs(model));
-        figures.put("partial_dependence", Plots.partialDependence(model, regression.data, "x1", new double[] {0.1, 0.3, 0.5, 0.7, 0.9}, 0.95));
+        figures.put("y_vs_yhat", Plots.plotYVsYhat(model, regression.data, y, Plots.IntervalKind.PREDICTION, 0.95));
+        figures.put("sigsqs", Plots.plotConvergenceDiagnostics(model, "sigsqs").sigsqs());
+        figures.put("partial_dependence", model.pdPlot(regression.data, "x1", new double[] {0.1, 0.3, 0.5, 0.7, 0.9}).figure());
         List<String> written = new ArrayList<>();
         for (Map.Entry<String, Figure> f : figures.entrySet()) {
             try (Figure figure = f.getValue()) {

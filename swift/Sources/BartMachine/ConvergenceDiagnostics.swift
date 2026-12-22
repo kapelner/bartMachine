@@ -1,6 +1,6 @@
 import CBart
 
-/// R's `bart_machine_convergence_diagnostics()` of a model (``BartModel/convergenceDiagnostics(training:numRows:rows:rhatThreshold:gewekeFrac1:gewekeFrac2:gewekeZThreshold:maxRowsShown:threads:)``):
+/// R's `bart_machine_convergence_diagnostics()` of a model (``BartModel/bartMachineConvergenceDiagnostics(training:numRows:rows:rhatThreshold:gewekeFrac1:gewekeFrac2:gewekeZThreshold:maxRowsShown:threads:)``):
 /// R-hat (rank-normalised split), the bulk and tail effective sample sizes and the Geweke z-scores of sigma^2 (regression), k (if sampled), the
 /// number of leaves and f(x) at training rows, with R's `print()` of them, which ``description`` gives.
 public struct ConvergenceDiagnostics: Sendable, CustomStringConvertible {

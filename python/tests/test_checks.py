@@ -25,7 +25,7 @@ def close(actual, expected):
 @pytest.fixture(scope="module")
 def regression():
     ref = reference("regression")
-    return ref, bartmachine.fit(ref.X, ref.y, num_threads=2, **ref.options)
+    return ref, bartmachine.bart_machine(ref.X, ref.y, num_threads=2, **ref.options)
 
 
 def check(want, name, got):
@@ -63,7 +63,7 @@ def test_the_checks_are_rs(regression, num_threads):
 
 def test_the_check_with_missing_values_is_rs():
     X, want = reference("classification").X, NUMBERS["regression"]
-    model = bartmachine.fit(X, want["y_missing"], num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, seed=12, use_missing_data=True,
+    model = bartmachine.bart_machine(X, want["y_missing"], num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, seed=12, use_missing_data=True,
                             missing_indicators=True, num_threads=2)
     check(want, "homoskedasticity_missing", model.check_assumption_homoskedasticity(X, num_permutations=19, num_trees=5, seed=3))
 
@@ -86,12 +86,15 @@ def test_the_checks_draw_the_plots_of_r(regression, monkeypatch, recwarn):
         plt.close("all")
         without = call(plot=False)
         assert without.figure is None and not plt.get_fignums() and without.table == got.table and same(without.residuals, got.residuals.tolist())
-    # as in R, the plot is of the residuals of the model itself, also if those of the tests are out of fold
+    # the plot is of the residuals that were tested, out of fold against the out-of-fold fitted values
     def points(check):
         return max((layer for layer in check.figure.description[0]["panels"][0]["layers"] if "y" in layer), key=lambda layer: len(layer["y"]))
     inside, folds = calls["Fitted Values"](), calls["Fitted Values"](residuals="out_of_fold", k_folds=3)
-    assert points(folds)["y"] == points(inside)["y"] == inside.residuals.tolist() != folds.residuals.tolist()
-    assert np.allclose(points(folds)["x"], points(inside)["x"], rtol=1e-9)
+    assert inside.residuals.tolist() != folds.residuals.tolist()
+    for got in (inside, folds):
+        assert points(got)["y"] == got.residuals.tolist() and points(got)["x"] == got.fitted.tolist() and np.allclose(got.fitted + got.residuals, ref.y)
+    against_y = calls["Actual Values"](residuals="out_of_fold", k_folds=3)
+    assert points(against_y)["y"] == folds.residuals.tolist() and np.allclose(points(against_y)["x"], ref.y, rtol=1e-12)
     assert model.check_assumption_independence(order=ref.y, tests="ljung_box").figure is None
     with pytest.raises(ValueError, match="hetero_plot"):
         model.check_assumption_homoskedasticity(X, hetero_plot="x")
@@ -103,11 +106,24 @@ def test_the_checks_draw_the_plots_of_r(regression, monkeypatch, recwarn):
     plt.close("all")
 
 
-def test_the_old_names_are_gone(regression):
-    _, model = regression
-    for name in ("check_homoskedasticity", "check_independence", "check_error_normality", "plot_error_assumptions"):
-        assert not hasattr(model, name) and not hasattr(bartmachine.ExtendedModel, name)
-    assert not hasattr(bartmachine.plots, "error_assumptions")
+def test_the_old_names_are_gone():
+    functions = [
+        "fit", "fit_multiclass", "fit_extended", "fit_ordinal", "fit_cv", "fit_array", "fit_causal", "fit_survival", "fit_competing_risks",
+        "fit_recurrent", "fit_hurdle", "fit_bcf", "average_prediction", "cross_validate", "select_variables", "select_variables_cv",
+        "permutation_test", "var_importance", "interactions", "model_matrix", "build_info", "load"
+    ]
+    methods = [
+        "check_homoskedasticity", "check_independence", "check_error_normality", "plot_error_assumptions", "load", "save", "posterior",
+        "credible_intervals", "prediction_intervals", "partial_dependence", "plot_partial_dependence", "sigsqs", "split_counts",
+        "inclusion_proportions", "linear_part", "cutpoints", "aft_survival", "node_table", "same_leaf", "projection_weights",
+        "convergence_diagnostics", "hazard_ratio", "summary_text", "var_importance"
+    ]
+    assert not [name for name in functions if hasattr(bartmachine, name) or name in bartmachine.__all__] and all(hasattr(bartmachine, name) for name in bartmachine.__all__)
+    for kind in ("BartMachine", "MulticlassModel", "ExtendedModel", "BcfModel", "CausalModel", "SurvivalModel", "RecurrentModel", "HurdleModel"):
+        assert not [name for name in methods if hasattr(getattr(bartmachine, kind), name)], kind
+    assert not hasattr(bartmachine.BcfModel, "predict")
+    for name in ("error_assumptions", "convergence_diagnostics", "y_vs_yhat", "partial_dependence"):
+        assert not hasattr(bartmachine.plots, name)
 
 
 def test_what_the_checks_refuse_and_show(regression):
@@ -145,7 +161,7 @@ def same_values(want, name, got):
 @pytest.mark.parametrize("kind", ["regression", "classification"])
 def test_summary_values_tidy_and_glance_are_rs(kind):
     ref, want = reference(kind), NUMBERS[kind]
-    model = bartmachine.fit(ref.X, ref.y, classification=ref.classification or None, num_threads=2, **ref.options)
+    model = bartmachine.bart_machine(ref.X, ref.y, classification=ref.classification or None, num_threads=2, **ref.options)
     values, loaded = model.summary_values(), bartmachine.from_bytes(model.to_bytes()).summary_values()
     same_values(want, "summary", values)
     same_values(want, "summary_loaded", loaded)
@@ -181,7 +197,7 @@ def test_the_messages_of_more_options_are_rs(capsys):
         test_extended.MODELS[name](num_threads=2, verbose=True, **test_extended.OPTIONS)
         assert capsys.readouterr().out.rstrip("\n").split("\n") == texts[name]
     options = {**test_extended.OPTIONS, "num_trees": 7}
-    bartmachine.fit_extended(test_extended.X, test_extended.OF["event"].astype(int), random_intercepts="g", dispersed_starts=True, thin=2, num_cuts=20, sig_sq_est=2.0,
+    bartmachine.bart_machine_extended(test_extended.X, test_extended.OF["event"].astype(int), random_intercepts="g", dispersed_starts=True, thin=2, num_cuts=20, sig_sq_est=2.0,
                              use_missing_data=True, missing_indicators=True, verbose=True, **options)
     assert capsys.readouterr().out.rstrip("\n").split("\n") == texts["mixed_options"]
 
@@ -192,15 +208,15 @@ def test_the_plot_of_y_against_the_fit_of_an_extended_model():
     r = model.predict(X, conf_level=0.9)
     for intervals, kind, lower, upper in ((None, 0, [], []), ("credible", 1, r["lower"], r["upper"]), ("prediction", 2, r["prediction_lower"], r["prediction_upper"])):
         want = bartmachine._core.figure_y_vs_yhat(y.tolist(), r["mean"].tolist(), list(lower), list(upper), kind, 0.9, True)
-        assert bartmachine.plots.y_vs_yhat(model, X, y, intervals=intervals, conf_level=0.9).description[0] == json.loads(want.to_json())
+        assert bartmachine.plots.plot_y_vs_yhat(model, X, y, intervals=intervals, conf_level=0.9).description[0] == json.loads(want.to_json())
     with pytest.raises(ValueError, match="regression"):
-        bartmachine.plots.y_vs_yhat(test_extended.MODELS["ordinal"](num_threads=2, **test_extended.OPTIONS), X, y)
+        bartmachine.plots.plot_y_vs_yhat(test_extended.MODELS["ordinal"](num_threads=2, **test_extended.OPTIONS), X, y)
 
 
 def test_tidy_and_augment_of_a_causal_forest():
     X, z, y = test_extended.X, test_extended.OF["treatment"], test_extended.Y
     want = values_file(REFERENCE / "extended" / "bcf.txt")
-    model = bartmachine.fit_bcf(X, z, y, num_effect_trees=5, num_threads=2, **test_extended.OPTIONS)
+    model = bartmachine.bart_machine_bcf(X, z, y, num_effect_trees=5, num_threads=2, **test_extended.OPTIONS)
     for tidy in (model.tidy(), model.tidy(0.95)):
         assert same(np.concatenate([tidy[c] for c in ("estimate", "std.error", "conf.low", "conf.high")]), want["causal.estimates"])
         assert tidy["term"] == ["ATE", "ATT", "ATC"] and same(tidy["n"], want["causal.num_averaged"])
@@ -213,9 +229,9 @@ def test_tidy_and_augment_of_a_causal_forest():
             call()
     # with units flagged and left out of the averages, where the ATE is not the mean effect over all units
     want, x1 = NUMBERS["causal"], np.asarray(X["x1"], dtype=float)
-    some = bartmachine.fit_bcf(X, z, y, propensity=0.3 + 0.4 * x1, num_effect_trees=5, exclude_flagged=True, overlap_cut=0.1, num_threads=2,
+    some = bartmachine.bart_machine_bcf(X, z, y, propensity=0.3 + 0.4 * x1, num_effect_trees=5, exclude_flagged=True, overlap_cut=0.1, num_threads=2,
                                **test_extended.OPTIONS)
-    assert same(some.summary()["num_flagged"], want["forest.num_flagged"])
+    assert same(some.summary_values()["num_flagged"], want["forest.num_flagged"])
     for name, tidy in (("forest", some.tidy()), ("forest", some.tidy(0.95)), ("forest_80", some.tidy(0.8))):
         assert all(same(tidy[c], want[f"{name}.{c}"]) for c in ("estimate", "std.error", "conf.low", "conf.high", "n")), name
 
@@ -244,17 +260,17 @@ def test_the_extended_models_are_rs(name, capsys):
     if name == "mixed":
         options = {**test_extended.OPTIONS, "num_trees": 5, "num_effect_trees": 2, "num_burn_in": 5, "num_samples": 10, "verbose": True}
         given = (test_extended.X, test_extended.OF["treatment"], test_extended.Y)
-        bartmachine.fit_bcf(*given, **options)
+        bartmachine.bart_machine_bcf(*given, **options)
         assert capsys.readouterr().out.rstrip("\n").split("\n") == texts["bcf"]
-        bartmachine.fit_bcf(*given, propensity=np.full(test_extended.N, 0.5), **options)
+        bartmachine.bart_machine_bcf(*given, propensity=np.full(test_extended.N, 0.5), **options)
         assert capsys.readouterr().out == ""
-        bartmachine.fit_bcf(*given, **{**options, "verbose": False})
+        bartmachine.bart_machine_bcf(*given, **{**options, "verbose": False})
         assert capsys.readouterr() == ("", "")
 
 
 def test_tidy_and_augment_of_a_causal_model():
     want = NUMBERS["causal"]
-    model = bartmachine.load(REFERENCE / "wrappers" / "causal.bart")
+    model = bartmachine.bart_machine_load(REFERENCE / "wrappers" / "causal.bart")
     for name, conf_level in (("tidy", None), ("tidy_80", 0.8)):
         got = model.tidy(conf_level)
         assert got.pop("term") == ["ATE", "ATT", "ATC"]
@@ -263,7 +279,7 @@ def test_tidy_and_augment_of_a_causal_model():
     X, z = test_extended.X, test_extended.OF["treatment"]
     with pytest.raises(ValueError, match="loaded"):
         model.augment(X, z)
-    fitted = bartmachine.fit_causal(X, z, test_extended.Y, num_trees=5, num_burn_in=10, num_samples=20, num_chains=1, seed=1)
+    fitted = bartmachine.bart_machine_causal(X, z, test_extended.Y, num_trees=5, num_burn_in=10, num_samples=20, num_chains=1, seed=1)
     data, r = fitted.augment(X, z), fitted.fit_results()
     assert list(data)[:4] == ["x1", "x2", "g", ".treatment"] and same(data[".cate"], r["cate_mean"])
     assert all(f == (one if t else zero) for t, f, one, zero in zip(z, data[".fitted"], r["mu_1"], r["mu_0"]))
@@ -285,8 +301,8 @@ def test_importance_partial_dependence_and_the_permutation_test_of_a_multiclass_
     model = test_multiclass.fit(method, num_threads=2)
     labels = {"sequential": ["lo vs later", "mid vs later"], "probit_independent": ["hi", "lo", "mid"], "probit": ["hi", "mid"]}[method]
     for m in (model, bartmachine.from_bytes(model.to_bytes())):
-        for name, count_trees in (("importance", False), ("importance_trees", True)):
-            got = m.var_importance(count_trees=count_trees)
+        for name, type_ in (("importance", "splits"), ("importance_trees", "trees")):
+            got = m.investigate_var_importance(type=type_)
             order = np.argsort(-got.means, kind="stable")
             assert same(order, want[f"{name}_{method}.term"]) and got.forests == labels
             assert same(got.means[order], want[f"{name}_{method}.mean"]) and same(got.by_forest[:, order], want[f"{name}_{method}.by_forest"])
@@ -295,31 +311,32 @@ def test_importance_partial_dependence_and_the_permutation_test_of_a_multiclass_
     assert "average over the forests" in panel["y_label"]
     values = want[f"pd_{method}.values"]
     for num_threads in (1, 2):
-        draws = model.partial_dependence(X, "x1", values, num_threads=num_threads)
+        draws = model.pd_plot(X, "x1", values, plot=False, num_threads=num_threads).averages
         assert draws.shape == (3, model.num_samples, 3) and same(draws, want[f"pd_{method}.draws"])
-    figure = bartmachine.plots.partial_dependence(model, X, 0, values)
-    assert [p["title"] for p in figure.description[0]["panels"]] == model.classes
-    pytest.importorskip("matplotlib").use("Agg")
-    assert len(model.plot_partial_dependence(X, "x1", values, conf_level=0.9).axes) >= 3 and got.plot() is not None
+    plt = pytest.importorskip("matplotlib.pyplot")
+    plt.close("all")
+    dependence = model.pd_plot(X, 0, values, conf_level=0.9)
+    assert same(dependence.values, values) and [p["title"] for p in dependence.figure.description[0]["panels"]] == model.classes
+    assert len(plt.gcf().axes) == 3 and got.plot() is not None
     with pytest.raises(ValueError, match="feature"):
-        model.partial_dependence(X, "nope", values)
+        model.pd_plot(X, "nope", values)
 
-    options = {"method": method, **test_multiclass.method_options(method), **test_multiclass.COMMON}
+    options = {"multiclass_method": method, **test_multiclass.method_options(method), **test_multiclass.COMMON}
     for name, columns, title in (("test_g", "g", "importance of covariate(s): g (multiclass)"), ("test_all", None, "omnibus test for covariate importance (multiclass)")):
         for num_threads in (1, 2):
-            t = bartmachine.permutation_test(X, y, columns, num_permutations=7, num_threads=num_threads, **options)
+            t = bartmachine.cov_importance_test(X, y, columns, num_permutations=7, num_threads=num_threads, **options)
             assert (t.fit, t.p_value) == (want[f"{name}_{method}.fit"][0], want[f"{name}_{method}.p_value"][0]) and same(t.permuted_fits, want[f"{name}_{method}.permuted_fits"])
         assert t.multiclass and t.num_rows == len(y) and title in t.figure().description[0]["panels"][0]["title"] and t.plot() is not None
     pd = pytest.importorskip("pandas")
     with pytest.raises(ValueError, match="ordinal"):
-        bartmachine.permutation_test(X, pd.Series(pd.Categorical(y, ["lo", "mid", "hi"], ordered=True)), **options)
+        bartmachine.cov_importance_test(X, pd.Series(pd.Categorical(y, ["lo", "mid", "hi"], ordered=True)), **options)
     with pytest.raises(ValueError, match="stop_alpha"):
-        bartmachine.permutation_test(X, y, "g", stop_alpha=0.1, **options)
+        bartmachine.cov_importance_test(X, y, "g", stop_alpha=0.1, **options)
     with pytest.raises(bartmachine.Interrupted):
-        bartmachine.permutation_test(X, y, num_permutations=7, progress=lambda share: False, **options)
+        bartmachine.cov_importance_test(X, y, num_permutations=7, progress=lambda share: False, **options)
 
 
 def test_build_info():
-    info = bartmachine.build_info()
+    info = bartmachine.bart_machine_build_info()
     assert list(info) == ["version", "compiler", "openmp", "kernels", "fast_math"] and info["fast_math"] is False
     assert info["version"] == bartmachine.engine_version() and re.search(r"\w", info["compiler"])

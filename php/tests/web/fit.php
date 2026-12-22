@@ -4,8 +4,8 @@
 
 declare(strict_types=1);
 
+use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\DataTable;
-use Kapelner\BartMachine\Model;
 use Kapelner\BartMachine\Options;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
@@ -17,7 +17,7 @@ try {
     $progress = isset($_GET['progress']) ? function () use (&$calls): void {
         $calls++;
     } : null;
-    $model = Model::fit($data, $x, new Options(numTrees: 5, numBurnIn: 20, numSamples: 20, numChains: 1, seed: 1), 1, $progress, 30.0);
+    $model = Bart::bartMachine($data, $x, new Options(numTrees: 5, numBurnIn: 20, numSamples: 20, numChains: 1, seed: 1), 1, $progress, 30.0);
     echo json_encode(['sapi' => PHP_SAPI, 'ffi.enable' => ini_get('ffi.enable'), 'predictions' => $model->predict($data), 'calls' => $calls,
         'sha256' => hash('sha256', $model->toBytes())]);
 } catch (Throwable $e) {

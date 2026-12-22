@@ -329,7 +329,7 @@ func Must[T any](v T, err error) T {
 }
 
 func KFoldCV(ctx context.Context, x *bartmachine.Table, y []float64, o *bartmachine.Options, kFolds int) string {
-	yHat := Must(bartmachine.CrossValidate(ctx, x, bartmachine.Values(y), o, nil, bartmachine.Folds{Num: kFolds}))
+	yHat := Must(bartmachine.KFoldCv(ctx, x, bartmachine.Values(y), o, nil, bartmachine.Folds{KFolds: kFolds}))
 	e := Must(bartmachine.ErrorsOfRegression(y, yHat.Col(0))) // as R's k_fold_cv computes them
 	return fmt.Sprintf("L1_err %v\nL2_err %v\nrmse %v\nPseudoRsq %v", R7(e.L1), R7(e.L2), R7(e.RMSE), R7(e.PseudoRsq))
 }
@@ -352,7 +352,7 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 			}
 		}
 	}
-	cv := Must(bartmachine.CrossValidate(ctx, x, bartmachine.Values(y), o(1), grid, bartmachine.Folds{Num: 5}))
+	cv := Must(bartmachine.KFoldCv(ctx, x, bartmachine.Values(y), o(1), grid, bartmachine.Folds{KFolds: 5}))
 	out := CV{Grid: grid}
 	best := 0
 	for g := range grid {
@@ -364,7 +364,7 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 	out.Best = grid[best]
 	final := o(4)
 	final.K, final.Nu, final.Q, final.Alpha, final.NumTrees = out.Best.K, out.Best.Nu, out.Best.Q, out.Best.Alpha, out.Best.NumTrees
-	out.Model = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), final))
+	out.Model = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), final))
 	return out
 }
 
@@ -452,8 +452,11 @@ func PDPlot(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table,
 	for _, p := range []float64{0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95} {
 		values = append(values, Quantile(valuesOf, p))
 	}
-	averages := Must(model.PartialDependence(ctx, x, feature, values))
-	return bartmachine.PlotPartialDependence(values, averages, 0.95, feature, model.IsClassification())
+	dependence, err := model.PdPlot(ctx, x, feature, values, 0.95, true)
+	if err != nil {
+		return nil, err
+	}
+	return dependence.Figure, nil
 }
 
 // RMSE is the RMSE of a prediction for a response, as R's bart_predict_for_test_data() computes it.
@@ -600,7 +603,7 @@ func vignette() {
 	fmt.Println(x.NumRows(), "rows,", x.NumColumns(), "columns")
 	endBlock()
 
-	bartMachine, err := bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 0, onFourThreads))
+	bartMachine, err := bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 0, onFourThreads))
 	if err != nil {
 		panic(err)
 	}
@@ -646,39 +649,35 @@ func vignette() {
 	endBlock()
 
 	model := bartMachineCV.Model
-	figure, err = model.PlotSigSqs()
-	SavePNG("sigsqs.png", figure, err, 800, 600)
-	figure, err = model.PlotAcceptance()
-	SavePNG("acceptance.png", figure, err, 800, 600)
-	figure, err = model.PlotTreeNumNodes()
-	SavePNG("tree_num_nodes.png", figure, err, 800, 600)
-	figure, err = model.PlotTreeDepths()
-	SavePNG("tree_depths.png", figure, err, 800, 600)
+	plots := Must(model.PlotConvergenceDiagnostics())
+	SavePNG("sigsqs.png", plots.Sigsqs, nil, 800, 600)
+	SavePNG("acceptance.png", plots.MhAcceptance, nil, 800, 600)
+	SavePNG("tree_num_nodes.png", plots.NumNodes, nil, 800, 600)
+	SavePNG("tree_depths.png", plots.TreeDepths, nil, 800, 600)
 	endBlock()
 
 	friedman := ReadCSV(filepath.Join(data, "friedman_chains.csv"))
 	xFr, yFr := friedman.Without("y").Table(), friedman.Column("y").Numbers
 	dispersed := func(o *bartmachine.Options) { o.DispersedStarts = true }
-	bartMachineFr := Must(bartmachine.Fit(ctx, xFr, bartmachine.Values(yFr), options(1, 4, dispersed)))
+	bartMachineFr := Must(bartmachine.BartMachine(ctx, xFr, bartmachine.Values(yFr), options(1, 4, dispersed)))
 	c := Must(bartMachineFr.Convergence())
 	fmt.Printf("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n", c.RHat, c.ESSBulk, c.ESSTail)
 	endBlock(1147)
 
-	diagnosticsFr := Must(bartMachineFr.ConvergenceDiagnostics(ctx, xFr, nil))
+	diagnosticsFr := Must(bartMachineFr.BartMachineConvergenceDiagnostics(ctx, xFr, nil))
 	fmt.Print(diagnosticsFr.Text)
 	endBlock(1147)
 
-	figure, err = bartMachineFr.PlotSigSqs()
-	SavePNG("sigsqs_friedman.png", figure, err, 800, 600)
+	SavePNG("sigsqs_friedman.png", Must(bartMachineFr.PlotConvergenceDiagnostics("sigsqs")).Sigsqs, nil, 800, 600)
 	endBlock()
 
 	thinned := func(o *bartmachine.Options) { o.DispersedStarts, o.Thin = true, 20 }
-	bartMachineThin := Must(bartmachine.Fit(ctx, xFr, bartmachine.Values(yFr), options(1, 4, thinned)))
+	bartMachineThin := Must(bartmachine.BartMachine(ctx, xFr, bartmachine.Values(yFr), options(1, 4, thinned)))
 	c = Must(bartMachineThin.Convergence())
 	fmt.Printf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f\n", c.RHat, c.ESSBulk, c.ESSTail)
 	endBlock(1261)
 
-	diagnosticsThin := Must(bartMachineThin.ConvergenceDiagnostics(ctx, xFr, nil)).Results
+	diagnosticsThin := Must(bartMachineThin.BartMachineConvergenceDiagnostics(ctx, xFr, nil)).Results
 	rhat, essBulk, essTail := diagnosticsThin.Values("rhat"), diagnosticsThin.Values("ess_bulk"), diagnosticsThin.Values("ess_tail")
 	fmt.Println("  rhat ess_bulk ess_tail")
 	for i := range 2 {
@@ -687,10 +686,10 @@ func vignette() {
 	endBlock(1261)
 
 	row100 := automobile.Rows(complete[99:100]).Without("log_price").Table()
-	fmt.Println(Ends(Must(bartMachineCV.Model.CredibleIntervals(ctx, row100, 0.95)), 2))
+	fmt.Println(Ends(Must(bartMachineCV.Model.CalcCredibleIntervals(ctx, row100, 0.95)), 2))
 	endBlock(1311)
 
-	fmt.Println(Ends(Must(bartMachineCV.Model.PredictionIntervals(ctx, row100, 0.95)), 2))
+	fmt.Println(Ends(Must(bartMachineCV.Model.CalcPredictionIntervals(ctx, row100, 0.95, 0)), 2))
 	endBlock(1319)
 
 	test := ReadCSV(filepath.Join(data, "friedman_intervals_test.csv"))
@@ -704,28 +703,28 @@ func vignette() {
 		}
 		return float64(n) / float64(len(v))
 	}
-	ci := Must(bartMachineFr.CredibleIntervals(ctx, xTest, 0.95))
+	ci := Must(bartMachineFr.CalcCredibleIntervals(ctx, xTest, 0.95))
 	fmt.Println(covered(ci, fTest))
 	endBlock(1357)
 
-	pred := Must(bartMachineFr.PredictionIntervals(ctx, xTest, 0.95))
+	pred := Must(bartMachineFr.CalcPredictionIntervals(ctx, xTest, 0.95, 0))
 	fmt.Println(covered(pred, yTest))
 	endBlock(1364)
 
 	yHatTest := Must(bartMachineFr.Predict(ctx, xTest))
-	figure, err = bartmachine.PlotYVsYHat(fTest[:500], yHatTest[:500], ci[:500], bartmachine.CredibleIntervals, 0.95, false)
+	figure, err = bartmachine.PlotYVsYhat(fTest[:500], yHatTest[:500], ci[:500], bartmachine.CredibleIntervals, 0.95, false)
 	SavePNG("y_vs_yhat_credible.png", figure, err, 800, 600)
-	figure, err = bartmachine.PlotYVsYHat(yTest[:500], yHatTest[:500], pred[:500], bartmachine.PredictionIntervals, 0.95, false)
+	figure, err = bartmachine.PlotYVsYhat(yTest[:500], yHatTest[:500], pred[:500], bartmachine.PredictionIntervals, 0.95, false)
 	SavePNG("y_vs_yhat_prediction.png", figure, err, 800, 600)
 	endBlock()
 
 	twentyTrees := func(o *bartmachine.Options) { cvSettings(o); o.NumTrees = 20 }
-	inclusion := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 20, 20, false))
+	inclusion := Must(bartmachine.InvestigateVarImportance(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 20, 20, bartmachine.CountSplits))
 	figure, err = inclusion.Plot(len(inclusion.Features))
 	SavePNG("var_importance.png", figure, err, 1200, 600)
 	endBlock()
 
-	byTrees := Must(bartmachine.InclusionOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 5, 20, true))
+	byTrees := Must(bartmachine.InvestigateVarImportance(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 5, 20, bartmachine.CountTrees))
 	mean, _ := byTrees.MeanSD()
 	top := Seq(0, len(mean))
 	slices.SortStableFunc(top, func(a, b int) int { return cmp.Compare(mean[b], mean[a]) })
@@ -738,7 +737,7 @@ func vignette() {
 	endBlock(1487)
 
 	covTest := func(columns ...string) *bartmachine.PermutationTest {
-		return Must(bartmachine.PermuteColumns(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100))
+		return Must(bartmachine.CovImportanceTest(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100, 0))
 	}
 	width := covTest("width")
 	bodyStyle := covTest("body_style")
@@ -759,7 +758,7 @@ func vignette() {
 	SavePNG("cov_test_omnibus.png", figure, err, 800, 600)
 	endBlock()
 
-	linearity := Must(bartmachine.LinearityTest(ctx, x, y, options(1, 4), 100, math.NaN()))
+	linearity := Must(bartmachine.LinearityTest(ctx, x, y, options(1, 4), 100, 0))
 	fmt.Println("p_val = ", R7(linearity.PValue))
 	endBlock(1655)
 
@@ -772,7 +771,7 @@ func vignette() {
 
 	xAll, yAll := automobile.Without("log_price").Table(), automobile.Column("log_price").Numbers
 	withIndicators := func(o *bartmachine.Options) { o.UseMissingData, o.MissingIndicators = true, true }
-	bartMachineMissing := Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 0, onFourThreads, withIndicators)))
+	bartMachineMissing := Must(bartmachine.BartMachine(ctx, xAll, bartmachine.Values(yAll), options(1, 0, onFourThreads, withIndicators)))
 	fmt.Println(Must(bartMachineMissing.Summary()))
 	endBlock(1769)
 
@@ -786,9 +785,9 @@ func vignette() {
 	endBlock()
 
 	missingData := func(o *bartmachine.Options) { o.UseMissingData = true }
-	bartMachine = Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData)))
+	bartMachine = Must(bartmachine.BartMachine(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData)))
 	xStar := automobile.Rows([]int{19}).Without("log_price")
-	fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
+	fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
 	endBlock(1834)
 
 	for j := range xStar {
@@ -796,11 +795,11 @@ func vignette() {
 			xStar[j].Numbers = []float64{math.NaN()}
 		}
 	}
-	fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
+	fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
 	endBlock(1842)
 
 	selection := bartmachine.Selection{NumReplicates: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
-	vs := Must(bartmachine.SelectVariables(ctx, xAll, bartmachine.Values(yAll), options(1, 1, missingData), selection))
+	vs := Must(bartmachine.VarSelectionByPermute(ctx, xAll, bartmachine.Values(yAll), options(1, 1, missingData), selection))
 	byInclusion := func(names []string) string {
 		share := func(name string) float64 { return vs.Inclusion[slices.Index(vs.Features, name)] }
 		sorted := slices.Clone(names)
@@ -826,23 +825,23 @@ func vignette() {
 	x, y = train.Without("y").Table(), train.Column("y").Numbers
 	xTest, yTest = test.Without("y").Table(), test.Column("y").Numbers
 	notSparse := func(o *bartmachine.Options) { o.Sparse = false }
-	bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, notSparse)))
+	bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, notSparse)))
 	informed := func(o *bartmachine.Options) { o.CovPriorVec = prior }
-	bartMachineInformed := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, informed, notSparse)))
+	bartMachineInformed := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, informed, notSparse)))
 	fmt.Println(R7(RMSE(Must(bartMachine.Predict(ctx, xTest)), yTest)))
 	fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 	endBlock(2024, 2033)
 
 	sparse := func(o *bartmachine.Options) { o.Sparse = true }
-	bartMachineSparse := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
+	bartMachineSparse := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
 	fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 	endBlock(2051)
 
 	train = ReadCSV(filepath.Join(data, "friedman_interactions_train.csv"))
 	x, y = train.Without("y").Table(), train.Column("y").Numbers
-	bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4)))
+	bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4)))
 	twenty := func(o *bartmachine.Options) { o.NumTrees = 20 }
-	interactions := Must(bartmachine.InteractionsOfReplicates(ctx, x, bartmachine.Values(y), options(1, 4, twenty), 25, 20))
+	interactions := Must(bartmachine.InteractionInvestigator(ctx, x, bartmachine.Values(y), options(1, 4, twenty), 25, 20))
 	figure, err = interactions.Plot(10)
 	SavePNG("interactions.png", figure, err, 1200, 600)
 	endBlock()
@@ -851,7 +850,7 @@ func vignette() {
 	xTest, yTest = test.Without("y").Table(), test.Column("y").Numbers
 	groups := [][]string{{"X1", "X2"}, {"X3"}, {"X4"}, {"X5"}}
 	constrained := func(o *bartmachine.Options) { o.InteractionConstraints = groups }
-	bartMachineConstrained := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, constrained)))
+	bartMachineConstrained := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, constrained)))
 	fmt.Println(R7(RMSE(Must(bartMachine.Predict(ctx, xTest)), yTest)))
 	fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 	endBlock(2173, 2184)
@@ -860,29 +859,29 @@ func vignette() {
 	heavyTest := ReadCSV(filepath.Join(data, "heavy_tailed_test.csv"))
 	xHeavy, yHeavy := heavy.Without("y").Table(), heavy.Column("y").Numbers
 	xHeavyTest, yHeavyTest := heavyTest.Without("y").Table(), heavyTest.Column("y").Numbers
-	bartMachineDefault := Must(bartmachine.Fit(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4)))
+	bartMachineDefault := Must(bartmachine.BartMachine(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4)))
 	grid100 := func(o *bartmachine.Options) { o.NumCuts = 100 }
-	bartMachineGrid := Must(bartmachine.Fit(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4, grid100)))
+	bartMachineGrid := Must(bartmachine.BartMachine(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4, grid100)))
 	fmt.Println(R7(RMSE(Must(bartMachineDefault.Predict(ctx, xHeavyTest)), yHeavyTest)))
 	fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest)))
 	endBlock(2210, 2226)
 
 	replicates := Must(bartmachine.Replicates(ctx, x, bartmachine.Values(y), options(1, 4), 9))
-	yHatArr := Must(bartmachine.AveragePrediction(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
+	yHatArr := Must(bartmachine.PredictBartMachineArr(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
 	fmt.Println(R7(RMSE(yHatArr, yTest)))
 	endBlock(2613)
 
-	bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4)))
+	bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4)))
 	demo := filepath.Join(os.TempDir(), "bart_demo.bart")
-	if err := bartMachine.Save(demo); err != nil {
+	if err := bartMachine.BartMachineSave(demo); err != nil {
 		panic(err)
 	}
 	firstFour := train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
 	fmt.Println(R7(float64(Must(os.Stat(demo)).Size()) / 1e6))
-	fmt.Println(slices.Equal(Must(Must(bartmachine.Load(demo)).Predict(ctx, firstFour)), Must(bartMachine.Predict(ctx, firstFour))))
+	fmt.Println(slices.Equal(Must(Must(bartmachine.BartMachineLoad(demo)).(*bartmachine.Model).Predict(ctx, firstFour)), Must(bartMachine.Predict(ctx, firstFour))))
 	endBlock(2724)
 
-	bartMachine = Must(bartmachine.Load(demo))
+	bartMachine = Must(bartmachine.BartMachineLoad(demo)).(*bartmachine.Model)
 	firstFour = train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
 	fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 	endBlock(2647)
@@ -911,8 +910,8 @@ func vignette() {
 	fourThreads.NumThreads = 4
 	oneThread := options(1, 4)
 	oneThread.NumThreads = 1
-	bm4 := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), fourThreads))
-	bm1 := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), oneThread))
+	bm4 := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), fourThreads))
+	bm1 := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), oneThread))
 	fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 	endBlock()
 
@@ -937,7 +936,7 @@ func vignette() {
 			grid = append(grid, bartmachine.GridPoint{K: k, NumTrees: numTrees})
 		}
 	}
-	cv := Must(bartmachine.CrossValidate(ctx, x, classes, options(1, 4), grid, bartmachine.Folds{Num: 5}))
+	cv := Must(bartmachine.KFoldCv(ctx, x, classes, options(1, 4), grid, bartmachine.Folds{KFolds: 5}))
 	oosError := make([]float64, len(grid))
 	bestPoint := 0
 	for g := range grid {
@@ -948,7 +947,7 @@ func vignette() {
 	}
 	k, m := grid[bestPoint].K, grid[bestPoint].NumTrees
 	chosen := func(o *bartmachine.Options) { o.K, o.NumTrees = k, m }
-	model = Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads, chosen)))
+	model = Must(bartmachine.BartMachine(ctx, x, classes, options(1, 0, onFourThreads, chosen)))
 	fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 	endBlock(2861)
 
@@ -962,12 +961,12 @@ func vignette() {
 	}
 	endBlock(2899)
 
-	defaultModel := Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads)))
+	defaultModel := Must(bartmachine.BartMachine(ctx, x, classes, options(1, 0, onFourThreads)))
 	other, target, _ := defaultModel.Classes()
 	fmt.Println(Must(defaultModel.SummaryWith([]string{other, target}, 0.7)))
 	endBlock(2939)
 
-	oos := Must(bartmachine.CrossValidate(ctx, x, classes, options(1, 4), nil, bartmachine.Folds{Num: 10})).Col(0)
+	oos := Must(bartmachine.KFoldCv(ctx, x, classes, options(1, 4), nil, bartmachine.Folds{KFolds: 10})).Col(0)
 	oosErrors := Must(bartmachine.ErrorsOfClassification(isNo, oos, 0.5)) // as R's k_fold_cv computes them
 	fmt.Println(ConfusionMatrix(oos, labels, 0.5))
 	fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(oosErrors.Brier), R7(oosErrors.LogLoss))
@@ -981,10 +980,10 @@ func vignette() {
 	fmt.Println(strings.Join(probabilitiesOfNo, " "))
 	endBlock(3000)
 
-	fmt.Println(Must(model.PredictClasses(ctx, firstTwo, 0.5)))
+	fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
 	endBlock()
 
-	age := Must(bartmachine.PermuteColumns(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100))
+	age := Must(bartmachine.CovImportanceTest(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100, 0))
 	fmt.Println("p_val = ", R7(age.PValue))
 	figure, err = age.Plot(true, len(labels), "bartMachine test for importance of covariate(s): age")
 	SavePNG("cov_test_age.png", figure, err, 800, 600)
@@ -994,13 +993,13 @@ func vignette() {
 	SavePNG("pd_glu.png", figure, err, 800, 600)
 	endBlock()
 
-	fmt.Println(Ends(Must(model.CredibleIntervals(ctx, firstTwo, 0.95)), 3))
+	fmt.Println(Ends(Must(model.CalcCredibleIntervals(ctx, firstTwo, 0.95)), 3))
 	endBlock(3077)
 
 	causalData := ReadCSV(filepath.Join(data, "causal.csv"))
-	causal := Must(bartmachine.FitCausal(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers,
+	causal := Must(bartmachine.BartMachineCausal(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers,
 		options(1, 4), nil))
-	summary := Must(causal.Summary())
+	summary := Must(causal.SummaryValues())
 	estimates := summary.Get("estimates").Matrix()
 	n, treated := summary.Values("num_units")[0], summary.Values("num_treated")[0]
 	fmt.Printf("n = %g (%g treated), propensity score as covariate: estimated\n", n, treated)
@@ -1024,9 +1023,9 @@ func vignette() {
 	}
 	grid20 := bartmachine.DefaultWrapperOptions()
 	grid20.NumTimePoints = 20
-	surv := Must(bartmachine.FitSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event, options(1, 4), grid20))
+	surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event, options(1, 4), grid20))
 	patients := bartmachine.NewTable().Numbers("age", []float64{62, 62}).Numbers("sex", []float64{1, 2}).Numbers("ph.ecog", []float64{1, 1})
-	curves := Must(surv.EventCurves(ctx, patients, 365, 0.95))
+	curves := Must(surv.PredictSurvival(ctx, patients, 365, 0.95))
 	times := curves.Values("times")
 	survival := curves.Get("survival_mean").Matrix() // a column per patient
 	fmt.Println(strings.Join(Format(times[:6]), " "))
@@ -1051,7 +1050,7 @@ func vignette() {
 		}
 		return bartmachine.NewTable().Numbers("age", lung.Column("age").Numbers).Numbers("sex", sexes).Numbers("ph.ecog", lung.Column("ph.ecog").Numbers)
 	}
-	hr := Must(surv.HazardRatio(ctx, withSex(2), withSex(1), 1, 0.95))
+	hr := Must(surv.BartMachineHazardRatio(ctx, withSex(2), withSex(1), 1, 0.95))
 	last := func(name string) float64 { v := hr.Values(name); return R7(v[len(v)-1]) }
 	fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower"), last("upper"))
 	endBlock(3381)
@@ -1063,9 +1062,9 @@ func vignette() {
 	}
 	grid15 := bartmachine.DefaultWrapperOptions()
 	grid15.NumTimePoints = 15
-	risks := Must(bartmachine.FitCompetingRisks(ctx, risksData.Without("time", "cause").Table(), risksData.Column("time").Numbers, cause, options(1, 4),
+	risks := Must(bartmachine.BartMachineCompetingRisks(ctx, risksData.Without("time", "cause").Table(), risksData.Column("time").Numbers, cause, options(1, 4),
 		grid15))
-	riskPred := Must(risks.EventCurves(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.9, 0.1}).Numbers("x2", []float64{0.1, 0.9}), math.NaN(), 0.95))
+	riskPred := Must(risks.PredictSurvival(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.9, 0.1}).Numbers("x2", []float64{0.1, 0.9}), math.NaN(), 0.95))
 	riskTimes := riskPred.Values("times")
 	incidence := riskPred.Get("incidence_mean").Matrix() // a column per new row, cause after cause
 	for c := range 2 {
@@ -1086,8 +1085,8 @@ func vignette() {
 		eventTimes[int(s)-1] = append(eventTimes[int(s)-1], events.Column("time").Numbers[i])
 	}
 	xSubjects, endTime := subjects.Without("end_time").Table(), subjects.Column("end_time").Numbers
-	recurrent := Must(bartmachine.FitRecurrent(ctx, xSubjects, eventTimes, endTime, options(1, 4), nil))
-	expected := Must(recurrent.Recurrent(ctx, xSubjects, eventTimes, endTime, 0.95))
+	recurrent := Must(bartmachine.BartMachineRecurrent(ctx, xSubjects, eventTimes, endTime, options(1, 4), nil))
+	expected := Must(recurrent.PredictRecurrent(ctx, xSubjects, eventTimes, endTime, 0.95))
 	firstThree := func(name string) []string { return RColumn(expected.Values(name)[:3], 3, false) }
 	observed := []float64{float64(len(eventTimes[0])), float64(len(eventTimes[1])), float64(len(eventTimes[2]))}
 	fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects.Column("x").Numbers[:3], 3, false)},
@@ -1096,8 +1095,8 @@ func vignette() {
 	endBlock(3440)
 
 	hurdleData := ReadCSV(filepath.Join(data, "hurdle.csv"))
-	hurdle := Must(bartmachine.FitHurdle(ctx, hurdleData.Without("y").Table(), hurdleData.Column("y").Numbers, options(1, 4), nil))
-	p := Must(hurdle.Hurdle(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers("x2", []float64{0.5, 0.5}), 0.95, nil, false))
+	hurdle := Must(bartmachine.BartMachineHurdle(ctx, hurdleData.Without("y").Table(), hurdleData.Column("y").Numbers, options(1, 4), nil))
+	p := Must(hurdle.PredictHurdle(ctx, bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers("x2", []float64{0.5, 0.5}), 0.95, nil, false))
 	var hurdleColumns []NamedColumn
 	for k, name := range []string{"mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"} {
 		header := []string{"y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"}[k]
@@ -1111,9 +1110,9 @@ func vignette() {
 		o.UseMissingData = true
 		o.InteractionConstraints = [][]string{{"x1", "x2", "propensity_score"}, {"treatment"}}
 	}
-	constrainedCausal := Must(bartmachine.FitCausal(ctx, optionsData.Without("z", "y").Table(), optionsData.Column("z").Numbers, optionsData.Column("y").Numbers,
+	constrainedCausal := Must(bartmachine.BartMachineCausal(ctx, optionsData.Without("z", "y").Table(), optionsData.Column("z").Numbers, optionsData.Column("y").Numbers,
 		options(1, 4, constraints), nil))
-	summary = Must(constrainedCausal.Summary())
+	summary = Must(constrainedCausal.SummaryValues())
 	estimates = summary.Get("estimates").Matrix()
 	n, treated = summary.Values("num_units")[0], summary.Values("num_treated")[0]
 	fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate", RColumn(estimates.Col(0), 7, true)},

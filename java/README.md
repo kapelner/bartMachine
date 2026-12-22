@@ -10,33 +10,36 @@ import io.github.kapelner.bartmachine.*;
 
 DataTable x = DataTable.builder().numbers("age", age).numbers("income", income).factor("region", region).build();
 BartOptions options = BartOptions.builder().numChains(4).seed(1).build();
-try (BartModel model = BartModel.fit(x, Response.numeric(y), options)) {
+try (BartModel model = Bart.bartMachine(x, Response.numeric(y), options)) {
     double[] mean = model.predict(newData);
-    Intervals future = model.predictionIntervals(newData, 0.95);
+    Intervals future = model.calcPredictionIntervals(newData, 0.95);
     System.out.print(model.summary());   // R's summary(): the settings, the fit, the convergence
-    model.save(Path.of("model.bart"));
+    model.bartMachineSave(Path.of("model.bart"));
 }
 ```
+
+The functions and their arguments have R's names, with capitals instead of underscores: `Bart.bartMachine` is `bartMachine()`, `model.calcCredibleIntervals`
+is `calc_credible_intervals()`, `Bart.varSelectionByPermute` is `var_selection_by_permute()`.
 
 ## Causal effects, survival, competing risks, recurrent events, hurdle models
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
 `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
-the files they save are read by R and every other package, and `Bart.load` reads a file of any kind.
+the files they save are read by R and every other package, and `Bart.bartMachineLoad` reads a file of any kind.
 
 ```java
-WrapperModel causal = WrapperModel.fitCausal(x, treatment, y, options, WrapperOptions.defaults(), RunOptions.defaults());
-Matrix estimates = causal.summary().matrix("estimates");             // ATE, ATT, ATC by mean, sd, lower, upper
-double[] cate = causal.causalEffects(newData, null, 0.95, 4).get("cate_mean");
-causal.save(Path.of("causal.bart"));
-if (Bart.load(Path.of("causal.bart")) instanceof WrapperModel loaded) {
+WrapperModel causal = Bart.bartMachineCausal(x, treatment, y, options, WrapperOptions.defaults(), RunOptions.defaults());
+Matrix estimates = causal.summaryValues().matrix("estimates");             // ATE, ATT, ATC by mean, sd, lower, upper
+double[] cate = causal.predictCausal(newData, null, 0.95, 4).get("cate_mean");
+causal.bartMachineSave(Path.of("causal.bart"));
+if (Bart.bartMachineLoad(Path.of("causal.bart")) instanceof WrapperModel loaded) {
     System.out.println(loaded.kind());                                // CAUSAL
 }
 ```
 
-A response of three or more classes makes a `MulticlassModel` (`Bart.fit` or `MulticlassModel.fit`), as in R's `bartMachine()`, whose file
-holds its class labels. It has R's other studies too: `partialDependence` (drawn with a panel per
-class by `Plots.partialDependence`), `variableImportance` by forest, and `MulticlassModel.permutationTest`.
+A response of three or more classes makes a `MulticlassModel` (`Bart.bartMachineClasses` or `Bart.bartMachineMulticlass`), as in R's `bartMachine()`, whose file
+holds its class labels. It has R's other studies too: `pdPlot`, whose figure has a panel per
+class, `investigateVarImportance` by forest, and `MulticlassModel.covImportanceTest`.
 
 - [The guide](docs/guide.md): a worked regression, classification, missing values, variable selection, cross-validation, partial dependence,
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
@@ -48,32 +51,32 @@ class by `Plots.partialDependence`), `variableImportance` by forest, and `Multic
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
 `ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
-as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.load` reads their files too.
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad` reads their files too.
 
 ```java
 ExtendedOptions parts = ExtendedOptions.builder().linearCovariates("age").randomIntercepts("clinic").build();
-ExtendedModel mixed = ExtendedModel.fit(x, Response.numeric(y), options, parts, RunOptions.defaults());
+ExtendedModel mixed = Bart.bartMachineExtended(x, Response.numeric(y), options, parts, RunOptions.defaults());
 double[] mean = mixed.predict(newData, 0.95, false, RunOptions.defaults()).get("mean");
 BartOptions forest = BcfModel.defaultOptions().toBuilder().seed(1).build();     // R's defaults for causal forests: 200 trees
-BcfModel bcf = BcfModel.fit(x, treatment, y, forest, BcfOptions.defaults(), RunOptions.defaults());
-Matrix effects = bcf.results().matrix("estimates");                  // ATE, ATT, ATC by mean, sd, lower, upper
+BcfModel bcf = Bart.bartMachineBcf(x, treatment, y, forest, BcfOptions.defaults(), RunOptions.defaults());
+Matrix effects = bcf.summaryValues().matrix("estimates");                  // ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
-`ExtendedModel.fitOrdinal` takes the labels in their order, and `aftSurvival` gives the survival curves of a censored model.
+`Bart.bartMachineOrdinal` takes the labels in their order, and `bartMachineAftSurvival` gives the survival curves of a censored model.
 
 ## Cross-validation as in R, and R's messages
 
-`Bart.fitCv` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+`Bart.bartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
 
 ```java
-CvOptions tries = CvOptions.builder().numTreesCvs(50, 200).kCvs(2, 3, 5).numFolds(5).build();   // or .search(CvOptions.Search.BAYESOPT)
-try (CvFit<BartModel> tuned = BartModel.fitCv(x, Response.numeric(y), options, tries, RunOptions.defaults().withVerbose(true))) {
+CvOptions tries = CvOptions.builder().numTreesCvs(50, 200).kCvs(2, 3, 5).kFolds(5).build();   // or .search(CvOptions.Search.BAYESOPT)
+try (CvFit<BartModel> tuned = Bart.bartMachineCV(x, Response.numeric(y), options, tries, RunOptions.defaults().withVerbose(true))) {
     double[] errors = tuned.cvStats().get("oos_error");           // of the settings tried, best first
     double[] mean = tuned.model().predict(newData);
 }
 ```
 
-`Bart.crossValidate` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.selectVariablesCv` is
+`Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `RunOptions.withVerbose(true)` prints R's messages and warnings; without it nothing is printed.
 
 ## The assumptions about the noise, and a model as numbers
@@ -88,17 +91,18 @@ double p = checks.test("white").pValue();                           // and breus
 model.checkAssumptionIndependence(IndependenceOptions.defaults().withGroups(clinic), RunOptions.defaults());   // or withOrder, withCoordinates
 model.checkAssumptionErrorNormality();
 Glance row = model.glance();                                        // rmse, rSquared, rhat, ...
-List<FeatureUse> use = model.tidy(false);                           // how much the trees use every feature
+List<FeatureUse> use = model.tidy();                                // how much the trees use every feature
 ```
 
 `summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
+`bartPredictForTestData(newData, newY)` gives the predictions of new data and their errors in one call.
 
 ## Indexing
 
-Every index this package takes or returns counts from 0, as Java's arrays do: rows (the rows checked by `convergenceDiagnostics`, its `row`,
+Every index this package takes or returns counts from 0, as Java's arrays do: rows (the rows checked by `bartMachineConvergenceDiagnostics`, its `row`,
 `rows` and `chains_f`), folds (0 to k - 1), posterior draws, trees, nodes, daughters, features
-(`nodeTable`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves`) and points of a grid. The depth of a node is a count, 0 at
-the root. `record_time` of the person-time records (`WrapperModel.fitResults()`, `WrapperModel.recurrent`) is the position in the grid of
+(`extractRawNodeData`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves`) and points of a grid. The depth of a node is a count, 0 at
+the root. `record_time` of the person-time records (`WrapperModel.fitResults()`, `WrapperModel.predictRecurrent`) is the position in the grid of
 times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.text()`) keep R's row numbers, from 1. Event types are codes
 (1, 2, ...), not indexes.
 

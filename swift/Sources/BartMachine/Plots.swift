@@ -71,14 +71,14 @@ public final class Figure: @unchecked Sendable {
 /// The plots of the R package bartMachine, drawn by the engine: each function gives a ``Figure``, which becomes an image of any size.
 ///
 /// ```swift
-/// let figure = try Plots.yVsYhat(model, data: x, y: y, intervals: .prediction)
+/// let figure = try Plots.plotYVsYhat(model, data: x, y: y, intervals: .prediction)
 /// try figure.png(width: 800, height: 600).write(to: URL(fileURLWithPath: "fit.png"))
 /// ```
 ///
-/// The plots of the sampler's record (``sigsqs(_:)``, ``acceptance(_:)``) need a model that was built in this program: a file of a model does not
+/// The plots of the sampler's record (`sigsqs` and `mh_acceptance` of ``plotConvergenceDiagnostics(_:plots:)``) need a model that was built in this program: a file of a model does not
 /// hold the record.
 public enum Plots {
-    /// The intervals of ``yVsYhat(_:data:y:intervals:confLevel:)``.
+    /// The intervals of ``plotYVsYhat(_:data:y:intervals:confLevel:)``.
     public enum IntervalKind: Int32, Sendable {
         /// No intervals.
         case none = 0
@@ -116,23 +116,37 @@ public enum Plots {
         return try build { bart_plot_residuals_vs(x + [0], residuals + [0], Int32(x.count), xIsFitted ? 1 : 0, $0) }
     }
 
-    /// sigma^2 by iteration of every chain, with the burn-in marked (R's `plot_convergence_diagnostics()`). Regression only.
-    public static func sigsqs(_ model: BartModel) throws -> Figure {
+    /// R's `plot_convergence_diagnostics()`: sigma^2 (regression only) and the share of accepted proposals by iteration of every chain, and the numbers of
+    /// nodes and the depths of the trees by posterior draw. A model that was loaded has no record of the sampler, which
+    /// `sigsqs` and `mh_acceptance` need: ask for the others only.
+    /// - Parameters:
+    ///   - model: a model
+    ///   - plots: which figures to draw, by R's names; the others are `nil`
+    public static func plotConvergenceDiagnostics(_ model: BartModel, plots: [String] = ["sigsqs", "mh_acceptance", "num_nodes", "tree_depths"]) throws
+        -> ConvergencePlots {
+        let known = ["sigsqs", "mh_acceptance", "num_nodes", "tree_depths"]
+        if let other = plots.first(where: { !known.contains($0) }) {
+            throw BartError.invalidArgument("there is no plot \"\(other)\"; the plots are \(known.joined(separator: ", "))")
+        }
+        return ConvergencePlots(sigsqs: plots.contains("sigsqs") && !model.isClassification ? try sigsqs(model) : nil,
+                                mhAcceptance: plots.contains("mh_acceptance") ? try acceptance(model) : nil,
+                                numNodes: plots.contains("num_nodes") ? try treeNumNodes(model) : nil,
+                                treeDepths: plots.contains("tree_depths") ? try treeDepths(model) : nil)
+    }
+
+    private static func sigsqs(_ model: BartModel) throws -> Figure {
         try build { bart_plot_sigsqs(model.model, $0) }
     }
 
-    /// The share of the trees whose proposal was accepted, by iteration and chain (R's `plot_convergence_diagnostics()`).
-    public static func acceptance(_ model: BartModel) throws -> Figure {
+    private static func acceptance(_ model: BartModel) throws -> Figure {
         try build { bart_plot_acceptance(model.model, $0) }
     }
 
-    /// The numbers of nodes of the trees by posterior draw (R's `plot_convergence_diagnostics()`).
-    public static func treeNumNodes(_ model: BartModel) throws -> Figure {
+    private static func treeNumNodes(_ model: BartModel) throws -> Figure {
         try build { bart_plot_tree_num_nodes(model.model, $0) }
     }
 
-    /// The depths of the trees by posterior draw (R's `plot_convergence_diagnostics()`).
-    public static func treeDepths(_ model: BartModel) throws -> Figure {
+    private static func treeDepths(_ model: BartModel) throws -> Figure {
         try build { bart_plot_tree_depths(model.model, $0) }
     }
 
@@ -144,7 +158,7 @@ public enum Plots {
     ///   - intervals: what they are
     ///   - confLevel: their probability, for the title
     ///   - inSample: whether the rows are the training data, for the title
-    public static func yVsYhat(y: [Double], yHat: [Double], ends: Intervals?, intervals: IntervalKind, confLevel: Double = 0.95,
+    public static func plotYVsYhat(y: [Double], yHat: [Double], ends: Intervals?, intervals: IntervalKind, confLevel: Double = 0.95,
                                inSample: Bool = true) throws -> Figure {
         let ends = intervals == .none ? nil : ends
         if intervals != .none && ends == nil {
@@ -167,14 +181,14 @@ public enum Plots {
     ///   - y: the response, per row
     ///   - intervals: which intervals to draw
     ///   - confLevel: their probability
-    public static func yVsYhat(_ model: BartModel, data: DataTable, y: [Double], intervals: IntervalKind = .credible, confLevel: Double = 0.95) throws -> Figure {
+    public static func plotYVsYhat(_ model: BartModel, data: DataTable, y: [Double], intervals: IntervalKind = .credible, confLevel: Double = 0.95) throws -> Figure {
         let ends: Intervals?
         switch intervals {
         case .none: ends = nil
-        case .credible: ends = try model.credibleIntervals(data, confLevel: confLevel)
-        case .prediction: ends = try model.predictionIntervals(data, confLevel: confLevel)
+        case .credible: ends = try model.calcCredibleIntervals(data, confLevel: confLevel)
+        case .prediction: ends = try model.calcPredictionIntervals(data, confLevel: confLevel)
         }
-        return try yVsYhat(y: y, yHat: try model.predict(data), ends: ends, intervals: intervals, confLevel: confLevel)
+        return try plotYVsYhat(y: y, yHat: try model.predict(data), ends: ends, intervals: intervals, confLevel: confLevel)
     }
 
     /// The histogram of the draws of sigma^2, with a credible interval (R's `get_sigsqs(plot_hist = TRUE)`). Regression only.
@@ -188,40 +202,40 @@ public enum Plots {
 
     /// The inclusion proportions of the features, with error bars over the models (R's `investigate_var_importance()`).
     /// - Parameters:
-    ///   - importance: the result of ``Bart/variableImportance(_:_:options:numReplicates:numTrees:countTrees:run:)``
-    ///   - numPlot: the most features to show, the most important ones; 0 for all
-    public static func variableImportance(_ importance: VariableImportance, numPlot: Int = 0) throws -> Figure {
+    ///   - importance: the result of ``Bart/investigateVarImportance(_:_:options:numReplicates:numTrees:type:run:)``
+    ///   - numVarPlot: the most features to show, the most important ones; 0 for all
+    public static func variableImportance(_ importance: VariableImportance, numVarPlot: Int = 0) throws -> Figure {
         let p = importance.featureNames.count
         return try withCStrings(importance.featureNames) { names in
             try build {
                 bart_plot_var_importance(names, importance.mean + [0], importance.sd + [0], Int32(p), Int32(importance.inclusion.rowCount),
-                                         Int32(clamping: numPlot <= 0 ? p : numPlot), $0)
+                                         Int32(clamping: numVarPlot <= 0 ? p : numVarPlot), $0)
             }
         }
     }
 
     /// The pairs of features that interact most, with error bars over the models (R's `interaction_investigator()`).
     /// - Parameters:
-    ///   - interactions: the result of ``Bart/interactions(_:_:options:numReplicates:numTrees:run:)``
-    ///   - numPlot: the most pairs to show; 0 for all
-    public static func interactions(_ interactions: Interactions, numPlot: Int = 0) throws -> Figure {
+    ///   - interactions: the result of ``Bart/interactionInvestigator(_:_:options:numReplicates:numTrees:run:)``
+    ///   - numVarPlot: the most pairs to show; 0 for all
+    public static func interactions(_ interactions: Interactions, numVarPlot: Int = 0) throws -> Figure {
         let p = interactions.featureNames.count
         return try withCStrings(interactions.featureNames) { names in
             try build {
                 bart_plot_interactions(names, interactions.mean.values + [0], interactions.sd.values + [0], Int32(p), Int32(interactions.numReplicates),
-                                       Int32(clamping: numPlot <= 0 ? p * (p + 1) / 2 : numPlot), $0)
+                                       Int32(clamping: numVarPlot <= 0 ? p * (p + 1) / 2 : numVarPlot), $0)
             }
         }
     }
 
-    /// Partial dependence from numbers of your own (R's `pd_plot()`).
+    /// The figure of ``BartModel/pdPlot(_:j:values:confLevel:plot:threads:stop:)``.
     /// - Parameters:
     ///   - values: the values of the feature
-    ///   - averages: the result of ``BartModel/partialDependence(_:feature:values:threads:stop:)``: a row per value and a column per draw
+    ///   - averages: a row per value and a column per draw
     ///   - feature: the name of the feature, for the label
     ///   - classification: whether the model is one for classification, whose averages are on the probit scale
     ///   - confLevel: the probability of the band
-    public static func partialDependence(values: [Double], averages: Matrix, feature: String, classification: Bool, confLevel: Double = 0.95) throws -> Figure {
+    static func partialDependence(values: [Double], averages: Matrix, feature: String, classification: Bool, confLevel: Double = 0.95) throws -> Figure {
         guard averages.rowCount == values.count else { throw BartError.invalidArgument("there must be a row of averages per value") }
         return try build {
             bart_plot_partial_dependence(values + [0], Int32(values.count), averages.values + [0], Int32(averages.columnCount), confLevel, feature,
@@ -229,33 +243,19 @@ public enum Plots {
         }
     }
 
-    /// Partial dependence of a model on a feature over data, with a credible band.
+    /// The figure of ``MulticlassModel/pdPlot(_:j:values:confLevel:plot:threads:stop:)``, a panel per class with one scale.
     /// - Parameters:
-    ///   - model: a model
-    ///   - data: the data to average over, such as the training data
-    ///   - feature: one of the model's `featureNames`
     ///   - values: the values of the feature
-    ///   - confLevel: the probability of the band
-    public static func partialDependence(_ model: BartModel, data: DataTable, feature: String, values: [Double], confLevel: Double = 0.95) throws -> Figure {
-        try partialDependence(values: values, averages: try model.partialDependence(data, feature: feature, values: values), feature: feature,
-                              classification: model.isClassification, confLevel: confLevel)
-    }
-
-    /// Partial dependence of the probability of every class on a feature over data, a panel per class with one scale (R's `pd_plot()` of a multiclass model).
-    /// - Parameters:
-    ///   - model: a model
-    ///   - data: the data to average over, such as the training data
-    ///   - feature: one of the model's `featureNames`
-    ///   - values: the values of the feature
+    ///   - averages: a row per value and a column per draw, class after class
+    ///   - numDraws: the number of draws
+    ///   - classLabels: the classes
+    ///   - feature: the name of the feature, for the label
     ///   - confLevel: the probability of the bands
-    ///   - threads: the most threads the engine uses; `nil`: one per processor
-    public static func partialDependence(_ model: MulticlassModel, data: DataTable, feature: String, values: [Double], confLevel: Double = 0.95,
-                                         threads: Int? = nil) throws -> Figure {
-        let averages = try model.partialDependence(data, feature: feature, values: values, threads: threads)
-        let all = model.classLabels.flatMap { averages[$0]!.values }
-        return try withCStrings(model.classLabels) { labels in
+    static func multiclassPartialDependence(values: [Double], averages: [Double], numDraws: Int, classLabels: [String], feature: String,
+                                            confLevel: Double) throws -> Figure {
+        try withCStrings(classLabels) { labels in
             try build {
-                bart_plot_multiclass_partial_dependence(values + [0], Int32(values.count), all + [0], Int32(model.numDraws), labels, Int32(averages.count),
+                bart_plot_multiclass_partial_dependence(values + [0], Int32(values.count), averages + [0], Int32(numDraws), labels, Int32(classLabels.count),
                                                         confLevel, feature, $0)
             }
         }
@@ -263,18 +263,18 @@ public enum Plots {
 
     /// The average inclusion proportions over the forests of a multiclass model (R's `investigate_var_importance()`).
     /// - Parameters:
-    ///   - importance: the result of ``MulticlassModel/variableImportance(countTrees:)``
-    ///   - numPlot: the most features to show, the most important ones; 0 for all
-    public static func variableImportance(_ importance: MulticlassImportance, numPlot: Int = 0) throws -> Figure {
+    ///   - importance: the result of ``MulticlassModel/investigateVarImportance(type:)``
+    ///   - numVarPlot: the most features to show, the most important ones; 0 for all
+    public static func variableImportance(_ importance: MulticlassImportance, numVarPlot: Int = 0) throws -> Figure {
         let p = importance.featureNames.count
         return try withCStrings(importance.featureNames) { names in
-            try build { bart_plot_multiclass_var_importance(names, importance.mean + [0], Int32(p), Int32(clamping: numPlot <= 0 ? p : numPlot), $0) }
+            try build { bart_plot_multiclass_var_importance(names, importance.mean + [0], Int32(p), Int32(clamping: numVarPlot <= 0 ? p : numVarPlot), $0) }
         }
     }
 
     /// The multiclass Brier scores of the models of permuted data and that of the model itself (R's `cov_importance_test()` of a multiclass model).
     /// - Parameters:
-    ///   - test: the result of ``MulticlassModel/permutationTest(_:_:options:multiclassOptions:columns:numPermutations:run:)``
+    ///   - test: the result of ``MulticlassModel/covImportanceTest(_:_:options:multiclassOptions:covariates:numPermutations:run:)``
     ///   - title: the title
     public static func multiclassPermutationTest(_ test: PermutationTest,
                                                  title: String = "bartMachine omnibus test for covariate importance (multiclass)") throws -> Figure {
@@ -283,20 +283,20 @@ public enum Plots {
 
     /// The error by the number of trees (R's `rmse_by_num_trees()`).
     /// - Parameters:
-    ///   - treeCounts: the numbers of trees
-    ///   - rmses: the result of ``Bart/rmseByNumTrees(_:_:options:treeCounts:numReplicates:inSample:holdoutShare:run:)``
+    ///   - numTrees: the numbers of trees
+    ///   - rmses: the result of ``Bart/rmseByNumTrees(_:_:options:numTrees:numReplicates:inSample:holdoutShare:run:)``
     ///   - inSample: whether the errors are those on the training data, for the title
-    public static func rmseByNumTrees(treeCounts: [Int], rmses: Matrix, inSample: Bool = false) throws -> Figure {
-        guard rmses.columnCount == treeCounts.count else { throw BartError.invalidArgument("there must be a column of errors per number of trees") }
+    public static func rmseByNumTrees(numTrees: [Int], rmses: Matrix, inSample: Bool = false) throws -> Figure {
+        guard rmses.columnCount == numTrees.count else { throw BartError.invalidArgument("there must be a column of errors per number of trees") }
         return try build {
-            bart_plot_rmse_by_num_trees(treeCounts.map { Int32(clamping: $0) } + [0], Int32(treeCounts.count), rmses.values + [0], Int32(rmses.rowCount),
+            bart_plot_rmse_by_num_trees(numTrees.map { Int32(clamping: $0) } + [0], Int32(numTrees.count), rmses.values + [0], Int32(rmses.rowCount),
                                         inSample ? 1 : 0, $0)
         }
     }
 
     /// The fits of the models of permuted data and that of the model itself (R's `cov_importance_test()` and `linearity_test()`).
     /// - Parameters:
-    ///   - test: the result of ``Bart/permutationTest(_:_:options:columns:numPermutations:stopAlpha:run:)``
+    ///   - test: the result of ``Bart/covImportanceTest(_:_:options:covariates:numPermutations:stopAlpha:run:)``
     ///   - classification: whether the models are for classification
     ///   - rowCount: the number of rows of the data
     ///   - title: the title
@@ -310,9 +310,9 @@ public enum Plots {
 
     /// The inclusion of every feature with the cutoffs of the local and the global rules, in two panels (R's `var_selection_by_permute()`).
     /// - Parameters:
-    ///   - selection: the result of ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)``
-    ///   - numPlot: the most features to show; 0 for all
-    public static func variableSelection(_ selection: VariableSelection, numPlot: Int = 0) throws -> Figure {
+    ///   - selection: the result of ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)``
+    ///   - numVarPlot: the most features to show; 0 for all
+    public static func variableSelection(_ selection: VariableSelection, numVarPlot: Int = 0) throws -> Figure {
         let features = selection.featureNames
         let p = features.count
         // the engine's order of the rules: local, global max, global SE
@@ -320,8 +320,20 @@ public enum Plots {
         return try withCStrings(features) { names in
             try build {
                 bart_plot_variable_selection(names, Int32(p), selection.inclusion + [0], chosen + [0], selection.localCutoffs + [0],
-                                             selection.globalMaxCutoff, selection.globalSeCutoffs + [0], Int32(clamping: numPlot <= 0 ? p : numPlot), $0)
+                                             selection.globalMaxCutoff, selection.globalSeCutoffs + [0], Int32(clamping: numVarPlot <= 0 ? p : numVarPlot), $0)
             }
         }
     }
+}
+
+/// The four figures of ``Plots/plotConvergenceDiagnostics(_:plots:)``, with R's names of them; `nil`: not asked for.
+public struct ConvergencePlots: Sendable {
+    /// sigma^2 by iteration of every chain, with the burn-in marked; `nil` also for a classification.
+    public let sigsqs: Figure?
+    /// The share of the trees whose proposal was accepted, by iteration and chain.
+    public let mhAcceptance: Figure?
+    /// The numbers of nodes of the trees by posterior draw.
+    public let numNodes: Figure?
+    /// The depths of the trees by posterior draw.
+    public let treeDepths: Figure?
 }

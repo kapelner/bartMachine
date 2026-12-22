@@ -40,13 +40,13 @@ const trimmed = (lines) => lines.join("\n").replace(/\n+$/, "");
 const sameText = (name, text) => assert.equal(trimmed(text.replace(/built in [0-9.e-]+ secs/, "built in <time> secs").split("\n")), trimmed(TEXTS[name]));
 
 export const models = (bart) => ({
-  mixed: ["random_intercepts", (o) => bart.fitExtended(X, Y, { linearCovariates: "x2", randomIntercepts: "g", ...o })],
-  mixed_class: ["random_intercepts", (o) => bart.fitExtended(X, numbers("event"), { classification: true, randomIntercepts: "g", ...o })],
-  censored: ["censored", (o) => bart.fitExtended(X, LOG_TIME, { censored: numbers("event").map((e) => e === 0), ...o })],
-  interval: ["linear_part", (o) => bart.fitExtended(X, Y, { yUpper: Y.map((v, i) => v + (i % 3 === 0 ? 0.5 : 0)), linearCovariates: ["x2"], ...o })],
-  ordinal: ["ordinal", (o) => bart.fitOrdinal(X, LEVEL, LEVELS, { linearCovariates: ["x2"], ...o })],
-  ordinal_cloglog: ["ordinal", (o) => bart.fitOrdinal(X, LEVEL, LEVELS, { link: "cloglog", ...o })],
-  heteroskedastic: ["heteroskedastic", (o) => bart.fitExtended(X, Y, { heteroskedastic: true, numVarianceTrees: 5, ...o })],
+  mixed: ["random_intercepts", (o) => bart.bartMachineExtended(X, Y, { linearCovariates: "x2", randomIntercepts: "g", ...o })],
+  mixed_class: ["random_intercepts", (o) => bart.bartMachineExtended(X, numbers("event"), { classification: true, randomIntercepts: "g", ...o })],
+  censored: ["censored", (o) => bart.bartMachineExtended(X, LOG_TIME, { censored: numbers("event").map((e) => e === 0), ...o })],
+  interval: ["linear_part", (o) => bart.bartMachineExtended(X, Y, { yUpper: Y.map((v, i) => v + (i % 3 === 0 ? 0.5 : 0)), linearCovariates: ["x2"], ...o })],
+  ordinal: ["ordinal", (o) => bart.bartMachineOrdinal(X, LEVEL, LEVELS, { linearCovariates: ["x2"], ...o })],
+  ordinal_cloglog: ["ordinal", (o) => bart.bartMachineOrdinal(X, LEVEL, LEVELS, { ordinalLink: "cloglog", ...o })],
+  heteroskedastic: ["heteroskedastic", (o) => bart.bartMachineExtended(X, Y, { heteroskedastic: true, numVarianceTrees: 5, ...o })],
 });
 
 export function extendedSuite(name, bart, { threaded }) {
@@ -75,20 +75,22 @@ export function extendedSuite(name, bart, { threaded }) {
           const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
           check("", all);
           assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && key !== "class_draws"), []);
+          if (m.heteroskedastic) same((await m.bartMachineGetSdPosterior(fresh, { numThreads: 2 })).data, want.sd_draws, "bartMachineGetSdPosterior");
+          else await refused(m.bartMachineGetSdPosterior(fresh), /not built with heteroskedastic = true/);
           assert.ok(!("draws" in (await m.predict(fresh))));
-          if ("beta" in want || "tau_sq" in want) check("", m.linearPart());
-          else assert.throws(() => m.linearPart(), /neither/);
+          if ("beta" in want || "tau_sq" in want) check("", m.getLinearPart());
+          else assert.throws(() => m.getLinearPart(), /neither/);
           if (m.ordinal) {
-            check("", { cutpoints: m.cutpoints() });
+            check("", { cutpoints: m.getCutpoints() });
             assert.deepEqual([...m.classes], LEVELS);
             assert.deepEqual(await m.predictClass(fresh), want.class.map((k) => LEVELS[k]));
-          } else assert.throws(() => m.cutpoints(), /ordinal/);
-          if (model === "censored") check("aft.", await m.aftSurvival(NEW, [0.5, 1, 2], { keepDraws: true, numThreads: 2 }));
-          else if (model !== "interval") await assert.rejects(m.aftSurvival(NEW, [0.5, 1, 2]), bart.BartError);
+          } else assert.throws(() => m.getCutpoints(), /ordinal/);
+          if (model === "censored") check("aft.", await m.bartMachineAftSurvival(NEW, [0.5, 1, 2], { keepDraws: true, numThreads: 2 }));
+          else if (model !== "interval") await assert.rejects(m.bartMachineAftSurvival(NEW, [0.5, 1, 2]), bart.BartError);
           assert.deepEqual(Object.keys(want).filter((key) => !compared.has(key)), []);
           sameText(`${model}.${state}`, m.summary());
           const trees = m.trees();
-          assert.ok(trees instanceof bart.BartMachine && trees.splitCounts().data.some((c) => c > 0));
+          assert.ok(trees instanceof bart.BartMachine && trees.getVarCountsOverChain().data.some((c) => c > 0));
           assert.equal(trees.columns.length, 3 - m.linearCovariates.length - (m.randomIntercepts === null ? 0 : 1));
         }
         const mean = fitted.fitResults().in_sample_mean, again = (await fitted.predict(X)).mean;
@@ -109,21 +111,21 @@ export function extendedSuite(name, bart, { threaded }) {
       const binary = await models(bart).mixed_class[1](OPTIONS);
       assert.deepEqual([...binary.classes], [0, 1]);
       const { mean } = await binary.predict(NEW);
-      assert.deepEqual(await binary.predictClass(NEW, { probRule: 0.7 }), Array.from(mean, (p) => (p > 0.7 ? 1 : 0)));
+      assert.deepEqual(await binary.predictClass(NEW, { probRuleClass: 0.7 }), Array.from(mean, (p) => (p > 0.7 ? 1 : 0)));
       assert.deepEqual([...bart.fromBytes(binary.toBytes()).classes], ["0", "1"]);
       const M = X.x1.map((v, i) => [v, X.x2[i]]);
-      const model = await bart.fitExtended(M, Y, { linearCovariates: "x2", ...OPTIONS });
+      const model = await bart.bartMachineExtended(M, Y, { linearCovariates: "x2", ...OPTIONS });
       const byName = { x2: X.x2.slice(0, 5), x1: X.x1.slice(0, 5) }, loaded = bart.fromBytes(model.toBytes());
       const got = (await model.predict(M.slice(0, 5))).mean;
       assert.deepEqual(got, (await model.predict(byName)).mean);
       assert.deepEqual(got, (await loaded.predict(byName)).mean);
       await refused(loaded.predict(M.slice(0, 5)), /order of the columns/);
-      const trees = await bart.fitExtended(M, Y, { heteroskedastic: true, numVarianceTrees: 5, ...OPTIONS }); // the file has the order of these columns
+      const trees = await bart.bartMachineExtended(M, Y, { heteroskedastic: true, numVarianceTrees: 5, ...OPTIONS }); // the file has the order of these columns
       assert.deepEqual((await bart.fromBytes(trees.toBytes()).predict(M.slice(0, 5))).mean, (await trees.predict(M.slice(0, 5))).mean);
     });
 
     test("refusals, and stopping a fit", async () => {
-      const fit = (given, y = Y) => bart.fitExtended(X, y, { ...OPTIONS, ...given });
+      const fit = (given, y = Y) => bart.bartMachineExtended(X, y, { ...OPTIONS, ...given });
       await refused(fit({}), /none of the parts/);
       await refused(fit({ linearCovariates: "x9" }), /x9/);
       await refused(fit({ linearCovariates: "g" }), /numbers/);
@@ -137,10 +139,10 @@ export function extendedSuite(name, bart, { threaded }) {
       await refused(fit({ heteroskedastic: 1 }), /boolean/, TypeError);
       await refused(fit({ heteroskedastic: true, classification: true }, numbers("event")), /./);
       await refused(fit({ heteroskedastic: true, numSamples: 100000, onProgress: () => false }), /stopped/, "INTERRUPTED");
-      await refused(bart.fitOrdinal(X, LEVEL, [...LEVELS, "top"], OPTIONS), /level/);
-      await refused(bart.fitOrdinal(X, LEVEL, ["low", "mid"], OPTIONS), /not one of the levels/);
-      await refused(bart.fitOrdinal(X, LEVEL, LEVELS, { ...OPTIONS, link: "logit" }), /link must be/);
-      await refused(bart.fitOrdinal(X, LEVEL, LEVELS, { ...OPTIONS, link: "cloglog", linearCovariates: "x2" }), /./);
+      await refused(bart.bartMachineOrdinal(X, LEVEL, [...LEVELS, "top"], OPTIONS), /level/);
+      await refused(bart.bartMachineOrdinal(X, LEVEL, ["low", "mid"], OPTIONS), /not one of the levels/);
+      await refused(bart.bartMachineOrdinal(X, LEVEL, LEVELS, { ...OPTIONS, ordinalLink: "logit" }), /ordinalLink must be/);
+      await refused(bart.bartMachineOrdinal(X, LEVEL, LEVELS, { ...OPTIONS, ordinalLink: "cloglog", linearCovariates: "x2" }), /./);
       const bcf = new Uint8Array(readFileSync(join(FOLDER, "bcf_given.bart")));
       assert.throws(() => bart.ExtendedModel.fromBytes(bcf), /another kind/);
       const mixed = new Uint8Array(readFileSync(join(FOLDER, "mixed_class.bart")));
@@ -150,7 +152,7 @@ export function extendedSuite(name, bart, { threaded }) {
 
   describe(`${name}: Bayesian causal forests are R's`, () => {
     const scores = X.x1.map((v) => 0.3 + 0.4 * v), treatment = numbers("treatment");
-    const fit = (given, more = {}) => bart.fitBcf(X, treatment, Y, { ...OPTIONS, numEffectTrees: 5, numThreads: 2, ...(given ? { propensity: scores } : {}), ...more });
+    const fit = (given, more = {}) => bart.bartMachineBcf(X, treatment, Y, { ...OPTIONS, numEffectTrees: 5, numThreads: 2, ...(given ? { propensity: scores } : {}), ...more });
     for (const model of ["bcf", "bcf_given"]) {
       test(model, async () => {
         const given = model === "bcf_given", want = valuesFile(join(FOLDER, `${model}.txt`));
@@ -165,37 +167,37 @@ export function extendedSuite(name, bart, { threaded }) {
         assert.ok(loaded instanceof bart.BcfModel && Buffer.from(loaded.toBytes()).equals(file));
         const nine = first(X, 9), at = given ? { propensity: scores.slice(0, 9) } : {};
         for (const [m, state] of [[fitted, "fit"], [loaded, "loaded"]]) {
-          const effects = await m.predict(nine, { ...at, numThreads: 2 });
+          const effects = await m.bcfEffects(nine, { ...at, numThreads: 2 });
           for (const key of ["ate_draws", "cate_mean", "cate_draws", "cate_lower", "cate_upper", "mu_0", "mu_1"]) same(effects[key], want[key], key);
-          const summary = m.summary();
+          const summary = m.summaryValues();
           same(summary.ate_draws, want.ate_draws_training, "ate_draws_training");
           assert.deepEqual([summary.num_units[0], summary.num_treated[0]], [N, treatment.reduce((a, b) => a + b)]);
-          sameText(`${model}.${state}`, m.summaryText());
+          sameText(`${model}.${state}`, m.summary());
           assert.deepEqual([m.kind, m.numSamples, m.numTrees, m.numEffectTrees, m.estimatedPropensity], ["bcf", 100, 10, 5, !given]);
           assert.deepEqual(m.columns.map((c) => c.name), ["x1", "x2", "g"]);
-          const { warned } = await listen(() => m.predict({ ...nine, extra: nine.x1 }, { ...at, verbose: true }));
+          const { warned } = await listen(() => m.bcfEffects({ ...nine, extra: nine.x1 }, { ...at, verbose: true }));
           assert.match(warned[0], /^    extra$/m);
         }
-        const got = { ...fitted.summary(), ...fitted.fitResults() };
+        const got = { ...fitted.summaryValues(), ...fitted.fitResults() };
         for (const key of ["estimates", "num_averaged", "num_flagged", "att_draws", "sd_factual", "sd_counterfactual", "flagged"]) same(got[key], want[`causal.${key}`], key);
         same(got.propensity, want.propensity, "propensity");
         assert.equal(fitted.estimates().estimate[0], want["causal.estimates"][0]);
         assert.deepEqual(loaded.fitResults(), {});
         assert.throws(() => loaded.estimates(), /only the draws/);
-        if (given) await refused(fitted.predict(nine), /propensity scores/);
+        if (given) await refused(fitted.bcfEffects(nine), /propensity scores/);
       });
     }
 
     test("refusals, stopping a fit, and the defaults", async () => {
-      await refused(bart.fitBcf(X, treatment.map(() => 1), Y, OPTIONS), /both values/);
-      await refused(bart.fitBcf({ ...X, x1: [NaN, ...X.x1.slice(1)] }, treatment, Y, OPTIONS), /missing/);
-      await refused(bart.fitBcf({ ...X, propensity: X.x1 }, treatment, Y, OPTIONS), /propensity/);
+      await refused(bart.bartMachineBcf(X, treatment.map(() => 1), Y, OPTIONS), /both values/);
+      await refused(bart.bartMachineBcf({ ...X, x1: [NaN, ...X.x1.slice(1)] }, treatment, Y, OPTIONS), /missing/);
+      await refused(bart.bartMachineBcf({ ...X, propensity: X.x1 }, treatment, Y, OPTIONS), /propensity/);
       await refused(fit(true, { overlapRule: "max" }), /overlapRule/);
       await refused(fit(true, { effectK: "2" }), /effectK must be a number/, TypeError);
       await refused(fit(true, { numSamples: 100000, onProgress: () => false }), /stopped/, "INTERRUPTED");
       const causal = new Uint8Array(readFileSync(join(REFERENCE, "wrappers", "causal.bart")));
       assert.throws(() => bart.BcfModel.fromBytes(causal), bart.BartError);
-      const small = await bart.fitBcf(X, treatment, Y, { propensity: scores, numBurnIn: 5, numSamples: 10, numChains: 1, seed: 1 });
+      const small = await bart.bartMachineBcf(X, treatment, Y, { propensity: scores, numBurnIn: 5, numSamples: 10, numChains: 1, seed: 1 });
       assert.deepEqual([small.numTrees, small.numEffectTrees], [200, 50]); // the engine's defaults of this model, R's
     });
   });

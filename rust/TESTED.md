@@ -1,9 +1,24 @@
 # What was run
 
+## R's names, 2026-12-23
+
+`scripts/dev/run test-lang rust` (a copy of the tree of branch `lang-parity`, cargo 1.93.1, g++ 15 with OpenMP, `--all-features`): **ok**, 70 tests and 40 documentation tests, and the program of
+`skills/bartmachine/references/recipes_rust.md` ran to its end. The tests of the sections below ran with it, under the new names. New:
+
+- predictions for test data with their errors: a regression and both classes, of one class only, an unknown class, the errors of R's summary to 1e-12 (which are of the
+  sampler's own sums), and the three multiclass methods with `==`;
+- the draws of the noise's standard deviation (`sd_draws` of `bindings/reference/extended/heteroskedastic.txt`, `==`) and the refusal for the other models;
+- the plots of convergence, all and by name, of a regression, a classification and a loaded model; partial dependence with and without the figure;
+- the plot of the homoskedasticity check is that of the residuals tested, in sample and out of fold, against the fitted values and the response.
+
+`RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps -p bartmachine`: clean.
+
+Not run: the long test of the vignette (it compiles, and its blocks are those of the page), `cargo fmt` and `cargo clippy` (not on this machine, and not in the workflow).
+
 ## Models with additions to the sampler, causal forests, the checks of the noise and R's summary as numbers, 2026-12-22
 
 `scripts/dev/test_lang.sh rust` (a copy of the tree of branch `lang-parity`, cargo 1.93.1, g++ 15 with OpenMP, `--all-features`): **ok**, and the program of
-`skills/bartmachine/references/recipes_rust.md` ran to its end. New tests:
+`skills/bartmachine/references/recipes_rust.md` ran to its end, on 2026-12-23. New tests:
 
 - `bartmachine/tests/extended.rs`: every number of `bindings/reference/extended` with `==`, its files byte for byte and its texts: a linear part, random intercepts, censored,
   interval and ordinal responses (both links), heteroskedastic noise, causal forests with estimated and given scores; refusals; stopping.
@@ -23,7 +38,7 @@ Not run again: the vignette.
 test of `bartmachine-sys` included, and then the program of `skills/bartmachine/references/recipes_rust.md`, which ran to its end.
 
 - `bartmachine/tests/studies.rs` compares every line of `bindings/reference/studies` with `==` (the scaled weights to 1e-10, the texts exactly): the
-  errors of `cross_validate`, `fit_cv` on a grid and by the three searches, `fit_multiclass_cv`, `select_variables_cv` (with 2 threads for the
+  errors of `k_fold_cv`, `bart_machine_cv` on a grid and by the three searches, `bart_machine_multiclass_cv`, `var_selection_by_permute_cv` (with 2 threads for the
   classification, as its result depends on the number of threads, in R too), the counts and shares by trees, the split probabilities and
   concentrations, the convergence of the three multiclass methods; what `verbose` prints and warns (by running the test program again and reading its
   output), and that nothing is printed without it; refusals; stopping by the progress function.
@@ -41,17 +56,17 @@ copied again by `python3 bindings/vendor.py rust/bartmachine-sys/engine`, as `ba
 
 New tests, `bartmachine/tests/nodes.rs` (5), every number compared with `==` (NaN with NaN):
 
-- convergence diagnostics against `bindings/reference/{regression,classification}`: `Model::convergence_diagnostics` of the reference fits with
+- convergence diagnostics against `bindings/reference/{regression,classification}`: `Model::bart_machine_convergence_diagnostics` of the reference fits with
   R's defaults gives every result of `convergence_fit_values.txt` and `text(10)` (and `Display`) the text of `convergence_fit.txt`; regression also
   the rows 5, 1, 60, 22, 37 with other thresholds and `max_rows_shown = 1` (`convergence_rows*`) and the fit of 3 chains, `thin = 2`,
   `dispersed_starts` at 7 rows (`convergence_uneven*`); `model.bart` loaded with `num_rows = 0` (`convergence_loaded*`); refusals (a row beyond the
   data, f(x) without the training data, `geweke_frac1 = 0.6`, `rhat_threshold = 0.99`).
 - the nodes against `bindings/reference/nodes/{regression,classification}.txt`, the reference fits with `keep_leaf_y_avg`: `ols_residuals`,
-  `model_matrix` (names and numbers; with the model's options its first column is x1), `projection_weights` at the first 9 rows and those rows among
-  the training rows' weights, `same_leaf` summed over the training rows (`same_leaf_counts`) and for samples 1 and 2, `leaves` against `same_leaf`
-  everywhere, `node_table` of samples 1 and 40 (all 13 columns) and without the training data (no records, no posterior variance, the same leaf
+  `dummify_data` (names and numbers; with the model's options its first column is x1), `get_projection_weights` at the first 9 rows and those rows among
+  the training rows' weights, `node_prediction_training_data_indices` summed over the training rows (`same_leaf_counts`) and for samples 1 and 2, `leaves` against `node_prediction_training_data_indices`
+  everywhere, `extract_raw_node_data` of samples 1 and 40 (all 13 columns) and without the training data (no records, no posterior variance, the same leaf
   values), a model from bytes (records and leaf values, no `y_avg`, the same projection weights), refusals; regression also
-  `permutation_test_with_stop(x2, 19, 0.2)` with 1 and 3 threads (`permutation.*`, no stop), whose fits begin those of `permutation_test`.
+  `cov_importance_test(x2, 19, 0.2)` with 1 and 3 threads (`permutation.*`, no stop), whose fits begin those without a stop.
 - `permutation_stop_after` (NaN, 0, 0.05 of 99, refusing 1.5); `linearity_test` of `end_time` of `wrappers/data.csv` with `stop_alpha = 0.2` against
   `nodes/linearity.txt` (residuals, fit, the 7 fits done, p-value) with 1 and 4 threads. The test now calls the engine's `bart_linearity_test`
   (sign flips of the residuals, not permutations), and the reference was regenerated with it.
@@ -76,7 +91,7 @@ New and changed tests:
   `model.bart` (version 2), and `to_bytes_version(1)` equal to `model_v1.bart`; loaded, `model.bart` and `model_v1.bart` compared in the same way,
   saving to version 2 and back to version 1. `options.txt` is read as it is (now with `sparse` and `sample_k`).
 - `bartmachine/tests/wrappers.rs` (6), against `bindings/reference/wrappers`: each of the five kinds fitted gives the bytes of `<kind>.bart` (also
-  through `save`); each file loaded through `bartmachine::load` gives every number of `<kind>_predictions.txt` with `==` (Rust's parser reads `inf`)
+  through `save`); each file loaded through `bartmachine::bart_machine_load` gives every number of `<kind>_predictions.txt` with `==` (Rust's parser reads `inf`)
   and saves to the same bytes; causal, competing risks and recurrent with 4 threads give the same bytes and numbers; columns, features, roles,
   summary and fit results; plain files through the same `load`; refusals (another kind's function, a missing value without `use_missing_data`, a
   bad coverage, `num_trees = 0`, survival with codes 2, competing risks without them, wrong lengths, a treatment that is not 0/1, added weights
@@ -85,8 +100,8 @@ New and changed tests:
   predictive draws with a seed).
 - `bartmachine/tests/multiclass.rs` (3), against `bindings/reference/multiclass`: each method fitted with 1 and 4 threads gives the bytes of
   `<method>.bart` and the `fit.*` numbers of `<method>_predictions.txt` (and `errors` of the in-sample probabilities the same Brier score);
-  `fit_classes` of three labels gives the default method's file; each file loaded gives `probabilities.mean`, `probabilities.draws` and
-  `credible_intervals` exactly, its labels, class order, reference class and covariances (probit); refusals (also `covariances` of a sequential model) and stopping.
+  `bart_machine_classes` of three labels gives the default method's file; each file loaded gives `probabilities.mean`, `probabilities.draws` and
+  `calc_credible_intervals` exactly, its labels, class order, reference class and covariances (probit); refusals (also `covariances` of a sequential model) and stopping.
 - `bartmachine-sys/tests/layout.rs`: the new functions in `layout.c` with their C types, `bart_wrapper_options` and `bart_multiclass_options`
   (size and every offset) and the `BART_KIND_*`, `BART_PROPENSITY_*` and `BART_MULTICLASS_*` constants compared with the header.
 - The guide's older blocks now assert the numbers of the 2.3.0 defaults (and its text says what they show: R-hat stays above 1.05 also with the

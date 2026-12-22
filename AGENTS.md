@@ -116,8 +116,8 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 - Seeded results may change only for documented correctness fixes, listed in NEWS.md. `test-fingerprints.R` compares seeded fits
   with stored results bit for bit; regenerate its fixture (`fixtures/make_fingerprints.R`) only together with that NEWS entry.
 - **Parity**: every function that R's package exports has a counterpart in all 13 languages, or a row in `bindings/parity.csv` with the reason or, as `missing`, with an open
-  item in ROADMAP.md; a kind of model or main argument that only some languages take has a row of its own. A new function has R's
-  name in the language's case style, and the same behavior and defaults in all 13. A new export comes with its counterparts or with that row, in the same change (`bindings/CONTRACT.md`, "The rule"; `checks` fails otherwise). After a
+  item in ROADMAP.md; a kind of model or main argument that only some languages take has a row of its own. Every function has R's
+  name in the language's case style, the same in all 13 (`bindings/CONTRACT.md`, "Names"), and the same behavior and defaults. A new export comes with its counterparts or with that row, in the same change (`bindings/CONTRACT.md`, "The rule"; `checks` fails otherwise). After a
   change to the manifest, `scripts/check_parity.py --write` renews the tables of `bindings/LANGUAGES.md`.
 - A change to an exported function's arguments or results updates the skill's recipes and the MCP server too
   (`scripts/dev/run skill-recipes` and `mcp-test` catch what breaks).

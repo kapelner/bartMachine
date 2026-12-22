@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Kapelner\BartMachine;
 
 /**
- * The result of Bart::fitCv(), R's bartMachineCV(): the model of all rows with the best setting, and what the cross-validation found.
+ * The result of Bart::bartMachineCV(), R's bartMachineCV(): the model of all rows with the best setting, and what the cross-validation found.
  */
 final class CvFit
 {

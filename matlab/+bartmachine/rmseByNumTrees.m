@@ -4,12 +4,12 @@ function result = rmseByNumTrees(X, y, treeCounts, varargin)
 %   and gives result.TreeCounts and result.Rmses, replicates x numbers of trees: the error on rows that were held out at random.
 %   bartmachine.plot(result) draws the average error with its spread.
 %
-%   Options, besides those of bartmachine.fit:
+%   Options, besides those of bartmachine.bartMachine:
 %     'NumReplicates'  4 by default
 %     'InSample'       the error on the training data (false)
 %     'HoldoutShare'   the share of the rows that is held out (0.3)
 %
-%   See also bartmachine.plot, bartmachine.crossValidate.
+%   See also bartmachine.plot, bartmachine.kFoldCv.
 if nargin < 3 || isempty(treeCounts), treeCounts = [5 10 20 30 40 50 100 150 200]; end
 own = struct('NumReplicates', 4, 'InSample', false, 'HoldoutShare', 0.3);
 [columns, numbers, engine, call] = bartmachine.internal.problem(X, y, [varargin, {'Classification', false}], own);

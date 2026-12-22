@@ -67,7 +67,7 @@ public struct Glance: Sendable, Equatable {
     public let misclassificationError: Double?
 }
 
-/// How much the trees of a model use a feature, a row of ``BartModel/tidy(countTrees:)``.
+/// How much the trees of a model use a feature, a row of ``BartModel/tidy(type:)``.
 public struct FeatureUse: Sendable, Equatable {
     /// The feature.
     public let term: String
@@ -116,19 +116,19 @@ public struct UnitEffect: Sendable, Equatable {
 }
 
 extension BartModel {
-    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary(classLabels:probRule:)``.
-    /// - Parameter probRule: classification: the probability above which the positive class is predicted
-    public func summaryValues(probRule: Double = 0.5) throws -> SummaryValues {
-        try SummaryValues(isClassification ? "classification" : "regression") { bart_summary_values(model, probRule, &$0) }
+    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary(classLabels:probRuleClass:)``.
+    /// - Parameter probRuleClass: classification: the probability above which the positive class is predicted
+    public func summaryValues(probRuleClass: Double = 0.5) throws -> SummaryValues {
+        try SummaryValues(isClassification ? "classification" : "regression") { bart_summary_values(model, probRuleClass, &$0) }
     }
 
     /// R's `generics::glance()`: the size, fit and convergence of the model in one row.
     public func glance() throws -> Glance { try summaryValues().glance }
 
     /// R's `generics::tidy()`: how much the trees use every feature, the most used first.
-    /// - Parameter countTrees: whether to count the trees that split on a feature (R's `type = "trees"`) instead of the splits
-    public func tidy(countTrees: Bool = false) throws -> [FeatureUse] {
-        let shares = try inclusionProportions(countTrees: countTrees), counts = try splitCounts(countTrees: countTrees)
+    /// - Parameter type: what to count: the splits on a feature or the trees that split on it
+    public func tidy(type: CountType = .splits) throws -> [FeatureUse] {
+        let shares = try getVarPropsOverChain(type: type), counts = try getVarCountsOverChain(type: type)
         let order = shares.indices.sorted { (shares[$1], $0) < (shares[$0], $1) }  // ties in the order of the features
         return order.map { j in FeatureUse(term: featureNames[j], inclusionProportion: shares[j], count: counts.reduce(0) { $0 + $1[j] }) }
     }
@@ -162,7 +162,7 @@ extension WrapperModel {
     /// - Parameter confLevel: the probability of the intervals; `nil`: the model's
     public func tidy(confLevel: Double? = nil) throws -> [AverageEffect] {
         try requireCausal()
-        let s = try summary()
+        let s = try summaryValues()
         return try averageEffects(s, try confLevel ?? s.scalar("conf_level"))
     }
 
@@ -207,9 +207,9 @@ private func unitEffects(_ fit: Results, _ treatment: [Double]) throws -> [UnitE
 
 extension BcfModel {
     /// R's `tidy()` of a causal model with `method = "bcf"`: the average effects ATE, ATT and ATC with their credible intervals. Only for a model that was
-    /// fitted in this program: a file holds the draws of the ATE only (``results()``).
+    /// fitted in this program: a file holds the draws of the ATE only (``summaryValues()``).
     /// - Parameter confLevel: the probability of the intervals
-    public func tidy(confLevel: Double = 0.95) throws -> [AverageEffect] { try averageEffects(try results(), confLevel) }
+    public func tidy(confLevel: Double = 0.95) throws -> [AverageEffect] { try averageEffects(try summaryValues(), confLevel) }
 
     /// R's `augment()` of a causal model with `method = "bcf"`: what it adds to the covariates, a row per training row. Only for a model that was fitted in
     /// this program.
@@ -220,7 +220,7 @@ extension BcfModel {
 extension Bart {
     /// How the engine's library was built (what R's `bart_machine_build_info()` gives of it): `version`, `compiler`, `openmp` (true or false), `kernels` (the
     /// vectorized version of the inner loops in use on this processor) and `fast_math` (always false).
-    public static func buildInfo() throws -> [String: String] {
+    public static func bartMachineBuildInfo() throws -> [String: String] {
         let pairs = try textOf { bart_build_info($0, $1) }.split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false) }
         return Dictionary(uniqueKeysWithValues: pairs.map { (String($0[0]), String($0[1])) })
     }

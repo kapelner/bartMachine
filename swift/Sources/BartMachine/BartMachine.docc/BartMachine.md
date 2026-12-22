@@ -15,7 +15,7 @@ try x.append("region", factor: region)
 var options = BartOptions()
 options.numChains = 4
 options.seed = 1
-let model = try BartModel.fit(x, .numeric(y), options: options)
+let model = try Bart.bartMachine(x, .numeric(y), options: options)
 let mean = try model.predict(newData)
 ```
 
@@ -23,7 +23,7 @@ With a seed and a number of chains, results are the same for any number of threa
 bartMachine's packages for other languages.
 
 Every index the package takes or returns counts from 0, as Swift does: draws, trees, nodes (0 is the root), features, leaves, the folds of
-``Folds``, the rows and chains of convergence diagnostics, and `record_time` of the person-time records of a ``WrapperModel`` (the position in
+cross-validation, the rows and chains of convergence diagnostics, and `record_time` of the person-time records of a ``WrapperModel`` (the position in
 the grid `times` of its summary). The depth of a node is a count, 0 at the root. R's printed text of the
 convergence diagnostics numbers rows from 1, as R does.
 
@@ -48,6 +48,9 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``BartModel``
 - ``Matrix``
 - ``Intervals``
+- ``CountType``
+- ``PartialDependence``
+- ``TestPredictions``
 - ``Convergence``
 - ``ConvergenceDiagnostics``
 - ``TrainingColumn``
@@ -67,6 +70,8 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``MulticlassModel``
 - ``MulticlassOptions``
 - ``MulticlassImportance``
+- ``MulticlassPartialDependence``
+- ``MulticlassTestPredictions``
 - ``ExtendedModel``
 - ``ExtendedOptions``
 - ``BcfModel``
@@ -80,7 +85,6 @@ convergence diagnostics numbers rows from 1, as R does.
 
 - ``Bart``
 - ``Grid``
-- ``Folds``
 - ``CrossValidation``
 - ``ConfusionMatrix``
 - ``CvOptions``
@@ -96,4 +100,5 @@ convergence diagnostics numbers rows from 1, as R does.
 
 - ``Plots``
 - ``Figure``
+- ``ConvergencePlots``
 - ``BartImage``

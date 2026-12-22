@@ -82,9 +82,10 @@ checks, so they match the current version:
 
 Python, Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift and Stata have packages that run the same engine: for
 the same data, options and seed they give R's numbers bit for bit, and they read and write the same model file.
-[bindings/LANGUAGES.md](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md) lists how to install each, what
-each can and cannot do yet compared with R (ordinal models, the sampler additions, Bayesian causal forests and `linearity_test` are
-R only), and each one's names for R's functions and arguments. Check it before promising a feature in another language.
+[bindings/LANGUAGES.md](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md) lists how to install each, the
+few things only R has, and where each function lives. R's functions have R's names in every language, in its case style: `calc_credible_intervals` is
+`calcCredibleIntervals` in JavaScript, MATLAB, Java, PHP and Swift, `CalcCredibleIntervals` in C# and Go; `bartMachine` is `bart_machine` where words are joined by `_`.
+`summary` is the text that R prints, `summary_values` the numbers. The arguments have R's names too.
 
 Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/run test-lang LANG`):
 

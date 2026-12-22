@@ -11,7 +11,7 @@ import (
 	"unsafe"
 )
 
-// ConvergenceOptions are the settings of Model.ConvergenceDiagnostics; DefaultConvergenceOptions gives R's.
+// ConvergenceOptions are the settings of Model.BartMachineConvergenceDiagnostics; DefaultConvergenceOptions gives R's.
 type ConvergenceOptions struct {
 	// NumRows evenly spaced rows of the training data at which f(x) is checked (R's num_rows, 50; 0: f(x) is not checked)
 	NumRows int
@@ -119,12 +119,12 @@ func (s *session) diagnose(training *Table, opts *ConvergenceOptions, numThreads
 	return d, err
 }
 
-// ConvergenceDiagnostics returns R's bart_machine_convergence_diagnostics(): the rank-normalised split R-hat, the bulk and tail effective sample
+// BartMachineConvergenceDiagnostics returns R's bart_machine_convergence_diagnostics(): the rank-normalised split R-hat, the bulk and tail effective sample
 // sizes and the Geweke z-score of each chain (Vehtari et al. 2021; Geweke 1992) of sigma^2 (regression), k (if sampled), the number of leaves of the
 // sum of trees and f(x) at rows of the training data (for classification on the probit scale), numbers equal to R's. A loaded model, as in R, has
 // the kept draws only. training: the training data, as a model does not keep them; needed only to check f(x) (nil with NumRows 0). opts nil: R's
 // defaults.
-func (m *Model) ConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
+func (m *Model) BartMachineConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
 	if opts == nil {
 		opts = DefaultConvergenceOptions()
 	}
@@ -145,9 +145,9 @@ func (m *Model) ConvergenceDiagnostics(ctx context.Context, training *Table, opt
 	return d, nil
 }
 
-// ConvergenceDiagnostics is Model.ConvergenceDiagnostics of a multiclass model: of the number of leaves of every forest and the probability of every
+// BartMachineConvergenceDiagnostics is Model.BartMachineConvergenceDiagnostics of a multiclass model: of the number of leaves of every forest and the probability of every
 // class at rows of the training data. It is an error for a model from a file, which has no record of its chains.
-func (m *MulticlassModel) ConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
+func (m *MulticlassModel) BartMachineConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
 	if opts == nil {
 		opts = DefaultConvergenceOptions()
 	}
@@ -173,7 +173,7 @@ func (m *Model) cells(rows int) (int, error) {
 }
 
 // Leaves returns the leaf that each row of x reaches in every tree of every posterior sample, by its position in the tree from 0 (0 is the root;
-// the node of NodeTable):
+// the node of ExtractRawNodeData):
 // element (i, g, m) at i + rows * (g + NumSamples * m). Two rows share a leaf where their numbers are equal, as R's
 // node_prediction_training_data_indices() tells.
 func (m *Model) Leaves(ctx context.Context, x *Table) ([]int32, error) {
@@ -196,10 +196,10 @@ func (m *Model) Leaves(ctx context.Context, x *Table) ([]int32, error) {
 	return out, nil
 }
 
-// SameLeaf returns R's node_prediction_training_data_indices(): whether row s of newData (nil: the training data) and training row i reach the
+// NodePredictionTrainingDataIndices returns R's node_prediction_training_data_indices(): whether row s of newData (nil: the training data) and training row i reach the
 // same leaf of tree t of sample g, element (s, g, t, i) at s + nStar * (g + NumSamples * (t + NumTrees * i)). Leaves tells the same in far less
 // memory. training: the data the model was fitted to, which it does not keep.
-func (m *Model) SameLeaf(ctx context.Context, training, newData *Table) ([]bool, error) {
+func (m *Model) NodePredictionTrainingDataIndices(ctx context.Context, training, newData *Table) ([]bool, error) {
 	var out []bool
 	err := m.use(ctx, func(s *session) error {
 		t, err := s.table(training)
@@ -242,19 +242,15 @@ func (m *Model) SameLeaf(ctx context.Context, training, newData *Table) ([]bool,
 	return out, nil
 }
 
-// ProjectionWeights returns R's get_projection_weights() (without regression_kludge; with it, ScaledProjectionWeights): a row per row of newData
-// (nil: the training data) and a column per training row, the average over the samples of the sum over the trees of 1 / (NumTrees * the training rows
-// in the leaf) for the training rows in the leaf of the row. training: the data the model was fitted to.
-func (m *Model) ProjectionWeights(ctx context.Context, training, newData *Table) (*Matrix[float64], error) {
-	return m.weights(ctx, training, newData, func(_ *session, t, newTable *C.bart_table, threads C.int32_t, out *C.double) (C.bart_status, error) {
-		return C.bart_projection_weights(m.model, t, newTable, threads, out), nil
-	})
-}
-
-// ScaledProjectionWeights is ProjectionWeights with R's regression_kludge = TRUE: times the slope of the least-squares line of the predictions at
-// newData on the averages of y, the response of the training data, with these weights (regression only).
-func (m *Model) ScaledProjectionWeights(ctx context.Context, training *Table, y []float64, newData *Table) (*Matrix[float64], error) {
+// GetProjectionWeights returns R's get_projection_weights(): a row per row of newData (nil: the training data) and a column per training row, the average over
+// the samples of the sum over the trees of 1 / (NumTrees * the training rows in the leaf) for the training rows in the leaf of the row. training: the data the
+// model was fitted to. y: nil, or the response of the training data for R's regression_kludge = TRUE (regression only), which multiplies the weights by the
+// slope of the least-squares line of the predictions at newData on the averages of y with these weights.
+func (m *Model) GetProjectionWeights(ctx context.Context, training *Table, y []float64, newData *Table) (*Matrix[float64], error) {
 	return m.weights(ctx, training, newData, func(s *session, t, newTable *C.bart_table, threads C.int32_t, out *C.double) (C.bart_status, error) {
+		if y == nil {
+			return C.bart_projection_weights(m.model, t, newTable, threads, out), nil
+		}
 		if err := sameRows("y", len(y), training); err != nil {
 			return 0, err
 		}
@@ -295,21 +291,21 @@ func (m *Model) weights(ctx context.Context, training, newData *Table,
 	return out, nil
 }
 
-// NodeTable returns R's extract_raw_node_data(model, g = sample + 1) as a table: a row per node of every tree of posterior sample `sample` (from
-// 0), the trees in their order, each root first and the two daughters of a node next to each other. Its columns, of one number per row (NaN: none):
+// ExtractRawNodeData returns R's extract_raw_node_data(model, g + 1) as a table: a row per node of every tree of posterior sample g (from 0, as Go
+// counts; R's g from 1), the trees in their order, each root first and the two daughters of a node next to each other. Its columns, of one number per row (NaN: none):
 // tree (from 0), node (the position in the tree, 0 for the root), depth (0 at the root: a count, not an index), is_leaf, left (the position of the
 // left daughter; the right one is next; NaN for a leaf), split_feature (from 0, as
 // FeatureNames), split_value, missing_right, leaf_value (on the scale of the trees), num_records (the training rows in the node), y_avg (with the
 // option KeepLeafYAvg), posterior_mean and posterior_variance of a leaf value. training: the data the model was fitted to, for the numbers of
 // records and the posterior moments; nil leaves them NaN.
-func (m *Model) NodeTable(training *Table, sample int) (Results, error) {
+func (m *Model) ExtractRawNodeData(training *Table, g int) (Results, error) {
 	var out Results
 	err := m.use(context.Background(), func(s *session) error {
 		t, err := s.optionalTable(training)
 		if err != nil {
 			return err
 		}
-		g, err := int32Of("sample", sample)
+		g, err := int32Of("g", g)
 		if err != nil {
 			return err
 		}
@@ -319,10 +315,10 @@ func (m *Model) NodeTable(training *Table, sample int) (Results, error) {
 	return out, err
 }
 
-// ModelMatrix returns the model matrix that the trees of a model of x would split on, as R's dummify_data() with opts nil: the names of its
+// DummifyData returns the model matrix that the trees of a model of x would split on, as R's dummify_data() with opts nil: the names of its
 // columns and a column for each, the numeric columns, an indicator per level of each factor and, with UseMissingData and MissingIndicators in
 // opts, those of missing values. NaN where a value is missing.
-func ModelMatrix(x *Table, opts *Options) (names []string, matrix *Matrix[float64], err error) {
+func DummifyData(x *Table, opts *Options) (names []string, matrix *Matrix[float64], err error) {
 	given := opts != nil
 	if !given {
 		opts = DefaultOptions()
@@ -352,7 +348,7 @@ func ModelMatrix(x *Table, opts *Options) (names []string, matrix *Matrix[float6
 	return names, matrix, nil
 }
 
-// OLSResiduals returns the residuals of the least-squares regression of y on ModelMatrix of x, which R's linearity_test(X = x, y = y) models;
+// OLSResiduals returns the residuals of the least-squares regression of y on DummifyData of x, which R's linearity_test(X = x, y = y) models;
 // NaN for the rows with missing values, which the regression leaves out.
 func OLSResiduals(x *Table, y []float64) ([]float64, error) {
 	var out []float64
@@ -388,20 +384,9 @@ func PermutationStopAfter(stopAlpha float64, numPermutations int) (int, error) {
 	return int(out), err
 }
 
-// PermuteColumnsWithStop is PermuteColumns with R's stop_alpha (of cov_importance_test()): it stops as soon as its p-value must be above
-// stopAlpha (the sequential p-value of Besag and Clifford 1991), so PermutedFits holds the permutations done and the p-value is (b + 1) /
-// (permutations done + 1). The numbers are R's. stopAlpha NaN: no stop.
-func PermuteColumnsWithStop(ctx context.Context, x *Table, y Response, opts *Options, columns []string, numPermutations int, stopAlpha float64) (*PermutationTest, error) {
-	stopAfter, err := PermutationStopAfter(stopAlpha, numPermutations)
-	if err != nil {
-		return nil, err
-	}
-	return permuteStopping(ctx, x, y, opts, columns, numPermutations, stopAfter)
-}
-
 // LinearityTest is R's linearity_test(X = x, y = y): a model of the residuals of the least-squares regression of y on x (OLSResiduals), whose fit
 // is compared with that of numPermutations models of null draws; it is better than theirs if y is not linear in the data. y is the response, not
-// the residuals; no value of x may be missing. stopAlpha: as PermuteColumnsWithStop, NaN for no stop.
+// the residuals; no value of x may be missing. stopAlpha: as of CovImportanceTest, 0 for no stop.
 //
 // The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its leverage), and
 // gets a random sign, and the residuals of the same regression are taken again. If the noise is independent and symmetric about 0, a random sign
@@ -420,7 +405,7 @@ func LinearityTest(ctx context.Context, x *Table, y []float64, opts *Options, nu
 	if len(y) != x.numRows {
 		return nil, invalid("y has %d rows and the data have %d", len(y), x.numRows)
 	}
-	stopAfter, err := PermutationStopAfter(stopAlpha, numPermutations)
+	stopAfter, err := stopAfterOf(stopAlpha, numPermutations)
 	if err != nil {
 		return nil, err
 	}
@@ -451,16 +436,33 @@ func LinearityTest(ctx context.Context, x *Table, y []float64, opts *Options, nu
 	return test, nil
 }
 
-func permuteStopping(ctx context.Context, x *Table, y Response, opts *Options, columns []string, numPermutations, stopAfter int) (*PermutationTest, error) {
+// stopAfterOf is PermutationStopAfter with 0, R's NULL, for no stop.
+func stopAfterOf(stopAlpha float64, numPermutations int) (int, error) {
+	if stopAlpha == 0 {
+		return 0, nil
+	}
+	return PermutationStopAfter(stopAlpha, numPermutations)
+}
+
+// CovImportanceTest is R's cov_importance_test(): it tests whether the covariates, columns of x, help to explain the response: their rows are permuted
+// together, and the model fitted again, numPermutations times. With no covariates, the test is of all of them, by permuting the response.
+//
+// stopAlpha is R's stop_alpha, or 0 for no early stop: the test stops as soon as its p-value must be above stopAlpha (the sequential p-value of Besag and
+// Clifford 1991), so PermutedFits holds the permutations done and the p-value is (b + 1) / (permutations done + 1).
+func CovImportanceTest(ctx context.Context, x *Table, y Response, opts *Options, covariates []string, numPermutations int, stopAlpha float64) (*PermutationTest, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
 	if numPermutations < 1 {
 		return nil, invalid("there must be at least one permutation")
 	}
+	stopAfter, err := stopAfterOf(stopAlpha, numPermutations)
+	if err != nil {
+		return nil, err
+	}
 	test := new(PermutationTest)
-	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
-		positions, err := x.positions(columns)
+	err = problem(ctx, x, y, opts, func(s *session, p *data) error {
+		positions, err := x.positions(covariates)
 		if err != nil {
 			return err
 		}

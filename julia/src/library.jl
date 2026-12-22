@@ -168,16 +168,16 @@ function regression_errors(y::AbstractVector{<:Real}, prediction::AbstractVector
 end
 
 """
-    classification_errors(y, prob; prob_rule = 0.5)
+    classification_errors(y, prob; prob_rule_class = 0.5)
 
 The errors of `prob`, the probabilities of the first class, for `y`, 1 for a row of the first class and 0 for the second, as R's bartMachine computes
 them, bit for bit: `(; counts, misclassified, brier, log_loss)`, `counts[actual, predicted]` with 1 for the first class; a row is predicted to be of
-the first class when its probability is above `prob_rule`.
+the first class when its probability is above `prob_rule_class`.
 """
-function classification_errors(y::AbstractVector{<:Real}, prob::AbstractVector{<:Real}; prob_rule::Real = 0.5)
+function classification_errors(y::AbstractVector{<:Real}, prob::AbstractVector{<:Real}; prob_rule_class::Real = 0.5)
     length(y) == length(prob) || throw(ArgumentError("there are $(length(y)) responses and $(length(prob)) probabilities"))
     a, b, counts, out = Float64.(y), Float64.(prob), zeros(Int32, 4), zeros(3)
     engine((_, _) -> ccall(sym(:bart_classification_errors), Int32, (Ptr{Float64}, Ptr{Float64}, Int32, Cdouble, Ptr{Int32}, Ptr{Float64}),
-        a, b, int32(:rows, length(a)), prob_rule, counts, out))
+        a, b, int32(:rows, length(a)), prob_rule_class, counts, out))
     return (; counts = Int[counts[1] counts[2]; counts[3] counts[4]], misclassified = out[1], brier = out[2], log_loss = out[3])
 end

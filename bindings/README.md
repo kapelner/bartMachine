@@ -26,7 +26,7 @@ Models are saved in a format of their own (`BartModel::serialize()`, `bart_save(
 **Stopping without a function.** Where C cannot call back safely, `bart_set_stop()` takes a flag that any thread can raise.
 
 The packages for other languages are in folders of their own at the root of the repository (`python/`, `julia/`, ...); how each is released is in
-`foreign_language_releases/` at the root (one file per language) (Go, for example, from a release branch that holds the engine's sources). `CONTRACT.md` says what every one of them does, `reference/` has the models that all must reproduce, and `vendor.py` copies the engine into a package.
+`foreign_language_releases/` at the root (one file per language) (Go, for example, from a release branch that holds the engine's sources). `CONTRACT.md` says what every one of them does and what its functions are called (R's names, in the language's case style), `reference/` has the models that all must reproduce, and `vendor.py` copies the engine into a package.
 
 The tests are in `cpp_tests/`: `test_c_interface.c` (C99), `test_from_python.py` (the C interface from Python's ctypes), `test_pybind.cpp` (the C++
 interface through pybind11), and a fuzzer for damaged model files.

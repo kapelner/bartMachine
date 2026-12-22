@@ -13,7 +13,7 @@ public enum CvLoss
     Misclassification = 2,
 }
 
-/// <summary>How <see cref="Bart.FitCv"/> finds the settings.</summary>
+/// <summary>How <see cref="Bart.BartMachineClassesCV"/> finds the settings.</summary>
 public enum CvSearch
 {
     /// <summary>Every combination of the values (the default).</summary>
@@ -36,7 +36,7 @@ public enum CvSearch
 public sealed record ConfusionMatrix(IReadOnlyList<string> Classes, double[,] Values);
 
 /// <summary>
-/// The result of <c>Bart.CrossValidate</c>: the out-of-fold predictions and the errors of R's k_fold_cv() at every point of the grid, computed by the engine.
+/// The result of <c>Bart.KFoldCv</c>: the out-of-fold predictions and the errors of R's k_fold_cv() at every point of the grid, computed by the engine.
 /// The errors of regression are null for classification, and those of classification for regression.
 /// </summary>
 public sealed record CrossValidation
@@ -104,7 +104,7 @@ public sealed record CrossValidation
 }
 
 /// <summary>
-/// The settings of <see cref="Bart.FitCv"/>, R's arguments of bartMachineCV() besides those of the model. What is not given has the engine's default, which is
+/// The settings of <see cref="Bart.BartMachineClassesCV"/>, R's arguments of bartMachineCV() besides those of the model. What is not given has the engine's default, which is
 /// R's. The engine checks them.
 /// </summary>
 public sealed unsafe record CvOptions
@@ -135,17 +135,17 @@ public sealed unsafe record CvOptions
     /// <summary>The numbers of split points per feature, 0 for the values of the data (R's NULL); null: that of the <see cref="BartOptions"/>.</summary>
     public IReadOnlyList<int>? NumCutsCvs { get; init; }
 
-    /// <summary>The number of random folds, which follow from the seed. Ignored with <see cref="Folds"/>.</summary>
-    public int NumFolds { get => o.NumFolds; init => o.NumFolds = value; }
+    /// <summary>The number of random folds, which follow from the seed. Ignored with <see cref="FoldsVec"/>.</summary>
+    public int KFolds { get => o.NumFolds; init => o.NumFolds = value; }
 
     /// <summary>The fold of every row, from 0 to the number of folds - 1; null for random ones.</summary>
-    public IReadOnlyList<int>? Folds { get; init; }
+    public IReadOnlyList<int>? FoldsVec { get; init; }
 
     /// <summary>The error to minimize, for classification.</summary>
-    public CvLoss Loss { get => (CvLoss)o.Loss; init => o.Loss = (int)value; }
+    public CvLoss LossFunction { get => (CvLoss)o.Loss; init => o.Loss = (int)value; }
 
     /// <summary>The probability above which the positive class is predicted, for the misclassification error.</summary>
-    public double ProbRule { get => o.ProbRule; init => o.ProbRule = value; }
+    public double ProbRuleClass { get => o.ProbRule; init => o.ProbRule = value; }
 
     /// <summary>All combinations of the values, or a search between the smallest and the largest of them.</summary>
     public CvSearch Search { get => (CvSearch)o.Search; init => o.Search = (int)value; }
@@ -166,7 +166,7 @@ public sealed unsafe record CvOptions
     {
         // one more element, so that an empty list has an address too and the engine says that it has no values
         static T[]? With<T>(IEnumerable<T>? values) where T : struct => values?.Append(default).ToArray();
-        int[]? numTrees = With(NumTreesCvs), numCuts = With(NumCutsCvs), folds = Folds == null ? null : Bart.FoldsFromOne(Folds, rows);
+        int[]? numTrees = With(NumTreesCvs), numCuts = With(NumCutsCvs), folds = FoldsVec == null ? null : Bart.FoldsFromOne(FoldsVec, rows);
         double[]? k = With(KCvs), nu = With(NuQCvs?.Select(p => p.Nu)), q = With(NuQCvs?.Select(p => p.Q)), alpha = With(AlphaCvs);
         Native.CvOptions options = o;
         fixed (int* trees = numTrees, cuts = numCuts, fold = folds)
@@ -186,7 +186,7 @@ public sealed unsafe record CvOptions
     }
 }
 
-/// <summary>The result of <see cref="Bart.FitCv"/>, R's bartMachineCV(): the model of all rows with the best setting, and what the cross-validation found.
+/// <summary>The result of <see cref="Bart.BartMachineClassesCV"/>, R's bartMachineCV(): the model of all rows with the best setting, and what the cross-validation found.
 /// Disposing of it disposes of the model.</summary>
 /// <typeparam name="TModel">The kind of model.</typeparam>
 /// <param name="Model">The model, one like any other.</param>
@@ -212,7 +212,7 @@ public sealed record CvFit<TModel>(TModel Model, NamedArrays CvStats, int[] Fold
     public void Dispose() => Model.Dispose();
 }
 
-/// <summary>The rules of <see cref="Bart.SelectVariables"/> (Bleich et al. 2014).</summary>
+/// <summary>The rules of <see cref="Bart.VarSelectionByPermute"/> (Bleich et al. 2014).</summary>
 public enum SelectionRule
 {
     /// <summary>The local rule: a cutoff per feature.</summary>
@@ -225,7 +225,7 @@ public enum SelectionRule
     GlobalSe = 2,
 }
 
-/// <summary>The result of <see cref="Bart.SelectVariablesCv"/>, R's var_selection_by_permute_cv().</summary>
+/// <summary>The result of <see cref="Bart.VarSelectionByPermuteCv"/>, R's var_selection_by_permute_cv().</summary>
 /// <param name="BestMethod">The rule whose features predict best out of fold.</param>
 /// <param name="ImportantVars">The features that this rule selects from all rows, in the order of their names (R's important_vars_cv); may be empty.</param>
 /// <param name="ErrorByMethod">The error of every fold (first index) by rule (second index, in the order of <see cref="SelectionRule"/>): the sum of the squared

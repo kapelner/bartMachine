@@ -1,5 +1,5 @@
 function o = extendedOptions(call)
-% The parts that an extended model has besides its trees, under the names of the engine: what both bartmachine.fitExtended and fitOrdinal take
+% The parts that an extended model has besides its trees, under the names of the engine: what both bartmachine.bartMachineExtended and bartMachineOrdinal take
 o = struct();
 if ~isempty(call.LinearCovariates)
     names = call.LinearCovariates;

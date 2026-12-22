@@ -45,8 +45,8 @@ public class ExtendedTests
     internal static ExtendedModel Fit(string name, int threads, IProgress<double>? progress = null, bool verbose = false)
     {
         string[] levels = Y.Select(v => v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high").ToArray();
-        ExtendedModel Of(Response response, ExtendedOptions e) => ExtendedModel.Fit(All(), response, Options, e, threads, progress, verbose: verbose);
-        ExtendedModel Ordinal(ExtendedOptions e) => ExtendedModel.FitOrdinal(All(), levels, Labels, Options, e, threads, progress, verbose: verbose);
+        ExtendedModel Of(Response response, ExtendedOptions e) => Bart.BartMachineExtended(All(), response, Options, e, threads, progress, verbose: verbose);
+        ExtendedModel Ordinal(ExtendedOptions e) => Bart.BartMachineOrdinal(All(), levels, Labels, Options, e, threads, progress, verbose: verbose);
         return name switch
         {
             "mixed" => Of(Y, new() { LinearCovariates = ["x2"], RandomIntercepts = "g" }),
@@ -102,42 +102,52 @@ public class ExtendedTests
                 }
             }
             Assert.False(m.Predict(at, numThreads: 1).ContainsKey("draws"));
+            if (m.IsHeteroskedastic)
+            {
+                double[,] sd = m.BartMachineGetSdPosterior(at, 2);
+                Assert.Equal(want["sd_draws"], Bart.ColumnMajor(sd));
+                Assert.All(want["sd_mean"].Zip(Bart.RowMeans(sd)), pair => Assert.Equal(pair.First, pair.Second, 1e-12));
+            }
+            else
+            {
+                Assert.Contains("This model was not built with Heteroskedastic", Assert.Throws<InvalidOperationException>(() => m.BartMachineGetSdPosterior(at)).Message);
+            }
             if (want.ContainsKey("beta") || want.ContainsKey("tau_sq"))
             {
-                NamedArrays part = m.LinearPart();
+                NamedArrays part = m.GetLinearPart();
                 Assert.Equal(new[] { "beta", "random_intercepts", "tau_sq" }.Where(want.ContainsKey).Order(), part.Keys.Order());
                 Assert.All(part.Keys, key => Assert.Equal(want[key], part.Vector(key)));
             }
             else
             {
-                Refused("neither", () => m.LinearPart());
+                Refused("neither", () => m.GetLinearPart());
             }
             if (kind == ModelKind.Ordinal)
             {
-                Assert.Equal(want["cutpoints"], Flat(m.Cutpoints()));
-                Assert.Equal(want["class"].Select(c => Labels[(int)c]), m.Classify(at, 2));
+                Assert.Equal(want["cutpoints"], Flat(m.GetCutpoints()));
+                Assert.Equal(want["class"].Select(c => Labels[(int)c]), m.PredictClass(at, 2));
             }
             else
             {
-                Refused("ordinal", () => m.Cutpoints());
-                Assert.Throws<InvalidOperationException>(() => m.Classify(at));
+                Refused("ordinal", () => m.GetCutpoints());
+                Assert.Throws<InvalidOperationException>(() => m.PredictClass(at));
             }
             if (name == "censored")
             {
-                NamedArrays aft = m.AftSurvival(at, [0.5, 1, 2], logScale: true, keepDraws: true, numThreads: 2);
+                NamedArrays aft = m.BartMachineAftSurvival(at, [0.5, 1, 2], logScale: true, keepDraws: true, numThreads: 2);
                 string[] keys = want.Keys.Where(k => k.StartsWith("aft.", StringComparison.Ordinal)).ToArray();
                 Assert.NotEmpty(keys);
                 Assert.All(keys, k => Assert.Equal(want[k], aft.Vector(k[4..])));
             }
             else if (!m.IsCensored)
             {
-                Assert.Throws<ArgumentException>(() => m.AftSurvival(at, [1.0]));
+                Assert.Throws<ArgumentException>(() => m.BartMachineAftSurvival(at, [1.0]));
             }
             SameText(name + (m == fitted ? ".fit" : ".loaded"), m.Summary());
             Assert.Contains(Bart.KindName(kind), m.ToString());
             using BartModel trees = m.Trees();
             Assert.Equal(3 - m.LinearCovariates.Count - (m.RandomIntercepts == null ? 0 : 1), trees.TrainingColumns.Count);
-            Assert.True(trees.SplitCounts().Cast<int>().Sum() > 0);
+            Assert.True(trees.GetVarCountsOverChain().Cast<int>().Sum() > 0);
         }
         double[] inSample = fitted.FitResults().Vector("in_sample_mean"), again = fitted.Predict(All(), numThreads: 2).Vector("mean");
         Assert.All(inSample.Zip(again), p => Assert.Equal(p.First, p.Second, 1e-11));
@@ -161,7 +171,7 @@ public class ExtendedTests
         double[] z = Numbers("treatment");
         BartData nine = Table(Enumerable.Range(0, 9).ToArray());
         byte[] file;
-        using (BcfModel one = BcfModel.Fit(All(), z, Y, options, bcfOptions, 1))
+        using (BcfModel one = Bart.BartMachineBcf(All(), z, Y, options, bcfOptions, 1))
         {
             file = one.ToBytes();
         }
@@ -173,23 +183,23 @@ public class ExtendedTests
         {
             Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, name + ".bart")), file);
         }
-        using BcfModel fitted = BcfModel.Fit(All(), z, Y, options, bcfOptions, 2), loaded = Assert.IsType<BcfModel>(Bart.FromBytes(file));
+        using BcfModel fitted = Bart.BartMachineBcf(All(), z, Y, options, bcfOptions, 2), loaded = Assert.IsType<BcfModel>(Bart.FromBytes(file));
         foreach (BcfModel m in new[] { fitted, loaded })
         {
             Assert.Equal(file, m.ToBytes());
             Assert.Equal((ModelKind.Bcf, 100, 10, 5, scores == null), (m.Kind, m.NumDraws, m.NumTrees, m.NumEffectTrees, m.EstimatedPropensity));
             Assert.Equal(["x1", "x2", "g"], m.TrainingColumns.Select(c => c.Name));
             Assert.Equal(["a", "b", "c"], m.TrainingColumns[2].Levels);
-            NamedArrays got = m.CausalEffects(nine, scores?[..9], 0.95, 2);
+            NamedArrays got = m.BcfEffects(nine, scores?[..9], 0.95, 2);
             foreach (string key in new[] { "ate_draws", "cate_mean", "cate_draws", "cate_lower", "cate_upper", "mu_0", "mu_1" })
             {
                 Assert.Equal(want[key], got.Vector(key));
             }
-            Assert.Equal(want["ate_draws_training"], m.Results().Vector("ate_draws"));
-            Assert.Equal((N, z.Sum()), (m.Results().Scalar("num_units"), m.Results().Scalar("num_treated")));
-            SameText(name + (m == fitted ? ".fit" : ".loaded"), m.SummaryText());
+            Assert.Equal(want["ate_draws_training"], m.SummaryValues().Vector("ate_draws"));
+            Assert.Equal((N, z.Sum()), (m.SummaryValues().Scalar("num_units"), m.SummaryValues().Scalar("num_treated")));
+            SameText(name + (m == fitted ? ".fit" : ".loaded"), m.Summary());
         }
-        NamedArrays results = fitted.Results(), fit = fitted.FitResults();
+        NamedArrays results = fitted.SummaryValues(), fit = fitted.FitResults();
         foreach (string key in want.Keys.Where(k => k.StartsWith("causal.", StringComparison.Ordinal)))
         {
             Assert.Equal(want[key], (results.ContainsKey(key[7..]) ? results : fit).Vector(key[7..]));
@@ -207,12 +217,12 @@ public class ExtendedTests
         Assert.Empty(loaded.FitResults());
         if (scores != null)
         {
-            Refused("propensity scores", () => fitted.CausalEffects(nine));
-            Refused("1 propensity scores", () => fitted.CausalEffects(nine, [0.5]));
+            Refused("propensity scores", () => fitted.BcfEffects(nine));
+            Refused("1 propensity scores", () => fitted.BcfEffects(nine, [0.5]));
         }
         double[]? half = scores == null ? null : [0.5];
-        Assert.Contains("    extra", StudiesTests.Printed(() => loaded.CausalEffects(Extra(), half, verbose: true)).Error);
-        Assert.Equal(("", ""), StudiesTests.Printed(() => loaded.CausalEffects(Extra(), half)));
+        Assert.Contains("    extra", StudiesTests.Printed(() => loaded.BcfEffects(Extra(), half, verbose: true)).Error);
+        Assert.Equal(("", ""), StudiesTests.Printed(() => loaded.BcfEffects(Extra(), half)));
     }
 
     [Fact]
@@ -222,16 +232,16 @@ public class ExtendedTests
         byte[] bcf = File.ReadAllBytes(Path.Combine(Folder, "bcf_given.bart")), mixed = File.ReadAllBytes(Path.Combine(Folder, "mixed.bart"));
         try
         {
-            using (ExtendedModel model = ExtendedModel.Load(Path.Combine(Folder, "mixed.bart")))
+            using (ExtendedModel model = (ExtendedModel)Bart.BartMachineLoad(Path.Combine(Folder, "mixed.bart")))
             {
-                model.Save(path);
+                model.BartMachineSave(path);
             }
             Assert.Equal(mixed, File.ReadAllBytes(path));
-            using (BcfModel model = BcfModel.Load(Path.Combine(Folder, "bcf_given.bart")))
+            using (BcfModel model = (BcfModel)Bart.BartMachineLoad(Path.Combine(Folder, "bcf_given.bart")))
             {
-                model.Save(path);
+                model.BartMachineSave(path);
             }
-            using ISavedModel any = Bart.Load(path);
+            using ISavedModel any = Bart.BartMachineLoad(path);
             Assert.Equal("bcf", Bart.KindName(any.Kind));
         }
         finally
@@ -248,13 +258,13 @@ public class ExtendedTests
         Assert.Throws<ObjectDisposedException>(() => closed.Summary());
         BcfModel closedToo = BcfModel.FromBytes(bcf);
         closedToo.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => closedToo.Results());
+        Assert.Throws<ObjectDisposedException>(() => closedToo.SummaryValues());
     }
 
     [Fact]
     public void RefusalsAndStopping()
     {
-        void Extended(ExtendedOptions e) => ExtendedModel.Fit(All(), Y, Options, e, 2).Dispose();
+        void Extended(ExtendedOptions e) => Bart.BartMachineExtended(All(), Y, Options, e, 2).Dispose();
         bool[] censored = Numbers("event").Select(e => e == 0).ToArray();
         Refused("none of the parts", () => Extended(new()));
         Refused("x9", () => Extended(new() { LinearCovariates = ["x9"] }));
@@ -267,28 +277,28 @@ public class ExtendedTests
         Refused("1 values", () => Extended(new() { YUpper = [1.0] }));
         Refused("1 values", () => Extended(new() { Censored = [true] }));
         string[] two = Enumerable.Range(0, N).Select(i => i % 2 == 0 ? "a" : "b").ToArray();
-        Refused("every level", () => ExtendedModel.FitOrdinal(All(), two, ["a", "b", "c"], Options));
-        Refused("not one of the labels", () => ExtendedModel.FitOrdinal(All(), two, ["a", "c", "d"], Options));
-        Refused("needs a regression", () => ExtendedModel.FitOrdinal(All(), two, ["a", "b", "c"], Options, new() { Censored = censored }));
+        Refused("every level", () => Bart.BartMachineOrdinal(All(), two, ["a", "b", "c"], Options));
+        Refused("not one of the labels", () => Bart.BartMachineOrdinal(All(), two, ["a", "c", "d"], Options));
+        Refused("needs a regression", () => Bart.BartMachineOrdinal(All(), two, ["a", "b", "c"], Options, new() { Censored = censored }));
         double[] z = Numbers("treatment");
-        Refused("both values", () => BcfModel.Fit(All(), Enumerable.Repeat(1.0, N).ToArray(), Y));
-        Refused("2 propensity scores", () => BcfModel.Fit(All(), z, Y, null, new() { PropensityScores = [0.5, 0.5] }));
+        Refused("both values", () => Bart.BartMachineBcf(All(), Enumerable.Repeat(1.0, N).ToArray(), Y));
+        Refused("2 propensity scores", () => Bart.BartMachineBcf(All(), z, Y, null, new() { PropensityScores = [0.5, 0.5] }));
         var stop = new StudiesTests.Shares(0);
-        Assert.Throws<OperationCanceledException>(() => ExtendedModel.Fit(All(), Y, Options, new() { Heteroskedastic = true }, 2, stop, stop.Stop.Token));
+        Assert.Throws<OperationCanceledException>(() => Bart.BartMachineExtended(All(), Y, Options, new() { Heteroskedastic = true }, 2, stop, stop.Stop.Token));
         var stopToo = new StudiesTests.Shares(0);
-        Assert.Throws<OperationCanceledException>(() => BcfModel.Fit(All(), z, Y, null, null, 2, stopToo, stopToo.Stop.Token));
+        Assert.Throws<OperationCanceledException>(() => Bart.BartMachineBcf(All(), z, Y, null, null, 2, stopToo, stopToo.Stop.Token));
         Assert.Equal(("", ""), StudiesTests.Printed(() => Fit("mixed", 2).Dispose()));
         var stopVerbose = new StudiesTests.Shares(0);
         string estimating = string.Join('\n', StudiesTests.TextsOf(Path.Combine(Reference.Root(), "checks", "messages.txt"))["bcf"]) + "\n";
         Assert.Equal((estimating, ""), StudiesTests.Printed(() => // a stopped fit prints first too
-            Assert.Throws<OperationCanceledException>(() => BcfModel.Fit(All(), z, Y, null, null, 2, stopVerbose, stopVerbose.Stop.Token, verbose: true))));
+            Assert.Throws<OperationCanceledException>(() => Bart.BartMachineBcf(All(), z, Y, null, null, 2, stopVerbose, stopVerbose.Stop.Token, verbose: true))));
         var stopQuiet = new StudiesTests.Shares(0);
         Assert.Equal(("", ""), StudiesTests.Printed(() =>
-            Assert.Throws<OperationCanceledException>(() => BcfModel.Fit(All(), z, Y, null, null, 2, stopQuiet, stopQuiet.Stop.Token))));
+            Assert.Throws<OperationCanceledException>(() => Bart.BartMachineBcf(All(), z, Y, null, null, 2, stopQuiet, stopQuiet.Stop.Token))));
         var stopGiven = new StudiesTests.Shares(0);
         Assert.Equal(("", ""), StudiesTests.Printed(() => Assert.Throws<OperationCanceledException>(() =>
-            BcfModel.Fit(All(), z, Y, null, new() { PropensityScores = new double[N] }, 2, stopGiven, stopGiven.Stop.Token, verbose: true))));
-        Assert.Equal(("", ""), StudiesTests.Printed(() => WrapperModel.FitCausal(All(), z, Y, Options, numThreads: 2, verbose: true).Dispose()));
+            Bart.BartMachineBcf(All(), z, Y, null, new() { PropensityScores = new double[N] }, 2, stopGiven, stopGiven.Stop.Token, verbose: true))));
+        Assert.Equal(("", ""), StudiesTests.Printed(() => Bart.BartMachineCausal(All(), z, Y, Options, numThreads: 2, verbose: true).Dispose()));
     }
 
     /// <summary>Tidy() where flagged units are left out of the averages, against bindings/reference/checks/causal.txt</summary>
@@ -298,7 +308,7 @@ public class ExtendedTests
         var want = NodesTests.NumbersOf(Path.Combine(Reference.Root(), "checks", "causal.txt"));
         var b = new BcfOptions { NumEffectTrees = 5, PropensityScores = Numbers("x1").Select(v => 0.3 + 0.4 * v).ToArray(), OverlapCut = 0.1, ExcludeFlagged = true };
         BartOptions options = BcfModel.DefaultOptions with { NumTrees = 10, NumBurnIn = 50, NumSamples = 100, NumChains = 2, Seed = 7 };
-        using BcfModel model = BcfModel.Fit(All(), Numbers("treatment"), Y, options, b, 2);
+        using BcfModel model = Bart.BartMachineBcf(All(), Numbers("treatment"), Y, options, b, 2);
         foreach ((string name, double level) in new[] { ("forest", 0.95), ("forest_80", 0.8) })
         {
             IReadOnlyList<AverageEffect> t = model.Tidy(level);
@@ -318,18 +328,18 @@ public class ExtendedTests
         {
             NumEffectTrees = 4, EffectAlpha = 0.5, EffectBeta = 2, EffectK = 1, OverlapRule = OverlapRule.Chisq, OverlapCut = 0.5, ExcludeFlagged = true, ConfLevel = 0.5,
         };
-        using BcfModel plain = BcfModel.Fit(All(), Numbers("treatment"), Y, small, new BcfOptions { NumEffectTrees = 4 }, 2);
-        using BcfModel half = BcfModel.Fit(All(), Numbers("treatment"), Y, small, new BcfOptions { NumEffectTrees = 4, ConfLevel = 0.5 }, 2);
-        Assert.Equal(plain.Results().Vector("ate_draws"), half.Results().Vector("ate_draws"));
-        using BcfModel other = BcfModel.Fit(All(), Numbers("treatment"), Y, small, changed, 2);
-        Assert.NotEqual(plain.Results().Vector("ate_draws"), other.Results().Vector("ate_draws"));
-        Assert.True(other.Results().Vector("num_flagged")[0] > 0); // the ATE is then without them, and so are its draws
+        using BcfModel plain = Bart.BartMachineBcf(All(), Numbers("treatment"), Y, small, new BcfOptions { NumEffectTrees = 4 }, 2);
+        using BcfModel half = Bart.BartMachineBcf(All(), Numbers("treatment"), Y, small, new BcfOptions { NumEffectTrees = 4, ConfLevel = 0.5 }, 2);
+        Assert.Equal(plain.SummaryValues().Vector("ate_draws"), half.SummaryValues().Vector("ate_draws"));
+        using BcfModel other = Bart.BartMachineBcf(All(), Numbers("treatment"), Y, small, changed, 2);
+        Assert.NotEqual(plain.SummaryValues().Vector("ate_draws"), other.SummaryValues().Vector("ate_draws"));
+        Assert.True(other.SummaryValues().Vector("num_flagged")[0] > 0); // the ATE is then without them, and so are its draws
         foreach (BcfModel m in new[] { plain, half, other })
         {
-            Assert.Equal(m.Results().Vector("estimates"), new Func<AverageEffect, double>[] { e => e.Estimate, e => e.StdError, e => e.ConfLow, e => e.ConfHigh }
+            Assert.Equal(m.SummaryValues().Vector("estimates"), new Func<AverageEffect, double>[] { e => e.Estimate, e => e.StdError, e => e.ConfLow, e => e.ConfHigh }
                 .SelectMany(column => m.Tidy(m == plain ? 0.95 : 0.5).Select(column)));
         }
-        double[,] a = plain.Results().Matrix("estimates"), b = half.Results().Matrix("estimates");
+        double[,] a = plain.SummaryValues().Matrix("estimates"), b = half.SummaryValues().Matrix("estimates");
         Assert.True(b[0, 3] - b[0, 2] < a[0, 3] - a[0, 2]); // the 50% interval of the ATE is shorter
     }
 

@@ -17,10 +17,10 @@ It reads names, not behavior: that a function gives R's numbers is for the packa
     scripts/check_parity.py --write    regenerate the parts of LANGUAGES.md
     scripts/check_parity.py --names LANG   the public names found in a language's sources
 
-A cell holds one or more names, separated by "; ", each written as its language writes it: `fit`, `Bart.fit`, `BartModel::predict`, `Model#predict`;
+A cell holds one or more names, separated by "; ", each written as its language writes it: `bart_machine`, `Bart.bartMachine`, `BartModel::predict`, `Model#predict`;
 `num_threads (option)`, an option or argument of public functions; Julia and Erlang, where a function belongs to a kind of model by the type of an argument:
 `tidy(::BartBcfModel)`, `tidy(bcf)` (the types of -spec); Stata: a command, with a subcommand or after a comma options, all in one help file:
-`bartmachine_graph errors`, `predict, credible`."""
+`check_assumption independence`, `predict, credible`."""
 import ast
 import csv
 import os
@@ -80,8 +80,8 @@ def julia_names():
     source = re.sub(r'"""[\s\S]*?"""|#[^\n"]*$', "", source, flags=re.M)
     exported = {n.strip() for line in re.findall(r"^(?:export|public)\s+(.*)$", source, re.M) for n in line.split(",")}
     typed = set()
-    # methods: name(argument::Type, ...), of an exported function or one of Base
-    for base, name, arguments in re.findall(r"^\s*(?:function\s+)?(Base\.)?(\w+!?)\(((?:[^()]|\([^()]*\))*)\)[^\n]*", source, re.M):
+    # methods: name(argument::Type, ...), of an exported function or one of Base or StatsAPI
+    for base, name, arguments in re.findall(r"^\s*(?:function\s+)?(Base\.|StatsAPI\.)?(\w+!?)\(((?:[^()]|\([^()]*\))*)\)[^\n]*", source, re.M):
         if base or name in exported:
             typed |= {f"{name}(::{t})" for types in re.findall(r"::(?:Union\{([^}]*)\}|(\w+))", arguments) for t in re.findall(r"\w+", " ".join(types))}
     return exported | typed
@@ -287,8 +287,8 @@ def erlang_names():
 
 
 def stata_names():
-    commands = {p.stem for p in files("stata", "bartmachine*.ado")} | {"predict"}
-    return commands
+    """The commands: every ado file but the helpers, whose names begin with _"""
+    return {p.stem for p in files("stata", "[!_]*.ado")} | {"predict"}
 
 
 NAMES = {"python": python_names, "julia": julia_names, "javascript": javascript_names, "matlab": matlab_names, "ruby": ruby_names, "rust": rust_names,
@@ -304,12 +304,14 @@ SOURCES = {"python": ("python/src/bartmachine", "*.py"), "julia": ("julia/src", 
            "php": ("php/src", "*.php"), "swift": ("swift/Sources/BartMachine", "*.swift")}
 
 
-STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "bcf": r"bartmachine_bcf", "extended": r"linear part|more than trees"}
+STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "bcf": r"bart_machine_bcf", "extended": r"linear part|more than trees"}
 STATA_KINDS = ("causal", "bcf", "survival", "competing_risks", "recurrent", "hurdle")
 
 
 def stata_help_has(help_file, command, words, options):
     """Whether a help file documents all these subcommands of a command, and all these options: {opt name}, {opth name}, or after a comma in {cmd:...}"""
+    if not (ROOT / "stata" / (help_file + ".sthlp")).is_file():
+        return False
     text = text_of("stata", help_file + ".sthlp")
     documented = {(m[0] + m[1]).lower() for m in re.findall(r"\{opth? (\w+)(?::(\w+))?", text)}  # {opt tr:ees(#)} is the option trees()
     documented |= {o for part in re.findall(r"\{cmd:[^{}]*?,\s*([\w ()#]+)\}", text) for o in re.findall(r"[a-z]\w*", part)}
@@ -366,14 +368,15 @@ class Package:
             of = re.search(r" \((\w+)\)$", name)
             if of:  # a command for a kind of model, which its help must speak of
                 command = re.split(r"[\s,]", name)[0]
-                return self.has(name[:of.start()], of_kind) and re.search(STATA_WORDS[of[1]], text_of("stata", ("bartmachine_p" if command == "predict" else command) + ".sthlp"), re.I) is not None
+                help_file = ("bartmachine_p" if command == "predict" else command) + ".sthlp"
+                return self.has(name[:of.start()], of_kind) and (ROOT / "stata" / help_file).is_file() and re.search(STATA_WORDS[of[1]], text_of("stata", help_file), re.I) is not None
             command = re.split(r"[\s,]", name)[0]
             if command not in self.names:
                 return False
             words = [w for w in re.split(r"[\s|]+", name.partition(",")[0])[1:] if w]
             options = [o.split("(")[0] for o in re.split(r"[\s|]+", name.partition(",")[2]) if o]
             # the options of predict after a special model are in the help of the command that fits it
-            helps = (("bartmachine_p", *(f"bartmachine_{m}" for m in STATA_KINDS)) if command == "predict" else (command,))
+            helps = (("bartmachine_p", *(f"bart_machine_{m}" for m in STATA_KINDS)) if command == "predict" else (command,))
             return not words and not options or any(stata_help_has(h, command, words, options) for h in helps if of_kind not in STATA_KINDS + ("bcf",) or of_kind in h or command != "predict")
         return re.sub(r"::|#", ".", name) in self.names
 

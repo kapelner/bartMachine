@@ -23,16 +23,16 @@ folder = fileparts(ref.path);
 file = @(name) mask(fileread(fullfile(folder, name)));
 labels = {};
 if ref.classification, labels = {'1', '0'}; end
-model = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumThreads', 1);
+model = bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, 'NumThreads', 1);
 assert(bartmachine.internal.bartmex('num_rows', model.Id) == numel(ref.y));
 assert(strcmp(mask(model.summary('Labels', labels)), file('summary_fit.txt')), 'the summary of the fit is not R''s');
 shown = evalc('disp(model)');
 assert(strcmp(shown, model.summary()), 'disp does not show the summary');
 if ref.classification
     assert(strcmp(model.summary(), model.summary('Labels', {'1', '0'})));
-    assert(strcmp(mask(model.summary('Labels', labels, 'ProbRule', 0.7)), file('summary_fit_prob_rule_0.7.txt')));
+    assert(strcmp(mask(model.summary('Labels', labels, 'ProbRuleClass', 0.7)), file('summary_fit_prob_rule_0.7.txt')));
 end
-loaded = bartmachine.load(ref.path);
+loaded = bartmachine.bartMachineLoad(ref.path);
 assert(bartmachine.internal.bartmex('num_rows', loaded.Id) == 0);
 assert(strcmp(mask(loaded.summary('Labels', labels)), file('summary_loaded.txt')), 'the summary of the loaded model is not R''s');
 end
@@ -43,18 +43,18 @@ function classificationArray(), arrayOfModels('classification'); end
 function arrayOfModels(kind)
 % the fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit
 ref = reference(kind);
-models = bartmachine.fitArray(ref.X, ref.y, 3, ref.options{:}, 'NumThreads', 2);
+models = bartmachine.bartMachineArr(ref.X, ref.y, 3, ref.options{:}, 'NumThreads', 2);
 assert(numel(models) == 3 && isequal(models{1}.toBytes(), ref.bytes) && ~isequal(models{2}.toBytes(), models{3}.toBytes()));
-assert(isequal(bartmachine.averagePrediction(models, ref.X), ref.arrayPredictions(:)), 'the average is not R''s predict_bartMachineArr');
+assert(isequal(bartmachine.predictBartMachineArr(models, ref.X), ref.arrayPredictions(:)), 'the average is not R''s predict_bartMachineArr');
 end
 
 function fitted(kind, threads)
 ref = reference(kind);
-model = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumThreads', threads);
+model = bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, 'NumThreads', threads);
 check(model, ref, threads);
 assert(isequal(model.toBytes(), ref.bytes), 'saving does not give the bytes of model.bart');
 path = [tempname() '.bart'];
-model.save(path);
+model.bartMachineSave(path);
 file = fopen(path, 'r');
 written = fread(file, Inf, '*uint8')';
 fclose(file);
@@ -64,7 +64,7 @@ end
 
 function loaded(kind)
 ref = reference(kind);
-model = bartmachine.load(ref.path);
+model = bartmachine.bartMachineLoad(ref.path);
 check(model, ref, 1);
 assert(isequal(model.toBytes(), ref.bytes));
 assert(isequal([model.NumTrees, model.NumSamples], [10 100]));
@@ -79,7 +79,7 @@ function loadedV1(kind)
 % model_v1.bart, the layout of bartMachine 2.2, predicts the same, saves as version 2 and, asked to, as version 1
 ref = reference(kind);
 path = strrep(ref.path, 'model.bart', 'model_v1.bart');
-model = bartmachine.load(path);
+model = bartmachine.bartMachineLoad(path);
 check(model, ref, 1);
 assert(isequal(model.toBytes(), ref.bytes));
 file = fopen(path, 'r');
@@ -87,7 +87,7 @@ v1 = fread(file, Inf, '*uint8')';
 fclose(file);
 assert(isequal(model.toBytes(1), v1));
 out = [tempname() '.bart'];
-model.save(out, 'Version', 1);
+model.bartMachineSave(out, 'Version', 1);
 file = fopen(out, 'r');
 written = fread(file, Inf, '*uint8')';
 fclose(file);
@@ -100,17 +100,17 @@ function check(model, ref, threads)
 expected = ref.predictions;
 assert(model.Classification == ref.classification);
 assert(isequal(model.predict(ref.X, 'NumThreads', threads), expected.mean));
-assert(isequal(model.credibleIntervals(ref.X, 'NumThreads', threads), [expected.credible_lower, expected.credible_upper]));
+assert(isequal(model.calcCredibleIntervals(ref.X, 'NumThreads', threads), [expected.credible_lower, expected.credible_upper]));
 if ref.classification
-    expectError(@() model.predictionIntervals(ref.X), 'prediction intervals are not possible', 'bartmachine:invalid');
+    expectError(@() model.calcPredictionIntervals(ref.X), 'prediction intervals are not possible', 'bartmachine:invalid');
 else
-    assert(isequal(model.predictionIntervals(ref.X, 'NumThreads', threads), [expected.prediction_lower, expected.prediction_upper]));
+    assert(isequal(model.calcPredictionIntervals(ref.X, 'NumThreads', threads), [expected.prediction_lower, expected.prediction_upper]));
 end
-assert(isequal(model.sigsqs(), ref.sigsqs));
-draws = model.posterior(ref.X, 'NumThreads', threads);
+assert(isequal(model.getSigsqs(), ref.sigsqs));
+draws = model.bartMachineGetPosterior(ref.X, 'NumThreads', threads);
 assert(isequal(draws(1, :), ref.posteriorRow1));
 assert(isequal(model.Features, ref.features));
-assert(isequal(model.splitCounts(), ref.splitCounts));
+assert(isequal(model.getVarCountsOverChain(), ref.splitCounts));
 end
 
 function responsesOfMatlabsClasses()
@@ -122,10 +122,10 @@ end
 X = (1:20)' / 20;
 y = repmat({'a'; 'b'}, 10, 1);
 o = {'NumTrees', 5, 'NumBurnIn', 5, 'NumSamples', 10, 'Seed', 1, 'NumThreads', 1};
-bytes = bartmachine.fit(X, y, o{:}).toBytes();
-assert(isequal(bartmachine.fit(X, string(y), o{:}).toBytes(), bytes));
-assert(isequal(bartmachine.fit(X, categorical(y), o{:}).toBytes(), bytes));
-assert(istable(bartmachine.load(fullfile(fileparts(fileparts(reference('regression').path)), 'wrappers', 'causal.bart')).estimates()));
+bytes = bartmachine.bartMachine(X, y, o{:}).toBytes();
+assert(isequal(bartmachine.bartMachine(X, string(y), o{:}).toBytes(), bytes));
+assert(isequal(bartmachine.bartMachine(X, categorical(y), o{:}).toBytes(), bytes));
+assert(istable(bartmachine.bartMachineLoad(fullfile(fileparts(fileparts(reference('regression').path)), 'wrappers', 'causal.bart')).estimates()));
 end
 
 function tablesGiveTheSameModels()
@@ -141,7 +141,7 @@ for k = 1:2
     group(present) = categorical(ref.X.group(present), {'red', 'blue', 'green'});
     group(~present) = categorical(missing);
     T = table(ref.X.x1, ref.X.x2, group, 'VariableNames', {'x1', 'x2', 'group'});
-    model = bartmachine.fit(T, ref.y, ref.options{:}, 'NumThreads', 1);
+    model = bartmachine.bartMachine(T, ref.y, ref.options{:}, 'NumThreads', 1);
     assert(isequal(model.toBytes(), ref.bytes));
     texts = string(ref.X.group);
     texts(~present) = missing;

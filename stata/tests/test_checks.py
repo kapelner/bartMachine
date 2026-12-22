@@ -1,4 +1,4 @@
-"""bartmachine_check, bartmachine_summary, generate() of bartmachine_causal and the messages of the models with more than trees against what R gives
+"""check_assumption, bartmachine_summary, generate() of bart_machine_causal and the messages of the models with more than trees against what R gives
 (bindings/reference/checks, make_checks_reference.R), through the functions the ado files call: numbers with ==, but R's own shapiro.test() and t.test() to
 1e-9, and texts line for line"""
 import math
@@ -39,14 +39,14 @@ def test_the_checks_are_rs(stata):
     def check(kind, options="", **more):
         return stata.ok("check", kind=kind, model="bartmachine", options=f"{options} threads({THREADS}) nolog", **more)
 
-    small = "permutations(19) trees(5) seed(3)"
+    small = "num_permutations(19) num_trees(5) seed(3)"
     same_check(stata, "homoskedasticity", check("homoskedasticity", small + " generate(e1)"), "e1")
-    same_check(stata, "homoskedasticity_folds", check("homoskedasticity", small + " outoffold folds(4) generate(e2)"), "e2")
+    same_check(stata, "homoskedasticity_folds", check("homoskedasticity", small + " residuals(out_of_fold) k_folds(4) generate(e2)"), "e2")
     assert float(check("homoskedasticity", small + " tests(white)").macros["min_p"]) == WANT["homoskedasticity.p_value"][1]
-    structures = "order(time) groups(group) coordinates(x1 x2) permutations(99) bartpermutations(19) trees(5) seed(4)"
+    structures = "order(time) groups(group) coordinates(x1 x2) num_permutations(99) bart_permutations(19) num_trees(5) seed(4)"
     same_check(stata, "independence", check("independence", structures + " generate(e3)"), "e3")
-    same_check(stata, "independence_some", check("independence", structures + " tests(morans_i ljung_box) maxlag(3) neighbors(4) generate(e4)"), "e4")
-    result = check("normality", "generate(e5)")
+    same_check(stata, "independence_some", check("independence", structures + " tests(morans_i ljung_box) max_lag(3) k_neighbors(4) generate(e4)"), "e4")
+    result = check("error_normality", "generate(e5)")
     same_check(stata, "normality", result, "e5")
     assert "shapiro_wilk" in result.shown
 
@@ -58,8 +58,8 @@ def test_the_checks_are_rs(stata):
     refused("variance", "")
     assert "structure" in refused("independence", "")
     assert "no test nothing" in refused("homoskedasticity", "tests(nothing)")
-    for kind, options in (("homoskedasticity", "folds(3)"), ("homoskedasticity", "outoffold folds(1)"), ("homoskedasticity", "order(time)"), ("normality", "seed(1)"),
-                          ("independence", "order(time) outoffold"), ("independence", "order(time) maxlag(0)"), ("independence", "order(time) tests(groups)")):
+    for kind, options in (("homoskedasticity", "k_folds(3)"), ("homoskedasticity", "residuals(out_of_fold) k_folds(1)"), ("homoskedasticity", "order(time)"), ("error_normality", "seed(1)"), ("normality", ""), ("homoskedasticity", "residuals(all)"),
+                          ("independence", "order(time) residuals(out_of_fold)"), ("independence", "order(time) max_lag(0)"), ("independence", "order(time) tests(groups)")):
         refused(kind, options)
     stata.state.break_at_poll = 1
     assert stata.call("check", kind="homoskedasticity", model="bartmachine", options=small).rc == 1
@@ -67,20 +67,20 @@ def test_the_checks_are_rs(stata):
     # data that were sorted since the fit
     backwards = {name: values[::-1] for name, values in ref.columns.items()}
     stata.set_data(backwards)
-    assert "order changed" in refused("normality", "", rc=459)
+    assert "order changed" in refused("error_normality", "", rc=459)
     stata.set_data(ref.columns, touse=[1.0] * 10 + [0.0] * (len(ref.columns["y"]) - 10))
-    refused("normality", "", rc=459)
+    refused("error_normality", "", rc=459)
     stata.set_data(ref.columns)
     stata.ok("use", file=str(ref.path), options="name(loaded)")
-    assert stata.call("check", kind="normality", model="loaded", options="").rc == 198
+    assert stata.call("check", kind="error_normality", model="loaded", options="").rc == 198
 
 
 def test_the_check_with_missing_values_is_rs(stata):
     columns = {**reference("classification").columns, "y": WANT["y_missing"]}
     stata.set_data(columns)
     stata.ok("fit", depvar="y", indepvars="x1 x2 group", factorvars="group",
-             options="trees(10) burnin(50) samples(100) chains(2) seed(12) usemissing missingindicators threads(2) nolog")
-    result = stata.ok("check", kind="homoskedasticity", model="bartmachine", options="permutations(19) trees(5) seed(3) generate(e) nolog")
+             options="num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(12) use_missing_data missing_indicators threads(2) nolog")
+    result = stata.ok("check", kind="homoskedasticity", model="bartmachine", options="num_permutations(19) num_trees(5) seed(3) generate(e) nolog")
     same_check(stata, "homoskedasticity_missing", result, "e")
 
 
@@ -111,8 +111,8 @@ def test_the_summary_is_rs(stata, kind):
     assert result.macros["pred_type"] == kind and float(result.macros["time_to_build"]) >= 0
     if kind == "regression":
         assert float(result.macros["sigma"]) == want["glance.sigma"][0]
-    features = stata.ok("importance", model="bartmachine", options="").macros["features"].split()
-    for name, options in (("tidy", ""), ("tidy_trees", "counttrees")):
+    features = stata.ok("var_props", model="bartmachine", options="").macros["features"].split()
+    for name, options in (("tidy", ""), ("tidy_trees", "type(trees)")):
         stata.ok("summary_values", model="bartmachine", options=options)
         values, rows, cols = stata.matrix("m_tidy")
         assert cols == ["inclusion_proportion", "count"] and [features.index(row) for row in rows] == want[f"{name}.term"]
@@ -120,6 +120,19 @@ def test_the_summary_is_rs(stata, kind):
     stata.ok("use", file=str(ref.path), options="name(loaded)" + (" classes(0 1)" if ref.classification else ""))
     same_summary(stata, want, "summary_loaded", "loaded")
     assert stata.call("summary_values", model="bartmachine", options="level(80)").rc == 198
+    # R's bart_predict_for_test_data(), here of the training data: the errors are those of R's summary
+    errors = stata.ok("errors", varlist="y", model="bartmachine", options="generate(predicted) threads(2)")
+    assert stata.column("predicted") == ref.predictions["mean"]
+    if kind == "regression":
+        for name in ("L1_err", "L2_err", "rmse", "PseudoRsq"):
+            assert close([float(errors.macros[name])], want[f"summary.{name}"]), name
+    else:
+        assert [float(errors.macros["misclassification_error"])] == want["summary.misclassification_error"]
+        confusion = want["summary.confusion_matrix"]  # 3 x 3 by columns, with the errors in the margins
+        assert stata.matrix("m_counts")[0] == [[confusion[0], confusion[3]], [confusion[1], confusion[4]]]
+        assert stata.call("errors", varlist="x1", model="bartmachine", options="").error.startswith("x1 has levels the model was not trained on: ")
+        assert stata.call("errors", varlist="y", model="bartmachine", options="classification").rc == 198
+    assert stata.call("errors", varlist="y predicted", model="bartmachine", options="generate(again)").rc == 198
 
 
 @pytest.mark.parametrize("name", ["mixed", "mixed_class", "censored", "ordinal", "heteroskedastic"])
@@ -133,7 +146,7 @@ def test_the_extended_models_are_rs(stata, name):
     quiet = stata.ok("fit", depvar=depvar, indepvars="x1 x2 g", factorvars="g", options=f"{options} {OPTIONS} threads(2)")
     assert quiet.shown == ""  # nothing without verbose
     same_summary(stata, values_file(FOLDER / "extended.txt"), f"summary_{name}")
-    checked = stata.call("check", kind="normality", model="bartmachine", options="generate(e)")
+    checked = stata.call("check", kind="error_normality", model="bartmachine", options="generate(e)")
     if name in ("mixed", "censored", "heteroskedastic"):
         want = values_file(FOLDER / "extended.txt")
         assert checked.rc == 0, checked.error
@@ -150,12 +163,12 @@ def test_the_extended_models_are_rs(stata, name):
             its = dict(depvar=its_depvar, indepvars="x1 x2 g", factorvars="g")
             assert stata.ok("fit", options=f"{its_options} {OPTIONS} threads(2) verbose", **its).shown.startswith(texts[other]), other
             assert stata.ok("fit", options=f"{its_options} {OPTIONS} threads(2)", **its).shown == "", other
-        more = f"{OPTIONS} dispersedstarts thin(2) numcuts(20) sigsqest(2) usemissing missingindicators verbose".replace("trees(10)", "trees(7)")
+        more = f"{OPTIONS} dispersed_starts thin(2) num_cuts(20) sig_sq_est(2) use_missing_data missing_indicators verbose".replace("num_trees(10)", "num_trees(7)")
         its = dict(depvar="event", indepvars="x1 x2 g", factorvars="g", integer="1")
-        assert stata.ok("fit", options=f"randomintercepts(g) {more}", **its).shown.startswith(texts["mixed_options"])
-        assert stata.ok("fit", options=f"randomintercepts(g) {more}".replace(" verbose", ""), **its).shown == ""
+        assert stata.ok("fit", options=f"random_intercepts(g) {more}", **its).shown.startswith(texts["mixed_options"])
+        assert stata.ok("fit", options=f"random_intercepts(g) {more}".replace(" verbose", ""), **its).shown == ""
     if name == "mixed":
-        few = "trees(5) effecttrees(2) burnin(5) samples(10) chains(1) seed(7) verbose nolog"
+        few = "num_trees(5) num_effect_trees(2) num_burn_in(5) num_samples(10) num_chains(1) seed(7) verbose nolog"
         given = dict(depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", m_results="__res")
         assert stata.ok("bcf", options=few, **given).shown.startswith(texts["bcf"])
         assert stata.ok("bcf", options=few.replace("verbose ", ""), **given).shown == ""
@@ -174,7 +187,7 @@ def test_the_effects_of_a_causal_model_are_rs(stata):
     # and of a causal forest that leaves flagged units out
     stata.set_data(DATA)
     stata.ok("bcf", depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g",
-             options=f"effecttrees(5) {OPTIONS} threads(2) propensity(score) overlapcut(0.1) excludeflagged", m_results="__res")
+             options=f"num_effect_trees(5) {OPTIONS} threads(2) propensity(score) overlap_cut(0.1) exclude_flagged", m_results="__res")
     for name, options in (("forest", ""), ("forest_80", "level(80)")):
         stata.ok("summary_values", model="bartmachine", options=options)
         values, _, _ = stata.matrix("m_tidy")
@@ -206,11 +219,11 @@ def test_what_predict_gives_after_three_or_more_classes(stata):
     stata.set_data({name: values[:10] for name, values in columns.items()})
     model = host.model()
     first = {name: columns[name][:10] for name in ("x1", "x2", "g")}
-    mean, ends, draws = model.predict(first), model.credible_intervals(first, conf_level=0.9), model.posterior(first)
+    mean, ends, draws = model.predict(first), model.calc_credible_intervals(first, conf_level=0.9), model.bart_machine_get_posterior(first)
     # hi, lo, mid are not numbers: a model from a file does not know which values of the response they were
     assert want and stata.call("predict", newvars="l u", model="bartmachine", options="credible outcome(1)", clevel="95").rc == 198
     stata.set_data({**columns, "y": [{"hi": 1.0, "lo": 2.0, "mid": 3.0}[v] for v in columns["y"]]}, {"y": {1: "hi", 2: "lo", 3: "mid"}})
-    stata.ok("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options="classification method(probit_independent) trees(10) burnin(50) samples(100) chains(2) seed(7) nolog")
+    stata.ok("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options="classification multiclass_method(probit_independent) num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog")
     assert host.model().to_bytes() == model.to_bytes()
     stata.state.obs = 90
     for k in range(3):
@@ -231,6 +244,12 @@ def test_what_predict_gives_after_three_or_more_classes(stata):
     again = stata.ok("errors", varlist="y p3 p1 p2", options="classification outcomes(3 1 2)")
     assert again.macros["brier_score"] == result.macros["brier_score"]
     assert stata.call("errors", varlist="y p1 p2 p3", options="classification").rc == 198
+    # the response alone: the model predicts, and generate() keeps its probabilities
+    by_model = stata.ok("errors", varlist="y", model="bartmachine", options="generate(q)")
+    for name in ("n", "num_classes", "misclassification_error", "brier_score", "log_loss"):
+        assert by_model.macros[name] == result.macros[name], name
+    assert stata.matrix("m_counts")[0] == r["counts"].tolist()
+    assert [stata.column(f"q{k}") for k in (1, 2, 3)] == [stata.column(f"p{k}") for k in (1, 2, 3)]
     assert stata.call("errors", varlist="y p1 p2 p3", options="classification outcomes(1 2 4)").rc == 198
 
 
@@ -247,12 +266,12 @@ def test_the_draws_of_effects_and_of_hurdle_models(stata, tmp_path):
     stata.set_data(DATA)
     given = dict(depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", m_results="__res")
     X = {name: DATA[name] for name in ("x1", "x2", "g")}
-    for command, extra in (("causal", ""), ("bcf", "effecttrees(5)")):
+    for command, extra in (("causal", ""), ("bcf", "num_effect_trees(5)")):
         stata.ok(command, options=f"{extra} {OPTIONS}", **given)
         model = host.model()
         assert predicted(stata, "bartmachine", "draws", draws=True) == model.predict(X)["cate_draws"].ravel(order="F").tolist()
         header, numbers = draws_file(stata, "bartmachine", "effects", tmp_path / f"{command}.csv")
-        assert header == ["ate", "att", "atc"] and numbers[:100] == model.summary()["ate_draws"].ravel().tolist()
+        assert header == ["ate", "att", "atc"] and numbers[:100] == model.summary_values()["ate_draws"].ravel().tolist()
         stata.ok("summary_values", model="bartmachine", options="")
         values, rows, _ = stata.matrix("m_tidy")
         assert rows == ["ATE", "ATT", "ATC"] and abs(values[0][0] - sum(numbers[:100]) / 100) < 1e-12
@@ -276,14 +295,14 @@ def test_simulated_prediction_intervals_and_the_graph_of_an_extended_model(stata
     fit(stata, ref)
     X = {name: ref.columns[name] for name in ("x1", "x2", "group")}
     stata.ok("predict", newvars="l u", model="bartmachine", options="prediction", clevel="95")
-    assert stata.column("l") == host.model().prediction_intervals(X)[:, 0].tolist()
-    stata.ok("predict", newvars="ls us", model="bartmachine", options="prediction drawsperrow(500)", clevel="95")
+    assert stata.column("l") == host.model().calc_prediction_intervals(X)[:, 0].tolist()
+    stata.ok("predict", newvars="ls us", model="bartmachine", options="prediction num_draws_per_row(500)", clevel="95")
     assert stata.column("ls") != stata.column("l") and all(a < b for a, b in zip(stata.column("ls"), stata.column("us")))
-    assert stata.call("predict", newvars="p", model="bartmachine", options="mean drawsperrow(5)", clevel="95").rc == 198
+    assert stata.call("predict", newvars="p", model="bartmachine", options="mean num_draws_per_row(5)", clevel="95").rc == 198
     depvar, options = MODELS["heteroskedastic"]
     stata.set_data(DATA, LABELS)
     stata.ok("fit", depvar=depvar, indepvars="x1 x2 g", factorvars="g", options=f"{options} {OPTIONS}")
-    result = stata.draw("yvsyhat", "intervals(prediction)")
+    result = stata.draw("plot_y_vs_yhat", "intervals(prediction)")
     assert result.rc == 0 and result.commands
     assert stata.draw("errors").rc == 198
 
@@ -309,7 +328,7 @@ def test_large_results_go_to_a_file(stata, tmp_path):
     # more training observations than a matrix has columns
     many = {name: values * 14 for name, values in ref.columns.items()}
     stata.set_data(many)
-    stata.ok("fit", depvar="y", indepvars="x1 x2 group", factorvars="group", options="trees(5) burnin(5) samples(5) chains(1) seed(1) nolog")
+    stata.ok("fit", depvar="y", indepvars="x1 x2 group", factorvars="group", options="num_trees(5) num_burn_in(5) num_samples(5) num_chains(1) seed(1) nolog")
     stata.set_data(many, touse=[1.0] * (14 * n))
     result = stata.call("weights", model="bartmachine", options="", esample=TOUSE)
     assert result.rc == 198 and "using" in result.error
@@ -334,7 +353,7 @@ def test_importance_the_permutation_test_and_partial_dependence_of_three_classes
     stata.set_data(columns, labels=labels)
     stata.ok("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options=options)
     forests = {"sequential": [2, 3], "probit_independent": [1, 2, 3], "probit": [1, 3]}[method]
-    for name, given in (("importance", ""), ("importance_trees", "counttrees")):
+    for name, given in (("importance", ""), ("importance_trees", "type(trees)")):
         result = stata.ok("importance", model="bartmachine", options=given)
         values, rows, cols = stata.matrix("m_importance")
         key = f"{name}_{method}"
@@ -342,11 +361,11 @@ def test_importance_the_permutation_test_and_partial_dependence_of_three_classes
         assert cols == ["mean"] + [f"class{k}" for k in forests] and rows == result.macros["features"].split()
         assert [values[j][0] for j in terms] == want[f"{key}.mean"]
         assert [v for j in terms for v in values[j][1:]] == want[f"{key}.by_forest"]
-    drawn = stata.draw("importance", "numplot(3)")
+    drawn = stata.draw("importance", "num_var_plot(3)")
     assert drawn.rc == 0 and drawn.commands
     for name, tested in (("test_g", "i.g"), ("test_all", "")):
         for threads in (1, 2):
-            result = stata.ok("permtest", vars=tested, model="bartmachine", options=f"permutations(7) nolog threads({threads})")
+            result = stata.ok("permtest", vars=tested, model="bartmachine", options=f"num_permutations(7) nolog threads({threads})")
             key = f"{name}_{method}"
             assert [float(result.macros["fit"])] == want[f"{key}.fit"] and [float(result.macros["p"])] == want[f"{key}.p_value"]
             assert column_of(stata.matrix("m_permuted")[0], 0) == want[f"{key}.permuted_fits"]
@@ -366,18 +385,18 @@ def test_importance_the_permutation_test_and_partial_dependence_of_three_classes
             place = share * 99
             low = int(place)
             assert abs(row[column] - (of_row[low] + (place - low) * (of_row[low + 1] - of_row[low]))) < 1e-12
-    drawn = stata.draw("pd")
+    drawn = stata.draw_pd("x1", f"values({' '.join(map(str, at))}) threads(2)")
     assert drawn.rc == 0 and sum("twoway" in command for command in drawn.commands) >= 3
-    for command, given in (("importance", dict(options="replicates(3)")), ("importance", dict(options="splitprobs")), ("permtest", dict(vars="", options="stopalpha(0.1)")),
+    for command, given in (("importance", dict(options="num_replicates(3)")), ("var_props", dict(options="")), ("permtest", dict(vars="", options="stop_alpha(0.1)")),
                            ("interactions", dict(options=""))):
         assert stata.call(command, model="bartmachine", **given).rc == 198, (command, given)
-    assert stata.draw("yvsyhat").rc == 198
+    assert stata.draw("plot_y_vs_yhat").rc == 198
     # a model from a file: the same importance, and with the data in memory the same test
-    stata.ok("importance", model="bartmachine", options="counttrees")
+    stata.ok("importance", model="bartmachine", options="type(trees)")
     shares = stata.matrix("m_importance")[0]
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     stata.ok("use", file=str(tmp_path / "m.bart"), options="name(loaded)")
-    stata.ok("importance", model="loaded", options="counttrees")
+    stata.ok("importance", model="loaded", options="type(trees)")
     assert stata.matrix("m_importance")[0] == shares
-    again = stata.ok("permtest", vars="", model="loaded", options="permutations(7) nolog threads(2)")
+    again = stata.ok("permtest", vars="", model="loaded", options="num_permutations(7) nolog threads(2)")
     assert [float(again.macros["fit"])] == want[f"test_all_{method}.fit"]

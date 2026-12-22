@@ -39,7 +39,7 @@ public sealed class Response
     /// <param name="values">One per row of the data.</param>
     public static implicit operator Response(double[] values) => Numeric(values);
 
-    /// <summary>Classes. Two make a classification model; three or more a <see cref="MulticlassModel"/> (<see cref="Bart.Fit"/> makes either, as R's
+    /// <summary>Classes. Two make a classification model; three or more a <see cref="MulticlassModel"/> (<see cref="Bart.BartMachineClasses"/> makes either, as R's
     /// bartMachine() does), with the classes sorted by the bytes of their text.</summary>
     /// <param name="values">One per row of the data, with two or more different values.</param>
     /// <param name="positive">Of two classes, the one whose probability is predicted; if null, the second one sorted by the bytes of their text.</param>

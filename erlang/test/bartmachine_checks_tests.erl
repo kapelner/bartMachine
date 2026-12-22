@@ -93,7 +93,7 @@ noise_test_() ->
                 checks(<<"homoskedasticity">>, Want, H),
                 ?assertEqual([], [V || {V, F, E} <- lists:zip3(Y, Fitted, Residuals), abs(V - F - E) > 1.0e-12]),
                 receive {bartmachine_progress, _, Share} -> ?assert(Share >= 0 andalso Share =< 1) after 0 -> ?assert(false) end,
-                checks(<<"homoskedasticity_folds">>, Want, bartmachine:check_assumption_homoskedasticity(M, X, Quick#{num_folds => 4})),
+                checks(<<"homoskedasticity_folds">>, Want, bartmachine:check_assumption_homoskedasticity(M, X, Quick#{residuals => out_of_fold, k_folds => 4})),
                 checks(<<"independence">>, Want, bartmachine:check_assumption_independence(M, Along))
             end || Threads <- [1, 3]],
            {ok, #{tests := [#{test := white} = White]}} = bartmachine:check_assumption_homoskedasticity(Model, X, #{tests => [white]}),
@@ -117,11 +117,19 @@ noise_test_() ->
            ?assertNot(is_map_key(figure, Unplotted) orelse is_map_key(figure, Some)),
            ByFitted = Drawn(#{}),
            ?assertNotEqual(nomatch, binary:match(ByFitted, <<"Fitted Values">>)),
-           ?assertEqual(ByFitted, Drawn(#{num_folds => 4})),  % the model's own residuals, as R
+           %% the plot has the residuals that were tested, against their fitted values or the response
+           Folds = #{residuals => out_of_fold, k_folds => 4},
+           {ok, #{fitted := OwnF, residuals := OwnE}} = UnplottedOk,
+           {ok, #{fitted := FoldF, residuals := FoldE}} = bartmachine:check_assumption_homoskedasticity(Model, X, maps:merge(Quick, Folds)),
+           Plotted = fun(At, E, Against) -> {ok, F} = bartmachine:plot_residuals(At, E, Against), {ok, Json} = bartmachine:figure_json(F), Json end,
+           ?assertEqual(Plotted(OwnF, OwnE, fitted), ByFitted),
+           ?assertEqual(Plotted(FoldF, FoldE, fitted), Drawn(Folds)),
+           ?assertNotEqual(ByFitted, Drawn(Folds)),
+           ?assertEqual(Plotted([A + B || {A, B} <- lists:zip(FoldF, FoldE)], FoldE, response), Drawn(Folds#{hetero_plot => ys})),
+           has(bartmachine:check_assumption_homoskedasticity(Model, X, #{residuals => other}), "out_of_fold"),
+           has(bartmachine:check_assumption_homoskedasticity(Model, X, #{residuals => out_of_fold, k_folds => 1}), "k_folds"),
            ?assertNotEqual(nomatch, binary:match(Drawn(#{hetero_plot => ys}), <<"Actual Values">>)),
            has(bartmachine:check_assumption_homoskedasticity(Model, X, #{hetero_plot => other}), "hetero_plot"),
-           [?assertNot(erlang:function_exported(bartmachine, Old, Arity))
-            || {Old, Arity} <- [{check_homoskedasticity, 2}, {check_homoskedasticity, 3}, {check_independence, 2}, {check_error_normality, 1}]],
            has(bartmachine:check_assumption_homoskedasticity(Model, X, #{tests => [levene]}), "test must be one of"),
            has(bartmachine:check_assumption_homoskedasticity(Model, X, #{tests => [ljung_box]}), "ljung_box"),
            has(bartmachine:check_assumption_independence(Model, #{}), "structure"),
@@ -133,6 +141,17 @@ noise_test_() ->
            has(bartmachine:check_assumption_error_normality(Loaded), "loaded model"),
            has(bartmachine:check_assumption_independence(Loaded, Along), "loaded model")
        end).
+
+%% R's names only
+names_test() ->
+    Before = [check_homoskedasticity, check_independence, check_error_normality, fit, fit_multiclass, fit_extended, fit_ordinal, fit_cv, fit_array, fit_causal, fit_survival,
+              fit_competing_risks, fit_recurrent, fit_hurdle, fit_bcf, average_prediction, cross_validate, select_variables, select_variables_cv, permutation_test,
+              replicate_inclusion, var_importance, replicate_interactions, model_matrix, build_info, load, load_any, save, class_probabilities, predict_classes, predict_multiclass,
+              extended_classes, extended_predictions, causal_effects, event_curves, recurrent_events, hurdle_predictions, posterior, credible_intervals,
+              class_credible_intervals, prediction_intervals, partial_dependence, plot_partial_dependence, sigsqs, split_counts, inclusion_proportions, linear_part, cutpoints,
+              aft_survival, node_table, same_leaf, projection_weights, convergence_diagnostics, plot_sigsqs, plot_acceptance, plot_tree_num_nodes, plot_tree_depths, hazard_ratio,
+              from_binary_any, wrapper_summary, bcf_summary],
+    ?assertEqual([], [Name || {Name, _} <- bartmachine:module_info(exports), lists:member(Name, Before)]).
 
 broom_test_() -> [?T(broom(Kind)) || Kind <- ["regression", "classification"]].
 
@@ -155,25 +174,45 @@ broom(Kind) ->
          same(<<Name/binary, ".term">>, Want, [maps:get(T, Index) || #{term := T} <- Rows]),
          same(<<Name/binary, ".inclusion_proportion">>, Want, [S || #{inclusion_proportion := S} <- Rows]),
          same(<<Name/binary, ".count">>, Want, [C || #{count := C} <- Rows])
-     end || {Name, Opts} <- [{<<"tidy">>, #{}}, {<<"tidy_trees">>, #{count_trees => true}}]],
+     end || {Name, Opts} <- [{<<"tidy">>, #{}}, {<<"tidy_trees">>, #{type => trees}}]],
+    %% bart_predict_for_test_data() at the training rows: the errors of R's summary()
+    {X, Y} = bartmachine_tests:reference_data(Kind),
+    {ok, Predicted} = bartmachine:predict(Model, X),
+    {ok, Tested} = bartmachine:bart_predict_for_test_data(Model, X, Y),
+    has(bartmachine:bart_predict_for_test_data(Model, X, tl(Y)), "per row"),
+    case Kind of
+        "regression" ->
+            #{y_hat := Predicted, l1 := L1, l2 := L2, rmse := RMSE, pseudo_rsq := Rsq, e := E} = Tested,
+            [?assert(abs(V - hd(maps:get(<<"summary.", Name/binary>>, Want))) =< 1.0e-9 * abs(V))
+             || {Name, V} <- [{<<"L1_err">>, L1}, {<<"L2_err">>, L2}, {<<"rmse">>, RMSE}, {<<"PseudoRsq">>, Rsq}]],
+            ?assertEqual([A - B || {A, B} <- lists:zip(Y, Predicted)], E);
+        "classification" ->
+            #{y_hat := Labels, p_hat := Predicted, misclassified := Wrong} = Tested,
+            ?assertEqual({ok, Labels}, bartmachine:predict_class(Model, X)),
+            ?assert(abs(Wrong - hd(maps:get(<<"glance.misclassification_error">>, Want))) =< 5.0e-4),
+            {ok, #{y_hat := Strict}} = bartmachine:bart_predict_for_test_data(Model, X, Y, #{prob_rule_class => 0.7}),
+            ?assertEqual({ok, Strict}, bartmachine:predict_class(Model, X, #{prob_rule_class => 0.7})),
+            has(bartmachine:bart_predict_for_test_data(Model, X, [zebra | tl(Y)]), "new_y has levels the model was not trained on: zebra"),
+            has(bartmachine:bart_predict_for_test_data(Loaded, X, Y), "set_classes")
+    end,
     case Kind of
         "classification" ->
             has(bartmachine:check_assumption_error_normality(Model), "regression"),
-            has(bartmachine:summary_values(Model, #{prob_rule => 1}), "prob_rule");
+            has(bartmachine:summary_values(Model, #{prob_rule_class => 1}), "prob_rule");
         _ -> ok
     end.
 
 causal_test_() ->
     ?T(begin
            Want = expected("causal"),
-           {ok, Loaded} = bartmachine:load_any(filename:join([?REFERENCE, "wrappers", "causal.bart"])),
+           {ok, Loaded} = bartmachine:bart_machine_load(filename:join([?REFERENCE, "wrappers", "causal.bart"])),
            [begin
                 {ok, [#{term := ate}, #{term := att}, #{term := atc}] = Rows} = bartmachine:tidy(Loaded, Opts),
                 [same(<<Name/binary, ".", What/binary>>, Want, [maps:get(Key, Row) || Row <- Rows])
                  || {What, Key} <- [{<<"estimate">>, estimate}, {<<"std.error">>, std_error}, {<<"conf.low">>, conf_low}, {<<"conf.high">>, conf_high}, {<<"n">>, n}]]
             end || {Name, Opts} <- [{<<"tidy">>, #{}}, {<<"tidy_80">>, #{conf_level => 0.8}}]],
            #{x := X, y := Y, treatment := Z} = bartmachine_extended_tests:data(),
-           {ok, Fitted} = bartmachine:fit_causal(X, Z, Y, bartmachine_extended_tests:options(2)),
+           {ok, Fitted} = bartmachine:bart_machine_causal(X, Z, Y, bartmachine_extended_tests:options(2)),
            {ok, #{mu_0 := Mu0, mu_1 := Mu1, cate_mean := Cate, cate_upper := Upper}} = bartmachine:fit_results(Fitted),
            {ok, Units} = bartmachine:augment(Fitted, Z),
            ?assertEqual([case T == 1 of true -> B; false -> A end || {T, A, B} <- lists:zip3(Z, Mu0, Mu1)], [F || #{fitted := F} <- Units]),
@@ -181,7 +220,7 @@ causal_test_() ->
            ?assert(lists:all(fun(#{flagged := F}) -> is_boolean(F) end, Units)),
            has(bartmachine:augment(Loaded, Z), "training rows"),
            has(bartmachine:augment(Fitted, [1]), "rows"),
-           {ok, Hurdle} = bartmachine:load_any(filename:join([?REFERENCE, "wrappers", "hurdle.bart"])),
+           {ok, Hurdle} = bartmachine:bart_machine_load(filename:join([?REFERENCE, "wrappers", "hurdle.bart"])),
            has(bartmachine:tidy(Hurdle), "causal")
        end).
 
@@ -223,7 +262,7 @@ option_messages_test_() ->
            Opts = (bartmachine_extended_tests:options(2))#{num_trees => 7, dispersed_starts => true, thin => 2, num_cuts => 20, sig_sq_est => 2.0,
                                                            use_missing_data => true, missing_indicators => true, random_intercepts => g},
            Said = fun(More) ->
-                      {Text, {ok, _}} = bartmachine_studies_tests:printed(fun() -> bartmachine:fit_extended(X, [round(V) || V <- Y], maps:merge(Opts, More)) end),
+                      {Text, {ok, _}} = bartmachine_studies_tests:printed(fun() -> bartmachine:bart_machine_extended(X, [round(V) || V <- Y], maps:merge(Opts, More)) end),
                       string:trim(Text, trailing, "\n")
                   end,
            ?assertEqual({maps:get(<<"mixed_options">>, texts()), <<>>}, {Said(#{verbose => true}), Said(#{})})
@@ -234,7 +273,7 @@ plot_test_() ->
     ?T(begin
            #{x := X, y := Y} = bartmachine_extended_tests:data(),
            Model = bartmachine_extended_tests:fit(mixed, bartmachine_extended_tests:options(2)),
-           {ok, #{mean := Mean, prediction_lower := Lower, prediction_upper := Upper}} = bartmachine:extended_predictions(Model, X, #{}),
+           {ok, #{mean := Mean, prediction_lower := Lower, prediction_upper := Upper}} = bartmachine:predict(Model, X, #{}),
            {ok, Figure} = bartmachine:plot_y_vs_yhat(Y, Mean, #{intervals => lists:zip(Lower, Upper), kind => prediction}),
            {ok, Png} = bartmachine:figure_png(Figure, #{width => 300, height => 200}),
            ?assert(byte_size(Png) > 1000)
@@ -244,9 +283,9 @@ forest_messages_test_() ->
     ?T(begin
            #{x := X, y := Y, treatment := Z} = bartmachine_extended_tests:data(),
            Opts = #{num_trees => 5, num_effect_trees => 2, num_burn_in => 5, num_samples => 10, num_chains => 1, seed => 7},
-           Said = fun(More) -> {Text, {ok, _}} = bartmachine_studies_tests:printed(fun() -> bartmachine:fit_bcf(X, Z, Y, maps:merge(Opts, More)) end), Text end,
+           Said = fun(More) -> {Text, {ok, _}} = bartmachine_studies_tests:printed(fun() -> bartmachine:bart_machine_bcf(X, Z, Y, maps:merge(Opts, More)) end), Text end,
            ?assertEqual(maps:get(<<"bcf">>, texts()), string:trim(Said(#{verbose => true}), trailing, "\n")),
-           ?assertEqual({<<>>, <<>>}, {Said(#{}), Said(#{verbose => true, propensity_scores => [0.5 || _ <- Y]})})
+           ?assertEqual({<<>>, <<>>}, {Said(#{}), Said(#{verbose => true, propensity => [0.5 || _ <- Y]})})
        end).
 
 multiclass_data() ->
@@ -261,43 +300,50 @@ multiclass_features_test_() ->
             {X, Y} = multiclass_data(),
             Want = expected("multiclass"),
             Key = fun(What, Of) -> <<What/binary, "_", (atom_to_binary(Method))/binary, ".", Of/binary>> end,
-            All = maps:merge(bartmachine_extended_tests:options(2), Opts#{method => Method}),
-            {ok, Model} = bartmachine:fit_multiclass(X, Y, All),
+            All = maps:merge(bartmachine_extended_tests:options(2), Opts#{multiclass_method => Method}),
+            {ok, Model} = bartmachine:bart_machine_multiclass(X, Y, All),
             {ok, Bytes} = bartmachine:to_binary(Model),
-            {ok, Loaded} = bartmachine:from_binary_any(Bytes),
+            {ok, Loaded} = bartmachine:from_binary(Bytes),
             {ok, #{features := Features}} = bartmachine:multiclass_info(Model),
             Values = maps:get(Key(<<"pd">>, <<"values">>), Want),
             [begin
                  [begin
-                      {ok, #{features := Features, forests := Forests, mean := Mean, by_forest := ByForest} = Got} = bartmachine:var_importance(M, ImportanceOpts),
+                      {ok, #{features := Features, forests := Forests, mean := Mean, by_forest := ByForest} = Got} = bartmachine:investigate_var_importance(M, ImportanceOpts),
                       Sorted = lists:sort(fun({A, _, _}, {B, _, _}) -> A >= B end, lists:zip3(Mean, lists:seq(0, length(Mean) - 1), transpose(ByForest))),
                       same(Key(What, <<"term">>), Want, [J || {_, J, _} <- Sorted]),
                       same(Key(What, <<"mean">>), Want, [V || {V, _, _} <- Sorted]),
                       same(Key(What, <<"by_forest">>), Want, lists:append([Shares || {_, _, Shares} <- Sorted])),
                       drawn(bartmachine:plot_var_importance(Got, #{}), <<"average over the forests">>, 1)
-                  end || {What, ImportanceOpts} <- [{<<"importance">>, #{}}, {<<"importance_trees">>, #{count_trees => true}}]],
-                 {ok, Averages} = bartmachine:partial_dependence(M, X, x1, Values),
+                  end || {What, ImportanceOpts} <- [{<<"importance">>, #{}}, {<<"importance_trees">>, #{type => trees}}]],
+                 {ok, #{values := Values, averages := Averages, figure := Panels}} = bartmachine:pd_plot(M, X, x1, Values, #{conf_level => 0.9}),
                  ?assertEqual([<<"hi">>, <<"lo">>, <<"mid">>], [C || {C, _} <- Averages]),
                  same(Key(<<"pd">>, <<"draws">>), Want, lists:append([flat(A) || {_, A} <- Averages])),
-                 drawn(bartmachine:plot_partial_dependence(Values, Averages, x1, #{conf_level => 0.9}), <<"class probability">>, 3),
-                 has(bartmachine:plot_partial_dependence(tl(Values), Averages, x1, #{}), "per value"),
-                 has(bartmachine:partial_dependence(M, X, x9, Values), "x9"),
-                 has(bartmachine:partial_dependence(M, X, x1, []), "no values")
+                 drawn({ok, Panels}, <<"class probability">>, 3),
+                 ?assertEqual({ok, #{values => Values, averages => Averages}}, bartmachine:pd_plot(M, X, x1, Values, #{plot => false})),
+                 has(bartmachine:pd_plot(M, X, x9, Values), "x9"),
+                 has(bartmachine:pd_plot(M, X, x1, []), "no values")
              end || M <- [Model, Loaded]],
             [begin
                  Self = self(),
                  {ok, #{fit := Fit, permuted_fits := Fits, p_value := P} = Test} =
-                     bartmachine:permutation_test(X, Y, All#{columns => Columns, num_permutations => 7, num_threads => Threads, progress => Self}),
+                     bartmachine:cov_importance_test(X, Y, All#{covariates => Columns, num_permutations => 7, num_threads => Threads, progress => Self}),
                  [same(Key(What, Of), Want, Got) || {Of, Got} <- [{<<"fit">>, [Fit]}, {<<"permuted_fits">>, Fits}, {<<"p_value">>, [P]}]],
                  Title = <<"bartMachine omnibus test for covariate importance (multiclass)">>,
                  drawn(bartmachine:plot_permutation_test(Test, #{multiclass => true, title => Title}), <<"Null Samples of Multiclass Brier Scores">>, 1)
              end || {What, Columns} <- [{<<"test_g">>, [g]}, {<<"test_all">>, []}], Threads <- [1, 2]],
-            has(bartmachine:permutation_test(X, Y, All#{columns => [x9]}), "x9"),
-            has(bartmachine:permutation_test(X, Y, All#{num_permutations => 0}), "at least one permutation"),
+            %% bart_predict_for_test_data() at the training rows: the errors that fitting gave
+            {ok, #{y_hat := YHat, p_hat := PHat} = Tested} = bartmachine:bart_predict_for_test_data(Model, X, Y),
+            ?assertEqual({{ok, YHat}, {ok, PHat}}, {bartmachine:predict_class(Model, X), bartmachine:predict(Model, X)}),
+            {ok, InSample} = bartmachine:multiclass_fit_results(Model),
+            [[?assert(abs(A - B) =< 1.0e-12) || {A, B} <- lists:zip(flat(maps:get(Error, Tested)), flat(maps:get(Error, InSample)))]
+             || Error <- [counts, misclassified, brier, log_loss]],
+            has(bartmachine:bart_predict_for_test_data(Model, X, [zebra | tl(Y)]), "new_y has levels the model was not trained on: zebra"),
+            has(bartmachine:cov_importance_test(X, Y, All#{covariates => [x9]}), "x9"),
+            has(bartmachine:cov_importance_test(X, Y, All#{num_permutations => 0}), "at least one permutation"),
             Flag = bartmachine:new_stop(),
             bartmachine:stop(Flag),
-            ?assertEqual({error, interrupted}, bartmachine:permutation_test(X, Y, All#{num_permutations => 7, stop => Flag})),
-            has(bartmachine:var_importance(Flag), "multiclass")
+            ?assertEqual({error, interrupted}, bartmachine:cov_importance_test(X, Y, All#{num_permutations => 7, stop => Flag})),
+            has(bartmachine:investigate_var_importance(Flag), "multiclass")
         end) || {Method, Opts, Forests} <- [{sequential, #{class_order => [lo, mid, hi]}, [<<"lo vs later">>, <<"mid vs later">>]},
                                             {probit_independent, #{}, [<<"hi">>, <<"lo">>, <<"mid">>]},
                                             {probit, #{reference_class => lo}, [<<"hi">>, <<"mid">>]}]].
@@ -313,9 +359,9 @@ forest_tidy_test_() ->
     ?T(begin
            #{x := [{_, X1} | _] = X, y := Y, treatment := Z} = bartmachine_extended_tests:data(),
            Want = expected("causal"),
-           {ok, Model} = bartmachine:fit_bcf(X, Z, Y, (bartmachine_extended_tests:options(2))#{num_effect_trees => 5, overlap_cut => 0.1, exclude_flagged => true,
-                                                                                            propensity_scores => [0.3 + 0.4 * V || V <- X1]}),
-           {ok, #{num_flagged := Flagged, ate_draws := All, averaged_ate_draws := Averaged}} = bartmachine:bcf_summary(Model),
+           {ok, Model} = bartmachine:bart_machine_bcf(X, Z, Y, (bartmachine_extended_tests:options(2))#{num_effect_trees => 5, overlap_cut => 0.1, exclude_flagged => true,
+                                                                                            propensity => [0.3 + 0.4 * V || V <- X1]}),
+           {ok, #{num_flagged := Flagged, ate_draws := All, averaged_ate_draws := Averaged}} = bartmachine:summary_values(Model),
            same(<<"forest.num_flagged">>, Want, Flagged),
            ?assertNotEqual(All, Averaged),
            [begin
@@ -329,7 +375,7 @@ multiclass_test_() ->
     ?T(begin
            {X, Y} = multiclass_data(),
            [begin
-                {ok, Model} = bartmachine:fit_multiclass(X, Y, maps:merge(bartmachine_extended_tests:options(2), Opts#{method => Method})),
+                {ok, Model} = bartmachine:bart_machine_multiclass(X, Y, maps:merge(bartmachine_extended_tests:options(2), Opts#{multiclass_method => Method})),
                 {ok, #{pred_type := multiclass, multiclass_method := Method, classes := Classes}} = Values = bartmachine:summary_values(Model),
                 ?assertEqual([<<"hi">>, <<"lo">>, <<"mid">>], Classes),
                 summary(<<"summary_", (atom_to_binary(Method))/binary>>, expected("multiclass"), Values),
@@ -338,5 +384,5 @@ multiclass_test_() ->
        end).
 
 build_info_test() ->
-    #{version := Version, compiler := _, openmp := _, kernels := _, fast_math := <<"false">>} = bartmachine:build_info(),
+    #{version := Version, compiler := _, openmp := _, kernels := _, fast_math := <<"false">>} = bartmachine:bart_machine_build_info(),
     ?assertEqual(bartmachine:engine_version(), Version).

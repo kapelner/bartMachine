@@ -312,7 +312,7 @@ def _call(command, **macros):
     return out
 
 
-VERSION = re.match(r"\*! version (\S+)", (STATA / "bartmachine.ado").read_text(encoding="utf-8")).group(1)
+VERSION = re.match(r"\*! version (\S+)", (STATA / "_bartmachine_load.ado").read_text(encoding="utf-8")).group(1)
 DESCRIPTION = json.loads(_call("describe")["description"])
 ENGINE_OPTIONS = {name: tuple(option) for name, option in DESCRIPTION["engine_options"].items()}  # Stata's name -> (the engine's, kind)
 COMMON_OPTIONS = DESCRIPTION["common_options"]
@@ -332,7 +332,7 @@ def model(name="bartmachine"):
         path = Path(folder) / "model.bart"
         _call("save", model=name, file=str(path), options="")
         state.displayed.pop()
-        return bartmachine.load(path)
+        return bartmachine.bart_machine_load(path)
 
 
 def graph_data(count, **macros):

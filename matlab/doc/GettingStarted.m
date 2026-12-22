@@ -54,11 +54,11 @@ test = (201:300)';
 % |'Seed'| and |'NumChains'| together make the model reproducible: the same on every machine and for any number of threads. Without
 % |'NumChains'| there is one chain per thread, so the model would depend on the machine.
 
-model = bartmachine.fit(X(train, :), y(train), 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
+model = bartmachine.bartMachine(X(train, :), y(train), 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
 disp(model)   % R's print(model): its summary, from the engine (also summary(model))
 
 %%
-% The options and their defaults, which are the engine's; |help bartmachine.fit| explains each. Names are taken without regard to case.
+% The options and their defaults, which are the engine's; |help bartmachine.bartMachine| explains each. Names are taken without regard to case.
 
 disp(bartmachine.defaultOptions())
 
@@ -73,8 +73,8 @@ fprintf('RMSE on the held-out rows: %.2f (the noise has standard deviation 1)\n'
 % A credible interval is for the regression function f(x), a prediction interval for a new response at x, which also has the noise. The
 % prediction intervals are the exact quantiles of the posterior predictive distribution.
 
-credible = credibleIntervals(model, X(test, :), 'ConfLevel', 0.95);
-prediction = predictionIntervals(model, X(test, :), 'ConfLevel', 0.95);
+credible = calcCredibleIntervals(model, X(test, :), 'ConfLevel', 0.95);
+prediction = calcPredictionIntervals(model, X(test, :), 'ConfLevel', 0.95);
 disp('first rows: f, its credible interval, y, its prediction interval');
 disp(round(100 * [f(test(1:4)), credible(1:4, :), y(test(1:4)), prediction(1:4, :)]) / 100);
 fprintf('credible intervals that hold f: %.0f%%, prediction intervals that hold y: %.0f%%\n', ...
@@ -83,7 +83,7 @@ fprintf('credible intervals that hold f: %.0f%%, prediction intervals that hold 
 %%
 % The draws themselves are there too, a row per observation, for any other summary:
 
-draws = posterior(model, X(test, :));
+draws = bartMachineGetPosterior(model, X(test, :));
 fprintf('%d x %d draws; P(f > 15) at the first row: %.3f\n', size(draws, 1), size(draws, 2), mean(draws(1, :) > 15));
 
 %%
@@ -101,10 +101,10 @@ plotYVsYhat(model, X(test, :), y(test), 'Intervals', 'prediction', 'InSample', f
 disp(convergence(model))
 
 %%
-% |convergenceDiagnostics| is R's |bart_machine_convergence_diagnostics|: R-hat, the effective sample sizes and Geweke's z of sigma^2, the
+% |bartMachineConvergenceDiagnostics| is R's |bart_machine_convergence_diagnostics|: R-hat, the effective sample sizes and Geweke's z of sigma^2, the
 % number of leaves and f(x) at 50 rows of the training data, which it needs as a model does not keep them. |disp| shows R's text.
 
-diagnostics = convergenceDiagnostics(model, X(train, :), 'NumThreads', 2);
+diagnostics = bartMachineConvergenceDiagnostics(model, X(train, :), 'NumThreads', 2);
 disp(diagnostics)
 
 %%
@@ -129,7 +129,7 @@ plotSigsqsHistogram(model);
 
 labels = repmat({'low'}, n, 1);
 labels(y > median(y)) = {'high'};
-classifier = bartmachine.fit(X(train, :), labels(train), 'PositiveClass', 'high', 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
+classifier = bartmachine.bartMachine(X(train, :), labels(train), 'PositiveClass', 'high', 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
 disp(classifier.Classes)
 p = predict(classifier, X(test, :));
 disp(round(1000 * p(1:4)') / 1000)
@@ -147,7 +147,7 @@ data.x4(X(:, 7) < 0.15) = NaN;
 data.group(X(:, 8) < 0.05) = {''};
 yGroups = y + 3 * strcmp(data.group, 'c');
 rowsOf = @(s, rows) struct('x1', s.x1(rows), 'x2', s.x2(rows), 'x3', s.x3(rows), 'x4', s.x4(rows), 'x5', s.x5(rows), 'group', {s.group(rows)});
-withMissing = bartmachine.fit(rowsOf(data, train), yGroups(train), 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, ...
+withMissing = bartmachine.bartMachine(rowsOf(data, train), yGroups(train), 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, ...
                               'NumChains', 4, 'NumThreads', 2);
 disp(withMissing.Features)
 
@@ -161,14 +161,14 @@ disp(predict(withMissing, newRows)')
 %% Which predictors matter
 % The inclusion proportion of a feature is its share of all splits. It is a description, not a test.
 
-disp(round(1000 * inclusionProportions(model)) / 1000)
+disp(round(1000 * getVarPropsOverChain(model)) / 1000)
 
 %%
-% |bartmachine.varImportance| averages the shares over several models with few trees, where the features have to compete for the splits, and
+% |bartmachine.investigateVarImportance| averages the shares over several models with few trees, where the features have to compete for the splits, and
 % gives their spread (R: |investigate_var_importance|).
 
 small = {'NumBurnIn', 100, 'NumSamples', 200, 'NumChains', 2, 'Seed', 1, 'NumThreads', 2};
-importance = bartmachine.varImportance(X(train, :), y(train), small{:}, 'NumReplicates', 5, 'NumTrees', 20);
+importance = bartmachine.investigateVarImportance(X(train, :), y(train), small{:}, 'NumReplicates', 5, 'NumTrees', 20);
 bartmachine.plot(importance);
 
 %%
@@ -177,7 +177,7 @@ bartmachine.plot(importance);
 
 tested = {4, 6:10};
 for i = 1:2
-    result = bartmachine.permutationTest(X(train, :), y(train), small{:}, 'NumTrees', 20, 'Columns', tested{i}, 'NumPermutations', 39);
+    result = bartmachine.covImportanceTest(X(train, :), y(train), small{:}, 'NumTrees', 20, 'Covariates', tested{i}, 'NumPermutations', 39);
     fprintf('columns %-12s pseudo R^2 %.3f, p-value %.3f\n', mat2str(tested{i}), result.Fit, result.PValue);
 end
 bartmachine.plot(result);
@@ -196,20 +196,20 @@ fprintf('linearity test: p-value %.3f after %d permutations\n', linear.PValue, n
 % rules of increasing strictness: local, global SE and global max. The options of the models are given together as |'Model'|, because
 % |'NumTrees'| and |'Alpha'| belong to the selection here.
 
-chosen = bartmachine.selectVariables(X(train, :), y(train), 'NumReplicates', 5, 'NumPermutations', 40, 'NumTrees', 20, 'Alpha', 0.05, ...
+chosen = bartmachine.varSelectionByPermute(X(train, :), y(train), 'NumReplicates', 5, 'NumPermutations', 40, 'NumTrees', 20, 'Alpha', 0.05, ...
                                      'NumThreads', 2, 'Model', {'NumBurnIn', 100, 'NumSamples', 200, 'NumChains', 2, 'Seed', 1});
 fprintf('local:      %s\nglobal SE:  %s\nglobal max: %s\n', strjoin(chosen.Local, ' '), strjoin(chosen.GlobalSe, ' '), strjoin(chosen.GlobalMax, ' '));
 bartmachine.plot(chosen);
 
 %%
-% |bartmachine.interactions| counts how often two features are split on in the same tree, one below the other
+% |bartmachine.interactionInvestigator| counts how often two features are split on in the same tree, one below the other
 % (R: |interaction_investigator|). In Friedman's function only x1 and x2 interact.
 
-pairs = bartmachine.interactions(X(train, :), y(train), small{:}, 'NumReplicates', 5, 'NumTrees', 20);
+pairs = bartmachine.interactionInvestigator(X(train, :), y(train), small{:}, 'NumReplicates', 5, 'NumTrees', 20);
 [~, most] = max(pairs.Mean(:));
 [i, j] = ind2sub(size(pairs.Mean), most);
 fprintf('the pair that interacts most: %s and %s\n', pairs.Features{i}, pairs.Features{j});
-bartmachine.plot(pairs, 'NumPlot', 8);
+bartmachine.plot(pairs, 'NumVarPlot', 8);
 
 %% Partial dependence
 % The partial dependence of the prediction on a feature is its average over the data if the feature had a given value in every row. With the
@@ -217,26 +217,25 @@ bartmachine.plot(pairs, 'NumPlot', 8);
 
 sorted = sort(X(train, 3));
 values = sorted(round(1 + [0.05 0.1:0.1:0.9 0.95] * (numel(sorted) - 1)));
-pd = partialDependence(model, X(train, :), 'x3', values);
-fprintf('%d values x %d draws\n', size(pd, 1), size(pd, 2));
-disp(round(10 * [values, mean(pd, 2)]') / 10)
-plotPartialDependence(model, X(train, :), 'x3', values);
+pd = pdPlot(model, X(train, :), 'x3', values);
+fprintf('%d values x %d draws\n', size(pd.Averages, 1), size(pd.Averages, 2));
+disp(round(10 * [values, mean(pd.Averages, 2)]') / 10)
 
 %% Cross-validation
-% |bartmachine.crossValidate| gives out-of-fold predictions for every combination of hyperparameters of a grid (K, Q, Nu, Alpha and NumTrees),
+% |bartmachine.kFoldCv| gives out-of-fold predictions for every combination of hyperparameters of a grid (K, Q, Nu, Alpha and NumTrees),
 % with the errors of R's |k_fold_cv|:
 
-cv = bartmachine.crossValidate(X(train, :), y(train), struct('K', [1 2 3 5], 'NumTrees', [20 50]), small{:}, 'NumFolds', 5);
+cv = bartmachine.kFoldCv(X(train, :), y(train), struct('K', [1 2 3 5], 'NumTrees', [20 50]), small{:}, 'KFolds', 5);
 [~, order] = sort(cv.rmse);
 for g = order(1:4)
     fprintf('K = %g, NumTrees = %3d: RMSE %.3f\n', cv.Points(g).K, cv.Points(g).NumTrees, cv.rmse(g));
 end
 
 %%
-% |bartmachine.fitCv| (R: |bartMachineCV|) also builds the model of all rows with the best setting. |'Search'| looks between the smallest and
+% |bartmachine.bartMachineCV| (R: |bartMachineCV|) also builds the model of all rows with the best setting. |'Search'| looks between the smallest and
 % the largest of the values instead of trying every combination, here with the work of 6 settings, and |'Verbose'| prints R's lines:
 
-[tuned, search] = bartmachine.fitCv(X(train, :), y(train), 'NumTreesCvs', [20 50], 'KCvs', [1 5], 'NuQCvs', [3 0.9], 'Search', 'bayesopt', ...
+[tuned, search] = bartmachine.bartMachineCV(X(train, :), y(train), 'NumTreesCvs', [20 50], 'KCvs', [1 5], 'NuQCvs', [3 0.9], 'Search', 'bayesopt', ...
                                     'SearchBudget', 6, small{:}, 'Verbose', true);
 disp(search.CvStats)
 
@@ -248,14 +247,14 @@ disp([byTrees.TreeCounts; round(100 * mean(byTrees.Rmses, 1)) / 100])
 bartmachine.plot(byTrees);
 
 %% Saving models, and sharing them with other languages
-% |save| writes a model in the engine's own format, which the packages for all languages read: a model built in MATLAB predicts the same
+% |bartMachineSave| writes a model in the engine's own format, which the packages for all languages read: a model built in MATLAB predicts the same
 % numbers in Python, JavaScript, Ruby and the others. The file holds the trees and what is needed to predict, not the training data, and not
-% the labels of the classes: give those to |bartmachine.load|. In MATLAB, models can also be stored in MAT-files with the built-in |save|,
+% the labels of the classes: give those to |bartmachine.bartMachineLoad|. In MATLAB, models can also be stored in MAT-files with the built-in |save|,
 % which keeps the labels.
 
 path = [tempname() '.bart'];
-save(model, path);
-loaded = bartmachine.load(path);
+bartMachineSave(model, path);
+loaded = bartmachine.bartMachineLoad(path);
 info = dir(path);
 fprintf('%d bytes; same predictions: %d\n', info.bytes, isequal(predict(loaded, X(test, :)), yHat));
 again = bartmachine.fromBytes(toBytes(classifier), 'Classes', {'low', 'high'});
@@ -267,8 +266,8 @@ delete(path);
 % plots need the model that was fitted. A model is a handle: |delete(model)| gives its memory back.
 
 %%
-% |toBytes(model)| and |save(model, path)| write version 2 of the format, with compact trees; |toBytes(model, 1)| and
-% |save(model, path, 'Version', 1)| write the layout of bartMachine 2.2, for programs that read only that. Both load.
+% |toBytes(model)| and |bartMachineSave(model, path)| write version 2 of the format, with compact trees; |toBytes(model, 1)| and
+% |bartMachineSave(model, path, 'Version', 1)| write the layout of bartMachine 2.2, for programs that read only that. Both load.
 
 v1 = toBytes(model, 1);
 fprintf('%d bytes in version 1, %d in version 2; same predictions: %d\n', numel(v1), numel(toBytes(model)), ...
@@ -276,7 +275,7 @@ fprintf('%d bytes in version 1, %d in version 2; same predictions: %d\n', numel(
 
 %% More than two classes
 % A response with three or more classes makes a |bartmachine.MulticlassModel|, as R's |bartMachine| does with a factor of more than two
-% levels (or call |bartmachine.fitMulticlass|). |'Method'| is |'probit_independent'| (the default, as in R: a probit model per class,
+% levels (or call |bartmachine.bartMachineMulticlass|). |'MulticlassMethod'| is |'probit_independent'| (the default, as in R: a probit model per class,
 % normalized), |'sequential'| (binary models one after the other, in |'ClassOrder'|) or |'probit'| (the multinomial probit, with a
 % |'ReferenceClass'|). The file holds the labels of the classes, so a loaded model has them.
 
@@ -284,7 +283,7 @@ sums = X(:, 1) + X(:, 2);
 sizes = repmat({'medium'}, n, 1);
 sizes(sums < 0.8) = {'small'};
 sizes(sums >= 1.2) = {'large'};
-multi = bartmachine.fit(X(train, :), sizes(train), 'NumTrees', 20, 'Seed', 1, 'NumChains', 2, 'NumThreads', 2);
+multi = bartmachine.bartMachine(X(train, :), sizes(train), 'NumTrees', 20, 'Seed', 1, 'NumChains', 2, 'NumThreads', 2);
 disp(multi)
 disp(multi.Classes)
 p = predict(multi, X(test(1:3), :));
@@ -295,11 +294,11 @@ fprintf('misclassified out of sample: %.3f, Brier score: %.3f\n', e.misclassifie
 
 %% Causal effects, survival, recurrent events and hurdle models
 % Five models of bartMachine 2.3.0 are built on these fits, as R's |bart_machine_causal|, |bart_machine_survival|,
-% |bart_machine_competing_risks|, |bart_machine_recurrent| and |bart_machine_hurdle|: |bartmachine.fitCausal|, |fitSurvival|,
-% |fitCompetingRisks|, |fitRecurrent| and |fitHurdle|. Each takes the covariates as |bartmachine.fit| does, its responses, every option of
-% |fit| (for each of its forests) and options of its own, and returns a |bartmachine.WrapperModel|. Its results are structs with a field per
+% |bart_machine_competing_risks|, |bart_machine_recurrent| and |bart_machine_hurdle|: |bartmachine.bartMachineCausal|, |bartMachineSurvival|,
+% |bartMachineCompetingRisks|, |bartMachineRecurrent| and |bartMachineHurdle|. Each takes the covariates as |bartmachine.bartMachine| does, its responses, every option of
+% |bartMachine| (for each of its forests) and options of its own, and returns a |bartmachine.WrapperModel|. Its results are structs with a field per
 % name of the engine, which are R's names. Saved models are files of version 3 of the format, which R's |bart_machine_load| reads too, and
-% |bartmachine.load| returns the right class for a file of any kind.
+% |bartmachine.bartMachineLoad| returns the right class for a file of any kind.
 
 age = 20 + 50 * U(:, 6);
 dose = U(:, 7);
@@ -309,9 +308,9 @@ outcome = age / 20 + treated .* (1 + dose) + 0.5 * noise;
 settings = {'NumTrees', 20, 'NumBurnIn', 100, 'NumSamples', 200, 'NumChains', 2, 'Seed', 1, 'NumThreads', 2};
 first = struct('age', age(1:3), 'dose', dose(1:3));
 
-causal = bartmachine.fitCausal(W, treated, outcome, settings{:});
+causal = bartmachine.bartMachineCausal(W, treated, outcome, settings{:});
 disp(causal)
-s = summary(causal);
+s = summaryValues(causal);
 fprintf('%s %6.3f (%.3f, %.3f), n = %d\n', 'ATE', s.estimates(1, 1), s.estimates(1, 3), s.estimates(1, 4), s.num_averaged(1));
 effects = predict(causal, first);
 disp(effects.cate_mean')
@@ -322,7 +321,7 @@ disp(effects.cate_mean')
 
 time = round(-log(U(:, 9)) ./ exp(dose) * 1000) / 1000 + 0.01;
 event = double(U(:, 10) < 0.7);
-survival = bartmachine.fitSurvival(W, time, event, 'NumTimePoints', 10, settings{:});
+survival = bartmachine.bartMachineSurvival(W, time, event, 'NumTimePoints', 10, settings{:});
 curves = predict(survival, first);
 fprintf('survival of row 1: %s\n', sprintf('%.3f ', curves.survival_mean(:, 1)));
 fprintf('RMST: %s\n', sprintf('%.3f ', curves.rmst_mean));
@@ -330,20 +329,20 @@ high = W;
 high.dose(:) = 0.9;
 low = W;
 low.dose(:) = 0.1;
-ratio = hazardRatio(survival, high, low);
+ratio = bartMachineHazardRatio(survival, high, low);
 fprintf('hazard ratio of dose 0.9 to 0.1 over the grid: %.3f\n', ratio.mean(end));
 
 %%
 % A hurdle model is a probit model of a zero and a regression of the positive values. Recurrent events take, per row, a vector of event times
-% in a cell and the end of follow-up (|bartmachine.fitRecurrent(W, eventTimes, endTime)|).
+% in a cell and the end of follow-up (|bartmachine.bartMachineRecurrent(W, eventTimes, endTime)|).
 
 amount = (U(:, 11) < dose) .* exp(age / 50 + 0.3 * noise);
-hurdle = bartmachine.fitHurdle(W, amount, settings{:});
+hurdle = bartmachine.bartMachineHurdle(W, amount, settings{:});
 h = predict(hurdle, first);
 disp([h.mean, h.lower, h.upper, h.prob_zero])
 path = [tempname() '.bart'];
-save(hurdle, path);
-again = bartmachine.load(path);
+bartMachineSave(hurdle, path);
+again = bartmachine.bartMachineLoad(path);
 delete(path);
 h2 = predict(again, first);
 fprintf('%s, same predictions: %d\n', class(again), isequal(h2.mean, h.mean));
@@ -354,10 +353,10 @@ fprintf('%s, same predictions: %d\n', class(again), isequal(h2.mean, h.mean));
 % false:
 
 tic;
-bartmachine.fit(X(train, :), y(train), 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
+bartmachine.bartMachine(X(train, :), y(train), 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
 fprintf('%.2f s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads\n', toc);
 try
-    bartmachine.fit(X(train, :), y(train), 'NumSamples', 1e6, 'Progress', @(share) share < 0.0001);
+    bartmachine.bartMachine(X(train, :), y(train), 'NumSamples', 1e6, 'Progress', @(share) share < 0.0001);
 catch problem
     fprintf('stopped: %s\n', problem.identifier);
 end

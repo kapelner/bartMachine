@@ -5,7 +5,7 @@ use crate::error::{invalid, Error, Result};
 use crate::model::text_of;
 use crate::plot::{self, Against, Figure};
 use crate::wrappers::results;
-use crate::{engine_version, BcfModel, ExtendedModel, Kind, Matrix, Model, MulticlassMethod, MulticlassModel, Results, Table, WrapperModel};
+use crate::{engine_version, BcfModel, CountType, ExtendedModel, Kind, Matrix, Model, MulticlassMethod, MulticlassModel, Results, Table, WrapperModel};
 use bartmachine_sys as ffi;
 use std::collections::BTreeMap;
 
@@ -102,21 +102,32 @@ macro_rules! setters {
     };
 }
 
+/// The residuals that [`Model::check_assumption_homoskedasticity`] tests
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Residuals {
+    /// Those of the model at its training data (R's `"in_sample"`, the default)
+    #[default]
+    InSample,
+    /// Those of a cross-validation (R's `"out_of_fold"`), with which the tests reject too often
+    OutOfFold,
+}
+
 /// The settings of [`Model::check_assumption_homoskedasticity`], with R's defaults
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct HomoskedasticityOptions {
     /// The tests to run, by R's names: `breusch_pagan`, `white`, `bart`; empty for all three
     pub tests: Vec<String>,
-    /// 0 for the in-sample residuals (R's default); else the residuals are the out-of-fold ones of so many folds (R's `residuals = "out_of_fold"`,
-    /// `k_folds`), with which the tests reject too often
-    pub num_folds: usize,
+    /// The residuals to test
+    pub residuals: Residuals,
+    /// The folds of [`Residuals::OutOfFold`] (5)
+    pub k_folds: usize,
     /// Of the test `bart`: the number of permuted fits (50) and the trees of its models (20)
     pub num_permutations: usize,
     pub num_trees: usize,
     /// The seed of the folds and of the test `bart`; `None` for a fresh one
     pub seed: Option<i32>,
-    /// Whether to draw the in-sample residuals (true, as in R), the [`figure`](AssumptionChecks#structfield.figure) of the result
+    /// Whether to draw the residuals that are tested, in sample or out of fold (true, as in R), the [`figure`](AssumptionChecks#structfield.figure) of the result
     pub plot: bool,
     /// What the plot has on its x axis: the fitted values (R's default, `hetero_plot = "yhats"`) or the response (`"ys"`)
     pub hetero_plot: Against,
@@ -124,7 +135,7 @@ pub struct HomoskedasticityOptions {
 
 impl Default for HomoskedasticityOptions {
     fn default() -> Self {
-        HomoskedasticityOptions { tests: Vec::new(), num_folds: 0, num_permutations: 50, num_trees: 20, seed: None, plot: true, hetero_plot: Against::Fitted }
+        HomoskedasticityOptions { tests: Vec::new(), residuals: Residuals::InSample, k_folds: 5, num_permutations: 50, num_trees: 20, seed: None, plot: true, hetero_plot: Against::Fitted }
     }
 }
 
@@ -133,7 +144,7 @@ impl HomoskedasticityOptions {
     pub fn new() -> Self {
         Self::default()
     }
-    setters!(num_folds: usize, num_permutations: usize, num_trees: usize, plot: bool, hetero_plot: Against);
+    setters!(residuals: Residuals, k_folds: usize, num_permutations: usize, num_trees: usize, plot: bool, hetero_plot: Against);
     setters!(tests);
 }
 
@@ -240,14 +251,19 @@ impl Model {
     /// let x: Vec<f64> = (0..100).map(|i| f64::from(i) / 100.0).collect();
     /// let y: Vec<f64> = (0..100).map(|i| x[i] * (1.0 + if i % 2 == 0 { 1.0 } else { -1.0 })).collect(); // noise that grows with x
     /// let table = Table::new().numbers("x", &x)?;
-    /// let model = Options::new().num_trees(20).num_samples(200).num_chains(1).num_threads(1).seed(1).fit(&table, &y)?;
+    /// let model = Options::new().num_trees(20).num_samples(200).num_chains(1).num_threads(1).seed(1).bart_machine(&table, &y)?;
     /// let checks = model.check_assumption_homoskedasticity(&table, &HomoskedasticityOptions::new().tests(["breusch_pagan"]))?;
     /// assert!(checks.tests[0].p_value < 0.01);
     /// # Ok::<(), bartmachine::Error>(())
     /// ```
     pub fn check_assumption_homoskedasticity(&self, training: &Table<'_>, options: &HomoskedasticityOptions) -> Result<AssumptionChecks> {
         let (tests, table) = (codes(&options.tests)?, RawTable::new(training)?);
-        let (folds, permutations) = (int("num_folds", options.num_folds)?, int("num_permutations", options.num_permutations)?);
+        let num_folds = match options.residuals {
+            Residuals::InSample => 0,
+            Residuals::OutOfFold if options.k_folds < 2 => return invalid("k_folds must be at least 2"),
+            Residuals::OutOfFold => options.k_folds,
+        };
+        let (folds, permutations) = (int("k_folds", num_folds)?, int("num_permutations", options.num_permutations)?);
         let (trees, threads) = (int("num_trees", options.num_trees)?, int("num_threads", self.num_threads())?);
         let seed = options.seed.as_ref().map(std::slice::from_ref);
         let r = results(|out| unsafe {
@@ -268,18 +284,12 @@ impl Model {
         })?;
         let mut checks = AssumptionChecks::new(&r);
         if options.plot {
-            // R draws the residuals of the model itself, also when those tested are out-of-fold ones
-            let in_sample = if options.num_folds == 0 {
-                None
-            } else {
-                Some(self.check_assumption_homoskedasticity(training, &HomoskedasticityOptions::new().tests(["breusch_pagan"]).plot(false))?)
-            };
-            let of = in_sample.as_ref().unwrap_or(&checks);
-            let mut x = of.fitted.clone().unwrap_or_default();
+            // of the residuals that were tested, also when they are out-of-fold ones
+            let mut x = checks.fitted.clone().unwrap_or_default();
             if options.hetero_plot == Against::Response {
-                x.iter_mut().zip(&of.residuals).for_each(|(f, e)| *f += e);
+                x.iter_mut().zip(&checks.residuals).for_each(|(f, e)| *f += e);
             }
-            checks.figure = Some(plot::residuals_vs(&x, &of.residuals, options.hetero_plot)?);
+            checks.figure = Some(plot::residuals_vs(&x, &checks.residuals, options.hetero_plot)?);
         }
         Ok(checks)
     }
@@ -431,10 +441,10 @@ pub struct FeatureUse {
 }
 
 impl Model {
-    /// The list that R's `summary()` returns, unrounded: the numbers behind [`summary`](Model::summary). `prob_rule`: of a classification, the probability
+    /// The list that R's `summary()` returns, unrounded: the numbers behind [`summary`](Model::summary). `prob_rule_class`: of a classification, the probability
     /// above which the target class is predicted (0.5 in R).
-    pub fn summary_values(&self, prob_rule: f64) -> Result<SummaryValues> {
-        let values = results(|out| unsafe { ffi::bart_summary_values(self.raw(), prob_rule, out) })?;
+    pub fn summary_values(&self, prob_rule_class: f64) -> Result<SummaryValues> {
+        let values = results(|out| unsafe { ffi::bart_summary_values(self.raw(), prob_rule_class, out) })?;
         Ok(SummaryValues::new(if self.is_classification() { "classification" } else { "regression" }, values))
     }
 
@@ -443,14 +453,10 @@ impl Model {
         Ok(self.summary_values(0.5)?.glance())
     }
 
-    /// R's `generics::tidy()`: how much the trees use every feature, the most used first. `count_trees`: count the trees that split on a feature (R's
-    /// `type = "trees"`) instead of the splits.
-    pub fn tidy(&self, count_trees: bool) -> Result<Vec<FeatureUse>> {
-        let (shares, counts) = if count_trees {
-            (self.tree_inclusion_proportions()?, self.tree_counts()?)
-        } else {
-            (self.inclusion_proportions()?, self.split_counts()?)
-        };
+    /// R's `generics::tidy()`: how much the trees use every feature, the most used first, by the splits or, with
+    /// [`CountType::Trees`], by the trees that split on it.
+    pub fn tidy(&self, count_type: CountType) -> Result<Vec<FeatureUse>> {
+        let (shares, counts) = (self.get_var_props_over_chain(count_type)?, self.get_var_counts_over_chain(count_type)?);
         let names = self.feature_names().into_iter().enumerate();
         let mut rows: Vec<FeatureUse> = names
             .map(|(j, term)| FeatureUse {
@@ -549,7 +555,7 @@ impl WrapperModel {
     /// R's `tidy()` of a causal model: the average effects ATE, ATT and ATC with credible intervals of the probability `conf_level`
     pub fn tidy(&self, conf_level: f64) -> Result<Vec<AverageEffect>> {
         self.require_causal()?;
-        average_effects(&self.summary()?, conf_level)
+        average_effects(&self.summary_values()?, conf_level)
     }
 
     /// R's `augment()` of a causal model: what it adds to the covariates, a row per training row. `treatment`: that which the model was fitted to, as it does
@@ -562,9 +568,9 @@ impl WrapperModel {
 
 impl BcfModel {
     /// R's `tidy()` of a causal model with `method = "bcf"`: the average effects ATE, ATT and ATC with credible intervals of the probability `conf_level`. Only for
-    /// a model that was fitted in this program: a file holds the draws of the ATE only ([`summary`](BcfModel::summary)).
+    /// a model that was fitted in this program: a file holds the draws of the ATE only ([`summary_values`](BcfModel::summary_values)).
     pub fn tidy(&self, conf_level: f64) -> Result<Vec<AverageEffect>> {
-        average_effects(&self.summary()?, conf_level)
+        average_effects(&self.summary_values()?, conf_level)
     }
 
     /// R's `augment()` of a causal model with `method = "bcf"`, as [`WrapperModel::augment`]
@@ -614,7 +620,7 @@ fn unit_effects(fit: &Results, treatment: &[f64]) -> Result<Vec<UnitEffect>> {
 
 /// How the engine was built (what R's `bart_machine_build_info()` gives of it): `version`, `compiler`, `openmp` (true or false), `kernels` (the vectorized
 /// version of the inner loops in use on this processor) and `fast_math` (always false)
-pub fn build_info() -> Result<BTreeMap<String, String>> {
+pub fn bart_machine_build_info() -> Result<BTreeMap<String, String>> {
     let text = text_of(|buffer, size| unsafe { ffi::bart_build_info(buffer, size) })?;
     Ok(text.lines().filter_map(|line| line.split_once('=')).map(|(name, value)| (name.into(), value.into())).collect())
 }

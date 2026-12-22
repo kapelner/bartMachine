@@ -1,5 +1,5 @@
 classdef ConvergenceDiagnostics
-    %bartmachine.ConvergenceDiagnostics R's bart_machine_convergence_diagnostics() of a model, made by its method convergenceDiagnostics.
+    %bartmachine.ConvergenceDiagnostics R's bart_machine_convergence_diagnostics() of a model, made by its method bartMachineConvergenceDiagnostics.
     %   R-hat (rank-normalised split), bulk and tail ESS and the Geweke z-scores of sigma^2 (regression), k (if sampled), the number of leaves and
     %   f(x) at rows of the training data, with the flags. disp(d), and typing its name, show R's print() of them; TEXT gives that text.
     %
@@ -10,7 +10,7 @@ classdef ConvergenceDiagnostics
     %   classification. NaN is R's NA; vectors are columns. Of a bartmachine.MulticlassModel the quantities are the leaves of every forest and
     %   the class probabilities (4) at the rows, and class is the class of each, a number in the model's Classes.
     %
-    %   See also bartmachine.BartMachine/convergenceDiagnostics.
+    %   See also bartmachine.BartModel/bartMachineConvergenceDiagnostics.
 
     properties (SetAccess = private)
         Results  % struct of the results, as above
@@ -21,7 +21,7 @@ classdef ConvergenceDiagnostics
 
     methods
         function obj = ConvergenceDiagnostics(results, model)
-            %CONVERGENCEDIAGNOSTICS For the toolbox: use the method convergenceDiagnostics of a model.
+            %BARTMACHINECONVERGENCEDIAGNOSTICS For the toolbox: use the method bartMachineConvergenceDiagnostics of a model.
             if nargin > 1
                 results.class = results.class + 1;  % the engine counts the classes from 0
                 obj.Model = model;

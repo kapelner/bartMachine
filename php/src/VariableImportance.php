@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine;
 
-/** The result of Bart::variableImportance(): how much models of the same data use each feature. */
+/** The result of Bart::investigateVarImportance(): how much models of the same data use each feature. */
 final class VariableImportance
 {
     /**

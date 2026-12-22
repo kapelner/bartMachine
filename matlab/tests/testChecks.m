@@ -50,7 +50,7 @@ end
 
 function model = fitted(kind)
 ref = reference(kind);
-model = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumThreads', 2);
+model = bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, 'NumThreads', 2);
 end
 
 function near(a, b), assert(numel(a) == numel(b) && all(abs(a(:) - b(:)) <= 1e-9 * abs(b(:)))); end
@@ -142,7 +142,11 @@ for i = 1:3
     assert(isscalar(ax) && ~isempty(strfind(strjoin(reshape(cellstr(shown), 1, []), ' '), labels{i})), 'the axis is %s', strjoin(reshape(cellstr(shown), 1, []), ' '));
     points = findobj(ax, 'type', 'line', 'linestyle', 'none');
     drawn = get(points(1), 'ydata');
-    assert(max(abs(sort(drawn(:)) - sort(want.homoskedasticity__residuals))) < 1e-9);  % those in sample, also of the folds, as in R
+    assert(max(abs(sort(drawn(:)) - sort(check.Residuals))) < 1e-9);  % the residuals that were tested, also those of the folds, as in R
+    against = check.Fitted;
+    if i == 2, against = check.Fitted + check.Residuals; end
+    at = get(points(1), 'xdata');
+    assert(max(abs(sort(at(:)) - sort(against))) < 1e-9);
     close(fig);
     [~, fig, ax] = checkAssumptionHomoskedasticity(model, ref.X, kinds{i}{:}, o{:}, 'Plot', false);
     assert(isempty(fig) && isempty(ax));
@@ -152,7 +156,7 @@ expectError(@() checkAssumptionHomoskedasticity(model, ref.X, 'HeteroPlot', 'x',
 old = {'checkErrorNormality', 'checkHomoskedasticity', 'checkIndependence', 'plotErrorAssumptions'};
 assert(~any(ismember(old, methods(model))) && ~any(ismember(old, methods('bartmachine.ExtendedModel'))));
 d = data();
-mixed = bartmachine.fitExtended(d.X, d.y, 'RandomIntercepts', 'g', 'NumTrees', 5, 'NumBurnIn', 5, 'NumSamples', 10, 'NumChains', 1, 'Seed', 1);
+mixed = bartmachine.bartMachineExtended(d.X, d.y, 'RandomIntercepts', 'g', 'NumTrees', 5, 'NumBurnIn', 5, 'NumSamples', 10, 'NumChains', 1, 'Seed', 1);
 [~, fig, ax] = checkAssumptionErrorNormality(mixed);
 assert(titled(ax, 'Assessment of Normality'));
 close(fig);
@@ -165,7 +169,7 @@ end
 function checkWithMissingValues()
 ref = reference('classification');
 want = numbersOf('regression');
-model = bartmachine.fit(ref.X, want.y_missing, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 12, 'UseMissingData', true, ...
+model = bartmachine.bartMachine(ref.X, want.y_missing, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 12, 'UseMissingData', true, ...
                         'MissingIndicators', true, 'NumThreads', 2);
 sameCheck('homoskedasticity_missing', checkAssumptionHomoskedasticity(model, ref.X, 'Plot', false, 'NumPermutations', 19, 'NumTrees', 5, 'Seed', 3));
 end
@@ -203,6 +207,23 @@ for i = 1:2
     assert(isequal(terms(:) - 1, want.([names{i} '__term'])));
     assert(isequal(t.inclusion_proportion, want.([names{i} '__inclusion_proportion'])) && isequal(t.count, want.([names{i} '__count'])));
 end
+% R's bart_predict_for_test_data(), of the training data, whose errors R's summary() has
+ref = reference(kind);
+r = bartPredictForTestData(model, ref.X, ref.y, 'NumThreads', 2);
+if strcmp(kind, 'regression')
+    assert(isequal(r.YHat, ref.predictions.mean) && ~isfield(r, 'PHat') && isequal(r.e, ref.y(:) - r.YHat));
+    near([r.L1_err r.L2_err r.rmse r.PseudoRsq], [want.summary__L1_err want.summary__L2_err want.summary__rmse want.summary__PseudoRsq]);
+else
+    assert(isequal(r.PHat, ref.predictions.mean) && isequal(r.YHat, predictClass(model, ref.X)));
+    confusion = reshape(want.summary__confusion_matrix, 3, 3);
+    assert(isequal(r.counts, confusion(1:2, 1:2)) && r.misclassification_error == want.summary__misclassification_error);
+    positive = ref.y(:) == model.Classes(2);
+    e = bartmachine.classificationErrors(positive, ref.predictions.mean);
+    assert(isequal([r.brier_score r.log_loss], [e.brier_score e.log_loss]));
+    strict = bartPredictForTestData(model, ref.X, ref.y, 'ProbRuleClass', 0.95);
+    assert(isequal(strict.YHat, predictClass(model, ref.X, 'ProbRuleClass', 0.95)) && isequal(sum(strict.counts(:, 1)), sum(ref.predictions.mean > 0.95)));
+    expectError(@() bartPredictForTestData(loaded, ref.X, ref.y), 'without the labels', 'bartmachine:invalid');
+end
 sameList(kind, 'glance', glance(model));
 g = glance(loaded);
 assert(isnan(g.nobs));
@@ -226,25 +247,25 @@ end
 
 function mixed()
 d = data();
-extended('mixed', @(o) bartmachine.fitExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:}));
+extended('mixed', @(o) bartmachine.bartMachineExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:}));
 end
 function mixedClass()
 d = data();
-extended('mixed_class', @(o) bartmachine.fitExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:}));
+extended('mixed_class', @(o) bartmachine.bartMachineExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:}));
 end
 function censored()
 d = data();
-extended('censored', @(o) bartmachine.fitExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:}));
+extended('censored', @(o) bartmachine.bartMachineExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:}));
 end
 function ordinal()
 d = data();
 names = {'low'; 'mid'; 'high'};
 level = names(1 + (d.y > 0.8) + (d.y > 1.6));
-extended('ordinal', @(o) bartmachine.fitOrdinal(d.X, level, 'Levels', names, 'LinearCovariates', 'x2', o{:}));
+extended('ordinal', @(o) bartmachine.bartMachineOrdinal(d.X, level, 'Levels', names, 'LinearCovariates', 'x2', o{:}));
 end
 function heteroskedastic()
 d = data();
-extended('heteroskedastic', @(o) bartmachine.fitExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:}));
+extended('heteroskedastic', @(o) bartmachine.bartMachineExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:}));
 end
 
 function summaryMulticlass()
@@ -254,7 +275,7 @@ X = struct('x1', num('x1'), 'x2', num('x2'), 'g', {columns.g});
 methods = {'sequential', 'probit_independent', 'probit'};
 extra = {{'ClassOrder', {'lo', 'mid', 'hi'}}, {}, {'ReferenceClass', 'lo'}};
 for i = 1:3
-    s = summaryValues(bartmachine.fitMulticlass(X, columns.y, 'Method', methods{i}, extra{i}{:}, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, ...
+    s = summaryValues(bartmachine.bartMachineMulticlass(X, columns.y, 'MulticlassMethod', methods{i}, extra{i}{:}, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, ...
                                                 'NumChains', 2, 'Seed', 7, 'NumThreads', 2));
     sameList('multiclass', ['summary_' methods{i}], s);
     assert(strcmp(s.multiclass_method, methods{i}) && isequal(s.classes(:)', {'hi', 'lo', 'mid'}));
@@ -271,25 +292,27 @@ extra = {{'ClassOrder', {'lo', 'mid', 'hi'}}, {}, {'ReferenceClass', 'lo'}};
 forests = {{'lo vs later'; 'mid vs later'}, {'hi'; 'lo'; 'mid'}, {'hi'; 'mid'}};
 want = numbersOf('multiclass');
 for i = 1:3
-    o = [{'Method', methods{i}}, extra{i}, {'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7}];
-    model = bartmachine.fitMulticlass(X, columns.y, o{:}, 'NumThreads', 2);
+    o = [{'MulticlassMethod', methods{i}}, extra{i}, {'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7}];
+    model = bartmachine.bartMachineMulticlass(X, columns.y, o{:}, 'NumThreads', 2);
     kinds = {'importance', 'importance_trees'};
+    types = {'splits', 'trees'};
     for k = 1:2
-        v = varImportance(model, 'CountTrees', k == 2);
+        v = investigateVarImportance(model, 'Type', types{k});
+        if k == 1, assert(isequal(v, investigateVarImportance(model))); end
         key = [kinds{k} '_' methods{i}];
         order = want.([key '__term']) + 1;
         assert(isequal(v.Mean(order)', want.([key '__mean'])) && issorted(-v.Mean(order)));
         assert(isequal(reshape(v.ByForest(:, order), [], 1), want.([key '__by_forest'])) && isequal(v.Forests, forests{i}));
-        loaded = varImportance(bartmachine.fromBytes(toBytes(model)), 'CountTrees', k == 2);
+        loaded = investigateVarImportance(bartmachine.fromBytes(toBytes(model)), 'Type', types{k});
         assert(isequal(loaded.ByForest, v.ByForest) && isequal(loaded.Features, v.Features));
     end
-    [fig, ax] = bartmachine.plot(v, 'NumPlot', 3);
+    [fig, ax] = bartmachine.plot(v, 'NumVarPlot', 3);
     assert(isscalar(ax));
     close(fig);
-    tests = {'test_g', {'Columns', 'g'}; 'test_all', {}};
+    tests = {'test_g', {'Covariates', 'g'}; 'test_all', {}};
     for k = 1:2
         for threads = 1:2
-            t = bartmachine.permutationTest(X, columns.y, o{:}, tests{k, 2}{:}, 'NumPermutations', 7, 'NumThreads', threads);
+            t = bartmachine.covImportanceTest(X, columns.y, o{:}, tests{k, 2}{:}, 'NumPermutations', 7, 'NumThreads', threads);
             key = [tests{k, 1} '_' methods{i}];
             assert(isequal(t.Fit, want.([key '__fit'])) && isequal(t.PermutedFits(:), want.([key '__permuted_fits'])) && isequal(t.PValue, want.([key '__p_value'])));
         end
@@ -297,24 +320,31 @@ for i = 1:3
     [fig, ax] = bartmachine.plot(t);
     assert(isscalar(ax));
     close(fig);
+    r = bartPredictForTestData(model, X, columns.y, 'NumThreads', 2);
+    counts = reshape(want.(['summary_' methods{i} '__confusion_matrix']), 4, 4);  % R's, of the training data, with the errors in the margins
+    assert(isequal(r.PHat, predict(model, X)) && isequal(r.YHat, predictClass(model, X)) && isequal(r.counts, counts(1:3, 1:3)));
+    e = fitResults(model);
+    assert(isequal([r.misclassified r.brier r.log_loss], [e.misclassified e.brier e.log_loss]));
+    expectError(@() bartPredictForTestData(model, X, repmat({'top'}, 90, 1)), 'not trained on: top', 'bartmachine:invalid');
     values = want.(['pd_' methods{i} '__values']);
-    draws = partialDependence(model, X, 'x1', values, 'NumThreads', 2);
-    assert(isequal(size(draws), [3 100 3]) && isequal(draws(:), want.(['pd_' methods{i} '__draws'])));
-    [fig, ax] = plotPartialDependence(model, X, 'x1', values);
-    assert(numel(ax) == 3);
+    pd = pdPlot(model, X, 'x1', values, 'NumThreads', 2, 'Plot', false);
+    draws = pd.Averages;
+    assert(isequal(pd.Values, values(:)) && isequal(size(draws), [3 100 3]) && isequal(draws(:), want.(['pd_' methods{i} '__draws'])));
+    [again, fig, ax] = pdPlot(model, X, 'x1', values);
+    assert(isequal(again, pd) && numel(ax) == 3);
     names = {'hi', 'lo', 'mid'};
     for k = 1:3, assert(strcmp(strjoin(cellstr(get(get(ax(k), 'title'), 'string'))', ''), names{k})); end
     close(fig);
 end
-expectError(@() partialDependence(model, X, 'nothing', 1), 'no feature', 'bartmachine:invalid');
-expectError(@() bartmachine.permutationTest(X, columns.y, 'Columns', 'nothing', o{:}), 'no column', 'bartmachine:invalid');
-expectError(@() bartmachine.permutationTest(X, columns.y, 'StopAlpha', 0.1, o{:}), 'StopAlpha', 'bartmachine:invalid');
-expectError(@() bartmachine.permutationTest(X, columns.y, o{:}, 'Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
+expectError(@() pdPlot(model, X, 'nothing', 1), 'no feature', 'bartmachine:invalid');
+expectError(@() bartmachine.covImportanceTest(X, columns.y, 'Covariates', 'nothing', o{:}), 'no column', 'bartmachine:invalid');
+expectError(@() bartmachine.covImportanceTest(X, columns.y, 'StopAlpha', 0.1, o{:}), 'StopAlpha', 'bartmachine:invalid');
+expectError(@() bartmachine.covImportanceTest(X, columns.y, o{:}, 'Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
 end
 
 function tidyAndAugmentCausal()
 want = numbersOf('causal');
-model = bartmachine.load(fullfile(referenceFolder('wrappers'), 'causal.bart'));
+model = bartmachine.bartMachineLoad(fullfile(referenceFolder('wrappers'), 'causal.bart'));
 names = {'tidy', 'tidy_80'};
 levels = {{}, {'ConfLevel', 0.8}};
 for i = 1:2
@@ -326,7 +356,7 @@ for i = 1:2
 end
 d = data();
 expectError(@() augment(model, d.X, d.treatment), 'loaded', 'bartmachine:invalid');
-fit = bartmachine.fitCausal(d.X, d.treatment, d.y, 'NumTrees', 5, 'NumBurnIn', 5, 'NumSamples', 10, 'NumChains', 1, 'Seed', 7);
+fit = bartmachine.bartMachineCausal(d.X, d.treatment, d.y, 'NumTrees', 5, 'NumBurnIn', 5, 'NumSamples', 10, 'NumChains', 1, 'Seed', 7);
 a = augment(fit, d.X, d.treatment);
 r = fitResults(fit);
 assert(isequal(a.cate, r.cate_mean(:)) && isequal(a.g, d.X.g) && isequal(a.treatment, d.treatment));
@@ -339,16 +369,16 @@ end
 function causalForestMessages()
 d = data();
 small = {'NumTrees', 5, 'NumEffectTrees', 2, 'NumBurnIn', 5, 'NumSamples', 10, 'NumChains', 1, 'Seed', 7, 'Verbose', true};
-said = evalc('bartmachine.fitBcf(d.X, d.treatment, d.y, small{:});');
+said = evalc('bartmachine.bartMachineBcf(d.X, d.treatment, d.y, small{:});');
 assert(strcmp(regexprep(said, '\n+$', ''), textOf('bcf')));
-said = evalc('bartmachine.fitBcf(d.X, d.treatment, d.y, ''Propensity'', 0.5 * ones(80, 1), small{:});');
+said = evalc('bartmachine.bartMachineBcf(d.X, d.treatment, d.y, ''Propensity'', 0.5 * ones(80, 1), small{:});');
 assert(isempty(said));
-said = evalc('bartmachine.fitBcf(d.X, d.treatment, d.y, small{1:end - 2});');   % without Verbose
+said = evalc('bartmachine.bartMachineBcf(d.X, d.treatment, d.y, small{1:end - 2});');   % without Verbose
 assert(isempty(said));
 end
 
 function howTheEngineWasBuilt()
-info = bartmachine.buildInfo();
+info = bartmachine.bartMachineBuildInfo();
 assert(isequal(fieldnames(info)', {'version', 'compiler', 'openmp', 'kernels', 'fast_math'}));
 assert(strcmp(info.version, bartmachine.engineVersion()) && isequal(info.fast_math, false));
 end
@@ -360,30 +390,30 @@ quiet = o(1:end - 2);
 upper = d.y + 0.5 * (mod((1:80)', 3) == 1); %#ok<NASGU>
 names = {'low'; 'mid'; 'high'};
 level = names(1 + (d.y > 0.8) + (d.y > 1.6)); %#ok<NASGU>
-said = evalc('bartmachine.fitExtended(d.X, d.y, ''YUpper'', upper, ''LinearCovariates'', ''x2'', o{:});');
+said = evalc('bartmachine.bartMachineExtended(d.X, d.y, ''YUpper'', upper, ''LinearCovariates'', ''x2'', o{:});');
 assert(strcmp(regexprep(said, '\n+$', ''), textOf('interval')));
-assert(isempty(evalc('bartmachine.fitExtended(d.X, d.y, ''YUpper'', upper, ''LinearCovariates'', ''x2'', quiet{:});')));
-said = evalc('bartmachine.fitOrdinal(d.X, level, ''Levels'', names, ''OrdinalLink'', ''cloglog'', o{:});');
+assert(isempty(evalc('bartmachine.bartMachineExtended(d.X, d.y, ''YUpper'', upper, ''LinearCovariates'', ''x2'', quiet{:});')));
+said = evalc('bartmachine.bartMachineOrdinal(d.X, level, ''Levels'', names, ''OrdinalLink'', ''cloglog'', o{:});');
 assert(strcmp(regexprep(said, '\n+$', ''), textOf('ordinal_cloglog')));
-assert(isempty(evalc('bartmachine.fitOrdinal(d.X, level, ''Levels'', names, ''OrdinalLink'', ''cloglog'', quiet{:});')));
+assert(isempty(evalc('bartmachine.bartMachineOrdinal(d.X, level, ''Levels'', names, ''OrdinalLink'', ''cloglog'', quiet{:});')));
 o{2} = 7;
 quiet{2} = 7; %#ok<NASGU>
 more = {'RandomIntercepts', 'g', 'DispersedStarts', true, 'Thin', 2, 'NumCuts', 20, 'SigSqEst', 2, 'UseMissingData', true, 'MissingIndicators', true}; %#ok<NASGU>
-said = evalc('bartmachine.fitExtended(d.X, int32(d.event), more{:}, o{:});');
+said = evalc('bartmachine.bartMachineExtended(d.X, int32(d.event), more{:}, o{:});');
 assert(strcmp(regexprep(said, '\n+$', ''), textOf('mixed_options')), 'the messages are not R''s: %s', said);
-assert(isempty(evalc('bartmachine.fitExtended(d.X, int32(d.event), more{:}, quiet{:});')));
+assert(isempty(evalc('bartmachine.bartMachineExtended(d.X, int32(d.event), more{:}, quiet{:});')));
 end
 
 function plotOfAnExtendedModel()
 d = data();
 o = {'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7, 'NumThreads', 2};
-model = bartmachine.fitExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:});
-for intervals = {'none', 'credible', 'prediction'}
-    [fig, ax] = plotYVsYhat(model, d.X, d.y, 'Intervals', intervals{1});
+model = bartmachine.bartMachineExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:});
+for intervals = {{}, {'Intervals', 'credible'}, {'Intervals', 'prediction'}}
+    [fig, ax] = plotYVsYhat(model, d.X, d.y, intervals{1}{:});
     assert(~isempty(ax) && ~isempty(get(ax(1), 'children')));
     close(fig);
 end
-ordered = bartmachine.fitOrdinal(d.X, 1 + (d.y > 0.8) + (d.y > 1.6), 'Levels', [1 2 3], o{:});
+ordered = bartmachine.bartMachineOrdinal(d.X, 1 + (d.y > 0.8) + (d.y > 1.6), 'Levels', [1 2 3], o{:});
 expectError(@() plotYVsYhat(ordered, d.X, d.y), 'regression', 'bartmachine:invalid');
 end
 
@@ -391,7 +421,7 @@ function tidyAndAugmentForest()
 d = data();
 lines = regexp(fileread(fullfile(referenceFolder('extended'), 'bcf.txt')), 'causal\.estimates ([^\n]*)', 'tokens', 'once');
 want = sscanf(lines{1}, '%f');
-model = bartmachine.fitBcf(d.X, d.treatment, d.y, 'NumEffectTrees', 5, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7, 'NumThreads', 2);
+model = bartmachine.bartMachineBcf(d.X, d.treatment, d.y, 'NumEffectTrees', 5, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7, 'NumThreads', 2);
 e = estimates(model);
 assert(isequal([e.estimate(:); e.sd(:); e.lower(:); e.upper(:)], want));
 t = tidy(model, 'ConfLevel', 0.95);
@@ -400,8 +430,8 @@ assert(isequal(tidy(model), t));
 want = numbersOf('causal');
 others = {'Propensity', 0.3 + 0.4 * d.X.x1, 'OverlapCut', 0.1, 'ExcludeFlagged', true, 'NumEffectTrees', 5, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, ...
           'NumChains', 2, 'Seed', 7, 'NumThreads', 2};
-flagging = bartmachine.fitBcf(d.X, d.treatment, d.y, others{:});
-at_80 = bartmachine.fitBcf(d.X, d.treatment, d.y, others{:}, 'ConfLevel', 0.8);
+flagging = bartmachine.bartMachineBcf(d.X, d.treatment, d.y, others{:});
+at_80 = bartmachine.bartMachineBcf(d.X, d.treatment, d.y, others{:}, 'ConfLevel', 0.8);
 found = {'forest', tidy(flagging); 'forest_80', tidy(flagging, 'ConfLevel', 0.8); 'forest_80', tidy(at_80)};
 for i = 1:3
     for column = {'estimate', 'std_error', 'conf_low', 'conf_high', 'n'}

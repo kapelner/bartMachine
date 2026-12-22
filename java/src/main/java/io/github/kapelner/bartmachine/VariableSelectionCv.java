@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The result of {@link Bart#selectVariablesCv}, R's {@code var_selection_by_permute_cv()}.
+ * The result of {@link Bart#varSelectionByPermuteCv}, R's {@code var_selection_by_permute_cv()}.
  *
  * @param bestMethod the rule whose features predict best out of fold
  * @param importantVars the features that this rule selects from all rows, in the order of their names (R's {@code important_vars_cv}); may be empty

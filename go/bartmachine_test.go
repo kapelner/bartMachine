@@ -65,6 +65,19 @@ func small(changes ...func(o *Options)) *Options {
 	return o
 }
 
+// loadAs loads a model file as the type of its kind.
+func loadAs[M AnyModel](path string) (m M, err error) {
+	loaded, err := BartMachineLoad(path)
+	if err != nil {
+		return m, err
+	}
+	m, ok := loaded.(M)
+	if !ok {
+		return m, fmt.Errorf("%s holds a %T", path, loaded)
+	}
+	return m, nil
+}
+
 func wantError(t *testing.T, err error, part string) {
 	t.Helper()
 	var e *Error
@@ -93,7 +106,7 @@ func TestDefaults(t *testing.T) {
 func TestModel(t *testing.T) {
 	d := newData()
 	x := d.table()
-	m := must(Fit(background, x, Values(d.y), small()))(t)
+	m := must(BartMachine(background, x, Values(d.y), small()))(t)
 	if m.NumTrees() != 10 || m.NumSamples() != 60 || m.NumFeatures() != 5 || m.IsClassification() {
 		t.Error("the model has other sizes")
 	}
@@ -108,27 +121,27 @@ func TestModel(t *testing.T) {
 	if rmse := math.Sqrt(sse / n); rmse > 0.5 {
 		t.Error(rmse)
 	}
-	draws := must(m.Posterior(background, x))(t)
+	draws := must(m.BartMachineGetPosterior(background, x))(t)
 	if rows, cols := draws.Dims(); rows != n || cols != 60 || math.Abs(sum(draws.Row(7))/60-mean[7]) > 1e-9 || draws.At(7, 3) != draws.Col(3)[7] {
 		t.Error("the draws do not fit the mean")
 	}
-	for i, c := range must(m.CredibleIntervals(background, x, 0.9))(t) {
+	for i, c := range must(m.CalcCredibleIntervals(background, x, 0.9))(t) {
 		if c.Lower > mean[i] || mean[i] > c.Upper {
 			t.Error(i, c, mean[i])
 		}
 	}
-	simulated := must(m.SimulatedPredictionIntervals(background, x, 0.9, 5000))(t)
-	for i, e := range must(m.PredictionIntervals(background, x, 0.9))(t) {
+	simulated := must(m.CalcPredictionIntervals(background, x, 0.9, 5000))(t)
+	for i, e := range must(m.CalcPredictionIntervals(background, x, 0.9, 0))(t) {
 		if e == simulated[i] || math.Abs(e.Lower-simulated[i].Lower) > 0.3 || math.Abs(e.Upper-simulated[i].Upper) > 0.3 {
 			t.Error(i, e, simulated[i])
 		}
 	}
-	_, err := m.SimulatedPredictionIntervals(background, x, 0.9, 0)
-	wantError(t, err, "positive")
-	_, err = m.CredibleIntervals(background, x, 1.5)
+	_, err := m.CalcPredictionIntervals(background, x, 0.9, -1)
+	wantError(t, err, "negative")
+	_, err = m.CalcCredibleIntervals(background, x, 1.5)
 	wantError(t, err, "conf_level")
 
-	shares := must(m.InclusionProportions())(t)
+	shares := must(m.GetVarPropsOverChain(CountSplits))(t)
 	if math.Abs(sum(shares)-1) > 1e-12 || shares[0] < shares[1] {
 		t.Error(shares)
 	}
@@ -139,13 +152,13 @@ func TestModel(t *testing.T) {
 	if c := must(m.Convergence())(t); c.RHat < 0.9 || c.ESSBulk <= 0 || c.ESSTail <= 0 {
 		t.Error(c)
 	}
-	pd := must(m.PartialDependence(background, x, "x1", []float64{0.1, 0.9}))(t)
+	pd := must(m.PdPlot(background, x, "x1", []float64{0.1, 0.9}, 0.9, false))(t).Averages
 	if change := (sum(pd.Row(1)) - sum(pd.Row(0))) / 60; change < 3 || change > 5 {
 		t.Error(change)
 	}
-	_, err = m.PartialDependence(background, x, "x3", []float64{0.1})
+	_, err = m.PdPlot(background, x, "x3", []float64{0.1}, 0.95, true)
 	wantError(t, err, "x3")
-	_, err = m.PartialDependence(background, x, "x1", nil)
+	_, err = m.PdPlot(background, x, "x1", nil, 0.95, true)
 	wantError(t, err, "values")
 }
 
@@ -153,7 +166,7 @@ func TestEveryOptionReachesTheEngine(t *testing.T) {
 	d := newData()
 	fit := func(change func(o *Options)) *Model {
 		t.Helper()
-		return must(Fit(background, d.table(), Values(d.y), small(change)))(t)
+		return must(BartMachine(background, d.table(), Values(d.y), small(change)))(t)
 	}
 	marshal := func(m *Model) []byte { return must(m.MarshalBinary())(t) }
 	usual := marshal(fit(func(*Options) {}))
@@ -201,7 +214,7 @@ func TestEveryOptionReachesTheEngine(t *testing.T) {
 	}
 	holes := slices.Clone(d.x1)
 	holes[0] = math.NaN()
-	m := must(Fit(background, NewTable().Numbers("x1", holes), Values(d.y), small(func(o *Options) { o.UseMissingData, o.MissingIndicators = true, true })))(t)
+	m := must(BartMachine(background, NewTable().Numbers("x1", holes), Values(d.y), small(func(o *Options) { o.UseMissingData, o.MissingIndicators = true, true })))(t)
 	if !slices.Equal(m.FeatureNames(), []string{"x1", "M_x1"}) {
 		t.Error(m.FeatureNames())
 	}
@@ -210,11 +223,11 @@ func TestEveryOptionReachesTheEngine(t *testing.T) {
 func TestClasses(t *testing.T) {
 	d := newData()
 	x := d.table()
-	m := must(Fit(background, x, Classes(d.labels), small()))(t)
+	m := must(BartMachine(background, x, Classes(d.labels), small()))(t)
 	if other, target, known := m.Classes(); !m.IsClassification() || other != "high" || target != "low" || !known {
 		t.Error(other, target, known)
 	}
-	labels := must(m.PredictClasses(background, x, 0.5))(t)
+	labels := must(m.PredictClass(background, x, 0.5))(t)
 	right := 0
 	for i := range labels {
 		if labels[i] == d.labels[i] {
@@ -224,7 +237,7 @@ func TestClasses(t *testing.T) {
 	if right < 100 {
 		t.Error(right)
 	}
-	high := must(Fit(background, x, ClassesOf(d.labels, "high"), small()))(t)
+	high := must(BartMachine(background, x, ClassesOf(d.labels, "high"), small()))(t)
 	if _, target, _ := high.Classes(); target != "high" {
 		t.Error(target)
 	}
@@ -241,44 +254,90 @@ func TestClasses(t *testing.T) {
 	if turned < 100 {
 		t.Error(turned)
 	}
-	_, err := m.SigSqs()
+	_, err := m.GetSigsqs()
 	wantError(t, err, "sigma")
-	_, err = m.PredictionIntervals(background, x, 0.9)
+	_, err = m.CalcPredictionIntervals(background, x, 0.9, 0)
 	wantError(t, err, "classification")
 
 	loaded := new(Model)
 	if err := loaded.UnmarshalBinary(must(m.MarshalBinary())(t)); err != nil {
 		t.Fatal(err)
 	}
-	_, err = loaded.PredictClasses(background, x, 0.5)
+	_, err = loaded.PredictClass(background, x, 0.5)
 	wantError(t, err, "SetClasses")
 	if err := loaded.SetClasses("high", "low"); err != nil {
 		t.Error(err)
 	}
-	if !slices.Equal(must(loaded.PredictClasses(background, x, 0.5))(t), labels) {
+	if !slices.Equal(must(loaded.PredictClass(background, x, 0.5))(t), labels) {
 		t.Error("the loaded model gives other classes")
 	}
-	_, err = Fit(background, x, Classes([]string{"a", "b", "c"}), nil)
+	_, err = BartMachine(background, x, Classes([]string{"a", "b", "c"}), nil)
 	wantError(t, err, "has 3")
-	_, err = Fit(background, x, ClassesOf(d.labels, "z"), nil)
+	_, err = BartMachine(background, x, ClassesOf(d.labels, "z"), nil)
 	wantError(t, err, `"z"`)
-	regression := must(Fit(background, x, Values(d.y), small()))(t)
+	regression := must(BartMachine(background, x, Values(d.y), small()))(t)
 	wantError(t, regression.SetClasses("a", "b"), "classification")
+}
+
+func TestPredictionsForTestData(t *testing.T) {
+	d := newData()
+	x := d.table()
+	m := must(BartMachine(background, x, Values(d.y), small()))(t)
+	defer m.Close()
+	p := must(m.BartPredictForTestData(background, x, Values(d.y), 0.5))(t)
+	errs := must(ErrorsOfRegression(d.y, p.YHat))(t)
+	if !slices.Equal(p.YHat, must(m.Predict(background, x))(t)) || *p.RegressionErrors != errs || p.E[3] != d.y[3]-p.YHat[3] || p.YHatLabels != nil || p.PHat != nil ||
+		p.ClassificationErrors != nil {
+		t.Error(p)
+	}
+	_, err := m.BartPredictForTestData(background, x, Classes(d.labels), 0.5)
+	wantError(t, err, "regression")
+	_, err = m.BartPredictForTestData(background, x, Values(d.y[1:]), 0.5)
+	wantError(t, err, "newY")
+
+	c := must(BartMachine(background, x, ClassesOf(d.labels, "high"), small()))(t)
+	defer c.Close()
+	for _, probRuleClass := range []float64{0.5, 0.3} {
+		p := must(c.BartPredictForTestData(background, x, Classes(d.labels), probRuleClass))(t)
+		if !slices.Equal(p.PHat, must(c.Predict(background, x))(t)) || !slices.Equal(p.YHatLabels, must(c.PredictClass(background, x, probRuleClass))(t)) || p.YHat != nil {
+			t.Error(p)
+		}
+		var counts [2][2]int // the class whose probability is predicted first
+		for i, label := range d.labels {
+			counts[strings.Index("hl", label[:1])][strings.Index("hl", p.YHatLabels[i][:1])]++
+		}
+		if p.ClassificationErrors.Counts != counts || p.RegressionErrors != nil {
+			t.Error(p.ClassificationErrors, counts)
+		}
+	}
+	// the rows may be of one class only, but not of an unknown one
+	one := NewTable().Numbers("x1", d.x1[:1]).Numbers("x2", d.x2[:1]).Factor("group", d.group[:1])
+	if p := must(c.BartPredictForTestData(background, one, Classes(d.labels[:1]), 0.5))(t); len(p.YHatLabels) != 1 {
+		t.Error(p)
+	}
+	_, err = c.BartPredictForTestData(background, one, Classes([]string{"medium"}), 0.5)
+	wantError(t, err, "medium")
+	_, err = c.BartPredictForTestData(background, x, Values(d.y), 0.5)
+	wantError(t, err, "classification")
+	c.Close()
+	if _, err := c.BartPredictForTestData(background, x, Classes(d.labels), 0.5); err == nil {
+		t.Error("a closed model predicts")
+	}
 }
 
 func TestFiles(t *testing.T) {
 	d := newData()
-	m := must(Fit(background, d.table(), Values(d.y), small()))(t)
+	m := must(BartMachine(background, d.table(), Values(d.y), small()))(t)
 	path := filepath.Join(t.TempDir(), "a model with a é.bart")
-	if err := m.Save(path); err != nil {
+	if err := m.BartMachineSave(path); err != nil {
 		t.Fatal(err)
 	}
-	loaded := must(Load(path))(t)
+	loaded := must(loadAs[*Model](path))(t)
 	m.SetNumThreads(1)
-	if !slices.Equal(must(loaded.Posterior(background, d.table()))(t).Data, must(m.Posterior(background, d.table()))(t).Data) {
+	if !slices.Equal(must(loaded.BartMachineGetPosterior(background, d.table()))(t).Data, must(m.BartMachineGetPosterior(background, d.table()))(t).Data) {
 		t.Error("the loaded model predicts something else")
 	}
-	if _, err := Load(path + "x"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := BartMachineLoad(path + "x"); !errors.Is(err, fs.ErrNotExist) {
 		t.Error(err)
 	}
 	data := must(m.MarshalBinary())(t)
@@ -292,7 +351,7 @@ func TestFiles(t *testing.T) {
 
 func TestNewData(t *testing.T) {
 	d := newData()
-	m := must(Fit(background, d.table(), Values(d.y), small()))(t)
+	m := must(BartMachine(background, d.table(), Values(d.y), small()))(t)
 	mean := must(m.Predict(background, d.table()))(t)
 	other := NewTable().Factor("group", d.group).Numbers("z", d.y).Numbers("x2", d.x2).Numbers("x1", d.x1)
 	if !slices.Equal(must(m.Predict(background, other))(t), mean) {
@@ -319,13 +378,13 @@ func TestMissingAndUnseenLevels(t *testing.T) {
 		group[i] = "NA"
 	}
 	x := NewTable().Numbers("x1", d.x1).Factor("group", group, "", "NA")
-	_, err := Fit(background, x, Values(d.y), small())
+	_, err := BartMachine(background, x, Values(d.y), small())
 	wantError(t, err, "use_missing_data")
 	for _, indicators := range []bool{false, true} {
-		m := must(Fit(background, x, Values(d.y), small(func(o *Options) { o.UseMissingData, o.MissingIndicators = true, indicators })))(t)
+		m := must(BartMachine(background, x, Values(d.y), small(func(o *Options) { o.UseMissingData, o.MissingIndicators = true, indicators })))(t)
 		at := func(table *Table) []float64 {
 			t.Helper()
-			return must(m.Posterior(background, table.Numbers("x1", []float64{0.1, 0.3, 0.5, 0.7})))(t).Data
+			return must(m.BartMachineGetPosterior(background, table.Numbers("x1", []float64{0.1, 0.3, 0.5, 0.7})))(t).Data
 		}
 		none := []int32{-1, -1, -1, -1}
 		missing := at(NewTable().FactorCodes("group", none, []string{"a", "b", "c"}))
@@ -357,13 +416,13 @@ func TestManyModels(t *testing.T) {
 	for i := range fold {
 		fold[i] = int32(i % 4) // folds 0 to 3, from 0 as Go indexes
 	}
-	given := Folds{Of: fold}
-	grid := must(CrossValidate(background, x, y, small(), []GridPoint{{}, {K: 5, NumTrees: 5}, {Q: 0.99}, {Nu: 10}, {Alpha: 0.5}}, given))(t)
+	given := Folds{FoldsVec: fold}
+	grid := must(KFoldCv(background, x, y, small(), []GridPoint{{}, {K: 5, NumTrees: 5}, {Q: 0.99}, {Nu: 10}, {Alpha: 0.5}}, given))(t)
 	if grid.Rows != n || grid.Cols != 5 {
 		t.Fatal(grid.Dims())
 	}
-	alone := must(CrossValidate(background, x, y, small(), nil, given))(t)
-	set := must(CrossValidate(background, x, y, small(func(o *Options) { o.K, o.NumTrees = 5, 5 }), nil, given))(t)
+	alone := must(KFoldCv(background, x, y, small(), nil, given))(t)
+	set := must(KFoldCv(background, x, y, small(func(o *Options) { o.K, o.NumTrees = 5, 5 }), nil, given))(t)
 	if !slices.Equal(grid.Col(0), alone.Data) || !slices.Equal(grid.Col(1), set.Data) {
 		t.Error("a point of the grid is not the same as the options")
 	}
@@ -372,35 +431,35 @@ func TestManyModels(t *testing.T) {
 			t.Error("point", j, "is the same as the first")
 		}
 	}
-	for _, p := range must(CrossValidate(background, x, Classes(d.labels), small(), nil, Folds{Num: 3}))(t).Data {
+	for _, p := range must(KFoldCv(background, x, Classes(d.labels), small(), nil, Folds{KFolds: 3}))(t).Data {
 		if p < 0 || p > 1 {
 			t.Error(p)
 		}
 	}
-	_, err := CrossValidate(background, x, y, small(), nil, Folds{Num: 1})
+	_, err := KFoldCv(background, x, y, small(), nil, Folds{KFolds: 1})
 	wantError(t, err, "num_folds")
-	_, err = CrossValidate(background, x, y, small(), nil, Folds{Of: []int32{0, 1}})
+	_, err = KFoldCv(background, x, y, small(), nil, Folds{FoldsVec: []int32{0, 1}})
 	wantError(t, err, "fold")
 	fold[0] = -1
-	_, err = CrossValidate(background, x, y, small(), nil, Folds{Of: fold})
+	_, err = KFoldCv(background, x, y, small(), nil, Folds{FoldsVec: fold})
 	wantError(t, err, "from 0")
 	fold[0] = 0
 
-	test := must(PermuteColumns(background, x, y, small(), []string{"x1"}, 19))(t)
+	test := must(CovImportanceTest(background, x, y, small(), []string{"x1"}, 19, 0))(t)
 	if math.Abs(test.PValue-0.05) > 1e-12 || test.Fit < 0.9 || len(test.PermutedFits) != 19 {
 		t.Error(test)
 	}
-	test = must(PermuteColumns(background, x, Classes(d.labels), small(), nil, 19))(t)
+	test = must(CovImportanceTest(background, x, Classes(d.labels), small(), nil, 19, 0))(t)
 	if math.Abs(test.PValue-0.05) > 1e-12 || test.Fit > 0.2 {
 		t.Error(test)
 	}
-	_, err = PermuteColumns(background, x, y, small(), []string{"x9"}, 19)
+	_, err = CovImportanceTest(background, x, y, small(), []string{"x9"}, 19, 0)
 	wantError(t, err, "x9")
-	_, err = PermuteColumns(background, x, y, small(), nil, -1)
+	_, err = CovImportanceTest(background, x, y, small(), nil, -1, 0)
 	wantError(t, err, "permutation")
 
 	selection := Selection{NumReplicates: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}
-	chosen := must(SelectVariables(background, x, y, small(), selection))(t)
+	chosen := must(VarSelectionByPermute(background, x, y, small(), selection))(t)
 	if !slices.Equal(chosen.Features, []string{"x1", "x2", "group_a", "group_b", "group_c"}) || math.Abs(sum(chosen.Inclusion)-1) > 1e-9 ||
 		!slices.Contains(chosen.Local, "x1") || slices.Contains(chosen.GlobalMax, "x2") {
 		t.Errorf("%+v", chosen)
@@ -421,7 +480,7 @@ func TestWrongArguments(t *testing.T) {
 		"NumBurnIn is out of rang": func(o *Options) { o.NumBurnIn = 1 << 40 },
 		"s_sq_y":                   func(o *Options) { o.SSqY = 7 },
 	} {
-		_, err := Fit(background, d.table(), Values(d.y), small(change))
+		_, err := BartMachine(background, d.table(), Values(d.y), small(change))
 		wantError(t, err, part)
 	}
 	for part, x := range map[string]*Table{
@@ -432,23 +491,23 @@ func TestWrongArguments(t *testing.T) {
 		"zero byte":   NewTable().Numbers("a\x00b", d.x1),
 	} {
 		wantError(t, x.Err(), part)
-		_, err := Fit(background, x, Values(d.y), small())
+		_, err := BartMachine(background, x, Values(d.y), small())
 		wantError(t, err, part)
 	}
-	_, err := Fit(background, d.table(), Values(d.y[1:]), small())
+	_, err := BartMachine(background, d.table(), Values(d.y[1:]), small())
 	wantError(t, err, "119 rows")
 	y := slices.Clone(d.y)
 	y[0] = math.NaN()
-	_, err = Fit(background, d.table(), Values(y), small())
+	_, err = BartMachine(background, d.table(), Values(y), small())
 	wantError(t, err, "missing")
 }
 
 func TestProgress(t *testing.T) {
 	d := newData()
 	x, y := d.table(), Values(d.y)
-	m := must(Fit(background, x, y, small()))(t)
+	m := must(BartMachine(background, x, y, small()))(t)
 	calls := 0
-	with := must(Fit(background, x, y, small(func(o *Options) {
+	with := must(BartMachine(background, x, y, small(func(o *Options) {
 		o.Progress = func(share float64) error {
 			calls++
 			if share < 0 || share > 1 {
@@ -466,10 +525,10 @@ func TestProgress(t *testing.T) {
 	}
 	enough := errors.New("enough")
 	stop := small(func(o *Options) { o.Progress = func(float64) error { return enough } })
-	_, err := Fit(background, x, y, stop)
-	_, err2 := CrossValidate(background, x, y, stop, nil, Folds{Num: 3})
-	_, err3 := PermuteColumns(background, x, y, stop, nil, 5)
-	_, err4 := SelectVariables(background, x, y, stop, DefaultSelection())
+	_, err := BartMachine(background, x, y, stop)
+	_, err2 := KFoldCv(background, x, y, stop, nil, Folds{KFolds: 3})
+	_, err3 := CovImportanceTest(background, x, y, stop, nil, 5, 0)
+	_, err4 := VarSelectionByPermute(background, x, y, stop, DefaultSelection())
 	for i, err := range []error{err, err2, err3, err4} {
 		if !errors.Is(err, enough) {
 			t.Error(i, err)
@@ -481,21 +540,21 @@ func TestProgress(t *testing.T) {
 				t.Error(value)
 			}
 		}()
-		Fit(background, x, y, small(func(o *Options) { o.Progress = func(float64) error { panic("in the progress function") } }))
+		BartMachine(background, x, y, small(func(o *Options) { o.Progress = func(float64) error { panic("in the progress function") } }))
 		t.Error("the panic is lost")
 	}()
-	must(Fit(background, x, y, small()))(t)
+	must(BartMachine(background, x, y, small()))(t)
 }
 
 func TestContext(t *testing.T) {
 	d := newData()
 	x, y := d.table(), Values(d.y)
-	m := must(Fit(background, x, y, small()))(t)
+	m := must(BartMachine(background, x, y, small()))(t)
 	long := small(func(o *Options) { o.NumSamples = 1_000_000 })
 	ctx, cancel := context.WithTimeout(background, 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := Fit(ctx, x, y, long); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := BartMachine(ctx, x, y, long); !errors.Is(err, context.DeadlineExceeded) {
 		t.Error(err)
 	}
 	if took := time.Since(start); took > 5*time.Second {
@@ -519,7 +578,7 @@ func TestContext(t *testing.T) {
 		}
 		return err
 	}
-	if _, err := Fit(ctx, x, y, long); !errors.Is(err, context.Canceled) {
+	if _, err := BartMachine(ctx, x, y, long); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 }
@@ -527,7 +586,7 @@ func TestContext(t *testing.T) {
 func TestGoroutines(t *testing.T) {
 	d := newData()
 	x := d.table()
-	m := must(Fit(background, x, Values(d.y), small()))(t)
+	m := must(BartMachine(background, x, Values(d.y), small()))(t)
 	want := must(m.Predict(background, x))(t)
 	var group sync.WaitGroup
 	for g := range 4 {
@@ -543,10 +602,10 @@ func TestGoroutines(t *testing.T) {
 				}
 				// each call reads the error of its own thread
 				if g%2 == 0 {
-					_, err = Fit(background, x, Values(d.y), small(func(o *Options) { o.NumTrees = 0 }))
+					_, err = BartMachine(background, x, Values(d.y), small(func(o *Options) { o.NumTrees = 0 }))
 					wantError(t, err, "num_trees")
 				} else {
-					_, err = Fit(background, x, Values(d.y), small(func(o *Options) { o.Alpha = 2 }))
+					_, err = BartMachine(background, x, Values(d.y), small(func(o *Options) { o.Alpha = 2 }))
 					wantError(t, err, "alpha")
 				}
 				runtime.GC()
@@ -559,26 +618,26 @@ func TestGoroutines(t *testing.T) {
 func TestClose(t *testing.T) {
 	d := newData()
 	x := d.table()
-	m := must(Fit(background, x, Classes(d.labels), small()))(t)
+	m := must(BartMachine(background, x, Classes(d.labels), small()))(t)
 	for range 2 {
 		if err := m.Close(); err != nil {
 			t.Error(err)
 		}
 	}
 	calls := map[string]func() error{
-		"Predict":              func() error { _, err := m.Predict(background, x); return err },
-		"PredictClasses":       func() error { _, err := m.PredictClasses(background, x, 0.5); return err },
-		"Posterior":            func() error { _, err := m.Posterior(background, x); return err },
-		"CredibleIntervals":    func() error { _, err := m.CredibleIntervals(background, x, 0.9); return err },
-		"PredictionIntervals":  func() error { _, err := m.PredictionIntervals(background, x, 0.9); return err },
-		"PartialDependence":    func() error { _, err := m.PartialDependence(background, x, "x1", []float64{1}); return err },
-		"SigSqs":               func() error { _, err := m.SigSqs(); return err },
-		"SplitCounts":          func() error { _, err := m.SplitCounts(); return err },
-		"InclusionProportions": func() error { _, err := m.InclusionProportions(); return err },
-		"InteractionCounts":    func() error { _, err := m.InteractionCounts(); return err },
-		"Convergence":          func() error { _, err := m.Convergence(); return err },
-		"MarshalBinary":        func() error { _, err := m.MarshalBinary(); return err },
-		"Save":                 func() error { return m.Save(filepath.Join(t.TempDir(), "x")) },
+		"Predict":                 func() error { _, err := m.Predict(background, x); return err },
+		"PredictClass":            func() error { _, err := m.PredictClass(background, x, 0.5); return err },
+		"BartMachineGetPosterior": func() error { _, err := m.BartMachineGetPosterior(background, x); return err },
+		"CalcCredibleIntervals":   func() error { _, err := m.CalcCredibleIntervals(background, x, 0.9); return err },
+		"CalcPredictionIntervals": func() error { _, err := m.CalcPredictionIntervals(background, x, 0.9, 0); return err },
+		"PdPlot":                  func() error { _, err := m.PdPlot(background, x, "x1", []float64{1}, 0.95, true); return err },
+		"GetSigsqs":               func() error { _, err := m.GetSigsqs(); return err },
+		"GetVarCountsOverChain":   func() error { _, err := m.GetVarCountsOverChain(CountSplits); return err },
+		"GetVarPropsOverChain":    func() error { _, err := m.GetVarPropsOverChain(CountSplits); return err },
+		"InteractionCounts":       func() error { _, err := m.InteractionCounts(); return err },
+		"Convergence":             func() error { _, err := m.Convergence(); return err },
+		"MarshalBinary":           func() error { _, err := m.MarshalBinary(); return err },
+		"BartMachineSave":         func() error { return m.BartMachineSave(filepath.Join(t.TempDir(), "x")) },
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, ErrClosed) {
@@ -590,7 +649,7 @@ func TestClose(t *testing.T) {
 	}
 	// models that nobody closes are freed by the garbage collector: this must not crash, also while one is in use
 	for range 50 {
-		m := must(Fit(background, x, Values(d.y), small(func(o *Options) { o.NumTrees, o.NumBurnIn, o.NumSamples = 2, 1, 2 })))(t)
+		m := must(BartMachine(background, x, Values(d.y), small(func(o *Options) { o.NumTrees, o.NumBurnIn, o.NumSamples = 2, 1, 2 })))(t)
 		runtime.GC()
 		must(m.Predict(background, x))(t)
 	}

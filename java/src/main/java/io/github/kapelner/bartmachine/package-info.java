@@ -8,9 +8,9 @@
  * {@snippet lang=java :
  * DataTable x = DataTable.builder().numbers("age", age).factor("region", region).build();
  * BartOptions options = BartOptions.builder().numChains(4).seed(1).build();
- * try (BartModel model = BartModel.fit(x, Response.numeric(y), options)) {
+ * try (BartModel model = Bart.bartMachine(x, Response.numeric(y), options)) {
  *     double[] mean = model.predict(x);
- *     Intervals future = model.predictionIntervals(x, 0.95);
+ *     Intervals future = model.calcPredictionIntervals(x, 0.95);
  * }
  * }
  *
@@ -22,7 +22,7 @@
  * recurrent events and hurdle models; {@link io.github.kapelner.bartmachine.MulticlassModel} models three or more classes,
  * {@link io.github.kapelner.bartmachine.ExtendedModel} has linear covariates, random intercepts, censored and ordinal responses and heteroskedastic
  * noise, and {@link io.github.kapelner.bartmachine.BcfModel} is a Bayesian causal forest.
- * {@link io.github.kapelner.bartmachine.Bart#load(java.nio.file.Path)} reads a model file of any kind.
+ * {@link io.github.kapelner.bartmachine.Bart#bartMachineLoad(java.nio.file.Path)} reads a model file of any kind.
  *
  * <h2>Guide and vignette</h2>
  * The <a href="https://github.com/kapelner/bartMachine/blob/master/java/docs/guide.md">guide</a> is a short introduction, and the

@@ -1,7 +1,7 @@
 package io.github.kapelner.bartmachine;
 
 /**
- * How much the trees of a model use a feature, a row of {@link BartModel#tidy(boolean)}.
+ * How much the trees of a model use a feature, a row of {@link BartModel#tidy(CountType)}.
  *
  * @param term the feature
  * @param inclusionProportion its share of the splits, or of the trees that split on a feature

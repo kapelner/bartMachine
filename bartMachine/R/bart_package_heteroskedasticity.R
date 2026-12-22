@@ -35,7 +35,8 @@
 #' @param seed The seed of the folds and of the \code{"bart"} test; \code{NULL} draws one from \proglang{R}'s random number generator.
 #' @param hetero_plot The residual plot: against the fitted values (\code{"yhats"}, the default) or the actual values (\code{"ys"}).
 #' @param plot If \code{TRUE}, draws the residual plot on the active device: a spread that grows or shrinks along it is the plain sign
-#'   of non-constant variance.
+#'   of non-constant variance. It shows the residuals that are tested: with \code{residuals = "out_of_fold"}, those against the
+#'   out-of-fold fitted values.
 #' @param verbose If \code{TRUE}, prints progress.
 #'
 #' @return A data frame with a row per test and the columns \code{test}, \code{statistic} (\eqn{nR^2}, or the pseudo-\eqn{R^2} of the BART
@@ -127,7 +128,7 @@ check_assumption_homoskedasticity = function(bart_machine, tests = c("breusch_pa
 	out = do.call(rbind, unname(rows[intersect(c("breusch_pagan", "white", "bart"), tests)]))
 	rownames(out) = NULL
 	attr(out, "residuals") = e
-	attr(out, "plot") = residual_plot(bart_machine, hetero_plot)
+	attr(out, "plot") = residual_plot(y, fitted, hetero_plot)
 	if (plot){
 		print(attr(out, "plot"))
 	}

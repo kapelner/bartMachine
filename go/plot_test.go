@@ -15,7 +15,7 @@ func TestPlots(t *testing.T) {
 	d := newData()
 	x, y := NewTable().Numbers("x1", d.x1).Numbers("x2", d.x2), Values(d.y)
 	opts := small(func(o *Options) { o.NumBurnIn = 40 })
-	m := must(Fit(background, x, y, opts))(t)
+	m := must(BartMachine(background, x, y, opts))(t)
 	check := func(name string, figure *Figure, err error) {
 		t.Helper()
 		if err != nil {
@@ -69,14 +69,18 @@ func TestPlots(t *testing.T) {
 		t.Error("two numbers can be tested")
 	}
 
-	figure, err = m.PlotSigSqs()
-	check("sigsqs", figure, err)
-	figure, err = m.PlotAcceptance()
-	check("acceptance", figure, err)
-	figure, err = m.PlotTreeNumNodes()
-	check("nodes", figure, err)
-	figure, err = m.PlotTreeDepths()
-	check("depths", figure, err)
+	plots, err := m.PlotConvergenceDiagnostics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("sigsqs", plots.Sigsqs, nil)
+	check("mh_acceptance", plots.MhAcceptance, nil)
+	check("num_nodes", plots.NumNodes, nil)
+	check("tree_depths", plots.TreeDepths, nil)
+	classification := must(BartMachine(background, x, Classes(d.labels), opts))(t)
+	if plots := must(classification.PlotConvergenceDiagnostics())(t); plots.Sigsqs != nil || plots.MhAcceptance == nil || plots.NumNodes == nil || plots.TreeDepths == nil {
+		t.Error("the plots of a classification are", plots)
+	}
 	figure, err = m.PlotSigSqHistogram(0.95, false)
 	check("histogram", figure, err)
 	figure, err = m.PlotSigSqHistogram(0.95, true)
@@ -85,7 +89,7 @@ func TestPlots(t *testing.T) {
 	if m.NumIterations() != 70 || m.NumChains() != 2 || m.NumBurnIn() != 40 {
 		t.Error(m.NumIterations(), m.NumChains(), m.NumBurnIn())
 	}
-	record, sigsqs := must(m.SigSqRecord())(t), must(m.SigSqs())(t)
+	record, sigsqs := must(m.SigSqRecord())(t), must(m.GetSigsqs())(t)
 	if record.Rows != 71 || record.Cols != 2 {
 		t.Error(record.Dims())
 	}
@@ -115,25 +119,35 @@ func TestPlots(t *testing.T) {
 	if err := loaded.UnmarshalBinary(must(m.MarshalBinary())(t)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loaded.PlotSigSqs(); err == nil || loaded.NumIterations() != 0 {
-		t.Error("a model from a file has a record")
+	for _, asked := range [][]string{nil, {"sigsqs"}, {"num_nodes", "mh_acceptance"}} {
+		if _, err := loaded.PlotConvergenceDiagnostics(asked...); err == nil || loaded.NumIterations() != 0 {
+			t.Error("a model from a file has a record", asked)
+		}
 	}
+	some := must(loaded.PlotConvergenceDiagnostics("num_nodes", "tree_depths"))(t)
+	check("num_nodes of a loaded model", some.NumNodes, nil)
+	check("tree_depths of a loaded model", some.TreeDepths, nil)
+	if some.Sigsqs != nil || some.MhAcceptance != nil {
+		t.Error("figures nobody asked for")
+	}
+	_, err = m.PlotConvergenceDiagnostics("depths")
+	wantError(t, err, "there is no plot")
 	loaded.Close()
-	if _, err := loaded.PlotTreeDepths(); err != ErrClosed {
+	if _, err := loaded.PlotConvergenceDiagnostics(); err != ErrClosed {
 		t.Error(err)
 	}
 
-	figure, err = PlotYVsYHat(d.y, fitted, nil, NoIntervals, 0.95, true)
+	figure, err = PlotYVsYhat(d.y, fitted, nil, NoIntervals, 0.95, true)
 	check("y", figure, err)
-	figure, err = PlotYVsYHat(d.y, fitted, must(m.CredibleIntervals(background, x, 0.9))(t), CredibleIntervals, 0.9, true)
+	figure, err = PlotYVsYhat(d.y, fitted, must(m.CalcCredibleIntervals(background, x, 0.9))(t), CredibleIntervals, 0.9, true)
 	check("y with credible intervals", figure, err)
-	figure, err = PlotYVsYHat(d.y, fitted, must(m.PredictionIntervals(background, x, 0.9))(t), PredictionIntervals, 0.9, false)
+	figure, err = PlotYVsYhat(d.y, fitted, must(m.CalcPredictionIntervals(background, x, 0.9, 0))(t), PredictionIntervals, 0.9, false)
 	check("y with prediction intervals", figure, err)
-	if _, err := PlotYVsYHat(d.y, fitted[1:], nil, NoIntervals, 0.95, true); err == nil {
+	if _, err := PlotYVsYhat(d.y, fitted[1:], nil, NoIntervals, 0.95, true); err == nil {
 		t.Error("lengths are not checked")
 	}
 
-	inclusion := must(InclusionOfReplicates(background, x, y, opts, 3, opts.NumTrees, false))(t)
+	inclusion := must(InvestigateVarImportance(background, x, y, opts, 3, opts.NumTrees, CountSplits))(t)
 	mean, sd := inclusion.MeanSD()
 	if len(inclusion.Features) != 2 || inclusion.Shares.Rows != 3 || math.Abs(sum(inclusion.Shares.Row(1))-1) > 1e-9 || mean[0] < mean[1] || sd[0] < 0 {
 		t.Error(inclusion.Features, mean, sd)
@@ -141,12 +155,12 @@ func TestPlots(t *testing.T) {
 	// the number of trees is that given, not that of the options
 	twenty := *opts
 	twenty.NumTrees = 20
-	if got, want := must(InclusionOfReplicates(background, x, y, opts, 3, 20, false))(t), must(InclusionOfReplicates(background, x, y, &twenty, 3, 20, false))(t); !slices.Equal(got.Shares.Data, want.Shares.Data) || slices.Equal(got.Shares.Data, inclusion.Shares.Data) {
+	if got, want := must(InvestigateVarImportance(background, x, y, opts, 3, 20, CountSplits))(t), must(InvestigateVarImportance(background, x, y, &twenty, 3, 20, CountSplits))(t); !slices.Equal(got.Shares.Data, want.Shares.Data) || slices.Equal(got.Shares.Data, inclusion.Shares.Data) {
 		t.Error(got.Shares, inclusion.Shares)
 	}
 	figure, err = inclusion.Plot(2)
 	check("importance", figure, err)
-	pairs := must(InteractionsOfReplicates(background, x, y, opts, 3, opts.NumTrees))(t)
+	pairs := must(InteractionInvestigator(background, x, y, opts, 3, opts.NumTrees))(t)
 	if pairs.Mean.At(0, 1) < 0 || !math.IsNaN(pairs.Mean.At(1, 0)) {
 		t.Error(pairs.Mean)
 	}
@@ -154,11 +168,15 @@ func TestPlots(t *testing.T) {
 	check("interactions", figure, err)
 
 	values := []float64{0.1, 0.5, 0.9}
-	figure, err = PlotPartialDependence(values, must(m.PartialDependence(background, x, "x1", values))(t), 0.95, "x1", false)
-	check("partial dependence", figure, err)
+	pd := must(m.PdPlot(background, x, "x1", values, 0.95, true))(t)
+	check("partial dependence", pd.Figure, nil)
+	quiet := must(m.PdPlot(background, x, "x1", values, 0.95, false))(t)
+	if quiet.Figure != nil || !slices.Equal(quiet.Averages.Data, pd.Averages.Data) || pd.Averages.Rows != 3 || !slices.Equal(pd.Values, values) {
+		t.Error("the plot changes the values, or is there without being asked for")
+	}
 
-	rmse := must(RMSEOfNumTrees(background, x, y, opts, []int{2, 10}, 3, 0))(t)
-	heldOut := must(RMSEOfNumTrees(background, x, y, opts, []int{2, 10}, 3, 0.25))(t)
+	rmse := must(RmseByNumTrees(background, x, y, opts, []int{2, 10}, 3, 0))(t)
+	heldOut := must(RmseByNumTrees(background, x, y, opts, []int{2, 10}, 3, 0.25))(t)
 	if rmse.RMSE.Rows != 3 || rmse.RMSE.Cols != 2 || !rmse.InSample || heldOut.InSample || rmse.RMSE.At(0, 0) <= 0 || rmse.RMSE.At(0, 0) == heldOut.RMSE.At(0, 0) {
 		t.Error(rmse, heldOut)
 	}
@@ -166,15 +184,15 @@ func TestPlots(t *testing.T) {
 	check("rmse", figure, err)
 	figure, err = heldOut.Plot()
 	check("rmse of rows held out", figure, err)
-	if _, err := RMSEOfNumTrees(background, x, y, opts, nil, 3, 0); err == nil {
+	if _, err := RmseByNumTrees(background, x, y, opts, nil, 3, 0); err == nil {
 		t.Error("no numbers of trees is no error")
 	}
 
-	test := must(PermuteColumns(background, x, y, opts, []string{"x1"}, 19))(t)
+	test := must(CovImportanceTest(background, x, y, opts, []string{"x1"}, 19, 0))(t)
 	figure, err = test.Plot(false, n, "bartMachine test for importance of covariate(s): x1")
 	check("test", figure, err)
 
-	chosen := must(SelectVariables(background, x, y, opts, Selection{NumReplicates: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}))(t)
+	chosen := must(VarSelectionByPermute(background, x, y, opts, Selection{NumReplicates: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}))(t)
 	for j, feature := range chosen.Features {
 		local := chosen.Inclusion[j] > chosen.LocalCutoffs[j]
 		if isLocal := len(chosen.Local) > 0 && (chosen.Local[0] == feature || chosen.Local[len(chosen.Local)-1] == feature); isLocal != local {

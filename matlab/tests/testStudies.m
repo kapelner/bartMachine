@@ -126,7 +126,7 @@ p = model.predict(rowsOf(X, 1:9));
 end
 
 function g = gridOf(kind)
-g = {'NumTreesCvs', [5 10], 'KCvs', [2 3], 'NumFolds', 3};
+g = {'NumTreesCvs', [5 10], 'KCvs', [2 3], 'KFolds', 3};
 if strcmp(kind, 'regression'), g = [g, {'NuQCvs', [3 0.9; 10 0.75]}]; end
 end
 
@@ -154,7 +154,7 @@ ref = reference(kind);
 for run = {{'k_fold', 2, 1}, {'k_fold', 2, 3}, {'k_fold_one_chain', [], 2}}
     options = ref.options;
     options{find(strcmp(options, 'NumChains')) + 1} = run{1}{2};  % [] is the default
-    cv = bartmachine.crossValidate(ref.X, ref.y, [], options{:}, 'NumFolds', 5, 'NumThreads', run{1}{3});
+    cv = bartmachine.kFoldCv(ref.X, ref.y, [], options{:}, 'KFolds', 5, 'NumThreads', run{1}{3});
     found = cv;
     found.y_hat = cv.Predictions;
     found.folds = cv.Folds;
@@ -166,14 +166,14 @@ for run = {{'k_fold', 2, 1}, {'k_fold', 2, 3}, {'k_fold_one_chain', [], 2}}
         assert(isequal(cv.oos_error, cv.rmse));
     end
 end
-cv = bartmachine.crossValidate(ref.X, ref.y, struct('K', [2 3], 'NumTrees', [5 10]), ref.options{:}, 'NumFolds', 3);
+cv = bartmachine.kFoldCv(ref.X, ref.y, struct('K', [2 3], 'NumTrees', [5 10]), ref.options{:}, 'KFolds', 3);
 [~, best] = min(cv.oos_error);
 assert(isequal(size(cv.oos_error), [1 4]) && cv.Best == best);
 if ref.classification
     assert(isequal(size(cv.confusion_matrix), [3 3 4]));
-    logs = bartmachine.crossValidate(ref.X, ref.y, [], ref.options{:}, 'NumFolds', 3, 'Loss', 'log');
+    logs = bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'KFolds', 3, 'LossFunction', 'log');
     assert(isequal(logs.oos_error, logs.log_loss));
-    expectError(@() bartmachine.crossValidate(ref.X, ref.y, [], ref.options{:}, 'Loss', 'other'), 'Loss must be one of', 'bartmachine:invalid');
+    expectError(@() bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'LossFunction', 'other'), 'LossFunction must be one of', 'bartmachine:invalid');
 end
 end
 
@@ -181,22 +181,22 @@ function searches(kind)
 ref = reference(kind);
 loss = 'log';
 if ~ref.classification, loss = []; end
-cases = {'cv', {}; 'cv_more', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'CvChainShare', 0.5, 'Loss', loss}; ...
+cases = {'cv', {}; 'cv_more', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'CvChainShare', 0.5, 'LossFunction', loss}; ...
          'random', {'Search', 'random', 'SearchBudget', 6}; 'halving', {'Search', 'halving', 'SearchBudget', 6}; ...
          'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 6}};
 grid = gridOf(kind);
 for i = 1:size(cases, 1)
     shares('reset');
     [model, cv] = deal([]);  % what evalc assigns must exist before
-    text = evalc('[model, cv] = bartmachine.fitCv(ref.X, ref.y, ref.options{:}, grid{:}, cases{i, 2}{:}, ''NumThreads'', 2, ''Progress'', @shares);');
+    text = evalc('[model, cv] = bartmachine.bartMachineCV(ref.X, ref.y, ref.options{:}, grid{:}, cases{i, 2}{:}, ''NumThreads'', 2, ''Progress'', @shares);');
     seen = shares('get');
     assert(isempty(text) && ~isempty(seen) && issorted(seen) && seen(1) >= 0 && seen(end) <= 1);
-    assert(isa(model, 'bartmachine.BartMachine') && model.Classification == ref.classification);
+    assert(isa(model, 'bartmachine.BartModel') && model.Classification == ref.classification);
     sameAll(kind, cases{i, 1}, foundBy(cv, predictionOf(model, ref.X)));
     assert(isempty(cv.CvTrials) == (i <= 2) && model.NumTrees == cv.CvStats.num_trees(1));
 end
 % the folds given are the folds used
-[model, cv] = bartmachine.fitCv(ref.X, ref.y, ref.options{:}, grid{:}, 'NumFolds', [], 'Folds', cv.Folds);
+[model, cv] = bartmachine.bartMachineCV(ref.X, ref.y, ref.options{:}, grid{:}, 'KFolds', [], 'FoldsVec', cv.Folds);
 sameAll(kind, 'cv', foundBy(cv, predictionOf(model, ref.X)));
 end
 
@@ -206,12 +206,12 @@ o = [ref.options, gridOf(kind), {'NumThreads', threadsOf(), 'Verbose', true}];
 cases = {'cv', {}; 'cv_random', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'Search', 'random', 'SearchBudget', 3}};
 for i = 1:2
     cv = [];
-    text = evalc('[~, cv] = bartmachine.fitCv(ref.X, ref.y, o{:}, cases{i, 2}{:});');
+    text = evalc('[~, cv] = bartmachine.bartMachineCV(ref.X, ref.y, o{:}, cases{i, 2}{:});');
     % R's lines about the settings, and then what R prints of the model with the chosen one
     cuts = cv.CvStats.num_cuts(1);
     if isnan(cuts), cuts = 0; end
     best = {'NumTrees', cv.CvStats.num_trees(1), 'NumCuts', cuts, 'Verbose', true};
-    fitted = evalc('bartmachine.fit(ref.X, ref.y, ref.options{:}, best{:});');
+    fitted = evalc('bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, best{:});');
     sameText([kind '.' cases{i, 1}], withoutEnd(text, fitted));
 end
 end
@@ -223,10 +223,10 @@ end
 
 function fitCvRefusals()
 ref = reference('regression');
-fitCv = @(varargin) bartmachine.fitCv(ref.X, ref.y, ref.options{:}, varargin{:});
+fitCv = @(varargin) bartmachine.bartMachineCV(ref.X, ref.y, ref.options{:}, varargin{:});
 expectError(@() fitCv('SearchBudget', 3), 'search_budget', 'bartmachine:invalid');
-expectError(@() fitCv('NumFolds', 1), 'num_folds', 'bartmachine:invalid');
-expectError(@() fitCv('Folds', [1 2]), '.', 'bartmachine:invalid');
+expectError(@() fitCv('KFolds', 1), 'num_folds', 'bartmachine:invalid');
+expectError(@() fitCv('FoldsVec', [1 2]), '.', 'bartmachine:invalid');
 expectError(@() fitCv('Search', 'other'), 'Search must be one of', 'bartmachine:invalid');
 expectError(@() fitCv('KCvs', 'a'), 'KCvs must be numbers', 'bartmachine:type');
 expectError(@() fitCv('NuQCvs', [3 10 2]), 'row \[nu q\] per pair', 'bartmachine:type');
@@ -234,7 +234,7 @@ expectError(@() fitCv('NoSuchOption', 1), 'there is no option');
 expectError(@() fitCv('Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
 expectError(@() fitCv('Progress', @(share) error('oh no')), 'oh no', 'bartmachine:progress');
 two = reference('classification');
-expectError(@() bartmachine.fitCv(two.X, two.y, two.options{:}, 'NuQCvs', [3 0.9]), 'regression only', 'bartmachine:invalid');
+expectError(@() bartmachine.bartMachineCV(two.X, two.y, two.options{:}, 'NuQCvs', [3 0.9]), 'regression only', 'bartmachine:invalid');
 end
 
 function selection(kind)
@@ -244,62 +244,62 @@ which = find(strcmp(options, 'Classification'));
 options([which, which + 1]) = [];  % it is given beside the options of the models
 % two threads, as the reference has: the models that select have a chain per thread for classification
 call = {'Model', options, 'NumThreads', 2, 'Classification', ref.classification};
-s = bartmachine.selectVariablesCv(ref.X, ref.y, call{:}, 'NumFolds', 3, 'NumReplicates', 2, 'NumPermutations', 39, 'NumTrees', 10, 'NumTreesFinal', 10);
+s = bartmachine.varSelectionByPermuteCv(ref.X, ref.y, call{:}, 'KFolds', 3, 'NumReplicates', 2, 'NumPermutations', 39, 'NumTrees', 10, 'NumTreesFinal', 10);
 rule = find(strcmp(s.BestMethod, {'local', 'global_max', 'global_se'}));
 [~, numbers] = ismember(s.ImportantVars, s.Features);
 sameAll(kind, 'selection', struct('error_by_method', s.ErrorByMethod, 'best_method', rule - 1, 'important_vars_cv', numbers - 1));
 assert(isequal(size(s.ErrorByMethod), [3 3]) && isequal(size(s.Chosen), [numel(s.Features) 3]) && isequal(unique(s.Folds)', 1:3));
 assert(isequal(sort(numbers(:))', find(s.Chosen(:, rule))'));
-expectError(@() bartmachine.selectVariablesCv(ref.X, ref.y, call{:}, 'NumFolds', 1), 'num_folds', 'bartmachine:invalid');
-expectError(@() bartmachine.selectVariablesCv(ref.X, ref.y, call{:}, 'Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
+expectError(@() bartmachine.varSelectionByPermuteCv(ref.X, ref.y, call{:}, 'KFolds', 1), 'num_folds', 'bartmachine:invalid');
+expectError(@() bartmachine.varSelectionByPermuteCv(ref.X, ref.y, call{:}, 'Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
 end
 
 function counts(kind)
 ref = reference(kind);
-model = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumThreads', threadsOf());
-same(kind, 'tree_counts', model.splitCounts('CountTrees', true));
-same(kind, 'tree_shares', model.inclusionProportions('CountTrees', true));
-same(kind, 'split_shares', model.inclusionProportions());
+model = bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, 'NumThreads', threadsOf());
+same(kind, 'tree_counts', model.getVarCountsOverChain('Type', 'trees'));
+same(kind, 'tree_shares', model.getVarPropsOverChain('Type', 'trees'));
+same(kind, 'split_shares', model.getVarPropsOverChain());
 same(kind, 'split_probs', model.splitProbabilities());
 same(kind, 'split_concentrations', model.splitConcentrations());
 record = model.samplerRecord();
 assert(isequal(size(model.splitConcentrations()), [record.NumIterations + 1, 2]) && isequal(size(model.splitProbabilities()), size(model.Features)));
-loaded = bartmachine.load(ref.path);
+loaded = bartmachine.bartMachineLoad(ref.path);
 expectError(@() loaded.splitProbabilities(), 'loaded', 'bartmachine:invalid');
-uniform = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'Sparse', false);
+uniform = bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, 'Sparse', false);
 expectError(@() uniform.splitConcentrations(), 'Sparse', 'bartmachine:invalid');
 end
 
 function scaledWeights()
 ref = reference('regression');
-model = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumThreads', threadsOf());
+model = bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, 'NumThreads', threadsOf());
 new = rowsOf(ref.X, 1:9);
-same('regression', 'scaled_weights', model.projectionWeights(ref.X, new, 'RegressionKludge', true, 'Y', ref.y), 1e-10);
-expectError(@() model.projectionWeights(ref.X, new, 'RegressionKludge', true), 'needs Y', 'bartmachine:invalid');
-expectError(@() model.projectionWeights(ref.X, new, 'RegressionKludge', true, 'Y', ref.y(2:end)), '59 values', 'bartmachine:invalid');
+same('regression', 'scaled_weights', model.getProjectionWeights(ref.X, new, 'RegressionKludge', true, 'Y', ref.y), 1e-10);
+expectError(@() model.getProjectionWeights(ref.X, new, 'RegressionKludge', true), 'needs Y', 'bartmachine:invalid');
+expectError(@() model.getProjectionWeights(ref.X, new, 'RegressionKludge', true, 'Y', ref.y(2:end)), '59 values', 'bartmachine:invalid');
 two = reference('classification');
-model = bartmachine.load(two.path);
-expectError(@() model.projectionWeights(two.X, new, 'RegressionKludge', true, 'Y', two.y), 'regression', 'bartmachine:invalid');
+model = bartmachine.bartMachineLoad(two.path);
+expectError(@() model.getProjectionWeights(two.X, new, 'RegressionKludge', true, 'Y', two.y), 'regression', 'bartmachine:invalid');
 end
 
 function newDataWarnings()
 for kind = {'regression', 'classification'}
     ref = reference(kind{1});
-    model = bartmachine.load(ref.path, 'Classes', classesOf(ref));
+    model = bartmachine.bartMachineLoad(ref.path, 'Classes', classesOf(ref));
     known = rowsOf(ref.X, 1:9);
     new = rowsOf(ref.X, 1:3);
     new.group = {'violet'; 'blue'; 'red'};
     new.extra = [1; 2; 3];
-    calls = {@(X, varargin) model.predict(X, varargin{:}), @(X, varargin) model.posterior(X, varargin{:}), ...
-             @(X, varargin) model.credibleIntervals(X, varargin{:}), @(X, varargin) bartmachine.averagePrediction({model, model}, X, varargin{:}), ...
-             @(X, varargin) model.predictionIntervals(X, varargin{:})};
+    calls = {@(X, varargin) model.predict(X, varargin{:}), @(X, varargin) model.bartMachineGetPosterior(X, varargin{:}), ...
+             @(X, varargin) model.calcCredibleIntervals(X, varargin{:}), @(X, varargin) bartmachine.predictBartMachineArr({model, model}, X, varargin{:}), ...
+             @(X, varargin) model.calcPredictionIntervals(X, varargin{:})};
     if ref.classification, calls{5} = @(X, varargin) model.predictClass(X, varargin{:}); end
     for i = 1:numel(calls)
         sameText([kind{1} '.new_data'], warningOf(@() calls{i}(new, 'Verbose', true)));
         assert(isempty(warningOf(@() calls{i}(new))) && isempty(warningOf(@() calls{i}(known, 'Verbose', true))));
     end
 end
-matrix = bartmachine.fit([1:20; 20:-1:1]', (1:20)', 'NumTrees', 2, 'NumBurnIn', 2, 'NumSamples', 2, 'NumChains', 1);
+matrix = bartmachine.bartMachine([1:20; 20:-1:1]', (1:20)', 'NumTrees', 2, 'NumBurnIn', 2, 'NumSamples', 2, 'NumChains', 1);
 assert(isempty(warningOf(@() matrix.predict([1 2], 'Verbose', true))));
 end
 
@@ -312,21 +312,21 @@ function fitPrints()
 for kind = {'regression', 'classification'}
     ref = reference(kind{1});
     model = [];
-    text = evalc('model = bartmachine.fit(ref.X, ref.y, ref.options{:}, ''Verbose'', true);');
+    text = evalc('model = bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, ''Verbose'', true);');
     sameText([kind{1} '.fit'], text);
     assert(isequal(model.toBytes(), ref.bytes));
-    assert(isempty(evalc('bartmachine.fit(ref.X, ref.y, ref.options{:});')));
+    assert(isempty(evalc('bartmachine.bartMachine(ref.X, ref.y, ref.options{:});')));
     more = {'NumTrees', 7, 'DispersedStarts', true, 'Thin', 2, 'NumCuts', 20, 'Verbose', true};
     if ~ref.classification, more = [more, {'SigSqEst', 2}]; end
-    sameText([kind{1} '.fit_all'], evalc('bartmachine.fit(ref.X, ref.y, ref.options{:}, more{:});'));
+    sameText([kind{1} '.fit_all'], evalc('bartmachine.bartMachine(ref.X, ref.y, ref.options{:}, more{:});'));
 end
 labels = {'no'; 'yes'};
 labels = labels(1 + (ref.y == 1));
-text = evalc('bartmachine.fit(ref.X, labels, ref.options{:}, ''PositiveClass'', ''no'', ''Verbose'', true);');
+text = evalc('bartmachine.bartMachine(ref.X, labels, ref.options{:}, ''PositiveClass'', ''no'', ''Verbose'', true);');
 assert(~isempty(strfind(text, 'where "no" is considered the target level')));
 ref = reference('regression');
-sameText('few_rows.fit', evalc('bartmachine.fit(rowsOf(ref.X, 1:4), ref.y(1:4), ref.options{:}, ''NumTrees'', 5, ''Verbose'', true);'));
-text = evalc('bartmachine.fit(ref.X, int32(ref.y), ref.options{:}, ''Verbose'', true);');
+sameText('few_rows.fit', evalc('bartmachine.bartMachine(rowsOf(ref.X, 1:4), ref.y(1:4), ref.options{:}, ''NumTrees'', 5, ''Verbose'', true);'));
+text = evalc('bartmachine.bartMachine(ref.X, int32(ref.y), ref.options{:}, ''Verbose'', true);');
 assert(~isempty(strfind(text, 'The response y is integer')));
 end
 
@@ -339,9 +339,9 @@ end
 assert(isempty(bartmachine.internal.bartmex('permutations_warning', 19, 0.05)));
 [X, y, options] = small();
 few = {'Model', options(1:end - 2), 'NumThreads', threadsOf(), 'NumReplicates', 1, 'NumPermutations', 2, 'NumTrees', 5};
-assert(~isempty(strfind(warningOf(@() bartmachine.selectVariables(X, y, few{:}, 'Verbose', true)), 'use at least 19 permutations')));
-assert(isempty(warningOf(@() bartmachine.selectVariables(X, y, few{:}))));
-text = warningOf(@() bartmachine.selectVariablesCv(X, y, few{:}, 'NumFolds', 2, 'NumTreesFinal', 5, 'Verbose', true));
+assert(~isempty(strfind(warningOf(@() bartmachine.varSelectionByPermute(X, y, few{:}, 'Verbose', true)), 'use at least 19 permutations')));
+assert(isempty(warningOf(@() bartmachine.varSelectionByPermute(X, y, few{:}))));
+text = warningOf(@() bartmachine.varSelectionByPermuteCv(X, y, few{:}, 'KFolds', 2, 'NumTreesFinal', 5, 'Verbose', true));
 assert(~isempty(strfind(text, 'use at least 19 permutations')));
 end
 
@@ -357,21 +357,21 @@ function multiclassDiagnostics()
 [X, y, options] = threeClasses();
 methods = {'sequential', {'ClassOrder', {'lo', 'mid', 'hi'}}; 'probit_independent', {}; 'probit', {'ReferenceClass', 'lo'}};
 for i = 1:3
-    model = bartmachine.fitMulticlass(X, y, 'Method', methods{i, 1}, methods{i, 2}{:}, options{:});
-    d = model.convergenceDiagnostics(X, 'NumRows', 4);
+    model = bartmachine.bartMachineMulticlass(X, y, 'MulticlassMethod', methods{i, 1}, methods{i, 2}{:}, options{:});
+    d = model.bartMachineConvergenceDiagnostics(X, 'NumRows', 4);
     sameAll('multiclass', ['convergence_' methods{i, 1}], d.Results);
     sameText(['multiclass.convergence_' methods{i, 1}], d.text());
     assert(strcmp(evalc('disp(d)'), d.text()));
     assert(numel(d.Results.class) == numel(d.Results.rhat) && isequal(unique(d.Results.class)', 1:3));
-    some = model.convergenceDiagnostics(X, 'Rows', [1 90]);
+    some = model.bartMachineConvergenceDiagnostics(X, 'Rows', [1 90]);
     assert(isequal(some.Results.rows(:)', [1 90]));
-    expectError(@() model.convergenceDiagnostics(X, 'Rows', 0), '.', 'bartmachine:invalid');
+    expectError(@() model.bartMachineConvergenceDiagnostics(X, 'Rows', 0), '.', 'bartmachine:invalid');
     loaded = bartmachine.fromBytes(model.toBytes());
-    expectError(@() loaded.convergenceDiagnostics(X, 'NumRows', 4), 'no record', 'bartmachine:invalid');
+    expectError(@() loaded.bartMachineConvergenceDiagnostics(X, 'NumRows', 4), 'no record', 'bartmachine:invalid');
     new = X;
     new.extra = X.x1;
     calls = {@(A, varargin) model.predict(A, varargin{:}), @(A, varargin) model.predictClass(A, varargin{:}), ...
-             @(A, varargin) model.posterior(A, varargin{:}), @(A, varargin) model.credibleIntervals(A, varargin{:})};
+             @(A, varargin) model.bartMachineGetPosterior(A, varargin{:}), @(A, varargin) model.calcCredibleIntervals(A, varargin{:})};
     for c = 1:numel(calls)
         assert(~isempty(strfind(warningOf(@() calls{c}(new, 'Verbose', true)), 'extra')));
         assert(isempty(warningOf(@() calls{c}(new))) && isempty(warningOf(@() calls{c}(X, 'Verbose', true))));
@@ -381,20 +381,20 @@ end
 
 function multiclassCv()
 [X, y, options] = threeClasses();
-sameText('multiclass.fit', evalc('bartmachine.fit(X, y, options{:}, ''Verbose'', true);'));
-assert(isempty(evalc('bartmachine.fit(X, y, options{:});')));
-grid = {'NumTreesCvs', [5 10], 'KCvs', [1 2], 'NumFolds', 3};
+sameText('multiclass.fit', evalc('bartmachine.bartMachine(X, y, options{:}, ''Verbose'', true);'));
+assert(isempty(evalc('bartmachine.bartMachine(X, y, options{:});')));
+grid = {'NumTreesCvs', [5 10], 'KCvs', [1 2], 'KFolds', 3};
 for threads = [1 3]
     [model, cv] = deal([]);
-    text = evalc('[model, cv] = bartmachine.fitCv(X, y, options{:}, grid{:}, ''NumThreads'', threads, ''Verbose'', true);');
+    text = evalc('[model, cv] = bartmachine.bartMachineCV(X, y, options{:}, grid{:}, ''NumThreads'', threads, ''Verbose'', true);');
     sameText('multiclass.cv', withoutEnd(text, sprintf('%s\n', messageOf('multiclass.fit'))));
     assert(isa(model, 'bartmachine.MulticlassModel') && isempty(cv.CvTrials));
     sameAll('multiclass', 'cv', foundBy(cv, predictionOf(model, X)));
 end
-sequential = bartmachine.fitCv(X, y, options{:}, grid{:}, 'Method', 'sequential');
+sequential = bartmachine.bartMachineCV(X, y, options{:}, grid{:}, 'MulticlassMethod', 'sequential');
 assert(strcmp(sequential.Method, 'sequential'));
-expectError(@() bartmachine.fitCv(X, y, options{:}, 'Search', 'random'), 'grid', 'bartmachine:invalid');
-expectError(@() bartmachine.fitCv(X, y, options{:}, grid{:}, 'Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
+expectError(@() bartmachine.bartMachineCV(X, y, options{:}, 'Search', 'random'), 'grid', 'bartmachine:invalid');
+expectError(@() bartmachine.bartMachineCV(X, y, options{:}, grid{:}, 'Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
 end
 
 function modelsBuiltOnTheFits()
@@ -405,12 +405,12 @@ new.extra = X.x1;
 n = numel(y);
 z = double(X.x2 > 0.5);
 causal = [];
-assert(isempty(evalc('causal = bartmachine.fitCausal(X, z, y, options{:}, ''Verbose'', true);')));  % as R
-hurdle = bartmachine.fitHurdle(X, max(y - 1.5, 0), options{:});
-survival = bartmachine.fitSurvival(X, 1 + abs(y), z, options{:}, 'NumTimePoints', 4);
-recurrent = bartmachine.fitRecurrent(X, repmat({[1 2]}, n, 1), repmat(5, n, 1), options{:}, 'NumTimePoints', 4);
+assert(isempty(evalc('causal = bartmachine.bartMachineCausal(X, z, y, options{:}, ''Verbose'', true);')));  % as R
+hurdle = bartmachine.bartMachineHurdle(X, max(y - 1.5, 0), options{:});
+survival = bartmachine.bartMachineSurvival(X, 1 + abs(y), z, options{:}, 'NumTimePoints', 4);
+recurrent = bartmachine.bartMachineRecurrent(X, repmat({[1 2]}, n, 1), repmat(5, n, 1), options{:}, 'NumTimePoints', 4);
 calls = {@(A, varargin) causal.predict(A, varargin{:}), @(A, varargin) hurdle.predict(A, 'Seed', 1, varargin{:}), ...
-         @(A, varargin) survival.predict(A, varargin{:}), @(A, varargin) survival.hazardRatio(A, X, varargin{:}), ...
+         @(A, varargin) survival.predict(A, varargin{:}), @(A, varargin) survival.bartMachineHazardRatio(A, X, varargin{:}), ...
          @(A, varargin) recurrent.predict(A, repmat({1}, n, 1), repmat(5, n, 1), varargin{:})};
 for i = 1:numel(calls)
     assert(~isempty(strfind(warningOf(@() calls{i}(new, 'Verbose', true)), 'extra')));

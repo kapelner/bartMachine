@@ -3,11 +3,12 @@
 ## NEWS: Other
 * The packages for the other 13 languages offer what R's bartMachine offers: also Bayesian causal forests, linear parts, random intercepts, censored and ordinal responses, heteroskedastic
   noise, `bartMachineCV()` with its searches, variable selection by cross-validation, the checks of the assumptions about the noise, `tidy()`, `glance()` and R's messages.
-  `bindings/LANGUAGES.md` has a table of R's functions and their names in every language, and what only R has, with the reason.
+  Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.
+  `bindings/LANGUAGES.md` has the table, and what only R has, with the reason.
 
 ## FINISHED: The other languages: what R does that they don't yet
 - [x] **The rule**: every function that R's bartMachine exports has a counterpart in every language, or a reason why not. In `bindings/CONTRACT.md` ("The rule: parity with R") and AGENTS.md
-      ("Invariants"): a new function has R's name in the language's case style and the same behavior and defaults everywhere; a new export comes with its counterparts, or with `missing` cells and a roadmap item, in the same change.
+      ("Invariants"): every function has R's name in the language's case style and the same behavior and defaults everywhere; a new export comes with its counterparts, or with `missing` cells and a roadmap item, in the same change.
 - [x] **The parity manifest**, `bindings/parity.csv`: a row for each of the 53 exports and 17 S3 methods of NAMESPACE, and 19 rows of kind `option` for what a name alone hides (the option
       `bartMachine.verbose`, multiclass models, causal forests, draws, limits), a column per language, reasons for the cells `n/a`. "What only R has", "Where the 13 differ" and the name map of
       `bindings/LANGUAGES.md` are generated from it (`scripts/check_parity.py --write`). R only: `bart_machine_num_cores`, `bart_machine_upgrade` and, but for Python and JavaScript, `mcp_serve`. An independent
@@ -16,6 +17,11 @@
       `changes/`. It fails for an export or method without a row, a name that a package does not publicly have or that belongs to another kind of model, a `missing` cell without an open item that names the
       function, the case and the language, an `n/a` without a reason, and tables of LANGUAGES.md that the manifest does not give. JavaScript's names must be declared and defined. Evidence:
       `scripts/test_checks.py` breaks each of these in a copy, with the false names that the review got past the first version. It checks names, not what the functions compute: that is for each package's tests.
+- [x] **R's names in the 13 languages**: every function that R exports has R's name in the language's case style, the same in all 13, instead of names of the packages' own (`fit`, `cross_validate`,
+      `permutation_test`, ...). `bart_predict_for_test_data` and `bart_machine_get_sd_posterior` are functions of their own; `pd_plot` gives the values and the figure, `plot_convergence_diagnostics` R's four
+      figures; `bart_machine_load` reads every kind of model; functions that came in pairs have R's argument (`type`, `num_draws_per_row`, `stop_alpha`, `regression_kludge`). `summary` is the printed text and
+      `summary_values` the numbers for every kind of model. The few cases that a language's types or rules force to differ are in `bindings/CONTRACT.md` ("Names"). The C and C++ interfaces keep their names.
+      Evidence: `scripts/check_parity.py`, which reads the names in the packages' sources.
 - [x] **The gaps found when the manifest was filled**: the tests of constant variance and of independence, the test of normality as R returns it, the list of `summary()`, `tidy()` and `glance()` of plain
       models, `tidy()` and `augment()` of causal ones, `bart_machine_build_info()`, and the messages of `verbose` for the models with additions to the sampler and the causal forests.
       The three checks have R's names in every language's case style (`check_assumption_error_normality`, ...), and the first two draw their own plots, as R's (`plot`, on by default); the function that drew
@@ -30,17 +36,17 @@
       without which `tidy()` of one that leaves flagged units out gave the effect over all units. Evidence: R's numbers in `bindings/reference/checks/`, `cpp_tests/test_checks.py`, bit for bit.
 - [x] **R's messages during a fit and its warnings** in every language, behind `verbose` (off by default): shared texts of the C interface (`bart_fit_messages()` and its relatives). Evidence:
       `bindings/reference/studies/messages.txt`, `cpp_tests/test_studies.py` and each package's tests.
-- [x] **Cross-validation that behaves the same everywhere**: `cross_validate` gives R's `k_fold_cv()` errors and the best point, `fit_cv` is `bartMachineCV()` with its refit
+- [x] **Cross-validation that behaves the same everywhere**: `k_fold_cv` gives R's errors and the best point, `bart_machine_cv` is `bartMachineCV()` with its refit
       (`bart_k_fold_cv()`, `bart_fit_cv()`); **the hyperparameter searches** (random, halving, Bayesian optimization) and **`var_selection_by_permute_cv`** (`bart_select_variables_cv()`).
       Evidence: `bindings/reference/studies/`, compared with `==` in C and in each package.
 - [x] **Smaller gaps**: inclusion counted by trees, the split probabilities and concentrations of the sparse prior, `regression_kludge` (to 1e-10: R's slope is `lm()`'s), the convergence
-      diagnostics of multiclass models, and in Stata the leaves shared by rows (`bartmachine_leaves`) and the model matrix (`bartmachine_dummify`).
+      diagnostics of multiclass models, and in Stata the leaves shared by rows (`node_prediction_training_data`) and the model matrix (`dummify_data`).
 - [x] **Bayesian causal forests and the additions to the sampler** (a linear part, random intercepts, censored and ordinal responses, heteroskedastic noise) in C, C++ and the 13 languages, and
       recurrent events and the cumulative incidence of competing risks in Stata. `bart_fit_extended()`, `bart_fit_ordinal()`, `bart_fit_bcf()`; model file kinds 30 to 35. Evidence:
       `bindings/reference/extended/` (R's files, predictions and printed text), `cpp_tests/test_extended.py` and each package's tests of these models: the same bytes and numbers.
 - [x] **Recipes for the other languages** in `skills/bartmachine/references/recipes_<language>.md`, one file for each of the 13.
 
-**For the integrator, before merging this section**: put the RESULT lines of the last `scripts/dev/run test-lang all` here. When this was written, the packages were still being changed (multiclass functions, the
+**For the integrator, before merging this section**: `changes/bindings-2.3.0-kinds.md` and `changes/kind-summaries.md` still say `summary_text`, `bartmachine_use` and other names from before R's names were taken; correct them when they are merged. Then put the RESULT lines of the last `scripts/dev/run test-lang all` here. When this was written, the packages were still being changed (multiclass functions, the
 checks' names and plots) and had not all passed on their final sources; "each package's tests" above holds only once they have.
 
 ## ROADMAP

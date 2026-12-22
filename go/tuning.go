@@ -47,7 +47,7 @@ func (s *session) fitMessages(p *data, y Response) func(buffer *C.char, size *C.
 	}
 }
 
-// FitMessages returns what R's bartMachine(verbose = TRUE) prints before the sampler starts, line for line; Fit prints it with Options.Verbose.
+// FitMessages returns what R's bartMachine(verbose = TRUE) prints before the sampler starts, line for line; BartMachine prints it with Options.Verbose.
 func FitMessages(x *Table, y Response, opts *Options) (text string, err error) {
 	if opts == nil {
 		opts = DefaultOptions()
@@ -66,7 +66,7 @@ func permutationsWarning(permutations C.int32_t, alpha float64) func(buffer *C.c
 }
 
 // PermutationsWarning returns R's warning when no variable can be selected with so few permutations at this alpha, or "" if there are enough.
-// SelectVariables and SelectVariablesCV write it to the standard error with Options.Verbose.
+// VarSelectionByPermute and VarSelectionByPermuteCv write it to the standard error with Options.Verbose.
 func PermutationsWarning(numPermutations int, alpha float64) (text string, err error) {
 	permutations, err := int32Of("numPermutations", numPermutations)
 	if err != nil {
@@ -110,7 +110,7 @@ type CVClassificationErrors struct {
 	BrierScore, LogLoss    float64
 }
 
-// A CrossValidation is the result of CrossValidate: R's k_fold_cv() at every point of a grid.
+// A CrossValidation is the result of KFoldCv: R's k_fold_cv() at every point of a grid.
 type CrossValidation struct {
 	// The matrix of the predictions for every row (of the probability, for classification) by a model that has not seen it: a column per point
 	*Matrix[float64]
@@ -121,7 +121,7 @@ type CrossValidation struct {
 	// RegressionErrors are the errors of every point of a regression, and ClassificationErrors those of a classification; the other is nil.
 	RegressionErrors     []RegressionErrors
 	ClassificationErrors []CVClassificationErrors
-	// OOSError is the error of every point that Best compares: the RMSE, or what the Loss says.
+	// OOSError is the error of every point that Best compares: the RMSE, or what the LossFunction says.
 	OOSError []float64
 	// Best is the point with the smallest error, the first of ties; -1 if no error is a number.
 	Best int
@@ -129,15 +129,15 @@ type CrossValidation struct {
 
 // raw returns the folds of C, which count from 1 (nil: random ones), and their number.
 func (f Folds) raw(rows int) (fold []int32, num C.int32_t, err error) {
-	if f.Of == nil {
-		num, err = int32Of("the number of folds", f.Num)
+	if f.FoldsVec == nil {
+		num, err = int32Of("the number of folds", f.KFolds)
 		return nil, num, err
 	}
-	if len(f.Of) != rows {
+	if len(f.FoldsVec) != rows {
 		return nil, 0, invalid("there must be one fold per row")
 	}
 	fold = make([]int32, rows)
-	for i, of := range f.Of {
+	for i, of := range f.FoldsVec {
 		if of < 0 || of == math.MaxInt32 {
 			return nil, 0, invalid("a fold must be from 0 to the number of folds - 1")
 		}
@@ -156,17 +156,17 @@ func foldsFrom0(folds []float64) []int32 {
 	return out
 }
 
-// CrossValidate cross-validates the models of a grid (R's k_fold_cv() at each of its points): the out-of-fold predictions, their errors and the best
-// point, which for a classification is that with the smallest Brier score; see CrossValidateWith. An empty grid is the model of opts only.
+// KFoldCv cross-validates the models of a grid (R's k_fold_cv() at each of its points): the out-of-fold predictions, their errors and the best
+// point, which for a classification is that with the smallest Brier score; see KFoldCvWith. An empty grid is the model of opts only.
 //
 // As in R, the models of the folds of a regression have one chain unless Options.NumChains is set.
-func CrossValidate(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds) (*CrossValidation, error) {
-	return CrossValidateWith(ctx, x, y, opts, grid, folds, BrierLoss, DefaultCVOptions().ProbRule)
+func KFoldCv(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds) (*CrossValidation, error) {
+	return KFoldCvWith(ctx, x, y, opts, grid, folds, BrierLoss, DefaultCVOptions().ProbRuleClass)
 }
 
-// CrossValidateWith is CrossValidate with the error that the best point of a classification minimizes, and the probability above which a class is
+// KFoldCvWith is KFoldCv with the error that the best point of a classification minimizes, and the probability above which a class is
 // predicted (R's prob_rule_class, 0.5).
-func CrossValidateWith(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds, loss Loss, probRule float64) (*CrossValidation, error) {
+func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds, lossFunction Loss, probRuleClass float64) (*CrossValidation, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -201,7 +201,7 @@ func CrossValidateWith(ctx context.Context, x *Table, y Response, opts *Options,
 		}
 		c := &C.bart_grid{num_points: C.int32_t(n), k: s.numbers(k), q: s.numbers(q), nu: s.numbers(nu), alpha: s.numbers(alpha), num_trees: s.integers(numTrees)}
 		r, err = s.resultsWithProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer, out **C.bart_results) C.bart_status {
-			return C.bart_k_fold_cv(p.table, p.y, p.options, c, s.integers(fold), numFolds, C.int32_t(loss), C.double(probRule), p.numThreads, progress, user, out)
+			return C.bart_k_fold_cv(p.table, p.y, p.options, c, s.integers(fold), numFolds, C.int32_t(lossFunction), C.double(probRuleClass), p.numThreads, progress, user, out)
 		})
 		return err
 	})
@@ -241,7 +241,7 @@ func (s *session) resultsWithProgress(function func(share float64) error,
 
 // ---- bartMachineCV()
 
-// A Search is how FitCV looks for the best setting. All but the grid search between the smallest and the largest of the values given.
+// A Search is how BartMachineCV looks for the best setting. All but the grid search between the smallest and the largest of the values given.
 type Search int
 
 const (
@@ -268,11 +268,11 @@ type CVOptions struct {
 	NumCutsCVs []int
 	// Folds are 5 random ones by default.
 	Folds Folds
-	// Loss is what a classification minimizes, and ProbRule the probability above which a class is predicted, for MisclassificationLoss (R's
+	// LossFunction is what a classification minimizes, and ProbRuleClass the probability above which a class is predicted, for MisclassificationLoss (R's
 	// prob_rule_class).
-	Loss     Loss
-	ProbRule float64
-	Search   Search
+	LossFunction  Loss
+	ProbRuleClass float64
+	Search        Search
 	// SearchBudget is the work of a search, in settings; 0: the size of the grid
 	SearchBudget int
 	// CVChainShare is the share of the burn-in and the samples that the models of the folds have.
@@ -285,7 +285,7 @@ type CVOptions struct {
 func DefaultCVOptions() *CVOptions {
 	var c C.bart_cv_options
 	C.bart_cv_options_default(&c, C.sizeof_bart_cv_options)
-	return &CVOptions{Folds: Folds{Num: int(c.num_folds)}, Loss: Loss(c.loss), ProbRule: float64(c.prob_rule), Search: Search(c.search),
+	return &CVOptions{Folds: Folds{KFolds: int(c.num_folds)}, LossFunction: Loss(c.loss), ProbRuleClass: float64(c.prob_rule), Search: Search(c.search),
 		SearchBudget: int(c.search_budget), CVChainShare: float64(c.cv_chain_share), ShareModels: c.share_models != 0}
 }
 
@@ -324,12 +324,12 @@ func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error)
 	c.nu_cvs, c.q_cvs, c.num_nu_q_cvs = s.numbers(nu), s.numbers(q), C.int32_t(len(nu))
 	c.k_cvs, c.num_k_cvs = s.numbers(cv.KCVs), C.int32_t(len(cv.KCVs))
 	c.alpha_cvs, c.num_alpha_cvs = s.numbers(cv.AlphaCVs), C.int32_t(len(cv.AlphaCVs))
-	c.search, c.loss = C.int32_t(cv.Search), C.int32_t(cv.Loss)
-	c.prob_rule, c.cv_chain_share, c.share_models = C.double(cv.ProbRule), C.double(cv.CVChainShare), flag(cv.ShareModels)
+	c.search, c.loss = C.int32_t(cv.Search), C.int32_t(cv.LossFunction)
+	c.prob_rule, c.cv_chain_share, c.share_models = C.double(cv.ProbRuleClass), C.double(cv.CVChainShare), flag(cv.ShareModels)
 	return c, nil
 }
 
-// CVResults say what FitCV and its relatives have tried.
+// CVResults say what BartMachineCV and its relatives have tried.
 type CVResults struct {
 	// CVStats are the settings tried, best first, the first being the model's (R's cv_stats): k, nu, q, num_trees, oos_error, percent_diff (the
 	// difference with the lowest error in percent), alpha, num_cuts (NaN: the values of the data) and share (of the length of the chains that the
@@ -357,13 +357,13 @@ func cvResults(stats Results) CVResults {
 	return out
 }
 
-// A CVFit is the result of FitCV: the model of all rows with the best setting, a model like any other, and what was tried.
+// A CVFit is the result of BartMachineCV: the model of all rows with the best setting, a model like any other, and what was tried.
 type CVFit struct {
 	Model *Model
 	CVResults
 }
 
-// A MulticlassCVFit is the result of FitMulticlassCV.
+// A MulticlassCVFit is the result of BartMachineMulticlassCV.
 type MulticlassCVFit struct {
 	Model *MulticlassModel
 	CVResults
@@ -396,9 +396,9 @@ func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buff
 	return r, err
 }
 
-// FitCV is R's bartMachineCV(): it tries settings by cross-validation, on a grid or by a Search, and builds the model of all rows with the best one.
-// Contexts and Options.Progress work as for Fit.
-func FitCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*CVFit, error) {
+// BartMachineCV is R's bartMachineCV(): it tries settings by cross-validation, on a grid or by a Search, and builds the model of all rows with the best one.
+// Contexts and Options.Progress work as for BartMachine.
+func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*CVFit, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -437,8 +437,8 @@ func FitCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptio
 	return out, err
 }
 
-// FitMulticlassCV is FitCV for labels of three or more classes: a grid of NumTreesCVs, KCVs and AlphaCVs only.
-func FitMulticlassCV(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions, cv *CVOptions) (*MulticlassCVFit, error) {
+// BartMachineMulticlassCV is BartMachineCV for labels of three or more classes: a grid of NumTreesCVs, KCVs and AlphaCVs only.
+func BartMachineMulticlassCV(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions, cv *CVOptions) (*MulticlassCVFit, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -471,18 +471,18 @@ func FitMulticlassCV(ctx context.Context, x *Table, labels []string, opts *Optio
 	return out, err
 }
 
-// FitClassesCV is FitCV for class labels, as FitClasses: the model is a classification *Model for two classes, a *MulticlassModel with the default
+// BartMachineClassesCV is BartMachineCV for class labels, as BartMachineClasses: the model is a classification *Model for two classes, a *MulticlassModel with the default
 // MulticlassOptions for more.
-func FitClassesCV(ctx context.Context, x *Table, labels []string, opts *Options, cv *CVOptions) (AnyModel, *CVResults, error) {
+func BartMachineClassesCV(ctx context.Context, x *Table, labels []string, opts *Options, cv *CVOptions) (AnyModel, *CVResults, error) {
 	classes, _ := classesOf(labels)
 	if len(classes) > 2 {
-		fit, err := FitMulticlassCV(ctx, x, labels, opts, nil, cv)
+		fit, err := BartMachineMulticlassCV(ctx, x, labels, opts, nil, cv)
 		if err != nil {
 			return nil, nil, err
 		}
 		return fit.Model, &fit.CVResults, nil
 	}
-	fit, err := FitCV(ctx, x, Classes(labels), opts, cv)
+	fit, err := BartMachineCV(ctx, x, Classes(labels), opts, cv)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -491,7 +491,7 @@ func FitClassesCV(ctx context.Context, x *Table, labels []string, opts *Options,
 
 // ---- var_selection_by_permute_cv()
 
-// SelectionCV says how SelectVariablesCV works. Start from DefaultSelectionCV.
+// SelectionCV says how VarSelectionByPermuteCv works. Start from DefaultSelectionCV.
 type SelectionCV struct {
 	Folds Folds
 	// NumReplicates, NumPermutations, NumTrees and Alpha are those of the models that select, as in Selection.
@@ -499,16 +499,16 @@ type SelectionCV struct {
 	Alpha                                    float64
 	// NumTreesFinal is the number of trees of the models that predict from the selected features.
 	NumTreesFinal int
-	// ProbRule, for classification, is the probability above which a class is predicted.
-	ProbRule float64
+	// ProbRuleClass, for classification, is the probability above which a class is predicted.
+	ProbRuleClass float64
 }
 
 // DefaultSelectionCV returns the defaults of R's var_selection_by_permute_cv().
 func DefaultSelectionCV() SelectionCV {
-	return SelectionCV{Folds: Folds{Num: 5}, NumReplicates: 5, NumPermutations: 100, NumTrees: 20, Alpha: 0.05, NumTreesFinal: 50, ProbRule: 0.5}
+	return SelectionCV{Folds: Folds{KFolds: 5}, NumReplicates: 5, NumPermutations: 100, NumTrees: 20, Alpha: 0.05, NumTreesFinal: 50, ProbRuleClass: 0.5}
 }
 
-// SelectedVariablesCV is the result of SelectVariablesCV.
+// SelectedVariablesCV is the result of VarSelectionByPermuteCv.
 type SelectedVariablesCV struct {
 	// BestMethod is the rule whose features predict best out of fold: "local", "global_max" or "global_se".
 	BestMethod string
@@ -525,10 +525,10 @@ type SelectedVariablesCV struct {
 	Local, GlobalMax, GlobalSE []string
 }
 
-// SelectVariablesCV is R's var_selection_by_permute_cv(): which of the three rules of SelectVariables selects the features that predict best out of
+// VarSelectionByPermuteCv is R's var_selection_by_permute_cv(): which of the three rules of VarSelectionByPermute selects the features that predict best out of
 // fold, and what it selects from all rows. The models that select have R's settings: one chain for regression and one per thread for classification
 // (whose result therefore depends on Options.NumThreads, as in R), at most 250 iterations of burn-in, at least 100 samples and no sparse prior.
-func SelectVariablesCV(ctx context.Context, x *Table, y Response, opts *Options, selection SelectionCV) (*SelectedVariablesCV, error) {
+func VarSelectionByPermuteCv(ctx context.Context, x *Table, y Response, opts *Options, selection SelectionCV) (*SelectedVariablesCV, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -554,7 +554,7 @@ func SelectVariablesCV(ctx context.Context, x *Table, y Response, opts *Options,
 		}
 		r, err := s.resultsWithProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer, out **C.bart_results) C.bart_status {
 			return C.bart_select_variables_cv(p.table, p.y, p.options, s.integers(fold), numFolds, sizes[0], sizes[1], sizes[2], C.double(selection.Alpha),
-				sizes[3], C.double(selection.ProbRule), p.numThreads, progress, user, out)
+				sizes[3], C.double(selection.ProbRuleClass), p.numThreads, progress, user, out)
 		})
 		if err != nil {
 			return err

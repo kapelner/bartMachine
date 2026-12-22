@@ -13,11 +13,13 @@ use FFI\CData;
  * Its memory is outside PHP's (it does not count for memory_limit) and is freed when the object is destroyed, or by close(). Predictions are on
  * the scale of the response or, for classification, the probability of the positive class.
  *
- * serialize() and unserialize() work, and keep the names of the classes. save() writes the file that the packages for all languages read, which
+ * serialize() and unserialize() work, and keep the names of the classes. bartMachineSave() writes the file that the packages for all languages read, which
  * does not hold these names.
  */
 final class Model
 {
+    private const NO_LABELS = 'the file of a model does not hold the names of its classes: give them to Bart::bartMachineLoad()';
+
     private ?CData $model;
     /** Kept so that the library outlives the model at the end of the script */
     private readonly FFI $ffi;
@@ -72,110 +74,9 @@ final class Model
     }
 
     /**
-     * Builds a model.
-     *
-     * @param Response|array<int|float> $response what to predict, one value per row: numbers, or Response::classes()
-     * @param ?Options $options null: the defaults
-     * @param int $numThreads the most threads the engine uses
-     * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call. See
-     *     docs/stopping.md before using it on a web server.
-     * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
-     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
-     */
-    public static function fit(
-        DataTable $data,
-        Response|array $response,
-        ?Options $options = null,
-        int $numThreads = 1,
-        ?callable $progress = null,
-        ?float $timeLimit = null,
-        bool $verbose = false,
-    ): self {
-        $response = Bart::response($response);
-        if ($response->isMulticlass()) {
-            throw new \InvalidArgumentException('the response has ' . count($response->classes) . ' classes: use MulticlassModel::fit() or Bart::fit()');
-        }
-        $out = Library::ffi()->new('bart_model*');
-        Bart::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)),
-            static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $response, $verbose));
-        return new self($out, $response->labels);
-    }
-
-    private static function printFitMessages(CData $table, CData $o, Response $response, bool $verbose): void
-    {
-        Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
-            Library::ffi()->bart_fit_messages($table, FFI::addr($o), $response->labels[1] ?? null, (int) $response->integers, $buffer, $size));
-    }
-
-    /**
-     * R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one.
-     *
-     * @param Response|array<int|float> $response numbers or two classes, as for fit()
-     * @param ?Options $options the settings that the cross-validation does not choose; null: the defaults
-     * @param ?CvOptions $cvOptions the settings to try, the folds, the loss and the search; null: the defaults
-     * @param ?callable(float): mixed $progress as for fit()
-     * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
-     */
-    public static function fitCv(
-        DataTable $data,
-        Response|array $response,
-        ?Options $options = null,
-        ?CvOptions $cvOptions = null,
-        int $numThreads = 1,
-        ?callable $progress = null,
-        ?float $timeLimit = null,
-        bool $verbose = false,
-    ): CvFit {
-        $response = Bart::response($response);
-        if ($response->isMulticlass()) {
-            throw new \InvalidArgumentException('the response has ' . count($response->classes) . ' classes: use MulticlassModel::fitCv() or Bart::fitCv()');
-        }
-        $ffi = Library::ffi();
-        [$cv, $keep] = ($cvOptions ?? new CvOptions())->forCall($data->rows);
-        $out = $ffi->new('bart_model*');
-        $stats = $ffi->new('bart_results*');
-        $say = static fn (CData $o, ?CData $found) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
-            $ffi->bart_cv_messages(FFI::addr($o), FFI::addr($cv), $found, $buffer, $size));
-        Bart::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_fit_cv($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null, FFI::addr($out), FFI::addr($stats)),
-            static fn (CData $table, CData $o) => $say($o, null));
-        try {
-            $model = new self($out, $response->labels);
-            [$o, $keepToo] = ($options ?? new Options())->forCall($data, $response->isClassification());
-            $say($o, $stats);
-        } finally {
-            $results = new Results($stats);
-        }
-        unset($keep, $keepToo);
-        $fit = CvFit::of($model, $results);
-        if ($verbose) { // R's order: the settings, the chosen one, the messages of its model
-            [$best, $keep] = ($options ?? new Options())->withBest($fit->cvStats, !$response->isClassification())->forCall($data, $response->isClassification());
-            $data->use(static fn (CData $table) => self::printFitMessages($table, $best, $response, true));
-            unset($keep);
-        }
-        return $fit;
-    }
-
-    /**
-     * Reads a model that this or any other package of bartMachine's engine saved.
-     *
-     * @param ?array{string, string} $classLabels the names of the classes of a classification model, which the file does not hold: the other class
-     *     and the one whose probability is predicted
-     */
-    public static function load(string $file, ?array $classLabels = null): self
-    {
-        $bytes = @file_get_contents($file);
-        if ($bytes === false) {
-            throw new BartException("cannot read the file $file");
-        }
-        return self::fromBytes($bytes, $classLabels);
-    }
-
-    /**
      * Reads a model from the bytes that toBytes() gives.
      *
-     * @param ?array{string, string} $classLabels as for load()
+     * @param ?array{string, string} $classLabels as for Bart::bartMachineLoad()
      */
     public static function fromBytes(string $bytes, ?array $classLabels = null): self
     {
@@ -194,12 +95,12 @@ final class Model
 
     /**
      * Saves the model in a file that the packages for all languages read. It does not hold the training data, nor the names of the classes of a
-     * classification model: keep $classLabels yourself and give them to load().
+     * classification model: keep $classLabels yourself and give them to Bart::bartMachineLoad().
      *
      * @param ?int $version of the model file: null for the engine's (2, compact trees), or 1 (the layout of bartMachine 2.2, for programs that read
      *     only that). Every version of the engine reads both.
      */
-    public function save(string $file, ?int $version = null): void
+    public function bartMachineSave(string $file, ?int $version = null): void
     {
         if (@file_put_contents($file, $this->toBytes($version)) === false) {
             throw new BartException("cannot write the file $file");
@@ -207,9 +108,9 @@ final class Model
     }
 
     /**
-     * The content of the file that save() writes.
+     * The content of the file that bartMachineSave() writes.
      *
-     * @param ?int $version as for save()
+     * @param ?int $version as for bartMachineSave()
      */
     public function toBytes(?int $version = null): string
     {
@@ -261,22 +162,31 @@ final class Model
     }
 
     /**
-     * The class of every row: the positive one if its probability is above $probRule (R's prob_rule_class).
+     * The class of every row: the positive one if its probability is above $probRuleClass (R's prob_rule_class).
      *
      * @param bool $verbose as for predict()
      * @return list<string>
      */
-    public function classify(DataTable $data, float $probRule = 0.5, int $numThreads = 1, ?float $timeLimit = null,
+    public function predictClass(DataTable $data, float $probRuleClass = 0.5, int $numThreads = 1, ?float $timeLimit = null,
         bool $verbose = false): array
     {
         if (!$this->isClassification) {
             throw new \LogicException('a regression model has no classes');
         }
         if ($this->classLabels === null) {
-            throw new \LogicException('the file of a model does not hold the names of its classes: give them to load()');
+            throw new \LogicException(self::NO_LABELS);
         }
+        return $this->labelled($this->predict($data, $numThreads, $timeLimit, $verbose), $probRuleClass);
+    }
+
+    /**
+     * @param list<float> $pHat
+     * @return list<string>
+     */
+    private function labelled(array $pHat, float $probRuleClass): array
+    {
         [$negative, $positive] = $this->classLabels;
-        return array_map(static fn (float $p): string => $p > $probRule ? $positive : $negative, $this->predict($data, $numThreads, $timeLimit, $verbose));
+        return array_map(static fn (float $p): string => $p > $probRuleClass ? $positive : $negative, $pHat);
     }
 
     /**
@@ -284,7 +194,7 @@ final class Model
      *
      * @param bool $verbose as for predict()
      */
-    public function posterior(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): Matrix
+    public function bartMachineGetPosterior(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): Matrix
     {
         $this->warn($data, $verbose);
         $bytes = $this->results($data, Native::size($data->rows, $this->numDraws), $timeLimit, fn (CData $model, CData $table, CData $out): int =>
@@ -297,7 +207,7 @@ final class Model
      *
      * @param bool $verbose as for predict()
      */
-    public function credibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null,
+    public function calcCredibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null,
         bool $verbose = false): Intervals
     {
         $this->warn($data, $verbose);
@@ -312,7 +222,7 @@ final class Model
      *     whose quantiles are taken
      * @param bool $verbose as for predict()
      */
-    public function predictionIntervals(
+    public function calcPredictionIntervals(
         DataTable $data,
         float $confLevel = 0.95,
         int $numDrawsPerRow = 0,
@@ -326,24 +236,63 @@ final class Model
     }
 
     /**
-     * Partial dependence: the average prediction over the rows of the data when a feature has each of the values in all rows. For classification
-     * it is on the probit scale.
+     * R's pd_plot(), partial dependence: the average prediction over the rows of the data when a feature has each of the values in all rows, with the
+     * figure. For classification it is on the probit scale.
      *
      * @param DataTable $data the data to average over, such as the training data
-     * @param string $feature one of $featureNames
-     * @param list<int|float> $values
-     * @return Matrix a row per value and a column per posterior draw; rowMeans() is the usual curve
+     * @param string|int $j the feature: one of $featureNames, or its place among them, from 0
+     * @param list<int|float> $values the values of the feature (R's levs are quantiles of it)
+     * @param float $confLevel the probability of the credible band of the figure
+     * @param bool $plot whether the result has the figure
      */
-    public function partialDependence(DataTable $data, string $feature, array $values, int $numThreads = 1, ?float $timeLimit = null): Matrix
+    public function pdPlot(DataTable $data, string|int $j, array $values, float $confLevel = 0.95, bool $plot = true, int $numThreads = 1,
+        ?float $timeLimit = null): PartialDependence
     {
-        $at = array_search($feature, $this->featureNames, true);
-        if ($at === false) {
-            throw new \InvalidArgumentException("the model has no feature \"$feature\"; it has " . implode(', ', $this->featureNames));
-        }
-        $given = Native::doubles(array_values($values));
+        $at = self::featureAt($this->featureNames, $j);
+        $values = array_map(floatval(...), array_values($values));
+        $given = Native::doubles($values);
         $bytes = $this->results($data, Native::size(count($values), $this->numDraws), $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_partial_dependence($model, $table, $at, $given, count($values), Native::threads($numThreads), $out));
-        return new Matrix(count($values), $this->numDraws, $bytes);
+        $averages = new Matrix(count($values), $this->numDraws, $bytes);
+        return new PartialDependence($values, $averages,
+            $plot ? Plots::partialDependenceOf($values, $averages, $this->featureNames[$at], $this->isClassification, $confLevel) : null);
+    }
+
+    /**
+     * @param list<string> $names
+     * @return int the place of a feature given by its name or its place
+     * @internal
+     */
+    public static function featureAt(array $names, string|int $j): int
+    {
+        $at = is_int($j) ? (isset($names[$j]) ? $j : false) : array_search($j, $names, true);
+        return $at === false ? throw new \InvalidArgumentException("the model has no feature \"$j\"; it has " . implode(', ', $names)) : $at;
+    }
+
+    /**
+     * R's bart_predict_for_test_data(): the predictions of rows whose response is known, and their errors, those of Bart::regressionErrors() or
+     * Bart::classificationErrors().
+     *
+     * @param list<int|float|string|bool> $newY the response of every row: numbers, or the classes of a classification model
+     * @param float $probRuleClass classification: the positive class is predicted where its probability is above this
+     * @param bool $verbose as for predict()
+     */
+    public function bartPredictForTestData(DataTable $newData, array $newY, float $probRuleClass = 0.5, int $numThreads = 1, ?float $timeLimit = null,
+        bool $verbose = false): TestPredictions
+    {
+        if (count($newY) !== $newData->rows) {
+            throw new \InvalidArgumentException('newY has ' . count($newY) . " values, the data {$newData->rows} rows");
+        }
+        if (!$this->isClassification) {
+            $yHat = $this->predict($newData, $numThreads, $timeLimit, $verbose);
+            $e = array_map(static fn (int|float $y, float $p): float => $y - $p, array_values($newY), $yHat);
+            return new TestPredictions($yHat, null, null, $e, Bart::regressionErrors($newY, $yHat), null);
+        }
+        [$negative, $positive] = $this->classLabels ?? throw new \LogicException(self::NO_LABELS);
+        $names = Response::knownNames($newY, [$negative, $positive]);
+        $ones = array_map(static fn (string $name): int => (int) ($name === $positive), $names);
+        $pHat = $this->predict($newData, $numThreads, $timeLimit, $verbose);
+        return new TestPredictions(null, $this->labelled($pHat, $probRuleClass), $pHat, null, null, Bart::classificationErrors($ones, $pHat, $probRuleClass));
     }
 
     /**
@@ -351,7 +300,7 @@ final class Model
      *
      * @return list<float>
      */
-    public function sigsqs(): array
+    public function getSigsqs(): array
     {
         $out = $this->ffi->new("double[{$this->numDraws}]");
         Native::check($this->ffi->bart_sigsqs($this->handle(), $out));
@@ -361,26 +310,26 @@ final class Model
     /**
      * The number of splits on every feature in every draw, or the number of trees that split on it (R's get_var_counts_over_chain()).
      *
-     * @param bool $countTrees whether to count the trees instead of the splits (R's type = "trees")
+     * @param CountType $type what to count: the splits on a feature or the trees that split on it
      * @return list<list<int>> an array per draw, with a count per feature
      */
-    public function splitCounts(bool $countTrees = false): array
+    public function getVarCountsOverChain(CountType $type = CountType::Splits): array
     {
         $p = count($this->featureNames);
         $out = $this->ffi->new('int32_t[' . Native::size($this->numDraws, $p) . ']');
-        Native::check($this->ffi->bart_inclusion_counts($this->handle(), (int) $countTrees, $out));
+        Native::check($this->ffi->bart_inclusion_counts($this->handle(), (int) ($type === CountType::Trees), $out));
         return self::rows(Native::readInts($out, $this->numDraws * $p), $this->numDraws, $p);
     }
 
     /**
      * The share of every feature among all splits: a measure of how much the model uses it (R's get_var_props_over_chain()).
      *
-     * @param bool $countTrees whether to count the trees that split on a feature instead of the splits
+     * @param CountType $type what to count: the splits on a feature or the trees that split on it
      * @return array<string, float> by the names of the features
      */
-    public function inclusionProportions(bool $countTrees = false): array
+    public function getVarPropsOverChain(CountType $type = CountType::Splits): array
     {
-        return $this->byFeature(fn (CData $model, CData $out): int => $this->ffi->bart_inclusion_shares($model, (int) $countTrees, $out));
+        return $this->byFeature(fn (CData $model, CData $out): int => $this->ffi->bart_inclusion_shares($model, (int) ($type === CountType::Trees), $out));
     }
 
     /**
@@ -435,32 +384,32 @@ final class Model
 
     /**
      * The text R's summary() and print() show for the model, line for line: the settings, the size of the training data, how long the build took,
-     * sigma^2 or the convergence of the chains and, for a model of fit(), how well it fits its training data (for classification the confusion
+     * sigma^2 or the convergence of the chains and, for a model built in this script, how well it fits its training data (for classification the confusion
      * matrix). A model that was loaded does not keep its training data, so its text says so, as in R. (string) $model stays one line.
      *
-     * @param ?array{string, string} $classLabels the names of the classes, the other one first, as for load(); null: those the model knows, else
+     * @param ?array{string, string} $classLabels the names of the classes, the other one first, as for Bart::bartMachineLoad(); null: those the model knows, else
      *     "0" and "1". Ignored for regression.
-     * @param float $probRule the probability above which the confusion matrix predicts the positive class (R's prob_rule_class)
+     * @param float $probRuleClass the probability above which the confusion matrix predicts the positive class (R's prob_rule_class)
      * @return string the text, ending in a newline
      */
-    public function summary(?array $classLabels = null, float $probRule = 0.5): string
+    public function summary(?array $classLabels = null, float $probRuleClass = 0.5): string
     {
         $names = $this->isClassification ? ($classLabels ?? $this->classLabels) : null;
         $one = $names === null ? null : (string) $names[1];
         $zero = $names === null ? null : (string) $names[0];
         $model = $this->handle();
-        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRule, $buffer, $size));
+        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRuleClass, $buffer, $size));
     }
 
     /**
      * The list that R's summary() returns, unrounded: the numbers behind summary().
      *
-     * @param float $probRule as for summary()
+     * @param float $probRuleClass as for summary()
      */
-    public function summaryValues(float $probRule = 0.5): SummaryValues
+    public function summaryValues(float $probRuleClass = 0.5): SummaryValues
     {
         return SummaryValues::of($this->isClassification ? 'classification' : 'regression',
-            $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_summary_values($model, $probRule, $out)));
+            $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_summary_values($model, $probRuleClass, $out)));
     }
 
     /** R's generics::glance(): the size, fit and convergence of the model in one row. */
@@ -472,13 +421,13 @@ final class Model
     /**
      * R's generics::tidy(): how much the trees use every feature, the most used first.
      *
-     * @param bool $countTrees whether to count the trees that split on a feature (R's type = "trees") instead of the splits
+     * @param CountType $type what to count: the splits on a feature or the trees that split on it
      * @return list<FeatureUse>
      */
-    public function tidy(bool $countTrees = false): array
+    public function tidy(CountType $type = CountType::Splits): array
     {
-        $shares = array_values($this->inclusionProportions($countTrees));
-        $counts = $this->splitCounts($countTrees);
+        $shares = array_values($this->getVarPropsOverChain($type));
+        $counts = $this->getVarCountsOverChain($type);
         $rows = [];
         foreach ($this->featureNames as $j => $name) {
             $rows[] = new FeatureUse($name, $shares[$j], (int) array_sum(array_column($counts, $j)));
@@ -490,24 +439,25 @@ final class Model
     /**
      * R's check_assumption_homoskedasticity(): tests whether the noise has the same variance everywhere. breusch_pagan sees a variance that changes linearly
      * with the predictors, white one that changes with the mean, and bart, a permutation test of a BART model of the squared residuals, one that depends on
-     * the predictors in any way. The result has R's plot, the residuals against the fitted values. If a test rejects, a model with
+     * the predictors in any way. The result has R's plot, the tested residuals against their fitted values. If a test rejects, a model with
      * ExtendedOptions::$heteroskedastic may give better intervals. Only for a regression that was fitted in this script.
      *
      * @param DataTable $training the data the model was fitted to
      * @param list<string> $tests R's names of the tests to run; empty: all three
-     * @param int $numFolds 0 for the in-sample residuals (R's default); else the residuals are the out-of-fold ones of so many folds (R's residuals =
-     *     "out_of_fold", k_folds), with which the tests reject too often
+     * @param string $residuals the residuals to test: 'in_sample', or 'out_of_fold' for those of models of $kFolds folds, with which the tests reject too often
+     * @param int $kFolds the number of folds of the out-of-fold residuals
      * @param int $numPermutations of the test bart: the number of permuted fits
      * @param int $numTrees of the test bart: the number of trees of its models
      * @param ?int $seed the seed of the folds and of the test bart; null for a fresh one
      * @param string $heteroPlot what the residuals are drawn against: 'yhats', the fitted values, or 'ys', the response
      * @param bool $plot whether the result has the figure
-     * @param ?callable(float): mixed $progress as for fit()
+     * @param ?callable(float): mixed $progress as for Bart::bartMachine()
      */
     public function checkAssumptionHomoskedasticity(
         DataTable $training,
         array $tests = [],
-        int $numFolds = 0,
+        string $residuals = 'in_sample',
+        int $kFolds = 5,
         int $numPermutations = 50,
         int $numTrees = 20,
         ?int $seed = null,
@@ -520,6 +470,13 @@ final class Model
         if (!in_array($heteroPlot, ['yhats', 'ys'], true)) {
             throw new \InvalidArgumentException("heteroPlot must be 'yhats' or 'ys', not '$heteroPlot'");
         }
+        if (!in_array($residuals, ['in_sample', 'out_of_fold'], true)) {
+            throw new \InvalidArgumentException("residuals must be 'in_sample' or 'out_of_fold', not '$residuals'");
+        }
+        if ($residuals === 'out_of_fold' && $kFolds < 2) {
+            throw new \InvalidArgumentException('kFolds must be at least 2');
+        }
+        $numFolds = $residuals === 'out_of_fold' ? $kFolds : 0;
         $model = $this->handle();
         $ffi = $this->ffi;
         $codes = AssumptionChecks::codes($tests);
@@ -553,7 +510,7 @@ final class Model
      * @param int $bartPermutations the permuted fits of each BART test
      * @param int $numTrees the trees of the BART models of the residuals
      * @param ?int $seed the seed of the permutations and of the BART tests; null for a fresh one
-     * @param ?callable(float): mixed $progress as for fit()
+     * @param ?callable(float): mixed $progress as for Bart::bartMachine()
      */
     public function checkAssumptionIndependence(
         ?array $order = null,
@@ -624,7 +581,7 @@ final class Model
         return new Results($out);
     }
 
-    /** The number of rows of the training data of a model of fit(); 0 for a model that was loaded. */
+    /** The number of rows of the training data of a model built in this script; 0 for a model that was loaded. */
     public function numRows(): int
     {
         return $this->ffi->bart_num_rows($this->handle());
@@ -646,7 +603,7 @@ final class Model
      * @param ?list<int> $rows the training rows to check instead, counted from 0
      * @param int $maxRowsShown the most flagged rows that the text lists
      */
-    public function convergenceDiagnostics(
+    public function bartMachineConvergenceDiagnostics(
         ?DataTable $training = null,
         int $numRows = 50,
         ?array $rows = null,
@@ -666,7 +623,7 @@ final class Model
     }
 
     /**
-     * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the node column of nodeTable()), from 0
+     * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the node column of extractRawNodeData()), from 0
      * for the root.
      *
      * @return list<int> rows x numDraws x numTrees numbers: that of row i, draw g and tree m at i + rows * (g + numDraws * m)
@@ -689,7 +646,7 @@ final class Model
      * @return string nStar x numDraws x numTrees x n bytes, chr(1) or chr(0): that of row s of the new data, draw g, tree m and training row i at
      *     s + nStar * (g + numDraws * (m + numTrees * i))
      */
-    public function sameLeaf(DataTable $training, ?DataTable $newData = null): string
+    public function nodePredictionTrainingDataIndices(DataTable $training, ?DataTable $newData = null): string
     {
         $model = $this->handle();
         $ffi = $this->ffi;
@@ -704,36 +661,25 @@ final class Model
 
     /**
      * R's get_projection_weights(): for each row of new data, the weight of each training row in its prediction, averaged over the draws (the sum
-     * over the trees of 1 / (numTrees x the training rows in the leaf) for the training rows in the leaf).
-     *
-     * @param ?DataTable $newData other rows with the model's columns, or null for the training rows
-     * @return Matrix a row per row of the new data and a column per training row
-     */
-    public function projectionWeights(DataTable $training, ?DataTable $newData = null, int $numThreads = 1): Matrix
-    {
-        $threads = Native::threads($numThreads);
-        return $this->weights($training, $newData, fn (CData $model, CData $table, ?CData $other, CData $out): int =>
-            $this->ffi->bart_projection_weights($model, $table, $other, $threads, $out));
-    }
-
-    /**
-     * R's get_projection_weights(regression_kludge = TRUE): projectionWeights() times the slope of the least-squares line of the predictions at the new
-     * data on the averages of the response with these weights. Regression only.
+     * over the trees of 1 / (numTrees x the training rows in the leaf) for the training rows in the leaf). With $y they are R's with regression_kludge = TRUE: times the slope of the least-squares line of the
+     * predictions at the new data on the averages of the response with these weights.
      *
      * @param DataTable $training the data the model was fitted to
-     * @param list<int|float> $y their response
+     * @param ?list<int|float> $y their response, to scale the weights (regression only), or null
      * @param ?DataTable $newData other rows with the model's columns, or null for the training rows
      * @return Matrix a row per row of the new data and a column per training row
      */
-    public function scaledProjectionWeights(DataTable $training, array $y, ?DataTable $newData = null, int $numThreads = 1): Matrix
+    public function getProjectionWeights(DataTable $training, ?array $y = null, ?DataTable $newData = null, int $numThreads = 1): Matrix
     {
-        if (count($y) !== $training->rows) {
+        if ($y !== null && count($y) !== $training->rows) {
             throw new \InvalidArgumentException('y has ' . count($y) . " values, the training data {$training->rows} rows");
         }
-        $response = Native::doubles(array_values($y));
+        $response = $y === null ? null : Native::doubles(array_values($y));
         $threads = Native::threads($numThreads);
         return $this->weights($training, $newData, fn (CData $model, CData $table, ?CData $other, CData $out): int =>
-            $this->ffi->bart_scaled_projection_weights($model, $table, $response, $other, $threads, $out));
+            $response === null
+            ? $this->ffi->bart_projection_weights($model, $table, $other, $threads, $out)
+            : $this->ffi->bart_scaled_projection_weights($model, $table, $response, $other, $threads, $out));
     }
 
     /** @param callable(CData, CData, ?CData, CData): int $call gets the model, the training table, that of the new data and where the result goes */
@@ -759,14 +705,14 @@ final class Model
      * from 0 at the root.
      *
      * @param ?DataTable $training the data the model was fitted to, or null (no numbers of records, no posterior moments)
-     * @param int $draw the posterior draw, from 0
+     * @param int $g the posterior draw, from 0 (R's g counts from 1)
      */
-    public function nodeTable(?DataTable $training, int $draw): Results
+    public function extractRawNodeData(?DataTable $training, int $g): Results
     {
         $model = $this->handle();
         $ffi = $this->ffi;
         $out = $ffi->new('bart_results*');
-        $run = static fn (?CData $table) => Native::check($ffi->bart_node_table($model, $table, $draw, FFI::addr($out)));
+        $run = static fn (?CData $table) => Native::check($ffi->bart_node_table($model, $table, $g, FFI::addr($out)));
         $training === null ? $run(null) : $training->use($run);
         return new Results($out);
     }
@@ -800,7 +746,7 @@ final class Model
 
     /**
      * The number of iterations of each chain, the burn-in included, or 0 if the model does not have the record of its sampler: it has it only in
-     * the script that built it, not after load() or unserialize().
+     * the script that built it, not after Bart::bartMachineLoad() or unserialize().
      */
     public function numIterations(): int
     {

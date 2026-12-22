@@ -26,7 +26,7 @@ final class Bart
      *
      * @return array<string, string>
      */
-    public static function buildInfo(): array
+    public static function bartMachineBuildInfo(): array
     {
         $info = [];
         foreach (explode("\n", trim(Native::textOf(static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_build_info($buffer, $size)))) as $line) {
@@ -37,7 +37,7 @@ final class Bart
     }
 
     /**
-     * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (Model::sigsqs()): a plain sum in order,
+     * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (Model::getSigsqs()): a plain sum in order,
      * divided once by the count (the engine's reduction, the same bits as R on every platform).
      *
      * @param list<int|float> $values
@@ -48,14 +48,14 @@ final class Bart
     }
 
     /**
-     * More models of the same data with the same settings, with other trees: with the model that Model::fit() builds from these data and settings
+     * More models of the same data with the same settings, with other trees: with the model that bartMachine() builds from these data and settings
      * first, they are R's bartMachineArr(model, R = $numModels + 1), to the last bit (their seeds follow from the settings' seed). Average their
-     * predictions with averagePrediction().
+     * predictions with predictBartMachineArr().
      *
-     * @param Response|array<int|float> $response as for Model::fit()
+     * @param Response|array<int|float> $response as for bartMachine()
      * @param ?Options $options the settings; null for the defaults
      * @param int $numModels how many more models: 9 by default, which with the model itself are R's default of 10
-     * @param ?callable(float): mixed $progress as for Model::fit()
+     * @param ?callable(float): mixed $progress as for bartMachine()
      * @return list<Model>
      */
     public static function replicates(DataTable $data, Response|array $response, ?Options $options = null, int $numModels = 9, int $numThreads = 1,
@@ -80,15 +80,16 @@ final class Bart
 
     /**
      * R's bartMachineArr: the model of these data and settings and $numModels - 1 more with other trees, to the last bit R's
-     * bartMachineArr(bartMachine(...), R = $numModels). Average their predictions with averagePrediction(). With a model already built,
+     * bartMachineArr(bartMachine(...), R = $numModels). Average their predictions with predictBartMachineArr(). With a model already built,
      * replicates() gives the others.
      *
-     * @param Response|array<int|float> $response as for Model::fit()
+     * @param Response|array<int|float> $response as for bartMachine()
      * @return list<Model>
      */
-    public static function modelArray(DataTable $data, Response|array $response, ?Options $options = null, int $numModels = 10, int $numThreads = 1): array
+    public static function bartMachineArr(DataTable $data, Response|array $response, ?Options $options = null, int $numModels = 10, int $numThreads = 1): array
     {
-        return [Model::fit($data, $response, $options, $numThreads), ...self::replicates($data, $response, $options, $numModels - 1, $numThreads)];
+        $others = self::replicates($data, $response, $options, $numModels - 1, $numThreads); // it refuses three or more classes
+        return [self::bartMachine($data, $response, $options, $numThreads), ...$others];
     }
 
     /**
@@ -98,7 +99,7 @@ final class Bart
      * @param list<Model> $models models with the same columns, all for regression or all for classification
      * @return list<float> a value per row
      */
-    public static function averagePrediction(array $models, DataTable $data, int $numThreads = 1, ?float $timeLimit = null): array
+    public static function predictBartMachineArr(array $models, DataTable $data, int $numThreads = 1, ?float $timeLimit = null): array
     {
         if ($models === []) {
             throw new \InvalidArgumentException('there are no models to average');
@@ -141,15 +142,15 @@ final class Bart
      *
      * @param list<int|float> $y 1 for the class whose probability is given (R's first level, the target), 0 for the other
      * @param list<int|float> $probability the probability of that class per row
-     * @param float $probRule the class is predicted where its probability is above this (R's prob_rule_class)
+     * @param float $probRuleClass the class is predicted where its probability is above this (R's prob_rule_class)
      */
-    public static function classificationErrors(array $y, array $probability, float $probRule = 0.5): ClassificationErrors
+    public static function classificationErrors(array $y, array $probability, float $probRuleClass = 0.5): ClassificationErrors
     {
         [$ys, $ps] = self::pair($y, $probability);
         $ffi = Library::ffi();
         $counts = $ffi->new('int32_t[4]');
         $out = $ffi->new('double[3]');
-        Native::check($ffi->bart_classification_errors($ys, $ps, count($y), $probRule, $counts, $out));
+        Native::check($ffi->bart_classification_errors($ys, $ps, count($y), $probRuleClass, $counts, $out));
         return new ClassificationErrors([[$counts[0], $counts[1]], [$counts[2], $counts[3]]], $out[0], $out[1], $out[2]);
     }
 
@@ -163,28 +164,18 @@ final class Bart
     }
 
     /**
-     * Reads a model file of any kind: a Model for regression and classification, a WrapperModel for the models built on the fits, a
-     * MulticlassModel for three or more classes, an ExtendedModel for those with more than trees, a BcfModel for causal forests.
+     * R's bartMachine(): builds a model, a Model for numbers (regression) and for two classes (classification), a MulticlassModel with the default method for
+     * more classes; bartMachineMulticlass() takes the other methods.
      *
-     * @param string $file a file that a package of bartMachine (any language, or R's bart_machine_save()) wrote
-     */
-    public static function load(string $file): Model|WrapperModel|MulticlassModel|ExtendedModel|BcfModel
-    {
-        $bytes = @file_get_contents($file);
-        if ($bytes === false) {
-            throw new BartException("cannot read the file $file");
-        }
-        return self::fromBytes($bytes);
-    }
-
-    /**
-     * Builds a model as R's bartMachine() does: regression for numbers, classification for two classes, a MulticlassModel for more.
-     *
-     * @param Response|array<int|float> $response as for Model::fit()
-     * @param ?callable(float): mixed $progress as for Model::fit()
+     * @param Response|array<int|float> $response what to predict, one value per row: numbers, or Response::classes()
+     * @param ?Options $options null: the defaults
+     * @param int $numThreads the most threads the engine uses
+     * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call. See
+     *     docs/stopping.md before using it on a web server.
+     * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
      */
-    public static function fit(
+    public static function bartMachine(
         DataTable $data,
         Response|array $response,
         ?Options $options = null,
@@ -194,22 +185,27 @@ final class Bart
         bool $verbose = false,
     ): Model|MulticlassModel {
         $response = self::response($response);
-        return $response->isMulticlass()
-            ? MulticlassModel::fit($data, $response, $options, null, $numThreads, $progress, $timeLimit, $verbose)
-            : Model::fit($data, $response, $options, $numThreads, $progress, $timeLimit, $verbose);
+        if ($response->isMulticlass()) {
+            return self::bartMachineMulticlass($data, $response, $options, null, $numThreads, $progress, $timeLimit, $verbose);
+        }
+        $out = Library::ffi()->new('bart_model*');
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)),
+            static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $response, $verbose));
+        return Model::of($out, $response->labels);
     }
 
     /**
-     * R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a Model for numbers or two classes, a
-     * MulticlassModel (with the default method) for more classes. Model::fitCv() and MulticlassModel::fitCv() do the same for one kind.
+     * R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one, of the class that
+     * bartMachine() chooses.
      *
-     * @param Response|array<int|float> $response as for Model::fit()
+     * @param Response|array<int|float> $response as for bartMachine()
      * @param ?Options $options the settings that the cross-validation does not choose; null: the defaults
      * @param ?CvOptions $cvOptions the settings to try, the folds, the loss and the search; null: the defaults
-     * @param ?callable(float): mixed $progress as for Model::fit()
+     * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
      */
-    public static function fitCv(
+    public static function bartMachineCV(
         DataTable $data,
         Response|array $response,
         ?Options $options = null,
@@ -220,16 +216,387 @@ final class Bart
         bool $verbose = false,
     ): CvFit {
         $response = self::response($response);
-        return $response->isMulticlass()
-            ? MulticlassModel::fitCv($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose)
-            : Model::fitCv($data, $response, $options, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
+        if ($response->isMulticlass()) {
+            return self::bartMachineMulticlassCV($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
+        }
+        $ffi = Library::ffi();
+        [$cv, $keep] = ($cvOptions ?? new CvOptions())->forCall($data->rows);
+        $out = $ffi->new('bart_model*');
+        $stats = $ffi->new('bart_results*');
+        $say = static fn (CData $o, ?CData $found) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
+            $ffi->bart_cv_messages(FFI::addr($o), FFI::addr($cv), $found, $buffer, $size));
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_fit_cv($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null, FFI::addr($out), FFI::addr($stats)),
+            static fn (CData $table, CData $o) => $say($o, null));
+        try {
+            $model = Model::of($out, $response->labels);
+            [$o, $keepToo] = ($options ?? new Options())->forCall($data, $response->isClassification());
+            $say($o, $stats);
+        } finally {
+            $results = new Results($stats);
+        }
+        unset($keep, $keepToo);
+        $fit = CvFit::of($model, $results);
+        if ($verbose) { // R's order: the settings, the chosen one, the messages of its model
+            [$best, $keep] = ($options ?? new Options())->withBest($fit->cvStats, !$response->isClassification())->forCall($data, $response->isClassification());
+            $data->use(static fn (CData $table) => self::printFitMessages($table, $best, $response, true));
+            unset($keep);
+        }
+        return $fit;
     }
 
-    /** Reads a model of any kind from the content of its file. */
-    public static function fromBytes(string $bytes): Model|WrapperModel|MulticlassModel|ExtendedModel|BcfModel
+    private static function printFitMessages(CData $table, CData $o, Response $response, bool $verbose): void
     {
-        return match (self::kindOf($bytes)) {
-            ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes),
+        Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
+            Library::ffi()->bart_fit_messages($table, FFI::addr($o), $response->labels[1] ?? null, (int) $response->integers, $buffer, $size));
+    }
+
+    /**
+     * Builds a model of three or more classes, by the method of the options.
+     *
+     * @param Response|array<string|int|bool> $response Response::classes() of three or more classes, or the class of every row
+     * @param ?Options $options the settings of the fits; null: the defaults
+     * @param ?MulticlassOptions $multiclassOptions the method and its settings; null: the defaults
+     * @param ?callable(float): mixed $progress as for bartMachine()
+     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     */
+    public static function bartMachineMulticlass(
+        DataTable $data,
+        Response|array $response,
+        ?Options $options = null,
+        ?MulticlassOptions $multiclassOptions = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): MulticlassModel {
+        $out = Library::ffi()->new('bart_multiclass*');
+        MulticlassModel::build($data, $response, $options, $multiclassOptions, static function (FFI $ffi, CData $table, CData $y, CData $labels, int $numClasses,
+            CData $o, CData $m) use ($out, $numThreads, $progress, $timeLimit, $verbose): void {
+            Native::message($verbose, static fn (?CData $buffer, CData $size): int => $ffi->bart_multiclass_fit_messages($numClasses, $m, $buffer, $size));
+            Native::run(static fn (?CData $callback): int => $ffi->bart_fit_multiclass($table, $y, $labels, $numClasses, $o, $m, Native::threads($numThreads),
+                $callback, null, FFI::addr($out)), $progress, $timeLimit);
+        });
+        return MulticlassModel::of($out);
+    }
+
+    /**
+     * R's bartMachineCV() for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds the model of
+     * all rows with the best one. The other values of CvOptions and the searches are for regression and two classes. The models of the folds have the
+     * settings of the model that is then built, so k is fixed unless sampleK is true.
+     *
+     * @param Response|array<string|int|bool> $response as for bartMachineMulticlass()
+     * @param ?Options $options the settings that the cross-validation does not choose; null: the defaults
+     * @param ?MulticlassOptions $multiclassOptions the method and its settings; null: the defaults
+     * @param ?CvOptions $cvOptions the settings to try, the folds and the loss; null: the defaults
+     * @param ?callable(float): mixed $progress as for bartMachine()
+     * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
+     */
+    public static function bartMachineMulticlassCV(
+        DataTable $data,
+        Response|array $response,
+        ?Options $options = null,
+        ?MulticlassOptions $multiclassOptions = null,
+        ?CvOptions $cvOptions = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): CvFit {
+        $result = null;
+        MulticlassModel::build($data, $response, $options, $multiclassOptions, static function (FFI $ffi, CData $table, CData $y, CData $labels, int $numClasses,
+            CData $o, CData $m) use ($data, $cvOptions, $numThreads, $progress, $timeLimit, $verbose, &$result): void {
+            [$cv, $keep] = ($cvOptions ?? new CvOptions())->forCall($data->rows);
+            $out = $ffi->new('bart_multiclass*');
+            $stats = $ffi->new('bart_results*');
+            $say = static fn (?CData $found) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
+                $ffi->bart_multiclass_cv_messages($o, $m, FFI::addr($cv), $found, $buffer, $size));
+            $say(null);
+            Native::run(static fn (?CData $callback): int => $ffi->bart_fit_multiclass_cv($table, $y, $labels, $numClasses, $o, $m, FFI::addr($cv),
+                Native::threads($numThreads), $callback, null, FFI::addr($out), FFI::addr($stats)), $progress, $timeLimit);
+            try {
+                $model = MulticlassModel::of($out);
+                $say($stats);
+                Native::message($verbose, static fn (?CData $buffer, CData $size): int => $ffi->bart_multiclass_fit_messages($numClasses, $m, $buffer, $size));
+            } finally {
+                $results = new Results($stats);
+            }
+            unset($keep);
+            $result = CvFit::of($model, $results);
+        });
+        return $result;
+    }
+
+    /**
+     * Builds a model of numbers or two classes with at least one of the parts of ExtendedOptions.
+     *
+     * @param DataTable $data the predictors, with the linear covariates and the groups among them
+     * @param Response|array<int|float> $response as for bartMachine()
+     * @param ?Options $options the settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null: the
+     *     defaults
+     * @param ExtendedOptions $extendedOptions the parts
+     * @param ?callable(float): mixed $progress as for bartMachine()
+     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     */
+    public static function bartMachineExtended(
+        DataTable $data,
+        Response|array $response,
+        ?Options $options,
+        ExtendedOptions $extendedOptions,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): ExtendedModel {
+        $response = self::response($response);
+        $labels = $response->labels;
+        [$names, $texts] = DataTable::texts($labels === null ? [] : [$labels[1], $labels[0]]);
+        [$e, $keep] = $extendedOptions->forCall($labels === null ? $response->values : null, $data->rows);
+        $out = Library::ffi()->new('bart_extended*');
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_fit_extended($table, $y, $labels === null ? null : $names, FFI::addr($o), FFI::addr($e), Native::threads($numThreads), $callback, null,
+                FFI::addr($out)), static fn (CData $table, CData $o) => self::printExtendedFitMessages($table, $o, $e, false, $labels[1] ?? null, $response->integers, $verbose));
+        unset($keep, $texts);
+        return ExtendedModel::of($out);
+    }
+
+    /**
+     * Builds a model of an ordinal response, as R's bartMachine() with an ordered factor: a cumulative probit or cloglog model of the level.
+     *
+     * @param array<string|int> $response the label of every row
+     * @param list<string|int> $labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param ?Options $options the settings of the trees and the sampler; null: the defaults
+     * @param ?ExtendedOptions $extendedOptions the link, and a linear part or random intercepts, if any; null: the probit link and neither
+     * @param ?callable(float): mixed $progress as for bartMachine()
+     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     */
+    public static function bartMachineOrdinal(
+        DataTable $data,
+        array $response,
+        array $labels,
+        ?Options $options = null,
+        ?ExtendedOptions $extendedOptions = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): ExtendedModel {
+        if (count($response) !== $data->rows) {
+            throw new \InvalidArgumentException('the response has ' . count($response) . " values, the data {$data->rows} rows");
+        }
+        $labels = array_map(static fn (string|int $l): string => Native::text((string) $l, 'a label'), array_values($labels));
+        $levels = [];
+        foreach ($response as $v) {
+            $at = array_search((string) $v, $labels, true);
+            $levels[] = $at === false ? throw new \InvalidArgumentException("\"$v\" is not one of the labels") : $at;
+        }
+        $ffi = Library::ffi();
+        $level = Native::ints($levels);
+        [$names, $texts] = DataTable::texts($labels);
+        [$o, $keep] = ($options ?? new Options())->forCall($data, false);
+        [$e, $keepToo] = ($extendedOptions ?? new ExtendedOptions())->forCall(null, $data->rows);
+        $out = $ffi->new('bart_extended*');
+        $data->use(static function (CData $table) use ($ffi, $level, $names, $labels, $o, $e, $numThreads, $out, $progress, $timeLimit, $verbose): void {
+            self::printExtendedFitMessages($table, $o, $e, true, null, false, $verbose);
+            Native::run(static fn (?CData $callback): int => $ffi->bart_fit_ordinal($table, $level, $names, count($labels), FFI::addr($o), FFI::addr($e),
+                Native::threads($numThreads), $callback, null, FFI::addr($out)), $progress, $timeLimit);
+        });
+        unset($keep, $keepToo, $texts);
+        return ExtendedModel::of($out);
+    }
+
+    private static function printExtendedFitMessages(CData $table, CData $o, CData $e, bool $ordinal, ?string $target, bool $integers, bool $verbose): void
+    {
+        Native::message($verbose, static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_extended_fit_messages($table, FFI::addr($o), FFI::addr($e),
+            (int) $ordinal, $target, (int) $integers, $buffer, $size));
+    }
+
+    /**
+     * Causal effects of a binary treatment on a response (R's bart_machine_causal()): BART models of the outcome and, by default, of the propensity
+     * score; the conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
+     *
+     * @param array<int|float> $treatment 0 or 1 per row
+     * @param array<int|float> $y the response
+     * @param ?Options $options the settings of the fits (classification is not one of them); null: the defaults
+     * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call
+     * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
+     * @param bool $verbose has no effect: as in R, these models print nothing when they are built
+     */
+    public static function bartMachineCausal(DataTable $covariates, array $treatment, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+    {
+        if (count($treatment) !== count($y)) {
+            throw new \InvalidArgumentException('the treatment has ' . count($treatment) . ' values, the response ' . count($y));
+        }
+        $z = Native::doubles(array_values($treatment));
+        $ys = Native::doubles(array_values($y));
+        $wrapperOptions ??= new WrapperOptions();
+        $added = $wrapperOptions->propensity === WrapperOptions::PROPENSITY_NONE ? ['treatment'] : ['treatment', 'propensity_score'];
+        return WrapperModel::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, $added,
+            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
+                $ffi->bart_fit_causal($table, $z, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
+    }
+
+    /**
+     * Survival (R's bart_machine_survival()): a discrete-time BART model of the hazard on a grid of times.
+     *
+     * @param array<int|float> $time the positive time of every row
+     * @param array<int> $event 1 for an event, 0 for censoring, per row
+     * @param ?callable(float): mixed $progress as for bartMachineCausal()
+     * @param bool $verbose as for bartMachineCausal()
+     */
+    public static function bartMachineSurvival(DataTable $covariates, array $time, array $event, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+    {
+        foreach ($event as $e) {
+            if ($e !== 0 && $e !== 1) {
+                throw new \InvalidArgumentException('the events of survival are 0 (censored) or 1; use bartMachineCompetingRisks() for more types');
+            }
+        }
+        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit);
+    }
+
+    /**
+     * Competing risks (R's bart_machine_competing_risks()): a discrete-time BART model of the cause-specific hazards on a grid of times.
+     *
+     * @param array<int|float> $time the positive time of every row
+     * @param array<int> $event the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
+     * @param ?callable(float): mixed $progress as for bartMachineCausal()
+     * @param bool $verbose as for bartMachineCausal()
+     */
+    public static function bartMachineCompetingRisks(DataTable $covariates, array $time, array $event, ?Options $options = null,
+        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+    {
+        if ($event === [] || max($event) < 2) {
+            throw new \InvalidArgumentException('competing risks need at least two types of event (codes 1, 2, ...); use bartMachineSurvival() for one');
+        }
+        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit);
+    }
+
+    /**
+     * Recurrent events (R's bart_machine_recurrent()): a BART model of the intensity of events given the history of each subject.
+     *
+     * @param array<array<int|float>> $eventTimes the times of the events of every subject (a row of the covariates), increasing and not after its
+     *     end time; an empty array for none
+     * @param array<int|float> $endTime the end of the observation of every subject
+     * @param ?callable(float): mixed $progress as for bartMachineCausal()
+     * @param bool $verbose as for bartMachineCausal()
+     */
+    public static function bartMachineRecurrent(DataTable $covariates, array $eventTimes, array $endTime, ?Options $options = null,
+        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+    {
+        if (count($eventTimes) !== count($endTime)) {
+            throw new \InvalidArgumentException('there are ' . count($eventTimes) . ' histories and ' . count($endTime) . ' end times');
+        }
+        [$offsets, $times] = WrapperModel::histories($eventTimes);
+        $end = Native::doubles(array_values($endTime));
+        return WrapperModel::build($covariates, count($endTime), $options, $wrapperOptions, $progress, $timeLimit, ['time', 'num_previous', 'time_since'],
+            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
+                $ffi->bart_fit_recurrent($table, $offsets, $times, $end, $o, $w, Native::threads($numThreads), $callback, null, $out));
+    }
+
+    /**
+     * A hurdle model (R's bart_machine_hurdle()) of a response that is zero or positive: a BART model of whether it is zero and one of its positive
+     * values.
+     *
+     * @param array<int|float> $y the response, not negative, with zeros and at least 5 positive values
+     * @param ?callable(float): mixed $progress as for bartMachineCausal()
+     * @param bool $verbose as for bartMachineCausal()
+     */
+    public static function bartMachineHurdle(DataTable $covariates, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+    {
+        $ys = Native::doubles(array_values($y));
+        return WrapperModel::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, [],
+            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
+                $ffi->bart_fit_hurdle($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
+    }
+
+    private static function fitEvents(DataTable $covariates, array $time, array $event, ?Options $options, ?WrapperOptions $wrapperOptions,
+        int $numThreads, ?callable $progress, ?float $timeLimit): WrapperModel
+    {
+        if (count($time) !== count($event)) {
+            throw new \InvalidArgumentException('the times have ' . count($time) . ' values, the events ' . count($event));
+        }
+        foreach ($event as $e) {
+            if (!is_int($e)) {
+                throw new \InvalidArgumentException('the events must be integers');
+            }
+        }
+        $t = Native::doubles(array_values($time));
+        $e = Native::ints(array_values($event));
+        return WrapperModel::build($covariates, count($time), $options, $wrapperOptions, $progress, $timeLimit, ['time'],
+            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
+                $ffi->bart_fit_events($table, $t, $e, $o, $w, Native::threads($numThreads), $callback, null, $out));
+    }
+
+    /**
+     * R's bart_machine_bcf(): builds a Bayesian causal forest.
+     *
+     * @param DataTable $covariates the covariates, without missing values and without a column named "propensity"
+     * @param array<int|float> $treatment 0 or 1 per row, both present
+     * @param array<int|float> $y the response
+     * @param ?Options $options the settings of the forest of mu and of the sampler; null: BcfModel::defaultOptions(), from which others should start
+     * @param ?BcfOptions $bcfOptions the settings of the forest of the effect, the propensity scores and the average effects; null: the defaults
+     * @param ?callable(float): mixed $progress as for bartMachine()
+     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     */
+    public static function bartMachineBcf(
+        DataTable $covariates,
+        array $treatment,
+        array $y,
+        ?Options $options = null,
+        ?BcfOptions $bcfOptions = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): BcfModel {
+        if (count($treatment) !== count($y)) {
+            throw new \InvalidArgumentException('the treatment has ' . count($treatment) . ' values, the response ' . count($y));
+        }
+        $z = Native::doubles(array_values($treatment));
+        [$b, $keep] = ($bcfOptions ?? new BcfOptions())->forCall($covariates->rows);
+        $out = Library::ffi()->new('bart_bcf*');
+        self::build($covariates, Response::numeric($y), $options ?? BcfModel::defaultOptions(), $progress, $timeLimit,
+            static fn (FFI $ffi, CData $table, CData $response, CData $o, ?CData $callback): int =>
+                $ffi->bart_fit_bcf($table, $z, $response, FFI::addr($o), FFI::addr($b), Native::threads($numThreads), $callback, null, FFI::addr($out)),
+            static fn () => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
+                Library::ffi()->bart_bcf_fit_messages(FFI::addr($b), $buffer, $size)));
+        unset($keep);
+        return BcfModel::of($out);
+    }
+
+    /**
+     * R's bart_machine_load(): reads a model file of any kind: a Model for regression and classification, a WrapperModel for the models built on the fits, a
+     * MulticlassModel for three or more classes, an ExtendedModel for those with more than trees, a BcfModel for causal forests.
+     *
+     * @param string $file a file that a package of bartMachine (any language, or R's bart_machine_save()) wrote
+     * @param ?array{string, string} $classLabels the names of the classes of a classification Model, which its file does not hold: the other class and the one
+     *     whose probability is predicted
+     */
+    public static function bartMachineLoad(string $file, ?array $classLabels = null): Model|WrapperModel|MulticlassModel|ExtendedModel|BcfModel
+    {
+        $bytes = @file_get_contents($file);
+        if ($bytes === false) {
+            throw new BartException("cannot read the file $file");
+        }
+        return self::fromBytes($bytes, $classLabels);
+    }
+
+    /**
+     * Reads a model of any kind from the content of its file.
+     *
+     * @param ?array{string, string} $classLabels as for bartMachineLoad()
+     */
+    public static function fromBytes(string $bytes, ?array $classLabels = null): Model|WrapperModel|MulticlassModel|ExtendedModel|BcfModel
+    {
+        $kind = self::kindOf($bytes);
+        if ($classLabels !== null && $kind !== ModelKind::Regression && $kind !== ModelKind::Classification) {
+            throw new \InvalidArgumentException('classLabels are for a model of two classes; the file of a model of kind ' . $kind->label() . ' holds its own');
+        }
+        return match ($kind) {
+            ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes, $classLabels),
             ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit => MulticlassModel::fromBytes($bytes),
             ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored =>
                 ExtendedModel::fromBytes($bytes),
@@ -261,22 +628,23 @@ final class Bart
      *     the values to compare. In this order of the settings, the last one changes fastest. A list of such grids, which must all set the same
      *     settings, is their points in their order: points that differ only in nu and q share their models when they are in one grid (as in R's
      *     bartMachineCV), so R's default grid for regression, with the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is a list of three.
-     * @param int|list<int> $folds the number of random folds (with a seed, always the same ones), or the fold of every row, from 0 to the number of
-     *     folds - 1
-     * @param string $loss for classification, the error that $oosError has and $best minimizes: "brier", "log" or "misclassification"
-     * @param float $probRule the probability above which the positive class is predicted
+     * @param int $kFolds the number of random folds (with a seed, always the same ones)
+     * @param string $lossFunction for classification, the error that $oosError has and $best minimizes: "brier", "log" or "misclassification"
+     * @param float $probRuleClass the probability above which the positive class is predicted
+     * @param ?list<int> $foldsVec the fold of every row, from 0 to the number of folds - 1, in place of random ones
      */
-    public static function crossValidate(
+    public static function kFoldCv(
         DataTable $data,
         Response|array $response,
         Options $options,
         array $grid,
-        int|array $folds = 5,
+        int $kFolds = 5,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
-        string $loss = 'brier',
-        float $probRule = 0.5,
+        string $lossFunction = 'brier',
+        float $probRuleClass = 0.5,
+        ?array $foldsVec = null,
     ): CrossValidation {
         $response = self::response($response);
         $parts = $grid !== [] && array_is_list($grid) ? $grid : [$grid];
@@ -299,11 +667,11 @@ final class Bart
                 $g->$member = $ffi->cast($setting === 'numTrees' ? 'const int32_t*' : 'const double*', FFI::addr($array));
             }
         }
-        [$fold, $numFolds] = is_array($folds) ? Native::folds($folds, $data->rows) : [null, $folds];
-        $lossCode = CvOptions::lossCode($loss);
+        [$fold, $numFolds] = $foldsVec !== null ? Native::folds($foldsVec, $data->rows) : [null, $kFolds];
+        $lossCode = CvOptions::lossCode($lossFunction);
         $out = $ffi->new('bart_results*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRule, Native::threads($numThreads), $callback,
+            $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, Native::threads($numThreads), $callback,
                 null, FFI::addr($out)));
         unset($keep);
         return CrossValidation::of(new Results($out), $response->labels, array_map(static fn (array $point): Options => $options->with(...$point), $points));
@@ -340,20 +708,20 @@ final class Bart
     }
 
     /**
-     * Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
+     * R's cov_importance_test(): tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
      * together.
      *
      * @param Response|array<int|float> $response
-     * @param list<string> $columns the names of the columns to test; none for all of them, by permuting the response
+     * @param list<string> $covariates the names of the columns to test; none for all of them, by permuting the response
      * @param int $numPermutations the number of models of permuted data; the p-value is at least 1 / ($numPermutations + 1)
      * @param ?float $stopAlpha R's stop_alpha of cov_importance_test(): stop as soon as the p-value is above it whatever the remaining permutations
      *     give (the sequential p-value of Besag and Clifford 1991); the permuted fits are then those done. null: never stop
      */
-    public static function permutationTest(
+    public static function covImportanceTest(
         DataTable $data,
         Response|array $response,
         Options $options,
-        array $columns,
+        array $covariates,
         int $numPermutations,
         int $numThreads = 1,
         ?callable $progress = null,
@@ -365,17 +733,17 @@ final class Bart
             if ($stopAlpha !== null) {
                 throw new \InvalidArgumentException('a test for three or more classes has no early stop, as in R');
             }
-            return MulticlassModel::permutationTest($data, $response, $options, null, $columns, $numPermutations, $numThreads, $progress, $timeLimit);
+            return MulticlassModel::covImportanceTest($data, $response, $options, null, $covariates, $numPermutations, $numThreads, $progress, $timeLimit);
         }
         $ffi = Library::ffi();
         $stopAfter = self::permutationStopAfter($stopAlpha ?? NAN, $numPermutations);
-        $at = Native::ints(array_map($data->indexOf(...), array_values($columns)));
+        $at = Native::ints(array_map($data->indexOf(...), array_values($covariates)));
         $fit = $ffi->new('double');
         $p = $ffi->new('double');
         $done = $ffi->new('int32_t');
         $permuted = $ffi->new('double[' . max(1, $numPermutations) . ']');
         self::build($data, self::response($response), $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_permutation_test_ex($table, $y, FFI::addr($o), $at, count($columns), $numPermutations, $stopAfter, Native::threads($numThreads),
+            $ffi->bart_permutation_test_ex($table, $y, FFI::addr($o), $at, count($covariates), $numPermutations, $stopAfter, Native::threads($numThreads),
                 $callback, null, FFI::addr($fit), $permuted, FFI::addr($done), FFI::addr($p)));
         return new PermutationTest($fit->cdata, Native::readDoubles($permuted, $done->cdata), $p->cdata);
     }
@@ -393,7 +761,7 @@ final class Bart
     }
 
     /**
-     * The residuals of the least-squares regression of y on the model matrix of the data (modelMatrix() with the default settings), as R's
+     * The residuals of the least-squares regression of y on the model matrix of the data (dummifyData() with the default settings), as R's
      * linearity_test() computes them; NAN for rows with missing values, which the regression leaves out.
      *
      * @param list<int|float> $y the response
@@ -426,7 +794,7 @@ final class Bart
      * @param DataTable $data the predictors, without missing values
      * @param list<int|float> $y the response
      * @param ?float $stopAlpha R's stop_alpha: stop once the p-value is above it whatever the rest gives; null never to stop
-     * @param ?callable(float): mixed $progress as for Model::fit()
+     * @param ?callable(float): mixed $progress as for bartMachine()
      */
     public static function linearityTest(
         DataTable $data,
@@ -459,7 +827,7 @@ final class Bart
      *
      * @return Matrix a row per row of the data and a column per feature
      */
-    public static function modelMatrix(DataTable $data, ?Options $options = null): Matrix
+    public static function dummifyData(DataTable $data, ?Options $options = null): Matrix
     {
         $ffi = Library::ffi();
         $options ??= new Options();
@@ -496,7 +864,7 @@ final class Bart
      * @param float $alpha the level of the rules
      * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about too few permutations to select anything
      */
-    public static function selectVariables(
+    public static function varSelectionByPermute(
         DataTable $data,
         Response|array $response,
         Options $options,
@@ -531,46 +899,48 @@ final class Bart
     }
 
     /**
-     * R's var_selection_by_permute_cv(): which of the three rules of selectVariables() selects the features that predict best out of fold, and what this
+     * R's var_selection_by_permute_cv(): which of the three rules of varSelectionByPermute() selects the features that predict best out of fold, and what this
      * rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of burn-in, at least 100
      * samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number of threads.
      *
      * @param Response|array<int|float> $response
      * @param ?Options $options the settings of the models, except for the numbers of trees; null: the defaults
-     * @param int|list<int> $folds the number of random folds (with a seed, always the same ones), or the fold of every row, from 0
+     * @param int $kFolds the number of random folds (with a seed, always the same ones)
      * @param int $numReplicates the number of models whose shares of splits are averaged
      * @param int $numPermutations the number of models of a permuted response
      * @param int $numTrees the number of trees of the models that select
      * @param float $alpha the level of the rules
      * @param int $numTreesFinal the number of trees of the models that predict
-     * @param float $probRule classification: the probability above which the positive class is predicted
-     * @param bool $verbose as for selectVariables()
+     * @param float $probRuleClass classification: the probability above which the positive class is predicted
+     * @param bool $verbose as for varSelectionByPermute()
+     * @param ?list<int> $foldsVec the fold of every row, from 0 to the number of folds - 1, in place of random ones
      */
-    public static function selectVariablesCv(
+    public static function varSelectionByPermuteCv(
         DataTable $data,
         Response|array $response,
         ?Options $options = null,
-        int|array $folds = 5,
+        int $kFolds = 5,
         int $numReplicates = 5,
         int $numPermutations = 100,
         int $numTrees = 20,
         float $alpha = 0.05,
         int $numTreesFinal = 50,
-        float $probRule = 0.5,
+        float $probRuleClass = 0.5,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        ?array $foldsVec = null,
     ): VariableSelectionCv {
         $ffi = Library::ffi();
         $response = self::response($response);
         Native::warning($verbose, static fn (?CData $buffer, CData $size): int =>
             $ffi->bart_permutations_warning($numPermutations, $alpha, $buffer, $size));
-        [$fold, $numFolds] = is_array($folds) ? Native::folds($folds, $data->rows) : [null, $folds];
+        [$fold, $numFolds] = $foldsVec !== null ? Native::folds($foldsVec, $data->rows) : [null, $kFolds];
         $out = $ffi->new('bart_results*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
             $ffi->bart_select_variables_cv($table, $y, FFI::addr($o), $fold, $numFolds, $numReplicates, $numPermutations, $numTrees, $alpha, $numTreesFinal,
-                $probRule, Native::threads($numThreads), $callback, null, FFI::addr($out)));
+                $probRuleClass, Native::threads($numThreads), $callback, null, FFI::addr($out)));
         $r = (new Results($out))->shifted(-1, 'folds');
         $features = self::featureNames($data, $options, $response->isClassification());
         $flags = $r->matrix('chosen');
@@ -612,15 +982,15 @@ final class Bart
      * @param ?Options $options the settings of the models, except for the number of trees; null: the defaults
      * @param int $numReplicates the number of models
      * @param int $numTrees the number of trees of every model, in place of that of the options; the default is R's
-     * @param bool $countTrees whether to count the trees that use a feature instead of the splits on it
+     * @param CountType $type what to count: the splits on a feature or the trees that split on it
      */
-    public static function variableImportance(
+    public static function investigateVarImportance(
         DataTable $data,
         Response|array $response,
         ?Options $options = null,
         int $numReplicates = 5,
         int $numTrees = 20,
-        bool $countTrees = false,
+        CountType $type = CountType::Splits,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
@@ -631,7 +1001,7 @@ final class Bart
         $size = Native::size(max(1, $numReplicates), count($features));
         $out = Library::ffi()->new("double[$size]");
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_replicate_inclusion($table, $y, FFI::addr($o), $numReplicates, (int) $countTrees, Native::threads($numThreads), $callback, null, $out));
+            $ffi->bart_replicate_inclusion($table, $y, FFI::addr($o), $numReplicates, (int) ($type === CountType::Trees), Native::threads($numThreads), $callback, null, $out));
         return new VariableImportance($features, new Matrix($numReplicates, count($features), FFI::string($out, 8 * $numReplicates * count($features))));
     }
 
@@ -643,7 +1013,7 @@ final class Bart
      * @param int $numReplicates the number of models
      * @param int $numTrees the number of trees of every model, in place of that of the options; the default is R's
      */
-    public static function interactions(
+    public static function interactionInvestigator(
         DataTable $data,
         Response|array $response,
         ?Options $options = null,
@@ -670,7 +1040,7 @@ final class Bart
      *
      * @param Response|array<int|float> $response
      * @param ?Options $options the settings of the models, except for the number of trees; null: the defaults
-     * @param list<int> $treeCounts the numbers of trees to compare; the defaults of this and the others are R's
+     * @param list<int> $numTrees the numbers of trees to compare; the defaults of this and the others are R's
      * @param int $numReplicates the number of models of every size
      * @param bool $inSample whether the error is that on the training data; otherwise on rows held out at random
      * @param float $holdoutShare the share of the rows that is held out
@@ -680,7 +1050,7 @@ final class Bart
         DataTable $data,
         Response|array $response,
         ?Options $options = null,
-        array $treeCounts = [5, 10, 20, 30, 40, 50, 100, 150, 200],
+        array $numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200],
         int $numReplicates = 4,
         bool $inSample = false,
         float $holdoutShare = 0.3,
@@ -688,13 +1058,13 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
     ): Matrix {
-        $counts = Native::ints(array_values($treeCounts));
-        $size = Native::size(max(1, $numReplicates), max(1, count($treeCounts)));
+        $counts = Native::ints(array_values($numTrees));
+        $size = Native::size(max(1, $numReplicates), max(1, count($numTrees)));
         $out = Library::ffi()->new("double[$size]");
         self::build($data, self::response($response), $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_rmse_by_num_trees($table, $y, FFI::addr($o), $counts, count($treeCounts), $numReplicates, (int) $inSample, $holdoutShare,
+            $ffi->bart_rmse_by_num_trees($table, $y, FFI::addr($o), $counts, count($numTrees), $numReplicates, (int) $inSample, $holdoutShare,
                 Native::threads($numThreads), $callback, null, $out));
-        return new Matrix($numReplicates, count($treeCounts), FFI::string($out, 8 * $numReplicates * count($treeCounts)));
+        return new Matrix($numReplicates, count($numTrees), FFI::string($out, 8 * $numReplicates * count($numTrees)));
     }
 
     /**

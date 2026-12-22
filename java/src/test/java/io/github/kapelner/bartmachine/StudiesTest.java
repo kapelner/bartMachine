@@ -145,7 +145,7 @@ class StudiesTest {
     }
 
     private static CvOptions.Builder grid(boolean regression) {
-        CvOptions.Builder b = CvOptions.builder().numTreesCvs(5, 10).kCvs(2, 3).numFolds(3);
+        CvOptions.Builder b = CvOptions.builder().numTreesCvs(5, 10).kCvs(2, 3).kFolds(3);
         return regression ? b.nuQCvs(new double[] {3, 0.9}, new double[] {10, 0.75}) : b;
     }
 
@@ -164,7 +164,7 @@ class StudiesTest {
         Grid one = Grid.builder().k(2).build();
 
         for (int threads : new int[] {1, 3}) {
-            CrossValidation cv = Bart.crossValidate(r.data, r.response, r.options, one, 5, RunOptions.threads(threads));
+            CrossValidation cv = Bart.kFoldCv(r.data, r.response, r.options, one, 5, RunOptions.threads(threads));
             expected.all("k_fold.", name -> kFold(cv, name));
             assertEquals(0, cv.best());
             assertArrayEquals(regression ? cv.rmse() : cv.brierScore(), cv.oosError());
@@ -172,14 +172,14 @@ class StudiesTest {
             assertEquals(regression, cv.confusionMatrix() == null);
             assertEquals(!regression, cv.l1Err() == null && cv.rmse() == null);
         }
-        CrossValidation oneChain = Bart.crossValidate(r.data, r.response, r.options.toBuilder().numChains(0).build(), one, 5, RUN);
+        CrossValidation oneChain = Bart.kFoldCv(r.data, r.response, r.options.toBuilder().numChains(0).build(), one, 5, RUN);
         expected.all("k_fold_one_chain.", name -> kFold(oneChain, name));
-        CrossValidation given = Bart.crossValidate(r.data, r.response, r.options, one, oneChain.folds(), CvOptions.Loss.MISCLASSIFICATION, 0.5, RUN);
+        CrossValidation given = Bart.kFoldCv(r.data, r.response, r.options, one, oneChain.folds(), CvOptions.Loss.MISCLASSIFICATION, 0.5, RUN);
         assertArrayEquals(expected.numbers.get("k_fold.y_hat"), given.predictions().toArray());
         assertArrayEquals(regression ? given.rmse() : given.misclassificationError(), given.oosError(), 5e-4);
         if (!regression) {
             assertEquals(List.of("1", "0"), given.confusionMatrix().get(0).classes());
-            CrossValidation log = Bart.crossValidate(r.data, r.response, r.options, Grid.builder().k(1, 2, 5).build(), 5, CvOptions.Loss.LOG, 0.7, RUN);
+            CrossValidation log = Bart.kFoldCv(r.data, r.response, r.options, Grid.builder().k(1, 2, 5).build(), 5, CvOptions.Loss.LOG, 0.7, RUN);
             assertArrayEquals(log.logLoss(), log.oosError());
             assertEquals(3, log.confusionMatrix().size());
             assertEquals(Arrays.stream(log.logLoss()).min().getAsDouble(), log.logLoss()[log.best()]);
@@ -187,13 +187,13 @@ class StudiesTest {
 
         Map<String, CvOptions> cases = new LinkedHashMap<>();
         cases.put("cv", grid(regression).build());
-        cases.put("cv_more", more(regression).cvChainShare(0.5).loss(regression ? CvOptions.Loss.BRIER : CvOptions.Loss.LOG).build());
+        cases.put("cv_more", more(regression).cvChainShare(0.5).lossFunction(regression ? CvOptions.Loss.BRIER : CvOptions.Loss.LOG).build());
         cases.put("random", grid(regression).search(CvOptions.Search.RANDOM).searchBudget(6).build());
         cases.put("halving", grid(regression).search(CvOptions.Search.HALVING).searchBudget(6).build());
         cases.put("bayesopt", grid(regression).search(CvOptions.Search.BAYESOPT).searchBudget(6).build());
         for (Map.Entry<String, CvOptions> c : cases.entrySet()) {
             List<Double> shares = new ArrayList<>();
-            try (CvFit<BartModel> fit = BartModel.fitCv(r.data, r.response, r.options, c.getValue(), RUN.withProgress(shares::add))) {
+            try (CvFit<BartModel> fit = Bart.bartMachineCV(r.data, r.response, r.options, c.getValue(), RUN.withProgress(shares::add))) {
                 double[] prediction = fit.model().predict(first, 2);
                 expected.all(c.getKey() + ".", name -> ofFit(fit, prediction, name));
                 assertEquals(c.getKey().startsWith("cv"), fit.cvTrials() == null);
@@ -203,39 +203,39 @@ class StudiesTest {
             }
         }
 
-        VariableSelectionCv selection = Bart.selectVariablesCv(r.data, r.response, r.options, new SelectionCvOptions(3, null, 2, 39, 10, 0.05, 10, 0.5), RUN);
+        VariableSelectionCv selection = Bart.varSelectionByPermuteCv(r.data, r.response, r.options, new SelectionCvOptions(3, null, 2, 39, 10, 0.05, 10, 0.5), RUN);
         expected.same("selection.error_by_method", selection.errorByMethod().toArray());
         expected.same("selection.best_method", new double[] {selection.bestMethod().ordinal()});
         expected.same("selection.important_vars_cv", selection.importantVars().stream().mapToDouble(selection.featureNames()::indexOf).toArray());
         assertEquals(new HashSet<>(selection.chosen().get(selection.bestMethod())), new HashSet<>(selection.importantVars()));
         assertEquals(selection.featureNames().size(), selection.inclusion().length);
-        VariableSelectionCv again = Bart.selectVariablesCv(r.data, r.response, r.options,
-                new SelectionCvOptions(0, null, 2, 39, 10, 0.05, 10, 0.5).withFolds(selection.folds()), RUN);
+        VariableSelectionCv again = Bart.varSelectionByPermuteCv(r.data, r.response, r.options,
+                new SelectionCvOptions(0, null, 2, 39, 10, 0.05, 10, 0.5).withFoldsVec(selection.folds()), RUN);
         assertArrayEquals(selection.errorByMethod().toArray(), again.errorByMethod().toArray());
 
         try (BartModel model = r.fit(2)) {
-            expected.same("tree_counts", flat(model.splitCounts(true)));
-            assertArrayEquals(model.splitCounts(), model.splitCounts(false));
-            expected.same("tree_shares", model.inclusionProportions(true));
-            expected.same("split_shares", model.inclusionProportions());
+            expected.same("tree_counts", flat(model.getVarCountsOverChain(CountType.TREES)));
+            assertArrayEquals(model.getVarCountsOverChain(), model.getVarCountsOverChain(CountType.SPLITS));
+            expected.same("tree_shares", model.getVarPropsOverChain(CountType.TREES));
+            expected.same("split_shares", model.getVarPropsOverChain());
             expected.same("split_probs", model.splitProbabilities());
             expected.same("split_concentrations", model.splitConcentrations().toArray());
             if (regression) {
-                assertArrayEquals(expected.numbers.get("scaled_weights"), model.scaledProjectionWeights(r.data, r.response.values(), first, 2).toArray(), 1e-10);
+                assertArrayEquals(expected.numbers.get("scaled_weights"), model.getProjectionWeights(r.data, r.response.values(), first, 2).toArray(), 1e-10);
                 expected.left.remove("scaled_weights");
-                Matrix all = model.scaledProjectionWeights(r.data, r.response.values(), null, 1);
+                Matrix all = model.getProjectionWeights(r.data, r.response.values(), null, 1);
                 assertEquals(n, all.rows());
-                assertThrows(IllegalArgumentException.class, () -> model.scaledProjectionWeights(r.data, new double[3], first, 1));
+                assertThrows(IllegalArgumentException.class, () -> model.getProjectionWeights(r.data, new double[3], first, 1));
             } else {
-                assertMessage("regression", () -> model.scaledProjectionWeights(r.data, r.response.values(), first, 2));
+                assertMessage("regression", () -> model.getProjectionWeights(r.data, r.response.values(), first, 2));
             }
 
             DataTable three = DataTable.builder().numbers("x1", Arrays.copyOf(r.numbersOf("x1"), 3)).numbers("x2", Arrays.copyOf(r.numbersOf("x2"), 3))
                     .numbers("extra", new double[] {1, 2, 3}).factor("group", List.of("violet", "blue", "red")).build();
             RunOptions verbose = RUN.withVerbose(true);
-            List<Runnable> calls = new ArrayList<>(List.of(() -> model.predict(three, verbose), () -> model.posterior(three, verbose),
-                    () -> model.credibleIntervals(three, 0.95, verbose)));
-            calls.add(regression ? () -> model.predictionIntervals(three, 0.95, 0, verbose) : () -> model.classify(three, 0.5, verbose));
+            List<Runnable> calls = new ArrayList<>(List.of(() -> model.predict(three, verbose), () -> model.bartMachineGetPosterior(three, verbose),
+                    () -> model.calcCredibleIntervals(three, 0.95, verbose)));
+            calls.add(regression ? () -> model.calcPredictionIntervals(three, 0.95, 0, verbose) : () -> model.predictClass(three, 0.5, verbose));
             for (Runnable call : calls) {
                 String[] text = printed(call);
                 assertEquals("", text[0]);
@@ -248,10 +248,10 @@ class StudiesTest {
             try (BartModel loaded = BartModel.fromBytes(model.toBytes())) {
                 assertMessage("loaded", loaded::splitProbabilities);
                 assertMessage("loaded", loaded::splitConcentrations);
-                assertArrayEquals(model.splitCounts(true), loaded.splitCounts(true));
+                assertArrayEquals(model.getVarCountsOverChain(CountType.TREES), loaded.getVarCountsOverChain(CountType.TREES));
             }
         }
-        try (BartModel plain = BartModel.fit(r.data, r.response, r.options.toBuilder().sparse(false).build(), RUN)) {
+        try (BartModel plain = Bart.bartMachine(r.data, r.response, r.options.toBuilder().sparse(false).build(), RUN)) {
             assertMessage("sparse", plain::splitProbabilities);
         }
         assertEquals(Set.of(), expected.left);
@@ -263,34 +263,34 @@ class StudiesTest {
         Reference r = new Reference(kind);
         boolean regression = kind.equals("regression");
         RunOptions verbose = RUN.withVerbose(true);
-        String[] text = printed(() -> BartModel.fit(r.data, r.response, r.options, verbose).close());
+        String[] text = printed(() -> Bart.bartMachine(r.data, r.response, r.options, verbose).close());
         sameText(kind + ".fit", text[0]);
         assertEquals("", text[1]);
         BartOptions.Builder all = r.options.toBuilder().numTrees(7).dispersedStarts(true).thin(2).numCuts(20);
         BartOptions every = regression ? all.sigSqEst(2).build() : all.build();
-        sameText(kind + ".fit_all", printed(() -> Bart.fit(r.data, r.response, every, verbose).close())[0]);
+        sameText(kind + ".fit_all", printed(() -> Bart.bartMachineClasses(r.data, r.response, every, verbose).close())[0]);
         cvText(r, grid(regression).build(), kind + ".cv");
         CvOptions random = more(regression).search(CvOptions.Search.RANDOM).searchBudget(3).build();
         cvText(r, random, kind + ".cv_random");
         assertArrayEquals(new String[] {"", ""}, printed(() -> {
-            BartModel.fit(r.data, r.response, r.options, RUN).close();
-            BartModel.fitCv(r.data, r.response, r.options, grid(regression).build(), RUN).close();
+            Bart.bartMachine(r.data, r.response, r.options, RUN).close();
+            Bart.bartMachineCV(r.data, r.response, r.options, grid(regression).build(), RUN).close();
         }));
         if (regression) {
             DataTable four = rows(r, 4);
             Response y = Response.numeric(Arrays.copyOf(r.response.values(), 4));
-            sameText("few_rows.fit", printed(() -> BartModel.fit(four, y, r.options.toBuilder().numTrees(5).build(), verbose).close())[0]);
-            String warning = printed(() -> Bart.selectVariables(r.data, r.response, r.options, new SelectionOptions(1, 10, 5, 0.05), verbose))[1];
+            sameText("few_rows.fit", printed(() -> Bart.bartMachine(four, y, r.options.toBuilder().numTrees(5).build(), verbose).close())[0]);
+            String warning = printed(() -> Bart.varSelectionByPermute(r.data, r.response, r.options, new SelectionOptions(1, 10, 5, 0.05), verbose))[1];
             sameText("permutations.10_0.05", warning.replaceFirst("^Warning: ", ""));
             SelectionCvOptions none = new SelectionCvOptions(2, null, 1, 5, 5, 0, 5, 0.5);
-            sameText("permutations.5_0", printed(() -> Bart.selectVariablesCv(r.data, r.response, r.options, none, verbose))[1].replaceFirst("^Warning: ", ""));
+            sameText("permutations.5_0", printed(() -> Bart.varSelectionByPermuteCv(r.data, r.response, r.options, none, verbose))[1].replaceFirst("^Warning: ", ""));
             assertArrayEquals(new String[] {"", ""},
-                    printed(() -> Bart.selectVariables(r.data, r.response, r.options, new SelectionOptions(1, 10, 5, 0.05), RUN)));
+                    printed(() -> Bart.varSelectionByPermute(r.data, r.response, r.options, new SelectionOptions(1, 10, 5, 0.05), RUN)));
             assertArrayEquals(new String[] {"", ""},
-                    printed(() -> Bart.selectVariables(r.data, r.response, r.options, new SelectionOptions(1, 19, 5, 0.05), verbose)));
+                    printed(() -> Bart.varSelectionByPermute(r.data, r.response, r.options, new SelectionOptions(1, 19, 5, 0.05), verbose)));
         } else {
             String[] named = Arrays.stream(r.response.values()).mapToObj(v -> v == 1 ? "yes" : "no").toArray(String[]::new);
-            String labels = printed(() -> BartModel.fit(r.data, Response.classes(named), r.options, verbose).close())[0];
+            String labels = printed(() -> Bart.bartMachine(r.data, Response.classes(named), r.options, verbose).close())[0];
             assertTrue(labels.contains("where \"yes\" is considered the target level"), labels);
         }
         sameText("permutations.100_0.001", Native.text((buffer, size) -> (int) Native.PERMUTATIONS_WARNING.invokeExact(100, 0.001, buffer, size)));
@@ -301,7 +301,7 @@ class StudiesTest {
         RunOptions verbose = RUN.withVerbose(true);
         BartOptions.Builder best = r.options.toBuilder();
         String text = printed(() -> {
-            try (CvFit<? extends SavedModel> fit = Bart.fitCv(r.data, r.response, r.options, cv, verbose)) {
+            try (CvFit<? extends SavedModel> fit = Bart.bartMachineClassesCV(r.data, r.response, r.options, cv, verbose)) {
                 Results s = fit.cvStats();
                 double cuts = s.get("num_cuts")[0];
                 best.numTrees((int) s.get("num_trees")[0]).k(s.get("k")[0]).alpha(s.get("alpha")[0]).numCuts(Double.isNaN(cuts) ? 0 : (int) cuts);
@@ -310,7 +310,7 @@ class StudiesTest {
                 }
             }
         })[0];
-        String fit = printed(() -> BartModel.fit(r.data, r.response, best.build(), verbose).close())[0];
+        String fit = printed(() -> Bart.bartMachine(r.data, r.response, best.build(), verbose).close())[0];
         assertTrue(text.endsWith(fit), text);
         sameText(name, text.substring(0, text.length() - fit.length()));
     }
@@ -323,101 +323,101 @@ class StudiesTest {
         Response y = Response.classes(MulticlassTest.y());
         RunOptions verbose = RUN.withVerbose(true);
         for (String method : List.of("sequential", "probit_independent", "probit")) {
-            try (MulticlassModel model = MulticlassModel.fit(data, y, MulticlassTest.options, MulticlassTest.optionsOf(method), RUN)) {
-                ConvergenceDiagnostics d = model.convergenceDiagnostics(data, new ConvergenceOptions(4, null, 1.01, 0.1, 0.5, 1.96, 10), 2);
+            try (MulticlassModel model = Bart.bartMachineMulticlass(data, y, MulticlassTest.options, MulticlassTest.optionsOf(method), RUN)) {
+                ConvergenceDiagnostics d = model.bartMachineConvergenceDiagnostics(data, new ConvergenceOptions(4, null, 1.01, 0.1, 0.5, 1.96, 10), 2);
                 expected.all("convergence_" + method + ".", name -> name.equals("row") ? Arrays.stream(d.values().get(name)).map(v -> v + 1).toArray()
                         : d.values().get(name));
                 sameText("multiclass.convergence_" + method, d.text());
                 double[] codes = d.values().get("class");
                 assertEquals(d.values().get("rhat").length, codes.length);
                 assertEquals(2, codes[codes.length - 1]);
-                assertEquals(50 * 3, Arrays.stream(model.convergenceDiagnostics(data).values().get("quantity")).filter(q -> q == 4).count());
-                assertArrayEquals(new String[] {"", ""}, printed(() -> model.probabilities(data, verbose)));
+                assertEquals(50 * 3, Arrays.stream(model.bartMachineConvergenceDiagnostics(data).values().get("quantity")).filter(q -> q == 4).count());
+                assertArrayEquals(new String[] {"", ""}, printed(() -> model.predict(data, verbose)));
                 try (MulticlassModel loaded = MulticlassModel.fromBytes(model.toBytes())) {
-                    assertMessage("no record", () -> loaded.convergenceDiagnostics(data));
+                    assertMessage("no record", () -> loaded.bartMachineConvergenceDiagnostics(data));
                 }
             }
         }
-        CvOptions cv = CvOptions.builder().numTreesCvs(5, 10).kCvs(1, 2).numFolds(3).build();
+        CvOptions cv = CvOptions.builder().numTreesCvs(5, 10).kCvs(1, 2).kFolds(3).build();
         for (int threads : new int[] {1, 3}) {
-            try (CvFit<? extends SavedModel> fit = Bart.fitCv(data, y, MulticlassTest.options, cv, RunOptions.threads(threads))) {
+            try (CvFit<? extends SavedModel> fit = Bart.bartMachineClassesCV(data, y, MulticlassTest.options, cv, RunOptions.threads(threads))) {
                 MulticlassModel model = assertInstanceOf(MulticlassModel.class, fit.model());
-                double[] prediction = model.probabilities(first, 1).toArray();
+                double[] prediction = model.predict(first, 1).toArray();
                 expected.all("cv.", name -> ofFit(fit, prediction, name));
                 assertNull(fit.cvTrials());
             }
         }
         assertEquals(Set.of(), expected.left);
         MulticlassOptions defaults = MulticlassOptions.defaults();
-        String fitText = printed(() -> MulticlassModel.fit(data, y, MulticlassTest.options, defaults, verbose).close())[0];
+        String fitText = printed(() -> Bart.bartMachineMulticlass(data, y, MulticlassTest.options, defaults, verbose).close())[0];
         sameText("multiclass.fit", fitText);
-        String cvText = printed(() -> MulticlassModel.fitCv(data, y, MulticlassTest.options, defaults, cv, verbose).close())[0];
+        String cvText = printed(() -> Bart.bartMachineMulticlassCV(data, y, MulticlassTest.options, defaults, cv, verbose).close())[0];
         assertTrue(cvText.endsWith(fitText), cvText);
         sameText("multiclass.cv", cvText.substring(0, cvText.length() - fitText.length()));
-        try (MulticlassModel model = MulticlassModel.fit(data, y, MulticlassTest.options, defaults, RUN)) {
+        try (MulticlassModel model = Bart.bartMachineMulticlass(data, y, MulticlassTest.options, defaults, RUN)) {
             DataTable extra = DataTable.builder().numbers("x1", new double[1]).numbers("x2", new double[1]).factor("g", List.of("zebra"))
                     .numbers("extra", new double[1]).build();
-            for (Runnable call : List.<Runnable>of(() -> model.probabilities(extra, verbose), () -> model.probabilityDraws(extra, verbose),
-                    () -> model.credibleIntervals(extra, 0.95, verbose), () -> model.classify(extra, verbose))) {
+            for (Runnable call : List.<Runnable>of(() -> model.predict(extra, verbose), () -> model.bartMachineGetPosterior(extra, verbose),
+                    () -> model.calcCredibleIntervals(extra, 0.95, verbose), () -> model.predictClass(extra, verbose))) {
                 assertTrue(printed(call)[1].contains("extra, g_zebra"));
             }
         }
-        assertMessage("grid", () -> Bart.fitCv(data, y, MulticlassTest.options, CvOptions.builder().search(CvOptions.Search.RANDOM).build(), RUN));
-        assertMessage("3 classes", () -> BartModel.fitCv(data, y, MulticlassTest.options, cv, RUN));
-        assertMessage("3 classes", () -> Bart.crossValidate(data, y, MulticlassTest.options, Grid.builder().k(2).build(), 3, RUN));
+        assertMessage("grid", () -> Bart.bartMachineClassesCV(data, y, MulticlassTest.options, CvOptions.builder().search(CvOptions.Search.RANDOM).build(), RUN));
+        assertMessage("3 classes", () -> Bart.bartMachineCV(data, y, MulticlassTest.options, cv, RUN));
+        assertMessage("3 classes", () -> Bart.kFoldCv(data, y, MulticlassTest.options, Grid.builder().k(2).build(), 3, RUN));
     }
 
     @Test
     void wrappersWarnOfNewData() throws IOException {
-        try (WrapperModel hurdle = WrapperModel.load(Reference.DIRECTORY.resolve("wrappers/hurdle.bart"))) {
+        try (WrapperModel hurdle = (WrapperModel) Bart.bartMachineLoad(Reference.DIRECTORY.resolve("wrappers/hurdle.bart"))) {
             DataTable extra = DataTable.builder().numbers("x1", new double[1]).numbers("x2", new double[1]).factor("g", List.of("zebra"))
                     .numbers("extra", new double[1]).build();
-            assertTrue(printed(() -> hurdle.hurdle(extra, 0.95, 1, false, RUN.withVerbose(true)))[1].contains("extra, g_zebra"));
-            assertArrayEquals(new String[] {"", ""}, printed(() -> hurdle.hurdle(extra, 0.95, 1, false, RUN)));
+            assertTrue(printed(() -> hurdle.predictHurdle(extra, 0.95, 1, false, RUN.withVerbose(true)))[1].contains("extra, g_zebra"));
+            assertArrayEquals(new String[] {"", ""}, printed(() -> hurdle.predictHurdle(extra, 0.95, 1, false, RUN)));
         }
-        try (WrapperModel survival = WrapperModel.load(Reference.DIRECTORY.resolve("wrappers/survival.bart"))) {
+        try (WrapperModel survival = (WrapperModel) Bart.bartMachineLoad(Reference.DIRECTORY.resolve("wrappers/survival.bart"))) {
             DataTable extra = DataTable.builder().numbers("x1", new double[1]).numbers("x2", new double[1]).factor("g", List.of("zebra")).build();
-            assertTrue(printed(() -> survival.eventCurves(extra, Double.NaN, 0.95, RUN.withVerbose(true)))[1].contains("g_zebra"));
-            assertEquals(2, printed(() -> survival.hazardRatio(extra, extra, 1, 0.95, RUN.withVerbose(true)))[1].split("Warning: ", -1).length - 1);
+            assertTrue(printed(() -> survival.predictSurvival(extra, Double.NaN, 0.95, RUN.withVerbose(true)))[1].contains("g_zebra"));
+            assertEquals(2, printed(() -> survival.bartMachineHazardRatio(extra, extra, 1, 0.95, RUN.withVerbose(true)))[1].split("Warning: ", -1).length - 1);
         }
-        try (WrapperModel causal = WrapperModel.load(Reference.DIRECTORY.resolve("wrappers/causal.bart"))) {
+        try (WrapperModel causal = (WrapperModel) Bart.bartMachineLoad(Reference.DIRECTORY.resolve("wrappers/causal.bart"))) {
             DataTable extra = DataTable.builder().numbers("x1", new double[1]).numbers("x2", new double[1]).factor("g", List.of("zebra")).build();
-            assertTrue(printed(() -> causal.causalEffects(extra, null, 0.95, RUN.withVerbose(true)))[1].contains("g_zebra"));
+            assertTrue(printed(() -> causal.predictCausal(extra, null, 0.95, RUN.withVerbose(true)))[1].contains("g_zebra"));
         }
-        try (WrapperModel recurrent = WrapperModel.load(Reference.DIRECTORY.resolve("wrappers/recurrent.bart"))) {
+        try (WrapperModel recurrent = (WrapperModel) Bart.bartMachineLoad(Reference.DIRECTORY.resolve("wrappers/recurrent.bart"))) {
             DataTable extra = DataTable.builder().numbers("x1", new double[1]).numbers("x2", new double[1]).factor("g", List.of("zebra")).build();
-            assertTrue(printed(() -> recurrent.recurrent(extra, new double[1][0], new double[] {1}, 0.95, RUN.withVerbose(true)))[1].contains("g_zebra"));
+            assertTrue(printed(() -> recurrent.predictRecurrent(extra, new double[1][0], new double[] {1}, 0.95, RUN.withVerbose(true)))[1].contains("g_zebra"));
         }
     }
 
     @Test
     void refusalsAndStopping() throws IOException {
         Reference r = new Reference("regression"), c = new Reference("classification");
-        assertMessage("search_budget", () -> Bart.fitCv(r.data, r.response, r.options, CvOptions.builder().searchBudget(3).build(), RUN));
-        assertMessage("num_folds", () -> Bart.fitCv(r.data, r.response, r.options, CvOptions.builder().numFolds(1).build(), RUN));
+        assertMessage("search_budget", () -> Bart.bartMachineClassesCV(r.data, r.response, r.options, CvOptions.builder().searchBudget(3).build(), RUN));
+        assertMessage("num_folds", () -> Bart.bartMachineClassesCV(r.data, r.response, r.options, CvOptions.builder().kFolds(1).build(), RUN));
         assertMessage("regression only",
-                () -> Bart.fitCv(c.data, c.response, c.options, CvOptions.builder().nuQCvs(new double[] {3, 0.9}).build(), RUN));
-        assertMessage("one fold per row", () -> Bart.fitCv(r.data, r.response, r.options, CvOptions.builder().folds(0, 1).build(), RUN));
+                () -> Bart.bartMachineClassesCV(c.data, c.response, c.options, CvOptions.builder().nuQCvs(new double[] {3, 0.9}).build(), RUN));
+        assertMessage("one fold per row", () -> Bart.bartMachineClassesCV(r.data, r.response, r.options, CvOptions.builder().foldsVec(0, 1).build(), RUN));
         assertThrows(IllegalArgumentException.class, () -> CvOptions.builder().kCvs());
         assertThrows(IllegalArgumentException.class, () -> CvOptions.builder().nuQCvs(new double[] {3}));
         assertMessage("num_folds",
-                () -> Bart.selectVariablesCv(r.data, r.response, r.options, new SelectionCvOptions(1, null, 2, 19, 5, 0.05, 5, 0.5), RUN));
+                () -> Bart.varSelectionByPermuteCv(r.data, r.response, r.options, new SelectionCvOptions(1, null, 2, 19, 5, 0.05, 5, 0.5), RUN));
         CvOptions small = grid(true).build();
-        assertThrows(BartInterruptedException.class, () -> Bart.fitCv(r.data, r.response, r.options, small, RUN.withProgress(share -> false)));
+        assertThrows(BartInterruptedException.class, () -> Bart.bartMachineClassesCV(r.data, r.response, r.options, small, RUN.withProgress(share -> false)));
         List<Double> shares = new ArrayList<>();
-        assertThrows(BartInterruptedException.class, () -> Bart.fitCv(r.data, r.response, r.options, small, RunOptions.threads(1).withProgress(share -> {
+        assertThrows(BartInterruptedException.class, () -> Bart.bartMachineClassesCV(r.data, r.response, r.options, small, RunOptions.threads(1).withProgress(share -> {
             shares.add(share);
             return share < 0.3;
         })));
         assertTrue(shares.size() >= 1 && shares.get(shares.size() - 1) < 1);
         assertThrows(BartInterruptedException.class,
-                () -> Bart.selectVariablesCv(r.data, r.response, r.options, SelectionCvOptions.defaults(), RUN.withProgress(share -> false)));
+                () -> Bart.varSelectionByPermuteCv(r.data, r.response, r.options, SelectionCvOptions.defaults(), RUN.withProgress(share -> false)));
         MulticlassTest.read();
-        assertThrows(BartInterruptedException.class, () -> Bart.fitCv(MulticlassTest.table(0, MulticlassTest.rows()), Response.classes(MulticlassTest.y()),
+        assertThrows(BartInterruptedException.class, () -> Bart.bartMachineClassesCV(MulticlassTest.table(0, MulticlassTest.rows()), Response.classes(MulticlassTest.y()),
                 MulticlassTest.options, CvOptions.defaults(), RUN.withProgress(share -> false)));
         // the folds that a cross-validation drew, given
-        try (CvFit<BartModel> drawn = BartModel.fitCv(r.data, r.response, r.options, small, RUN);
-                CvFit<BartModel> given = BartModel.fitCv(r.data, r.response, r.options, grid(true).folds(drawn.folds()).build(), RUN)) {
+        try (CvFit<BartModel> drawn = Bart.bartMachineCV(r.data, r.response, r.options, small, RUN);
+                CvFit<BartModel> given = Bart.bartMachineCV(r.data, r.response, r.options, grid(true).foldsVec(drawn.folds()).build(), RUN)) {
             assertArrayEquals(drawn.folds(), given.folds());
             assertArrayEquals(drawn.cvStats().get("oos_error"), given.cvStats().get("oos_error"));
         }

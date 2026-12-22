@@ -55,7 +55,7 @@ export function checksSuite(name, bart) {
   describe(`${name}: the checks of the noise, summaryValues, tidy and glance are R's`, () => {
     test("the checks", async () => {
       const ref = reference("regression"), want = NUMBERS.regression;
-      const model = await bart.fit(ref.x, ref.y, { ...ref.options, numThreads: 2 });
+      const model = await bart.bartMachine(ref.x, ref.y, { ...ref.options, numThreads: 2 });
       const small = { numPermutations: 19, numTrees: 5, seed: 3 };
       const check = await model.checkAssumptionHomoskedasticity(ref.x, small);
       sameCheck("homoskedasticity", check);
@@ -94,30 +94,45 @@ export function checksSuite(name, bart) {
         assert.equal(without.figure, null);
         assert.deepEqual([without.table, without.residuals], [drawn.table, drawn.residuals]);
       }
-      // as in R, they are of the residuals of the model itself, also if those of the tests are out of fold
+      // they are of the residuals that were tested, out of fold against the out-of-fold fitted values
       const points = (c) => c.figure.description[0].panels[0].layers.filter((layer) => layer.y).sort((a, b) => b.y.length - a.y.length)[0];
       const inside = await variance(), folds = await variance({ residuals: "out_of_fold", kFolds: 3 });
-      same(points(folds).y, Array.from(inside.residuals), "residuals of the model");
       assert.notDeepEqual(folds.residuals, inside.residuals);
-      near(points(folds).x, points(inside).x, "fitted values of the model");
+      for (const check of [inside, folds]) {
+        same(points(check).y, Array.from(check.residuals), "the residuals that were tested");
+        same(points(check).x, Array.from(check.fitted), "their fitted values");
+        near(check.fitted.map((v, i) => v + check.residuals[i]), ref.y, "y");
+      }
+      const againstY = await variance({ residuals: "out_of_fold", kFolds: 3, heteroPlot: "ys" });
+      same(points(againstY).y, Array.from(folds.residuals), "the residuals that were tested, against y");
+      near(points(againstY).x, ref.y, "y");
       assert.equal(all.figure, undefined);
       await refused(variance({ heteroPlot: "x" }), /heteroPlot/);
-      for (const old of ["checkHomoskedasticity", "checkIndependence", "checkErrorNormality"]) {
-        assert.ok(!(old in model) && !(old in bart.ExtendedModel.prototype), old);
-      }
-      assert.ok(!("errorAssumptions" in bart.plots));
-
       const gaps = reference("classification").x;
-      const other = await bart.fit(gaps, want.y_missing, {
+      const other = await bart.bartMachine(gaps, want.y_missing, {
         numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, seed: 12, useMissingData: true, missingIndicators: true, numThreads: 2,
       });
       sameCheck("homoskedasticity_missing", await other.checkAssumptionHomoskedasticity(gaps, small));
     });
 
+    test("the old names are gone", () => {
+      const functions = ["fit", "fitMulticlass", "fitExtended", "fitOrdinal", "fitCv", "fitArray", "fitCausal", "fitSurvival", "fitCompetingRisks", "fitRecurrent", "fitHurdle", "fitBcf", "load",
+        "averagePrediction", "crossValidate", "selectVariables", "selectVariablesCv", "permutationTest", "varImportance", "interactions", "modelMatrix", "buildInfo"];
+      const methods = ["checkHomoskedasticity", "checkIndependence", "checkErrorNormality", "load", "save", "posterior", "credibleIntervals", "predictionIntervals", "partialDependence",
+        "sigsqs", "splitCounts", "inclusionProportions", "linearPart", "cutpoints", "aftSurvival", "nodeTable", "sameLeaf", "projectionWeights", "convergenceDiagnostics", "hazardRatio",
+        "summaryText", "varImportance"];
+      assert.deepEqual(functions.filter((old) => old in bart || old in bart.default), []);
+      for (const kind of ["BartMachine", "MulticlassModel", "ExtendedModel", "BcfModel", "WrapperModel", "CausalModel", "SurvivalModel", "RecurrentModel", "HurdleModel"]) {
+        assert.deepEqual(methods.filter((old) => old in bart[kind].prototype || old in bart[kind]), [], kind);
+      }
+      assert.ok(!("predict" in bart.BcfModel.prototype));
+      assert.deepEqual(["errorAssumptions", "convergenceDiagnostics", "yVsYhat", "partialDependence"].filter((old) => old in bart.plots), []);
+    });
+
     for (const kind of ["regression", "classification"]) {
       test(`summaryValues, tidy and glance: ${kind}`, async () => {
         const ref = reference(kind);
-        const model = await bart.fit(ref.x, ref.y, { ...ref.options, numThreads: 2 }), loaded = bart.fromBytes(model.toBytes());
+        const model = await bart.bartMachine(ref.x, ref.y, { ...ref.options, numThreads: 2 }), loaded = bart.fromBytes(model.toBytes());
         sameList(kind, "summary", model.summaryValues());
         sameList(kind, "summary_loaded", loaded.summaryValues());
         assert.deepEqual([model.summaryValues().pred_type, model.summaryValues().version], [kind, bart.engineVersion()]);
@@ -158,7 +173,7 @@ export function checksSuite(name, bart) {
       const options = {
         ...OPTIONS, numTrees: 7, randomIntercepts: "g", dispersedStarts: true, thin: 2, numCuts: 20, sigSqEst: 2, useMissingData: true, missingIndicators: true, verbose: true,
       };
-      assert.deepEqual((await listen(() => bart.fitExtended(X, Int32Array.from(OF.event), options))).said, TEXTS.mixed_options);
+      assert.deepEqual((await listen(() => bart.bartMachineExtended(X, Int32Array.from(OF.event), options))).said, TEXTS.mixed_options);
     });
 
     test("the plot of y against the fit of an extended model", async () => {
@@ -167,17 +182,17 @@ export function checksSuite(name, bart) {
       const plain = {}; // a plain regression's figure from the same numbers
       for (const [intervals, lower, upper] of [["none", [], []], ["credible", r.lower, r.upper], ["prediction", r.prediction_lower, r.prediction_upper]]) {
         plain.predict = async () => r.mean;
-        plain.credibleIntervals = plain.predictionIntervals = async () => new bart.Matrix(Float64Array.of(...lower, ...upper), N, 2);
+        plain.calcCredibleIntervals = plain.calcPredictionIntervals = async () => new bart.Matrix(Float64Array.of(...lower, ...upper), N, 2);
         plain.classification = false;
-        const [want, got] = await Promise.all([plain, model].map((m) => bart.plots.yVsYhat(m, X, OF.y, { intervals, confLevel: 0.9 })));
+        const [want, got] = await Promise.all([plain, model].map((m) => bart.plots.plotYVsYhat(m, X, OF.y, { intervals, confLevel: 0.9 })));
         assert.deepEqual(got.description, want.description);
       }
-      await refused(bart.plots.yVsYhat(await models(bart).ordinal[1]({ ...OPTIONS, numThreads: 2 }), X, OF.y), /regression/);
+      await refused(bart.plots.plotYVsYhat(await models(bart).ordinal[1]({ ...OPTIONS, numThreads: 2 }), X, OF.y), /regression/);
     });
 
     test("tidy and augment of a causal forest", async () => {
       const want = valuesFile(join(REFERENCE, "extended", "bcf.txt"));
-      const model = await bart.fitBcf(X, OF.treatment, OF.y, { ...OPTIONS, numEffectTrees: 5, numThreads: 2 });
+      const model = await bart.bartMachineBcf(X, OF.treatment, OF.y, { ...OPTIONS, numEffectTrees: 5, numThreads: 2 });
       for (const rows of [model.tidy(), model.tidy({ confLevel: 0.95 })]) {
         same(["estimate", "std.error", "conf.low", "conf.high"].flatMap((column) => rows.map((row) => row[column])), want["causal.estimates"], "tidy");
         same(rows.map((row) => row.n), want["causal.num_averaged"], "n");
@@ -191,10 +206,10 @@ export function checksSuite(name, bart) {
       assert.throws(() => loaded.tidy(), /loaded/);
       assert.throws(() => loaded.augment(X, OF.treatment), /loaded/);
       // with units flagged and left out of the averages, where the ATE is not the mean effect over all units
-      const some = await bart.fitBcf(X, OF.treatment, OF.y, {
+      const some = await bart.bartMachineBcf(X, OF.treatment, OF.y, {
         ...OPTIONS, propensity: Array.from(X.x1, (v) => 0.3 + 0.4 * v), numEffectTrees: 5, excludeFlagged: true, overlapCut: 0.1, numThreads: 2,
       });
-      same(some.summary().num_flagged, NUMBERS.causal["forest.num_flagged"], "num_flagged");
+      same(some.summaryValues().num_flagged, NUMBERS.causal["forest.num_flagged"], "num_flagged");
       for (const [key, rows] of [["forest", some.tidy()], ["forest", some.tidy({ confLevel: 0.95 })], ["forest_80", some.tidy({ confLevel: 0.8 })]]) {
         for (const column of ["estimate", "std.error", "conf.low", "conf.high", "n"]) same(rows.map((row) => row[column]), NUMBERS.causal[`${key}.${column}`], column);
       }
@@ -202,12 +217,12 @@ export function checksSuite(name, bart) {
 
     for (const method of METHODS) {
       test(`importance, partial dependence and the permutation test: ${method}`, async () => {
-        const want = NUMBERS.multiclass, options = { ...COMMON, method, ...methodOptions(method), numThreads: 2 };
-        const model = await bart.fitMulticlass(SEVERAL_X, SEVERAL_Y, options);
+        const want = NUMBERS.multiclass, options = { ...COMMON, multiclassMethod: method, ...methodOptions(method), numThreads: 2 };
+        const model = await bart.bartMachineMulticlass(SEVERAL_X, SEVERAL_Y, options);
         const forests = { sequential: ["lo vs later", "mid vs later"], probit_independent: ["hi", "lo", "mid"], probit: ["hi", "mid"] }[method];
         for (const m of [model, bart.fromBytes(model.toBytes())]) {
-          for (const [key, countTrees] of [["importance", false], ["importance_trees", true]]) {
-            const got = m.varImportance({ countTrees });
+          for (const [key, type] of [["importance", "splits"], ["importance_trees", "trees"]]) {
+            const got = m.investigateVarImportance({ type });
             const order = got.features.map((_, j) => j).sort((a, b) => got.mean[got.features[b]] - got.mean[got.features[a]]);
             assert.deepEqual([got.forests, got.features], [forests, [...model.features]]);
             same(order, want[`${key}_${method}.term`], key);
@@ -215,36 +230,38 @@ export function checksSuite(name, bart) {
             same(order.flatMap((j) => Array.from(got.byForest.column(j))), want[`${key}_${method}.by_forest`], key);
           }
         }
-        assert.match(model.varImportance().figure({ numPlot: 2 }).description[0].panels[0].y_label, /average over the forests/);
+        assert.match(model.investigateVarImportance().figure({ numVarPlot: 2 }).description[0].panels[0].y_label, /average over the forests/);
         const values = want[`pd_${method}.values`];
-        const draws = await model.partialDependence(SEVERAL_X, "x1", values, { numThreads: 1 });
+        const { averages: draws, figure: none } = await model.pdPlot(SEVERAL_X, "x1", values, { plot: false, numThreads: 1 });
+        assert.equal(none, null);
         assert.deepEqual(draws.dims, [3, model.numSamples, 3]);
         same(draws.data, want[`pd_${method}.draws`], "partial dependence");
-        const figure = await bart.plots.partialDependence(model, SEVERAL_X, 0, values, { confLevel: 0.9 });
+        const { figure, values: given } = await model.pdPlot(SEVERAL_X, 0, values, { confLevel: 0.9 });
+        same(given, values, "values");
         assert.deepEqual(figure.description[0].panels.map((panel) => panel.title), model.classes);
-        await refused(model.partialDependence(SEVERAL_X, "nope", values), /feature/);
-        for (const [key, columns, title] of [["test_g", "g", "covariate(s): g (multiclass)"], ["test_all", null, "omnibus test for covariate importance (multiclass)"]]) {
+        await refused(model.pdPlot(SEVERAL_X, "nope", values), /feature/);
+        for (const [key, covariates, title] of [["test_g", "g", "covariate(s): g (multiclass)"], ["test_all", null, "omnibus test for covariate importance (multiclass)"]]) {
           for (const numThreads of [1, 2]) {
-            const t = await bart.permutationTest(SEVERAL_X, SEVERAL_Y, { ...options, columns, numPermutations: 7, numThreads });
+            const t = await bart.covImportanceTest(SEVERAL_X, SEVERAL_Y, { ...options, covariates, numPermutations: 7, numThreads });
             same([t.fit], want[`${key}_${method}.fit`], key);
             same(t.permutedFits, want[`${key}_${method}.permuted_fits`], key);
             same([t.pValue], want[`${key}_${method}.p_value`], key);
             assert.ok(t.figure().description[0].panels[0].title.includes(title));
           }
         }
-        await refused(bart.permutationTest(SEVERAL_X, SEVERAL_Y, { ...options, columns: "g", stopAlpha: 0.1 }), /stopAlpha/);
+        await refused(bart.covImportanceTest(SEVERAL_X, SEVERAL_Y, { ...options, covariates: "g", stopAlpha: 0.1 }), /stopAlpha/);
       });
     }
 
     test("summaryValues of the multiclass models", async () => {
       for (const method of METHODS) {
-        const list = (await bart.fitMulticlass(SEVERAL_X, SEVERAL_Y, { ...COMMON, method, ...methodOptions(method), numThreads: 2 })).summaryValues();
+        const list = (await bart.bartMachineMulticlass(SEVERAL_X, SEVERAL_Y, { ...COMMON, multiclassMethod: method, ...methodOptions(method), numThreads: 2 })).summaryValues();
         sameList("multiclass", `summary_${method}`, list);
         assert.deepEqual([list.multiclass_method, list.classes], [method, ["hi", "lo", "mid"]]);
       }
     });
 
-    test("tidy and augment of a causal model, the message of a causal forest, buildInfo", async () => {
+    test("tidy and augment of a causal model, the message of a causal forest, bartMachineBuildInfo", async () => {
       const model = await bart.fromBytes(new Uint8Array(readFileSync(join(REFERENCE, "wrappers", "causal.bart"))));
       for (const [key, options] of [["tidy", {}], ["tidy_80", { confLevel: 0.8 }]]) {
         const rows = model.tidy(options);
@@ -253,17 +270,17 @@ export function checksSuite(name, bart) {
       }
       assert.throws(() => model.augment(X, OF.treatment), /loaded/);
       const small = { numTrees: 5, numBurnIn: 5, numSamples: 10, numChains: 1, seed: 7 };
-      const fitted = await bart.fitCausal(X, OF.treatment, OF.y, small);
+      const fitted = await bart.bartMachineCausal(X, OF.treatment, OF.y, small);
       const rows = fitted.augment(X, OF.treatment), r = fitted.fitResults();
       assert.deepEqual(Object.keys(rows[0]).slice(0, 5), ["x1", "x2", "g", ".treatment", ".fitted"]);
       rows.forEach((row, i) => assert.deepEqual([row[".cate"], row[".fitted"], row.g], [r.cate_mean[i], (OF.treatment[i] === 1 ? r.mu_1 : r.mu_0)[i], X.g[i]]));
 
-      const forest = (o) => listen(() => bart.fitBcf(X, OF.treatment, OF.y, { ...small, numEffectTrees: 2, verbose: true, ...o }));
+      const forest = (o) => listen(() => bart.bartMachineBcf(X, OF.treatment, OF.y, { ...small, numEffectTrees: 2, verbose: true, ...o }));
       assert.deepEqual((await forest({})).said, TEXTS.bcf);
       assert.deepEqual((await forest({ propensity: Array(N).fill(0.5) })).said, []);
       assert.deepEqual((await forest({ verbose: false })).said, []);
 
-      const info = bart.buildInfo();
+      const info = bart.bartMachineBuildInfo();
       assert.deepEqual(Object.keys(info), ["version", "compiler", "openmp", "kernels", "fast_math"]);
       assert.deepEqual([info.version, info.fast_math], [bart.engineVersion(), false]);
     });

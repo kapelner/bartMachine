@@ -119,11 +119,13 @@ func TestExtendedModelsAreRs(t *testing.T) {
 		return e
 	}
 	extended := func(y Response, change func(e *ExtendedOptions)) func(o *Options) (*ExtendedModel, error) {
-		return func(o *Options) (*ExtendedModel, error) { return FitExtended(background, x, y, o, parts(change)) }
+		return func(o *Options) (*ExtendedModel, error) {
+			return BartMachineExtended(background, x, y, o, parts(change))
+		}
 	}
 	ordinal := func(change func(e *ExtendedOptions)) func(o *Options) (*ExtendedModel, error) {
 		return func(o *Options) (*ExtendedModel, error) {
-			return FitOrdinal(background, x, labels, levels, o, parts(change))
+			return BartMachineOrdinal(background, x, labels, levels, o, parts(change))
 		}
 	}
 	x2 := []string{"x2"}
@@ -159,10 +161,10 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				}
 			}
 			path := filepath.Join(t.TempDir(), "model.bart")
-			if err := model.Save(path); err != nil {
+			if err := model.BartMachineSave(path); err != nil {
 				t.Fatal(err)
 			}
-			loaded, ok := must(LoadAny(path))(t).(*ExtendedModel)
+			loaded, ok := must(BartMachineLoad(path))(t).(*ExtendedModel)
 			if !ok || !bytes.Equal(must(loaded.MarshalBinary())(t), file) {
 				t.Fatal("the model is loaded as another")
 			}
@@ -183,19 +185,25 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				if must(m.Predict(background, rows, 0.95, false))(t).Get("draws") != nil {
 					t.Error("there are draws that were not asked for")
 				}
-				part, err := m.LinearPart()
+				sd, err := m.BartMachineGetSdPosterior(background, rows)
+				if c.name == "heteroskedastic" {
+					r.same("sd_draws", must(sd, err)(t).Data...)
+				} else {
+					wantError(t, err, "This model was not built with Heteroskedastic = true.")
+				}
+				part, err := m.GetLinearPart()
 				if m.LinearCovariates() == nil && m.RandomIntercepts() == "" {
 					wantError(t, err, "neither")
 				} else {
 					r.sameResults("", must(part, err)(t))
 				}
-				cutpoints, err := m.Cutpoints()
+				cutpoints, err := m.GetCutpoints()
 				if c.kind == KindOrdinal {
 					r.same("cutpoints", must(cutpoints, err)(t).Data...)
 				} else {
 					wantError(t, err, "ordinal")
 				}
-				classes, err := m.PredictClasses(background, rows, 0.5)
+				classes, err := m.PredictClass(background, rows, 0.5)
 				if c.classes == nil {
 					wantError(t, err, "no classes")
 				} else {
@@ -217,7 +225,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				if c.name == "censored" {
 					o := DefaultAFTOptions()
 					o.KeepDraws = true
-					r.sameResults("aft.", must(m.AFTSurvival(background, rows, []float64{0.5, 1, 2}, o))(t))
+					r.sameResults("aft.", must(m.BartMachineAftSurvival(background, rows, []float64{0.5, 1, 2}, o))(t))
 				}
 				sameMasked(t, c.name+"."+state, must(m.Summary())(t), texts[c.name+"."+state])
 				// the trees alone, without the columns of the other parts
@@ -226,7 +234,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				if m.RandomIntercepts() != "" {
 					columns--
 				}
-				if len(trees.TrainingColumns()) != columns || sum(must(trees.SplitCounts())(t).Data) == 0 {
+				if len(trees.TrainingColumns()) != columns || sum(must(trees.GetVarCountsOverChain(CountSplits))(t).Data) == 0 {
 					t.Error(trees.TrainingColumns())
 				}
 				if _, _, known := trees.Classes(); known != m.IsClassification() {
@@ -291,7 +299,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				for i := range future {
 					future[i] = Interval{at.Values("prediction_lower")[i], at.Values("prediction_upper")[i]}
 				}
-				figure := must(PlotYVsYHat(y, at.Values("mean"), future, PredictionIntervals, 0.95, true))(t)
+				figure := must(PlotYVsYhat(y, at.Values("mean"), future, PredictionIntervals, 0.95, true))(t)
 				if png := must(figure.PNG(300, 200, 1))(t); len(png) < 1000 {
 					t.Error(len(png))
 				}
@@ -311,7 +319,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 
 	refused := func(part string, change func(e *ExtendedOptions)) {
 		t.Helper()
-		_, err := FitExtended(background, x, Values(y), smallExtended(1), parts(change))
+		_, err := BartMachineExtended(background, x, Values(y), smallExtended(1), parts(change))
 		wantError(t, err, part)
 	}
 	refused("none of the parts", func(*ExtendedOptions) {})
@@ -323,11 +331,11 @@ func TestExtendedModelsAreRs(t *testing.T) {
 	refused("at least one predictor", func(e *ExtendedOptions) { e.LinearCovariates, e.RandomIntercepts = []string{"x1", "x2"}, "g" })
 	refused("not both", func(e *ExtendedOptions) { e.Censored, e.YUpper = censored, upper })
 	refused("per row", func(e *ExtendedOptions) { e.Censored = []bool{true} })
-	_, err := FitOrdinal(background, x, labels, []string{"low", "mid"}, smallExtended(1), nil)
+	_, err := BartMachineOrdinal(background, x, labels, []string{"low", "mid"}, smallExtended(1), nil)
 	wantError(t, err, "not one of the levels")
-	_, err = FitOrdinal(background, x, labels, []string{"low", "mid", "high", "top"}, smallExtended(1), nil)
+	_, err = BartMachineOrdinal(background, x, labels, []string{"low", "mid", "high", "top"}, smallExtended(1), nil)
 	wantError(t, err, "every level")
-	_, err = FitOrdinal(background, x, labels, levels, smallExtended(1), parts(func(e *ExtendedOptions) { e.Censored = censored }))
+	_, err = BartMachineOrdinal(background, x, labels, levels, smallExtended(1), parts(func(e *ExtendedOptions) { e.Censored = censored }))
 	wantError(t, err, "ordinal")
 	forest := referenceFile(t, "extended", "bcf_given.bart")
 	wantError(t, new(ExtendedModel).UnmarshalBinary(forest), "another kind")
@@ -336,11 +344,11 @@ func TestExtendedModelsAreRs(t *testing.T) {
 		t.Error("a causal forest is made of another kind of file")
 	}
 	ones := slices.Repeat([]float64{1}, n)
-	_, err = FitBCF(background, x, ones, y, smallExtended(1), nil)
+	_, err = BartMachineBcf(background, x, ones, y, smallExtended(1), nil)
 	wantError(t, err, "both values")
 	stopped, cancel := context.WithCancel(background)
 	cancel()
-	if _, err := FitBCF(stopped, x, ones, y, nil, nil); !errors.Is(err, context.Canceled) {
+	if _, err := BartMachineBcf(stopped, x, ones, y, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 }
@@ -360,14 +368,14 @@ func TestCausalForestsAreRs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := extendedReference(t, name)
 			b := DefaultBCFOptions()
-			b.NumEffectTrees, b.PropensityScores = 5, given
+			b.NumEffectTrees, b.Propensity = 5, given
 			var model *BCFModel
 			var files [2][]byte
 			for i := range files {
 				o := smallExtended(i + 1)
 				var shares []float64
 				o.Progress = func(share float64) error { shares = append(shares, share); return nil }
-				model = must(FitBCF(background, x, treatment, y, o, b))(t)
+				model = must(BartMachineBcf(background, x, treatment, y, o, b))(t)
 				defer model.Close()
 				files[i] = must(model.MarshalBinary())(t)
 				if !slices.IsSorted(shares) || shares[len(shares)-1] > 1 {
@@ -395,24 +403,24 @@ func TestCausalForestsAreRs(t *testing.T) {
 				if m.NumTrees() != 10 || m.NumEffectTrees() != 5 || m.NumSamples() != 100 || m.EstimatedPropensity() != (given == nil) || len(m.TrainingColumns()) != 3 {
 					t.Error(m.NumTrees(), m.NumEffectTrees(), m.NumSamples(), m.EstimatedPropensity(), m.TrainingColumns())
 				}
-				r.sameResults("", must(m.Effects(background, nine, of9, 0.95))(t))
-				summary := must(m.Summary())(t)
+				r.sameResults("", must(m.BcfEffects(background, nine, of9, 0.95))(t))
+				summary := must(m.SummaryValues())(t)
 				r.same("ate_draws_training", summary.Values("ate_draws")...)
 				if summary.Values("num_units")[0] != float64(n) || summary.Values("num_treated")[0] != sum(treatment) {
 					t.Error(summary.Names())
 				}
-				sameMasked(t, name+"."+state, must(m.SummaryText())(t), texts[name+"."+state])
+				sameMasked(t, name+"."+state, must(m.Summary())(t), texts[name+"."+state])
 				if text := must(m.NewDataWarning(nine))(t); text != "" {
 					t.Error(text)
 				}
 				m.SetVerbose(true)
 				extra := firstOf(t, d, 9).Numbers("extra", make([]float64, 9))
-				if out, err := said(t, func() error { _, err := m.Effects(background, extra, of9, 0.95); return err }); out != "" || !strings.Contains(err, "extra") {
+				if out, err := said(t, func() error { _, err := m.BcfEffects(background, extra, of9, 0.95); return err }); out != "" || !strings.Contains(err, "extra") {
 					t.Error(out, err)
 				}
 			}
 			fitted := must(model.FitResults())(t)
-			r.sameResults("causal.", must(model.Summary())(t))
+			r.sameResults("causal.", must(model.SummaryValues())(t))
 			r.sameResults("causal.", fitted)
 			r.same("propensity", fitted.Values("propensity")...)
 			var estimates [4][]float64 // R's estimates, column by column
@@ -436,11 +444,11 @@ func TestCausalForestsAreRs(t *testing.T) {
 			_, err = loaded.Augment(treatment)
 			wantError(t, err, "training rows")
 			r.nothingIsLeft()
-			if len(must(loaded.FitResults())(t)) != 0 || must(loaded.Summary())(t).Get("estimates") != nil {
+			if len(must(loaded.FitResults())(t)) != 0 || must(loaded.SummaryValues())(t).Get("estimates") != nil {
 				t.Error("a loaded model has results of the fit")
 			}
 			if given != nil {
-				_, err := model.Effects(background, nine, nil, 0.95)
+				_, err := model.BcfEffects(background, nine, nil, 0.95)
 				wantError(t, err, "propensity scores")
 			}
 			for _, verbose := range []bool{true, false} {
@@ -451,7 +459,7 @@ func TestCausalForestsAreRs(t *testing.T) {
 				if out, err := said(t, func() error {
 					o := smallExtended(2)
 					o.Verbose = verbose
-					_, err := FitBCF(background, x, treatment, y, o, b)
+					_, err := BartMachineBcf(background, x, treatment, y, o, b)
 					return err
 				}); out != printed || err != "" {
 					t.Error(out, err)
@@ -460,11 +468,11 @@ func TestCausalForestsAreRs(t *testing.T) {
 			enough := errors.New("enough")
 			o := smallExtended(1)
 			o.Progress = func(float64) error { return enough }
-			if _, err := FitBCF(background, x, treatment, y, o, b); !errors.Is(err, enough) {
+			if _, err := BartMachineBcf(background, x, treatment, y, o, b); !errors.Is(err, enough) {
 				t.Error(err)
 			}
 			loaded.Close()
-			if _, err := loaded.Summary(); !errors.Is(err, ErrClosed) {
+			if _, err := loaded.SummaryValues(); !errors.Is(err, ErrClosed) {
 				t.Error(err)
 			}
 		})
@@ -483,7 +491,7 @@ func TestMessagesOfTheOptionsOfAnExtendedFit(t *testing.T) {
 			o := smallExtended(2)
 			o.NumTrees, o.DispersedStarts, o.Thin, o.NumCuts, o.SigSqEst = 7, true, 2, 20, 2
 			o.UseMissingData, o.MissingIndicators, o.Verbose = true, true, verbose
-			_, err := FitExtended(background, x, Values(y), o, parts)
+			_, err := BartMachineExtended(background, x, Values(y), o, parts)
 			return err
 		})
 		if warnings != "" || !verbose && out != "" {

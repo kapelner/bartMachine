@@ -45,33 +45,34 @@ let (y_train, y_test) = (&y[..150], &y[150..]);
 
 ```rust
 let options = Options::new().seed(1).num_chains(2);                     // defaults: 50 trees, 250 burn-in, 1000 samples
-let fit = options.fit(&train, y_train)?;
+let fit = options.bart_machine(&train, y_train)?;
 println!("{}", fit.summary()?);                                         // R's print(), line for line
 let y_hat = fit.predict(&test)?;
-let ci = fit.credible_intervals(&test, 0.95)?;                          // the interval of f(x) per row
-let pi = fit.prediction_intervals(&test, 0.95)?;                        // the interval of a new y
+let ci = fit.calc_credible_intervals(&test, 0.95)?;                          // the interval of f(x) per row
+let pi = fit.calc_prediction_intervals(&test, 0.95, None)?;                        // the interval of a new y
 assert!(ci.iter().zip(&pi).all(|(c, p)| p.lower <= c.lower && c.upper <= p.upper));
-println!("test RMSE {}", regression_errors(y_test, &y_hat)?.rmse);
+let tested = fit.bart_predict_for_test_data(&test, y_test, 0.5)?;                    // the predictions with their errors
+println!("test RMSE {}", tested.regression_errors.unwrap().rmse);
+assert_eq!(tested.y_hat.unwrap(), y_hat);
 ```
 
 ## 2. Classification
 
 ```rust
 let label: Vec<&str> = x1.iter().map(|v| if v + 0.2 * rng.normal() > 0.5 { "high" } else { "low" }).collect();
-let classifier = options.fit(&train, Response::target_class(&label[..150], "high")?)?;       // predicts the probability of "high"
+let classifier = options.bart_machine(&train, Response::target_class(&label[..150], "high")?)?;       // predicts the probability of "high"
 let p_high = classifier.predict(&test)?;
 assert!(p_high.iter().all(|p| (0.0..=1.0).contains(p)));
-println!("{:?}", classifier.predict_classes(&test, 0.5)?);
+println!("{:?}", classifier.predict_class(&test, 0.5)?);
 // more than two classes: a multiclass model, rows x classes of probabilities
 let level: Vec<&str> = x1.iter().map(|v| ["low", "mid", "high"][(3.0 * v) as usize]).collect();
-let multi = options.clone().num_trees(20).fit_multiclass(&train, &level[..150], &MulticlassOptions::new())?;
-let p = multi.probabilities(&test)?;
+let multi = options.clone().num_trees(20).bart_machine_multiclass(&train, &level[..150], &MulticlassOptions::new())?;
+let p = multi.predict(&test)?;
 assert!((0..p.num_rows()).all(|i| (p.row(i).sum::<f64>() - 1.0).abs() < 1e-9));
-let used = multi.var_importance(false)?; // used.mean: the share of the splits by feature, used.by_forest: by forest (class) and feature
-let averages = multi.partial_dependence(&train, "x1", &[0.2, 0.5, 0.8])?; // values x draws x classes
-let panels = plot::multiclass_partial_dependence(&[0.2, 0.5, 0.8], &averages, &multi.class_labels(), 0.95, "x1")?;
-assert!(panels.png(700, 900, 1.0)?.len() > 1000);
-let of_x1 = options.clone().num_trees(20).multiclass_permutation_test(&train, &level[..150], &MulticlassOptions::new(), &["x1"], 9)?; // Brier scores
+let used = multi.investigate_var_importance(CountType::Splits)?; // used.mean: the share of the splits by feature, used.by_forest: by forest (class) and feature
+let dependence = multi.pd_plot(&train, "x1", &[0.2, 0.5, 0.8], 0.95, true)?; // averages: values x draws x classes; figure: a panel per class
+assert!(dependence.figure.unwrap().png(700, 900, 1.0)?.len() > 1000);
+let of_x1 = options.clone().num_trees(20).cov_importance_test_multiclass(&train, &level[..150], &MulticlassOptions::new(), &["x1"], 9)?; // Brier scores
 assert!(used.mean.len() == used.features.len() && of_x1.p_value <= 1.0);
 ```
 
@@ -79,54 +80,55 @@ assert!(used.mean.len() == used.features.len() && of_x1.p_value <= 1.0);
 
 ```rust
 let grid = Grid::new().num_trees([20, 50]).k([2.0, 3.0]);
-let cv = options.cross_validate(&train, y_train, &grid, &Folds::Random(5))?;
+let cv = options.k_fold_cv(&train, y_train, &grid, &Folds::KFolds(5))?;
 let best = cv.points[cv.best.expect("an error that is a number")];      // the smallest RMSE of the out-of-fold predictions
 println!("{:?}, best {best:?}", cv.oos_error);
-let fit_best = options.clone().num_trees(best.num_trees.unwrap()).k(best.k.unwrap()).fit(&train, y_train)?;
+let fit_best = options.clone().num_trees(best.num_trees.unwrap()).k(best.k.unwrap()).bart_machine(&train, y_train)?;
 println!("{fit_best:?}");
 ```
 
 R's `bartMachineCV()` does both steps, and can search between the values instead of trying them all:
 
 ```rust
-let settings = CvOptions::new().num_trees_cvs([20, 50]).k_cvs([2.0, 3.0]).nu_q_cvs([(3.0, 0.9)]).folds(Folds::Random(3));
-let tuned = options.fit_cv(&train, y_train, &settings)?;
+let settings = CvOptions::new().num_trees_cvs([20, 50]).k_cvs([2.0, 3.0]).nu_q_cvs([(3.0, 0.9)]).folds(Folds::KFolds(3));
+let tuned = options.bart_machine_cv(&train, y_train, &settings)?;
 println!("{:?}", tuned.cv_stats);                                       // the settings tried, best first
 assert_eq!(tuned.model.num_trees() as f64, tuned.cv_stats["num_trees"].values[0]);   // tuned.model is a model of all rows, like any other
-let searched = options.fit_cv(&train, y_train, &settings.search(Search::Random).search_budget(4))?;
+let searched = options.bart_machine_cv(&train, y_train, &settings.search(Search::Random).search_budget(4))?;
 println!("{:?}", searched.cv_trials);                                   // also Search::Halving and Search::Bayesopt
 ```
 
 ## 4. Which predictors matter
 
 ```rust
-let importance = options.replicate_inclusion(&train, y_train, 5, 20, false)?;     // R's investigate_var_importance
+let importance = options.investigate_var_importance(&train, y_train, 5, 20, CountType::Splits)?;     // R's investigate_var_importance
 println!("{:?} {:?}", importance.features, importance.mean());
 let selection = Selection { num_permutations: 20, num_replicates: 5, ..Selection::default() };
-let chosen = options.select_variables(&train, y_train, selection)?;
+let chosen = options.var_selection_by_permute(&train, y_train, selection)?;
 println!("selected (local rule): {:?}", chosen.names(&chosen.local));
-let test_x3 = options.permutation_test(&train, y_train, &["x3"], 20)?;                              // R's cov_importance_test
+let test_x3 = options.cov_importance_test(&train, y_train, &["x3"], 20, None)?;                              // R's cov_importance_test
 println!("p-value for x3: {}", test_x3.p_value);
 ```
 
 Which of the three rules to trust, by cross-validation; the share of trees (not splits) that use a feature; the sparse prior's split probabilities:
 
 ```rust
-let selection = SelectionCv { folds: Folds::Random(3), num_replicates: 2, num_permutations: 20, ..SelectionCv::default() };
-let chosen_cv = options.select_variables_cv(&train, y_train, &selection)?;
+let selection = SelectionCv { folds: Folds::KFolds(3), num_replicates: 2, num_permutations: 20, ..SelectionCv::default() };
+let chosen_cv = options.var_selection_by_permute_cv(&train, y_train, &selection)?;
 println!("{:?} {:?}", chosen_cv.best_method, chosen_cv.important_vars_cv);                          // R's var_selection_by_permute_cv
-println!("{:?}\n{:?}", fit.tree_inclusion_proportions()?, fit.split_probabilities()?);
+println!("{:?}\n{:?}", fit.get_var_props_over_chain(CountType::Trees)?, fit.split_probabilities()?);
 ```
 
 ## 5. Convergence
 
 ```rust
-let fit_chains = options.clone().num_chains(4).fit(&train, y_train)?;
+let fit_chains = options.clone().num_chains(4).bart_machine(&train, y_train)?;
 if fit_chains.convergence()?.rhat > 1.05 {
     println!("not converged: raise num_burn_in and num_samples");
 }
 // R's text; a model of three or more classes has it too
-println!("{}", fit_chains.convergence_diagnostics(Some(&train), &ConvergenceOptions::new())?);
+println!("{}", fit_chains.bart_machine_convergence_diagnostics(Some(&train), &ConvergenceOptions::new())?);
+assert!(fit_chains.plot_convergence_diagnostics(&[])?.sigsqs.is_some());     // also mh_acceptance, num_nodes, tree_depths
 println!("{:?}", fit_chains.glance()?);                                  // size, fit and convergence; summary_values has R's summary() list
 let constant = HomoskedasticityOptions::new().num_permutations(19).seed(1);
 println!("{:?}", fit_chains.check_assumption_homoskedasticity(&train, &constant)?.tests);              // small p-values: ExtendedOptions::heteroskedastic
@@ -140,15 +142,16 @@ assert!(fit_chains.check_assumption_error_normality(&NormalityOptions::new())?.t
 
 ```rust
 let values = [0.1, 0.3, 0.5, 0.7, 0.9];
-let draws = fit.partial_dependence(&train, "x1", &values)?;             // values x num_samples
-let means = reduce(&draws, Over::Rows, true, false)?;
+let dependence = fit.pd_plot(&train, "x1", &values, 0.95, true)?;       // averages: values x num_samples; figure: R's plot
+let means = reduce(&dependence.averages, Over::Rows, true, false)?;
 assert_eq!(means.len(), values.len());
+assert!(dependence.figure.unwrap().png(600, 450, 1.0)?.len() > 1000);
 ```
 
 ## 7. R's messages and warnings
 
 ```rust
-let mut talking = options.clone().num_trees(20).verbose(true).fit(&train, y_train)?;     // prints what R prints before the sampler starts
+let mut talking = options.clone().num_trees(20).verbose(true).bart_machine(&train, y_train)?;     // prints what R prints before the sampler starts
 let extra = table(150..n)?.numbers("extra", vec![1.0; 50])?;
 talking.predict(&extra)?;                                               // warns: "extra" was not in the training data and is ignored
 talking.set_verbose(false);
@@ -159,8 +162,8 @@ assert!(talking.new_data_warning(&extra)?.is_some());                   // the w
 
 ```rust
 let path = std::env::temp_dir().join(format!("recipes_{}.bart", std::process::id()));
-fit.save(&path)?;                                                       // in R: bart_machine_load(path)
-assert_eq!(Model::load(&path)?.predict(&test)?, y_hat);
+fit.bart_machine_save(&path)?;                                                       // in R: bart_machine_load(path)
+assert_eq!(Model::try_from(bart_machine_load(&path)?)?.predict(&test)?, y_hat);
 std::fs::remove_file(&path)?;
 ```
 
@@ -169,9 +172,9 @@ std::fs::remove_file(&path)?;
 ```rust
 let z: Vec<f64> = x1.iter().map(|v| f64::from(rng.uniform() < 1.0 / (1.0 + (-3.0 * (v - 0.5)).exp()))).collect();
 let y_obs: Vec<f64> = (0..n).map(|i| y[i] + z[i] * (1.0 + 2.0 * x2[i])).collect();                  // effect 1 + 2 x2, average 2
-let causal = options.fit_causal(&all, &z, &y_obs, &WrapperOptions::new())?;
-println!("{:?}", causal.summary()?["estimates"].to_matrix());           // ATE, ATT, ATC by mean, sd, lower, upper
-assert_eq!(causal.causal_effects(&test, None, 0.95)?["cate_mean"].values.len(), 50);                // effects at new rows
+let causal = options.bart_machine_causal(&all, &z, &y_obs, &WrapperOptions::new())?;
+println!("{:?}", causal.summary_values()?["estimates"].to_matrix());           // ATE, ATT, ATC by mean, sd, lower, upper
+assert_eq!(causal.predict_causal(&test, None, 0.95)?["cate_mean"].values.len(), 50);                // effects at new rows
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -182,19 +185,19 @@ let censor: Vec<f64> = (0..n).map(|_| (5.0 + 55.0 * rng.uniform()).floor()).coll
 let obs_time: Vec<f64> = time.iter().zip(&censor).map(|(t, c)| t.min(*c)).collect();
 let event: Vec<i32> = time.iter().zip(&censor).map(|(t, c)| i32::from(t <= c)).collect();
 let times = WrapperOptions::new().num_time_points(15);
-let survival = options.fit_survival(&all, &obs_time, &event, &times)?;
-let curves = survival.event_curves(&test, None, 0.95)?;                 // survival_mean (times x rows), rmst_mean, median_estimate, ...
+let survival = options.bart_machine_survival(&all, &obs_time, &event, &times)?;
+let curves = survival.predict_survival(&test, None, 0.95)?;                 // survival_mean (times x rows), rmst_mean, median_estimate, ...
 println!("{:?}", curves.names().collect::<Vec<_>>());
-let ratio = survival.hazard_ratio(&table(150..175)?, &table(175..200)?, 1, 0.95)?;
+let ratio = survival.bart_machine_hazard_ratio(&table(150..175)?, &table(175..200)?, 1, 0.95)?;
 println!("hazard ratio of two groups of rows: {:?}", ratio["mean"].values.last());
 let cause: Vec<i32> = event.iter().zip(&x2).map(|(e, v)| if *e == 0 { 0 } else if *v > 0.5 { 1 } else { 2 }).collect();
-let risks = options.fit_competing_risks(&all, &obs_time, &cause, &times)?;
+let risks = options.bart_machine_competing_risks(&all, &obs_time, &cause, &times)?;
 assert_eq!(risks.kind(), Kind::CompetingRisks);
 let end_time: Vec<f64> = (0..n).map(|_| (10.0 + 20.0 * rng.uniform()).floor()).collect();
 let event_times: Vec<Vec<f64>> =
     (0..n).map(|i| (1..=end_time[i] as usize).filter(|_| rng.uniform() < 0.05 + 0.2 * x1[i]).map(|t| t as f64).collect()).collect();
-let recurrent = options.fit_recurrent(&all, &event_times, &end_time, &WrapperOptions::new())?;
-let expected = recurrent.recurrent(&test, &event_times[150..], &end_time[150..], 0.95)?;            // new rows need their histories
+let recurrent = options.bart_machine_recurrent(&all, &event_times, &end_time, &WrapperOptions::new())?;
+let expected = recurrent.predict_recurrent(&test, &event_times[150..], &end_time[150..], 0.95)?;            // new rows need their histories
 assert_eq!(expected["expected_mean"].values.len(), 50);
 ```
 
@@ -203,31 +206,32 @@ assert_eq!(expected["expected_mean"].values.len(), 50);
 ```rust
 let mut value = |i: usize| if rng.uniform() < 1.0 / (1.0 + (2.0 - 4.0 * x1[i]).exp()) { (1.0 + x2[i] + 0.5 * rng.normal()).exp() } else { 0.0 };
 let amount: Vec<f64> = (0..n).map(&mut value).collect();
-let hurdle = options.fit_hurdle(&train, &amount[..150], &WrapperOptions::new())?;
-let prediction = hurdle.hurdle(&test, 0.95, None, false)?;              // E(y | x) with intervals, prob_zero, the positive mean
+let hurdle = options.bart_machine_hurdle(&train, &amount[..150], &WrapperOptions::new())?;
+let prediction = hurdle.predict_hurdle(&test, 0.95, None, false)?;              // E(y | x) with intervals, prob_zero, the positive mean
 assert!(prediction["prob_zero"].values.iter().all(|p| (0.0..=1.0).contains(p)));
 ```
 
 ## 12. Linear parts, groups, censored and ordinal responses, unequal noise
 
 ```rust
-let mixed = options.fit_extended(&train, y_train, &ExtendedOptions::new().linear_covariates(["x3"]).random_intercepts("g"))?;    // as R's arguments
+let mixed = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().linear_covariates(["x3"]).random_intercepts("g"))?;    // as R's arguments
 let prediction = mixed.predict(&test, 0.95, false)?;                    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 assert_eq!(prediction["mean"].values.len(), 50);
-println!("the slope of x3: {}", mean(&mixed.linear_part()?["beta"].values));
+println!("the slope of x3: {}", mean(&mixed.get_linear_part()?["beta"].values));
 let log_time: Vec<f64> = obs_time.iter().map(|t| t.ln()).collect();     // censored responses: an accelerated failure time model
 let censored: Vec<bool> = event.iter().map(|&e| e == 0).collect();
-let aft = options.fit_extended(&all, &log_time, &ExtendedOptions::new().censored(censored))?;
-println!("{:?}", aft.aft_survival(&test, &[1.0, 5.0, 10.0], true, None, 0.95, false)?["average_survival_mean"].values);
-let ordinal = options.fit_ordinal(&train, &level[..150], &["low", "mid", "high"], &ExtendedOptions::new())?;    // the levels from the lowest
-println!("{:?}", ordinal.predict_classes(&test, 0.5)?);
-// also ExtendedOptions::new().heteroskedastic(true), for noise whose standard deviation depends on the predictors
+let aft = options.bart_machine_extended(&all, &log_time, &ExtendedOptions::new().censored(censored))?;
+println!("{:?}", aft.bart_machine_aft_survival(&test, &[1.0, 5.0, 10.0], true, None, 0.95, false)?["average_survival_mean"].values);
+let ordinal = options.bart_machine_ordinal(&train, &level[..150], &["low", "mid", "high"], &ExtendedOptions::new())?;    // the levels from the lowest
+println!("{:?}", ordinal.predict_class(&test, 0.5)?);
+let unequal = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().heteroskedastic(true))?;    // noise that depends on the predictors
+assert_eq!(unequal.bart_machine_get_sd_posterior(&test)?.num_rows(), 50);                           // the draws of its standard deviation
 ```
 
 ## 13. Bayesian causal forests
 
 ```rust
-let forest = Options::for_bcf().num_trees(50).num_burn_in(250).seed(1).fit_bcf(&all, &z, &y_obs, &BcfOptions::new())?;    // R's bart_machine_bcf
-println!("{}\n{:?}", forest.summary_text()?, forest.summary()?["estimates"].to_matrix());    // ATE, ATT, ATC by mean, sd, lower, upper
-assert_eq!(forest.effects(&test, None, 0.95)?["cate_mean"].values.len(), 50);
+let forest = Options::for_bcf().num_trees(50).num_burn_in(250).seed(1).bart_machine_bcf(&all, &z, &y_obs, &BcfOptions::new())?;    // R's bart_machine_bcf
+println!("{}\n{:?}", forest.summary()?, forest.summary_values()?["estimates"].to_matrix());    // ATE, ATT, ATC by mean, sd, lower, upper
+assert_eq!(forest.bcf_effects(&test, None, 0.95)?["cate_mean"].values.len(), 50);
 ```

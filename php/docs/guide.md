@@ -74,7 +74,7 @@ seed are set, which make the result the same on every machine and for any number
 
 ```php
 $options = new Options(numChains: 4, seed: 1);
-$model = Model::fit($x, $yTrain, $options);
+$model = Bart::bartMachine($x, $yTrain, $options);
 echo $model, "\n";
 
 $predicted = $model->predict($xNew);
@@ -94,8 +94,8 @@ model and set the probability of its confusion matrix.
 says how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
 
 ```php
-$credible = $model->credibleIntervals($xNew, 0.95);
-$prediction = $model->predictionIntervals($xNew, 0.95);
+$credible = $model->calcCredibleIntervals($xNew, 0.95);
+$prediction = $model->calcPredictionIntervals($xNew, 0.95);
 $covered = 0;
 foreach ($yNew as $i => $value) {
     $covered += $prediction->lower[$i] <= $value && $value <= $prediction->upper[$i] ? 1 : 0;
@@ -113,10 +113,10 @@ first held-out row: predicted 17.97, credible [15.36, 20.19], prediction [14.89,
 All draws are there too, as a `Matrix` with a row per row of the data and a column per draw, and the draws of the error variance:
 
 ```php
-$draws = $model->posterior($xNew);
+$draws = $model->bartMachineGetPosterior($xNew);
 printf("%d x %d, the first draws of the first row: %s\n", $draws->rows, $draws->columns,
     implode(', ', array_map(static fn (float $v): string => sprintf('%.3f', $v), array_slice($draws->row(0), 0, 3))));
-printf("posterior mean of sigma: %.3f (the data were made with 1)\n", Bart::mean(array_map(sqrt(...), $model->sigsqs())));
+printf("posterior mean of sigma: %.3f (the data were made with 1)\n", Bart::mean(array_map(sqrt(...), $model->getSigsqs())));
 ```
 
 ```text
@@ -138,11 +138,11 @@ printf("R-hat %.3f, effective sample size %.0f (bulk) and %.0f (tail) of %d draw
 R-hat 1.340, effective sample size 10 (bulk) and 31 (tail) of 1000 draws
 ```
 
-`convergenceDiagnostics($x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
+`bartMachineConvergenceDiagnostics($x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
 the predictions at 50 training rows (a model does not keep its data, so they are given), and Geweke's z-scores of every chain:
 
 ```php
-echo $model->convergenceDiagnostics($x);
+echo $model->bartMachineConvergenceDiagnostics($x);
 ```
 
 ```text
@@ -163,7 +163,7 @@ settled, and the four chains disagree. BART chains mix slowly. A longer burn-in 
 somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
 
 ```php
-$settled = Model::fit($x, $yTrain, $options->with(numBurnIn: 2000, thin: 10));
+$settled = Bart::bartMachine($x, $yTrain, $options->with(numBurnIn: 2000, thin: 10));
 $s = $settled->convergence();
 $difference = max(array_map(static fn (float $a, float $b): float => abs($a - $b), $settled->predict($xNew), $predicted));
 printf("burn-in 2000, every 10th draw: R-hat %.3f, effective sample size %.0f (bulk) and %.0f (tail)\n", $s->rhat, $s->essBulk, $s->essTail);
@@ -186,7 +186,7 @@ the one that `Response::classes($values, $positive)` names.
 
 ```php
 $labels = array_map(static fn (float $v): string => $v > 14 ? 'high' : 'low', $yTrain);
-$classifier = Model::fit($x, Response::classes($labels, 'high'), $options);
+$classifier = Bart::bartMachine($x, Response::classes($labels, 'high'), $options);
 $probability = $classifier->predict($xNew);
 $counts = Bart::classificationErrors(array_map(static fn (float $v): float => $v > 14 ? 1.0 : 0.0, $yNew), $probability)->counts; // 0 = 'high'
 $right = $counts[0][0] + $counts[1][1];
@@ -219,11 +219,11 @@ foreach (range(0, 199) as $i) {
 }
 $xHoles = DataTable::fromColumns($first);
 try {
-    Model::fit($xHoles, $yTrain, $options);
+    Bart::bartMachine($xHoles, $yTrain, $options);
 } catch (InvalidArgumentException $e) {
     echo 'refused: ', $e->getMessage(), "\n";
 }
-$m = Model::fit($xHoles, $yTrain, $options->with(useMissingData: true, missingIndicators: true));
+$m = Bart::bartMachine($xHoles, $yTrain, $options->with(useMissingData: true, missingIndicators: true));
 echo implode(', ', $m->featureNames), "\n";
 $one = DataTable::builder()->numbers('x1', [null])->factor('region', [null])->numbers('x2', [0.5])->numbers('x3', [0.5])
     ->numbers('x4', [0.5])->numbers('x5', [0.5])->build();
@@ -244,7 +244,7 @@ bartMachine. A level in new data that the training data did not have is none of 
 The inclusion proportions are the shares of the predictors among all splits of the model:
 
 ```php
-foreach ($model->inclusionProportions() as $feature => $share) {
+foreach ($model->getVarPropsOverChain() as $feature => $share) {
     printf("%-4s %.3f\n", $feature, $share);
 }
 ```
@@ -262,13 +262,13 @@ x9   0.010
 x10  0.003
 ```
 
-They vary from model to model. `Bart::variableImportance()` builds several models and gives the shares of each, and `Bart::selectVariables()`
+They vary from model to model. `Bart::investigateVarImportance()` builds several models and gives the shares of each, and `Bart::varSelectionByPermute()`
 asks which shares are larger than they would be if the response had nothing to do with the predictors, by building models of a permuted
 response (Bleich et al. 2014). Its three rules differ in how strict they are. R's defaults are 10 models to average, 100 permutations and 20
 trees; the numbers here are smaller to keep the guide fast.
 
 ```php
-$selection = Bart::selectVariables($x, $yTrain, $options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
+$selection = Bart::varSelectionByPermute($x, $yTrain, $options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
 echo 'local:      ', implode(', ', $selection->local), "\n";
 echo 'global SE:  ', implode(', ', $selection->globalSe), "\n";
 echo 'global max: ', implode(', ', $selection->globalMax), "\n";
@@ -280,12 +280,12 @@ global SE:  x1, x2, x4
 global max: x1, x2, x4
 ```
 
-`Bart::permutationTest()` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the
+`Bart::covImportanceTest()` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the
 fits of models in which the rows of these columns are permuted:
 
 ```php
-$useless = Bart::permutationTest($x, $yTrain, $options, ['x6', 'x7', 'x8', 'x9', 'x10'], 20);
-$useful = Bart::permutationTest($x, $yTrain, $options, ['x4'], 20);
+$useless = Bart::covImportanceTest($x, $yTrain, $options, ['x6', 'x7', 'x8', 'x9', 'x10'], 20);
+$useful = Bart::covImportanceTest($x, $yTrain, $options, ['x4'], 20);
 printf("x6 to x10: p = %.3f; x4: p = %.3f (the smallest possible with 20 permutations is %.3f)\n", $useless->pValue, $useful->pValue, 1 / 21);
 ```
 
@@ -295,15 +295,15 @@ x6 to x10: p = 0.905; x4: p = 0.048 (the smallest possible with 20 permutations 
 
 ## Cross-validation
 
-`Bart::crossValidate()` predicts every row by models that did not see it, for every combination of the values of a grid, and gives the
+`Bart::kFoldCv()` predicts every row by models that did not see it, for every combination of the values of a grid, and gives the
 error of each. Build the final model with the best settings.
 
 ```php
-$cv = Bart::crossValidate($x, $yTrain, $options, ['k' => [2, 3, 5], 'numTrees' => [20, 50]], folds: 5);
+$cv = Bart::kFoldCv($x, $yTrain, $options, ['k' => [2, 3, 5], 'numTrees' => [20, 50]], kFolds: 5);
 foreach ($cv->points as $g => $at) {
     printf("k = %d, %2d trees: RMSE %.3f%s\n", $at->k, $at->numTrees, $cv->errors[$g], $g === $cv->best ? '  <- best' : '');
 }
-$best = Model::fit($x, $yTrain, $cv->points[$cv->best]);
+$best = Bart::bartMachine($x, $yTrain, $cv->points[$cv->best]);
 echo $best->numTrees, " trees in the final model\n";
 ```
 
@@ -317,12 +317,12 @@ k = 5, 50 trees: RMSE 1.622
 50 trees in the final model
 ```
 
-`Bart::fitCv()`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its `CvOptions` can
+`Bart::bartMachineCV()`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its `CvOptions` can
 also search between the values given instead of trying them all (`search`), and `verbose` prints what R prints:
 
 ```php
-$tries = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 3], nuQCvs: [[3, 0.9]], numFolds: 3);
-$tuned = Bart::fitCv($x, $yTrain, $options, $tries, verbose: true);
+$tries = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 3], nuQCvs: [[3, 0.9]], kFolds: 3);
+$tuned = Bart::bartMachineCV($x, $yTrain, $options, $tries, verbose: true);
 printf("RMSE %.3f with %d trees\n", $tuned->cvStats['oos_error'][0], $tuned->model->numTrees);
 ```
 
@@ -335,19 +335,19 @@ printf("RMSE %.3f with %d trees\n", $tuned->cvStats['oos_error'][0], $tuned->mod
 RMSE 1.573 with 50 trees
 ```
 
-For classification the Brier score chooses, as in R, unless `loss` names another error. `Bart::selectVariablesCv()` chooses among the three rules
+For classification the Brier score chooses, as in R, unless `lossFunction` names another error. `Bart::varSelectionByPermuteCv()` chooses among the three rules
 of variable selection by cross-validation.
 
 ## Partial dependence
 
-How does the prediction depend on one predictor, averaged over the others? `partialDependence()` sets the feature to each of some values in
-all rows and averages the predictions, once per posterior draw, so the curve comes with its uncertainty. x3 enters the simulated response as
+How does the prediction depend on one predictor, averaged over the others? `pdPlot()` sets the feature to each of some values in
+all rows and averages the predictions, once per posterior draw, so the curve comes with its uncertainty; `figure` of the result is R's plot of it. x3 enters the simulated response as
 `20 (x3 - 0.5)^2`, a parabola with its lowest point at 0.5:
 
 ```php
 $values = [0.1, 0.3, 0.5, 0.7, 0.9];
-$dependence = $model->partialDependence($x, 'x3', $values);
-foreach ($dependence->rowMeans() as $v => $average) {
+$dependence = $model->pdPlot($x, 'x3', $values);
+foreach ($dependence->averages->rowMeans() as $v => $average) {
     printf("x3 = %.1f: %.2f\n", $values[$v], $average);
 }
 ```
@@ -368,9 +368,9 @@ there (`image()`), the raw pixels (`rgba()`), or a description in JSON for progr
 ```php
 $folder = sys_get_temp_dir() . '/bartmachine-guide-' . bin2hex(random_bytes(4));
 mkdir($folder);
-Plots::yVsYhat($model, $x, $yTrain, Plots::PREDICTION)->savePng("$folder/fit.png", 800, 600);
-Plots::partialDependenceOf($values, $dependence, 'x3', false)->savePng("$folder/x3.png", 800, 600);
-$trace = Plots::sigsqs($model);
+Plots::plotYVsYhat($model, $x, $yTrain, Plots::PREDICTION)->savePng("$folder/fit.png", 800, 600);
+$dependence->figure->savePng("$folder/x3.png", 800, 600);
+$trace = Plots::plotConvergenceDiagnostics($model)->sigsqs;
 $pixels = $trace->rgba(800, 600);
 $panels = json_decode(Plots::variableSelection($selection)->json(), true)['panels'];
 printf("%d bytes of pixels; the description of the selection plot has %d panels; %s\n", strlen($pixels), count($panels),
@@ -383,26 +383,26 @@ echo implode(', ', array_map(basename(...), glob("$folder/*.png"))), "\n";
 fit.png, x3.png
 ```
 
-`Plots` has the residual plots (`residualsQq()`, `residualsVs()`; `checkAssumptionErrorNormality()` and `checkAssumptionHomoskedasticity()` make them too), the plots of the sampler (`sigsqs()`, `acceptance()`, `treeNumNodes()`, `treeDepths()`),
-`yVsYhat()`, `sigsqHistogram()`, `variableImportance()`, `interactions()`, `partialDependence()`, `rmseByNumTrees()`, `permutationTest()` and
-`variableSelection()`. In a web application, send `$figure->png(...)` with the header `Content-Type: image/png`.
+`Plots` has the residual plots (`residualsQq()`, `residualsVs()`; `checkAssumptionErrorNormality()` and `checkAssumptionHomoskedasticity()` make them too), the four plots of the sampler
+(`plotConvergenceDiagnostics()`), `plotYVsYhat()`, `sigsqHistogram()`, `variableImportance()`, `interactions()`, `rmseByNumTrees()`, `permutationTest()` and
+`variableSelection()`; that of the partial dependence is the `figure` of `pdPlot()`. In a web application, send `$figure->png(...)` with the header `Content-Type: image/png`.
 
 ## Saving a model, and sharing it with other languages
 
-`save()` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, Java, C#, Swift,
+`bartMachineSave()` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_load()`, Java, C#, Swift,
 ...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the names
-of the classes of a classification model either: keep `$model->classLabels`, and give them to `load()`. PHP's own `serialize()` keeps them,
-so a model can go into a cache or a session as it is. Neither holds the record of the sampler, which `Plots::sigsqs()` and
-`Plots::acceptance()` draw. `save($file, 1)` and `toBytes(1)` write version 1 of the file, the layout of bartMachine 2.2, for programs that
+of the classes of a classification model either: keep `$model->classLabels`, and give them to `Bart::bartMachineLoad()`. PHP's own `serialize()` keeps them,
+so a model can go into a cache or a session as it is. Neither holds the record of the sampler, which
+`Plots::plotConvergenceDiagnostics()` draws. `bartMachineSave($file, 1)` and `toBytes(1)` write version 1 of the file, the layout of bartMachine 2.2, for programs that
 read only that; every version of the engine reads both.
 
 ```php
 $file = "$folder/model.bart";
-$model->save($file);
-printf("%d bytes; the same predictions: %s\n", filesize($file), var_export(Model::load($file)->predict($xNew) === $predicted, true));
+$model->bartMachineSave($file);
+printf("%d bytes; the same predictions: %s\n", filesize($file), var_export(Bart::bartMachineLoad($file)->predict($xNew) === $predicted, true));
 $bytes = $classifier->toBytes();
 var_dump(Model::fromBytes($bytes)->classLabels);
-echo Model::fromBytes($bytes, ['low', 'high'])->classify($xNew)[0], ' and ', unserialize(serialize($classifier))->classify($xNew)[0], "\n";
+echo Model::fromBytes($bytes, ['low', 'high'])->predictClass($xNew)[0], ' and ', unserialize(serialize($classifier))->predictClass($xNew)[0], "\n";
 ```
 
 ```text
@@ -414,12 +414,12 @@ high and high
 ## The models built on the fits: causal effects, survival, recurrent events, hurdle
 
 `WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `fitCausal()`,
-`fitSurvival()`, `fitCompetingRisks()`, `fitRecurrent()` and `fitHurdle()`. Each takes the covariates as a `DataTable`, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `Bart::bartMachineCausal()`,
+`Bart::bartMachineSurvival()`, `Bart::bartMachineCompetingRisks()`, `Bart::bartMachineRecurrent()` and `Bart::bartMachineHurdle()`. Each takes the covariates as a `DataTable`, its responses, the
 `Options` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle model,
 ...; the defaults are the engine's), and the threads, progress function and time limit of a plain fit. Results are `Results`: arrays by R's
-names, `$results['cate_mean']` a list of floats for a vector and a `Matrix` for a matrix; `bart.h` lists every name. `summary()` is what R's
-`print()` and `$estimates` show and `summaryText()` the text of R's `print()`, line for line; `fitResults()` is what only fitting gives. Predictions take the model's `confLevel` unless given another.
+names, `$results['cate_mean']` a list of floats for a vector and a `Matrix` for a matrix; `bart.h` lists every name. `summaryValues()` is what R's
+`print()` and `$estimates` show and `summary()` the text of R's `print()`, line for line; `fitResults()` is what only fitting gives. Predictions take the model's `confLevel` unless given another.
 
 A causal model of a treatment `z` that helps more when `w1` is large:
 
@@ -435,14 +435,14 @@ for ($i = 0; $i < $nc; $i++) {
 }
 $w = DataTable::fromColumns(['w1' => $w1, 'w2' => $w2]);
 $small = new Options(numTrees: 50, numChains: 2, seed: 7);
-$causal = WrapperModel::fitCausal($w, $z, $outcome, $small, numThreads: 2);
+$causal = Bart::bartMachineCausal($w, $z, $outcome, $small, numThreads: 2);
 echo $causal->kind->label(), ', forests ', implode(', ', $causal->roles()), "\n";
-$estimates = $causal->summary()['estimates']; // ATE, ATT, ATC by mean, sd, lower, upper
+$estimates = $causal->summaryValues()['estimates']; // ATE, ATT, ATC by mean, sd, lower, upper
 foreach (['ATE', 'ATT', 'ATC'] as $i => $name) {
     printf("%s %.3f [%.3f, %.3f]\n", $name, $estimates->get($i, 0), $estimates->get($i, 2), $estimates->get($i, 3));
 }
 $two = DataTable::fromColumns(['w1' => [0.1, 0.9], 'w2' => [0.5, 0.5]]);
-$cate = $causal->causalEffects($two, numThreads: 2)['cate_mean'];
+$cate = $causal->predictCausal($two, numThreads: 2)['cate_mean'];
 printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f\n", $cate[0], $cate[1]);
 ```
 
@@ -454,8 +454,8 @@ ATC 1.457 [1.385, 1.534]
 CATE at w1 = 0.1 and 0.9: 1.011 1.887
 ```
 
-A survival model on a grid of 10 times; `eventCurves()` gives the curves, the restricted mean survival time and the median survival time
-(`INF` where a curve stays above 1/2), and `hazardRatio()` compares the hazards of two sets of rows:
+A survival model on a grid of 10 times; `predictSurvival()` gives the curves, the restricted mean survival time and the median survival time
+(`INF` where a curve stays above 1/2), and `bartMachineHazardRatio()` compares the hazards of two sets of rows:
 
 ```php
 $time = $events = [];
@@ -463,14 +463,14 @@ for ($i = 0; $i < $nc; $i++) {
     $time[] = -log(1 - 0.999999 * $uniform()) / exp($w1[$i]) + 0.01;
     $events[] = $uniform() < 0.7 ? 1 : 0;
 }
-$survival = WrapperModel::fitSurvival($w, $time, $events, $small, new WrapperOptions(numTimePoints: 10), numThreads: 2);
-$curves = $survival->eventCurves($two, numThreads: 2);
+$survival = Bart::bartMachineSurvival($w, $time, $events, $small, new WrapperOptions(numTimePoints: 10), numThreads: 2);
+$curves = $survival->predictSurvival($two, numThreads: 2);
 echo count($curves), ' results, such as ', implode(', ', array_slice($curves->names(), 0, 4)), "\n";
 $s = $curves['survival_mean']; // times x rows
 $rmst = $curves['rmst_mean'];
 printf("S(t) at the last of %d times: %.3f and %.3f; RMST %.3f and %.3f\n", $s->rows, $s->get($s->rows - 1, 0), $s->get($s->rows - 1, 1),
     $rmst[0], $rmst[1]);
-$ratio = $survival->hazardRatio(DataTable::fromColumns(['w1' => [0.9], 'w2' => [0.5]]), DataTable::fromColumns(['w1' => [0.1], 'w2' => [0.5]]),
+$ratio = $survival->bartMachineHazardRatio(DataTable::fromColumns(['w1' => [0.9], 'w2' => [0.5]]), DataTable::fromColumns(['w1' => [0.1], 'w2' => [0.5]]),
     numThreads: 2)['mean'];
 printf("hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f\n", end($ratio));
 ```
@@ -481,16 +481,16 @@ S(t) at the last of 10 times: 0.053 and 0.018; RMST 1.645 and 0.973
 hazard ratio of w1 = 0.9 to 0.1, over all times: 1.386
 ```
 
-`fitRecurrent()` takes the event times of every subject as an array of arrays, `fitCompetingRisks()` event codes 1, 2, ... (0 for
-censoring), and `fitHurdle()` a response with many zeros. These models are saved as version 3 of the model file, which R's
-`bart_machine_load()` and every other package read; `serialize()` works too. `Bart::load()` reads a file of any kind and returns a `Model`
+`Bart::bartMachineRecurrent()` takes the event times of every subject as an array of arrays, `Bart::bartMachineCompetingRisks()` event codes 1, 2, ... (0 for
+censoring), and `Bart::bartMachineHurdle()` a response with many zeros. These models are saved as version 3 of the model file, which R's
+`bart_machine_load()` and every other package read; `serialize()` works too. `Bart::bartMachineLoad()` reads a file of any kind and returns a `Model`
 or a `WrapperModel`.
 
 ```php
-$causal->save("$folder/causal.bart");
-$loaded = Bart::load("$folder/causal.bart");
+$causal->bartMachineSave("$folder/causal.bart");
+$loaded = Bart::bartMachineLoad("$folder/causal.bart");
 echo get_class($loaded), ': ', $loaded->kind->label(), ', fit results after loading: ', count($loaded->fitResults()), "\n";
-printf("CATE at w1 = 0.9 again: %.3f\n", $loaded->causalEffects($two, numThreads: 2)['cate_mean'][1]);
+printf("CATE at w1 = 0.9 again: %.3f\n", $loaded->predictCausal($two, numThreads: 2)['cate_mean'][1]);
 ```
 
 ```text
@@ -501,18 +501,18 @@ CATE at w1 = 0.9 again: 1.887
 ## Three or more classes
 
 A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
-`Bart::fit()` makes one, and so does `MulticlassModel::fit()`, which also takes a `MulticlassOptions` (the method: `probit_independent`, R's
+`Bart::bartMachine()` makes one, and so does `Bart::bartMachineMulticlass()`, which also takes a `MulticlassOptions` (the method: `probit_independent`, R's
 default, `sequential` or `probit`, and its settings). The file of such a model holds its class labels.
 
 ```php
 $labels = array_map(static fn (float $a, float $b): string => $a + 0.5 * $b < 0.5 ? 'low' : ($a + 0.5 * $b < 0.9 ? 'mid' : 'high'), $w1, $w2);
-$multi = Bart::fit($w, Response::classes($labels), $small, numThreads: 2);
+$multi = Bart::bartMachine($w, Response::classes($labels), $small, numThreads: 2);
 echo get_class($multi), ': ', $multi->method, ', classes ', implode(', ', $multi->classLabels), "\n";
-$p = $multi->probabilities($two, numThreads: 2); // a row per row, a column per class
-printf("P(high | w1 = 0.9) = %.3f; classes of the two rows: %s\n", $p->get(1, 0), implode(', ', $multi->classify($two)));
+$p = $multi->predict($two, numThreads: 2); // a row per row, a column per class
+printf("P(high | w1 = 0.9) = %.3f; classes of the two rows: %s\n", $p->get(1, 0), implode(', ', $multi->predictClass($two)));
 printf("in-sample misclassified: %.3f\n", $multi->fitResults()->scalar('misclassified'));
-$multi->save("$folder/multi.bart");
-echo implode(', ', Bart::load("$folder/multi.bart")->classLabels), "\n";
+$multi->bartMachineSave("$folder/multi.bart");
+echo implode(', ', Bart::bartMachineLoad("$folder/multi.bart")->classLabels), "\n";
 ```
 
 ```text
@@ -534,11 +534,11 @@ high, low, mid
 - Arrays of PHP are converted for every call; a `DataTable` holds its numbers in the engine's form, so build it once and use it often.
 
 ```php
-$one = Model::fit($x, $yTrain, $options, numThreads: 1);
-$four = Model::fit($x, $yTrain, $options, numThreads: 4);
+$one = Bart::bartMachine($x, $yTrain, $options, numThreads: 1);
+$four = Bart::bartMachine($x, $yTrain, $options, numThreads: 4);
 echo '1 and 4 threads give the same model: ', var_export($one->toBytes() === $four->toBytes(), true), "\n";
 try {
-    Model::fit($x, $yTrain, $options->with(numBurnIn: 300_000), timeLimit: 0.5);
+    Bart::bartMachine($x, $yTrain, $options->with(numBurnIn: 300_000), timeLimit: 0.5);
 } catch (Kapelner\BartMachine\InterruptedException $e) {
     echo $e->getMessage(), "\n";
 }

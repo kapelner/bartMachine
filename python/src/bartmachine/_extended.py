@@ -23,7 +23,7 @@ Floats = NDArray[np.float64]
 Ints = NDArray[np.int32]
 
 LINKS = ("probit", "cloglog")
-#: The options of these models besides those of :class:`bartmachine.Options`, which :func:`bartmachine.fit` takes too
+#: The options of these models besides those of :class:`bartmachine.Options`, which :func:`bartmachine.bart_machine` takes too
 EXTENDED_OPTIONS = ("linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "num_variance_trees", "ordinal_link")
 _EXTENDED_KINDS = (30, 31, 32, 33, 35)
 _BCF_KIND = 34
@@ -69,8 +69,8 @@ class _NewData:
 
 
 class ExtendedModel:
-    """A model whose sampler does more than the trees, made by :func:`fit_extended`, :func:`fit_ordinal`, :func:`bartmachine.fit` (with their options, or an
-    ordered categorical), :func:`bartmachine.load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied.
+    """A model whose sampler does more than the trees, made by :func:`bart_machine_extended`, :func:`bart_machine_ordinal`, :func:`bartmachine.bart_machine` (with their options, or an
+    ordered categorical), :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied.
 
     New data, ``X`` in the methods, are as for :class:`bartmachine.BartMachine`, with every column of the training data, also those of the linear part and
     the random intercepts; a loaded model needs them by name. A group that the training data did not have gets the intercept 0, and the variance of
@@ -102,10 +102,6 @@ class ExtendedModel:
     def from_bytes(cls, data: bytes) -> ExtendedModel:
         """A model from :meth:`to_bytes` or a file of R's ``bart_machine_save()``; a model of another kind is refused."""
         return cls(_core.ExtendedModel.deserialize(data))
-
-    @classmethod
-    def load(cls, path: str | os.PathLike[str]) -> ExtendedModel:
-        return cls.from_bytes(Path(path).read_bytes())
 
     # ---- What is in it
 
@@ -169,12 +165,12 @@ class ExtendedModel:
         of the sampler. Its predictions leave the other parts of the model out."""
         return BartMachine(self._trees)
 
-    def linear_part(self) -> Results:
+    def get_linear_part(self) -> Results:
         """R's ``get_linear_part()``, what the model has of: ``beta`` (``num_samples`` x linear covariates, per unit of each), ``random_intercepts``
         (``num_samples`` x groups) and ``tau_sq`` (``num_samples``, their variance), on the scale of the response or, for classes, the probit scale."""
         return _results(self._core.linear_part())
 
-    def cutpoints(self) -> Floats:
+    def get_cutpoints(self) -> Floats:
         """R's ``get_cutpoints()``: the draws of the cutpoints of an ordinal model, ``num_samples`` x (levels - 1)."""
         return _results(self._core.cutpoints())["cutpoints"]
 
@@ -213,14 +209,21 @@ class ExtendedModel:
         :param verbose: warn, as R does, of columns and levels that the training data did not have."""
         return _results(self._core.predict(*self._new.table(X, verbose), float(conf_level), bool(keep_draws), _threads(num_threads)))
 
-    def predict_class(self, X: Any, *, prob_rule: float = 0.5, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
+    def predict_class(self, X: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
         """The label of each row: the most probable level of an ordinal model or, for two classes, ``classes[1]`` where its probability is above
-        ``prob_rule``."""
+        ``prob_rule_class``."""
         if self._classes is None:
             raise ValueError("the model is a regression")
         r = _results(self._core.predict(*self._new.table(X, verbose), 0.95, False, _threads(num_threads)))
-        labels: NDArray[Any] = np.array(self._classes)[(r["class"] if self.ordinal else r["mean"] > prob_rule).astype(int)]
+        labels: NDArray[Any] = np.array(self._classes)[(r["class"] if self.ordinal else r["mean"] > prob_rule_class).astype(int)]
         return labels
+
+    def bart_machine_get_sd_posterior(self, new_data: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
+        """R's ``bart_machine_get_sd_posterior()``: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x
+        ``num_samples``. Their mean over the draws is R's ``sd_hat``."""
+        if not self.heteroskedastic:
+            raise ValueError("This model was not built with heteroskedastic = True.")
+        return self.predict(new_data, keep_draws=True, num_threads=num_threads, verbose=verbose)["sd_draws"]
 
     def check_assumption_error_normality(self, *, plot: bool = True) -> AssumptionCheck:
         """The tests of R's ``check_assumption_error_normality()`` of a regression, as :meth:`bartmachine.BartMachine.check_assumption_error_normality`."""
@@ -229,15 +232,15 @@ class ExtendedModel:
     def plot_y_vs_yhat(self, X: Any, y: Any, *, intervals: str | None = None, conf_level: float = 0.95, in_sample: bool = True, ax: Any = None,
                        num_threads: int | None = None) -> Any:
         """The fitted against the actual values of a regression (R: ``plot_y_vs_yhat``), as :meth:`bartmachine.BartMachine.plot_y_vs_yhat`."""
-        return _plots.y_vs_yhat(self, X, y, intervals=intervals, conf_level=conf_level, in_sample=in_sample, num_threads=num_threads).draw(ax)
+        return _plots.plot_y_vs_yhat(self, X, y, intervals=intervals, conf_level=conf_level, in_sample=in_sample, num_threads=num_threads).draw(ax)
 
-    def aft_survival(
+    def bart_machine_aft_survival(
         self,
         X: Any,
         times: Sequence[float] | Floats,
         *,
         log_scale: bool = True,
-        horizon: float | None = None,
+        rmst_horizon: float | None = None,
         conf_level: float = 0.95,
         keep_draws: bool = False,
         num_threads: int | None = None,
@@ -251,8 +254,8 @@ class ExtendedModel:
 
         :param times: increasing, and positive with ``log_scale``.
         :param log_scale: the response of the model is the logarithm of the time (else the time itself).
-        :param horizon: the end of the restricted mean survival time (R's ``rmst_horizon``); by default the last of ``times``."""
-        end = math.nan if horizon is None else float(horizon)
+        :param rmst_horizon: the end of the restricted mean survival time; by default the last of ``times``."""
+        end = math.nan if rmst_horizon is None else float(rmst_horizon)
         return _results(self._core.aft_survival(*self._new.table(X, verbose), [float(t) for t in times], bool(log_scale), end, float(conf_level),
                                                 bool(keep_draws), _threads(num_threads)))
 
@@ -262,8 +265,8 @@ class ExtendedModel:
         """The model as a file of version 3 of the engine's format, which R's ``bart_machine_load()`` and every language's package read."""
         return self._core.serialize()
 
-    def save(self, path: str | os.PathLike[str]) -> None:
-        """Writes :meth:`to_bytes` to a file."""
+    def bart_machine_save(self, path: str | os.PathLike[str]) -> None:
+        """R's ``bart_machine_save()``: writes :meth:`to_bytes` to a file."""
         Path(path).write_bytes(self.to_bytes())
 
 
@@ -283,7 +286,7 @@ def _parts(linear_covariates: Sequence[str] | str | None, random_intercepts: str
     return out
 
 
-def fit_extended(
+def bart_machine_extended(
     X: Any,
     y: Any,
     *,
@@ -293,7 +296,7 @@ def fit_extended(
     y_upper: Sequence[float] | Floats | None = None,
     heteroskedastic: bool = False,
     num_variance_trees: int | None = None,
-    prob_rule: float | None = None,
+    prob_rule_class: float | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -302,8 +305,8 @@ def fit_extended(
     **options: Unpack[Options],
 ) -> ExtendedModel:
     """R's ``bartMachine()`` with a linear part, random intercepts, a censored response or heteroskedastic noise. The parts can be combined, but censoring
-    and heteroskedastic noise need a regression. :func:`bartmachine.fit` calls it when it is given one of these options; an ordinal response is
-    :func:`fit_ordinal`'s. At least one part must be given.
+    and heteroskedastic noise need a regression. :func:`bartmachine.bart_machine` calls it when it is given one of these options; an ordinal response is
+    :func:`bart_machine_ordinal`'s. At least one part must be given.
 
     :param linear_covariates: names of numeric columns that enter linearly; the trees do not split on them.
     :param random_intercepts: the name of a factor (texts or a categorical) whose levels have random intercepts; the trees do not split on it either.
@@ -311,9 +314,9 @@ def fit_extended(
     :param y_upper: instead, the response of each row lies between y and this: equal where it is observed exactly, infinite where it is right censored.
     :param heteroskedastic: the standard deviation of the noise depends on the predictors, by a forest of its own.
     :param num_variance_trees: the trees of that forest (50).
-    :param prob_rule: for two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5).
+    :param prob_rule_class: for two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5).
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints before the sampler starts.
-    :param options: those of :func:`bartmachine.fit`. ``cov_prior_vec`` and ``interaction_constraints`` are on all columns of X; the constraints must not
+    :param options: those of :func:`bartmachine.bart_machine`. ``cov_prior_vec`` and ``interaction_constraints`` are on all columns of X; the constraints must not
         name one that the trees do not split on."""
     problem = _Problem(X, y, classification, positive_class, options)
     extended = _parts(linear_covariates, random_intercepts, problem.names)
@@ -330,8 +333,8 @@ def fit_extended(
         extended["heteroskedastic"] = True
     if num_variance_trees is not None:
         extended["num_variance_trees"] = int(num_variance_trees)
-    if prob_rule is not None:
-        extended["prob_rule"] = float(prob_rule)
+    if prob_rule_class is not None:
+        extended["prob_rule"] = float(prob_rule_class)
     if problem.classes is not None:
         extended["labels"] = [_label(problem.classes[1]), _label(problem.classes[0])]
     if verbose:
@@ -341,12 +344,12 @@ def fit_extended(
     return ExtendedModel(core, problem.classes, problem.names)
 
 
-def fit_ordinal(
+def bart_machine_ordinal(
     X: Any,
     y: Any,
     levels: Sequence[Any] | None = None,
     *,
-    link: str = "probit",
+    ordinal_link: str = "probit",
     linear_covariates: Sequence[str] | str | None = None,
     random_intercepts: str | None = None,
     num_threads: int | None = None,
@@ -354,21 +357,21 @@ def fit_ordinal(
     verbose: bool = False,
     **options: Unpack[Options],
 ) -> ExtendedModel:
-    """A model of an ordinal response with three or more levels (R's ``bartMachine()`` with an ordered factor). :func:`bartmachine.fit` calls it when y is an
+    """A model of an ordinal response with three or more levels (R's ``bartMachine()`` with an ordered factor). :func:`bartmachine.bart_machine` calls it when y is an
     ordered pandas categorical.
 
     :param levels: the labels from the lowest to the highest, each of which must occur in y; not needed for an ordered pandas categorical.
-    :param link: ``"probit"`` or ``"cloglog"``, the cumulative complementary log-log link (R's ``ordinal_link``), which takes neither of the next two.
-    :param linear_covariates: as for :func:`fit_extended`.
-    :param random_intercepts: as for :func:`fit_extended`.
-    :param verbose: as for :func:`fit_extended`.
-    :param options: those of :func:`bartmachine.fit`."""
+    :param ordinal_link: ``"probit"`` or ``"cloglog"``, the cumulative complementary log-log link, which takes neither of the next two.
+    :param linear_covariates: as for :func:`bart_machine_extended`.
+    :param random_intercepts: as for :func:`bart_machine_extended`.
+    :param verbose: as for :func:`bart_machine_extended`.
+    :param options: those of :func:`bartmachine.bart_machine`."""
     if levels is None:
         levels = ordered_levels(y)
         if levels is None:
             raise ValueError("give the levels of y from the lowest to the highest (or an ordered pandas categorical with three or more)")
-    if link not in LINKS:
-        raise ValueError(f"link must be one of {', '.join(LINKS)}")
+    if ordinal_link not in LINKS:
+        raise ValueError(f"ordinal_link must be one of {', '.join(LINKS)}")
     labels = list(levels)
     number = {label: k for k, label in enumerate(labels)}
     if len(number) != len(labels):
@@ -384,7 +387,7 @@ def fit_ordinal(
     if rows != len(codes):
         raise ValueError(f"the data have {rows} rows and the response {len(codes)} values")
     names = [c[0] for c in table]
-    extended = {**_parts(linear_covariates, random_intercepts, names), "ordinal_link": LINKS.index(link), "labels": [_label(v) for v in labels]}
+    extended = {**_parts(linear_covariates, random_intercepts, names), "ordinal_link": LINKS.index(ordinal_link), "labels": [_label(v) for v in labels]}
     given = _options(options, names)
     if verbose:
         _say(_core.ExtendedModel.fit_messages(table, rows, False, given, extended, True, "1", False))
@@ -394,7 +397,7 @@ def fit_ordinal(
 
 class BcfModel:
     """A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R: ``bart_machine_bcf()``), y = mu(x, propensity) + b(x) * treatment + noise, made by
-    :func:`fit_bcf`, :func:`bartmachine.load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied."""
+    :func:`bart_machine_bcf`, :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied."""
 
     def __init__(self, core: _core.BcfModel) -> None:
         self._core = core
@@ -404,7 +407,7 @@ class BcfModel:
         return f"<bartmachine.BcfModel: {self.num_trees} and {self.num_effect_trees} trees, {self.num_samples} draws>"
 
     def __str__(self) -> str:
-        return self.summary_text()
+        return self.summary()
 
     def __reduce__(self) -> tuple[Any, ...]:
         return BcfModel.from_bytes, (self.to_bytes(),)
@@ -413,10 +416,6 @@ class BcfModel:
     def from_bytes(cls, data: bytes) -> BcfModel:
         """A model from :meth:`to_bytes` or a file of R's ``bart_machine_save()``; a model of another kind is refused."""
         return cls(_core.BcfModel.deserialize(data))
-
-    @classmethod
-    def load(cls, path: str | os.PathLike[str]) -> BcfModel:
-        return cls.from_bytes(Path(path).read_bytes())
 
     @property
     def kind(self) -> str:
@@ -451,10 +450,10 @@ class BcfModel:
     @property
     def estimates(self) -> dict[str, Any]:
         """The average effects over the units, the treated and the others, as :attr:`bartmachine.CausalModel.estimates` (R's ``bart_machine_causal(method =
-        "bcf")``). A loaded model has only the draws of the first, ``summary()["ate_draws"]``."""
-        s = self.summary()
+        "bcf")``). A loaded model has only the draws of the first, ``summary_values()["ate_draws"]``."""
+        s = self.summary_values()
         if "estimates" not in s:
-            raise ValueError('a loaded model has only the draws of the average effect: summary()["ate_draws"]')
+            raise ValueError('a loaded model has only the draws of the average effect: summary_values()["ate_draws"]')
         e = s["estimates"]
         return {"estimand": ["ATE", "ATT", "ATC"], "estimate": e[:, 0], "sd": e[:, 1], "lower": e[:, 2], "upper": e[:, 3], "n": s["num_averaged"].astype(np.int64)}
 
@@ -464,14 +463,14 @@ class BcfModel:
         :param conf_level: of the intervals; by default that of the fit. A loaded model has not the draws that this needs."""
         e = self.estimates
         if conf_level is not None:
-            return tidy_effects(self.summary(), float(conf_level))
+            return tidy_effects(self.summary_values(), float(conf_level))
         return {"term": e["estimand"], "estimate": e["estimate"], "std.error": e["sd"], "conf.low": e["lower"], "conf.high": e["upper"], "n": e["n"]}
 
     def augment(self, X: Any, treatment: Sequence[float] | Floats) -> Any:
         """R's ``augment()`` of ``bart_machine_causal(method = "bcf")``: the training data with the effects, as :meth:`bartmachine.CausalModel.augment`."""
         return augment_effects(self.fit_results(), X, treatment)
 
-    def summary(self) -> Results:
+    def summary_values(self) -> Results:
         """``num_units``, ``num_treated`` and ``ate_draws``, the draws of the average effect over the training rows; not of a loaded model also
         ``averaged_ate_draws`` (without the units that ``exclude_flagged`` leaves out), ``att_draws``,
         ``atc_draws``, ``estimates`` (ATE, ATT, ATC x mean, sd, lower, upper), ``num_averaged`` and ``num_flagged``."""
@@ -483,11 +482,11 @@ class BcfModel:
         ``sd_counterfactual``, ``flagged``, ``propensity``."""
         return _results(self._core.fit_results())
 
-    def summary_text(self) -> str:
-        """R's ``print()`` of the model, line for line. ``print(model)`` shows it."""
+    def summary(self) -> str:
+        """The text that R prints, line for line. ``print(model)`` shows it."""
         return self._core.summary_text()
 
-    def predict(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, conf_level: float = 0.95, num_threads: int | None = None,
+    def bcf_effects(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, conf_level: float = 0.95, num_threads: int | None = None,
                 verbose: bool = False) -> Results:
         """The effects b(x) at the rows of X (R's ``bcf_effects()``): ``ate_draws``, the draws of their average, and as :meth:`bartmachine.CausalModel.predict`
         ``cate_draws`` (rows x draws), ``cate_mean``, ``cate_sd``, ``cate_lower``, ``cate_upper``, ``mu_0``, ``mu_1``, ``sd_0``, ``sd_1``.
@@ -502,12 +501,12 @@ class BcfModel:
         """The model as a file of version 3 of the engine's format, which R's ``bart_machine_load()`` and every language's package read."""
         return self._core.serialize()
 
-    def save(self, path: str | os.PathLike[str]) -> None:
-        """Writes :meth:`to_bytes` to a file."""
+    def bart_machine_save(self, path: str | os.PathLike[str]) -> None:
+        """R's ``bart_machine_save()``: writes :meth:`to_bytes` to a file."""
         Path(path).write_bytes(self.to_bytes())
 
 
-def fit_bcf(
+def bart_machine_bcf(
     X: Any,
     treatment: Sequence[float] | NDArray[Any],
     y: Sequence[float] | NDArray[Any],
@@ -529,19 +528,19 @@ def fit_bcf(
     """A Bayesian causal forest (R: ``bart_machine_bcf()``): the effect of a binary treatment has a forest of its own, with a prior of shallower trees, and
     the rest a forest mu of the covariates and the propensity score.
 
-    :param X: the covariates, as for :func:`bartmachine.fit`, without missing values and without a column called "propensity".
+    :param X: the covariates, as for :func:`bartmachine.bart_machine`, without missing values and without a column called "propensity".
     :param treatment: 0 or 1 per row (both must occur).
     :param propensity: the propensity scores of the rows; by default a probit model of the treatment estimates them.
     :param num_effect_trees: the trees of the effect (50).
     :param effect_alpha: with ``effect_beta`` and ``effect_k`` the prior of these trees (0.25, 3 and 2).
     :param effect_beta: see ``effect_alpha``.
     :param effect_k: see ``effect_alpha``.
-    :param overlap_rule: which units lack overlap, for the averages: ``"sd"`` (the default) or ``"chisq"``, as for :func:`fit_causal`.
+    :param overlap_rule: which units lack overlap, for the averages: ``"sd"`` (the default) or ``"chisq"``, as for :func:`bart_machine_causal`.
     :param overlap_cut: the cut of that rule; by default 1 for sd and 0.05 for chisq.
     :param exclude_flagged: leave the units without overlap out of the averages.
     :param conf_level: of the intervals at fitting time (0.95).
     :param verbose: print, as R, that the propensity scores are estimated, if they are.
-    :param options: those of :func:`bartmachine.fit`, for mu. Their defaults are R's of this model: 200 trees, 500 iterations of burn-in, 1000 samples."""
+    :param options: those of :func:`bartmachine.bart_machine`, for mu. Their defaults are R's of this model: 200 trees, 500 iterations of burn-in, 1000 samples."""
     table, rows = training_table(X)
     if overlap_rule is not None and overlap_rule not in ("sd", "chisq"):
         raise ValueError('overlap_rule must be "sd" or "chisq"')

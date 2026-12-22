@@ -163,12 +163,14 @@ impl<'a> IntoNumbers<'a> for Vec<f64> {
 
 /// What a model explains: a number per row (regression) or one of two classes per row (classification)
 ///
-/// Functions take numbers directly: `options.fit(&table, &y)`.
+/// Functions take numbers directly: `options.bart_machine(&table, &y)`.
 #[derive(Debug, Clone)]
 pub struct Response<'a> {
     pub(crate) y: Cow<'a, [f64]>,
     /// the other class and the one whose probability is predicted
     pub(crate) classes: Option<[String; 2]>,
+    /// those of [`Response::test_classes`]
+    pub(crate) labels: Option<Vec<String>>,
 }
 
 impl<'a> Response<'a> {
@@ -190,7 +192,14 @@ impl<'a> Response<'a> {
             return invalid(format!("no row has the class \"{target}\""));
         };
         let y = labels.iter().map(|l| f64::from(l.as_ref() == target)).collect();
-        Ok(Response { y: Cow::Owned(y), classes: Some(classes) })
+        Ok(Response { y: Cow::Owned(y), classes: Some(classes), labels: None })
+    }
+
+    /// The classes of new data, for [`Model::bart_predict_for_test_data`](crate::Model::bart_predict_for_test_data) only: which class is which is the model's
+    /// matter, so all rows may be of one class
+    pub fn test_classes<S: AsRef<str>>(labels: &[S]) -> Response<'static> {
+        let labels: Vec<String> = labels.iter().map(|l| l.as_ref().to_string()).collect();
+        Response { y: Cow::Owned(vec![0.0; labels.len()]), classes: None, labels: Some(labels) }
     }
 
     fn two_classes<S: AsRef<str>>(labels: &[S]) -> Result<[String; 2]> {
@@ -198,7 +207,7 @@ impl<'a> Response<'a> {
         match different.iter().collect::<Vec<_>>()[..] {
             [a, b] => Ok([a.to_string(), b.to_string()]),
             _ => invalid(format!(
-                "classification needs two classes, and the response has {}; for more, use fit_multiclass or fit_classes",
+                "classification needs two classes, and the response has {}; for more, use bart_machine_multiclass or bart_machine_classes",
                 different.len()
             )),
         }
@@ -208,6 +217,6 @@ impl<'a> Response<'a> {
 /// Regression
 impl<'a, T: IntoNumbers<'a>> From<T> for Response<'a> {
     fn from(y: T) -> Self {
-        Response { y: y.into_numbers(), classes: None }
+        Response { y: y.into_numbers(), classes: None, labels: None }
     }
 }

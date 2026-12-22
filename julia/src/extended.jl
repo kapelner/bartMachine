@@ -28,7 +28,7 @@ const LINKS = (probit = 0, cloglog = 1)
 
 "Calls `f(extended_options)` with the options of C"
 function with_extended_options(f; linear_covariates, random_intercepts, y_upper = nothing, heteroskedastic = false, num_variance_trees = nothing,
-        ordinal_link::Symbol = :probit, prob_rule = nothing)
+        ordinal_link::Symbol = :probit, prob_rule_class = nothing)
     linear_covariates isa Union{AbstractString, Symbol} && (linear_covariates = [linear_covariates])
     linear = String[String(name) for name in linear_covariates]
     group = random_intercepts === nothing ? "" : String(random_intercepts)
@@ -38,7 +38,7 @@ function with_extended_options(f; linear_covariates, random_intercepts, y_upper 
         f(Ref(CExtendedOptions(
             d.size, address(names), length(names), random_intercepts === nothing ? C_NULL : pointer(group), y_upper === nothing ? C_NULL : pointer(y_upper),
             heteroskedastic, num_variance_trees === nothing ? d.num_variance_trees : int32(:num_variance_trees, num_variance_trees),
-            code_of(:ordinal_link, LINKS, ordinal_link), something(prob_rule, d.prob_rule),
+            code_of(:ordinal_link, LINKS, ordinal_link), something(prob_rule_class, d.prob_rule),
         )))
     end
 end
@@ -48,7 +48,7 @@ end
 
 A model whose sampler does more than the trees: with a linear part, random intercepts, a censored or an ordinal response, or heteroskedastic noise;
 [`kind`](@ref) says which (`:ordinal`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). Make one with
-[`fit_extended`](@ref) or [`fit_ordinal`](@ref), or read one with [`load_model`](@ref), `read(path, BartExtendedModel)` or `BartExtendedModel(bytes)`.
+[`bart_machine_extended`](@ref) or [`bart_machine_ordinal`](@ref), or read one with [`bart_machine_load`](@ref), `read(path, BartExtendedModel)` or `BartExtendedModel(bytes)`.
 The garbage collector frees it; `close(model)` does so at once.
 """
 mutable struct BartExtendedModel
@@ -64,7 +64,7 @@ end
     BartBcfModel
 
 A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R's `bart_machine_bcf()`): y = mu(x, propensity) + b(x) treatment + noise, with a forest for mu
-and one for the effect b. Make one with [`fit_bcf`](@ref), or read one with [`load_model`](@ref), `read(path, BartBcfModel)` or `BartBcfModel(bytes)`.
+and one for the effect b. Make one with [`bart_machine_bcf`](@ref), or read one with [`bart_machine_load`](@ref), `read(path, BartBcfModel)` or `BartBcfModel(bytes)`.
 The garbage collector frees it; `close(model)` does so at once.
 """
 mutable struct BartBcfModel
@@ -97,8 +97,8 @@ text_at(model::AugmentedModel, what, i) =
 num_samples(model::AugmentedModel) = count_of(model, "num_samples")
 
 """
-    fit_extended(X, y; linear_covariates = [], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic = false,
-                 num_variance_trees, prob_rule, target = nothing, progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_extended(X, y; linear_covariates = [], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic = false,
+                 num_variance_trees, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false, options...)
 
 A regression or, for `y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
 of the parts must be used, and they can be combined; censoring and heteroskedastic noise need a regression.
@@ -108,13 +108,13 @@ of the parts must be used, and they can be combined; censoring and heteroskedast
 - `censored`: a flag per row, `true` where the response is known only to be more than `y` (right censored); or
 - `y_upper`: the response of a row lies between `y` and `y_upper` (equal: observed exactly; `Inf`: right censored).
 - `heteroskedastic`: the standard deviation of the noise depends on the predictors, by a forest of `num_variance_trees` (50) trees.
-- `prob_rule`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
+- `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
-`target` and `options` are those of [`fit`](@ref); an ordinal response has [`fit_ordinal`](@ref). `verbose = true` prints what R's
+`target` and `options` are those of [`bart_machine`](@ref); an ordinal response has [`bart_machine_ordinal`](@ref). `verbose = true` prints what R's
 `bartMachine(verbose = TRUE)` prints before the sampler starts. Returns a [`BartExtendedModel`](@ref).
 """
-function fit_extended(X, y; linear_covariates = String[], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic::Bool = false,
-        num_variance_trees = nothing, prob_rule = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_extended(X, y; linear_covariates = String[], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic::Bool = false,
+        num_variance_trees = nothing, prob_rule_class = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
     o = merged(options)
     data, response = problem(X, y, target)
     y_given = y
@@ -130,7 +130,7 @@ function fit_extended(X, y; linear_covariates = String[], random_intercepts = no
     names = [pointer(label) for label in labels]
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve labels names with_problem(data, response, o) do table, y, c, threads
-        with_extended_options(; linear_covariates, random_intercepts, y_upper = upper, heteroskedastic, num_variance_trees, prob_rule) do e
+        with_extended_options(; linear_covariates, random_intercepts, y_upper = upper, heteroskedastic, num_variance_trees, prob_rule_class) do e
             whole_numbers = response.classes === nothing && nonmissingtype(eltype(y_given)) <: Integer
             verbose && show_message(extended_fit_messages(table, c, e, false, isempty(labels) ? "1" : labels[1], whole_numbers))
             engine(; progress, stop) do progress, user
@@ -144,15 +144,15 @@ function fit_extended(X, y; linear_covariates = String[], random_intercepts = no
 end
 
 """
-    fit_ordinal(X, y, levels; ordinal_link = :probit, linear_covariates = [], random_intercepts = nothing, progress = nothing, stop = nothing,
+    bart_machine_ordinal(X, y, levels; ordinal_link = :probit, linear_covariates = [], random_intercepts = nothing, progress = nothing, stop = nothing,
                 verbose = false, options...)
 
 A model of an ordinal response, as R's `bartMachine()` of an ordered factor: `levels` are the values of `y` from the lowest to the highest, at least three, each of
 which occurs. A latent variable is cut at points that are drawn with the trees. `ordinal_link`: `:probit`, or `:cloglog` (cumulative complementary log-log),
-which takes neither a linear part nor random intercepts. The other arguments are those of [`fit_extended`](@ref). Returns a [`BartExtendedModel`](@ref), with
-[`class_probabilities`](@ref), [`predict_classes`](@ref) and [`cutpoints`](@ref).
+which takes neither a linear part nor random intercepts. The other arguments are those of [`bart_machine_extended`](@ref). Returns a [`BartExtendedModel`](@ref), with
+[`class_probabilities`](@ref), [`predict_class`](@ref) and [`get_cutpoints`](@ref).
 """
-function fit_ordinal(X, y::AbstractVector, levels; ordinal_link::Symbol = :probit, linear_covariates = String[], random_intercepts = nothing,
+function bart_machine_ordinal(X, y::AbstractVector, levels; ordinal_link::Symbol = :probit, linear_covariates = String[], random_intercepts = nothing,
         progress = nothing, stop = nothing, verbose::Bool = false, options...)
     o = merged(options)
     data = Data(X)
@@ -214,7 +214,7 @@ end
 """
     tree_model(model::BartExtendedModel)
 
-The trees of the model as a [`BartModel`](@ref), for what is asked about trees: features, [`split_counts`](@ref), [`tree_shapes`](@ref), [`sigsqs`](@ref), the
+The trees of the model as a [`BartModel`](@ref), for what is asked about trees: features, [`get_var_counts_over_chain`](@ref), [`tree_shapes`](@ref), [`get_sigsqs`](@ref), the
 record of the sampler. Its predictions leave the other parts of the model out.
 """
 function tree_model(model::BartExtendedModel)
@@ -243,7 +243,7 @@ of the target class, or the latent mean of an ordinal model) and `lower`, `upper
 `class_draws` (ordinal: rows × draws × levels).
 
 A group that the training data did not have has the intercept 0, and the variance of the intercepts as further noise. [`predict`](@ref),
-[`posterior`](@ref), [`credible_intervals`](@ref), [`prediction_intervals`](@ref), [`class_probabilities`](@ref) and [`predict_classes`](@ref) give single parts.
+[`bart_machine_get_posterior`](@ref), [`calc_credible_intervals`](@ref), [`calc_prediction_intervals`](@ref), [`class_probabilities`](@ref) and [`predict_class`](@ref) give single parts.
 """
 function extended_predictions(model::BartExtendedModel, X; conf_level::Real = 0.95, keep_draws::Bool = false, verbose::Bool = false)
     r = with_table(Data(X)) do table
@@ -257,58 +257,76 @@ function extended_predictions(model::BartExtendedModel, X; conf_level::Real = 0.
 end
 
 StatsAPI.predict(model::BartExtendedModel, X; verbose::Bool = false) = extended_predictions(model, X; verbose).mean
-posterior(model::BartExtendedModel, X; verbose::Bool = false) = extended_predictions(model, X; keep_draws = true, verbose).draws
-function credible_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
+bart_machine_get_posterior(model::BartExtendedModel, X; verbose::Bool = false) = extended_predictions(model, X; keep_draws = true, verbose).draws
+function calc_credible_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
     r = extended_predictions(model, X; conf_level, verbose)
     return [r.lower r.upper]
 end
-function prediction_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
+function calc_prediction_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
     class_names(model) === nothing || throw(ArgumentError("prediction intervals are for regression"))
     r = extended_predictions(model, X; conf_level, verbose)
     return [r.prediction_lower r.prediction_upper]
 end
+
+"""
+    class_probabilities(model::BartExtendedModel, X; draws = false, verbose = false)
+
+The posterior mean of the probability of every level of an ordinal model: a matrix with a row per row of `X` and a column per level (in the order of
+[`class_names`](@ref)). With `draws = true`, every draw instead: an array rows × draws × levels.
+"""
 function class_probabilities(model::BartExtendedModel, X; draws::Bool = false, verbose::Bool = false)
     kind(model) === :ordinal || throw(ArgumentError("class probabilities by level are for ordinal models; predict() gives that of the target class of two"))
     r = extended_predictions(model, X; keep_draws = draws, verbose)
     return draws ? r.class_draws : r.class_probs
 end
-function predict_classes(model::BartExtendedModel, X; prob_rule::Real = 0.5, verbose::Bool = false)
+function predict_class(model::BartExtendedModel, X; prob_rule_class::Real = 0.5, verbose::Bool = false)
     names = class_names(model)
     names === nothing && throw(ArgumentError("a regression model has no classes"))
     r = extended_predictions(model, X; verbose)
-    return kind(model) === :ordinal ? names[r.class] : [p > prob_rule ? names[2] : names[1] for p in r.mean]
+    return kind(model) === :ordinal ? names[r.class] : [p > prob_rule_class ? names[2] : names[1] for p in r.mean]
 end
 
 """
-    linear_part(model::BartExtendedModel)
+    bart_machine_get_sd_posterior(model::BartExtendedModel, X; verbose = false)
+
+R's `bart_machine_get_sd_posterior()` of a heteroskedastic model: the posterior draws of the standard deviation of the noise at the rows of `X`, rows × draws.
+R's `sd_hat` is the mean over the draws, which [`extended_predictions`](@ref) gives as `sd_mean`.
+"""
+function bart_machine_get_sd_posterior(model::BartExtendedModel, X; verbose::Bool = false)
+    is_heteroskedastic(model) || throw(ArgumentError("This model was not built with heteroskedastic = true."))
+    return extended_predictions(model, X; keep_draws = true, verbose).sd_draws
+end
+
+"""
+    get_linear_part(model::BartExtendedModel)
 
 R's `get_linear_part()`: the posterior draws of what the model has besides its trees, as a `NamedTuple` of `beta` (draws × linear covariates, per unit of each),
 `random_intercepts` (draws × groups) and `tau_sq` (the variance of the intercepts), on the scale of the response (of the probit for classification and ordinal
 models). An `ArgumentError` if the model has neither.
 """
-linear_part(model::BartExtendedModel) =
+get_linear_part(model::BartExtendedModel) =
     results((m, _, out) -> ccall(sym(:bart_extended_linear_part), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model)
 
 "R's `get_cutpoints()`: the draws of the cut points of the latent variable of an ordinal model, draws × (levels - 1)."
-cutpoints(model::BartExtendedModel) =
+get_cutpoints(model::BartExtendedModel) =
     results((m, _, out) -> ccall(sym(:bart_extended_cutpoints), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model).cutpoints
 
 """
-    aft_survival(model::BartExtendedModel, X, times; log_scale = true, horizon = nothing, conf_level = 0.95, keep_draws = false, verbose = false)
+    bart_machine_aft_survival(model::BartExtendedModel, X, times; log_scale = true, rmst_horizon = nothing, conf_level = 0.95, keep_draws = false, verbose = false)
 
 R's `bart_machine_aft_survival()`: the survival curves of an accelerated failure time model, that is of a censored model of the logarithm of the time (or of the
-time itself, with `log_scale = false`), at increasing `times`, with the names of [`event_curves`](@ref): `survival_mean`, `survival_lower`, `survival_upper` (times ×
-rows), `median_estimate`, `rmst_mean`, ... and the averages over the rows. `horizon`: of the restricted mean survival time (`nothing`: the last time). With
+time itself, with `log_scale = false`), at increasing `times`, with the names of [`predict`](@ref): `survival_mean`, `survival_lower`, `survival_upper` (times ×
+rows), `median_estimate`, `rmst_mean`, ... and the averages over the rows. `rmst_horizon`: of the restricted mean survival time (`nothing`: the last time). With
 `keep_draws` also `median` and `rmst` (rows × draws).
 """
-function aft_survival(model::BartExtendedModel, X, times::AbstractVector{<:Real}; log_scale::Bool = true, horizon = nothing, conf_level::Real = 0.95,
+function bart_machine_aft_survival(model::BartExtendedModel, X, times::AbstractVector{<:Real}; log_scale::Bool = true, rmst_horizon = nothing, conf_level::Real = 0.95,
         keep_draws::Bool = false, verbose::Bool = false)
     at = Vector{Float64}(times)
     with_table(Data(X)) do table
         results(model; new_data = verbose ? (table,) : ()) do m, threads, out
             ccall(sym(:bart_extended_aft_survival), Int32,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Int32, Int32, Cdouble, Cdouble, Int32, Int32, Ref{Ptr{Cvoid}}),
-                m, table, at, length(at), log_scale, horizon === nothing ? NaN : horizon, conf_level, keep_draws, threads, out)
+                m, table, at, length(at), log_scale, rmst_horizon === nothing ? NaN : rmst_horizon, conf_level, keep_draws, threads, out)
         end
     end
 end
@@ -317,16 +335,16 @@ fit_results(model::BartExtendedModel) =
     classes_from_one(results((m, _, out) -> ccall(sym(:bart_extended_fit_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model))
 
 """
-    summary_text(model::BartExtendedModel)
-    summary_text(model::BartBcfModel)
+    summary(model::BartExtendedModel)
+    summary(model::BartBcfModel)
 
 R's `summary()` of the model, or `print()` of a causal forest, line for line. The REPL shows it.
 """
-summary_text(model::BartExtendedModel) = kind_text(:bart_extended_summary, model)
+Base.summary(model::BartExtendedModel) = kind_text(:bart_extended_summary, model)
 
 function Base.show(io::IO, ::MIME"text/plain", model::AugmentedModel)
     isopen(model) || return show(io, model)
-    print(io, rstrip(summary_text(model), '\n'))
+    print(io, rstrip(summary(model), '\n'))
 end
 
 # ---- Bayesian causal forests
@@ -354,34 +372,34 @@ end
 """
     default_bcf_options()
 
-The options of [`fit_bcf`](@ref) with their defaults, which are the engine's: those of [`default_options`](@ref) for the forest of mu, of which `num_trees`,
+The options of [`bart_machine_bcf`](@ref) with their defaults, which are the engine's: those of [`default_options`](@ref) for the forest of mu, of which `num_trees`,
 `num_burn_in` and `num_samples` are others here, and
 
 | | |
 |---|---|
 | `num_effect_trees` | the trees of the effect b(x) |
 | `effect_alpha`, `effect_beta`, `effect_k` | their prior, as `alpha`, `beta` and `k` of the others: shallower trees, shrunk more |
-| `propensity_scores` | one per row; `nothing`: estimated by a probit model of the treatment |
+| `propensity` | the propensity scores, one per row; `nothing`: estimated by a probit model of the treatment |
 | `overlap_rule`, `overlap_cut`, `exclude_flagged`, `conf_level` | of the average effects, as in [`default_wrapper_options`](@ref) |
 """
 function default_bcf_options()
     o, b = c_bcf_defaults()
     return merge(options_of(o), (;
-        num_effect_trees = Int(b.num_effect_trees), b.effect_alpha, b.effect_beta, b.effect_k, propensity_scores = nothing,
+        num_effect_trees = Int(b.num_effect_trees), b.effect_alpha, b.effect_beta, b.effect_k, propensity = nothing,
         overlap_rule = b.overlap_chisq != 0 ? :chisq : :sd, overlap_cut = isnan(b.overlap_cut) ? nothing : b.overlap_cut,
         exclude_flagged = b.exclude_flagged != 0, b.conf_level,
     ))
 end
 
 """
-    fit_bcf(X, treatment, y; propensity_scores = nothing, progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_bcf(X, treatment, y; propensity = nothing, progress = nothing, stop = nothing, verbose = false, options...)
 
 A Bayesian causal forest (R's `bart_machine_bcf()`): `treatment` is 0 or 1 (or `false`, `true`) per row, both present, and `y` a numeric response. `X` must have no
 missing values and no column named `propensity`. The propensity scores are estimated unless they are given. `options`: see [`default_bcf_options`](@ref).
-With `verbose = true` it says, as R, that the propensity scores are estimated, if they are. Returns a [`BartBcfModel`](@ref), with [`model_summary`](@ref)
-(the average effects), [`fit_results`](@ref) (the effects at the training rows) and [`causal_effects`](@ref) (at new rows).
+With `verbose = true` it says, as R, that the propensity scores are estimated, if they are. Returns a [`BartBcfModel`](@ref), with [`summary_values`](@ref)
+(the average effects), [`fit_results`](@ref) (the effects at the training rows) and [`bcf_effects`](@ref) (at new rows).
 """
-function fit_bcf(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_bcf(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
     defaults = default_bcf_options()
     for name in keys(options)
         haskey(defaults, name) || throw(ArgumentError("there is no option $name; see default_bcf_options()"))
@@ -391,8 +409,8 @@ function fit_bcf(X, treatment::AbstractVector, y::AbstractVector; progress = not
     t, y = Float64.(treatment), Float64.(y)
     rows("treatment", t, data)
     rows("y", y, data)
-    scores = o.propensity_scores === nothing ? nothing : Vector{Float64}(o.propensity_scores)
-    scores === nothing || rows("propensity_scores", scores, data)
+    scores = o.propensity === nothing ? nothing : Vector{Float64}(o.propensity)
+    scores === nothing || rows("propensity", scores, data)
     o.overlap_rule in (:sd, :chisq) || throw(ArgumentError("overlap_rule must be :sd or :chisq"))
     out = Ref{Ptr{Cvoid}}(C_NULL)
     with_table(data) do table
@@ -418,7 +436,7 @@ kind(::BartBcfModel) = :bcf
 num_trees(model::BartBcfModel) = count_of(model, "num_trees")
 "The number of trees of the effect of a [`BartBcfModel`](@ref)."
 num_effect_trees(model::BartBcfModel) = count_of(model, "num_effect_trees")
-"Whether a [`BartBcfModel`](@ref) estimated its propensity scores; if not, it was given them, and [`causal_effects`](@ref) needs those of the new rows."
+"Whether a [`BartBcfModel`](@ref) estimated its propensity scores; if not, it was given them, and [`bcf_effects`](@ref) needs those of the new rows."
 estimated_propensity(model::BartBcfModel) = count_of(model, "estimated_propensity") != 0
 training_columns(model::BartBcfModel) = map(0:(count_of(model, "num_columns") - 1)) do j
     num_levels = GC.@preserve model ccall(sym(:bart_bcf_column_num_levels), Int32, (Ptr{Cvoid}, Int32), handle(model), j)
@@ -432,26 +450,26 @@ function Base.show(io::IO, model::BartBcfModel)
 end
 
 """
-    model_summary(model::BartBcfModel)
+    summary_values(model::BartBcfModel)
 
 The average effects as a `NamedTuple`: `num_units`, `num_treated`, `ate_draws` (the draws of the mean effect over the training rows) and, unless the model was read
 from a file, `averaged_ate_draws` (without the units that `exclude_flagged` leaves out), `att_draws`, `atc_draws`, `estimates` (3 × 4: ATE, ATT, ATC by mean, sd, lower, upper), `num_averaged` and `num_flagged`.
 """
-model_summary(model::BartBcfModel) =
+summary_values(model::BartBcfModel) =
     results((m, _, out) -> ccall(sym(:bart_bcf_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model)
 
 fit_results(model::BartBcfModel) =
     results((m, _, out) -> ccall(sym(:bart_bcf_fit_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model)
 
 """
-    causal_effects(model::BartBcfModel, X; propensity_scores = nothing, conf_level = 0.95, verbose = false)
+    bcf_effects(model::BartBcfModel, X; propensity = nothing, conf_level = 0.95, verbose = false)
 
-R's `bcf_effects()`: the effects at the rows of `X`, with the names of a model of [`fit_causal`](@ref), and `ate_draws`, the draws of their mean over the rows.
+R's `bcf_effects()`: the effects at the rows of `X` (`propensity`: their propensity scores, if the model was given scores), with the names of a model of [`bart_machine_causal`](@ref), and `ate_draws`, the draws of their mean over the rows.
 """
-function causal_effects(model::BartBcfModel, X; propensity_scores = nothing, conf_level::Real = 0.95, verbose::Bool = false)
+function bcf_effects(model::BartBcfModel, X; propensity = nothing, conf_level::Real = 0.95, verbose::Bool = false)
     data = Data(X)
-    scores = propensity_scores === nothing ? nothing : Vector{Float64}(propensity_scores)
-    scores === nothing || rows("propensity_scores", scores, data)
+    scores = propensity === nothing ? nothing : Vector{Float64}(propensity)
+    scores === nothing || rows("propensity", scores, data)
     with_table(data) do table
         results(model; new_data = verbose ? (table,) : ()) do m, threads, out
             ccall(sym(:bart_bcf_effects), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}),
@@ -460,7 +478,7 @@ function causal_effects(model::BartBcfModel, X; propensity_scores = nothing, con
     end
 end
 
-summary_text(model::BartBcfModel) = kind_text(:bart_bcf_summary_text, model)
+Base.summary(model::BartBcfModel) = kind_text(:bart_bcf_summary_text, model)
 
 # ---- files
 

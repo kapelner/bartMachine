@@ -24,13 +24,13 @@ module BartMachine
   # `local_cutoffs`, `global_max_cutoff` and `global_se_cutoffs` are what the share of a feature must exceed to be chosen by each rule.
   SelectedVariables = Struct.new(:inclusion_proportions, :local, :global_max, :global_se, :local_cutoffs, :global_max_cutoff, :global_se_cutoffs) do
     # The shares of the features with what they must exceed, by the local and by the global rules (R: var_selection_by_permute).
-    # @param num_plot [Integer, nil] only so many of the features with the largest shares
+    # @param num_var_plot [Integer, nil] only so many of the features with the largest shares
     # @return [Figure]
-    def figure(num_plot: nil)
+    def figure(num_var_plot: nil)
       features = inclusion_proportions.keys
       chosen = [local, global_max, global_se].map { |rule| rule.map { |name| features.index(name) }.pack("l*") }
       Figure.new([Core.figure_variable_selection(features, inclusion_proportions.values.pack("d*"), *chosen, local_cutoffs.values.pack("d*"),
-                                                 global_max_cutoff, global_se_cutoffs.values.pack("d*"), num_plot || features.size)])
+                                                 global_max_cutoff, global_se_cutoffs.values.pack("d*"), num_var_plot || features.size)])
     end
   end
 
@@ -46,8 +46,8 @@ module BartMachine
 
     # The average shares with their standard errors, largest first (R: investigate_var_importance).
     # @return [Figure]
-    def figure(num_plot: nil)
-      Figure.new([Core.figure_var_importance(features, mean.values.pack("d*"), sd.values.pack("d*"), proportions.size, num_plot || features.size)])
+    def figure(num_var_plot: nil)
+      Figure.new([Core.figure_var_importance(features, mean.values.pack("d*"), sd.values.pack("d*"), proportions.size, num_var_plot || features.size)])
     end
   end
 
@@ -56,8 +56,8 @@ module BartMachine
   Interactions = Struct.new(:features, :mean, :sd, :num_replicates) do
     # The pairs that interact most, with their standard errors (R: interaction_investigator).
     # @return [Figure]
-    def figure(num_plot: 50)
-      Figure.new([Core.figure_interactions(features, mean.transpose.flatten.pack("d*"), sd.transpose.flatten.pack("d*"), num_replicates, num_plot)])
+    def figure(num_var_plot: 50)
+      Figure.new([Core.figure_interactions(features, mean.transpose.flatten.pack("d*"), sd.transpose.flatten.pack("d*"), num_replicates, num_var_plot)])
     end
   end
 
@@ -77,7 +77,7 @@ module BartMachine
     # How the engine was compiled (R's bart_machine_build_info()): "version", "compiler", "openmp", "kernels" (the vectorized version of the inner loops in use
     # on this processor) and "fast_math". Results do not depend on any of them.
     # @return [Hash{String => String, Boolean}]
-    def build_info
+    def bart_machine_build_info
       info = Core.build_info.lines(chomp: true).to_h { |line| line.split("=", 2) }
       { "version" => engine_version, **info.transform_values { |v| { "true" => true, "false" => false }.fetch(v, v) } }
     end
@@ -87,7 +87,7 @@ module BartMachine
     # all regressions or all classifications.
     # @param models [Array<Model>]
     # @return [Array<Float>]
-    def average_prediction(models, x, num_threads: nil, verbose: false)
+    def predict_bart_machine_arr(models, x, num_threads: nil, verbose: false)
       models = models.to_a
       raise ArgumentError, "give one or more models (BartMachine::Model)" if models.empty? || !models.all?(Model)
 
@@ -105,10 +105,10 @@ module BartMachine
 
     # The errors of the probabilities of a class, by the engine, with the bits of R's (k_fold_cv, the confusion matrix of a model).
     # @param y [Array] true (or 1) where the row is of the class whose probability prob is, false (or 0) otherwise
-    # @param prob_rule [Float] the class is predicted where its probability is above this (R's prob_rule_class)
+    # @param prob_rule_class [Float] the class is predicted where its probability is above this
     # @return [Hash{String => Object}] "counts" (2 x 2, actual by predicted, that class first), "misclassification_error" (the share),
     #   "brier_score" and "log_loss"
-    def classification_errors(y, prob, prob_rule: 0.5)
+    def classification_errors(y, prob, prob_rule_class: 0.5)
       actual = y.to_a.map do |v|
         case v
         when true, 1, 1.0 then 1.0
@@ -116,7 +116,7 @@ module BartMachine
         else raise ArgumentError, "y must be true (or 1) for the class of the probabilities and false (or 0) otherwise"
         end
       end
-      counts, values = Core.classification_errors(actual.pack("d*"), numbers(prob, "prob").pack("d*"), Float(prob_rule))
+      counts, values = Core.classification_errors(actual.pack("d*"), numbers(prob, "prob").pack("d*"), Float(prob_rule_class))
       misclassified, brier, log_loss = values.unpack("d*")
       { "counts" => counts.unpack("l*").each_slice(2).to_a, "misclassification_error" => misclassified, "brier_score" => brier, "log_loss" => log_loss }
     end
@@ -134,10 +134,10 @@ module BartMachine
     # @param progress [#call, nil] called now and then with the share of the work that is done. If it returns `false`, {Interrupted} is raised.
     # @param verbose [Boolean] print what R's bartMachine(verbose = TRUE) prints before the sampler starts, to $stdout
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
-    # @return [Model, MulticlassModel] a {MulticlassModel} if y has more than two classes (as {fit_multiclass}, whose options it then takes)
-    def fit(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, **options)
+    # @return [Model, MulticlassModel] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes)
+    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, **options)
       if multiclass?(y, classification, positive_class)
-        return fit_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
+        return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
       end
 
       arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
@@ -145,32 +145,32 @@ module BartMachine
       Model.new(Core::Model.fit(*arguments, threads(num_threads), progress), classes)
     end
 
-    # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {fit} gives and num_models - 1 more of the same data and options with
-    # other trees (the engine's replicates, whose seeds follow from seed:), bit for bit. {average_prediction} averages their predictions as R's
+    # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {bart_machine} gives and num_models - 1 more of the same data and options with
+    # other trees (the engine's replicates, whose seeds follow from seed:), bit for bit. {predict_bart_machine_arr} averages their predictions as R's
     # predict() of a bartMachineArr. progress is called for the first model, then for the others.
     # @return [Array<Model>]
-    def fit_array(x, y, num_models = 10, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
+    def bart_machine_arr(x, y, num_models = 10, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
                   verbose: false, **options)
       raise ArgumentError, "num_models must be at least 1" if num_models < 1
       raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
 
-      first = fit(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
-                        verbose: verbose, **options)
+      first = bart_machine(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
+                                 verbose: verbose, **options)
       return [first] if num_models == 1
 
       arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
       [first] + Core::Model.replicates(*arguments, num_models - 1, threads(num_threads), progress).map { |core| Model.new(core, classes) }
     end
 
-    # A model from a file that {Model#save} (or the save of a model of another kind), this engine in another language or R's bart_machine_save()
+    # A model from a file that {Model#bart_machine_save} (or that of a model of another kind), this engine in another language or R's bart_machine_save()
     # wrote, of any kind: a {Model} for a regression or classification (version 1 or 2 of the format), else the class of its kind ({CausalModel},
     # {SurvivalModel}, {RecurrentModel}, {HurdleModel}, {MulticlassModel}, {ExtendedModel}, {BcfModel}).
     # @param classes [Array, nil] the two labels of a classification, the one whose probability is predicted last
     # @return [Model, WrapperModel]
-    def load(path, classes: nil) = from_bytes(File.binread(path), classes: classes)
+    def bart_machine_load(path, classes: nil) = from_bytes(File.binread(path), classes: classes)
 
-    # @param bytes [String] from {Model#to_bytes}, or of a model of any kind, as {load}
-    # @param classes as in {load}
+    # @param bytes [String] from {Model#to_bytes}, or of a model of any kind, as {bart_machine_load}
+    # @param classes as in {bart_machine_load}
     # @return [Model, WrapperModel]
     def from_bytes(bytes, classes: nil)
       own = { 20..22 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..35 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
@@ -189,16 +189,16 @@ module BartMachine
 
     # Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response is
     # permuted, which tests all of them. With three or more classes in y the fits are the in-sample multiclass Brier scores, and the options may also be those
-    # of {fit_multiclass}; there is no stop_alpha then, as in R.
+    # of {bart_machine_multiclass}; there is no stop_alpha then, as in R.
     #
-    # @param columns [Array, String, Symbol, Integer, nil] names or numbers from 0
+    # @param covariates [Array, String, Symbol, Integer, nil] the columns to test: names or numbers from 0
     # @param stop_alpha [Float, nil] R's stop_alpha: stop early once so many permutations fit at least as well that the p-value cannot fall below it
     #   (the sequential p-value of Besag and Clifford 1991); permuted_fits is shorter then. nil: all permutations.
     # @return [PermutationTest]
-    def permutation_test(x, y, columns = nil, num_permutations: 100, stop_alpha: nil, classification: nil, positive_class: nil, num_threads: nil,
+    def cov_importance_test(x, y, covariates = nil, num_permutations: 100, stop_alpha: nil, classification: nil, positive_class: nil, num_threads: nil,
                          progress: nil, **options)
-      which = Array(columns)
-      raise ArgumentError, "columns is empty: leave it out to test all columns" if columns && which.empty?
+      which = Array(covariates)
+      raise ArgumentError, "covariates is empty: leave it out to test all columns" if covariates && which.empty?
 
       if multiclass?(y, classification, positive_class)
         raise ArgumentError, "stop_alpha is not for three or more classes: every permutation is done" unless stop_alpha.nil?
@@ -213,7 +213,7 @@ module BartMachine
       PermutationTest.new(fit, permuted, p_value, arguments[2], y.to_a.size, numbers.map { |j| arguments[0][j][0] })
     end
 
-    # The residuals of the least-squares regression of y on the model matrix of x ({model_matrix}), as R's linearity_test() takes them: NaN for
+    # The residuals of the least-squares regression of y on the model matrix of x ({dummify_data}), as R's linearity_test() takes them: NaN for
     # rows with missing values, which the regression leaves out.
     # @return [Array<Float>]
     def ols_residuals(x, y)
@@ -226,7 +226,7 @@ module BartMachine
 
     # R's linearity_test(X = x, y = y): whether y depends on x beyond a linear model. BART is fitted to the residuals of the least-squares
     # regression ({ols_residuals}), and its pseudo R^2 is compared with those of models of num_permutations null draws of them, as in the omnibus
-    # {permutation_test}. A regression only; neither x nor y may have missing values.
+    # {cov_importance_test}. A regression only; neither x nor y may have missing values.
     #
     # The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its leverage),
     # and gets a random sign, and the residuals of the same regression are taken again. If the noise is independent and symmetric about 0, a random
@@ -235,7 +235,7 @@ module BartMachine
     # 2008; re-projection: Freedman & Lane 1983). It is exact for the noise and approximately so for the residuals, the more so the smaller the
     # leverages; strongly skewed noise can still look like non-linearity. In simulations (100 data sets, 19 draws) linear data were rejected at 5%
     # in 5% (n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%.
-    # @param stop_alpha [Float, nil] as in {permutation_test}: stop early once so many null draws fit at least as well that the p-value cannot fall
+    # @param stop_alpha [Float, nil] as in {cov_importance_test}: stop early once so many null draws fit at least as well that the p-value cannot fall
     #   below it; permuted_fits is shorter then. nil: all draws.
     # @return [PermutationTest]
     def linearity_test(x, y, num_permutations: 100, stop_alpha: nil, num_threads: nil, progress: nil, **options)
@@ -249,7 +249,7 @@ module BartMachine
     # use_missing_data and missing_indicators, the indicators of missing values), NaN where a value is missing, and the names of its columns
     # (the model's features).
     # @return [Array(Array<Array<Float>>, Array<String>)] the matrix (a row per row of x) and the names of its columns
-    def model_matrix(x, classification: false, **options)
+    def dummify_data(x, classification: false, **options)
       table = Data.training(x)
       rows = Data.size(table)
       features, values = Core.model_matrix(table, rows, classification ? true : false, Data.options(options, table.map(&:first)))
@@ -275,7 +275,7 @@ module BartMachine
     # @param verbose [Boolean] warn as R does (`warn`) when no feature can be selected with so few permutations at this alpha
     # @param options [Hash] the options of the models; num_trees and alpha belong to the selection here
     # @return [SelectedVariables]
-    def select_variables(x, y, num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05, classification: nil, positive_class: nil, num_threads: nil,
+    def var_selection_by_permute(x, y, num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05, classification: nil, positive_class: nil, num_threads: nil,
                          progress: nil, verbose: false, options: {})
       arguments, = problem(x, y, classification, positive_class, options)
       warn_permutations(num_permutations, alpha) if verbose
@@ -289,21 +289,21 @@ module BartMachine
     # How much of the splits each feature gets, in several models of the data (R: investigate_var_importance).
     #
     # @param num_trees [Integer] few trees make the features compete for the splits
-    # @param count_trees [Boolean] count the trees that use a feature and not its splits
+    # @param type [String, Symbol] "splits", or "trees" to count the trees that use a feature and not its splits
     # @return [VarImportance]
-    def var_importance(x, y, num_replicates: 5, num_trees: 20, count_trees: false, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
+    def investigate_var_importance(x, y, num_replicates: 5, num_trees: 20, type: "splits", classification: nil, positive_class: nil, num_threads: nil, progress: nil,
                        **options)
       raise ArgumentError, "num_replicates must be at least 2" if num_replicates < 2
 
       arguments, = problem(x, y, classification, positive_class, options.merge(num_trees: num_trees))
-      features, shares = Core.replicate_inclusion(*arguments, num_replicates, count_trees, threads(num_threads), progress)
+      features, shares = Core.replicate_inclusion(*arguments, num_replicates, count_trees?(type), threads(num_threads), progress)
       VarImportance.new(features, Data.matrix(shares, num_replicates))
     end
 
     # How often pairs of features are split on in the same tree, one below the other, in several models of the data (R: interaction_investigator).
     #
     # @return [Interactions]
-    def interactions(x, y, num_replicates: 5, num_trees: 20, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+    def interaction_investigator(x, y, num_replicates: 5, num_trees: 20, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
       raise ArgumentError, "num_replicates must be at least 2" if num_replicates < 2
 
       arguments, = problem(x, y, classification, positive_class, options.merge(num_trees: num_trees))
@@ -311,19 +311,26 @@ module BartMachine
       Interactions.new(features, Data.matrix(mean, features.size), Data.matrix(sd, features.size), num_replicates)
     end
 
-    # The error of regressions with several numbers of trees (tree_counts), on rows that are held out at random or, with in_sample, on the training data.
+    # The error of regressions with several numbers of trees (num_trees), on rows that are held out at random or, with in_sample, on the training data.
     #
     # @return [RmseByNumTrees]
-    def rmse_by_num_trees(x, y, tree_counts = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates: 4, in_sample: false, holdout_share: 0.3, num_threads: nil,
+    def rmse_by_num_trees(x, y, num_trees = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates: 4, in_sample: false, holdout_share: 0.3, num_threads: nil,
                           progress: nil, **options)
       arguments, = problem(x, y, false, nil, options)
-      rmses = Core.rmse_by_num_trees(arguments[0], arguments[1], arguments[3], tree_counts.pack("l*"), num_replicates, in_sample, holdout_share,
+      rmses = Core.rmse_by_num_trees(arguments[0], arguments[1], arguments[3], num_trees.pack("l*"), num_replicates, in_sample, holdout_share,
                                      threads(num_threads), progress)
-      RmseByNumTrees.new(tree_counts, Data.matrix(rmses, num_replicates), in_sample)
+      RmseByNumTrees.new(num_trees, Data.matrix(rmses, num_replicates), in_sample)
     end
 
     # @private
     def threads(number) = number || Etc.nprocessors
+
+    # @private whether R's argument type asks for the trees that use a feature, and not for its splits
+    def count_trees?(type)
+      raise ArgumentError, 'type must be "splits" or "trees"' unless %w[splits trees].include?(type.to_s)
+
+      type.to_s == "trees"
+    end
 
     private
 
@@ -340,7 +347,7 @@ module BartMachine
       warn(text) unless text.empty?
     end
 
-    # {permutation_test} for three or more classes
+    # {cov_importance_test} for three or more classes
     def multiclass_permutation_test(x, y, which, num_permutations, num_threads, progress, options)
       table, codes, labels, given, multiclass = multiclass_problem(x, y, options.slice(*MULTICLASS_OPTIONS), options.except(*MULTICLASS_OPTIONS))
       names = table.map(&:first)

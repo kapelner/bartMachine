@@ -14,14 +14,14 @@ import bartmachine "github.com/kapelner/bartMachine/go/v2"
 x := bartmachine.NewTable().Numbers("area", area).Factor("city", city)
 opts := bartmachine.DefaultOptions()
 opts.NumChains, opts.Seed = 4, bartmachine.Seed(1)
-model, err := bartmachine.Fit(ctx, x, bartmachine.Values(price), opts)
+model, err := bartmachine.BartMachine(ctx, x, bartmachine.Values(price), opts)
 if err != nil { ... }
 defer model.Close()
 summary, err := model.Summary()       // R's print() of the model
 
 mean, err := model.Predict(ctx, newHomes)
-intervals, err := model.PredictionIntervals(ctx, newHomes, 0.95)
-err = model.Save("homes.bart")          // read by R, Python, Julia, ... too
+intervals, err := model.CalcPredictionIntervals(ctx, newHomes, 0.95, 0)
+err = model.BartMachineSave("homes.bart")          // read by R, Python, Julia, ... too
 ```
 
 ## Tuning, and R's messages
@@ -30,12 +30,12 @@ err = model.Save("homes.bart")          // read by R, Python, Julia, ... too
 opts.Verbose = true                                                           // prints what R prints, and its warnings to the standard error
 cv := bartmachine.DefaultCVOptions()
 cv.NumTreesCVs, cv.KCVs = []int{50, 200}, []float64{2, 3, 5}                  // cv.Search: also RandomSearch, HalvingSearch, BayesoptSearch
-tuned, err := bartmachine.FitCV(ctx, x, bartmachine.Values(price), opts, cv)  // R's bartMachineCV()
+tuned, err := bartmachine.BartMachineCV(ctx, x, bartmachine.Values(price), opts, cv)  // R's bartMachineCV()
 mean, err := tuned.Model.Predict(ctx, newHomes)                               // a model of all rows, like any other
 fmt.Println(tuned.CVStats)                                                    // the settings tried, best first
 
 grid := []bartmachine.GridPoint{{K: 2}, {K: 3}, {K: 5}}
-out, err := bartmachine.CrossValidate(ctx, x, bartmachine.Values(price), opts, grid, bartmachine.Folds{Num: 5})
+out, err := bartmachine.KFoldCv(ctx, x, bartmachine.Values(price), opts, grid, bartmachine.Folds{KFolds: 5})
 fmt.Println(out.OOSError, out.Best)                                           // R's k_fold_cv() of every point: predictions, errors, the best
 ```
 
@@ -44,22 +44,22 @@ fmt.Println(out.OOSError, out.Best)                                           //
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
 
 ```go
-causal, err := bartmachine.FitCausal(ctx, x, treatment, y, opts, nil)       // nil: the default WrapperOptions
-summary, err := causal.Summary()
+causal, err := bartmachine.BartMachineCausal(ctx, x, treatment, y, opts, nil)       // nil: the default WrapperOptions
+summary, err := causal.SummaryValues()
 ate := summary.Get("estimates").Matrix().Row(0)                              // mean, sd, lower, upper of the ATE
 
 w := bartmachine.DefaultWrapperOptions()
 w.NumTimePoints = 8
-survival, err := bartmachine.FitSurvival(ctx, x, time, event, opts, w)
-curves, err := survival.EventCurves(ctx, newRows, math.NaN(), 0.95)          // curves.Get("survival_mean"), "rmst", ...
-err = survival.Save("survival.bart")                                         // version 3 of the model file, which R reads too
-model, err := bartmachine.LoadAny("survival.bart")                           // a *Model or a *WrapperModel, by the file's kind
+survival, err := bartmachine.BartMachineSurvival(ctx, x, time, event, opts, w)
+curves, err := survival.PredictSurvival(ctx, newRows, math.NaN(), 0.95)          // curves.Get("survival_mean"), "rmst", ...
+err = survival.BartMachineSave("survival.bart")                                         // version 3 of the model file, which R reads too
+model, err := bartmachine.BartMachineLoad("survival.bart")                     // a *Model, a *WrapperModel, ..., by the file's kind
 ```
 
-Also `FitCompetingRisks`, `FitRecurrent` and `FitHurdle`. Three or more classes: `FitClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
-as R's `bartMachine()` does, and `FitMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`).
-What the features do in it: `PartialDependence` and `VarImportance` of the model and `PermuteColumnsMulticlass`, R's `pd_plot()`, `investigate_var_importance()` and
-`cov_importance_test()`, with the plots `PlotMulticlassPartialDependence`, `MulticlassImportance.Plot` and `PermutationTest.PlotMulticlass`. `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
+Also `BartMachineCompetingRisks`, `BartMachineRecurrent` and `BartMachineHurdle`. Three or more classes: `BartMachineClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
+as R's `bartMachine()` does, and `BartMachineMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`).
+What the features do in it: `PdPlot` and `InvestigateVarImportance` of the model and `CovImportanceTestMulticlass`, R's `pd_plot()`, `investigate_var_importance()` and
+`cov_importance_test()`, with the plots `MulticlassPartialDependence.Figure`, `MulticlassImportance.Plot` and `PermutationTest.PlotMulticlass`. `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
@@ -68,19 +68,19 @@ R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / 
 ```go
 parts := bartmachine.DefaultExtendedOptions()
 parts.LinearCovariates, parts.RandomIntercepts = []string{"dose"}, "clinic"
-mixed, err := bartmachine.FitExtended(ctx, x, bartmachine.Values(y), opts, parts)
+mixed, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(y), opts, parts)
 r, err := mixed.Predict(ctx, newRows, 0.95, false)       // r.Values("mean"), lower, upper, prediction_lower, prediction_upper, sd_mean
-part, err := mixed.LinearPart()                          // part.Get("beta"): the draws of the slopes; mixed.Trees() is the model of the trees
+part, err := mixed.GetLinearPart()                          // part.Get("beta"): the draws of the slopes; mixed.Trees() is the model of the trees
 
 censored := bartmachine.DefaultExtendedOptions()
 censored.Censored = lost
-aft, err := bartmachine.FitExtended(ctx, x, bartmachine.Values(logTime), opts, censored)
-curves, err := aft.AFTSurvival(ctx, newRows, []float64{1, 2, 5}, nil)          // curves.Get("survival_mean"): times x rows
-ordinal, err := bartmachine.FitOrdinal(ctx, x, grade, []string{"low", "middle", "high"}, opts, nil)
+aft, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(logTime), opts, censored)
+curves, err := aft.BartMachineAftSurvival(ctx, newRows, []float64{1, 2, 5}, nil)          // curves.Get("survival_mean"): times x rows
+ordinal, err := bartmachine.BartMachineOrdinal(ctx, x, grade, []string{"low", "middle", "high"}, opts, nil)
 
-forest, err := bartmachine.FitBCF(ctx, x, treatment, y, nil, nil)              // propensity scores estimated by default
-averages, err := forest.Summary()                                              // averages.Get("estimates"): ATE, ATT, ATC by mean, sd, lower, upper
-effects, err := forest.Effects(ctx, newRows, nil, 0.95)                        // effects.Values("cate_mean")
+forest, err := bartmachine.BartMachineBcf(ctx, x, treatment, y, nil, nil)              // propensity scores estimated by default
+averages, err := forest.SummaryValues()                                              // averages.Get("estimates"): ATE, ATT, ATC by mean, sd, lower, upper
+effects, err := forest.BcfEffects(ctx, newRows, nil, 0.95)                        // effects.Values("cate_mean")
 ```
 
 The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2>. The
@@ -99,7 +99,7 @@ independent, err := model.CheckAssumptionIndependence(ctx, along)
 normal, err := model.CheckAssumptionErrorNormality(nil)
 qq, err := normal.Figure.PNG(600, 450, 1)                                      // as R, the first and the last draw a plot; Plot false: none
 row, err := model.Glance()                                                     // RMSE, RSquared, Rhat, ...
-use, err := model.Tidy(false)                                                  // how much the trees use every feature
+use, err := model.Tidy(bartmachine.CountSplits)                                            // how much the trees use every feature
 ```
 
 `SummaryValues` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `Tidy` and `Augment`.
@@ -107,9 +107,9 @@ use, err := model.Tidy(false)                                                  /
 ## Indexing
 
 Every index the package takes or returns counts from 0, as Go does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
-`split_feature` and other features, the leaves of `Leaves`, the fold labels of `Folds.Of` (0, 1, ..., k - 1), and the rows and chains of
-`ConvergenceDiagnostics` (`Rows`, and `row`, `rows`, `chains_f` in its results), and `record_time` of the person-time records of
-`WrapperModel.FitResults` and `WrapperModel.Recurrent` (the position in the grid `times` of `WrapperModel.Summary`). Where R or the C interface
+`split_feature` and other features, the leaves of `Leaves`, the fold labels of `Folds.FoldsVec` (0, 1, ..., k - 1), and the rows and chains of
+`BartMachineConvergenceDiagnostics` (`Rows`, and `row`, `rows`, `chains_f` in its results), and `record_time` of the person-time records of
+`WrapperModel.FitResults` and `WrapperModel.PredictRecurrent` (the position in the grid `times` of `WrapperModel.SummaryValues`). Where R or the C interface
 counts from 1 the package converts.
 The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The printed text of
 the convergence diagnostics is R's, so it numbers rows from 1.

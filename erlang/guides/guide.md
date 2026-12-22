@@ -46,7 +46,7 @@ X = [{x1, X1}, {x2, X2}, {x3, X3}, {x4, X4}, {region, Region}].
 
 ```erlang
 Options = #{num_chains => 4, seed => 1, num_threads => 1},
-{ok, Model} = bartmachine:fit(X, Y, Options),
+{ok, Model} = bartmachine:bart_machine(X, Y, Options),
 {ok, Info} = bartmachine:info(Model).
 %% #{num_trees => 50, num_samples => 0, classification => false,
 %%   features => [<<"x1">>, <<"x2">>, <<"x3">>, <<"x4">>, <<"region_east">>, <<"region_north">>, <<"region_south">>], ...}
@@ -55,10 +55,10 @@ Options = #{num_chains => 4, seed => 1, num_threads => 1},
 
 New = [{x1, [0.5, 0.9]}, {x2, [0.5, 0.9]}, {x3, [0.5, 0.1]}, {x4, [0.5, 0.5]}, {region, [<<"south">>, <<"east">>]}],
 {ok, Mean} = bartmachine:predict(Model, New).                  % [4.51, 11.25]
-{ok, Credible} = bartmachine:credible_intervals(Model, New).   % [{3.96, 5.10}, ...]: where the mean is, with 95% probability
-{ok, Future} = bartmachine:prediction_intervals(Model, New).   % [{3.66, 5.38}, ...]: where a new response will be
-{ok, [Row1, Row2]} = bartmachine:posterior(Model, New).        % 1000 draws for each row; in none of them is row 1 above row 2
-{ok, SigSqs} = bartmachine:sigsqs(Model).                      % math:sqrt(bartmachine:mean(SigSqs)): 0.32; the noise has 0.3
+{ok, Credible} = bartmachine:calc_credible_intervals(Model, New).   % [{3.96, 5.10}, ...]: where the mean is, with 95% probability
+{ok, Future} = bartmachine:calc_prediction_intervals(Model, New).   % [{3.66, 5.38}, ...]: where a new response will be
+{ok, [Row1, Row2]} = bartmachine:bart_machine_get_posterior(Model, New).        % 1000 draws for each row; in none of them is row 1 above row 2
+{ok, SigSqs} = bartmachine:get_sigsqs(Model).                      % math:sqrt(bartmachine:mean(SigSqs)): 0.32; the noise has 0.3
 ```
 
 The model is for regression because `Y` is numbers. New data are matched to the training data by the names of the columns, in any order. The
@@ -74,21 +74,21 @@ option `conf_level` changes the 95%.
 An R-hat above 1.05 says that the four chains do not agree yet. A longer burn-in and thinning are the usual remedy:
 
 ```erlang
-{ok, Longer} = bartmachine:fit(X, Y, Options#{num_burn_in => 3000, thin => 5}),
+{ok, Longer} = bartmachine:bart_machine(X, Y, Options#{num_burn_in => 3000, thin => 5}),
 bartmachine:convergence(Longer).      % rhat 1.199, ess_bulk 15, ess_tail 81
 bartmachine:predict(Longer, New).     % [4.64, 11.26]
 ```
 
 These data have very little noise, which makes the chains of sigma^2 slow: R-hat stays above the usual limit of 1.05 with the default burn-in of
 250 iterations and also with 3000 and thinning, where these few seeded chains happen to agree even less. The predictions moved little, as is common. Look at R-hat before trusting intervals;
-`bartmachine:plot_sigsqs(Model)` draws the chains.
+the figure `sigsqs` of `bartmachine:plot_convergence_diagnostics(Model)` shows the chains.
 
-`bartmachine:convergence_diagnostics/3` is R's `bart_machine_convergence_diagnostics()`: R-hat, the effective sample sizes and Geweke's z-scores
+`bartmachine:bart_machine_convergence_diagnostics/3` is R's `bart_machine_convergence_diagnostics()`: R-hat, the effective sample sizes and Geweke's z-scores
 of sigma^2, of the number of leaves and of f(x) at rows of the training data, numbers equal to R's. A model does not keep its training data, so
 they are given again:
 
 ```erlang
-{ok, Diagnostics} = bartmachine:convergence_diagnostics(Model, X, #{num_rows => 20, max_rows_shown => 3}),
+{ok, Diagnostics} = bartmachine:bart_machine_convergence_diagnostics(Model, X, #{num_rows => 20, max_rows_shown => 3}),
 bartmachine:print_convergence_diagnostics(Diagnostics).
 %% bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
 %% 4 chains of 250 post burn-in draws each, all started from stumps
@@ -108,10 +108,10 @@ their texts are sorted (`<<"yes">>`, `true`), here of the one asked for with `ta
 
 ```erlang
 Labels = [case V > 6 of true -> <<"high">>; false -> <<"low">> end || V <- Y],
-{ok, Classifier} = bartmachine:fit(X, Labels, Options#{target => <<"high">>}),
+{ok, Classifier} = bartmachine:bart_machine(X, Labels, Options#{target => <<"high">>}),
 bartmachine:classes(Classifier).                 % {<<"low">>, <<"high">>}
 bartmachine:predict(Classifier, New).            % {ok, [0.034, 0.999]}
-bartmachine:predict_classes(Classifier, New).    % {ok, [<<"low">>, <<"high">>]}
+bartmachine:predict_class(Classifier, New).    % {ok, [<<"low">>, <<"high">>]}
 {ok, InSample} = bartmachine:predict(Classifier, X),
 bartmachine:classification_errors([case L of <<"high">> -> 1.0; _ -> 0.0 end || L <- Labels], InSample, 0.5).
 %% counts [[A, B], [C, D]] with A + D = 199 of the 200 right, as R's summary computes them
@@ -125,9 +125,9 @@ can also split on whether a value is missing.
 ```erlang
 Holes = [case I rem 10 of 1 -> nil; _ -> V end || {I, V} <- lists:zip(Rows, X3)],
 XHoles = [{x1, X1}, {x2, X2}, {x3, Holes}, {region, Region}],
-bartmachine:fit(XHoles, Y, Options).
+bartmachine:bart_machine(XHoles, Y, Options).
 %% {error, {invalid, <<"the data have missing values: set use_missing_data">>}}
-{ok, Tolerant} = bartmachine:fit(XHoles, Y, Options#{use_missing_data => true, missing_indicators => true}),
+{ok, Tolerant} = bartmachine:bart_machine(XHoles, Y, Options#{use_missing_data => true, missing_indicators => true}),
 bartmachine:feature_names(Tolerant).
 %% {ok, [<<"x1">>, <<"x2">>, <<"x3">>, <<"region_east">>, <<"region_north">>, <<"region_south">>, <<"M_x3">>]}
 bartmachine:predict(Tolerant, [{x1, [0.5]}, {x2, [0.5]}, {x3, [nil]}, {region, [nil]}]).    % {ok, [5.01]}
@@ -138,23 +138,23 @@ A level of a factor that the training data did not have is not a missing value: 
 ## Which variables matter
 
 ```erlang
-bartmachine:inclusion_proportions(Model).
+bartmachine:get_var_props_over_chain(Model).
 %% the share of every feature among the splits: x1 0.315, x2 0.297, x3 0.331, x4 0.005, region_east 0.011, region_north 0.007, region_south 0.034
 {ok, Pairs} = bartmachine:interaction_counts(Model).
 %% trees that split on x2 below x1 or the other way round: 10408; on x1 and x4: 97
 
 %% a test: does the model fit worse when a column is permuted? With 19 permutations the smallest p-value is 1 / 20.
 Small = Options#{num_trees => 20, num_samples => 200, num_permutations => 19},
-bartmachine:permutation_test(X, Y, Small#{columns => [x3]}).   % fit (pseudo R^2) 0.991, p_value 0.05
-bartmachine:permutation_test(X, Y, Small#{columns => [x4]}).   % p_value 0.70
+bartmachine:cov_importance_test(X, Y, Small#{covariates => [x3]}).   % fit (pseudo R^2) 0.991, p_value 0.05
+bartmachine:cov_importance_test(X, Y, Small#{covariates => [x4]}).   % p_value 0.70
 
 %% which features are used more often than in models of a permuted response?
-{ok, Selected} = bartmachine:select_variables(X, Y, Options#{num_samples => 200, num_replicates => 5, num_permutations => 39}).
+{ok, Selected} = bartmachine:var_selection_by_permute(X, Y, Options#{num_samples => 200, num_replicates => 5, num_permutations => 39}).
 %% #{local => [<<"x1">>, <<"x2">>, <<"x3">>], global_max => [<<"x1">>, <<"x2">>, <<"x3">>], ...}: the three features that matter. The models
 %% of the selection always have uniform split probabilities, whatever sparse says (the sparse prior raised the cutoffs until nothing was taken)
 ```
 
-`replicate_inclusion/3` and `replicate_interactions/3` repeat the counts over several models, to see how stable they are.
+`investigate_var_importance/3` and `interaction_investigator/3` repeat the counts over several models, to see how stable they are.
 
 A permutation test can stop early, as R's `stop_alpha` lets it: once so many permuted models fit at least as well as the model that its p-value must
 be above `stop_alpha`, further permutations cannot change the verdict. `bartmachine:linearity_test/3` is R's `linearity_test()`: the test of all
@@ -163,23 +163,23 @@ data. Its null draws are not permutations but sign flips of the residuals (each 
 that it keeps its level when the noise has unequal variances:
 
 ```erlang
-bartmachine:permutation_test(X, Y, Small#{columns => [x4], stop_alpha => 0.2}).   % 6 permutations done, p_value 0.71
+bartmachine:cov_importance_test(X, Y, Small#{covariates => [x4], stop_alpha => 0.2}).   % 6 permutations done, p_value 0.71
 bartmachine:linearity_test(X, Y, Small).                                          % fit 0.974, p_value 0.05: Y is not linear in X
 ```
 
 ## The trees and their nodes
 
-R's functions on the nodes of the trees take the training data again, as a model does not keep them: `node_table/3` is R's `extract_raw_node_data()`,
-a row per node of every tree of a posterior sample (from 1, as R's `g`); `projection_weights/3` R's `get_projection_weights()`, the weights that
-the training responses get in a prediction; `leaves/2` the leaf of every row in every tree and `same_leaf/3` R's
-`node_prediction_training_data_indices()`; `model_matrix/1,2` R's `dummify_data()`:
+R's functions on the nodes of the trees take the training data again, as a model does not keep them: `extract_raw_node_data/3` is R's `extract_raw_node_data()`,
+a row per node of every tree of a posterior sample (from 1, as R's `g`); `get_projection_weights/3` R's `get_projection_weights()`, the weights that
+the training responses get in a prediction; `leaves/2` the leaf of every row in every tree and `node_prediction_training_data_indices/3` R's
+`node_prediction_training_data_indices()`; `dummify_data/1,2` R's `dummify_data()`:
 
 ```erlang
-{ok, Single} = bartmachine:fit(X, Y, Options#{num_trees => 20, num_samples => 200, num_chains => 1}),
-{ok, #{is_leaf := IsLeaf, num_records := Records}} = bartmachine:node_table(Single, X, 1).
+{ok, Single} = bartmachine:bart_machine(X, Y, Options#{num_trees => 20, num_samples => 200, num_chains => 1}),
+{ok, #{is_leaf := IsLeaf, num_records := Records}} = bartmachine:extract_raw_node_data(Single, X, 1).
 %% 92 nodes, 56 of them leaves, which hold the 200 training rows 4000 times: each row once in each of the 20 trees
-{ok, [Weights | _]} = bartmachine:projection_weights(Single, X, New).   % 200 weights, adding up to 1
-{ok, #{names := Names, matrix := Matrix}} = bartmachine:model_matrix(X).
+{ok, [Weights | _]} = bartmachine:get_projection_weights(Single, X, New).   % 200 weights, adding up to 1
+{ok, #{names := Names, matrix := Matrix}} = bartmachine:dummify_data(X).
 %% Names: x1, x2, x3, x4, region_east, region_north, region_south; Matrix: 200 rows
 ```
 
@@ -187,30 +187,30 @@ the training responses get in a prediction; `leaves/2` the leaf of every row in 
 
 ```erlang
 {ok, #{predictions := Predictions, points := Points, rmse := Rmse, best := Best}} =
-    bartmachine:cross_validate(X, Y, Options#{num_samples => 200, grid => #{k => [2, 3], num_trees => [20, 50]}, folds => 5}).
+    bartmachine:k_fold_cv(X, Y, Options#{num_samples => 200, grid => #{k => [2, 3], num_trees => [20, 50]}, k_folds => 5}).
 %% Points: [#{k => 2, num_trees => 20}, #{k => 2, num_trees => 50}, #{k => 3, num_trees => 20}, #{k => 3, num_trees => 50}]
 %% Predictions: for each point the out-of-fold predictions at the 200 rows. Rmse, that of each: 0.504, 0.486, 0.526, 0.455. Best: 4, the last
 ```
 
 Out of sample the error is about 0.5, against 0.16 on the training data: always judge a model by rows it has not seen.
 
-`fit_cv/3` is R's `bartMachineCV()`: it tries settings in the same way and builds the model of all rows with the best one, a model like any other. With
+`bart_machine_cv/3` is R's `bartMachineCV()`: it tries settings in the same way and builds the model of all rows with the best one, a model like any other. With
 `verbose => true` it prints R's lines about them:
 
 ```erlang
 {ok, #{model := Tuned, cv_stats := #{num_trees := [Trees | _], k := [K | _], oos_error := Errors}}} =
-    bartmachine:fit_cv(X, Y, Options#{num_samples => 200, num_trees_cvs => [20, 50], k_cvs => [2, 3], nu_q_cvs => [{3, 0.9}], verbose => true}).
+    bartmachine:bart_machine_cv(X, Y, Options#{num_samples => 200, num_trees_cvs => [20, 50], k_cvs => [2, 3], nu_q_cvs => [{3, 0.9}], verbose => true}).
 %% cv_stats: the settings in the order of their errors, the chosen one first
 ```
 
 A grid grows quickly; `search => random`, `halving` or `bayesopt` searches between the smallest and the largest values instead, with the work of
-`search_budget` settings, and `cv_trials` lists its trials. `select_variables_cv/3` chooses in this way among the rules of `select_variables/3`.
+`search_budget` settings, and `cv_trials` lists its trials. `var_selection_by_permute_cv/3` chooses in this way among the rules of `var_selection_by_permute/3`.
 
 ## Partial dependence
 
 ```erlang
-{ok, Dependence} = bartmachine:partial_dependence(Model, X, x3, [0.1, 0.3, 0.5, 0.7, 0.9]).
-%% for each value 1000 draws of the average prediction. Their mean, and the 25th and 975th of the sorted draws:
+{ok, #{averages := Dependence, figure := Curve}} = bartmachine:pd_plot(Model, X, x3, [0.1, 0.3, 0.5, 0.7, 0.9]).
+%% Curve: R's plot, a figure (see Plots). Dependence: for each value 1000 draws of the average prediction. Their mean, and the 25th and 975th of the sorted draws:
 %% 6.32 (5.66 to 7.03), 4.07 (3.60 to 4.43), 3.20 (3.00 to 3.37), 3.87 (3.50 to 4.22), 6.56 (5.87 to 7.12)
 ```
 
@@ -222,37 +222,37 @@ The BEAM has no screen to plot on, so the plots of the R package come as picture
 `figure_png/2` gives a PNG file (compressed with OTP's `zlib`), `figure_rgba/2` the pixels and `figure_json/1` a description.
 
 ```erlang
-{ok, Intervals} = bartmachine:credible_intervals(Model, X),
+{ok, Intervals} = bartmachine:calc_credible_intervals(Model, X),
 {ok, Figure} = bartmachine:plot_y_vs_yhat(Y, Fitted, #{intervals => Intervals}),
 {ok, Png} = bartmachine:figure_png(Figure, #{width => 800, height => 600}),
 ok = file:write_file("fit.png", Png).
 ```
 
-There are `plot_residuals_qq/1`, `plot_residuals/3`, `plot_y_vs_yhat/3`, `plot_sigsqs/1`, `plot_acceptance/1`, `plot_tree_num_nodes/1`,
-`plot_tree_depths/1`, `plot_sigsq_histogram/2`, `plot_var_importance/2`, `plot_interactions/2`, `plot_partial_dependence/4`,
+There are `plot_residuals_qq/1`, `plot_residuals/3`, `plot_y_vs_yhat/3`, `plot_convergence_diagnostics/1` (four figures of the sampler),
+`plot_sigsq_histogram/2`, `plot_var_importance/2`, `plot_interactions/2`,
 `plot_rmse_by_num_trees/1`, `plot_permutation_test/2` and `plot_variable_selection/2`. In Livebook, `Kino.Image.new(png, :png)` shows a figure.
 
 ## Saving, and sharing with other languages
 
 ```erlang
-ok = bartmachine:save(Model, "model.bart"),
-{ok, Loaded} = bartmachine:load("model.bart").       % predicts exactly what Model predicts
+ok = bartmachine:bart_machine_save(Model, "model.bart"),
+{ok, Loaded} = bartmachine:bart_machine_load("model.bart").       % predicts exactly what Model predicts
 ```
 
-The file is the engine's own format, which the packages for every language read (R: `bart_machine_import()`). `to_binary/1` and `from_binary/1` do
+The file is the engine's own format, which the packages for every language read (R: `bart_machine_load()`). `to_binary/1` and `from_binary/1` do
 the same in memory. A model is a reference to memory of the NIF: it cannot be sent to another node or stored with `term_to_binary/1`; send its
 binary. Three things are not in the file: the training data; the names of the two classes of a classification model (give them to `set_classes/3`
-after loading); and the record of the sampler, which `plot_sigsqs/1` and `plot_acceptance/1` need.
+after loading); and the record of the sampler, which the figures `sigsqs` and `mh_acceptance` of `plot_convergence_diagnostics/1` need.
 
-`save/2` writes version 2 of the model file (compact trees); `save(Model, Path, 1)` and `to_binary(Model, 1)` write version 1, the layout of
-bartMachine 2.2, for programs that read only that. `load/1` reads both. `load_any/1` reads a model file of any kind, the models of the next two
+`bart_machine_save/2` writes version 2 of the model file (compact trees); `bart_machine_save(Model, Path, 1)` and `to_binary(Model, 1)` write version 1, the layout of
+bartMachine 2.2, for programs that read only that. `bart_machine_load/1` reads both, and a model file of any kind, the models of the next two
 sections included, and `kind_of/1` names the kind of a binary.
 
 ## Causal effects, survival and hurdle models
 
 The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()` are built from the same forests: `fit_causal/4`, `fit_survival/4`, `fit_competing_risks/4`, `fit_recurrent/4` and
-`fit_hurdle/3`. Each takes the covariates as a table, its responses and one map of options: those of `default_options/0` for every forest it builds
+`bart_machine_hurdle()` are built from the same forests: `bart_machine_causal/4`, `bart_machine_survival/4`, `bart_machine_competing_risks/4`, `bart_machine_recurrent/4` and
+`bart_machine_hurdle/3`. Each takes the covariates as a table, its responses and one map of options: those of `default_options/0` for every forest it builds
 and those of `default_wrapper_options/0` for its own. Results are maps from R's names to lists (a matrix is a list of rows). The test
 `bartmachine_guide_tests:models_test_/0` runs this code.
 
@@ -261,43 +261,43 @@ and those of `default_wrapper_options/0` for its own. Results are maps from R's 
 Treatment = [case V > 0.5 of true -> 1; false -> 0 end || V <- X4],
 Shifted = [V + 2 * T || {V, T} <- lists:zip(Y, Treatment)],
 Opts = #{num_chains => 2, seed => 1, num_threads => 1},
-{ok, Causal} = bartmachine:fit_causal(X, Treatment, Shifted, Opts),
-{ok, #{estimates := [[Ate, _Sd, Lower, Upper] | _]}} = bartmachine:wrapper_summary(Causal),   % rows ATE, ATT, ATC
+{ok, Causal} = bartmachine:bart_machine_causal(X, Treatment, Shifted, Opts),
+{ok, #{estimates := [[Ate, _Sd, Lower, Upper] | _]}} = bartmachine:summary_values(Causal),   % rows ATE, ATT, ATC
 true = abs(Ate - 2) < 0.5 andalso Lower < Ate andalso Ate < Upper,
-{ok, #{cate_mean := [_, _]}} = bartmachine:causal_effects(Causal, New, #{}),
+{ok, #{cate_mean := [_, _]}} = bartmachine:predict(Causal, New, #{}),
 
 %% survival, with 8 times on the grid; the curves have a row per time and a column per row of New
-{ok, Survival} = bartmachine:fit_survival(X, Time, Event, Opts#{num_time_points => 8}),
-{ok, #{times := Times, survival_mean := Curves}} = bartmachine:event_curves(Survival, New, #{}),
+{ok, Survival} = bartmachine:bart_machine_survival(X, Time, Event, Opts#{num_time_points => 8}),
+{ok, #{times := Times, survival_mean := Curves}} = bartmachine:predict(Survival, New, #{}),
 {8, 2} = {length(Times), length(hd(Curves))},
-{ok, #{mean := Ratios}} = bartmachine:hazard_ratio(Survival, New, New, #{}),      % each time and all together: 9
+{ok, #{mean := Ratios}} = bartmachine:bart_machine_hazard_ratio(Survival, New, New, #{}),      % each time and all together: 9
 
 %% a hurdle model, saved and read back
-{ok, Hurdle} = bartmachine:fit_hurdle(X, Spend, Opts),
-ok = bartmachine:save(Hurdle, "hurdle.bart"),                                 % in a folder you may write to
-{ok, Loaded} = bartmachine:load_any("hurdle.bart"),
+{ok, Hurdle} = bartmachine:bart_machine_hurdle(X, Spend, Opts),
+ok = bartmachine:bart_machine_save(Hurdle, "hurdle.bart"),                                 % in a folder you may write to
+{ok, Loaded} = bartmachine:bart_machine_load("hurdle.bart"),
 hurdle = bartmachine:kind(Loaded),
-{ok, #{prob_zero := [_, _]}} = bartmachine:hurdle_predictions(Loaded, New, #{}).
+{ok, #{prob_zero := [_, _]}} = bartmachine:predict(Loaded, New, #{}).
 ```
 
-Recurrent events take a list of event times per subject and the end of its follow-up (`fit_recurrent/4`; `recurrent_events/5` predicts for new
+Recurrent events take a list of event times per subject and the end of its follow-up (`bart_machine_recurrent/4`; `predict/5` predicts for new
 subjects with their histories); competing risks a cause 1, ..., C per event and 0 for censoring. What only fitting gives is in `fit_results/1`,
 not in the file. These models are saved as version 3 of the model file, which R's `bart_machine_save()` writes too. Fits run on dirty CPU
 schedulers and end when the caller dies, as every fit does.
 
 ## Three or more classes
 
-`fit/3` with more than two classes gives a multiclass model, as R's `bartMachine()` does: the multinomial probit with independent utilities unless
-the option `method` says otherwise (`probit`, `sequential`; see `default_multiclass_options/0` and `fit_multiclass/3`). The file holds the class
+`bart_machine/3` with more than two classes gives a multiclass model, as R's `bartMachine()` does: the multinomial probit with independent utilities unless
+the option `multiclass_method` says otherwise (`probit`, `sequential`; see `default_multiclass_options/0` and `bart_machine_multiclass/3`). The file holds the class
 labels.
 
 ```erlang
 Level = [if V < 3 -> <<"low">>; V < 6 -> <<"middle">>; true -> <<"high">> end || V <- Y],
-{ok, Multi} = bartmachine:fit(X, Level, Opts),
+{ok, Multi} = bartmachine:bart_machine(X, Level, Opts),
 multiclass_probit_independent = bartmachine:kind(Multi),
-{ok, #{mean := [Row1, _]}} = bartmachine:class_probabilities(Multi, New, #{}),   % a probability per class: high, low, middle
-{ok, [_, <<"high">>]} = bartmachine:predict_multiclass(Multi, New),
-{ok, Sequential} = bartmachine:fit_multiclass(X, Level, Opts#{method => sequential, class_order => [<<"low">>, <<"middle">>, <<"high">>]}),
+{ok, [Row1, _]} = bartmachine:predict(Multi, New),   % a probability per class: high, low, middle
+{ok, [_, <<"high">>]} = bartmachine:predict_class(Multi, New),
+{ok, Sequential} = bartmachine:bart_machine_multiclass(X, Level, Opts#{multiclass_method => sequential, class_order => [<<"low">>, <<"middle">>, <<"high">>]}),
 {ok, #{class_order := [<<"low">>, <<"middle">>, <<"high">>]}} = bartmachine:multiclass_info(Sequential).
 ```
 
@@ -315,27 +315,27 @@ multiclass_probit_independent = bartmachine:kind(Multi),
   ```erlang
   Flag = bartmachine:new_stop(),
   {ok, _} = timer:apply_after(5000, bartmachine, stop, [Flag]),        % a time limit
-  bartmachine:fit(X, Y, Options#{stop => Flag}).
+  bartmachine:bart_machine(X, Y, Options#{stop => Flag}).
   ```
 
 - **Progress.** With `progress => Pid`, the process `Pid` gets `{bartmachine_progress, Caller, Share}` now and then, `Share` going from 0 to 1. The
   calling process is busy until the call returns, so give another process, or read the messages afterwards.
 - Models and figures are **freed by the garbage collector** when no process has them any more.
-- Results are lists, which for the 1000 draws of many rows are large: `posterior/3` of 10,000 rows is 10 million floats.
+- Results are lists, which for the 1000 draws of many rows are large: `bart_machine_get_posterior/3` of 10,000 rows is 10 million floats.
 
 ## From Elixir
 
 ```elixir
 x = %{"x1" => x1, "x2" => x2, "region" => region}        # or a keyword list: [x1: x1, x2: x2, region: region]
-{:ok, model} = :bartmachine.fit(x, y, %{seed: 1, num_chains: 4})
+{:ok, model} = :bartmachine.bart_machine(x, y, %{seed: 1, num_chains: 4})
 {:ok, mean} = :bartmachine.predict(model, %{"x1" => [0.5], "x2" => [0.5], "region" => ["south"]})
-{:ok, [{lower, upper}]} = :bartmachine.prediction_intervals(model, %{"x1" => [0.5], "x2" => [0.5], "region" => ["south"]}, %{conf_level: 0.9})
+{:ok, [{lower, upper}]} = :bartmachine.calc_prediction_intervals(model, %{"x1" => [0.5], "x2" => [0.5], "region" => ["south"]}, %{conf_level: 0.9})
 
-case :bartmachine.fit(x, y, %{num_trees: 0}) do
+case :bartmachine.bart_machine(x, y, %{num_trees: 0}) do
   {:error, {:invalid, message}} -> IO.puts(message)
 end
 
-{:ok, figure} = :bartmachine.plot_sigsqs(model)
+{:ok, %{sigsqs: figure}} = :bartmachine.plot_convergence_diagnostics(model)
 {:ok, png} = :bartmachine.figure_png(figure, %{width: 800, height: 600})
 File.write!("sigsqs.png", png)
 ```

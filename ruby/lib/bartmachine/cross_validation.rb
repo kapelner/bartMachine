@@ -5,15 +5,15 @@ module BartMachine
   # The shares are rounded to 3 decimals, as R's.
   ConfusionMatrix = Struct.new(:classes, :values)
 
-  # Of {BartMachine.cross_validate}. `points`: the combinations of hyperparameters, as Hashes; `predictions`: a row per row of the data with the prediction
+  # Of {BartMachine.k_fold_cv}. `points`: the combinations of hyperparameters, as Hashes; `predictions`: a row per row of the data with the prediction
   # at every point, of models that did not see the row; `folds`: the fold of every row, from 0
   #
   # `errors`: R's k_fold_cv() errors under R's names, a value per point: "L1_err", "L2_err", "rmse" and "PseudoRsq"; for classification
   # "confusion_matrix" ({ConfusionMatrix}), "misclassification_error" (rounded to 3 decimals, as R's), "brier_score" and "log_loss". `oos_error`: a value
-  # per point, the RMSE or the error that `loss` names; `best`: the number, from 0, of the point with the smallest (the first of ties; nil: none is defined)
+  # per point, the RMSE or the error that `loss_function` names; `best`: the number, from 0, of the point with the smallest (the first of ties; nil: none is defined)
   CrossValidation = Struct.new(:points, :predictions, :folds, :errors, :oos_error, :best)
 
-  # Of {BartMachine.fit_cv}. `model`: of all rows with the best setting, a {Model} or {MulticlassModel} like any other
+  # Of {BartMachine.bart_machine_cv}. `model`: of all rows with the best setting, a {Model} or {MulticlassModel} like any other
   #
   # `cv_stats`: R's table of the settings tried, best first, as columns: "k", "nu", "q", "num_trees", "oos_error", "percent_diff" (the difference with
   # the lowest error in percent), "alpha", "num_cuts" (nil: the values of the data) and "share" (of the length of the chains that the error is from).
@@ -26,7 +26,7 @@ module BartMachine
     def inspect = "#<BartMachine::FitCV #{model.inspect}, #{cv_stats["k"].size} settings>"
   end
 
-  # Of {BartMachine.select_variables_cv}. `best_method`: the rule whose features predict best out of fold, "local", "global_max" or "global_se";
+  # Of {BartMachine.var_selection_by_permute_cv}. `best_method`: the rule whose features predict best out of fold, "local", "global_max" or "global_se";
   # `important_vars_cv`: the names of the features that it selects from all rows; `error_by_method`: by rule, its error in every fold (the squared
   # errors, or the number misclassified); `folds`: the fold of every row, from 0; `inclusion_proportions`, `local`, `global_max` and `global_se`: of the
   # selection from all rows, as in {SelectedVariables}
@@ -47,17 +47,17 @@ module BartMachine
     # @param grid [Hash, Array<Hash>] Arrays of values for any of `k`, `q`, `nu`, `alpha` and `num_trees`, whose every combination is a point (the
     #   first name varying slowest), or an Array of points, each a Hash of such values (e.g. to pair `nu` and `q`, as R's `nu_q_cvs`); the others are as
     #   in the options
-    # @param folds [Array<Integer>, nil] the fold, 0, ..., num_folds - 1, of every row; by default at random, following from the seed
-    # @param loss [String, Symbol] what `oos_error` and `best` are of, for classification: "brier", "log" or "misclassification"; for regression it is
+    # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed
+    # @param loss_function [String, Symbol] what `oos_error` and `best` are of, for classification: "brier", "log" or "misclassification"; for regression it is
     #   always the RMSE
-    # @param prob_rule [Float] a class is predicted where its probability is above this (R's prob_rule_class)
+    # @param prob_rule_class [Float] a class is predicted where its probability is above this
     # @return [CrossValidation]
-    def cross_validate(x, y, grid = {}, num_folds: 5, folds: nil, loss: "brier", prob_rule: 0.5, classification: nil, positive_class: nil,
-                       num_threads: nil, progress: nil, **options)
+    def k_fold_cv(x, y, grid = {}, k_folds: 5, folds_vec: nil, loss_function: "brier", prob_rule_class: 0.5, classification: nil, positive_class: nil,
+                  num_threads: nil, progress: nil, **options)
       arguments, classes = problem(x, y, classification, positive_class, options)
       points, columns = grid_points(grid)
-      results = WrapperModel.results(Core.k_fold_cv(*arguments, columns, points.size, engine_folds(folds, num_folds), num_folds,
-                                                    code_of(loss, LOSSES, "loss"), Float(prob_rule), threads(num_threads), progress))
+      results = WrapperModel.results(Core.k_fold_cv(*arguments, columns, points.size, engine_folds(folds_vec, k_folds), k_folds,
+                                                    code_of(loss_function, LOSSES, "loss_function"), Float(prob_rule_class), threads(num_threads), progress))
       errors = results.slice("L1_err", "L2_err", "rmse", "PseudoRsq", "confusion_matrix", "misclassification_error", "brier_score", "log_loss")
       if classes
         matrices = errors["confusion_matrix"]
@@ -75,29 +75,30 @@ module BartMachine
     # @param nu_q_cvs [Array<Array(Numeric, Numeric)>, nil] pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75])
     # @param alpha_cvs [Array<Float>, nil] the values of alpha (that of the options)
     # @param num_cuts_cvs [Array<Integer, nil>, nil] the values of num_cuts; nil (or 0) in it: the values of the data
-    # @param num_folds [Integer, nil] 5 by default
-    # @param folds [Array<Integer>, nil] the fold, 0, ..., num_folds - 1, of every row; by default at random, following from the seed
-    # @param loss [String, Symbol, nil] what a classification minimizes: "brier" (the default), "log" or "misclassification"; a regression the RMSE
-    # @param prob_rule [Float, nil] of the misclassification loss (0.5)
+    # @param k_folds [Integer, nil] 5 by default
+    # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed
+    # @param loss_function [String, Symbol, nil] what a classification minimizes: "brier" (the default), "log" or "misclassification"; a regression the RMSE
+    # @param prob_rule_class [Float, nil] of the misclassification loss (0.5)
     # @param search [String, Symbol, nil] "grid" (the default) tries every combination; "random", "halving" and "bayesopt" search between the smallest
     #   and the largest of the values above
     # @param search_budget [Integer, nil] the work of a search, in settings; by default the size of the grid
     # @param cv_chain_share [Float, nil] the share of the burn-in and the samples that the models of the folds have (1)
     # @param share_models [Boolean, nil] let settings that differ in nu and q only share their models where that is accurate (true)
     # @param verbose [Boolean] print R's lines: the settings before they are tried, the one that was chosen, and the messages of the model that is built with it
-    # @param options those of {fit}
+    # @param options those of {bart_machine}
     # @return [FitCV] the model with the table of the settings
-    def fit_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, num_folds: nil, folds: nil, loss: nil,
-               prob_rule: nil, search: nil, search_budget: nil, cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
+    def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, k_folds: nil, folds_vec: nil, loss_function: nil,
+               prob_rule_class: nil, search: nil, search_budget: nil, cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
                num_threads: nil, progress: nil, verbose: false, **options)
       raise ArgumentError, "nu_q_cvs must be pairs of nu and q" if nu_q_cvs && !nu_q_cvs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
 
+      engine_folds(nil, k_folds) if k_folds && folds_vec.nil?
       cv = {
         "num_trees_cvs" => integers(num_trees_cvs, "num_trees_cvs"), "k_cvs" => floats(k_cvs, "k_cvs"),
         "nu_cvs" => floats(nu_q_cvs&.map(&:first), "nu_q_cvs"), "q_cvs" => floats(nu_q_cvs&.map(&:last), "nu_q_cvs"),
         "alpha_cvs" => floats(alpha_cvs, "alpha_cvs"), "num_cuts_cvs" => integers(num_cuts_cvs&.map { |v| v.nil? ? 0 : v }, "num_cuts_cvs"),
-        "folds" => folds && engine_folds(folds, num_folds || 5), "num_folds" => num_folds, "loss" => loss && code_of(loss, LOSSES, "loss"),
-        "prob_rule" => prob_rule, "search" => search && code_of(search, SEARCHES, "search"), "search_budget" => search_budget,
+        "folds" => folds_vec && engine_folds(folds_vec, k_folds || 5), "num_folds" => k_folds, "loss" => loss_function && code_of(loss_function, LOSSES, "loss_function"),
+        "prob_rule" => prob_rule_class, "search" => search && code_of(search, SEARCHES, "search"), "search_budget" => search_budget,
         "cv_chain_share" => cv_chain_share, "share_models" => share_models
       }.compact
       if multiclass?(y, classification, positive_class)
@@ -127,25 +128,25 @@ module BartMachine
       result
     end
 
-    # R's var_selection_by_permute_cv(): which of the three rules of {select_variables} selects the features that predict best out of fold, and what it
+    # R's var_selection_by_permute_cv(): which of the three rules of {var_selection_by_permute} selects the features that predict best out of fold, and what it
     # selects from all rows. The models that select have R's settings: one chain for regression and one per thread for classification (whose result
     # therefore depends on num_threads, as in R), at most 250 iterations of burn-in, at least 100 samples and no sparse prior.
     #
-    # @param folds [Array<Integer>, nil] the fold, 0, ..., num_folds - 1, of every row; by default at random, following from the seed of the options
+    # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed of the options
     # @param num_replicates [Integer] models whose shares of the splits are averaged
     # @param num_trees [Integer] of the models that select
     # @param alpha [Float] the level, which needs at least 1 / alpha - 1 permutations
     # @param num_trees_final [Integer] of the models that predict from the selected features
-    # @param prob_rule [Float] for classification: a class is predicted where its probability is above this
+    # @param prob_rule_class [Float] for classification: a class is predicted where its probability is above this
     # @param verbose [Boolean] warn as R does (`warn`) when no feature can be selected with so few permutations at this alpha
     # @param options [Hash] the options of the models; num_trees and alpha belong to the selection here
     # @return [SelectedVariablesCV]
-    def select_variables_cv(x, y, num_folds: 5, folds: nil, num_replicates: 5, num_permutations: 100, num_trees: 20, alpha: 0.05, num_trees_final: 50,
-                            prob_rule: 0.5, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, options: {})
+    def var_selection_by_permute_cv(x, y, k_folds: 5, folds_vec: nil, num_replicates: 5, num_permutations: 100, num_trees: 20, alpha: 0.05, num_trees_final: 50,
+                            prob_rule_class: 0.5, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, options: {})
       arguments, = problem(x, y, classification, positive_class, options)
       warn_permutations(num_permutations, alpha) if verbose
-      features, entries = Core.select_variables_cv(*arguments, engine_folds(folds, num_folds), num_folds, num_replicates, num_permutations, num_trees,
-                                                   Float(alpha), num_trees_final, Float(prob_rule), threads(num_threads), progress)
+      features, entries = Core.select_variables_cv(*arguments, engine_folds(folds_vec, k_folds), k_folds, num_replicates, num_permutations, num_trees,
+                                                   Float(alpha), num_trees_final, Float(prob_rule_class), threads(num_threads), progress)
       results = WrapperModel.results(entries)
       rules = results["chosen"].transpose.map { |rule| features.zip(rule).select { |_, chosen| chosen == 1 }.map(&:first) }
       SelectedVariablesCV.new(SELECTION_RULES[results["best_method"].first.to_i], results["important_vars_cv"].map { |j| features[j.to_i] },
@@ -177,12 +178,13 @@ module BartMachine
     end
 
     # Folds from 0 as those of the engine, from 1; nil: at random
-    def engine_folds(folds, num_folds)
+    def engine_folds(folds, k_folds)
+      raise ArgumentError, "k_folds must be at least 2" if Integer(k_folds) < 2
       return "".b if folds.nil?
-      raise ArgumentError, "folds is empty" if folds.empty?
+      raise ArgumentError, "folds_vec is empty" if folds.empty?
 
       folds = folds.map { |f| Integer(f) }
-      raise ArgumentError, "fold must be 0, ..., num_folds - 1" if folds.any? { |f| !f.between?(0, num_folds - 1) }
+      raise ArgumentError, "fold must be 0, ..., k_folds - 1" if folds.any? { |f| !f.between?(0, k_folds - 1) }
 
       folds.map { |f| f + 1 }.pack("l*")
     end

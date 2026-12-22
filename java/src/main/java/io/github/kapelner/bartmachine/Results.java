@@ -10,8 +10,8 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 
 /**
- * Named arrays of numbers, the results of a {@link WrapperModel}, of {@link BartModel#nodeTable}, of {@link BartModel#convergenceDiagnostics()} and of
- * {@link Bart#fitCv}, copied from the engine once. The names are R's where R has them, and every name and
+ * Named arrays of numbers, the results of a {@link WrapperModel}, of {@link BartModel#extractRawNodeData}, of {@link BartModel#bartMachineConvergenceDiagnostics()} and of
+ * {@link Bart#bartMachineClassesCV}, copied from the engine once. The names are R's where R has them, and every name and
  * its meaning is listed in {@code bindings/c/bart.h} at {@code bart_wrapper_summary()} and the functions after it. A vector has one dimension, a matrix
  * two (rows, then columns); a matrix is stored column by column, as {@link Matrix} is.
  */

@@ -3,7 +3,7 @@ package io.github.kapelner.bartmachine;
 import java.util.List;
 
 /**
- * The result of {@link Bart#selectVariables}: features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
+ * The result of {@link Bart#varSelectionByPermute}: features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
  * inclusion exceeds the rule's cutoff; the cutoffs are infinite if nothing can be chosen.
  *
  * @param featureNames the features of a model of these data, in its order

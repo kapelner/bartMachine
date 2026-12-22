@@ -18,7 +18,7 @@ BLOCK = re.compile(r"```php\n(.*?)```\n(?:\n```text\n(.*?)```\n)?", re.S)
 def main():
     text = GUIDE.read_text()
     blocks = list(BLOCK.finditer(text))
-    start = ("<?php\nrequire %r;\nuse Kapelner\\BartMachine\\{Bart, CvOptions, DataTable, Model, Options, Plots, Response, WrapperModel, WrapperOptions, MulticlassModel, MulticlassOptions};\n"
+    start = ("<?php\nrequire %r;\nuse Kapelner\\BartMachine\\{Bart, CountType, CvOptions, DataTable, Model, Options, Plots, Response, WrapperModel, WrapperOptions, MulticlassModel, MulticlassOptions};\n"
              % str(HERE.parent / "vendor" / "autoload.php"))
     body = "".join(f"{b.group(1)}\necho \"@@{i}@@\\n\";\n" for i, b in enumerate(blocks))
     with tempfile.TemporaryDirectory() as work:

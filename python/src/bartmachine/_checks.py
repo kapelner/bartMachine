@@ -60,14 +60,18 @@ def check_of(pairs: list[tuple[str, Floats]], structures: bool = False) -> Assum
     return AssumptionCheck(table, got["residuals"], got.get("fitted"))
 
 
-def _drawn(check: AssumptionCheck, part: _core.Figure, level: int) -> AssumptionCheck:
-    """The check with its figure, drawn with matplotlib if that is installed; level: how far up the caller of the package is"""
-    figure = _plots.Figure([part])
+def draw_or_warn(figure: _plots.Figure, level: int, ax: Any = None) -> None:
+    """Draws the figure with matplotlib, or warns if that is not installed; level: how far up the caller of the package is"""
     try:
-        figure.draw()
+        figure.draw(ax)
     except ImportError:
-        warnings.warn("the plot of the check is not drawn, as matplotlib is not installed; the result has it as `figure`, whose png() needs no matplotlib",
-                      stacklevel=level + 1)
+        warnings.warn("the plot is not drawn, as matplotlib is not installed; the result has it as `figure`, whose png() needs no matplotlib", stacklevel=level + 1)
+
+
+def _drawn(check: AssumptionCheck, part: _core.Figure, level: int) -> AssumptionCheck:
+    """The check with its figure, drawn"""
+    figure = _plots.Figure([part])
+    draw_or_warn(figure, level + 1)
     return replace(check, figure=figure)
 
 
@@ -76,13 +80,11 @@ def error_normality(core: _core.BartModel, plot: bool) -> AssumptionCheck:
     return _drawn(check, _core.figure_residuals_qq(check.residuals.tolist()), 3) if plot else check
 
 
-def with_hetero_plot(core: _core.BartModel, check: AssumptionCheck, out_of_fold: bool, against: int) -> AssumptionCheck:
-    """The residuals of the model itself, also if those of the tests are out of fold (as in R), against its fitted values (0) or the response (1)"""
+def with_hetero_plot(check: AssumptionCheck, against: int) -> AssumptionCheck:
+    """The residuals that were tested, against their fitted values (0; out of fold if they are) or the response (1)"""
     assert check.fitted is not None
-    y = check.fitted + check.residuals
-    residuals = dict(core.check_error_normality())["residuals"] if out_of_fold else check.residuals
-    x = y if against else y - residuals if out_of_fold else check.fitted
-    return _drawn(check, _core.figure_residuals_vs(x.tolist(), residuals.tolist(), against == 0), 3)
+    x = check.fitted + check.residuals if against else check.fitted
+    return _drawn(check, _core.figure_residuals_vs(x.tolist(), check.residuals.tolist(), against == 0), 3)
 
 
 def codes_of_tests(tests: Sequence[str] | str | None, known: Sequence[str]) -> list[int]:

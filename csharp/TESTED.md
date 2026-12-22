@@ -57,16 +57,16 @@ unchanged. The guide's 21 blocks ran again and `--check` passed.
   - `ReferenceTests` (8): both reference models of `bindings/reference` fitted with 1 and with 4 threads; predictions, credible and
     prediction intervals, the posterior draws of the first row, sigma^2 and the split counts compared exactly (`Assert.Equal` on doubles); the
     model's bytes equal to `model.bart` (version 2) and to its SHA-256 in `SHA256SUMS`, and `ToBytes(1)` / `Save(path, 1)` equal to
-    `model_v1.bart`; `model.bart` and `model_v1.bart` (through `Bart.Load`) loaded and compared the same way.
+    `model_v1.bart`; `model.bart` and `model_v1.bart` (through `Bart.BartMachineLoad`) loaded and compared the same way.
   - `MulticlassTests` (11): the three multiclass models of `bindings/reference/multiclass` (sequential with the class order lo, mid, hi;
     probit_independent; probit with the reference class lo) fitted with 1 and 4 threads: the bytes of the files, and the results of fitting
     (`p_hat_train`, `counts`, `misclassified`, `brier`, `log_loss`) equal to the file; the errors of `p_hat_train` computed again give the
-    same; each file loaded with `Bart.Load`: the probabilities, their draws and the credible intervals equal to the file with 1 and 4 threads,
-    labels, class order, reference class, covariances of the probit; `Bart.Fit` of three classes gives the probit_independent file (the default
+    same; each file loaded with `Bart.BartMachineLoad`: the probabilities, their draws and the credible intervals equal to the file with 1 and 4 threads,
+    labels, class order, reference class, covariances of the probit; `Bart.BartMachineClasses` of three classes gives the probit_independent file (the default
     method); refusals.
   - `WrapperTests` (19): the five models of `bindings/reference/wrappers` (causal, survival, competing risks, recurrent, hurdle) fitted with
     `data.csv` and `options.txt` with 1 and with 4 threads, with an `IProgress<double>`: the bytes of `<kind>.bart`; each file loaded with
-    `Bart.Load` and every number of `<kind>_predictions.txt` compared exactly (`inf` parsed), with 1 and 4 threads; the summary, the results
+    `Bart.BartMachineLoad` and every number of `<kind>_predictions.txt` compared exactly (`inf` parsed), with 1 and 4 threads; the summary, the results
     of fitting, columns, features, roles, the default coverage and horizon; refusals (a function of another kind, a missing column, a missing
     value without `UseMissingData`, a bad number of grid points, coverage, propensity mode and number of trees, event codes as R checks them, a
     file of another kind, a cut file, use after `Dispose`); a cancelled token and a progress function that cancels stop a fit; `FitAsync`;
@@ -89,7 +89,7 @@ unchanged. The guide's 21 blocks ran again and `--check` passed.
 ## The vignette
 
 **The summary round (2026-12-19, the latest).** R's summaries in the vignette (R's blocks 599, 1562, 2544 and 2609) are now printed by
-`Summary(labels, probRule)` instead of the vignette's own regression and classification helpers of `Report`, which were deleted. The four models whose
+`Summary(labels, probRuleClass)` instead of the vignette's own regression and classification helpers of `Report`, which were deleted. The four models whose
 summary is shown leave the number of chains at 0 (one per thread, four), as R's default, run with 4 threads (`BARTMACHINE_THREADS=4`; with others the
 summaries name other cores and chains), so that the line "built in ... on 4 cores, 50 trees, ..." is R's (with chains set, R and the engine add "4
 chains,"); every result is bit-identical to that with four chains set. `run_vignette.py` now compares a block that prints a summary with R's text

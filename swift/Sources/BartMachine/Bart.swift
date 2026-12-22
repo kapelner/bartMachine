@@ -15,7 +15,7 @@ public struct RegressionErrors: Sendable, Equatable {
 }
 
 /// The errors of predicted probabilities of a binary response, as R's `summary()` and `k_fold_cv()` show them (computed by the engine, the same
-/// bits as R): see ``Bart/classificationErrors(_:_:probRule:)``.
+/// bits as R): see ``Bart/classificationErrors(_:_:probRuleClass:)``.
 public struct ClassificationErrors: Sendable, Equatable {
     /// `counts[actual][predicted]`, where 0 is the class whose probability is given and 1 the other.
     public let counts: [[Int]]
@@ -84,15 +84,7 @@ public struct Grid: Sendable {
     }
 }
 
-/// How the rows are put into folds for cross-validation.
-public enum Folds: Sendable {
-    /// This many folds at random. With a seed, always the same ones.
-    case random(Int)
-    /// The fold of every row, from 0 as Swift indexes: 0, 1, ..., k - 1.
-    case given([Int])
-}
-
-/// The result of ``Bart/permutationTest(_:_:options:columns:numPermutations:stopAlpha:run:)``.
+/// The result of ``Bart/covImportanceTest(_:_:options:covariates:numPermutations:stopAlpha:run:)``.
 public struct PermutationTest: Sendable {
     /// How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified, or with three or
     /// more classes the multiclass Brier score.
@@ -103,7 +95,7 @@ public struct PermutationTest: Sendable {
     public let pValue: Double
 }
 
-/// The result of ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)``: the features chosen by the three rules
+/// The result of ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)``: the features chosen by the three rules
 /// of Bleich et al. (2014). A feature is chosen by a rule if its inclusion exceeds the rule's cutoff; the cutoffs are infinite if nothing can be
 /// chosen.
 public struct VariableSelection: Sendable {
@@ -125,7 +117,7 @@ public struct VariableSelection: Sendable {
     public let globalMaxCutoff: Double
 }
 
-/// The result of ``Bart/variableImportance(_:_:options:numReplicates:numTrees:countTrees:run:)``: how much models of the same data use each feature.
+/// The result of ``Bart/investigateVarImportance(_:_:options:numReplicates:numTrees:type:run:)``: how much models of the same data use each feature.
 public struct VariableImportance: Sendable {
     /// The features, in the order of the model.
     public let featureNames: [String]
@@ -152,7 +144,7 @@ public struct VariableImportance: Sendable {
     }
 }
 
-/// The result of ``Bart/interactions(_:_:options:numReplicates:numTrees:run:)``: how often two features interact, that is, how often a tree splits on one
+/// The result of ``Bart/interactionInvestigator(_:_:options:numReplicates:numTrees:run:)``: how often two features interact, that is, how often a tree splits on one
 /// below a split on the other.
 public struct Interactions: Sendable {
     /// The features, in the order of the model.
@@ -179,9 +171,9 @@ public enum Bart {
     public static var engineVersion: String { String(cString: bart_version()) }
 
     /// A call of a function that builds models.
-    /// More models of the same data with the same settings, with other trees: with the model that ``BartModel/fit(_:_:options:run:)`` builds from
+    /// More models of the same data with the same settings, with other trees: with the model that ``Bart/bartMachine(_:_:options:run:)`` builds from
     /// these data and settings first, they are R's `bartMachineArr(model, R = numModels + 1)`, to the last bit (their seeds follow from the
-    /// settings' seed). Average their predictions with ``averagePrediction(_:_:threads:stop:)``.
+    /// settings' seed). Average their predictions with ``predictBartMachineArr(_:_:threads:stop:)``.
     /// - Parameters:
     ///   - data: the predictors of the model
     ///   - response: its response
@@ -202,11 +194,11 @@ public enum Bart {
     }
 
     /// R's `bartMachineArr`: the model of these data and settings and `numModels - 1` more with other trees, to the last bit R's
-    /// `bartMachineArr(bartMachine(...), R = numModels)`. Average their predictions with ``averagePrediction(_:_:threads:stop:)``. With a model
+    /// `bartMachineArr(bartMachine(...), R = numModels)`. Average their predictions with ``predictBartMachineArr(_:_:threads:stop:)``. With a model
     /// already built, ``replicates(_:_:options:numModels:run:)`` gives the others.
-    public static func modelArray(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 10,
+    public static func bartMachineArr(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 10,
                                   run: RunOptions = RunOptions()) throws -> [BartModel] {
-        [try BartModel.fit(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
+        [try Bart.bartMachine(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
     }
 
     /// The average of the posterior means of several models at every row, as R's `predict()` of a `bartMachineArr` computes it (by the engine): for
@@ -216,7 +208,7 @@ public enum Bart {
     ///   - data: new data
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public static func averagePrediction(_ models: [BartModel], _ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> [Double] {
+    public static func predictBartMachineArr(_ models: [BartModel], _ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> [Double] {
         guard !models.isEmpty else { throw BartError.invalidArgument("there are no models to average") }
         let n = try RunOptions(threads: threads).threadCount()
         let handles: [OpaquePointer?] = models.map { $0.model }
@@ -249,19 +241,19 @@ public enum Bart {
     /// - Parameters:
     ///   - y: 1 for the class whose probability is given (R's first level, the target), 0 for the other
     ///   - probability: the probability of that class per row
-    ///   - probRule: the class is predicted where its probability is above this (R's `prob_rule_class`)
-    public static func classificationErrors(_ y: [Double], _ probability: [Double], probRule: Double = 0.5) throws -> ClassificationErrors {
+    ///   - probRuleClass: the class is predicted where its probability is above this (R's `prob_rule_class`)
+    public static func classificationErrors(_ y: [Double], _ probability: [Double], probRuleClass: Double = 0.5) throws -> ClassificationErrors {
         guard y.count == probability.count else {
             throw BartError.invalidArgument("there are \(y.count) responses and \(probability.count) predictions")
         }
         var counts = [Int32](repeating: 0, count: 4)
         var out = [Double](repeating: 0, count: 3)
-        try check(bart_classification_errors(y + [0], probability + [0], Int32(y.count), probRule, &counts, &out))
+        try check(bart_classification_errors(y + [0], probability + [0], Int32(y.count), probRuleClass, &counts, &out))
         return ClassificationErrors(counts: [[Int(counts[0]), Int(counts[1])], [Int(counts[2]), Int(counts[3])]], misclassified: out[0], brier: out[1],
                                     logLoss: out[2])
     }
 
-    /// The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (``BartModel/sigsqs()``): a plain sum in
+    /// The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (``BartModel/getSigsqs()``): a plain sum in
     /// order, divided once by the count (the engine's reduction, the same bits as R on every platform).
     public static func mean(_ values: [Double]) -> Double {
         reduce(values, values.count, 1, ofRows: false, mean: true, skipNaN: false)[0]
@@ -269,20 +261,20 @@ public enum Bart {
 
     /// Reads a model file of any kind: a ``BartModel`` for regression and classification, a ``WrapperModel`` for the models built on the fits, a
     /// ``MulticlassModel`` for three or more classes, an ``ExtendedModel`` for those with more than trees, a ``BcfModel`` for causal forests.
-    public static func load(contentsOf url: URL) throws -> SavedModel {
-        try load(serialized: Data(contentsOf: url))
+    public static func bartMachineLoad(contentsOf url: URL) throws -> SavedModel {
+        try bartMachineLoad(serialized: Data(contentsOf: url))
     }
 
-    /// Builds a model as R's `bartMachine()` does: a ``BartModel`` for numbers or two classes, a ``MulticlassModel`` (with the default method)
+    /// Builds a model of the type that the response asks for, as R's `bartMachine()` does: a ``BartModel`` for numbers or two classes, a ``MulticlassModel`` (with the default method)
     /// for three or more classes.
-    public static func fit(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), run: RunOptions = RunOptions()) throws
+    public static func bartMachineClasses(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), run: RunOptions = RunOptions()) throws
         -> SavedModel {
-        response.allClasses != nil ? .multiclass(try MulticlassModel.fit(data, response, options: options, run: run))
-            : .bart(try BartModel.fit(data, response, options: options, run: run))
+        response.allClasses != nil ? .multiclass(try Bart.bartMachineMulticlass(data, response, options: options, run: run))
+            : .bart(try Bart.bartMachine(data, response, options: options, run: run))
     }
 
     /// Reads a model of any kind from the content of its file.
-    public static func load(serialized data: Data) throws -> SavedModel {
+    public static func bartMachineLoad(serialized data: Data) throws -> SavedModel {
         switch try kind(of: data) {
         case .regression, .classification: return .bart(try BartModel(serialized: data))
         case .multiclassSequential, .multiclassProbitIndependent, .multiclassProbit: return .multiclass(try MulticlassModel(serialized: data))
@@ -322,29 +314,29 @@ public enum Bart {
 
     private static func int32(_ value: Int) -> Int32 { Int32(clamping: value) }
 
-    /// Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
+    /// R's `cov_importance_test()`: tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
     /// together.
     /// - Parameters:
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models
-    ///   - columns: the names of the columns to test; none for all of them, by permuting the response
+    ///   - covariates: the names of the columns to test; none for all of them, by permuting the response
     ///   - numPermutations: the number of models of permuted data; the p-value is at least 1 / (numPermutations + 1)
     ///   - stopAlpha: R's `stop_alpha`: stop once the p-value is above it whatever the rest gives; NaN never to stop
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func permutationTest(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), columns: [String] = [],
+    public static func covImportanceTest(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), covariates: [String] = [],
                                        numPermutations: Int, stopAlpha: Double = .nan, run: RunOptions = RunOptions()) throws -> PermutationTest {
         if response.allClasses != nil {
             guard stopAlpha.isNaN else { throw BartError.invalidArgument("a test for three or more classes has no early stop, as in R") }
-            return try MulticlassModel.permutationTest(data, response, options: options, columns: columns, numPermutations: numPermutations, run: run)
+            return try MulticlassModel.covImportanceTest(data, response, options: options, covariates: covariates, numPermutations: numPermutations, run: run)
         }
         let stopAfter = try permutationStopAfter(stopAlpha, numPermutations: numPermutations)
-        let at = try columns.map(data.index(of:)) + [0] // never empty, so that there is an address
+        let at = try covariates.map(data.index(of:)) + [0] // never empty, so that there is an address
         var fit = 0.0, pValue = 0.0
         var done: Int32 = 0
         var permuted = [Double](repeating: 0, count: max(1, numPermutations))
         try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_permutation_test_ex(table, y, o, at, Int32(columns.count), int32(numPermutations), int32(stopAfter), try run.threadCount(),
+            try check(bart_permutation_test_ex(table, y, o, at, Int32(covariates.count), int32(numPermutations), int32(stopAfter), try run.threadCount(),
                                                progress, user, &fit, &permuted, &done, &pValue))
         }
         return PermutationTest(fit: fit, permutedFits: Array(permuted.prefix(Int(done))), pValue: pValue)
@@ -358,7 +350,7 @@ public enum Bart {
         return Int(out)
     }
 
-    /// The residuals of the least-squares regression of `y` on the model matrix of the data (``modelMatrix(_:options:)`` with the default settings),
+    /// The residuals of the least-squares regression of `y` on the model matrix of the data (``dummifyData(_:options:)`` with the default settings),
     /// as R's `linearity_test()` computes them; NaN for rows with missing values, which the regression leaves out.
     public static func olsResiduals(_ data: DataTable, _ y: [Double]) throws -> [Double] {
         guard y.count == data.rowCount else { throw BartError.invalidArgument("y has \(y.count) values, the data \(data.rowCount) rows") }
@@ -401,7 +393,7 @@ public enum Bart {
     /// The model matrix that the trees of a model of these data and settings split on (R's `dummify_data()` with the default settings): the numeric
     /// columns, an indicator per level of every factor and, with `useMissingData` and `missingIndicators`, the indicators of missing values; a row
     /// per row of the data, its columns ``featureNames(_:options:classification:)``, NaN where a value is missing.
-    public static func modelMatrix(_ data: DataTable, options: BartOptions = BartOptions()) throws -> Matrix {
+    public static func dummifyData(_ data: DataTable, options: BartOptions = BartOptions()) throws -> Matrix {
         let p = try featureNames(data, options: options).count
         var out = [Double](repeating: 0, count: max(1, data.rowCount * p))
         try data.withTable { table in
@@ -432,7 +424,7 @@ public enum Bart {
     ///   - numTrees: the number of trees of every model: few, so that the features compete
     ///   - alpha: the level of the rules
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func selectVariables(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
+    public static func varSelectionByPermute(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
                                        numPermutations: Int, numTrees: Int, alpha: Double = 0.05, run: RunOptions = RunOptions()) throws -> VariableSelection {
         try warnOfPermutations(numPermutations, alpha, run)
         let features = try featureNames(data, options: options, classification: response.classLabels != nil)
@@ -475,16 +467,16 @@ public enum Bart {
     ///   - options: the settings of the models, except for the number of trees
     ///   - numReplicates: the number of models
     ///   - numTrees: the number of trees of every model, in place of that of the options; the default is R's
-    ///   - countTrees: whether to count the trees that use a feature instead of the splits on it
+    ///   - type: what to count: the splits on a feature or the trees that split on it
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func variableImportance(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int = 5,
-                                          numTrees: Int = 20, countTrees: Bool = false, run: RunOptions = RunOptions()) throws -> VariableImportance {
+    public static func investigateVarImportance(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int = 5,
+                                          numTrees: Int = 20, type: CountType = .splits, run: RunOptions = RunOptions()) throws -> VariableImportance {
         var settings = options
         settings.numTrees = numTrees
         let features = try featureNames(data, options: settings, classification: response.classLabels != nil)
         var out = [Double](repeating: 0, count: max(1, numReplicates) * features.count)
         try build(data, response, settings, run) { table, y, o, progress, user in
-            try check(bart_replicate_inclusion(table, y, o, int32(numReplicates), countTrees ? 1 : 0, try run.threadCount(), progress, user, &out))
+            try check(bart_replicate_inclusion(table, y, o, int32(numReplicates), type.rawValue, try run.threadCount(), progress, user, &out))
         }
         return VariableImportance(featureNames: features, inclusion: Matrix(rowCount: numReplicates, columnCount: features.count, values: out))
     }
@@ -497,7 +489,7 @@ public enum Bart {
     ///   - numReplicates: the number of models
     ///   - numTrees: the number of trees of every model, in place of that of the options; the default is R's
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func interactions(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int = 5,
+    public static func interactionInvestigator(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int = 5,
                                     numTrees: Int = 20, run: RunOptions = RunOptions()) throws -> Interactions {
         var settings = options
         settings.numTrees = numTrees
@@ -516,22 +508,22 @@ public enum Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models, except for the number of trees
-    ///   - treeCounts: the numbers of trees to compare; the defaults of this and of the next three are R's
+    ///   - numTrees: the numbers of trees to compare; the defaults of this and of the next three are R's
     ///   - numReplicates: the number of models of every size
     ///   - inSample: whether the error is that on the training data; otherwise on rows held out at random
     ///   - holdoutShare: the share of the rows that is held out
     ///   - run: the number of threads, the progress function and the flag that stops the call
     /// - Returns: the root mean squared error of every replicate (rows) for every number of trees (columns)
     public static func rmseByNumTrees(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(),
-                                      treeCounts: [Int] = [5, 10, 20, 30, 40, 50, 100, 150, 200], numReplicates: Int = 4,
+                                      numTrees: [Int] = [5, 10, 20, 30, 40, 50, 100, 150, 200], numReplicates: Int = 4,
                                       inSample: Bool = false, holdoutShare: Double = 0.3, run: RunOptions = RunOptions()) throws -> Matrix {
-        let counts = treeCounts.map(int32) + [0]
-        var out = [Double](repeating: 0, count: max(1, numReplicates) * max(1, treeCounts.count))
+        let counts = numTrees.map(int32) + [0]
+        var out = [Double](repeating: 0, count: max(1, numReplicates) * max(1, numTrees.count))
         try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_rmse_by_num_trees(table, y, o, counts, Int32(treeCounts.count), int32(numReplicates), inSample ? 1 : 0, holdoutShare,
+            try check(bart_rmse_by_num_trees(table, y, o, counts, Int32(numTrees.count), int32(numReplicates), inSample ? 1 : 0, holdoutShare,
                                              try run.threadCount(), progress, user, &out))
         }
-        return Matrix(rowCount: numReplicates, columnCount: treeCounts.count, values: Array(out.prefix(numReplicates * treeCounts.count)))
+        return Matrix(rowCount: numReplicates, columnCount: numTrees.count, values: Array(out.prefix(numReplicates * numTrees.count)))
     }
 
     /// The Shapiro-Wilk test of normality of 3 to 5000 numbers, as R's `shapiro.test()`, for example of residuals.

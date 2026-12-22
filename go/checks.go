@@ -101,24 +101,25 @@ func (s *session) seed(seed *int32) *C.int32_t {
 type HomoskedasticityOptions struct {
 	// Tests to run, by R's names: breusch_pagan, white, bart; nil for all three
 	Tests []string
-	// NumFolds is 0 for the in-sample residuals (R's default); else the residuals are the out-of-fold ones of so many folds (R's residuals =
-	// "out_of_fold", k_folds), with which the tests reject too often.
-	NumFolds int
+	// Residuals to test: "in_sample" (the default; also "") or "out_of_fold", those of a cross-validation with KFolds folds (5), with which the tests reject
+	// too often.
+	Residuals string
+	KFolds    int
 	// NumPermutations and NumTrees are those of the test bart: the number of permuted fits (50) and the trees of its models (20).
 	NumPermutations, NumTrees int
 	// Seed of the folds and of the test bart; nil for a fresh one
 	Seed *int32
-	// Plot draws the in-sample residuals (true by default, as in R): AssumptionChecks.Figure.
+	// Plot draws the residuals that are tested, in sample or out of fold (true by default, as in R): AssumptionChecks.Figure.
 	Plot bool
-	// PlotResponse has the plot show them against the response (R's hetero_plot = "ys") instead of the fitted values.
-	PlotResponse bool
+	// HeteroPlot is what the plot shows them against: "yhats", the fitted values (the default; also ""), or "ys", the response.
+	HeteroPlot string
 	// Progress as in Options
 	Progress func(share float64) error
 }
 
 // DefaultHomoskedasticityOptions returns R's defaults.
 func DefaultHomoskedasticityOptions() *HomoskedasticityOptions {
-	return &HomoskedasticityOptions{NumPermutations: 50, NumTrees: 20, Plot: true}
+	return &HomoskedasticityOptions{Residuals: "in_sample", KFolds: 5, NumPermutations: 50, NumTrees: 20, Plot: true, HeteroPlot: "yhats"}
 }
 
 // NormalityOptions are the settings of Model.CheckAssumptionErrorNormality. Start from DefaultNormalityOptions; nil means R's defaults.
@@ -138,6 +139,19 @@ func (m *Model) CheckAssumptionHomoskedasticity(ctx context.Context, training *T
 	if opts == nil {
 		opts = DefaultHomoskedasticityOptions()
 	}
+	numFolds := 0 // the engine's in-sample residuals
+	switch opts.Residuals {
+	case "", "in_sample":
+	case "out_of_fold":
+		if numFolds = opts.KFolds; numFolds < 2 {
+			return nil, invalid("KFolds must be at least 2")
+		}
+	default:
+		return nil, invalid("Residuals must be in_sample or out_of_fold, not %q", opts.Residuals)
+	}
+	if opts.HeteroPlot != "" && opts.HeteroPlot != "yhats" && opts.HeteroPlot != "ys" {
+		return nil, invalid("HeteroPlot must be yhats or ys, not %q", opts.HeteroPlot)
+	}
 	codes, err := testCodes(opts.Tests)
 	if err != nil {
 		return nil, err
@@ -148,8 +162,8 @@ func (m *Model) CheckAssumptionHomoskedasticity(ctx context.Context, training *T
 		if err != nil {
 			return err
 		}
-		v, err := int32sOf([]string{"NumFolds", "NumPermutations", "NumTrees", "the number of threads"},
-			[]int{opts.NumFolds, opts.NumPermutations, opts.NumTrees, m.numThreads})
+		v, err := int32sOf([]string{"KFolds", "NumPermutations", "NumTrees", "the number of threads"},
+			[]int{numFolds, opts.NumPermutations, opts.NumTrees, m.numThreads})
 		if err != nil {
 			return err
 		}
@@ -165,19 +179,14 @@ func (m *Model) CheckAssumptionHomoskedasticity(ctx context.Context, training *T
 	if err != nil || !opts.Plot {
 		return checks, err
 	}
-	of := checks
-	if opts.NumFolds != 0 { // R draws the residuals of the model itself, also when those tested are out-of-fold ones
-		if of, err = m.CheckAssumptionHomoskedasticity(ctx, training, &HomoskedasticityOptions{Tests: []string{"breusch_pagan"}, NumPermutations: 1, NumTrees: 1}); err != nil {
-			return nil, err
-		}
-	}
-	x := slices.Clone(of.Fitted)
-	if opts.PlotResponse {
-		for i, e := range of.Residuals {
+	x := slices.Clone(checks.Fitted) // of the residuals that were tested, also when they are out-of-fold ones
+	againstResponse := opts.HeteroPlot == "ys"
+	if againstResponse {
+		for i, e := range checks.Residuals {
 			x[i] += e
 		}
 	}
-	if checks.Figure, err = PlotResiduals(x, of.Residuals, !opts.PlotResponse); err != nil {
+	if checks.Figure, err = PlotResiduals(x, checks.Residuals, !againstResponse); err != nil {
 		return nil, err
 	}
 	return checks, nil
@@ -346,15 +355,15 @@ func summaryValues(predType string, values Results, err error) (*SummaryValues, 
 	return &SummaryValues{Version: EngineVersion(), PredType: predType, RhatOf: rhatOf, Values: values}, nil
 }
 
-// SummaryValues returns the list that R's summary() returns, unrounded: the numbers behind SummaryWith. probRule, for a classification, is the probability
+// SummaryValues returns the list that R's summary() returns, unrounded: the numbers behind SummaryWith. probRuleClass, for a classification, is the probability
 // above which the target class is predicted (0.5 in R).
-func (m *Model) SummaryValues(probRule float64) (*SummaryValues, error) {
+func (m *Model) SummaryValues(probRuleClass float64) (*SummaryValues, error) {
 	predType := "regression"
 	if m.IsClassification() {
 		predType = "classification"
 	}
 	r, err := m.results(func(out **C.bart_results) C.bart_status {
-		return C.bart_summary_values(m.model, C.double(probRule), out)
+		return C.bart_summary_values(m.model, C.double(probRuleClass), out)
 	})
 	return summaryValues(predType, r, err)
 }
@@ -453,18 +462,14 @@ type FeatureUse struct {
 	Count int
 }
 
-// Tidy returns how much the trees use every feature, the most used first (R's generics::tidy()). countTrees: count the trees that split on a feature (R's
-// type = "trees") instead of the splits.
-func (m *Model) Tidy(countTrees bool) ([]FeatureUse, error) {
-	proportions, counts := m.InclusionProportions, m.SplitCounts
-	if countTrees {
-		proportions, counts = m.TreeInclusionProportions, m.TreeCounts
-	}
-	shares, err := proportions()
+// Tidy returns how much the trees use every feature, the most used first (R's generics::tidy()), by the splits or, with
+// CountTrees, by the trees that split on it.
+func (m *Model) Tidy(countType CountType) ([]FeatureUse, error) {
+	shares, err := m.GetVarPropsOverChain(countType)
 	if err != nil {
 		return nil, err
 	}
-	c, err := counts()
+	c, err := m.GetVarCountsOverChain(countType)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +509,7 @@ func (m *WrapperModel) Tidy(confLevel float64) ([]AverageEffect, error) {
 	if err := m.requireCausal(); err != nil {
 		return nil, err
 	}
-	summary, err := m.Summary()
+	summary, err := m.SummaryValues()
 	if err != nil {
 		return nil, err
 	}
@@ -512,9 +517,9 @@ func (m *WrapperModel) Tidy(confLevel float64) ([]AverageEffect, error) {
 }
 
 // Tidy returns the average effects ATE, ATT and ATC with credible intervals of the probability confLevel, as R's tidy() of a causal model with method =
-// "bcf". Only for a model that was fitted in this program: a file holds the draws of the ATE only (Summary).
+// "bcf". Only for a model that was fitted in this program: a file holds the draws of the ATE only (SummaryValues).
 func (m *BCFModel) Tidy(confLevel float64) ([]AverageEffect, error) {
-	summary, err := m.Summary()
+	summary, err := m.SummaryValues()
 	if err != nil {
 		return nil, err
 	}
@@ -604,9 +609,9 @@ func unitEffects(fit Results, treatment []float64) ([]UnitEffect, error) {
 	return rows, nil
 }
 
-// BuildInfo returns how the engine was built (what R's bart_machine_build_info() gives of it): version, compiler, openmp (true or false), kernels (the
+// BartMachineBuildInfo returns how the engine was built (what R's bart_machine_build_info() gives of it): version, compiler, openmp (true or false), kernels (the
 // vectorized version of the inner loops in use on this processor) and fast_math (always false).
-func BuildInfo() (map[string]string, error) {
+func BartMachineBuildInfo() (map[string]string, error) {
 	info := map[string]string{}
 	err := run(context.Background(), func(s *session) error {
 		text, err := s.text(func(buffer *C.char, size *C.size_t) C.bart_status { return C.bart_build_info(buffer, size) })

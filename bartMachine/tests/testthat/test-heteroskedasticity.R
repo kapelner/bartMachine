@@ -43,6 +43,23 @@ test_that("out-of-fold residuals are reproducible with a seed and differ from th
 	expect_false(isTRUE(all.equal(attr(a, "residuals"), fit_fan$y - fit_fan$y_hat)))
 })
 
+test_that("the residual plot shows the residuals that are tested", {
+	for (residuals in c("in_sample", "out_of_fold")){
+		for (hetero_plot in c("yhats", "ys")){
+			t = check_assumption_homoskedasticity(fit_fan, tests = "white", residuals = residuals, seed = 2, hetero_plot = hetero_plot, plot = FALSE)
+			shown = attr(t, "plot")$data
+			tested = attr(t, "residuals")
+			expect_identical(shown$residual, tested)
+			expect_equal(shown$x, if (hetero_plot == "ys") fit_fan$y else fit_fan$y - tested)
+		}
+	}
+	#a model without in-sample predictions has out-of-fold residuals to show
+	no_in_sample = do.call(bartMachine, c(list(X_het, y_fan), het_args, run_in_sample = FALSE))
+	t = check_assumption_homoskedasticity(no_in_sample, tests = "white", residuals = "out_of_fold", seed = 2, plot = FALSE)
+	expect_identical(attr(t, "plot")$data$residual, attr(t, "residuals"))
+	expect_length(attr(t, "residuals"), n_het)
+})
+
 test_that("check_assumption_homoskedasticity() refuses what it cannot test", {
 	y_class = factor(ifelse(y_flat > median(y_flat), "a", "b"))
 	cfit = do.call(bartMachine, c(list(X_het, y_class), het_args))

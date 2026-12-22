@@ -18,7 +18,10 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-/** What builds many models: cross-validation, the choice of the settings by it, the permutation test and variable selection. */
+/**
+ * What builds models, each function by R's name: the fits of every kind, reading a model file, cross-validation, the choice of the settings by it, the
+ * covariate importance test and variable selection.
+ */
 public final class Bart {
     private Bart() {}
 
@@ -37,7 +40,7 @@ public final class Bart {
      *
      * @return the values by name
      */
-    public static Map<String, String> buildInfo() {
+    public static Map<String, String> bartMachineBuildInfo() {
         Map<String, String> info = new java.util.LinkedHashMap<>();
         Native.text((buffer, size) -> (int) Native.BUILD_INFO.invokeExact(buffer, size)).lines().forEach(line -> {
             int at = line.indexOf('=');
@@ -47,7 +50,7 @@ public final class Bart {
     }
 
     /**
-     * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 ({@link BartModel#sigsqs()}): a plain sum in
+     * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 ({@link BartModel#getSigsqs()}): a plain sum in
      * order, divided once by the count (the engine's reduction, the same bits as R on every platform).
      *
      * @param values the numbers
@@ -58,9 +61,9 @@ public final class Bart {
     }
 
     /**
-     * More models of the same data with the same settings, with other trees: with the model that {@link BartModel#fit} builds from these data and
+     * More models of the same data with the same settings, with other trees: with the model that {@link Bart#bartMachine} builds from these data and
      * settings first, they are R's {@code bartMachineArr(model, R = numModels + 1)}, to the last bit (their seeds follow from the settings' seed).
-     * Average their predictions with {@link #averagePrediction}.
+     * Average their predictions with {@link #predictBartMachineArr}.
      *
      * @param data the predictors of the model
      * @param response its response
@@ -89,7 +92,7 @@ public final class Bart {
 
     /**
      * R's {@code bartMachineArr}: the model of these data and settings and {@code numModels - 1} more with other trees, to the last bit R's
-     * {@code bartMachineArr(bartMachine(...), R = numModels)}. Average their predictions with {@link #averagePrediction}. With a model already
+     * {@code bartMachineArr(bartMachine(...), R = numModels)}. Average their predictions with {@link #predictBartMachineArr}. With a model already
      * built, {@link #replicates} gives the others.
      *
      * @param data the predictors
@@ -99,9 +102,9 @@ public final class Bart {
      * @param run the number of threads and the progress function
      * @return the models, each to be closed
      */
-    public static List<BartModel> modelArray(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
+    public static List<BartModel> bartMachineArr(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
         List<BartModel> models = new ArrayList<>();
-        models.add(BartModel.fit(data, response, options, run));
+        models.add(Bart.bartMachine(data, response, options, run));
         models.addAll(replicates(data, response, options, numModels - 1, run));
         return List.copyOf(models);
     }
@@ -116,7 +119,7 @@ public final class Bart {
      * @param numThreads the most threads the engine uses
      * @return a value per row
      */
-    public static double[] averagePrediction(List<BartModel> models, DataTable data, int numThreads) {
+    public static double[] predictBartMachineArr(List<BartModel> models, DataTable data, int numThreads) {
         if (models.isEmpty()) {
             throw new IllegalArgumentException("there are no models to average");
         }
@@ -172,10 +175,10 @@ public final class Bart {
      *
      * @param y 1 for the class whose probability is given (R's first level, the target), 0 for the other
      * @param probability the probability of that class per row
-     * @param probRule the class is predicted where its probability is above this, such as 0.5 (R's {@code prob_rule_class})
+     * @param probRuleClass the class is predicted where its probability is above this, such as 0.5 (R's {@code prob_rule_class})
      * @return the counts of actual and predicted classes, the misclassified share, the Brier score and the log loss
      */
-    public static ClassificationErrors classificationErrors(double[] y, double[] probability, double probRule) {
+    public static ClassificationErrors classificationErrors(double[] y, double[] probability, double probRuleClass) {
         checkLengths(y, probability);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment ys = arena.allocateFrom(JAVA_DOUBLE, y.length == 0 ? new double[1] : y);
@@ -183,7 +186,7 @@ public final class Bart {
             MemorySegment counts = arena.allocate(JAVA_INT, 4);
             MemorySegment out = arena.allocate(JAVA_DOUBLE, 3);
             int n = y.length;
-            Native.call(() -> (int) Native.CLASSIFICATION_ERRORS.invokeExact(ys, ps, n, probRule, counts, out));
+            Native.call(() -> (int) Native.CLASSIFICATION_ERRORS.invokeExact(ys, ps, n, probRuleClass, counts, out));
             int[][] table = {{counts.getAtIndex(JAVA_INT, 0), counts.getAtIndex(JAVA_INT, 1)}, {counts.getAtIndex(JAVA_INT, 2), counts.getAtIndex(JAVA_INT, 3)}};
             return new ClassificationErrors(table, out.getAtIndex(JAVA_DOUBLE, 0), out.getAtIndex(JAVA_DOUBLE, 1), out.getAtIndex(JAVA_DOUBLE, 2));
         }
@@ -196,6 +199,205 @@ public final class Bart {
     }
 
     /**
+     * R's {@code bartMachine()} for numbers or two classes, with one thread per processor.
+     *
+     * @param data the predictors
+     * @param response what to predict, one value per row
+     * @param options the settings
+     * @return the model
+     */
+    public static BartModel bartMachine(DataTable data, Response response, BartOptions options) {
+        return BartModel.fit(data, response, options);
+    }
+
+    /**
+     * R's {@code bartMachine()} for numbers or two classes; {@link #bartMachineClasses} also takes more.
+     *
+     * @param data the predictors
+     * @param response what to predict, one value per row
+     * @param options the settings
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static BartModel bartMachine(DataTable data, Response response, BartOptions options, RunOptions run) {
+        return BartModel.fit(data, response, options, run);
+    }
+
+    /**
+     * R's {@code bartMachineCV()}: tries settings by cross-validation and builds the model of all rows with the best one.
+     *
+     * @param data the predictors
+     * @param response numbers or two classes, one value per row
+     * @param options the settings that the cross-validation does not choose
+     * @param cvOptions the settings to try, the folds, the loss and the search
+     * @param run the number of threads and the progress function
+     * @return the model and what the cross-validation found; close it, or its model
+     */
+    public static CvFit<BartModel> bartMachineCV(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        return BartModel.fitCv(data, response, options, cvOptions, run);
+    }
+
+    /**
+     * Builds a model of three or more classes, as R's {@code bartMachine()} with a factor of more than two levels.
+     *
+     * @param data the predictors
+     * @param response {@link Response#classes(String[])} of three or more classes
+     * @param options the settings of the fits
+     * @param multiclassOptions the method and its settings
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static MulticlassModel bartMachineMulticlass(DataTable data, Response response, BartOptions options,
+            MulticlassOptions multiclassOptions, RunOptions run) {
+        return MulticlassModel.fit(data, response, options, multiclassOptions, run);
+    }
+
+    /**
+     * R's {@code bartMachineCV()} for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds
+     * the model of all rows with the best one. The other values of {@link CvOptions} and the searches are for regression and two classes. The models of
+     * the folds have the settings of the model that is then built, so k is fixed unless {@link BartOptions.Builder#sampleK(Boolean)} is true.
+     *
+     * @param data the predictors
+     * @param response {@link Response#classes(String[])} of three or more classes
+     * @param options the settings that the cross-validation does not choose
+     * @param multiclassOptions the method and its settings
+     * @param cvOptions the settings to try, the folds and the loss
+     * @param run the number of threads and the progress function
+     * @return the model and what the cross-validation found; close it, or its model
+     */
+    public static CvFit<MulticlassModel> bartMachineMulticlassCV(DataTable data, Response response, BartOptions options,
+            MulticlassOptions multiclassOptions, CvOptions cvOptions, RunOptions run) {
+        return MulticlassModel.fitCv(data, response, options, multiclassOptions, cvOptions, run);
+    }
+
+    /**
+     * Builds a model of numbers or two classes with at least one of the parts of {@link ExtendedOptions}.
+     *
+     * @param data the predictors, with the linear covariates and the groups among them
+     * @param response numbers or two classes, one value per row
+     * @param options the settings of the trees and the sampler; weights and interaction constraints are by the columns of the data
+     * @param extendedOptions the parts
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static ExtendedModel bartMachineExtended(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions,
+            RunOptions run) {
+        return ExtendedModel.fit(data, response, options, extendedOptions, run);
+    }
+
+    /**
+     * Builds a model of an ordinal response, as R's {@code bartMachine()} with an ordered factor: a cumulative probit or cloglog model of the level.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the trees and the sampler
+     * @param extendedOptions the link, and a linear part or random intercepts, if any
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static ExtendedModel bartMachineOrdinal(DataTable data, String[] response, List<String> labels, BartOptions options,
+            ExtendedOptions extendedOptions, RunOptions run) {
+        return ExtendedModel.fitOrdinal(data, response, labels, options, extendedOptions, run);
+    }
+
+    /**
+     * Causal effects of a binary treatment on a response (R's {@code bart_machine_causal()}): BART models of the outcome and, by default, of the
+     * propensity score; the conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
+     *
+     * @param covariates the covariates
+     * @param treatment 0 or 1 per row
+     * @param y the response
+     * @param options the settings of the fits; classification is not one of them
+     * @param wrapperOptions the settings of the model
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static WrapperModel bartMachineCausal(DataTable covariates, double[] treatment, double[] y, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitCausal(covariates, treatment, y, options, wrapperOptions, run);
+    }
+
+    /**
+     * Survival (R's {@code bart_machine_survival()}): a discrete-time BART model of the hazard on a grid of times.
+     *
+     * @param covariates the covariates
+     * @param time the positive time of every row
+     * @param event 1 for an event, 0 for censoring, per row
+     * @param options the settings of the fit; classification is not one of them
+     * @param wrapperOptions the settings of the model, such as the number of points of the grid
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static WrapperModel bartMachineSurvival(DataTable covariates, double[] time, int[] event, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitSurvival(covariates, time, event, options, wrapperOptions, run);
+    }
+
+    /**
+     * Competing risks (R's {@code bart_machine_competing_risks()}): a discrete-time BART model of the cause-specific hazards on a grid of times.
+     *
+     * @param covariates the covariates
+     * @param time the positive time of every row
+     * @param event the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
+     * @param options the settings of the fits; classification is not one of them
+     * @param wrapperOptions the settings of the model, such as the number of points of the grid
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static WrapperModel bartMachineCompetingRisks(DataTable covariates, double[] time, int[] event, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitCompetingRisks(covariates, time, event, options, wrapperOptions, run);
+    }
+
+    /**
+     * Recurrent events (R's {@code bart_machine_recurrent()}): a BART model of the intensity of events given the history of each subject.
+     *
+     * @param covariates the covariates, a row per subject
+     * @param eventTimes the times of the events of every subject, increasing and not after its end time; an empty array for none
+     * @param endTime the end of the observation of every subject
+     * @param options the settings of the fit; classification is not one of them
+     * @param wrapperOptions the settings of the model, such as the number of points of the grid
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static WrapperModel bartMachineRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitRecurrent(covariates, eventTimes, endTime, options, wrapperOptions, run);
+    }
+
+    /**
+     * A hurdle model (R's {@code bart_machine_hurdle()}) of a response that is zero or positive: a BART model of whether it is zero and one of
+     * its positive values.
+     *
+     * @param covariates the covariates
+     * @param y the response, not negative, with zeros and at least 5 positive values
+     * @param options the settings of the fits; classification is not one of them
+     * @param wrapperOptions the settings of the model
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static WrapperModel bartMachineHurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitHurdle(covariates, y, options, wrapperOptions, run);
+    }
+
+    /**
+     * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
+     *
+     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param treatment 0 or 1 per row, both present
+     * @param y the response
+     * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed
+     * @param bcfOptions the settings of the forest of the effect, the propensity scores and the average effects
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static BcfModel bartMachineBcf(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions,
+            RunOptions run) {
+        return BcfModel.fit(covariates, treatment, y, options, bcfOptions, run);
+    }
+
+    /**
      * Reads a model file of any kind: a {@link BartModel} for regression and classification, a {@link WrapperModel} for the models built on the
      * fits, a {@link MulticlassModel} for three or more classes, an {@link ExtendedModel} for those with more than trees, a {@link BcfModel} for causal
      * forests. Use a {@code switch} on the result, or {@link SavedModel#kind()}.
@@ -204,7 +406,7 @@ public final class Bart {
      * @return the model
      * @throws IOException if the file cannot be read
      */
-    public static SavedModel load(Path file) throws IOException {
+    public static SavedModel bartMachineLoad(Path file) throws IOException {
         return fromBytes(Files.readAllBytes(file));
     }
 
@@ -218,9 +420,9 @@ public final class Bart {
      * @param run the number of threads and the progress function
      * @return the model
      */
-    public static SavedModel fit(DataTable data, Response response, BartOptions options, RunOptions run) {
-        return response.isMulticlass() ? MulticlassModel.fit(data, response, options, MulticlassOptions.defaults(), run)
-                : BartModel.fit(data, response, options, run);
+    public static SavedModel bartMachineClasses(DataTable data, Response response, BartOptions options, RunOptions run) {
+        return response.isMulticlass() ? Bart.bartMachineMulticlass(data, response, options, MulticlassOptions.defaults(), run)
+                : Bart.bartMachine(data, response, options, run);
     }
 
     /**
@@ -265,12 +467,12 @@ public final class Bart {
      * @param response what to predict
      * @param options the settings that the grid does not change
      * @param grid the settings to compare
-     * @param numFolds the number of folds, such as 5
+     * @param kFolds the number of folds, such as 5
      * @param run the number of threads and the progress function
      * @return the predictions and their errors
      */
-    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int numFolds, RunOptions run) {
-        return crossValidate(data, response, options, grid, numFolds, CvOptions.Loss.BRIER, 0.5, run);
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int kFolds, RunOptions run) {
+        return kFoldCv(data, response, options, grid, kFolds, CvOptions.Loss.BRIER, 0.5, run);
     }
 
     /**
@@ -280,12 +482,12 @@ public final class Bart {
      * @param response what to predict
      * @param options the settings that the grid does not change
      * @param grid the settings to compare
-     * @param folds the fold of every row, from 0 to the number of folds - 1
+     * @param foldsVec the fold of every row, from 0 to the number of folds - 1
      * @param run the number of threads and the progress function
      * @return the predictions and their errors
      */
-    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, RunOptions run) {
-        return crossValidate(data, response, options, grid, folds, CvOptions.Loss.BRIER, 0.5, run);
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int[] foldsVec, RunOptions run) {
+        return kFoldCv(data, response, options, grid, foldsVec, CvOptions.Loss.BRIER, 0.5, run);
     }
 
     /**
@@ -295,15 +497,15 @@ public final class Bart {
      * @param response what to predict
      * @param options the settings that the grid does not change
      * @param grid the settings to compare
-     * @param numFolds the number of folds, such as 5
-     * @param loss the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
-     * @param probRule the probability above which the positive class is predicted, such as 0.5
+     * @param kFolds the number of folds, such as 5
+     * @param lossFunction the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
+     * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
      * @param run the number of threads and the progress function
      * @return the predictions and their errors
      */
-    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int numFolds, CvOptions.Loss loss,
-            double probRule, RunOptions run) {
-        return kFoldCv(data, response, options, grid, null, numFolds, loss, probRule, run);
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int kFolds, CvOptions.Loss lossFunction,
+            double probRuleClass, RunOptions run) {
+        return runFolds(data, response, options, grid, null, kFolds, lossFunction, probRuleClass, run);
     }
 
     /**
@@ -313,26 +515,27 @@ public final class Bart {
      * @param response what to predict
      * @param options the settings that the grid does not change
      * @param grid the settings to compare
-     * @param folds the fold of every row, from 0 to the number of folds - 1
-     * @param loss the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
-     * @param probRule the probability above which the positive class is predicted, such as 0.5
+     * @param foldsVec the fold of every row, from 0 to the number of folds - 1
+     * @param lossFunction the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
+     * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
      * @param run the number of threads and the progress function
      * @return the predictions and their errors
      */
-    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, CvOptions.Loss loss,
-            double probRule, RunOptions run) {
-        int[] fromOne = foldsFromOne(folds, data.rows());
-        return kFoldCv(data, response, options, grid, fromOne, numFolds(fromOne), loss, probRule, run);
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int[] foldsVec, CvOptions.Loss lossFunction,
+            double probRuleClass, RunOptions run) {
+        int[] fromOne = foldsFromOne(foldsVec, data.rows());
+        return runFolds(data, response, options, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, run);
     }
 
-    private static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, int numFolds,
-            CvOptions.Loss loss, double probRule, RunOptions run) {
+    /** The folds are numbered from 1. */
+    private static CrossValidation runFolds(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, int numFolds,
+            CvOptions.Loss loss, double probRuleClass, RunOptions run) {
         CrossValidation[] result = new CrossValidation[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment g = grid.forCall(arena);
             MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.K_FOLD_CV.invokeExact(table, y, o, g, fold, numFolds, loss.ordinal(), probRule, run.numThreads(), stub,
+            Native.call(() -> (int) Native.K_FOLD_CV.invokeExact(table, y, o, g, fold, numFolds, loss.ordinal(), probRuleClass, run.numThreads(), stub,
                     MemorySegment.NULL, out), progress);
             result[0] = CrossValidation.of(Results.take(out.get(ADDRESS, 0)), response);
         });
@@ -360,8 +563,8 @@ public final class Bart {
 
     /**
      * R's {@code bartMachineCV()}: tries settings by cross-validation and builds the model of all rows with the best one: a {@link BartModel} for
-     * numbers or two classes, a {@link MulticlassModel} (with the default method) for three or more classes. {@link BartModel#fitCv} and
-     * {@link MulticlassModel#fitCv} do the same for one kind.
+     * numbers or two classes, a {@link MulticlassModel} (with the default method) for three or more classes. {@link Bart#bartMachineCV} and
+     * {@link Bart#bartMachineMulticlassCV} do the same for one kind.
      *
      * @param data the predictors
      * @param response what to predict, one value per row
@@ -370,9 +573,9 @@ public final class Bart {
      * @param run the number of threads and the progress function
      * @return the model and what the cross-validation found; close it, or its model
      */
-    public static CvFit<? extends SavedModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
-        return response.isMulticlass() ? MulticlassModel.fitCv(data, response, options, MulticlassOptions.defaults(), cvOptions, run)
-                : BartModel.fitCv(data, response, options, cvOptions, run);
+    public static CvFit<? extends SavedModel> bartMachineClassesCV(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        return response.isMulticlass() ? Bart.bartMachineMulticlassCV(data, response, options, MulticlassOptions.defaults(), cvOptions, run)
+                : Bart.bartMachineCV(data, response, options, cvOptions, run);
     }
 
     /**
@@ -382,23 +585,23 @@ public final class Bart {
      * @param data the predictors
      * @param response what to predict
      * @param options the settings of the models
-     * @param columns the names of the columns to test; none for all of them, by permuting the response
-     *     (a response of three or more classes goes to {@link MulticlassModel#permutationTest})
+     * @param covariates the names of the columns to test; none for all of them, by permuting the response
+     *     (a response of three or more classes goes to {@link MulticlassModel#covImportanceTest})
      * @param numPermutations the number of models of permuted data; the p-value is at least 1 / (numPermutations + 1)
      * @param run the number of threads and the progress function
      * @return the fits and the p-value
      */
-    public static PermutationTest permutationTest(DataTable data, Response response, BartOptions options, List<String> columns, int numPermutations,
+    public static PermutationTest covImportanceTest(DataTable data, Response response, BartOptions options, List<String> covariates, int numPermutations,
             RunOptions run) {
         if (response.isMulticlass()) {
-            return MulticlassModel.permutationTest(data, response, options, MulticlassOptions.defaults(), columns, numPermutations, run);
+            return MulticlassModel.covImportanceTest(data, response, options, MulticlassOptions.defaults(), covariates, numPermutations, run);
         }
         PermutationTest[] result = new PermutationTest[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
-            MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, columns.size()));
-            int numColumns = columns.size();
+            MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, covariates.size()));
+            int numColumns = covariates.size();
             for (int i = 0; i < numColumns; i++) {
-                at.setAtIndex(JAVA_INT, i, data.indexOf(columns.get(i)));
+                at.setAtIndex(JAVA_INT, i, data.indexOf(covariates.get(i)));
             }
             MemorySegment fit = arena.allocate(JAVA_DOUBLE);
             MemorySegment permuted = arena.allocate(JAVA_DOUBLE, Math.max(1, numPermutations));
@@ -411,28 +614,31 @@ public final class Bart {
     }
 
     /**
-     * R's {@code cov_importance_test(..., stop_alpha)}: {@link #permutationTest} that stops as soon as the p-value is above {@code stopAlpha}
+     * R's {@code cov_importance_test(..., stop_alpha)}: {@link #covImportanceTest} that stops as soon as the p-value is above {@code stopAlpha}
      * whatever the remaining permutations give (the sequential p-value of Besag and Clifford 1991). The permuted fits are those of the permutations
      * done, the first ones of the test without a stop; the p-value is (b + 1) / (permutations done + 1).
      *
      * @param data the predictors
      * @param response what to predict
      * @param options the settings of the models
-     * @param columns the columns whose rows are permuted; empty for all of them
+     * @param covariates the columns whose rows are permuted; empty for all of them
      * @param numPermutations the most models of permuted data
      * @param stopAlpha between 0 and 1, or NaN never to stop
      * @param run the number of threads (the result does not depend on it) and the progress function
      * @return the fit, the permuted fits done and the p-value
      */
-    public static PermutationTest permutationTest(DataTable data, Response response, BartOptions options, List<String> columns, int numPermutations,
+    public static PermutationTest covImportanceTest(DataTable data, Response response, BartOptions options, List<String> covariates, int numPermutations,
             double stopAlpha, RunOptions run) {
+        if (response.isMulticlass()) {
+            throw new IllegalArgumentException("a test for three or more classes has no early stop, as in R");
+        }
         int stopAfter = permutationStopAfter(stopAlpha, numPermutations);
         PermutationTest[] result = new PermutationTest[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
-            MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, columns.size()));
-            int numColumns = columns.size();
+            MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, covariates.size()));
+            int numColumns = covariates.size();
             for (int i = 0; i < numColumns; i++) {
-                at.setAtIndex(JAVA_INT, i, data.indexOf(columns.get(i)));
+                at.setAtIndex(JAVA_INT, i, data.indexOf(covariates.get(i)));
             }
             MemorySegment fit = arena.allocate(JAVA_DOUBLE);
             MemorySegment permuted = arena.allocate(JAVA_DOUBLE, Math.max(1, numPermutations));
@@ -464,7 +670,7 @@ public final class Bart {
     }
 
     /**
-     * The residuals of the least-squares regression of {@code y} on the model matrix of the data ({@link #modelMatrix} with the default
+     * The residuals of the least-squares regression of {@code y} on the model matrix of the data ({@link #dummifyData} with the default
      * settings), as R's {@code linearity_test()} computes them; NaN for rows with missing values, which the regression leaves out.
      *
      * @param data the predictors
@@ -533,7 +739,7 @@ public final class Bart {
      * @param options the settings, or null for the defaults
      * @return a row per row of the data and a column per feature
      */
-    public static Matrix modelMatrix(DataTable data, BartOptions options) {
+    public static Matrix dummifyData(DataTable data, BartOptions options) {
         BartOptions settings = options == null ? BartOptions.defaults() : options;
         int p = featureNames(data, settings, false).size();
         double[][] out = new double[1][];
@@ -568,7 +774,7 @@ public final class Bart {
      * @param run the number of threads and the progress function
      * @return the features chosen by each of three rules
      */
-    public static VariableSelection selectVariables(DataTable data, Response response, BartOptions options, SelectionOptions settings, RunOptions run) {
+    public static VariableSelection varSelectionByPermute(DataTable data, Response response, BartOptions options, SelectionOptions settings, RunOptions run) {
         List<String> features = featureNames(data, options, response.isClassification());
         int num = features.size();
         VariableSelection[] result = new VariableSelection[1];
@@ -594,7 +800,7 @@ public final class Bart {
     }
 
     /**
-     * R's {@code var_selection_by_permute_cv()}: which of the three rules of {@link #selectVariables} selects the features that predict best out of
+     * R's {@code var_selection_by_permute_cv()}: which of the three rules of {@link #varSelectionByPermute} selects the features that predict best out of
      * fold, and what this rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of
      * burn-in, at least 100 samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number
      * of threads.
@@ -606,17 +812,17 @@ public final class Bart {
      * @param run the number of threads and the progress function
      * @return the best rule, its features and the errors of the rules
      */
-    public static VariableSelectionCv selectVariablesCv(DataTable data, Response response, BartOptions options, SelectionCvOptions settings,
+    public static VariableSelectionCv varSelectionByPermuteCv(DataTable data, Response response, BartOptions options, SelectionCvOptions settings,
             RunOptions run) {
-        int[] folds = settings.folds() == null ? null : foldsFromOne(settings.folds(), data.rows());
-        int numFolds = folds == null ? settings.numFolds() : numFolds(folds);
+        int[] folds = settings.foldsVec() == null ? null : foldsFromOne(settings.foldsVec(), data.rows());
+        int numFolds = folds == null ? settings.kFolds() : numFolds(folds);
         VariableSelectionCv[] result = new VariableSelectionCv[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             warnOfPermutations(settings.numPermutations(), settings.alpha(), run);
             MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
             MemorySegment out = arena.allocate(ADDRESS);
             Native.call(() -> (int) Native.SELECT_VARIABLES_CV.invokeExact(table, y, o, fold, numFolds, settings.numReplicates(),
-                    settings.numPermutations(), settings.numTrees(), settings.alpha(), settings.numTreesFinal(), settings.probRule(), run.numThreads(),
+                    settings.numPermutations(), settings.numTrees(), settings.alpha(), settings.numTreesFinal(), settings.probRuleClass(), run.numThreads(),
                     stub, MemorySegment.NULL, out), progress);
             Results r = Results.take(out.get(ADDRESS, 0)).shifted(-1, "folds");
             List<String> features = featureNames(data, options, response.isClassification());
@@ -677,19 +883,33 @@ public final class Bart {
     }
 
     /**
+     * How much models of the same data use each feature, by their splits, with R's 20 trees in every model.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models, except for the number of trees
+     * @param numReplicates the number of models (5 in R)
+     * @param run the number of threads and the progress function
+     * @return the share of every feature in every model
+     */
+    public static VariableImportance investigateVarImportance(DataTable data, Response response, BartOptions options, int numReplicates, RunOptions run) {
+        return investigateVarImportance(data, response, options, numReplicates, 20, CountType.SPLITS, run);
+    }
+
+    /**
      * How much models of the same data use each feature, with R's 20 trees in every model: few trees show the important features best.
      *
      * @param data the predictors
      * @param response what to predict
      * @param options the settings of the models, except for the number of trees
      * @param numReplicates the number of models (5 in R)
-     * @param countTrees whether to count the trees that use a feature instead of the splits on it
+     * @param type whether to count the splits on a feature or the trees that split on it (R's {@code type})
      * @param run the number of threads and the progress function
      * @return the share of every feature in every model
      */
-    public static VariableImportance variableImportance(DataTable data, Response response, BartOptions options, int numReplicates, boolean countTrees,
+    public static VariableImportance investigateVarImportance(DataTable data, Response response, BartOptions options, int numReplicates, CountType type,
             RunOptions run) {
-        return variableImportance(data, response, options, numReplicates, 20, countTrees, run);
+        return investigateVarImportance(data, response, options, numReplicates, 20, type, run);
     }
 
     /**
@@ -700,18 +920,18 @@ public final class Bart {
      * @param options the settings of the models, except for the number of trees
      * @param numReplicates the number of models (5 in R)
      * @param numTrees the number of trees of every model (20 in R)
-     * @param countTrees whether to count the trees that use a feature instead of the splits on it
+     * @param type whether to count the splits on a feature or the trees that split on it (R's {@code type})
      * @param run the number of threads and the progress function
      * @return the share of every feature in every model
      */
-    public static VariableImportance variableImportance(DataTable data, Response response, BartOptions options, int numReplicates, int numTrees,
-            boolean countTrees, RunOptions run) {
+    public static VariableImportance investigateVarImportance(DataTable data, Response response, BartOptions options, int numReplicates, int numTrees,
+            CountType type, RunOptions run) {
         List<String> features = featureNames(data, options, response.isClassification());
         int size = BartModel.checkedSize(Math.max(1, numReplicates), features.size());
         double[][] shares = new double[1][];
         call(data, response, options.toBuilder().numTrees(numTrees).build(), run, (table, y, o, progress, stub, arena) -> {
             MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
-            Native.call(() -> (int) Native.REPLICATE_INCLUSION.invokeExact(table, y, o, numReplicates, countTrees ? 1 : 0, run.numThreads(), stub,
+            Native.call(() -> (int) Native.REPLICATE_INCLUSION.invokeExact(table, y, o, numReplicates, type.ordinal(), run.numThreads(), stub,
                     MemorySegment.NULL, out), progress);
             shares[0] = out.toArray(JAVA_DOUBLE);
         });
@@ -728,8 +948,8 @@ public final class Bart {
      * @param run the number of threads and the progress function
      * @return the average and the standard deviation of the counts of every pair
      */
-    public static Interactions interactions(DataTable data, Response response, BartOptions options, int numReplicates, RunOptions run) {
-        return interactions(data, response, options, numReplicates, 20, run);
+    public static Interactions interactionInvestigator(DataTable data, Response response, BartOptions options, int numReplicates, RunOptions run) {
+        return interactionInvestigator(data, response, options, numReplicates, 20, run);
     }
 
     /**
@@ -743,7 +963,7 @@ public final class Bart {
      * @param run the number of threads and the progress function
      * @return the average and the standard deviation of the counts of every pair
      */
-    public static Interactions interactions(DataTable data, Response response, BartOptions options, int numReplicates, int numTrees, RunOptions run) {
+    public static Interactions interactionInvestigator(DataTable data, Response response, BartOptions options, int numReplicates, int numTrees, RunOptions run) {
         List<String> features = featureNames(data, options, response.isClassification());
         int p = features.size();
         int size = BartModel.checkedSize(p, p);
@@ -778,25 +998,25 @@ public final class Bart {
      * @param data the predictors
      * @param response what to predict
      * @param options the settings of the models, except for the number of trees
-     * @param treeCounts the numbers of trees to compare
+     * @param numTrees the numbers of trees to compare
      * @param numReplicates the number of models of every size
      * @param inSample whether the error is that on the training data; otherwise on rows held out at random
      * @param holdoutShare the share of the rows that is held out (0.3 in R)
      * @param run the number of threads and the progress function
      * @return the root mean squared error of every replicate (rows) for every number of trees (columns)
      */
-    public static Matrix rmseByNumTrees(DataTable data, Response response, BartOptions options, int[] treeCounts, int numReplicates, boolean inSample,
+    public static Matrix rmseByNumTrees(DataTable data, Response response, BartOptions options, int[] numTrees, int numReplicates, boolean inSample,
             double holdoutShare, RunOptions run) {
-        int size = BartModel.checkedSize(Math.max(1, numReplicates), Math.max(1, treeCounts.length));
+        int size = BartModel.checkedSize(Math.max(1, numReplicates), Math.max(1, numTrees.length));
         double[][] errors = new double[1][];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
-            MemorySegment counts = arena.allocateFrom(JAVA_INT, treeCounts.length == 0 ? new int[1] : treeCounts);
-            Native.call(() -> (int) Native.RMSE_BY_NUM_TREES.invokeExact(table, y, o, counts, treeCounts.length, numReplicates, inSample ? 1 : 0, holdoutShare,
+            MemorySegment counts = arena.allocateFrom(JAVA_INT, numTrees.length == 0 ? new int[1] : numTrees);
+            Native.call(() -> (int) Native.RMSE_BY_NUM_TREES.invokeExact(table, y, o, counts, numTrees.length, numReplicates, inSample ? 1 : 0, holdoutShare,
                     run.numThreads(), stub, MemorySegment.NULL, out), progress);
             errors[0] = out.toArray(JAVA_DOUBLE);
         });
-        return new Matrix(numReplicates, treeCounts.length, errors[0]);
+        return new Matrix(numReplicates, numTrees.length, errors[0]);
     }
 
     /**

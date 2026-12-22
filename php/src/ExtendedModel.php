@@ -12,7 +12,7 @@ use FFI\CData;
  * ordered factor of three or more levels as the response: see ExtendedOptions.
  *
  * Results are Results objects, listed in bindings/c/bart.h at bart_extended_predict() and the functions after it. The model is saved as version 3 of the
- * model file, which R reads; Bart::load() reads any file. Its memory is freed when the object is destroyed, or by close().
+ * model file, which R reads; Bart::bartMachineLoad() reads any file. Its memory is freed when the object is destroyed, or by close().
  */
 final class ExtendedModel
 {
@@ -29,11 +29,11 @@ final class ExtendedModel
     public readonly int $numDraws;
     /** @var list<string> the labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression */
     public readonly array $labels;
-    /** @var list<string> the covariates that enter linearly, in the order of the columns of "beta" of linearPart() */
+    /** @var list<string> the covariates that enter linearly, in the order of the columns of "beta" of getLinearPart() */
     public readonly array $linearCovariates;
     /** The column whose levels have random intercepts, or null */
     public readonly ?string $randomIntercepts;
-    /** @var list<string> the groups, in the order of the columns of "random_intercepts" of linearPart() */
+    /** @var list<string> the groups, in the order of the columns of "random_intercepts" of getLinearPart() */
     public readonly array $groups;
 
     private function __construct(CData $model)
@@ -59,98 +59,10 @@ final class ExtendedModel
         $this->groups = $all($ffi->bart_extended_num_groups($model), static fn (int $i): ?string => $ffi->bart_extended_group($model, $i));
     }
 
-    /**
-     * Builds a model of numbers or two classes with at least one of the parts of ExtendedOptions.
-     *
-     * @param DataTable $data the predictors, with the linear covariates and the groups among them
-     * @param Response|array<int|float> $response as for Model::fit()
-     * @param ?Options $options the settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null: the
-     *     defaults
-     * @param ExtendedOptions $extendedOptions the parts
-     * @param ?callable(float): mixed $progress as for Model::fit()
-     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
-     */
-    public static function fit(
-        DataTable $data,
-        Response|array $response,
-        ?Options $options,
-        ExtendedOptions $extendedOptions,
-        int $numThreads = 1,
-        ?callable $progress = null,
-        ?float $timeLimit = null,
-        bool $verbose = false,
-    ): self {
-        $response = Bart::response($response);
-        $labels = $response->labels;
-        [$names, $texts] = DataTable::texts($labels === null ? [] : [$labels[1], $labels[0]]);
-        [$e, $keep] = $extendedOptions->forCall($labels === null ? $response->values : null, $data->rows);
-        $out = Library::ffi()->new('bart_extended*');
-        Bart::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_fit_extended($table, $y, $labels === null ? null : $names, FFI::addr($o), FFI::addr($e), Native::threads($numThreads), $callback, null,
-                FFI::addr($out)), static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $e, false, $labels[1] ?? null, $response->integers, $verbose));
-        unset($keep, $texts);
-        return new self($out);
-    }
-
-    /**
-     * Builds a model of an ordinal response, as R's bartMachine() with an ordered factor: a cumulative probit or cloglog model of the level.
-     *
-     * @param array<string|int> $response the label of every row
-     * @param list<string|int> $labels the labels from the lowest to the highest, at least three, each of which occurs
-     * @param ?Options $options the settings of the trees and the sampler; null: the defaults
-     * @param ?ExtendedOptions $extendedOptions the link, and a linear part or random intercepts, if any; null: the probit link and neither
-     * @param ?callable(float): mixed $progress as for Model::fit()
-     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
-     */
-    public static function fitOrdinal(
-        DataTable $data,
-        array $response,
-        array $labels,
-        ?Options $options = null,
-        ?ExtendedOptions $extendedOptions = null,
-        int $numThreads = 1,
-        ?callable $progress = null,
-        ?float $timeLimit = null,
-        bool $verbose = false,
-    ): self {
-        if (count($response) !== $data->rows) {
-            throw new \InvalidArgumentException('the response has ' . count($response) . " values, the data {$data->rows} rows");
-        }
-        $labels = array_map(static fn (string|int $l): string => Native::text((string) $l, 'a label'), array_values($labels));
-        $levels = [];
-        foreach ($response as $v) {
-            $at = array_search((string) $v, $labels, true);
-            $levels[] = $at === false ? throw new \InvalidArgumentException("\"$v\" is not one of the labels") : $at;
-        }
-        $ffi = Library::ffi();
-        $level = Native::ints($levels);
-        [$names, $texts] = DataTable::texts($labels);
-        [$o, $keep] = ($options ?? new Options())->forCall($data, false);
-        [$e, $keepToo] = ($extendedOptions ?? new ExtendedOptions())->forCall(null, $data->rows);
-        $out = $ffi->new('bart_extended*');
-        $data->use(static function (CData $table) use ($ffi, $level, $names, $labels, $o, $e, $numThreads, $out, $progress, $timeLimit, $verbose): void {
-            self::printFitMessages($table, $o, $e, true, null, false, $verbose);
-            Native::run(static fn (?CData $callback): int => $ffi->bart_fit_ordinal($table, $level, $names, count($labels), FFI::addr($o), FFI::addr($e),
-                Native::threads($numThreads), $callback, null, FFI::addr($out)), $progress, $timeLimit);
-        });
-        unset($keep, $keepToo, $texts);
-        return new self($out);
-    }
-
-    private static function printFitMessages(CData $table, CData $o, CData $e, bool $ordinal, ?string $target, bool $integers, bool $verbose): void
+    /** @internal takes over a model that the engine built */
+    public static function of(CData $model): self
     {
-        Native::message($verbose, static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_extended_fit_messages($table, FFI::addr($o), FFI::addr($e),
-            (int) $ordinal, $target, (int) $integers, $buffer, $size));
-    }
-
-    /** Reads a model that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved. Bart::load() reads any kind. */
-    public static function load(string $file): self
-    {
-        $bytes = @file_get_contents($file);
-        if ($bytes === false) {
-            throw new BartException("cannot read the file $file");
-        }
-        return self::fromBytes($bytes);
+        return new self($model);
     }
 
     /** Reads a model from the bytes that toBytes() gives. */
@@ -163,14 +75,14 @@ final class ExtendedModel
     }
 
     /** Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept. */
-    public function save(string $file): void
+    public function bartMachineSave(string $file): void
     {
         if (@file_put_contents($file, $this->toBytes()) === false) {
             throw new BartException("cannot write the file $file");
         }
     }
 
-    /** The content of the file that save() writes. */
+    /** The content of the file that bartMachineSave() writes. */
     public function toBytes(): string
     {
         $model = $this->handle();
@@ -213,12 +125,26 @@ final class ExtendedModel
     }
 
     /**
+     * R's bart_machine_get_sd_posterior(): the posterior draws of the standard deviation of the noise at every row, a row per row and a column per draw; R's
+     * sd_hat is the mean of a row's draws. Only for a heteroskedastic model.
+     *
+     * @param bool $verbose as for predict()
+     */
+    public function bartMachineGetSdPosterior(DataTable $newData, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): Matrix
+    {
+        if (!$this->isHeteroskedastic) {
+            throw new \LogicException('This model was not built with heteroskedastic: true.');
+        }
+        return $this->predict($newData, 0.95, true, $numThreads, $timeLimit, $verbose)->matrix('sd_draws');
+    }
+
+    /**
      * The most probable label of every row, of an ordinal model.
      *
      * @param bool $verbose as for predict()
      * @return list<string>
      */
-    public function classify(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): array
+    public function predictClass(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): array
     {
         if ($this->kind !== ModelKind::Ordinal) {
             throw new \LogicException('only an ordinal model gives the most probable label; for two classes compare the mean of predict() with a cutoff');
@@ -230,13 +156,13 @@ final class ExtendedModel
      * R's get_linear_part(): what the model has of "beta" (draws x linear covariates, per unit of each), "random_intercepts" (draws x groups) and "tau_sq" (their
      * variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
      */
-    public function linearPart(): Results
+    public function getLinearPart(): Results
     {
         return $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_linear_part($model, $out));
     }
 
     /** R's get_cutpoints() of an ordinal model: a row per draw and a column per cutpoint, one less than labels. */
-    public function cutpoints(): Matrix
+    public function getCutpoints(): Matrix
     {
         return $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_cutpoints($model, $out))->matrix('cutpoints');
     }
@@ -246,17 +172,17 @@ final class ExtendedModel
      *
      * @param list<int|float> $times increasing times
      * @param bool $logScale whether the response is the logarithm of the time
-     * @param ?float $horizon the end of the restricted mean survival time; null for the last of the times
+     * @param ?float $rmstHorizon the end of the restricted mean survival time; null for the last of the times
      * @param bool $keepDraws whether to return the draws of the median and of the restricted mean too
      * @param bool $verbose as for predict()
-     * @return Results the names of WrapperModel::eventCurves(): "survival_mean" (times x rows), "median_estimate", "rmst_mean", ...
+     * @return Results the names of WrapperModel::predictSurvival(): "survival_mean" (times x rows), "median_estimate", "rmst_mean", ...
      */
-    public function aftSurvival(DataTable $data, array $times, bool $logScale = true, ?float $horizon = null, float $confLevel = 0.95, bool $keepDraws = false,
+    public function bartMachineAftSurvival(DataTable $data, array $times, bool $logScale = true, ?float $rmstHorizon = null, float $confLevel = 0.95, bool $keepDraws = false,
         int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): Results
     {
         $at = Native::doubles(array_values($times));
         return $this->takeAt($data, $timeLimit, $verbose, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_extended_aft_survival($model, $table, $at, count($times), (int) $logScale, $horizon ?? NAN, $confLevel, (int) $keepDraws,
+            $this->ffi->bart_extended_aft_survival($model, $table, $at, count($times), (int) $logScale, $rmstHorizon ?? NAN, $confLevel, (int) $keepDraws,
                 Native::threads($numThreads), $out));
     }
 

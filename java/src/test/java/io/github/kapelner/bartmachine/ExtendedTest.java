@@ -88,15 +88,15 @@ class ExtendedTest {
         Response numeric = Response.numeric(y);
         String[] levels = Arrays.stream(y).mapToObj(v -> v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high").toArray(String[]::new);
         return switch (name) {
-            case "mixed" -> ExtendedModel.fit(all(), numeric, OPTIONS, e.linearCovariates("x2").randomIntercepts("g").build(), run);
-            case "mixed_class" -> ExtendedModel.fit(all(), Response.classes(columns.get("event").toArray(String[]::new)), OPTIONS,
+            case "mixed" -> Bart.bartMachineExtended(all(), numeric, OPTIONS, e.linearCovariates("x2").randomIntercepts("g").build(), run);
+            case "mixed_class" -> Bart.bartMachineExtended(all(), Response.classes(columns.get("event").toArray(String[]::new)), OPTIONS,
                     e.randomIntercepts("g").build(), run);
-            case "censored" -> ExtendedModel.fit(all(), Response.numeric(logs()), OPTIONS, e.censored(censored()).build(), run);
-            case "interval" -> ExtendedModel.fit(all(), numeric, OPTIONS, e.linearCovariates("x2").yUpper(upper()).build(), run);
-            case "ordinal" -> ExtendedModel.fitOrdinal(all(), levels, LABELS, OPTIONS, e.linearCovariates("x2").build(), run);
-            case "ordinal_cloglog" -> ExtendedModel.fitOrdinal(all(), levels, LABELS, OPTIONS,
+            case "censored" -> Bart.bartMachineExtended(all(), Response.numeric(logs()), OPTIONS, e.censored(censored()).build(), run);
+            case "interval" -> Bart.bartMachineExtended(all(), numeric, OPTIONS, e.linearCovariates("x2").yUpper(upper()).build(), run);
+            case "ordinal" -> Bart.bartMachineOrdinal(all(), levels, LABELS, OPTIONS, e.linearCovariates("x2").build(), run);
+            case "ordinal_cloglog" -> Bart.bartMachineOrdinal(all(), levels, LABELS, OPTIONS,
                     e.ordinalLink(ExtendedOptions.OrdinalLink.CLOGLOG).build(), run);
-            case "heteroskedastic" -> ExtendedModel.fit(all(), numeric, OPTIONS, e.heteroskedastic(true).numVarianceTrees(5).build(), run);
+            case "heteroskedastic" -> Bart.bartMachineExtended(all(), numeric, OPTIONS, e.heteroskedastic(true).numVarianceTrees(5).build(), run);
             default -> throw new AssertionError(name);
         };
     }
@@ -146,8 +146,16 @@ class ExtendedTest {
                     }
                 }
                 assertTrue(!m.predict(at, 0.95, false, RunOptions.threads(1)).has("draws"));
+                assertEquals(name.equals("heteroskedastic"), m.isHeteroskedastic());
+                if (m.isHeteroskedastic()) {
+                    assertArrayEquals(want.get("sd_draws"), m.bartMachineGetSdPosterior(at).toArray());
+                    assertArrayEquals(want.get("sd_mean"), m.bartMachineGetSdPosterior(at, TWO).rowMeans(), 1e-12);
+                } else {
+                    assertTrue(assertThrows(IllegalStateException.class, () -> m.bartMachineGetSdPosterior(at)).getMessage()
+                            .contains("This model was not built with heteroskedastic"));
+                }
                 if (want.containsKey("beta") || want.containsKey("tau_sq")) {
-                    Results part = m.linearPart();
+                    Results part = m.getLinearPart();
                     for (String key : List.of("beta", "random_intercepts", "tau_sq")) {
                         assertEquals(want.containsKey(key), part.has(key), key);
                         if (part.has(key)) {
@@ -155,28 +163,28 @@ class ExtendedTest {
                         }
                     }
                 } else {
-                    assertMessage("neither", m::linearPart);
+                    assertMessage("neither", m::getLinearPart);
                 }
                 if (kind == ModelKind.ORDINAL) {
-                    assertArrayEquals(want.get("cutpoints"), m.cutpoints().toArray());
-                    assertArrayEquals(Arrays.stream(want.get("class")).mapToObj(c -> LABELS.get((int) c)).toArray(), m.classify(at, TWO));
+                    assertArrayEquals(want.get("cutpoints"), m.getCutpoints().toArray());
+                    assertArrayEquals(Arrays.stream(want.get("class")).mapToObj(c -> LABELS.get((int) c)).toArray(), m.predictClass(at, TWO));
                 } else {
-                    assertMessage("ordinal", m::cutpoints);
-                    assertThrows(IllegalStateException.class, () -> m.classify(at, TWO));
+                    assertMessage("ordinal", m::getCutpoints);
+                    assertThrows(IllegalStateException.class, () -> m.predictClass(at, TWO));
                 }
                 if (name.equals("censored")) {
-                    Results aft = m.aftSurvival(at, new double[] {0.5, 1, 2}, true, Double.NaN, 0.95, true, TWO);
+                    Results aft = m.bartMachineAftSurvival(at, new double[] {0.5, 1, 2}, true, Double.NaN, 0.95, true, TWO);
                     List<String> keys = want.keySet().stream().filter(k -> k.startsWith("aft.")).toList();
                     assertTrue(!keys.isEmpty());
                     keys.forEach(k -> assertArrayEquals(want.get(k), aft.get(k.substring(4)), k));
                 } else if (!m.isCensored()) {
-                    assertThrows(IllegalArgumentException.class, () -> m.aftSurvival(at, new double[] {1}, false, Double.NaN, 0.95, false, TWO));
+                    assertThrows(IllegalArgumentException.class, () -> m.bartMachineAftSurvival(at, new double[] {1}, false, Double.NaN, 0.95, false, TWO));
                 }
                 sameText(name + (m == fitted ? ".fit" : ".loaded"), m.summary());
                 assertTrue(m.toString().contains(kind.label()));
                 try (BartModel trees = m.trees()) {
                     assertEquals(3 - m.linearCovariates().size() - (m.randomIntercepts() == null ? 0 : 1), trees.trainingColumns().size());
-                    assertTrue(Arrays.stream(trees.splitCounts()).flatMapToInt(Arrays::stream).sum() > 0);
+                    assertTrue(Arrays.stream(trees.getVarCountsOverChain()).flatMapToInt(Arrays::stream).sum() > 0);
                 }
             }
             double[] inSample = fitted.fitResults().get("in_sample_mean");
@@ -205,7 +213,7 @@ class ExtendedTest {
         DataTable nine = table(IntStream.range(0, 9).toArray());
         double[] nineScores = scores == null ? null : Arrays.copyOf(scores, 9);
         byte[] file;
-        try (BcfModel one = BcfModel.fit(all(), z, y, options, bcfOptions, RunOptions.threads(1))) {
+        try (BcfModel one = Bart.bartMachineBcf(all(), z, y, options, bcfOptions, RunOptions.threads(1))) {
             file = one.toBytes();
         }
         if (scores == null) { // R's file is too large to keep: its MD5 sum
@@ -214,7 +222,7 @@ class ExtendedTest {
         } else {
             assertArrayEquals(Files.readAllBytes(FOLDER.resolve(name + ".bart")), file);
         }
-        try (BcfModel fitted = BcfModel.fit(all(), z, y, options, bcfOptions, TWO); BcfModel loaded = assertInstanceOf(BcfModel.class, Bart.fromBytes(file))) {
+        try (BcfModel fitted = Bart.bartMachineBcf(all(), z, y, options, bcfOptions, TWO); BcfModel loaded = assertInstanceOf(BcfModel.class, Bart.fromBytes(file))) {
             for (BcfModel m : List.of(fitted, loaded)) {
                 assertArrayEquals(file, m.toBytes());
                 assertEquals(ModelKind.BCF, m.kind());
@@ -222,16 +230,16 @@ class ExtendedTest {
                 assertEquals(scores == null, m.estimatedPropensity());
                 assertEquals(List.of("x1", "x2", "g"), m.trainingColumns().stream().map(TrainingColumn::name).toList());
                 assertEquals(List.of("a", "b", "c"), m.trainingColumns().get(2).levels());
-                Results got = m.causalEffects(nine, nineScores, 0.95, TWO);
+                Results got = m.bcfEffects(nine, nineScores, 0.95, TWO);
                 for (String key : List.of("ate_draws", "cate_mean", "cate_draws", "cate_lower", "cate_upper", "mu_0", "mu_1")) {
                     assertArrayEquals(want.get(key), got.get(key), key);
                 }
-                assertArrayEquals(want.get("ate_draws_training"), m.results().get("ate_draws"));
-                assertEquals(n, m.results().scalar("num_units"));
-                assertEquals(Arrays.stream(z).sum(), m.results().scalar("num_treated"));
-                sameText(name + (m == fitted ? ".fit" : ".loaded"), m.summaryText());
+                assertArrayEquals(want.get("ate_draws_training"), m.summaryValues().get("ate_draws"));
+                assertEquals(n, m.summaryValues().scalar("num_units"));
+                assertEquals(Arrays.stream(z).sum(), m.summaryValues().scalar("num_treated"));
+                sameText(name + (m == fitted ? ".fit" : ".loaded"), m.summary());
             }
-            Results results = fitted.results(), fit = fitted.fitResults();
+            Results results = fitted.summaryValues(), fit = fitted.fitResults();
             for (String key : want.keySet()) {
                 if (key.startsWith("causal.")) {
                     String bare = key.substring(7);
@@ -252,28 +260,28 @@ class ExtendedTest {
             assertMessage("training rows", () -> loaded.augment(z));
             assertTrue(loaded.fitResults().names().isEmpty());
             if (scores != null) {
-                assertMessage("propensity scores", () -> fitted.causalEffects(nine, null, 0.95, TWO));
-                assertMessage("1 propensity scores", () -> fitted.causalEffects(nine, new double[1], 0.95, TWO));
+                assertMessage("propensity scores", () -> fitted.bcfEffects(nine, null, 0.95, TWO));
+                assertMessage("1 propensity scores", () -> fitted.bcfEffects(nine, new double[1], 0.95, TWO));
             }
             DataTable extra = DataTable.builder().numbers("x1", new double[] {0.5}).numbers("x2", new double[] {0.5}).factor("g", List.of("a"))
                     .numbers("extra", new double[1]).build();
             double[] half = scores == null ? null : new double[] {0.5};
-            assertTrue(StudiesTest.printed(() -> loaded.causalEffects(extra, half, 0.95, TWO.withVerbose(true)))[1].contains("    extra"));
-            assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> loaded.causalEffects(extra, half, 0.95, TWO)));
+            assertTrue(StudiesTest.printed(() -> loaded.bcfEffects(extra, half, 0.95, TWO.withVerbose(true)))[1].contains("    extra"));
+            assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> loaded.bcfEffects(extra, half, 0.95, TWO)));
         }
     }
 
     @Test
     void filesOfEveryKind(@TempDir Path directory) throws IOException {
         Path file = directory.resolve("model.bart");
-        try (ExtendedModel model = ExtendedModel.load(FOLDER.resolve("mixed.bart"))) {
-            model.save(file);
+        try (ExtendedModel model = (ExtendedModel) Bart.bartMachineLoad(FOLDER.resolve("mixed.bart"))) {
+            model.bartMachineSave(file);
         }
         assertArrayEquals(Files.readAllBytes(FOLDER.resolve("mixed.bart")), Files.readAllBytes(file));
-        try (BcfModel model = BcfModel.load(FOLDER.resolve("bcf_given.bart"))) {
-            model.save(file);
+        try (BcfModel model = (BcfModel) Bart.bartMachineLoad(FOLDER.resolve("bcf_given.bart"))) {
+            model.bartMachineSave(file);
         }
-        try (SavedModel model = Bart.load(file)) {
+        try (SavedModel model = Bart.bartMachineLoad(file)) {
             assertEquals("bcf", model.kind().label());
         }
         byte[] bcf = Files.readAllBytes(FOLDER.resolve("bcf_given.bart")), mixed = Files.readAllBytes(FOLDER.resolve("mixed.bart"));
@@ -288,7 +296,7 @@ class ExtendedTest {
         assertThrows(IllegalStateException.class, closed::summary);
         BcfModel closedToo = BcfModel.fromBytes(bcf);
         closedToo.close();
-        assertThrows(IllegalStateException.class, closedToo::results);
+        assertThrows(IllegalStateException.class, closedToo::summaryValues);
     }
 
     @Test
@@ -305,24 +313,24 @@ class ExtendedTest {
         assertMessage("1 values", () -> extended(ExtendedOptions.builder().yUpper(1)));
         assertMessage("1 values", () -> extended(ExtendedOptions.builder().censored(true)));
         String[] two = IntStream.range(0, n).mapToObj(i -> i % 2 == 0 ? "a" : "b").toArray(String[]::new);
-        assertMessage("every level", () -> ExtendedModel.fitOrdinal(all(), two, List.of("a", "b", "c"), OPTIONS, ExtendedOptions.defaults(), TWO));
-        assertMessage("not one of the labels", () -> ExtendedModel.fitOrdinal(all(), two, List.of("a", "c", "d"), OPTIONS, ExtendedOptions.defaults(), TWO));
+        assertMessage("every level", () -> Bart.bartMachineOrdinal(all(), two, List.of("a", "b", "c"), OPTIONS, ExtendedOptions.defaults(), TWO));
+        assertMessage("not one of the labels", () -> Bart.bartMachineOrdinal(all(), two, List.of("a", "c", "d"), OPTIONS, ExtendedOptions.defaults(), TWO));
         assertMessage("needs a regression",
-                () -> ExtendedModel.fitOrdinal(all(), two, List.of("a", "b", "c"), OPTIONS, ExtendedOptions.builder().censored(censored()).build(), TWO));
+                () -> Bart.bartMachineOrdinal(all(), two, List.of("a", "b", "c"), OPTIONS, ExtendedOptions.builder().censored(censored()).build(), TWO));
         ExtendedOptions noise = ExtendedOptions.builder().heteroskedastic(true).build();
-        assertThrows(BartInterruptedException.class, () -> ExtendedModel.fit(all(), numeric, OPTIONS, noise, TWO.withProgress(share -> false)));
+        assertThrows(BartInterruptedException.class, () -> Bart.bartMachineExtended(all(), numeric, OPTIONS, noise, TWO.withProgress(share -> false)));
         double[] ones = new double[n];
         Arrays.fill(ones, 1);
-        assertMessage("both values", () -> BcfModel.fit(all(), ones, y, BcfModel.defaultOptions(), BcfOptions.defaults(), TWO));
-        assertMessage("2 propensity scores", () -> BcfModel.fit(all(), numbers("treatment"), y, BcfModel.defaultOptions(),
+        assertMessage("both values", () -> Bart.bartMachineBcf(all(), ones, y, BcfModel.defaultOptions(), BcfOptions.defaults(), TWO));
+        assertMessage("2 propensity scores", () -> Bart.bartMachineBcf(all(), numbers("treatment"), y, BcfModel.defaultOptions(),
                 BcfOptions.builder().propensityScores(0.5, 0.5).build(), TWO));
-        assertThrows(BartInterruptedException.class, () -> BcfModel.fit(all(), numbers("treatment"), y, BcfModel.defaultOptions(), BcfOptions.defaults(),
+        assertThrows(BartInterruptedException.class, () -> Bart.bartMachineBcf(all(), numbers("treatment"), y, BcfModel.defaultOptions(), BcfOptions.defaults(),
                 TWO.withProgress(share -> false)));
         assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> fit("mixed", TWO).close()));
     }
 
     private static void extended(ExtendedOptions.Builder e) {
-        ExtendedModel.fit(all(), Response.numeric(y), OPTIONS, e.build(), TWO).close();
+        Bart.bartMachineExtended(all(), Response.numeric(y), OPTIONS, e.build(), TWO).close();
     }
 
     /** tidy() where flagged units are left out of the averages, against bindings/reference/checks/causal.txt */
@@ -332,7 +340,7 @@ class ExtendedTest {
         double[] scores = Arrays.stream(numbers("x1")).map(v -> 0.3 + 0.4 * v).toArray();
         BcfOptions b = BcfOptions.builder().numEffectTrees(5).propensityScores(scores).overlapCut(0.1).excludeFlagged(true).build();
         BartOptions options = BcfModel.defaultOptions().toBuilder().numTrees(10).numBurnIn(50).numSamples(100).numChains(2).seed(7).build();
-        try (BcfModel model = BcfModel.fit(all(), numbers("treatment"), y, options, b, TWO)) {
+        try (BcfModel model = Bart.bartMachineBcf(all(), numbers("treatment"), y, options, b, TWO)) {
             for (String name : List.of("forest", "forest_80")) {
                 List<AverageEffect> t = model.tidy(name.equals("forest") ? 0.95 : 0.8);
                 assertArrayEquals(want.get(name + ".estimate"), t.stream().mapToDouble(AverageEffect::estimate).toArray());
@@ -349,28 +357,28 @@ class ExtendedTest {
         BcfOptions changed = BcfOptions.builder().numEffectTrees(4).effectPrior(0.5, 2, 1).overlapRule(WrapperOptions.OverlapRule.CHISQ).overlapCut(0.5)
                 .excludeFlagged(true).confLevel(0.5).build();
         BartOptions small = BcfModel.defaultOptions().toBuilder().numTrees(5).numBurnIn(20).numSamples(40).numChains(1).seed(1).build();
-        try (BcfModel plain = BcfModel.fit(all(), numbers("treatment"), y, small, BcfOptions.builder().numEffectTrees(4).build(), TWO);
-                BcfModel half = BcfModel.fit(all(), numbers("treatment"), y, small, BcfOptions.builder().numEffectTrees(4).confLevel(0.5).build(), TWO);
-                BcfModel other = BcfModel.fit(all(), numbers("treatment"), y, small, changed, TWO)) {
+        try (BcfModel plain = Bart.bartMachineBcf(all(), numbers("treatment"), y, small, BcfOptions.builder().numEffectTrees(4).build(), TWO);
+                BcfModel half = Bart.bartMachineBcf(all(), numbers("treatment"), y, small, BcfOptions.builder().numEffectTrees(4).confLevel(0.5).build(), TWO);
+                BcfModel other = Bart.bartMachineBcf(all(), numbers("treatment"), y, small, changed, TWO)) {
             assertEquals(4, other.numEffectTrees());
-            assertTrue(other.results().scalar("num_flagged") > 0); // the ATE is then without them, and so are its draws
+            assertTrue(other.summaryValues().scalar("num_flagged") > 0); // the ATE is then without them, and so are its draws
             for (BcfModel m : List.of(plain, half, other)) {
                 List<AverageEffect> t = m.tidy(m == plain ? 0.95 : 0.5);
-                assertArrayEquals(m.results().get("estimates"), IntStream.range(0, 12).mapToDouble(i -> List.of(t.get(i % 3).estimate(), t.get(i % 3).stdError(),
+                assertArrayEquals(m.summaryValues().get("estimates"), IntStream.range(0, 12).mapToDouble(i -> List.of(t.get(i % 3).estimate(), t.get(i % 3).stdError(),
                         t.get(i % 3).confLow(), t.get(i % 3).confHigh()).get(i / 3)).toArray());
             }
             BcfOptions given = BcfOptions.builder().propensityScores(new double[n]).build();
             for (BcfOptions b : List.of(BcfOptions.defaults(), given)) { // the propensity scores are estimated, or given; a stopped fit prints first too
                 String[] printed = StudiesTest.printed(() -> assertThrows(BartInterruptedException.class, () ->
-                        BcfModel.fit(all(), numbers("treatment"), y, small, b, TWO.withVerbose(true).withProgress(share -> false))));
+                        Bart.bartMachineBcf(all(), numbers("treatment"), y, small, b, TWO.withVerbose(true).withProgress(share -> false))));
                 String text = String.join("\n", StudiesTest.textOf(Reference.DIRECTORY.resolve("checks/messages.txt"), "bcf")) + "\n";
                 assertArrayEquals(new String[] {b == given ? "" : text, ""}, printed);
             }
             assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() ->
-                    BcfModel.fit(all(), numbers("treatment"), y, small, BcfOptions.defaults(), TWO).close()));
-            assertTrue(!Arrays.equals(plain.results().get("ate_draws"), other.results().get("ate_draws")));
-            double[] a = plain.results().get("estimates"), b = half.results().get("estimates");
-            assertArrayEquals(plain.results().get("ate_draws"), half.results().get("ate_draws"));
+                    Bart.bartMachineBcf(all(), numbers("treatment"), y, small, BcfOptions.defaults(), TWO).close()));
+            assertTrue(!Arrays.equals(plain.summaryValues().get("ate_draws"), other.summaryValues().get("ate_draws")));
+            double[] a = plain.summaryValues().get("estimates"), b = half.summaryValues().get("estimates");
+            assertArrayEquals(plain.summaryValues().get("ate_draws"), half.summaryValues().get("ate_draws"));
             assertTrue(b[9] - b[6] < a[9] - a[6]); // the 50% interval of the ATE is shorter
         }
     }

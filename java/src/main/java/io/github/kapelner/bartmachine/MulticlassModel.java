@@ -128,17 +128,8 @@ public final class MulticlassModel implements SavedModel {
         this.columns = List.copyOf(found);
     }
 
-    /**
-     * Builds a model.
-     *
-     * @param data the predictors
-     * @param response {@link Response#classes(String[])} of three or more classes
-     * @param options the settings of the fits
-     * @param multiclassOptions the method and its settings
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static MulticlassModel fit(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run) {
+    /** {@link Bart#bartMachineMulticlass}. */
+    static MulticlassModel fit(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run) {
         MulticlassModel[] result = new MulticlassModel[1];
         build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
             if (run.verbose()) {
@@ -152,20 +143,8 @@ public final class MulticlassModel implements SavedModel {
         return result[0];
     }
 
-    /**
-     * R's {@code bartMachineCV()} for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds
-     * the model of all rows with the best one. The other values of {@link CvOptions} and the searches are for regression and two classes. The models of
-     * the folds have the settings of the model that is then built, so k is fixed unless {@link BartOptions.Builder#sampleK(Boolean)} is true.
-     *
-     * @param data the predictors
-     * @param response {@link Response#classes(String[])} of three or more classes
-     * @param options the settings that the cross-validation does not choose
-     * @param multiclassOptions the method and its settings
-     * @param cvOptions the settings to try, the folds and the loss
-     * @param run the number of threads and the progress function
-     * @return the model and what the cross-validation found; close it, or its model
-     */
-    public static CvFit<MulticlassModel> fitCv(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions,
+    /** {@link Bart#bartMachineMulticlassCV}. */
+    static CvFit<MulticlassModel> fitCv(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions,
             CvOptions cvOptions, RunOptions run) {
         List<CvFit<MulticlassModel>> result = new ArrayList<>();
         build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
@@ -222,17 +201,6 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
-     * Reads a multiclass model that this or any other package of bartMachine's engine, or R's {@code bart_machine_save()}, saved.
-     *
-     * @param file the file
-     * @return the model
-     * @throws IOException if the file cannot be read
-     */
-    public static MulticlassModel load(Path file) throws IOException {
-        return fromBytes(Files.readAllBytes(file));
-    }
-
-    /**
      * Reads a model from the bytes that {@link #toBytes()} gives.
      *
      * @param bytes the content of a model file
@@ -256,12 +224,12 @@ public final class MulticlassModel implements SavedModel {
      * @throws IOException if the file cannot be written
      */
     @Override
-    public void save(Path file) throws IOException {
+    public void bartMachineSave(Path file) throws IOException {
         Files.write(file, toBytes());
     }
 
     /**
-     * The content of the file that {@link #save(Path)} writes.
+     * The content of the file that {@link #bartMachineSave(Path)} writes.
      *
      * @return the bytes
      */
@@ -368,7 +336,7 @@ public final class MulticlassModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return a row per row of the data and a column per class ({@link #classLabels()})
      */
-    public Matrix probabilities(DataTable data, int numThreads) {
+    public Matrix predict(DataTable data, int numThreads) {
         int size = BartModel.checkedSize(data.rows(), classLabels.size());
         double[] out = results(data, size, (model, table, to) ->
                 (int) Native.MULTICLASS_PROBABILITIES.invokeExact(model, table, threads(numThreads), to, MemorySegment.NULL));
@@ -382,9 +350,9 @@ public final class MulticlassModel implements SavedModel {
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return a row per row of the data and a column per class ({@link #classLabels()})
      */
-    public Matrix probabilities(DataTable data, RunOptions run) {
+    public Matrix predict(DataTable data, RunOptions run) {
         warnOfNewData(data, run);
-        return probabilities(data, run.numThreads());
+        return predict(data, run.numThreads());
     }
 
     private void warnOfNewData(DataTable data, RunOptions run) {
@@ -404,7 +372,7 @@ public final class MulticlassModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return by class, a matrix with a row per row of the data and a column per draw
      */
-    public Map<String, Matrix> probabilityDraws(DataTable data, int numThreads) {
+    public Map<String, Matrix> bartMachineGetPosterior(DataTable data, int numThreads) {
         int block = BartModel.checkedSize(data.rows(), numDraws);
         double[] out = results(data, BartModel.checkedSize(block, classLabels.size()), (model, table, to) ->
                 (int) Native.MULTICLASS_PROBABILITIES.invokeExact(model, table, threads(numThreads), MemorySegment.NULL, to));
@@ -422,25 +390,45 @@ public final class MulticlassModel implements SavedModel {
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return by class, a matrix with a row per row of the data and a column per draw
      */
-    public Map<String, Matrix> probabilityDraws(DataTable data, RunOptions run) {
+    public Map<String, Matrix> bartMachineGetPosterior(DataTable data, RunOptions run) {
         warnOfNewData(data, run);
-        return probabilityDraws(data, run.numThreads());
+        return bartMachineGetPosterior(data, run.numThreads());
     }
 
     /**
-     * Partial dependence of the class probabilities on a feature (R's {@code pd_plot()}): the averages over the rows of the data when the feature has each
-     * of the values. {@link Plots#multiclassPartialDependence} draws them.
+     * R's {@code pd_plot()}: the partial dependence of the probability of every class on a feature, with its 95% credible band in the figure.
      *
      * @param data the data to average over, such as the training data
-     * @param feature one of {@link #featureNames()}
-     * @param values the values
-     * @param numThreads the most threads the engine uses
-     * @return by class, a matrix with a row per value and a column per draw
+     * @param j one of {@link #featureNames()}
+     * @param values the values of the feature
+     * @return the averages and the figure
      */
-    public Map<String, Matrix> partialDependence(DataTable data, String feature, double[] values, int numThreads) {
-        int at = features.indexOf(feature);
+    public MulticlassPartialDependence pdPlot(DataTable data, String j, double[] values) {
+        return pdPlot(data, j, values, 0.95, true, RunOptions.defaults().numThreads());
+    }
+
+    /**
+     * R's {@code pd_plot()}: the partial dependence of the probability of every class on a feature, the average prediction over the rows of the data when the feature has each
+     * of the values in all rows. The figure has a panel per class.
+     *
+     * @param data the data to average over, such as the training data
+     * @param j one of {@link #featureNames()}
+     * @param values the values of the feature
+     * @param confLevel the probability of the credible bands in the figure, such as 0.95
+     * @param plot whether the result has the figure
+     * @param numThreads the most threads the engine uses
+     * @return the averages and, with {@code plot}, the figure (else null)
+     */
+    public MulticlassPartialDependence pdPlot(DataTable data, String j, double[] values, double confLevel, boolean plot, int numThreads) {
+        Map<String, Matrix> averages = averages(data, j, values, numThreads);
+        return new MulticlassPartialDependence(values.clone(), averages, plot ? Plots.multiclassPartialDependence(values, averages, confLevel, j) : null);
+    }
+
+    /** By class, a row per value and a column per posterior draw. */
+    private Map<String, Matrix> averages(DataTable data, String j, double[] values, int numThreads) {
+        int at = features.indexOf(j);
         if (at < 0) {
-            throw new IllegalArgumentException("the model has no feature \"" + feature + "\"; it has " + features);
+            throw new IllegalArgumentException("the model has no feature \"" + j + "\"; it has " + features);
         }
         int block = BartModel.checkedSize(values.length, numDraws);
         double[] out;
@@ -457,17 +445,26 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
+     * How much every forest of the model uses each feature, by the splits.
+     *
+     * @return the shares by forest and their average
+     */
+    public MulticlassImportance investigateVarImportance() {
+        return investigateVarImportance(CountType.SPLITS);
+    }
+
+    /**
      * How much every forest of the model uses each feature (R's {@code investigate_var_importance()} of a multiclass model, which fits no other models).
      * A loaded model has it too.
      *
-     * @param countTrees whether to count the trees that use a feature instead of the splits on it
+     * @param type whether to count the splits on a feature or the trees that split on it (R's {@code type})
      * @return the shares by forest and their average
      */
-    public MulticlassImportance variableImportance(boolean countTrees) {
+    public MulticlassImportance investigateVarImportance(CountType type) {
         Results r = use(model -> {
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.call(() -> (int) Native.MULTICLASS_INCLUSION.invokeExact(model, countTrees ? 1 : 0, out));
+                Native.call(() -> (int) Native.MULTICLASS_INCLUSION.invokeExact(model, type.ordinal(), out));
                 return Results.take(out.get(ADDRESS, 0));
             }
         });
@@ -484,19 +481,19 @@ public final class MulticlassModel implements SavedModel {
      * @param response {@link Response#classes(String[])} of three or more classes
      * @param options the settings of the fits
      * @param multiclassOptions the method and its settings
-     * @param columns the columns whose rows are permuted together; empty to permute the response instead
+     * @param covariates the columns whose rows are permuted together; empty to permute the response instead
      * @param numPermutations the number of models of permuted data (100 in R)
      * @param run the number of threads and the progress function
      * @return the scores and the p-value; the smaller a score, the better the fit
      */
-    public static PermutationTest permutationTest(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions,
-            List<String> columns, int numPermutations, RunOptions run) {
+    public static PermutationTest covImportanceTest(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions,
+            List<String> covariates, int numPermutations, RunOptions run) {
         PermutationTest[] result = new PermutationTest[1];
         build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
-            int numColumns = columns.size();
+            int numColumns = covariates.size();
             MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, numColumns));
             for (int i = 0; i < numColumns; i++) {
-                at.setAtIndex(JAVA_INT, i, data.indexOf(columns.get(i)));
+                at.setAtIndex(JAVA_INT, i, data.indexOf(covariates.get(i)));
             }
             MemorySegment fit = arena.allocate(JAVA_DOUBLE);
             MemorySegment permuted = arena.allocate(JAVA_DOUBLE, Math.max(1, numPermutations));
@@ -516,7 +513,7 @@ public final class MulticlassModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return by class, an interval per row
      */
-    public Map<String, Intervals> credibleIntervals(DataTable data, double confLevel, int numThreads) {
+    public Map<String, Intervals> calcCredibleIntervals(DataTable data, double confLevel, int numThreads) {
         int n = data.rows();
         double[] out = results(data, BartModel.checkedSize(2L * n, classLabels.size()), (model, table, to) ->
                 (int) Native.MULTICLASS_CREDIBLE_INTERVALS.invokeExact(model, table, confLevel, threads(numThreads), to));
@@ -536,9 +533,9 @@ public final class MulticlassModel implements SavedModel {
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return by class, an interval per row
      */
-    public Map<String, Intervals> credibleIntervals(DataTable data, double confLevel, RunOptions run) {
+    public Map<String, Intervals> calcCredibleIntervals(DataTable data, double confLevel, RunOptions run) {
         warnOfNewData(data, run);
-        return credibleIntervals(data, confLevel, run.numThreads());
+        return calcCredibleIntervals(data, confLevel, run.numThreads());
     }
 
     /**
@@ -548,8 +545,11 @@ public final class MulticlassModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return a class per row
      */
-    public String[] classify(DataTable data, int numThreads) {
-        Matrix p = probabilities(data, numThreads);
+    public String[] predictClass(DataTable data, int numThreads) {
+        return mostProbable(predict(data, numThreads));
+    }
+
+    private String[] mostProbable(Matrix p) {
         String[] out = new String[p.rows()];
         for (int i = 0; i < out.length; i++) {
             int best = 0;
@@ -564,15 +564,40 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
+     * R's {@code bart_predict_for_test_data()} of a multiclass model: the predictions of new data and their errors.
+     *
+     * @param newData new data
+     * @param newY their classes
+     * @return the most probable classes, the probabilities and the errors
+     */
+    public MulticlassTestPredictions bartPredictForTestData(DataTable newData, String[] newY) {
+        return bartPredictForTestData(newData, newY, RunOptions.defaults());
+    }
+
+    /**
+     * R's {@code bart_predict_for_test_data()} of a multiclass model: the predictions of new data and their errors.
+     *
+     * @param newData new data
+     * @param newY their classes
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the most probable classes, the probabilities and the errors
+     */
+    public MulticlassTestPredictions bartPredictForTestData(DataTable newData, String[] newY, RunOptions run) {
+        BartModel.checkClasses(newY, classLabels);
+        Matrix pHat = predict(newData, run);
+        return new MulticlassTestPredictions(mostProbable(pHat), pHat, errors(newY, pHat, classLabels));
+    }
+
+    /**
      * The most probable class of every row.
      *
      * @param data new data
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return a class per row
      */
-    public String[] classify(DataTable data, RunOptions run) {
+    public String[] predictClass(DataTable data, RunOptions run) {
         warnOfNewData(data, run);
-        return classify(data, run.numThreads());
+        return predictClass(data, run.numThreads());
     }
 
     /**
@@ -586,7 +611,7 @@ public final class MulticlassModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return the diagnostics and R's text
      */
-    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training, ConvergenceOptions options, int numThreads) {
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics(DataTable training, ConvergenceOptions options, int numThreads) {
         int threads = threads(numThreads);
         return use(model -> ConvergenceDiagnostics.of(training, options, (table, numRows, rows, out) ->
                 (int) Native.MULTICLASS_CONVERGENCE_DIAGNOSTICS.invokeExact(model, table, numRows, rows, options.rhatThreshold(), options.gewekeFrac1(),
@@ -595,13 +620,13 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
-     * {@link #convergenceDiagnostics(DataTable, ConvergenceOptions, int)} with R's defaults.
+     * {@link #bartMachineConvergenceDiagnostics(DataTable, ConvergenceOptions, int)} with R's defaults.
      *
      * @param training the data the model was fitted to (a model does not keep them)
      * @return the diagnostics and R's text
      */
-    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training) {
-        return convergenceDiagnostics(training, ConvergenceOptions.defaults(), RunOptions.defaults().numThreads());
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics(DataTable training) {
+        return bartMachineConvergenceDiagnostics(training, ConvergenceOptions.defaults(), RunOptions.defaults().numThreads());
     }
 
     /**
@@ -679,7 +704,7 @@ public final class MulticlassModel implements SavedModel {
      * {@code log_loss}.
      *
      * @param y the class of every row
-     * @param probabilities a row per row and a column per class, as {@link #probabilities} gives
+     * @param probabilities a row per row and a column per class, as {@link #predict} gives
      * @param classLabels the classes of the columns
      * @return the results
      */

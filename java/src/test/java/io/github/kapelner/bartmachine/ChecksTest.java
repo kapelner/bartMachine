@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -26,7 +27,7 @@ class ChecksTest {
     private static final RunOptions TWO = RunOptions.threads(2);
     private static final List<String> TESTS = List.of("breusch_pagan", "white", "bart", "ljung_box", "durbin_watson", "bart_order", "groups",
             "bart_groups", "morans_i", "bart_coordinates", "shapiro_wilk", "t_test_mean_zero");
-    private static final HomoskedasticityOptions QUICK = new HomoskedasticityOptions(List.of(), 0, 19, 5, 3, "yhats", true);
+    private static final HomoskedasticityOptions QUICK = new HomoskedasticityOptions(List.of(), "in_sample", 5, 19, 5, 3, "yhats", true);
 
     private static Map<String, double[]> numbers(String name) throws IOException {
         return NodesTest.numbersOf(FOLDER.resolve(name + ".txt"));
@@ -80,7 +81,20 @@ class ChecksTest {
                 for (int i = 0; i < y.length; i++) {
                     assertEquals(y[i], h.fitted()[i] + h.residuals()[i], 1e-12);
                 }
-                same(want, "homoskedasticity_folds", model.checkAssumptionHomoskedasticity(r.data, QUICK.withFolds(4), run), 0);
+                HomoskedasticityOptions outOfFold = QUICK.withResiduals("out_of_fold").withKFolds(4);
+                AssumptionChecks folds = model.checkAssumptionHomoskedasticity(r.data, outOfFold, run);
+                same(want, "homoskedasticity_folds", folds, 0);
+                // the plot shows the residuals that were tested, against their fitted values or the response
+                for (AssumptionChecks checks : List.of(h, folds)) {
+                    try (Figure figure = checks.figure(); Figure same = Plots.residualsVs(checks.fitted(), checks.residuals(), true)) {
+                        assertEquals(same.json(), figure.json());
+                    }
+                }
+                double[] actual = IntStream.range(0, y.length).mapToDouble(i -> folds.fitted()[i] + folds.residuals()[i]).toArray();
+                try (Figure figure = model.checkAssumptionHomoskedasticity(r.data, outOfFold.withTests("white").withHeteroPlot("ys"), run).figure();
+                        Figure same = Plots.residualsVs(actual, folds.residuals(), false)) {
+                    assertEquals(same.json(), figure.json());
+                }
                 assertTrue(!shares.isEmpty());
                 same(want, "independence", model.checkAssumptionIndependence(independence, run), 0);
             }
@@ -111,10 +125,8 @@ class ChecksTest {
             same(want, "homoskedasticity", plain, 0);
             assertNull(some.figure());
             assertMessage("yhats", () -> QUICK.withHeteroPlot("x"));
-            for (Class<?> c : List.of(BartModel.class, ExtendedModel.class, Plots.class)) { // the names before R's
-                assertTrue(Arrays.stream(c.getMethods()).noneMatch(m -> List.of("checkHomoskedasticity", "checkIndependence", "checkErrorNormality", "residuals")
-                        .contains(m.getName())));
-            }
+            assertMessage("out_of_fold", () -> QUICK.withResiduals("x"));
+            assertMessage("kFolds", () -> QUICK.withKFolds(1));
 
             assertMessage("there is no test", () -> model.checkAssumptionHomoskedasticity(r.data, QUICK.withTests("levene"), TWO));
             assertMessage("ljung_box", () -> model.checkAssumptionHomoskedasticity(r.data, QUICK.withTests("ljung_box"), TWO));
@@ -125,6 +137,67 @@ class ChecksTest {
                 assertMessage("loaded model", () -> loaded.checkAssumptionErrorNormality());
                 assertMessage("loaded model", () -> loaded.checkAssumptionIndependence(independence, TWO));
             }
+        }
+    }
+
+    /** The functions have R's names, and no others for the same. */
+    @Test
+    void theNamesBeforeRsAreGone() {
+        List<String> old = List.of("fit", "fitCv", "fitOrdinal", "fitCausal", "fitSurvival", "fitCompetingRisks", "fitRecurrent", "fitHurdle", "modelArray",
+                "averagePrediction", "crossValidate", "selectVariables", "selectVariablesCv", "modelMatrix", "buildInfo", "load", "save", "probabilities",
+                "probabilityDraws", "classify", "causalEffects", "eventCurves", "recurrent", "hurdle", "hazardRatio", "posterior", "credibleIntervals",
+                "predictionIntervals", "partialDependence", "multiclassPartialDependence", "sigsqs", "splitCounts", "inclusionProportions", "linearPart",
+                "cutpoints", "aftSurvival", "nodeTable", "sameLeaf", "projectionWeights", "scaledProjectionWeights", "convergenceDiagnostics", "acceptance",
+                "yVsYhat", "summaryText", "results", "residuals", "checkHomoskedasticity", "checkIndependence", "checkErrorNormality");
+        for (Class<?> c : List.of(Bart.class, BartModel.class, MulticlassModel.class, ExtendedModel.class, WrapperModel.class, BcfModel.class, Plots.class)) {
+            assertEquals(List.of(), Arrays.stream(c.getMethods()).map(java.lang.reflect.Method::getName).filter(old::contains).toList(), c.getName());
+        }
+        // these stay as names of plots of given numbers, but are no functions of Bart or of a multiclass model
+        for (Class<?> c : List.of(Bart.class, MulticlassModel.class)) {
+            assertTrue(Arrays.stream(c.getMethods()).noneMatch(m -> List.of("variableImportance", "interactions", "permutationTest").contains(m.getName())));
+        }
+    }
+
+    /** bart_predict_for_test_data() of the training data has the errors of summary() */
+    @ParameterizedTest
+    @ValueSource(strings = {"regression", "classification"})
+    void thePredictionsOfTestDataAreRs(String name) throws IOException {
+        Map<String, double[]> want = numbers(name);
+        Reference r = new Reference(name);
+        try (BartModel model = r.fit(2); BartModel loaded = BartModel.fromBytes(model.toBytes())) {
+            if (name.equals("regression")) {
+                TestPredictions got = loaded.bartPredictForTestData(r.data, r.response.values());
+                assertArrayEquals(model.predict(r.data), got.yHat());
+                double[] y = r.response.values();
+                assertArrayEquals(IntStream.range(0, y.length).mapToDouble(i -> y[i] - got.yHat()[i]).toArray(), got.e());
+                assertTrue(got.yHatLabels() == null && got.pHat() == null && got.classificationErrors() == null);
+                assertEquals(want.get("summary.L1_err")[0], got.regressionErrors().l1(), 1e-9);
+                assertEquals(want.get("summary.L2_err")[0], got.regressionErrors().l2(), 1e-9);
+                assertEquals(want.get("summary.rmse")[0], got.regressionErrors().rmse(), 1e-9);
+                assertEquals(want.get("summary.PseudoRsq")[0], got.regressionErrors().pseudoRsq(), 1e-9);
+                assertThrows(IllegalStateException.class, () -> loaded.bartPredictForTestData(r.data, new String[r.data.rows()]));
+                assertThrows(IllegalArgumentException.class, () -> loaded.bartPredictForTestData(r.data, new double[2]));
+                return;
+            }
+            ClassLabels labels = r.response.classLabels();
+            String[] y = Arrays.stream(r.response.values()).mapToObj(v -> v == 1 ? labels.positive() : labels.negative()).toArray(String[]::new);
+            assertThrows(IllegalStateException.class, () -> loaded.bartPredictForTestData(r.data, y));
+            for (double rule : new double[] {0.5, 0.7}) {
+                TestPredictions got = rule == 0.5 ? model.bartPredictForTestData(r.data, y) : model.bartPredictForTestData(r.data, y, rule, TWO);
+                assertArrayEquals(model.predict(r.data), got.pHat());
+                assertArrayEquals(model.predictClass(r.data, rule), got.yHatLabels());
+                assertTrue(got.yHat() == null && got.e() == null && got.regressionErrors() == null);
+                // R's confusion matrix, column by column with the errors in the last row and column
+                double[] confusion = model.summaryValues(rule).values().get("confusion_matrix");
+                int[][] counts = got.classificationErrors().counts();
+                assertArrayEquals(new double[] {confusion[0], confusion[1], confusion[3], confusion[4]},
+                        new double[] {counts[0][0], counts[1][0], counts[0][1], counts[1][1]});
+            }
+            assertArrayEquals(want.get("summary.confusion_matrix"), model.summaryValues().values().get("confusion_matrix"));
+            String[] other = y.clone();
+            other[0] = "zebra";
+            assertMessage("new_y has levels the model was not trained on: zebra", () -> model.bartPredictForTestData(r.data, other));
+            assertThrows(IllegalArgumentException.class, () -> model.bartPredictForTestData(r.data, new double[r.data.rows()]));
         }
     }
 
@@ -161,7 +234,7 @@ class ChecksTest {
             assertTrue(Double.isNaN(loaded.glance().nobs()) && Double.isNaN(loaded.glance().rmse()));
             for (boolean trees : new boolean[] {false, true}) {
                 String of = trees ? "tidy_trees." : "tidy.";
-                List<FeatureUse> tidy = model.tidy(trees);
+                List<FeatureUse> tidy = trees ? model.tidy(CountType.TREES) : model.tidy();
                 assertArrayEquals(want.get(of + "term"), tidy.stream().mapToDouble(f -> model.featureNames().indexOf(f.term())).toArray());
                 assertArrayEquals(want.get(of + "inclusion_proportion"), tidy.stream().mapToDouble(FeatureUse::inclusionProportion).toArray());
                 assertArrayEquals(want.get(of + "count"), tidy.stream().mapToDouble(FeatureUse::count).toArray());
@@ -179,9 +252,9 @@ class ChecksTest {
         WrapperTest.read();
         double[] treatment = WrapperTest.numbers("treatment", 0, WrapperTest.rows());
         BartOptions options = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(2).seed(7).build();
-        try (WrapperModel loaded = WrapperModel.load(Reference.DIRECTORY.resolve("wrappers/causal.bart"));
+        try (WrapperModel loaded = (WrapperModel) Bart.bartMachineLoad(Reference.DIRECTORY.resolve("wrappers/causal.bart"));
                 WrapperModel fitted = WrapperTest.fit("causal", options, WrapperOptions.defaults(), TWO);
-                WrapperModel hurdle = WrapperModel.load(Reference.DIRECTORY.resolve("wrappers/hurdle.bart"))) {
+                WrapperModel hurdle = (WrapperModel) Bart.bartMachineLoad(Reference.DIRECTORY.resolve("wrappers/hurdle.bart"))) {
             for (String name : List.of("tidy", "tidy_80")) {
                 List<AverageEffect> t = loaded.tidy(name.equals("tidy") ? 0.95 : 0.8);
                 assertEquals(List.of("ATE", "ATT", "ATC"), t.stream().map(AverageEffect::term).toList());
@@ -225,7 +298,7 @@ class ChecksTest {
                     double[] y = WrapperTest.csvOf(Reference.DIRECTORY.resolve("wrappers/data.csv")).get("y").stream().mapToDouble(Double::parseDouble).toArray();
                     Results at = m.predict(ExtendedTest.all(), 0.95, false, TWO);
                     Intervals future = new Intervals(at.get("prediction_lower"), at.get("prediction_upper"));
-                    try (Figure figure = Plots.yVsYhat(y, at.get("mean"), future, Plots.IntervalKind.PREDICTION, 0.95, true)) {
+                    try (Figure figure = Plots.plotYVsYhat(y, at.get("mean"), future, Plots.IntervalKind.PREDICTION, 0.95, true)) {
                         assertTrue(figure.png(300, 200, 1).length > 1000);
                     }
                 }
@@ -270,15 +343,22 @@ class ChecksTest {
         DataTable data = MulticlassTest.table(0, MulticlassTest.rows());
         Response response = Response.classes(MulticlassTest.y());
         double[] values = want.get("pd_" + method + ".values");
-        try (MulticlassModel model = MulticlassModel.fit(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), TWO);
+        try (MulticlassModel model = Bart.bartMachineMulticlass(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), TWO);
                 MulticlassModel loaded = MulticlassModel.fromBytes(model.toBytes())) {
             for (MulticlassModel m : List.of(model, loaded)) {
-                Map<String, Matrix> averages = m.partialDependence(data, "x1", values, m == model ? 1 : 3);
+                MulticlassPartialDependence pd = m.pdPlot(data, "x1", values, 0.9, m == model, m == model ? 1 : 3);
+                Map<String, Matrix> averages = pd.averages();
+                assertArrayEquals(values, pd.values());
+                if (m == model) {
+                    PlotsTest.check(pd.figure(), "mid");
+                } else {
+                    assertNull(pd.figure());
+                }
                 assertEquals(m.classLabels(), List.copyOf(averages.keySet()));
                 assertArrayEquals(want.get("pd_" + method + ".draws"), concat(averages.values().stream().map(Matrix::toArray).toArray(double[][]::new)));
                 for (boolean trees : new boolean[] {false, true}) {
                     String name = (trees ? "importance_trees_" : "importance_") + method;
-                    MulticlassImportance importance = m.variableImportance(trees);
+                    MulticlassImportance importance = trees ? m.investigateVarImportance(CountType.TREES) : m.investigateVarImportance();
                     int[] order = Arrays.stream(want.get(name + ".term")).mapToInt(t -> (int) t).toArray();
                     assertEquals(importance.featureNames().size(), order.length);
                     assertArrayEquals(want.get(name + ".mean"), Arrays.stream(order).mapToDouble(j -> importance.mean()[j]).toArray());
@@ -292,18 +372,18 @@ class ChecksTest {
                     PlotsTest.check(Plots.variableImportance(importance, 2), importance.featureNames().get(order[0]));
                 }
             }
-            PlotsTest.check(Plots.partialDependence(model, data, "x1", values, 0.9, 2), "mid");
-            assertMessage("no feature", () -> model.partialDependence(data, "x9", values, 1));
-            assertMessage("a row of averages", () -> Plots.multiclassPartialDependence(new double[1], model.partialDependence(data, "x1", values, 1), 0.9, "x1"));
+            PlotsTest.check(model.pdPlot(data, "x1", values).figure(), "mid");
+            assertMessage("no feature", () -> model.pdPlot(data, "x9", values));
+            assertMessage("a row of averages", () -> Plots.multiclassPartialDependence(new double[1], model.pdPlot(data, "x1", values).averages(), 0.9, "x1"));
         }
-        PermutationTest one = MulticlassModel.permutationTest(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), List.of("g"), 7, TWO);
-        PermutationTest all = MulticlassModel.permutationTest(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), List.of(), 7,
+        PermutationTest one = MulticlassModel.covImportanceTest(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), List.of("g"), 7, TWO);
+        PermutationTest all = MulticlassModel.covImportanceTest(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), List.of(), 7,
                 RunOptions.threads(1));
         sameTest(want, "test_g_" + method, one);
         sameTest(want, "test_all_" + method, all);
         if (method.equals("probit_independent")) { // the default method
-            sameTest(want, "test_g_" + method, Bart.permutationTest(data, response, MulticlassTest.options, List.of("g"), 7, TWO));
-            assertMessage("early stop", () -> Bart.permutationTest(data, response, MulticlassTest.options, List.of("g"), 7, 0.05, TWO));
+            sameTest(want, "test_g_" + method, Bart.covImportanceTest(data, response, MulticlassTest.options, List.of("g"), 7, TWO));
+            assertMessage("early stop", () -> Bart.covImportanceTest(data, response, MulticlassTest.options, List.of("g"), 7, 0.05, TWO));
         }
         PlotsTest.check(Plots.multiclassPermutationTest(one, "a test of g"), "a test of g");
     }
@@ -318,7 +398,7 @@ class ChecksTest {
     @ValueSource(strings = {"sequential", "probit_independent", "probit"})
     void multiclassSummariesAreRs(String method) throws IOException {
         MulticlassTest.read();
-        try (MulticlassModel model = MulticlassModel.fit(MulticlassTest.table(0, MulticlassTest.rows()), Response.classes(MulticlassTest.y()),
+        try (MulticlassModel model = Bart.bartMachineMulticlass(MulticlassTest.table(0, MulticlassTest.rows()), Response.classes(MulticlassTest.y()),
                 MulticlassTest.options, MulticlassTest.optionsOf(method), TWO)) {
             SummaryValues summary = model.summaryValues();
             sameSummary(numbers("multiclass"), "summary_" + method, summary);
@@ -329,7 +409,7 @@ class ChecksTest {
 
     @Test
     void theBuildOfTheLibrary() {
-        Map<String, String> info = Bart.buildInfo();
+        Map<String, String> info = Bart.bartMachineBuildInfo();
         assertEquals(List.of("version", "compiler", "openmp", "kernels", "fast_math"), List.copyOf(info.keySet()));
         assertEquals(Bart.engineVersion(), info.get("version"));
     }

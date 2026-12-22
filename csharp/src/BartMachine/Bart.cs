@@ -1,6 +1,7 @@
 namespace BartMachine;
 
-/// <summary>What builds many models: cross-validation, the choice of the settings by it, the permutation test and variable selection.</summary>
+/// <summary>What builds models, each function by R's name: the fits of every kind, reading a model file, cross-validation, the choice of the settings by it, the
+/// covariate importance test and variable selection.</summary>
 public static unsafe class Bart
 {
     /// <summary>The version of the engine, which is not that of this package.</summary>
@@ -9,7 +10,7 @@ public static unsafe class Bart
     /// <summary>How the engine's library was built (what R's bart_machine_build_info() gives of it): "version", "compiler", "openmp" (true or false), "kernels"
     /// (the vectorized version of the inner loops in use on this processor) and "fast_math" (always false).</summary>
     /// <returns>The values by name.</returns>
-    public static IReadOnlyDictionary<string, string> BuildInfo() => Native.TextOf((buffer, size) => Native.bart_build_info(buffer, size))
+    public static IReadOnlyDictionary<string, string> BartMachineBuildInfo() => Native.TextOf((buffer, size) => Native.bart_build_info(buffer, size))
         .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]);
 
     /// <summary>The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2: a plain sum in order, divided once by the
@@ -42,9 +43,9 @@ public static unsafe class Bart
         return Native.Reduce(ColumnMajor(matrix), matrix.GetLength(0), matrix.GetLength(1), false, true, skipNaN);
     }
 
-    /// <summary>More models of the same data with the same settings, with other trees: with the model that <see cref="BartModel.Fit"/> builds from these
+    /// <summary>More models of the same data with the same settings, with other trees: with the model that <see cref="Bart.BartMachine"/> builds from these
     /// data and settings first, they are R's <c>bartMachineArr(model, R = numModels + 1)</c>, to the last bit (their seeds follow from the settings' seed).
-    /// Average their predictions with <see cref="AveragePrediction"/>.</summary>
+    /// Average their predictions with <see cref="PredictBartMachineArr"/>.</summary>
     /// <param name="data">The predictors of the model.</param>
     /// <param name="response">Its response.</param>
     /// <param name="options">Its settings; null for the defaults.</param>
@@ -77,7 +78,7 @@ public static unsafe class Bart
     }
 
     /// <summary>R's bartMachineArr: the model of these data and settings and numModels - 1 more with other trees, to the last bit R's
-    /// <c>bartMachineArr(bartMachine(...), R = numModels)</c>. Average their predictions with <see cref="AveragePrediction"/>. With a model already built,
+    /// <c>bartMachineArr(bartMachine(...), R = numModels)</c>. Average their predictions with <see cref="PredictBartMachineArr"/>. With a model already built,
     /// <see cref="Replicates"/> gives the others.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">The response.</param>
@@ -85,8 +86,8 @@ public static unsafe class Bart
     /// <param name="numModels">The number of models, at least 2 (R's default is 10).</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <returns>The models, each to be disposed of.</returns>
-    public static BartModel[] ModelArray(BartData data, Response response, BartOptions? options, int numModels = 10, int numThreads = 0) =>
-        [BartModel.Fit(data, response, options, numThreads), .. Replicates(data, response, options, numModels - 1, numThreads)];
+    public static BartModel[] BartMachineArr(BartData data, Response response, BartOptions? options, int numModels = 10, int numThreads = 0) =>
+        [BartMachine(data, response, options, numThreads), .. Replicates(data, response, options, numModels - 1, numThreads)];
 
     /// <summary>The average of the posterior means of several models at every row, as R's predict() of a bartMachineArr computes it (by the engine): for
     /// example of models of the same data built with different seeds, which average over the modes of the posterior that each sampler visits.</summary>
@@ -94,7 +95,7 @@ public static unsafe class Bart
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <returns>A value per row.</returns>
-    public static double[] AveragePrediction(IReadOnlyList<BartModel> models, BartData data, int numThreads = 0)
+    public static double[] PredictBartMachineArr(IReadOnlyList<BartModel> models, BartData data, int numThreads = 0)
     {
         ArgumentNullException.ThrowIfNull(models);
         ArgumentNullException.ThrowIfNull(data);
@@ -138,7 +139,7 @@ public static unsafe class Bart
     /// <param name="y">The response.</param>
     /// <param name="prediction">A prediction per value of the response.</param>
     /// <returns>L1, L2, RMSE and pseudo-R^2.</returns>
-    public static BartMachine.RegressionErrors RegressionErrors(IReadOnlyList<double> y, IReadOnlyList<double> prediction)
+    public static global::BartMachine.RegressionErrors RegressionErrors(IReadOnlyList<double> y, IReadOnlyList<double> prediction)
     {
         double[] ys = Same(y, prediction), ps = [.. prediction, 0];
         double[] result = new double[4];
@@ -146,16 +147,16 @@ public static unsafe class Bart
         {
             Native.Check(Native.bart_regression_errors(a, b, y.Count, to));
         }
-        return new BartMachine.RegressionErrors(result[0], result[1], result[2], result[3]);
+        return new global::BartMachine.RegressionErrors(result[0], result[1], result[2], result[3]);
     }
 
     /// <summary>The errors of predicted probabilities of a binary response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of
     /// fold) compute them.</summary>
     /// <param name="y">1 for the class whose probability is given (R's first level, the target), 0 for the other.</param>
     /// <param name="probability">The probability of that class per row.</param>
-    /// <param name="probRule">The class is predicted where its probability is above this (R's prob_rule_class).</param>
+    /// <param name="probRuleClass">The class is predicted where its probability is above this (R's prob_rule_class).</param>
     /// <returns>The counts of actual and predicted classes, the misclassified share, the Brier score and the log loss.</returns>
-    public static BartMachine.ClassificationErrors ClassificationErrors(IReadOnlyList<double> y, IReadOnlyList<double> probability, double probRule = 0.5)
+    public static global::BartMachine.ClassificationErrors ClassificationErrors(IReadOnlyList<double> y, IReadOnlyList<double> probability, double probRuleClass = 0.5)
     {
         double[] ys = Same(y, probability), ps = [.. probability, 0];
         int[] counts = new int[4];
@@ -163,9 +164,9 @@ public static unsafe class Bart
         fixed (double* a = ys, b = ps, to = result)
         fixed (int* c = counts)
         {
-            Native.Check(Native.bart_classification_errors(a, b, y.Count, probRule, c, to));
+            Native.Check(Native.bart_classification_errors(a, b, y.Count, probRuleClass, c, to));
         }
-        return new BartMachine.ClassificationErrors(new int[,] { { counts[0], counts[1] }, { counts[2], counts[3] } }, result[0], result[1], result[2]);
+        return new global::BartMachine.ClassificationErrors(new int[,] { { counts[0], counts[1] }, { counts[2], counts[3] } }, result[0], result[1], result[2]);
     }
 
     private static double[] Same(IReadOnlyList<double> y, IReadOnlyList<double> prediction)
@@ -198,12 +199,227 @@ public static unsafe class Bart
         return (ModelKind)kind;
     }
 
+    /// <summary>R's bartMachine() for numbers or two classes; <see cref="Bart.BartMachineClasses"/> also takes more.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">What to predict, one value per row: an array of numbers, or <see cref="Response.Classes(IEnumerable{string}, string?)"/>.</param>
+    /// <param name="options">The settings; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static BartModel BartMachine(BartData data, Response response, BartOptions? options = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        BartModel.Fit(data, response, options, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">Numbers or two classes, one value per row.</param>
+    /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
+    /// <param name="cvOptions">The settings to try, the folds, the loss and the search; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
+    public static CvFit<BartModel> BartMachineCV(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null,
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        BartModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary><see cref="Bart.BartMachine"/> on a thread of its own.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">What to predict, one value per row.</param>
+    /// <param name="options">The settings; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static Task<BartModel> BartMachineAsync(BartData data, Response response, BartOptions? options = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        BartModel.FitAsync(data, response, options, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>Builds a model of three or more classes, as R's bartMachine() with a factor of more than two levels.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response"><see cref="Response.Classes(IEnumerable{string}, string?)"/> of three or more classes.</param>
+    /// <param name="options">The settings of the fits; null for the defaults.</param>
+    /// <param name="multiclassOptions">The method and its settings; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static MulticlassModel BartMachineMulticlass(BartData data, Response response, BartOptions? options = null,
+        MulticlassOptions? multiclassOptions = null, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        MulticlassModel.Fit(data, response, options, multiclassOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>R's bartMachineCV() for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds the model of
+    /// all rows with the best one. The other values of <see cref="CvOptions"/> and the searches are for regression and two classes. The models of the folds have
+    /// the settings of the model that is then built, so k is fixed unless <see cref="BartOptions.SampleK"/> is true.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response"><see cref="Response.Classes(IEnumerable{string}, string?)"/> of three or more classes.</param>
+    /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
+    /// <param name="multiclassOptions">The method and its settings; null for the defaults.</param>
+    /// <param name="cvOptions">The settings to try, the folds and the loss; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
+    public static CvFit<MulticlassModel> BartMachineMulticlassCV(BartData data, Response response, BartOptions? options = null,
+        MulticlassOptions? multiclassOptions = null, CvOptions? cvOptions = null, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        MulticlassModel.FitCv(data, response, options, multiclassOptions, cvOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>.</summary>
+    /// <param name="data">The predictors, with the linear covariates and the groups among them.</param>
+    /// <param name="response">Numbers or two classes, one value per row.</param>
+    /// <param name="options">The settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null for the
+    /// defaults.</param>
+    /// <param name="extendedOptions">The parts.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static ExtendedModel BartMachineExtended(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions,
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        ExtendedModel.Fit(data, response, options, extendedOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>Builds a model of an ordinal response, as R's bartMachine() with an ordered factor: a cumulative probit or cloglog model of the level.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">The label of every row.</param>
+    /// <param name="labels">The labels from the lowest to the highest, at least three, each of which occurs.</param>
+    /// <param name="options">The settings of the trees and the sampler; null for the defaults.</param>
+    /// <param name="extendedOptions">The link, and a linear part or random intercepts, if any; null for the probit link and neither.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static ExtendedModel BartMachineOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels,
+        BartOptions? options = null, ExtendedOptions? extendedOptions = null, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        ExtendedModel.FitOrdinal(data, response, labels, options, extendedOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>
+    /// Causal effects of a binary treatment on a response (R's bart_machine_causal()): BART models of the outcome and, by default, of the propensity score; the
+    /// conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
+    /// </summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="treatment">0 or 1 per row.</param>
+    /// <param name="y">The response.</param>
+    /// <param name="options">The settings of the fits (classification is not one of them); null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Has no effect: as in R, these models print nothing when they are built.</param>
+    /// <returns>The model.</returns>
+    public static WrapperModel BartMachineCausal(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y,
+        BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        WrapperModel.FitCausal(covariates, treatment, y, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>Survival (R's bart_machine_survival()): a discrete-time BART model of the hazard on a grid of times.</summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="time">The positive time of every row.</param>
+    /// <param name="events">1 for an event, 0 for censoring, per row.</param>
+    /// <param name="options">The settings of the fit; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Has no effect: as in R, these models print nothing when they are built.</param>
+    /// <returns>The model.</returns>
+    public static WrapperModel BartMachineSurvival(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        WrapperModel.FitSurvival(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>Competing risks (R's bart_machine_competing_risks()): a discrete-time BART model of the cause-specific hazards on a grid of times.</summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="time">The positive time of every row.</param>
+    /// <param name="events">The type of event, 1, 2, ..., or 0 for censoring, per row; at least two types.</param>
+    /// <param name="options">The settings of the fits; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Has no effect: as in R, these models print nothing when they are built.</param>
+    /// <returns>The model.</returns>
+    public static WrapperModel BartMachineCompetingRisks(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        WrapperModel.FitCompetingRisks(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>Recurrent events (R's bart_machine_recurrent()): a BART model of the intensity of events given the history of each subject.</summary>
+    /// <param name="covariates">The covariates, a row per subject.</param>
+    /// <param name="eventTimes">The times of the events of every subject, increasing and not after its end time; empty for none.</param>
+    /// <param name="endTime">The end of the observation of every subject.</param>
+    /// <param name="options">The settings of the fit; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Has no effect: as in R, these models print nothing when they are built.</param>
+    /// <returns>The model.</returns>
+    public static WrapperModel BartMachineRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes,
+        IReadOnlyList<double> endTime, BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        WrapperModel.FitRecurrent(covariates, eventTimes, endTime, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>
+    /// A hurdle model (R's bart_machine_hurdle()) of a response that is zero or positive: a BART model of whether it is zero and one of its positive values.
+    /// </summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="y">The response, not negative, with zeros and at least 5 positive values.</param>
+    /// <param name="options">The settings of the fits; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Has no effect: as in R, these models print nothing when they are built.</param>
+    /// <returns>The model.</returns>
+    public static WrapperModel BartMachineHurdle(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
+        bool verbose = false) =>
+        WrapperModel.FitHurdle(covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary>Builds a Bayesian causal forest, R's bart_machine_bcf().</summary>
+    /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
+    /// <param name="treatment">0 or 1 per row, both present.</param>
+    /// <param name="y">The response.</param>
+    /// <param name="options">The settings of the forest of mu and of the sampler; null for <see cref="BcfModel.DefaultOptions"/>, from which others should start.</param>
+    /// <param name="bcfOptions">The settings of the forest of the effect, the propensity scores and the average effects; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model.</returns>
+    public static BcfModel BartMachineBcf(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
+        BcfOptions? bcfOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
+        bool verbose = false) =>
+        BcfModel.Fit(covariates, treatment, y, options, bcfOptions, numThreads, progress, cancellationToken, verbose);
+
     /// <summary>Reads a model file of any kind: a <see cref="BartModel"/> for regression and classification, a <see cref="WrapperModel"/> for the models built on
     /// the fits, a <see cref="MulticlassModel"/> for three or more classes, an <see cref="ExtendedModel"/> for those with more than trees, a
     /// <see cref="BcfModel"/> for causal forests. Use a switch on the result, or <see cref="ISavedModel.Kind"/>.</summary>
     /// <param name="path">A file that a package of bartMachine (any language, or R's bart_machine_save()) wrote.</param>
+    /// <param name="labels">The names of the classes of a classification model of two classes, which its file does not hold; null to leave them out.</param>
     /// <returns>The model.</returns>
-    public static ISavedModel Load(string path) => FromBytes(File.ReadAllBytes(path));
+    public static ISavedModel BartMachineLoad(string path, ClassLabels? labels = null)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        if (labels == null)
+        {
+            return FromBytes(bytes);
+        }
+        ModelKind kind = KindOf(bytes);
+        return kind is ModelKind.Regression or ModelKind.Classification ? BartModel.FromBytes(bytes, labels)
+            : throw new ArgumentException($"only the file of a classification model lacks its labels; this one is of kind {KindName(kind)}", nameof(labels));
+    }
 
     /// <summary>Builds a model as R's bartMachine() does: a <see cref="BartModel"/> for numbers or two classes, a <see cref="MulticlassModel"/> (with the
     /// default method) for three or more classes.</summary>
@@ -215,10 +431,10 @@ public static unsafe class Bart
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
     /// <returns>The model.</returns>
-    public static ISavedModel Fit(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
+    public static ISavedModel BartMachineClasses(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
         CancellationToken cancellationToken = default, bool verbose = false) =>
-        response?.ManyClasses != null ? MulticlassModel.Fit(data, response, options, null, numThreads, progress, cancellationToken, verbose)
-            : BartModel.Fit(data, response!, options, numThreads, progress, cancellationToken, verbose);
+        response?.ManyClasses != null ? BartMachineMulticlass(data, response, options, null, numThreads, progress, cancellationToken, verbose)
+            : BartMachine(data, response!, options, numThreads, progress, cancellationToken, verbose);
 
     /// <summary>Reads a model of any kind from the content of its file.</summary>
     /// <param name="bytes">The content of a model file.</param>
@@ -240,34 +456,34 @@ public static unsafe class Bart
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings that the grid does not change.</param>
     /// <param name="grid">The settings to compare.</param>
-    /// <param name="numFolds">The number of folds.</param>
+    /// <param name="kFolds">The number of folds.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="loss">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
-    /// <param name="probRule">The probability above which the positive class is predicted.</param>
+    /// <param name="lossFunction">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
+    /// <param name="probRuleClass">The probability above which the positive class is predicted.</param>
     /// <returns>The predictions and their errors.</returns>
-    public static CrossValidation CrossValidate(BartData data, Response response, BartOptions options, Grid grid, int numFolds, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss loss = CvLoss.Brier, double probRule = 0.5) =>
-        CrossValidate(data, response, options, grid, null, numFolds, numThreads, progress, cancellationToken, loss, probRule);
+    public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int kFolds, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5) =>
+        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass);
 
     /// <summary>R's k_fold_cv() at every point of a grid, with given folds.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings that the grid does not change.</param>
     /// <param name="grid">The settings to compare.</param>
-    /// <param name="folds">The fold of every row, from 0 to the number of folds - 1.</param>
+    /// <param name="foldsVec">The fold of every row, from 0 to the number of folds - 1.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="loss">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
-    /// <param name="probRule">The probability above which the positive class is predicted.</param>
+    /// <param name="lossFunction">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
+    /// <param name="probRuleClass">The probability above which the positive class is predicted.</param>
     /// <returns>The predictions and their errors.</returns>
-    public static CrossValidation CrossValidate(BartData data, Response response, BartOptions options, Grid grid, int[] folds, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss loss = CvLoss.Brier, double probRule = 0.5)
+    public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int[] foldsVec, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5)
     {
-        int[] fromOne = FoldsFromOne(folds, data.Rows);
-        return CrossValidate(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, loss, probRule);
+        int[] fromOne = FoldsFromOne(foldsVec, data.Rows);
+        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass);
     }
 
     /// <summary>Folds are numbered from 0 here and from 1 in the engine (as R's).</summary>
@@ -285,8 +501,8 @@ public static unsafe class Bart
         return folds.Select(f => f + 1).ToArray();
     }
 
-    private static CrossValidation CrossValidate(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
-        IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRule)
+    private static CrossValidation RunFolds(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
+        IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRuleClass)
     {
         List<BartOptions> points = grid.Points(options);
         if (points.Count == 0)
@@ -304,7 +520,7 @@ public static unsafe class Bart
             fixed (int* trees = numTrees, fold = folds)
             {
                 var g = new Native.NativeGrid { NumPoints = points.Count, K = ks, Q = qs, Nu = nus, Alpha = alphas, NumTrees = trees };
-                int status = Native.bart_k_fold_cv(table, y, o, &g, fold, numFolds, (int)loss, probRule, Threads(numThreads), run.Progress, user, &r);
+                int status = Native.bart_k_fold_cv(table, y, o, &g, fold, numFolds, (int)loss, probRuleClass, Threads(numThreads), run.Progress, user, &r);
                 results = r;
                 return status;
             }
@@ -313,8 +529,8 @@ public static unsafe class Bart
     }
 
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a <see cref="BartModel"/> for
-    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <see cref="BartModel.FitCv"/> and
-    /// <see cref="MulticlassModel.FitCv"/> do the same for one kind.</summary>
+    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <see cref="Bart.BartMachineCV"/> and
+    /// <see cref="Bart.BartMachineMulticlassCV"/> do the same for one kind.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict, one value per row.</param>
     /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
@@ -324,12 +540,12 @@ public static unsafe class Bart
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
     /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
-    public static CvFit<ISavedModel> FitCv(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
+    public static CvFit<ISavedModel> BartMachineClassesCV(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         static CvFit<ISavedModel> Any<TModel>(CvFit<TModel> f) where TModel : ISavedModel => new(f.Model, f.CvStats, f.Folds, f.CvTrials);
-        return response?.ManyClasses != null ? Any(MulticlassModel.FitCv(data, response, options, null, cvOptions, numThreads, progress, cancellationToken, verbose))
-            : Any(BartModel.FitCv(data, response!, options, cvOptions, numThreads, progress, cancellationToken, verbose));
+        return response?.ManyClasses != null ? Any(BartMachineMulticlassCV(data, response, options, null, cvOptions, numThreads, progress, cancellationToken, verbose))
+            : Any(BartMachineCV(data, response!, options, cvOptions, numThreads, progress, cancellationToken, verbose));
     }
 
     /// <summary>
@@ -338,7 +554,7 @@ public static unsafe class Bart
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models.</param>
-    /// <param name="columns">The names of the columns to test; none for all of them, by permuting the response.</param>
+    /// <param name="covariates">The names of the columns to test; none for all of them, by permuting the response.</param>
     /// <param name="numPermutations">The number of models of permuted data; the p-value is at least 1 / (numPermutations + 1).</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
@@ -346,16 +562,16 @@ public static unsafe class Bart
     /// <param name="stopAlpha">R's <c>stop_alpha</c> of <c>cov_importance_test()</c>: stop as soon as the p-value is above it whatever the remaining
     /// permutations give (the sequential p-value of Besag and Clifford 1991); the permuted fits are then those done. NaN (default): never stop.</param>
     /// <returns>The fits and the p-value.</returns>
-    public static PermutationTestResult PermutationTest(BartData data, Response response, BartOptions options, IReadOnlyList<string> columns,
+    public static PermutationTestResult CovImportanceTest(BartData data, Response response, BartOptions options, IReadOnlyList<string> covariates,
         int numPermutations, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, double stopAlpha = double.NaN)
     {
         if (response?.ManyClasses != null)
         {
-            return double.IsNaN(stopAlpha) ? MulticlassModel.PermutationTest(data, response, options, null, columns, numPermutations, numThreads, progress, cancellationToken)
+            return double.IsNaN(stopAlpha) ? MulticlassModel.CovImportanceTest(data, response, options, null, covariates, numPermutations, numThreads, progress, cancellationToken)
                 : throw new ArgumentException("a test for three or more classes has no early stop, as in R");
         }
         int stopAfter = PermutationStopAfter(stopAlpha, numPermutations);
-        int[] at = columns.Select(data.IndexOf).Append(0).ToArray(); // never empty, so that there is an address
+        int[] at = covariates.Select(data.IndexOf).Append(0).ToArray(); // never empty, so that there is an address
         double[] permuted = new double[Math.Max(1, numPermutations)];
         double fit = 0, pValue = 0;
         int numDone = 0;
@@ -366,7 +582,7 @@ public static unsafe class Bart
             fixed (int* c = at)
             fixed (double* fits = permuted)
             {
-                status = Native.bart_permutation_test_ex(table, y, o, c, columns.Count, numPermutations, stopAfter,
+                status = Native.bart_permutation_test_ex(table, y, o, c, covariates.Count, numPermutations, stopAfter,
                     Threads(numThreads), run.Progress, user, &f, fits, &done, &p);
             }
             (fit, pValue, numDone) = (f, p, done);
@@ -387,7 +603,7 @@ public static unsafe class Bart
         return stopAfter;
     }
 
-    /// <summary>The residuals of the least-squares regression of y on the model matrix of the data (<see cref="ModelMatrix"/> with the default
+    /// <summary>The residuals of the least-squares regression of y on the model matrix of the data (<see cref="DummifyData"/> with the default
     /// settings), as R's <c>linearity_test()</c> computes them; NaN for rows with missing values, which the regression leaves out.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="y">The response.</param>
@@ -463,7 +679,7 @@ public static unsafe class Bart
     /// <param name="data">The predictors.</param>
     /// <param name="options">The settings; null for the defaults.</param>
     /// <returns>A row per row of the data and a column per feature.</returns>
-    public static double[,] ModelMatrix(BartData data, BartOptions? options = null)
+    public static double[,] DummifyData(BartData data, BartOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         BartOptions settings = options ?? new BartOptions();
@@ -507,7 +723,7 @@ public static unsafe class Bart
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard error R's warning about too few permutations to select anything.</param>
     /// <returns>The features chosen by each of three rules.</returns>
-    public static VariableSelection SelectVariables(BartData data, Response response, BartOptions options, int numReplicates, int numPermutations, int numTrees,
+    public static VariableSelection VarSelectionByPermute(BartData data, Response response, BartOptions options, int numReplicates, int numPermutations, int numTrees,
         double alpha, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         Native.Warning(verbose, (buffer, size) => Native.bart_permutations_warning(numPermutations, alpha, buffer, size));
@@ -533,42 +749,42 @@ public static unsafe class Bart
         return new VariableSelection(features, inclusion, Rule(0), Rule(2), Rule(1), local, globalSe, globalMax); // the engine's order: local, max, SE
     }
 
-    /// <summary>R's var_selection_by_permute_cv(): which of the three rules of <see cref="SelectVariables"/> selects the features that predict best out of fold,
+    /// <summary>R's var_selection_by_permute_cv(): which of the three rules of <see cref="VarSelectionByPermute"/> selects the features that predict best out of fold,
     /// and what this rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of burn-in, at
     /// least 100 samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number of
     /// threads.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models, except for the numbers of trees; null for the defaults.</param>
-    /// <param name="numFolds">The number of random folds, which follow from the seed; ignored with <paramref name="folds"/>.</param>
-    /// <param name="folds">The fold of every row, from 0 to the number of folds - 1; null for random ones.</param>
+    /// <param name="kFolds">The number of random folds, which follow from the seed; ignored with <paramref name="foldsVec"/>.</param>
+    /// <param name="foldsVec">The fold of every row, from 0 to the number of folds - 1; null for random ones.</param>
     /// <param name="numReplicates">The number of models whose shares of splits are averaged.</param>
     /// <param name="numPermutations">The number of models of a permuted response.</param>
     /// <param name="numTrees">The number of trees of the models that select.</param>
     /// <param name="alpha">The level of the rules.</param>
     /// <param name="numTreesFinal">The number of trees of the models that predict.</param>
-    /// <param name="probRule">Classification: the probability above which the positive class is predicted.</param>
+    /// <param name="probRuleClass">Classification: the probability above which the positive class is predicted.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard error R's warning about too few permutations to select anything.</param>
     /// <returns>The best rule, its features and the errors of the rules.</returns>
-    public static VariableSelectionCv SelectVariablesCv(BartData data, Response response, BartOptions? options = null, int numFolds = 5,
-        IReadOnlyList<int>? folds = null, int numReplicates = 5, int numPermutations = 100, int numTrees = 20, double alpha = 0.05, int numTreesFinal = 50,
-        double probRule = 0.5, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    public static VariableSelectionCv VarSelectionByPermuteCv(BartData data, Response response, BartOptions? options = null, int kFolds = 5,
+        IReadOnlyList<int>? foldsVec = null, int numReplicates = 5, int numPermutations = 100, int numTrees = 20, double alpha = 0.05, int numTreesFinal = 50,
+        double probRuleClass = 0.5, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(response);
         Native.Warning(verbose, (buffer, size) => Native.bart_permutations_warning(numPermutations, alpha, buffer, size));
-        int[]? fromOne = folds == null ? null : FoldsFromOne(folds, data.Rows);
+        int[]? fromOne = foldsVec == null ? null : FoldsFromOne(foldsVec, data.Rows);
         nint results = 0;
         Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
             nint r = 0;
             fixed (int* fold = fromOne)
             {
-                int status = Native.bart_select_variables_cv(table, y, o, fold, fromOne?.Max() ?? numFolds, numReplicates, numPermutations, numTrees, alpha,
-                    numTreesFinal, probRule, Threads(numThreads), run.Progress, user, &r);
+                int status = Native.bart_select_variables_cv(table, y, o, fold, fromOne?.Max() ?? kFolds, numReplicates, numPermutations, numTrees, alpha,
+                    numTreesFinal, probRuleClass, Threads(numThreads), run.Progress, user, &r);
                 results = r;
                 return status;
             }
@@ -608,13 +824,13 @@ public static unsafe class Bart
     /// <param name="options">The settings of the models, except for the number of trees; null for the defaults.</param>
     /// <param name="numReplicates">The number of models.</param>
     /// <param name="numTrees">The number of trees of every model, in place of that of the options; the default is R's.</param>
-    /// <param name="countTrees">Whether to count the trees that use a feature instead of the splits on it.</param>
+    /// <param name="type">Whether to count the splits on a feature or the trees that split on it.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The share of every feature in every model.</returns>
-    public static VariableImportance VariableImportance(BartData data, Response response, BartOptions? options = null, int numReplicates = 5, int numTrees = 20,
-        bool countTrees = false, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    public static VariableImportance InvestigateVarImportance(BartData data, Response response, BartOptions? options = null, int numReplicates = 5, int numTrees = 20,
+        CountType type = CountType.Splits, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         BartOptions settings = (options ?? new BartOptions()) with { NumTrees = numTrees };
         IReadOnlyList<string> features = FeatureNames(data, settings, response.Labels != null);
@@ -623,7 +839,7 @@ public static unsafe class Bart
         {
             fixed (double* to = results)
             {
-                return Native.bart_replicate_inclusion(table, y, o, numReplicates, countTrees ? 1 : 0, Threads(numThreads), run.Progress, user, to);
+                return Native.bart_replicate_inclusion(table, y, o, numReplicates, (int)type, Threads(numThreads), run.Progress, user, to);
             }
         }));
         return new VariableImportance(features, Matrix(numReplicates, features.Count, results));
@@ -639,7 +855,7 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The average and the standard deviation of the counts of every pair.</returns>
-    public static Interactions Interactions(BartData data, Response response, BartOptions? options = null, int numReplicates = 5, int numTrees = 20, int numThreads = 0,
+    public static Interactions InteractionInvestigator(BartData data, Response response, BartOptions? options = null, int numReplicates = 5, int numTrees = 20, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         BartOptions settings = (options ?? new BartOptions()) with { NumTrees = numTrees };
@@ -660,7 +876,7 @@ public static unsafe class Bart
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models, except for the number of trees.</param>
-    /// <param name="treeCounts">The numbers of trees to compare; null for R's: 5, 10, 20, 30, 40, 50, 100, 150 and 200.</param>
+    /// <param name="numTrees">The numbers of trees to compare; null for R's: 5, 10, 20, 30, 40, 50, 100, 150 and 200.</param>
     /// <param name="numReplicates">The number of models of every size.</param>
     /// <param name="inSample">Whether the error is that on the training data; otherwise on rows held out at random.</param>
     /// <param name="holdoutShare">The share of the rows that is held out.</param>
@@ -668,21 +884,21 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The root mean squared error of every replicate (first index) for every number of trees (second index).</returns>
-    public static double[,] RmseByNumTrees(BartData data, Response response, BartOptions? options = null, int[]? treeCounts = null, int numReplicates = 4,
+    public static double[,] RmseByNumTrees(BartData data, Response response, BartOptions? options = null, int[]? numTrees = null, int numReplicates = 4,
         bool inSample = false, double holdoutShare = 0.3, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
-        treeCounts ??= [5, 10, 20, 30, 40, 50, 100, 150, 200];
-        double[] results = new double[CheckedSize((long)Math.Max(1, numReplicates) * Math.Max(1, treeCounts.Length))];
+        numTrees ??= [5, 10, 20, 30, 40, 50, 100, 150, 200];
+        double[] results = new double[CheckedSize((long)Math.Max(1, numReplicates) * Math.Max(1, numTrees.Length))];
         Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
-            fixed (int* counts = treeCounts)
+            fixed (int* counts = numTrees)
             fixed (double* to = results)
             {
-                return Native.bart_rmse_by_num_trees(table, y, o, counts, treeCounts.Length, numReplicates, inSample ? 1 : 0, holdoutShare, Threads(numThreads),
+                return Native.bart_rmse_by_num_trees(table, y, o, counts, numTrees.Length, numReplicates, inSample ? 1 : 0, holdoutShare, Threads(numThreads),
                     run.Progress, user, to);
             }
         }));
-        return Matrix(numReplicates, treeCounts.Length, results);
+        return Matrix(numReplicates, numTrees.Length, results);
     }
 
     /// <summary>The Shapiro-Wilk test of normality, for example of residuals.</summary>

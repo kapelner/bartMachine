@@ -4,13 +4,13 @@ require "zlib"
 
 class TestPlots < Minitest::Test
   OPTIONS = SMALL.reject { |name, _| name == :num_trees }.freeze
-  MODEL = BartMachine.fit(X, Y, **SMALL)
+  MODEL = BartMachine.bart_machine(X, Y, **SMALL)
   MIDDLE = Y.sum / Y.size
-  CLASSIFIER = BartMachine.fit(X, Y.map { |v| v > MIDDLE }, **SMALL)
-  IMPORTANCE = BartMachine.var_importance(X, Y, num_replicates: 3, num_trees: 5, **OPTIONS)
-  PAIRS = BartMachine.interactions(X, Y, num_replicates: 3, num_trees: 5, **OPTIONS)
+  CLASSIFIER = BartMachine.bart_machine(X, Y.map { |v| v > MIDDLE }, **SMALL)
+  IMPORTANCE = BartMachine.investigate_var_importance(X, Y, num_replicates: 3, num_trees: 5, **OPTIONS)
+  PAIRS = BartMachine.interaction_investigator(X, Y, num_replicates: 3, num_trees: 5, **OPTIONS)
   RMSES = BartMachine.rmse_by_num_trees(X, Y, [2, 10], num_replicates: 2, **OPTIONS)
-  CHOSEN = BartMachine.select_variables(X, Y, num_replicates: 2, num_permutations: 20, num_trees: 5, num_threads: THREADS,
+  CHOSEN = BartMachine.var_selection_by_permute(X, Y, num_replicates: 2, num_permutations: 20, num_trees: 5, num_threads: THREADS,
                                               options: { num_burn_in: 20, num_samples: 40, num_chains: 2, seed: 3 })
 
   # every figure with its number of panels
@@ -21,20 +21,20 @@ class TestPlots < Minitest::Test
       "normality of the errors" => [MODEL.check_assumption_error_normality.figure, 1],
       "variance of the errors" => [MODEL.check_assumption_homoskedasticity(X, tests: "white").figure, 1],
       "variance of the errors against y" => [MODEL.check_assumption_homoskedasticity(X, tests: "white", hetero_plot: "ys").figure, 1],
-      "convergence" => [plots.convergence_diagnostics(MODEL), 4],
-      "convergence of a classification" => [plots.convergence_diagnostics(CLASSIFIER), 3],
-      "one convergence plot" => [plots.convergence_diagnostics(MODEL, [:tree_depths]), 1],
-      "y against its fit" => [plots.y_vs_yhat(MODEL, X, Y), 1],
-      "credible intervals" => [plots.y_vs_yhat(MODEL, X, Y, intervals: :credible), 1],
-      "prediction intervals" => [plots.y_vs_yhat(MODEL, X, Y, intervals: :prediction, conf_level: 0.9, in_sample: false), 1],
+      "convergence" => [plots.plot_convergence_diagnostics(MODEL), 4],
+      "convergence of a classification" => [plots.plot_convergence_diagnostics(CLASSIFIER), 3],
+      "one convergence plot" => [plots.plot_convergence_diagnostics(MODEL, [:tree_depths]), 1],
+      "y against its fit" => [plots.plot_y_vs_yhat(MODEL, X, Y), 1],
+      "credible intervals" => [plots.plot_y_vs_yhat(MODEL, X, Y, intervals: :credible), 1],
+      "prediction intervals" => [plots.plot_y_vs_yhat(MODEL, X, Y, intervals: :prediction, conf_level: 0.9, in_sample: false), 1],
       "sigma^2" => [plots.sigsqs_histogram(MODEL), 1],
       "sigma" => [plots.sigsqs_histogram(MODEL, sigma: true, conf_level: 0.5), 1],
-      "partial dependence" => [plots.partial_dependence(MODEL, X, "x1", quantiles), 1],
-      "partial dependence of a classification" => [plots.partial_dependence(CLASSIFIER, X, 0, [0.2, 0.5, 0.8]), 1],
+      "partial dependence" => [MODEL.pd_plot(X, "x1", quantiles).figure, 1],
+      "partial dependence of a classification" => [CLASSIFIER.pd_plot(X, 0, [0.2, 0.5, 0.8]).figure, 1],
       "importance" => [IMPORTANCE.figure, 1],
-      "interactions" => [PAIRS.figure(num_plot: 3), 1],
+      "interactions" => [PAIRS.figure(num_var_plot: 3), 1],
       "rmse by number of trees" => [RMSES.figure, 1],
-      "permutation test" => [BartMachine.permutation_test(X, Y, :x1, num_permutations: 9, **SMALL).figure, 1],
+      "permutation test" => [BartMachine.cov_importance_test(X, Y, :x1, num_permutations: 9, **SMALL).figure, 1],
       "variable selection" => [CHOSEN.figure, 2]
     }
   end
@@ -63,7 +63,7 @@ class TestPlots < Minitest::Test
     IMPORTANCE.proportions.each { |row| assert_in_delta 1, row.sum, 1e-12 }
     assert_equal "x1", IMPORTANCE.mean.max_by(&:last).first
     assert(IMPORTANCE.sd.values.all? { |s| s >= 0 })
-    by_trees = BartMachine.var_importance(X, Y, num_replicates: 3, num_trees: 5, count_trees: true, **OPTIONS)
+    by_trees = BartMachine.investigate_var_importance(X, Y, num_replicates: 3, num_trees: 5, type: "trees", **OPTIONS)
     refute_equal IMPORTANCE.proportions, by_trees.proportions
     assert_equal [3, 3], [PAIRS.mean.size, PAIRS.sd[0].size]
     assert PAIRS.mean[2][0].nan?
@@ -78,11 +78,12 @@ class TestPlots < Minitest::Test
     record = MODEL.sigsq_record
     assert_equal [41, 2], [record.size, record[0].size]
     # the draw that is kept with the trees of an iteration is the one they were drawn with: that of the iteration before
-    assert_equal MODEL.sigsqs, record[20...40].map(&:first) + record[20...40].map(&:last)
+    assert_equal MODEL.get_sigsqs, record[20...40].map(&:first) + record[20...40].map(&:last)
     acceptance = MODEL.acceptance_record
     assert_equal [0.0, 0.0], acceptance.first
     assert(acceptance.flatten.all? { |a| a.between?(0, 1) })
-    assert_raises(ArgumentError) { BartMachine.var_importance(X, Y, num_replicates: 1) }
+    assert_raises(ArgumentError) { BartMachine.investigate_var_importance(X, Y, num_replicates: 1) }
+    assert_match(/type must be/, assert_raises(ArgumentError) { BartMachine.investigate_var_importance(X, Y, type: "nodes") }.message)
   end
 
   def test_selection_cutoffs
@@ -147,13 +148,13 @@ class TestPlots < Minitest::Test
     plots = BartMachine::Plots
     loaded = BartMachine.from_bytes(MODEL.to_bytes)
     assert_equal [0, [], []], [loaded.num_iterations, loaded.sigsq_record, loaded.acceptance_record]
-    assert_raises(ArgumentError) { plots.convergence_diagnostics(loaded) }
+    assert_raises(ArgumentError) { plots.plot_convergence_diagnostics(loaded) }
     refute_empty plots.sigsqs_histogram(loaded).png(width: 100, height: 100) # the draws are in the file
-    [-> { CLASSIFIER.check_assumption_error_normality }, -> { plots.y_vs_yhat(CLASSIFIER, X, Y) }, -> { plots.sigsqs_histogram(CLASSIFIER) }].each do |call|
+    [-> { CLASSIFIER.check_assumption_error_normality }, -> { plots.plot_y_vs_yhat(CLASSIFIER, X, Y) }, -> { plots.sigsqs_histogram(CLASSIFIER) }].each do |call|
       assert_match(/regression/, assert_raises(ArgumentError, &call).message)
     end
-    assert_match(/no plot/, assert_raises(ArgumentError) { plots.convergence_diagnostics(MODEL, [:trees]) }.message)
-    assert_match(/no sigma/, assert_raises(ArgumentError) { plots.convergence_diagnostics(CLASSIFIER, [:sigsqs]) }.message)
-    assert_match(/intervals must be/, assert_raises(ArgumentError) { plots.y_vs_yhat(MODEL, X, Y, intervals: :both) }.message)
+    assert_match(/no plot/, assert_raises(ArgumentError) { plots.plot_convergence_diagnostics(MODEL, [:trees]) }.message)
+    assert_match(/no sigma/, assert_raises(ArgumentError) { plots.plot_convergence_diagnostics(CLASSIFIER, [:sigsqs]) }.message)
+    assert_match(/intervals must be/, assert_raises(ArgumentError) { plots.plot_y_vs_yhat(MODEL, X, Y, intervals: :both) }.message)
   end
 end

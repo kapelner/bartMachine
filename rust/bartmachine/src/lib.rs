@@ -11,11 +11,11 @@
 //! let y: Vec<f64> = x.iter().zip(&group).map(|(x, g)| 5.0 * x + if *g == "a" { 2.0 } else { 0.0 }).collect();
 //!
 //! let table = Table::new().numbers("x", &x)?.factor("group", &group)?;
-//! let model = Options::new().num_chains(2).seed(1).fit(&table, &y)?;
+//! let model = Options::new().num_chains(2).seed(1).bart_machine(&table, &y)?;
 //!
 //! let new = Table::new().numbers("x", vec![0.5])?.factor("group", &["a"])?;
 //! let mean = model.predict(&new)?[0];
-//! let interval = model.prediction_intervals(&new, 0.95)?[0];
+//! let interval = model.calc_prediction_intervals(&new, 0.95, None)?[0];
 //! assert!((mean - 4.5).abs() < 0.3);
 //! assert!(interval.lower < mean && mean < interval.upper);
 //! # Ok::<(), bartmachine::Error>(())
@@ -26,28 +26,29 @@
 //! | | |
 //! |---|---|
 //! | data | [`Table`], [`Response`] |
-//! | models | [`Options::fit`], [`Model`] |
-//! | models built on the fits | [`Options::fit_causal`], [`Options::fit_survival`], [`Options::fit_competing_risks`], [`Options::fit_recurrent`], [`Options::fit_hurdle`], [`WrapperModel`], [`Results`] |
-//! | three or more classes | [`Options::fit_multiclass`], [`Options::fit_classes`], [`MulticlassModel`] |
-//! | linear parts, random intercepts, censored and ordinal responses, unequal noise | [`Options::fit_extended`], [`Options::fit_ordinal`], [`ExtendedOptions`], [`ExtendedModel`] |
-//! | Bayesian causal forests | [`Options::fit_bcf`], [`Options::for_bcf`], [`BcfOptions`], [`BcfModel`] |
-//! | any model file | [`load`], [`from_bytes`], [`Kind`] |
-//! | tuning | [`Options::cross_validate`], [`Options::fit_cv`], [`Options::fit_multiclass_cv`], [`CvOptions`], [`Search`] |
-//! | tests and selection | [`Options::permutation_test`], [`Options::permutation_test_with_stop`], [`Options::linearity_test`], [`Options::select_variables`], [`Options::select_variables_cv`] |
+//! | models | [`Options::bart_machine`], [`Model`] |
+//! | models built on the fits | [`Options::bart_machine_causal`], [`Options::bart_machine_survival`], [`Options::bart_machine_competing_risks`], [`Options::bart_machine_recurrent`], [`Options::bart_machine_hurdle`], [`WrapperModel`], [`Results`] |
+//! | three or more classes | [`Options::bart_machine_multiclass`], [`Options::bart_machine_classes`], [`MulticlassModel`] |
+//! | linear parts, random intercepts, censored and ordinal responses, unequal noise | [`Options::bart_machine_extended`], [`Options::bart_machine_ordinal`], [`ExtendedOptions`], [`ExtendedModel`] |
+//! | Bayesian causal forests | [`Options::bart_machine_bcf`], [`Options::for_bcf`], [`BcfOptions`], [`BcfModel`] |
+//! | any model file | [`bart_machine_load`], [`from_bytes`], [`Kind`] |
+//! | tuning | [`Options::k_fold_cv`], [`Options::bart_machine_cv`], [`Options::bart_machine_multiclass_cv`], [`CvOptions`], [`Search`] |
+//! | tests and selection | [`Options::cov_importance_test`], [`Options::linearity_test`], [`Options::var_selection_by_permute`], [`Options::var_selection_by_permute_cv`] |
 //! | R's messages and warnings | [`Options::verbose`], [`Options::fit_messages`], [`Model::new_data_warning`] |
-//! | what the trees use | [`Model::inclusion_proportions`], [`Model::tree_counts`], [`Model::split_probabilities`] |
-//! | convergence | [`Model::convergence_diagnostics`], [`MulticlassModel::convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
-//! | a multiclass model's features | [`MulticlassModel::partial_dependence`], [`MulticlassModel::var_importance`], [`Options::multiclass_permutation_test`] |
+//! | what the trees use | [`Model::get_var_props_over_chain`], [`Model::get_var_counts_over_chain`], [`CountType`], [`Model::split_probabilities`] |
+//! | convergence | [`Model::bart_machine_convergence_diagnostics`], [`MulticlassModel::bart_machine_convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
+//! | a multiclass model's features | [`MulticlassModel::pd_plot`], [`MulticlassModel::investigate_var_importance`], [`Options::cov_importance_test_multiclass`] |
 //! | the assumptions about the noise | [`Model::check_assumption_homoskedasticity`], [`Model::check_assumption_independence`], [`Model::check_assumption_error_normality`] |
 //! | a model as numbers | [`Model::summary_values`], [`Model::glance`], [`Model::tidy`], [`WrapperModel::tidy`], [`WrapperModel::augment`] |
-//! | the trees' nodes | [`Model::node_table`], [`Model::leaves`], [`Model::same_leaf`], [`Model::projection_weights`], [`model_matrix`], [`ols_residuals`] |
-//! | plots | [`plot`], [`Figure`] |
+//! | the trees' nodes | [`Model::extract_raw_node_data`], [`Model::leaves`], [`Model::node_prediction_training_data_indices`], [`Model::get_projection_weights`], [`dummify_data`], [`ols_residuals`] |
+//! | errors at new data | [`Model::bart_predict_for_test_data`], [`MulticlassModel::bart_predict_for_test_data`] |
+//! | plots | [`Model::plot_convergence_diagnostics`], [`Model::pd_plot`], [`plot`], [`Figure`] |
 //! | long calls | [`Options::progress`], [`Stop`] |
 //!
 //! # Indexing
 //!
 //! Every index the crate takes or returns counts from 0, as Rust does: samples, trees, nodes (0 is the root), features, leaves, the folds of
-//! [`Folds::Given`] and of the results of cross-validation, and the rows and chains of [`Model::convergence_diagnostics`]. The depth of a node is a count, 0 at the root. R's printed text
+//! [`Folds::FoldsVec`] and of the results of cross-validation, and the rows and chains of [`Model::bart_machine_convergence_diagnostics`]. The depth of a node is a count, 0 at the root. R's printed text
 //! of the convergence diagnostics numbers rows from 1, as R does.
 //!
 //! # Features
@@ -74,26 +75,26 @@ mod tuning;
 mod wrappers;
 
 pub use checks::{
-    build_info, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, SummaryValues,
+    bart_machine_build_info, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, Residuals, SummaryValues,
     UnitEffect,
 };
-pub use diagnostics::{model_matrix, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};
+pub use diagnostics::{dummify_data, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};
 pub use engine::{engine_version, Stop};
 pub use error::{Error, Result};
 pub use errors::{classification_errors, regression_errors, ClassificationErrors, RegressionErrors};
 pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, OrdinalLink};
 pub use matrix::{mean, reduce, Matrix, Over};
-pub use model::{average_prediction, Convergence, Interval, Model, TrainingColumn};
-pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions};
+pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
+pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};
 pub use options::{Options, VarianceEstimate};
-pub use plot::Figure;
+pub use plot::{ConvergencePlots, Figure};
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};
 pub use table::{IntoNumbers, Response, Table};
 pub use tuning::{
     permutations_warning, ConfusionMatrix, CrossValidation, CvClassificationErrors, CvFit, CvOptions, Loss, Search, SelectedVariablesCv, SelectionCv,
     SelectionRule,
 };
-pub use wrappers::{from_bytes, load, AnyModel, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
+pub use wrappers::{bart_machine_load, from_bytes, AnyModel, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
 
 /// The counterpart of R's vignette, *bartMachine: Machine Learning with Bayesian Additive Regression Trees*: its sections, data, settings and seeds
 /// with this crate, and the same numbers. It is `rust/docs/vignette.md` in the repository, which GitHub shows with its mathematics:

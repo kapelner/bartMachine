@@ -61,9 +61,12 @@ public sealed record HomoskedasticityOptions
     /// <summary>The tests to run, by R's names: "breusch_pagan", "white", "bart"; null for all three.</summary>
     public IReadOnlyList<string>? Tests { get; init; }
 
-    /// <summary>0 for the in-sample residuals (R's default); else the residuals are the out-of-fold ones of so many folds (R's
-    /// <c>residuals = "out_of_fold"</c>, <c>k_folds</c>), with which the tests reject too often.</summary>
-    public int NumFolds { get; init; }
+    /// <summary>The residuals to test, which the figure shows too: "in_sample" (R's default), or "out_of_fold" for those of models of <see cref="KFolds"/> folds,
+    /// with which the tests reject too often.</summary>
+    public string Residuals { get; init; } = "in_sample";
+
+    /// <summary>The number of folds for "out_of_fold", at least 2.</summary>
+    public int KFolds { get; init; } = 5;
 
     /// <summary>Of the test "bart": the number of permuted fits.</summary>
     public int NumPermutations { get; init; } = 50;

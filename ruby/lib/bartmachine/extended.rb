@@ -1,6 +1,6 @@
 module BartMachine
   # A model whose sampler does more than the trees (engine 2.3.0; R's bartMachine() with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
-  # `heteroskedastic`, or an ordered factor as the response), made by {BartMachine.fit_extended}, {BartMachine.fit_ordinal}, {BartMachine.load} or
+  # `heteroskedastic`, or an ordered factor as the response), made by {BartMachine.bart_machine_extended}, {BartMachine.bart_machine_ordinal}, {BartMachine.bart_machine_load} or
   # {BartMachine.from_bytes}.
   #
   # The file (version 3 of the model file, which R's `bart_machine_load()` reads too) holds the labels of the classes or levels, as Strings. New data
@@ -20,10 +20,6 @@ module BartMachine
       # A model from {#to_bytes} or such a file of R's bart_machine_save(); a model of another kind is refused
       # @return [ExtendedModel]
       def from_bytes(bytes) = new(Core::Extended.deserialize(bytes))
-
-      # As {from_bytes}, from a file. {BartMachine.load} takes a file of any kind.
-      # @return [ExtendedModel]
-      def load(path) = from_bytes(File.binread(path))
     end
 
     # @return [Array, nil] of an ordinal model the levels of the response, from the lowest; of a classification the two classes, of which {#predict} gives
@@ -83,34 +79,43 @@ module BartMachine
     end
 
     # @return [Array] the class of each row: of an ordinal model the most probable level, of a classification the last of {#classes} where its probability is
-    #   above prob_rule (R's prob_rule_class)
-    def predict_class(x, prob_rule: 0.5, num_threads: nil, verbose: false)
+    #   above prob_rule_class
+    def predict_class(x, prob_rule_class: 0.5, num_threads: nil, verbose: false)
       raise ArgumentError, "the model is a regression" if classes.nil?
 
       results = predict(x, num_threads: num_threads, verbose: verbose)
-      ordinal? ? results["class"].map { |k| classes[k.to_i] } : results["mean"].map { |p| classes[p > prob_rule ? 1 : 0] }
+      ordinal? ? results["class"].map { |k| classes[k.to_i] } : results["mean"].map { |p| classes[p > prob_rule_class ? 1 : 0] }
+    end
+
+    # R's `bart_machine_get_sd_posterior()` of a heteroskedastic model: the posterior draws of the standard deviation of the noise. R's `sd_hat` is the mean over
+    # the draws, which {#predict} gives as sd_mean.
+    # @return [Array<Array<Float>>] a row of draws per row of x
+    def bart_machine_get_sd_posterior(x, num_threads: nil, verbose: false)
+      raise ArgumentError, "This model was not built with heteroskedastic: true." unless heteroskedastic?
+
+      predict(x, keep_draws: true, num_threads: num_threads, verbose: verbose)["sd_draws"]
     end
 
     # R's `get_linear_part()`: the draws of what the model has of beta (a row per draw, a column per linear covariate, per unit of it), random_intercepts (a
     # column per group) and tau_sq (their variance), on the scale of the response (the probit scale for classes). ArgumentError if it has neither.
     # @return [Hash{String => Array}]
-    def linear_part = WrapperModel.results(@core.linear_part)
+    def get_linear_part = WrapperModel.results(@core.linear_part)
 
     # R's `get_cutpoints()` of an ordinal model
     # @return [Array<Array<Float>>] a row per draw, a column per cutpoint (one less than the levels)
-    def cutpoints = WrapperModel.results(@core.cutpoints)["cutpoints"]
+    def get_cutpoints = WrapperModel.results(@core.cutpoints)["cutpoints"]
 
     # R's `bart_machine_aft_survival()`: the survival curves of a censored model of the logarithm of the time (an accelerated failure time model).
     # @param times [Array<Numeric>] increasing
     # @param log_scale [Boolean] false: the response of the model is the time itself
-    # @param horizon [Float, nil] the end of the restricted mean survival time (R's rmst_horizon); by default the last of times
+    # @param rmst_horizon [Float, nil] the end of the restricted mean survival time; by default the last of times
     # @return [Hash{String => Array}] times, survival_mean, survival_lower, survival_upper (a row per time, a column per row of x), median_estimate, _lower,
     #   _upper, rmst_mean, _sd, _lower, _upper, average_rmst_mean, ..., rmst_horizon, average_survival_mean, _lower, _upper; with keep_draws also median
     #   and rmst (a row of draws per row)
-    def aft_survival(x, times, log_scale: true, horizon: nil, conf_level: 0.95, keep_draws: false, num_threads: nil, verbose: false)
+    def bart_machine_aft_survival(x, times, log_scale: true, rmst_horizon: nil, conf_level: 0.95, keep_draws: false, num_threads: nil, verbose: false)
       data, rows = table(x, verbose)
       WrapperModel.results(@core.aft_survival(data, rows, times.map { |t| Float(t) }.pack("d*"), log_scale ? true : false,
-                                              horizon.nil? ? Float::NAN : Float(horizon), Float(conf_level), keep_draws ? true : false,
+                                              rmst_horizon.nil? ? Float::NAN : Float(rmst_horizon), Float(conf_level), keep_draws ? true : false,
                                               BartMachine.threads(num_threads)))
     end
 
@@ -148,7 +153,7 @@ module BartMachine
 
     # Writes {#to_bytes} to a file.
     # @return [void]
-    def save(path)
+    def bart_machine_save(path)
       File.binwrite(path, to_bytes)
       nil
     end
@@ -184,7 +189,7 @@ module BartMachine
   end
 
   # A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R's bart_machine_bcf()): y = mu(x, propensity) + b(x) treatment + noise, with a forest for mu and
-  # one of shallower trees for the effect b. Made by {BartMachine.fit_bcf}, {BartMachine.load} or {BartMachine.from_bytes}. Its files are version 3 of the
+  # one of shallower trees for the effect b. Made by {BartMachine.bart_machine_bcf}, {BartMachine.bart_machine_load} or {BartMachine.from_bytes}. Its files are version 3 of the
   # model file, which R reads too. Models do not change, and can be given to Marshal.
   class BcfModel
     # @private
@@ -196,10 +201,6 @@ module BartMachine
       # A model from {#to_bytes} or such a file of R's bart_machine_save(); a model of another kind is refused
       # @return [BcfModel]
       def from_bytes(bytes) = new(Core::Bcf.deserialize(bytes))
-
-      # As {from_bytes}, from a file. {BartMachine.load} takes a file of any kind.
-      # @return [BcfModel]
-      def load(path) = from_bytes(File.binread(path))
     end
 
     # @return [String] "bcf"
@@ -222,12 +223,12 @@ module BartMachine
 
     # @return [Hash{String => Array}] num_units, num_treated and ate_draws, the draws of the average effect over the training rows; of a model that was
     #   not loaded also averaged_ate_draws (without the units that exclude_flagged leaves out), att_draws, atc_draws, estimates (rows ATE, ATT, ATC; columns mean, sd, lower, upper), num_averaged and num_flagged
-    def summary = WrapperModel.results(@core.summary)
+    def summary_values = WrapperModel.results(@core.summary)
 
     # @return [Hash{String => Array}, nil] as {CausalModel#estimates}: the columns "estimand" (ATE, ATT, ATC), "estimate", "sd", "lower", "upper" and "n";
     #   nil for a model that was loaded, whose file does not hold them
     def estimates
-      s = summary
+      s = summary_values
       s.key?("estimates") ? CausalModel.estimates_of(s) : nil
     end
 
@@ -236,8 +237,8 @@ module BartMachine
     # @return [Hash{String => Array}]
     def tidy(conf_level: nil)
       e = estimates
-      raise ArgumentError, 'a loaded model has only the draws of the average effect: summary["ate_draws"]' if e.nil?
-      return CausalModel.tidy_of(summary, Float(conf_level)) unless conf_level.nil?
+      raise ArgumentError, 'a loaded model has only the draws of the average effect: summary_values["ate_draws"]' if e.nil?
+      return CausalModel.tidy_of(summary_values, Float(conf_level)) unless conf_level.nil?
 
       { "term" => e["estimand"], "estimate" => e["estimate"], "std.error" => e["sd"], "conf.low" => e["lower"], "conf.high" => e["upper"], "n" => e["n"] }
     end
@@ -256,7 +257,7 @@ module BartMachine
     # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored
     # @return [Hash{String => Array}] ate_draws (the draws of the mean effect over the rows), cate_draws (a row of draws per row), cate_mean, cate_sd,
     #   cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
-    def predict(x, propensity: nil, conf_level: 0.95, num_threads: nil, verbose: false)
+    def bcf_effects(x, propensity: nil, conf_level: 0.95, num_threads: nil, verbose: false)
       data = Data.new_data(x, @core.columns)
       Data.warn_ignored(@core, x) if verbose
       rows = Data.size(data)
@@ -264,19 +265,19 @@ module BartMachine
       WrapperModel.results(@core.effects(data, rows, scores, Float(conf_level), BartMachine.threads(num_threads)))
     end
 
-    # @return [String] R's print() of the model, line for line
-    def summary_text = @core.summary_text
+    # @return [String] R's print() of the model, line for line; {#summary_values} has the numbers
+    def summary = @core.summary_text
 
-    # The text of {#summary_text}, so that puts model prints it as R's print(model)
+    # The text of {#summary}, so that puts model prints it as R's print(model)
     # @return [String]
-    def to_s = summary_text
+    def to_s = summary
 
     # @return [String] the model as a file of version 3 of the engine's format
     def to_bytes = @core.serialize
 
     # Writes {#to_bytes} to a file.
     # @return [void]
-    def save(path)
+    def bart_machine_save(path)
       File.binwrite(path, to_bytes)
       nil
     end
@@ -298,8 +299,8 @@ module BartMachine
     # A regression, or a classification of two classes, whose sampler does more than the trees. At least one of the parts must be used; they can be combined,
     # but censoring and heteroskedastic noise need a regression.
     #
-    # @param x the predictors, as for {fit}, with the columns of the linear part and of the random intercepts
-    # @param y as for {fit}
+    # @param x the predictors, as for {bart_machine}, with the columns of the linear part and of the random intercepts
+    # @param y as for {bart_machine}
     # @param linear_covariates [Array<String, Symbol>, nil] columns of numbers that enter linearly; the trees do not split on them
     # @param random_intercepts [String, Symbol, nil] a column of texts whose levels are groups with an intercept each; the trees do not split on it either
     # @param censored [Array<Boolean>, nil] regression: whether the response of the row is right censored, so that it is above y
@@ -307,12 +308,12 @@ module BartMachine
     #   Float::INFINITY: right censored)
     # @param heteroskedastic [Boolean] regression: the standard deviation of the noise depends on the predictors, by a forest of its own
     # @param num_variance_trees [Integer, nil] the trees of that forest (50)
-    # @param prob_rule [Float, nil] classification: the class is predicted where its probability is above this, in the summary (R's prob_rule_class; 0.5)
-    # @param options those of {fit}. The weights and interaction constraints are on all columns of x, and the constraints must not name one that the trees do
+    # @param prob_rule_class [Float, nil] classification: the class is predicted where its probability is above this, in the summary (0.5)
+    # @param options those of {bart_machine}. The weights and interaction constraints are on all columns of x, and the constraints must not name one that the trees do
     #   not split on. With `verbose: true` R's lines are printed before the sampler starts.
     # @return [ExtendedModel]
-    def fit_extended(x, y, linear_covariates: nil, random_intercepts: nil, censored: nil, y_upper: nil, heteroskedastic: false, num_variance_trees: nil,
-                     prob_rule: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+    def bart_machine_extended(x, y, linear_covariates: nil, random_intercepts: nil, censored: nil, y_upper: nil, heteroskedastic: false, num_variance_trees: nil,
+                     prob_rule_class: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
       arguments, classes = problem(x, y, classification, positive_class, options.except(:verbose))
       table, response, classified, given = arguments
       rows = Data.size(table)
@@ -324,7 +325,7 @@ module BartMachine
       end
       extended = extended_options(linear_covariates, random_intercepts, y_upper: y_upper && WrapperModel.vector("y_upper", y_upper, rows),
                                                                         heteroskedastic: heteroskedastic, num_variance_trees: num_variance_trees,
-                                                                        prob_rule: prob_rule && Float(prob_rule),
+                                                                        prob_rule: prob_rule_class && Float(prob_rule_class),
                                                                         labels: classes&.reverse&.map { |v| Model.label(v).encode("UTF-8") })
       if options[:verbose]
         target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
@@ -338,11 +339,11 @@ module BartMachine
     # @param y [Array] the level of every row
     # @param levels [Array] the levels from the lowest to the highest, each of which must occur; at least three
     # @param ordinal_link [String, Symbol, nil] "probit" (the default) or "cloglog", which takes neither a linear part nor random intercepts
-    # @param linear_covariates as in {fit_extended}
-    # @param random_intercepts as in {fit_extended}
-    # @param options those of {fit}, as in {fit_extended}
+    # @param linear_covariates as in {bart_machine_extended}
+    # @param random_intercepts as in {bart_machine_extended}
+    # @param options those of {bart_machine}, as in {bart_machine_extended}
     # @return [ExtendedModel]
-    def fit_ordinal(x, y, levels, ordinal_link: nil, linear_covariates: nil, random_intercepts: nil, num_threads: nil, progress: nil, **options)
+    def bart_machine_ordinal(x, y, levels, ordinal_link: nil, linear_covariates: nil, random_intercepts: nil, num_threads: nil, progress: nil, **options)
       code = levels.to_a.each_with_index.to_h
       raise ArgumentError, "a level is given twice" if code.size != levels.size
 
@@ -357,23 +358,23 @@ module BartMachine
       ExtendedModel.new(Core::Extended.fit_ordinal(table, codes.pack("l*"), given, extended, threads(num_threads), progress), levels.to_a)
     end
 
-    # @return [Hash{Symbol => Object}] the options of {fit_bcf} with their defaults: those of {default_options} for mu, of which it has more trees and a longer
+    # @return [Hash{Symbol => Object}] the options of {bart_machine_bcf} with their defaults: those of {default_options} for mu, of which it has more trees and a longer
     #   burn-in, and those of the effect
     def default_bcf_options = Core.default_bcf_options.transform_keys(&:to_sym)
 
     # A Bayesian causal forest (R: bart_machine_bcf()): the effect of a binary treatment by a forest of its own.
     #
-    # @param x the covariates, as for {fit}, without missing values
+    # @param x the covariates, as for {bart_machine}, without missing values
     # @param treatment [Array<Numeric>] 0 or 1 per row (both must occur)
     # @param y [Array<Numeric>] the response
     # @param propensity [Array<Float>, nil] the propensity scores of the rows; nil: estimated by a probit model of the treatment
     # @param num_effect_trees [Integer, nil] of the effect (50), with their prior effect_alpha (0.25), effect_beta (3) and effect_k (2)
-    # @param overlap_rule [String, nil] which units lack overlap, as in {fit_causal}, with overlap_cut and exclude_flagged
+    # @param overlap_rule [String, nil] which units lack overlap, as in {bart_machine_causal}, with overlap_cut and exclude_flagged
     # @param conf_level [Float, nil] of the intervals at the training rows (0.95)
-    # @param options those of {fit}, for mu, whose defaults are here those of {default_bcf_options}. `verbose: true` says that the propensity scores are
+    # @param options those of {bart_machine}, for mu, whose defaults are here those of {default_bcf_options}. `verbose: true` says that the propensity scores are
     #   estimated, if they are, as R.
     # @return [BcfModel]
-    def fit_bcf(x, treatment, y, propensity: nil, num_effect_trees: nil, effect_alpha: nil, effect_beta: nil, effect_k: nil, overlap_rule: nil,
+    def bart_machine_bcf(x, treatment, y, propensity: nil, num_effect_trees: nil, effect_alpha: nil, effect_beta: nil, effect_k: nil, overlap_rule: nil,
                 overlap_cut: nil, exclude_flagged: nil, conf_level: nil, num_threads: nil, progress: nil, **options)
       raise ArgumentError, 'overlap_rule must be "sd" or "chisq"' unless [nil, "sd", "chisq"].include?(overlap_rule&.to_s)
 

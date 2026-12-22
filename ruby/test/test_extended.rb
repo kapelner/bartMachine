@@ -20,15 +20,15 @@ class TestExtended < Minitest::Test
   LOG_TIME = DATA["time"].map { |t| Math.log(t) }
 
   MODELS = {
-    "mixed" => ["random_intercepts", ->(**o) { BartMachine.fit_extended(X, Y, linear_covariates: ["x2"], random_intercepts: "g", **o) }],
-    "mixed_class" => ["random_intercepts", ->(**o) { BartMachine.fit_extended(X, DATA["event"].map(&:to_i), classification: true, random_intercepts: :g, **o) }],
-    "censored" => ["censored", ->(**o) { BartMachine.fit_extended(X, LOG_TIME, censored: DATA["event"].map(&:zero?), **o) }],
+    "mixed" => ["random_intercepts", ->(**o) { BartMachine.bart_machine_extended(X, Y, linear_covariates: ["x2"], random_intercepts: "g", **o) }],
+    "mixed_class" => ["random_intercepts", ->(**o) { BartMachine.bart_machine_extended(X, DATA["event"].map(&:to_i), classification: true, random_intercepts: :g, **o) }],
+    "censored" => ["censored", ->(**o) { BartMachine.bart_machine_extended(X, LOG_TIME, censored: DATA["event"].map(&:zero?), **o) }],
     "interval" => ["linear_part", lambda do |**o|
-      BartMachine.fit_extended(X, Y, linear_covariates: ["x2"], y_upper: Y.each_with_index.map { |v, i| i % 3 == 0 ? v + 0.5 : v }, **o)
+      BartMachine.bart_machine_extended(X, Y, linear_covariates: ["x2"], y_upper: Y.each_with_index.map { |v, i| i % 3 == 0 ? v + 0.5 : v }, **o)
     end],
-    "ordinal" => ["ordinal", ->(**o) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid high], linear_covariates: ["x2"], **o) }],
-    "ordinal_cloglog" => ["ordinal", ->(**o) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "cloglog", **o) }],
-    "heteroskedastic" => ["heteroskedastic", ->(**o) { BartMachine.fit_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, **o) }]
+    "ordinal" => ["ordinal", ->(**o) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid high], linear_covariates: ["x2"], **o) }],
+    "ordinal_cloglog" => ["ordinal", ->(**o) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "cloglog", **o) }],
+    "heteroskedastic" => ["heteroskedastic", ->(**o) { BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, **o) }]
   }.freeze
 
   def self.numbers(name)
@@ -54,7 +54,7 @@ class TestExtended < Minitest::Test
       one, model = [1, 2].map { |threads| fit.call(num_threads: threads, progress: ->(s) { shares << s }, **OPTIONS) }
       assert_equal [bytes, bytes], [one.to_bytes, model.to_bytes]
       assert(shares.all? { |s| s.between?(0, 1) })
-      loaded = BartMachine.load(File.join(FOLDER, "#{name}.bart"))
+      loaded = BartMachine.bart_machine_load(File.join(FOLDER, "#{name}.bart"))
       assert_equal bytes, loaded.to_bytes
       { "fit" => model, "loaded" => loaded }.each do |state, m|
         assert_instance_of BartMachine::ExtendedModel, m
@@ -65,7 +65,7 @@ class TestExtended < Minitest::Test
         assert_empty want.keys - seen
         # the trees alone, without the columns of the other parts
         assert_equal 3 - m.linear_covariates.size - (m.random_intercepts ? 1 : 0), m.trees.columns.size
-        assert_operator m.trees.split_counts.flatten.sum, :>, 0
+        assert_operator m.trees.get_var_counts_over_chain.flatten.sum, :>, 0
         assert_equal ["", ""], capture_io { m.predict(NEW, verbose: true) }
         assert_match(/extra/, capture_io { m.predict(NEW.merge("extra" => [1] * 10), verbose: true) }[1])
       end
@@ -85,22 +85,27 @@ class TestExtended < Minitest::Test
     refute model.predict(rows).key?("draws")
     seen = predictions.keys
     if want.key?("beta") || want.key?("tau_sq")
-      part = model.linear_part
+      part = model.get_linear_part
       assert_equal %w[beta random_intercepts tau_sq] & want.keys, part.keys.sort
       part.each { |what, values| same(want, what, values) }
       seen += part.keys
     else
-      assert_match(/neither/, assert_raises(ArgumentError) { model.linear_part }.message)
+      assert_match(/neither/, assert_raises(ArgumentError) { model.get_linear_part }.message)
+    end
+    if model.heteroskedastic?
+      same(want, "sd_draws", model.bart_machine_get_sd_posterior(rows))
+    else
+      assert_equal "This model was not built with heteroskedastic: true.", assert_raises(ArgumentError) { model.bart_machine_get_sd_posterior(rows) }.message
     end
     if model.ordinal?
-      same(want, "cutpoints", model.cutpoints)
+      same(want, "cutpoints", model.get_cutpoints)
       seen << "cutpoints"
       assert_equal want["class"].map { |k| %w[low mid high][k.to_i] }, model.predict_class(rows)
     else
-      assert_match(/ordinal/, assert_raises(ArgumentError) { model.cutpoints }.message)
+      assert_match(/ordinal/, assert_raises(ArgumentError) { model.get_cutpoints }.message)
     end
     if want.keys.any? { |what| what.start_with?("aft.") }
-      curves = model.aft_survival(rows, [0.5, 1, 2], keep_draws: true)
+      curves = model.bart_machine_aft_survival(rows, [0.5, 1, 2], keep_draws: true)
       aft = want.keys.select { |what| what.start_with?("aft.") }
       aft.each { |what| same(want, what, curves[what.delete_prefix("aft.")]) }
       seen += aft
@@ -109,24 +114,24 @@ class TestExtended < Minitest::Test
   end
 
   def test_what_the_models_hold
-    model = BartMachine.fit_extended(X, Y, linear_covariates: [:x2], random_intercepts: "g", **OPTIONS)
+    model = BartMachine.bart_machine_extended(X, Y, linear_covariates: [:x2], random_intercepts: "g", **OPTIONS)
     assert_equal [["x2"], "g", %w[a b c], nil], [model.linear_covariates, model.random_intercepts, model.groups, model.classes]
     labels = DATA["event"].map { |e| e == 1 ? "yes" : "no" }
-    model = BartMachine.fit_extended(X, labels, random_intercepts: "g", **OPTIONS)
+    model = BartMachine.bart_machine_extended(X, labels, random_intercepts: "g", **OPTIONS)
     assert_equal [%w[no yes], true], [model.classes, model.classification?]
     assert_equal %w[no yes], BartMachine.from_bytes(model.to_bytes).classes
     assert_equal(model.predict(X)["mean"].map { |p| p > 0.5 ? "yes" : "no" }, model.predict_class(X))
     rows = X["x1"].zip(X["x2"]) # rows without names, whose first column is linear
-    unnamed = BartMachine.fit_extended(rows, Y, linear_covariates: ["x1"], **OPTIONS)
+    unnamed = BartMachine.bart_machine_extended(rows, Y, linear_covariates: ["x1"], **OPTIONS)
     assert_equal unnamed.predict({ "x2" => X["x2"], "x1" => X["x1"] }), unnamed.predict(rows)
-    numbers = BartMachine.fit_ordinal(X, LEVELS.map { |l| %w[low mid high].index(l) + 1 }, [1, 2, 3], linear_covariates: ["x2"], **OPTIONS)
+    numbers = BartMachine.bart_machine_ordinal(X, LEVELS.map { |l| %w[low mid high].index(l) + 1 }, [1, 2, 3], linear_covariates: ["x2"], **OPTIONS)
     assert_equal [1, 2, 3], numbers.classes
-    assert_equal ["", ""], capture_io { BartMachine.fit_extended(X, Y, heteroskedastic: true, **OPTIONS) }
+    assert_equal ["", ""], capture_io { BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, **OPTIONS) }
   end
 
   def test_refusals
     refused = lambda do |words, y = Y, **given|
-      assert_match words, assert_raises(ArgumentError) { BartMachine.fit_extended(X, y, **given, **OPTIONS) }.message
+      assert_match words, assert_raises(ArgumentError) { BartMachine.bart_machine_extended(X, y, **given, **OPTIONS) }.message
     end
     refused.call(/none of the parts/)
     refused.call(/x9/, linear_covariates: ["x9"])
@@ -137,23 +142,23 @@ class TestExtended < Minitest::Test
     refused.call(/at least one predictor/, linear_covariates: %w[x1 x2], random_intercepts: "g")
     refused.call(/not both/, censored: [false] * N, y_upper: Y)
     refused.call(/per row/, censored: [true])
-    assert_match(/every level/, assert_raises(ArgumentError) { BartMachine.fit_ordinal(X, %w[a b] * (N / 2), %w[a b c], **OPTIONS) }.message)
-    assert_match(/not one of the levels/, assert_raises(ArgumentError) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid], **OPTIONS) }.message)
-    assert_match(/ordinal_link/, assert_raises(ArgumentError) { BartMachine.fit_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "logit", **OPTIONS) }.message)
-    ordinal = BartMachine.load(File.join(FOLDER, "ordinal.bart"))
-    assert_raises(ArgumentError) { ordinal.aft_survival(NEW, [1, 2]) }
+    assert_match(/every level/, assert_raises(ArgumentError) { BartMachine.bart_machine_ordinal(X, %w[a b] * (N / 2), %w[a b c], **OPTIONS) }.message)
+    assert_match(/not one of the levels/, assert_raises(ArgumentError) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid], **OPTIONS) }.message)
+    assert_match(/ordinal_link/, assert_raises(ArgumentError) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "logit", **OPTIONS) }.message)
+    ordinal = BartMachine.bart_machine_load(File.join(FOLDER, "ordinal.bart"))
+    assert_raises(ArgumentError) { ordinal.bart_machine_aft_survival(NEW, [1, 2]) }
     assert_raises(ArgumentError) { ordinal.predict([[1, 2, "a"]]) } # rows without names
-    assert_raises(ArgumentError) { BartMachine.load(File.join(FOLDER, "ordinal.bart"), classes: %w[a b]) }
-    assert_match(/another kind/, assert_raises(ArgumentError) { BartMachine::ExtendedModel.load(File.join(FOLDER, "bcf_given.bart")) }.message)
-    assert_raises(ArgumentError) { BartMachine::BcfModel.load(File.join(FOLDER, "ordinal.bart")) }
-    assert_match(/both values/, assert_raises(ArgumentError) { BartMachine.fit_bcf(X, [1] * N, Y, **OPTIONS) }.message)
+    assert_raises(ArgumentError) { BartMachine.bart_machine_load(File.join(FOLDER, "ordinal.bart"), classes: %w[a b]) }
+    assert_match(/another kind/, assert_raises(ArgumentError) { BartMachine::ExtendedModel.from_bytes(File.binread(File.join(FOLDER, "bcf_given.bart"))) }.message)
+    assert_raises(ArgumentError) { BartMachine::BcfModel.from_bytes(File.binread(File.join(FOLDER, "ordinal.bart"))) }
+    assert_match(/both values/, assert_raises(ArgumentError) { BartMachine.bart_machine_bcf(X, [1] * N, Y, **OPTIONS) }.message)
   end
 
   { "bcf" => nil, "bcf_given" => X["x1"].map { |v| 0.3 + (0.4 * v) } }.each do |name, scores|
     define_method("test_#{name}_is_rs") do
       want = TestExtended.numbers(name)
       shares = []
-      fit = ->(**o) { BartMachine.fit_bcf(X, DATA["treatment"], Y, propensity: scores, num_effect_trees: 5, **OPTIONS, **o) }
+      fit = ->(**o) { BartMachine.bart_machine_bcf(X, DATA["treatment"], Y, propensity: scores, num_effect_trees: 5, **OPTIONS, **o) }
       one, model = [1, 2].map { |threads| fit.call(num_threads: threads, progress: ->(s) { shares << s }) }
       assert_equal one.to_bytes, model.to_bytes
       assert_equal shares.max, shares.last
@@ -164,31 +169,31 @@ class TestExtended < Minitest::Test
         assert_equal TEXTS["bcf.md5"].chomp, Digest::MD5.hexdigest(model.to_bytes)
       end
       loaded = Tempfile.create("bcf") do |file|
-        model.save(file.path)
-        BartMachine.load(file.path)
+        model.bart_machine_save(file.path)
+        BartMachine.bart_machine_load(file.path)
       end
       assert_equal model.to_bytes, loaded.to_bytes
       seen = []
       { "fit" => model, "loaded" => loaded }.each do |state, m|
         assert_instance_of BartMachine::BcfModel, m
         assert_equal ["bcf", 100, 10, 5, scores.nil?, X.keys], [m.kind, m.num_samples, m.num_trees, m.num_effect_trees, m.estimated_propensity?, m.columns.keys]
-        effects = m.predict(NINE, propensity: scores&.first(9), num_threads: 2)
+        effects = m.bcf_effects(NINE, propensity: scores&.first(9), num_threads: 2)
         (effects.keys & want.keys).each { |what| same(want, what, effects[what]) }
-        same(want, "ate_draws_training", m.summary["ate_draws"])
-        assert_equal [[N], [DATA["treatment"].sum]], m.summary.values_at("num_units", "num_treated")
-        same_text("#{name}.#{state}", m.summary_text)
-        assert_equal m.summary_text, m.to_s
-        assert_match(/extra/, capture_io { m.predict(NINE.merge("extra" => [1] * 9), propensity: scores&.first(9), verbose: true) }[1])
+        same(want, "ate_draws_training", m.summary_values["ate_draws"])
+        assert_equal [[N], [DATA["treatment"].sum]], m.summary_values.values_at("num_units", "num_treated")
+        same_text("#{name}.#{state}", m.summary)
+        assert_equal m.summary, m.to_s
+        assert_match(/extra/, capture_io { m.bcf_effects(NINE.merge("extra" => [1] * 9), propensity: scores&.first(9), verbose: true) }[1])
         seen |= (effects.keys & want.keys) + ["ate_draws_training"]
       end
-      results = model.summary.merge(model.fit_results)
+      results = model.summary_values.merge(model.fit_results)
       want.keys.select { |what| what.start_with?("causal.") }.each { |what| same(want, what, results[what.delete_prefix("causal.")]) }
       same(want, "propensity", results["propensity"])
       assert_empty want.keys.grep_v(/\Acausal\./) - seen - ["propensity"]
       assert_equal results["estimates"].map(&:first), model.estimates["estimate"]
       assert_equal [nil, {}], [loaded.estimates, loaded.fit_results]
       assert_equal model.to_bytes, Marshal.load(Marshal.dump(model)).to_bytes
-      assert_match(/propensity scores/, assert_raises(ArgumentError) { model.predict(NINE) }.message) if scores
+      assert_match(/propensity scores/, assert_raises(ArgumentError) { model.bcf_effects(NINE) }.message) if scores
       assert_raises(BartMachine::Interrupted) { fit.call(progress: ->(_) { false }) }
     end
   end
@@ -196,7 +201,7 @@ class TestExtended < Minitest::Test
   def test_the_defaults_of_a_causal_forest
     defaults = BartMachine.default_bcf_options
     assert_equal [200, 500, 1000, 50, 0.25, 3.0, 2.0], defaults.values_at(:num_trees, :num_burn_in, :num_samples, :num_effect_trees, :effect_alpha, :effect_beta, :effect_k)
-    model = BartMachine.fit_bcf(X, DATA["treatment"], Y, propensity: X["x1"], num_burn_in: 5, num_samples: 10, num_chains: 1)
+    model = BartMachine.bart_machine_bcf(X, DATA["treatment"], Y, propensity: X["x1"], num_burn_in: 5, num_samples: 10, num_chains: 1)
     assert_equal [200, 50], [model.num_trees, model.num_effect_trees]
   end
 end

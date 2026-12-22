@@ -71,7 +71,7 @@ seed are set, which make the result the same on every machine and for any number
 
 ```csharp
 var options = new BartOptions { NumChains = 4, Seed = 1 };
-using BartModel model = BartModel.Fit(x, yTrain, options);
+using BartModel model = Bart.BartMachine(x, yTrain, options);
 Console.WriteLine(model);
 
 double[] predicted = model.Predict(xNew);
@@ -92,8 +92,8 @@ model and set the probability of its confusion matrix.
 how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
 
 ```csharp
-Intervals credible = model.CredibleIntervals(xNew, 0.95);
-Intervals prediction = model.PredictionIntervals(xNew, 0.95);
+Intervals credible = model.CalcCredibleIntervals(xNew, 0.95);
+Intervals prediction = model.CalcPredictionIntervals(xNew, 0.95);
 int covered = Enumerable.Range(0, 100).Count(i => prediction.Lower[i] <= yNew[i] && yNew[i] <= prediction.Upper[i]);
 Console.WriteLine($"first held-out row: predicted {predicted[0]:F2}, credible [{credible.Lower[0]:F2}, {credible.Upper[0]:F2}], "
     + $"prediction [{prediction.Lower[0]:F2}, {prediction.Upper[0]:F2}], observed {yNew[0]:F2}");
@@ -108,9 +108,9 @@ first held-out row: predicted 11.86, credible [9.08, 14.71], prediction [8.51, 1
 All draws are there too, indexed by the row of the data and the draw, and the draws of the error variance:
 
 ```csharp
-double[,] draws = model.Posterior(xNew);
+double[,] draws = model.BartMachineGetPosterior(xNew);
 Console.WriteLine($"{draws.GetLength(0)} x {draws.GetLength(1)}, the first draws of the first row: {draws[0, 0]:F3}, {draws[0, 1]:F3}, {draws[0, 2]:F3}");
-Console.WriteLine($"posterior mean of sigma: {model.Sigsqs().Average(Math.Sqrt):F3} (the data were made with 1)");
+Console.WriteLine($"posterior mean of sigma: {model.GetSigsqs().Average(Math.Sqrt):F3} (the data were made with 1)");
 ```
 
 ```text
@@ -132,11 +132,11 @@ Console.WriteLine($"R-hat {c.Rhat:F3}, effective sample size {c.EssBulk:F0} (bul
 R-hat 1.556, effective sample size 7 (bulk) and 51 (tail) of 1000 draws
 ```
 
-`ConvergenceDiagnostics(x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
+`BartMachineConvergenceDiagnostics(x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
 the predictions at 50 training rows (a model does not keep its data, so they are given), and Geweke's z-scores of every chain:
 
 ```csharp
-Console.Write(model.ConvergenceDiagnostics(x));
+Console.Write(model.BartMachineConvergenceDiagnostics(x));
 ```
 
 ```text
@@ -157,7 +157,7 @@ settled, and the four chains disagree. BART chains mix slowly. A longer burn-in 
 somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
 
 ```csharp
-using (BartModel settled = BartModel.Fit(x, yTrain, options with { NumBurnIn = 2000, Thin = 10 }))
+using (BartModel settled = Bart.BartMachine(x, yTrain, options with { NumBurnIn = 2000, Thin = 10 }))
 {
     Convergence s = settled.Convergence();
     double difference = settled.Predict(xNew).Zip(predicted, (a, b) => Math.Abs(a - b)).Max();
@@ -182,7 +182,7 @@ the one that `Response.Classes(values, positive)` names.
 
 ```csharp
 Response classes = Response.Classes(yTrain.Select(v => v > 14 ? "high" : "low"), "high");
-using BartModel classifier = BartModel.Fit(x, classes, options);
+using BartModel classifier = Bart.BartMachine(x, classes, options);
 double[] probability = classifier.Predict(xNew);
 int[,] counts = Bart.ClassificationErrors(yNew.Select(v => v > 14 ? 1.0 : 0.0).ToArray(), probability).Counts; // [actual, predicted], 0 = "high"
 int right = counts[0, 0] + counts[1, 1];
@@ -211,13 +211,13 @@ var xHoles = new BartData
 };
 try
 {
-    BartModel.Fit(xHoles, yTrain, options);
+    Bart.BartMachine(xHoles, yTrain, options);
 }
 catch (ArgumentException e)
 {
     Console.WriteLine($"refused: {e.Message}");
 }
-using (BartModel m = BartModel.Fit(xHoles, yTrain, options with { UseMissingData = true, MissingIndicators = true }))
+using (BartModel m = Bart.BartMachine(xHoles, yTrain, options with { UseMissingData = true, MissingIndicators = true }))
 {
     Console.WriteLine(string.Join(", ", m.FeatureNames));
     var one = new BartData
@@ -242,7 +242,7 @@ bartMachine. A level in new data that the training data did not have is none of 
 The inclusion proportions are the shares of the predictors among all splits of the model:
 
 ```csharp
-double[] share = model.InclusionProportions();
+double[] share = model.GetVarPropsOverChain();
 for (int j = 0; j < p; j++)
 {
     Console.WriteLine($"{model.FeatureNames[j],-4} {share[j]:F3}");
@@ -262,13 +262,13 @@ x9   0.012
 x10  0.017
 ```
 
-They vary from model to model. `Bart.VariableImportance` builds several models and gives the shares of each, and `Bart.SelectVariables` asks
+They vary from model to model. `Bart.InvestigateVarImportance` builds several models and gives the shares of each, and `Bart.VarSelectionByPermute` asks
 which shares are larger than they would be if the response had nothing to do with the predictors, by building models of a permuted response
 (Bleich et al. 2014). Its three rules differ in how strict they are. R's defaults are 10 models to average, 100 permutations and 20 trees;
 the numbers here are smaller to keep the guide fast.
 
 ```csharp
-VariableSelection selection = Bart.SelectVariables(x, yTrain, options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
+VariableSelection selection = Bart.VarSelectionByPermute(x, yTrain, options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
 Console.WriteLine($"local:      {string.Join(", ", selection.Local)}");
 Console.WriteLine($"global SE:  {string.Join(", ", selection.GlobalSe)}");
 Console.WriteLine($"global max: {string.Join(", ", selection.GlobalMax)}");
@@ -280,12 +280,12 @@ global SE:  x1, x2, x3, x4
 global max: x1, x2, x3, x4
 ```
 
-`Bart.PermutationTest` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the fits
+`Bart.CovImportanceTest` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the fits
 of models in which the rows of these columns are permuted:
 
 ```csharp
-PermutationTestResult useless = Bart.PermutationTest(x, yTrain, options, ["x6", "x7", "x8", "x9", "x10"], 20);
-PermutationTestResult useful = Bart.PermutationTest(x, yTrain, options, ["x4"], 20);
+PermutationTestResult useless = Bart.CovImportanceTest(x, yTrain, options, ["x6", "x7", "x8", "x9", "x10"], 20);
+PermutationTestResult useful = Bart.CovImportanceTest(x, yTrain, options, ["x4"], 20);
 Console.WriteLine($"x6 to x10: p = {useless.PValue:F3}; x4: p = {useful.PValue:F3} (the smallest possible with 20 permutations is {1.0 / 21:F3})");
 ```
 
@@ -295,18 +295,18 @@ x6 to x10: p = 0.905; x4: p = 0.048 (the smallest possible with 20 permutations 
 
 ## Cross-validation
 
-`Bart.CrossValidate` predicts every row by models that did not see it, for every combination of the values of a grid, and gives the error
+`Bart.KFoldCv` predicts every row by models that did not see it, for every combination of the values of a grid, and gives the error
 of each. Build the final model with the best settings.
 
 ```csharp
 var grid = new Grid { K = [2, 3, 5], NumTrees = [20, 50] };
-CrossValidation cv = Bart.CrossValidate(x, yTrain, options, grid, numFolds: 5);
+CrossValidation cv = Bart.KFoldCv(x, yTrain, options, grid, kFolds: 5);
 for (int g = 0; g < grid.Count; g++)
 {
     BartOptions at = grid.At(g, options);
     Console.WriteLine($"k = {at.K}, {at.NumTrees,2} trees: RMSE {cv.Errors[g]:F3}{(g == cv.Best ? "  <- best" : "")}");
 }
-using (BartModel best = BartModel.Fit(x, yTrain, grid.At(cv.Best, options)))
+using (BartModel best = Bart.BartMachine(x, yTrain, grid.At(cv.Best, options)))
 {
     Console.WriteLine(best);
 }
@@ -322,12 +322,12 @@ k = 5, 50 trees: RMSE 1.644
 BartModel[regression, 50 trees, 1000 draws, 10 features]
 ```
 
-`Bart.FitCv`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its `CvOptions` can also
+`Bart.BartMachineClassesCV`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its `CvOptions` can also
 search between the values given instead of trying them all (`Search`), and `verbose` prints what R prints:
 
 ```csharp
-var tries = new CvOptions { NumTreesCvs = [20, 50], KCvs = [2, 3], NuQCvs = [(3, 0.9)], NumFolds = 3 };
-using (CvFit<BartModel> tuned = BartModel.FitCv(x, yTrain, options, tries, verbose: true))
+var tries = new CvOptions { NumTreesCvs = [20, 50], KCvs = [2, 3], NuQCvs = [(3, 0.9)], KFolds = 3 };
+using (CvFit<BartModel> tuned = Bart.BartMachineCV(x, yTrain, options, tries, verbose: true))
 {
     Console.WriteLine($"RMSE {tuned.CvStats.Vector("oos_error")[0]:F3} with {tuned.Model.NumTrees} trees");
 }
@@ -342,21 +342,21 @@ using (CvFit<BartModel> tuned = BartModel.FitCv(x, yTrain, options, tries, verbo
 RMSE 1.622 with 50 trees
 ```
 
-For classification the Brier score chooses, as in R, unless `Loss` names another error. `Bart.SelectVariablesCv` chooses among the three rules
+For classification the Brier score chooses, as in R, unless `LossFunction` names another error. `Bart.VarSelectionByPermuteCv` chooses among the three rules
 of variable selection by cross-validation.
 
 ## Partial dependence
 
-How does the prediction depend on one predictor, averaged over the others? `PartialDependence` sets the feature to each of some values in
+How does the prediction depend on one predictor, averaged over the others? `PdPlot` sets the feature to each of some values in
 all rows and averages the predictions, once per posterior draw, so the curve comes with its uncertainty. x3 enters the simulated response as
 `20 (x3 - 0.5)^2`, a parabola with its lowest point at 0.5:
 
 ```csharp
 double[] values = [0.1, 0.3, 0.5, 0.7, 0.9];
-double[,] dependence = model.PartialDependence(x, "x3", values);
+PartialDependence dependence = model.PdPlot(x, "x3", values);
 for (int v = 0; v < values.Length; v++)
 {
-    Console.WriteLine($"x3 = {values[v]:F1}: {Bart.RowMeans(dependence)[v]:F2}");
+    Console.WriteLine($"x3 = {values[v]:F1}: {Bart.RowMeans(dependence.Averages)[v]:F2}");
 }
 ```
 
@@ -377,9 +377,9 @@ license) and `System.Drawing` take; all of them also read the PNG. This package 
 
 ```csharp
 string folder = Directory.CreateTempSubdirectory("bartmachine-guide").FullName;
-using (Figure fit = Plots.YVsYhat(model, x, yTrain, IntervalKind.Prediction))
-using (Figure curve = Plots.PartialDependence(values, dependence, "x3", classification: false))
-using (Figure trace = Plots.Sigsqs(model))
+using (Figure fit = Plots.PlotYVsYhat(model, x, yTrain, IntervalKind.Prediction))
+using (Figure curve = dependence.Figure!)
+using (Figure trace = Plots.PlotConvergenceDiagnostics(model, "sigsqs").Sigsqs!)
 using (Figure rules = Plots.VariableSelection(selection))
 {
     fit.SavePng(Path.Combine(folder, "fit.png"), 800, 600);
@@ -396,21 +396,22 @@ Console.WriteLine(string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFi
 fit.png, x3.png
 ```
 
-`Plots` has the residual plots (`ResidualsQq`, `ResidualsVs`; `CheckAssumptionErrorNormality` and `CheckAssumptionHomoskedasticity` make them too), the plots of the sampler (`Sigsqs`, `Acceptance`, `TreeNumNodes`, `TreeDepths`), `YVsYhat`,
-`SigsqHistogram`, `VariableImportance`, `Interactions`, `PartialDependence`, `RmseByNumTrees`, `PermutationTest` and `VariableSelection`.
+`Plots` has the residual plots (`ResidualsQq`, `ResidualsVs`; `CheckAssumptionErrorNormality` and `CheckAssumptionHomoskedasticity` make them too), the four
+plots of the sampler (`PlotConvergenceDiagnostics`: `Sigsqs`, `MhAcceptance`, `NumNodes`, `TreeDepths`), `PlotYVsYhat`, `SigsqHistogram`,
+`VariableImportance`, `Interactions`, `RmseByNumTrees`, `PermutationTest` and `VariableSelection`; `PdPlot` of a model makes its own.
 
 ## Saving a model, and sharing it with other languages
 
-`Save` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, Java, PHP, Swift,
+`BartMachineSave` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, Java, PHP, Swift,
 ...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the names
-of the classes of a classification model either: keep `Labels`, and give them to `Load`. The record of the sampler, which `Plots.Sigsqs` and
-`Plots.Acceptance` draw, is not in the file. `Save(file, 1)` and `ToBytes(1)` write version 1 of the file, the layout of bartMachine 2.2,
+of the classes of a classification model either: keep `Labels`, and give them to `Bart.BartMachineLoad`. The record of the sampler, of which
+`Plots.PlotConvergenceDiagnostics` draws sigma^2 and the acceptance, is not in the file. `BartMachineSave(file, 1)` and `ToBytes(1)` write version 1 of the file, the layout of bartMachine 2.2,
 for programs that read only that; every version of the engine reads both.
 
 ```csharp
 string file = Path.Combine(folder, "model.bart");
-model.Save(file);
-using (BartModel loaded = BartModel.Load(file))
+model.BartMachineSave(file);
+using (BartModel loaded = (BartModel)Bart.BartMachineLoad(file))
 {
     Console.WriteLine($"{new FileInfo(file).Length} bytes; the same predictions: {loaded.Predict(xNew).SequenceEqual(predicted)}");
 }
@@ -418,7 +419,7 @@ byte[] bytes = classifier.ToBytes();
 using (BartModel loaded = BartModel.FromBytes(bytes))
 using (BartModel named = BartModel.FromBytes(bytes, new ClassLabels("low", "high")))
 {
-    Console.WriteLine($"{(loaded.Labels == null ? "no labels" : "labels")} -> {named.Classify(xNew)[0]}");
+    Console.WriteLine($"{(loaded.Labels == null ? "no labels" : "labels")} -> {named.PredictClass(xNew)[0]}");
 }
 ```
 
@@ -430,12 +431,12 @@ no labels -> low
 ## The models built on the fits: causal effects, survival, recurrent events, hurdle
 
 `WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `FitCausal`,
-`FitSurvival`, `FitCompetingRisks`, `FitRecurrent` and `FitHurdle`. Each takes the covariates as `BartData`, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`:
+`Bart.BartMachineCausal`, `BartMachineSurvival`, `BartMachineCompetingRisks`, `BartMachineRecurrent` and `BartMachineHurdle`. Each takes the covariates as `BartData`, its responses, the
 `BartOptions` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
 model, ...; the defaults are the engine's), and the threads, progress and cancellation of a plain fit. Results are `NamedArrays`, a
-read-only dictionary of arrays by R's names, with `Vector`, `Matrix` and `Scalar`; `bart.h` lists every name. `Summary()` is what R's
-`print()` and `$estimates` show and `SummaryText()` the text of R's `print()`, line for line; `FitResults()` is what only fitting gives. Predictions take the model's `ConfLevel` unless given another.
+read-only dictionary of arrays by R's names, with `Vector`, `Matrix` and `Scalar`; `bart.h` lists every name. `SummaryValues()` is what R's
+`print()` and `$estimates` show and `Summary()` the text of R's `print()`, line for line; `FitResults()` is what only fitting gives. Predictions take the model's `ConfLevel` unless given another.
 
 A causal model of a treatment `z` that helps more when `w1` is large:
 
@@ -452,16 +453,16 @@ for (int i = 0; i < nc; i++)
 }
 var w = new BartData { { "w1", w1 }, { "w2", w2 } };
 var small = new BartOptions { NumTrees = 50, NumChains = 2, Seed = 7 };
-WrapperModel causal = WrapperModel.FitCausal(w, z, outcome, small, numThreads: 2);
+WrapperModel causal = Bart.BartMachineCausal(w, z, outcome, small, numThreads: 2);
 Console.WriteLine(causal);
-double[,] estimates = causal.Summary().Matrix("estimates"); // ATE, ATT, ATC by mean, sd, lower, upper
+double[,] estimates = causal.SummaryValues().Matrix("estimates"); // ATE, ATT, ATC by mean, sd, lower, upper
 string[] effectNames = ["ATE", "ATT", "ATC"];
 for (int i = 0; i < 3; i++)
 {
     Console.WriteLine($"{effectNames[i]} {estimates[i, 0]:F3} [{estimates[i, 2]:F3}, {estimates[i, 3]:F3}]");
 }
 var two = new BartData { { "w1", new[] { 0.1, 0.9 } }, { "w2", new[] { 0.5, 0.5 } } };
-double[] cate = causal.CausalEffects(two, numThreads: 2).Vector("cate_mean");
+double[] cate = causal.PredictCausal(two, numThreads: 2).Vector("cate_mean");
 Console.WriteLine($"CATE at w1 = 0.1 and 0.9: {cate[0]:F3} {cate[1]:F3}");
 ```
 
@@ -473,8 +474,8 @@ ATC 1.460 [1.382, 1.536]
 CATE at w1 = 0.1 and 0.9: 1.091 1.951
 ```
 
-A survival model on a grid of 10 times; `EventCurves` gives the curves, the restricted mean survival time and the median survival time
-(infinite where a curve stays above 1/2), and `HazardRatio` compares the hazards of two sets of rows:
+A survival model on a grid of 10 times; `PredictSurvival` gives the curves, the restricted mean survival time and the median survival time
+(infinite where a curve stays above 1/2), and `BartMachineHazardRatio` compares the hazards of two sets of rows:
 
 ```csharp
 double[] time = new double[nc];
@@ -484,9 +485,9 @@ for (int i = 0; i < nc; i++)
     time[i] = -Math.Log(causalRandom.NextDouble()) / Math.Exp(w1[i]) + 0.01;
     events[i] = causalRandom.NextDouble() < 0.7 ? 1 : 0;
 }
-using (WrapperModel survival = WrapperModel.FitSurvival(w, time, events, small, new WrapperOptions { NumTimePoints = 10 }, numThreads: 2))
+using (WrapperModel survival = Bart.BartMachineSurvival(w, time, events, small, new WrapperOptions { NumTimePoints = 10 }, numThreads: 2))
 {
-    NamedArrays curves = survival.EventCurves(two, numThreads: 2);
+    NamedArrays curves = survival.PredictSurvival(two, numThreads: 2);
     Console.WriteLine($"{curves.Count} results, such as {string.Join(", ", curves.Keys.Take(4))}");
     double[,] s = curves.Matrix("survival_mean"); // times x rows
     int last = s.GetLength(0) - 1;
@@ -494,7 +495,7 @@ using (WrapperModel survival = WrapperModel.FitSurvival(w, time, events, small, 
     Console.WriteLine($"S(t) at the last of {last + 1} times: {s[last, 0]:F3} and {s[last, 1]:F3}; RMST {rmst[0]:F3} and {rmst[1]:F3}");
     var high = new BartData { { "w1", new[] { 0.9 } }, { "w2", new[] { 0.5 } } };
     var low = new BartData { { "w1", new[] { 0.1 } }, { "w2", new[] { 0.5 } } };
-    double[] ratio = survival.HazardRatio(high, low, numThreads: 2).Vector("mean");
+    double[] ratio = survival.BartMachineHazardRatio(high, low, numThreads: 2).Vector("mean");
     Console.WriteLine($"hazard ratio of w1 = 0.9 to 0.1, over all times: {ratio[^1]:F3}");
 }
 ```
@@ -505,15 +506,15 @@ S(t) at the last of 10 times: 0.155 and 0.022; RMST 2.064 and 0.707
 hazard ratio of w1 = 0.9 to 0.1, over all times: 2.071
 ```
 
-`FitRecurrent` takes the event times of every subject as a list of lists, `FitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
-`FitHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
-other package read. `Bart.Load` reads a file of any kind and returns an `ISavedModel`: a `BartModel` or a `WrapperModel`.
+`BartMachineRecurrent` takes the event times of every subject as a list of lists, `BartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring), and
+`BartMachineHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
+other package read. `Bart.BartMachineLoad` reads a file of any kind and returns an `ISavedModel`, one of the five classes of models.
 
 ```csharp
 string causalFile = Path.Combine(folder, "causal.bart");
-causal.Save(causalFile);
+causal.BartMachineSave(causalFile);
 causal.Dispose();
-using (ISavedModel saved = Bart.Load(causalFile))
+using (ISavedModel saved = Bart.BartMachineLoad(causalFile))
 {
     switch (saved)
     {
@@ -522,7 +523,7 @@ using (ISavedModel saved = Bart.Load(causalFile))
             break;
         case WrapperModel loaded:
             Console.WriteLine($"{Bart.KindName(loaded.Kind)}, forests {string.Join(", ", loaded.Roles)}, fit results after loading: {loaded.FitResults().Count}");
-            Console.WriteLine($"CATE at w1 = 0.9 again: {loaded.CausalEffects(two, numThreads: 2).Vector("cate_mean")[1]:F3}");
+            Console.WriteLine($"CATE at w1 = 0.9 again: {loaded.PredictCausal(two, numThreads: 2).Vector("cate_mean")[1]:F3}");
             break;
     }
 }
@@ -536,20 +537,20 @@ CATE at w1 = 0.9 again: 1.951
 ## Three or more classes
 
 A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
-`Bart.Fit` makes one, and so does `MulticlassModel.Fit`, which also takes a `MulticlassOptions` (the method: `ProbitIndependent`, R's
+`Bart.BartMachineClasses` makes one, and so does `Bart.BartMachineMulticlass`, which also takes a `MulticlassOptions` (the method: `ProbitIndependent`, R's
 default, `Sequential` or `Probit`, and its settings). The file of such a model holds its class labels.
 
 ```csharp
 string[] labels = w1.Zip(w2, (a, b) => a + 0.5 * b < 0.5 ? "low" : a + 0.5 * b < 0.9 ? "mid" : "high").ToArray();
-using (ISavedModel fitted = Bart.Fit(w, Response.Classes(labels), small, numThreads: 2))
+using (ISavedModel fitted = Bart.BartMachineClasses(w, Response.Classes(labels), small, numThreads: 2))
 {
     var multi = (MulticlassModel)fitted;
     Console.WriteLine($"{multi.Method}, classes {string.Join(", ", multi.ClassLabels)}");
-    double[,] probs = multi.Probabilities(two, numThreads: 2); // a row per row, a column per class
-    Console.WriteLine($"P(high | w1 = 0.9) = {probs[1, 0]:F3}; classes of the two rows: {string.Join(", ", multi.Classify(two))}");
+    double[,] probs = multi.Predict(two, numThreads: 2); // a row per row, a column per class
+    Console.WriteLine($"P(high | w1 = 0.9) = {probs[1, 0]:F3}; classes of the two rows: {string.Join(", ", multi.PredictClass(two))}");
     Console.WriteLine($"in-sample misclassified: {multi.FitResults().Scalar("misclassified"):F3}");
-    multi.Save(Path.Combine(folder, "multi.bart"));
-    using var loaded = (MulticlassModel)Bart.Load(Path.Combine(folder, "multi.bart"));
+    multi.BartMachineSave(Path.Combine(folder, "multi.bart"));
+    using var loaded = (MulticlassModel)Bart.BartMachineLoad(Path.Combine(folder, "multi.bart"));
     Console.WriteLine(string.Join(", ", loaded.ClassLabels));
 }
 ```
@@ -574,16 +575,16 @@ high, low, mid
 ```csharp
 using var stop = new CancellationTokenSource();
 var shares = new List<double>();
-Task<BartModel> fitting = BartModel.FitAsync(x, yTrain, options, numThreads: 4, new Progress<double>(shares.Add), stop.Token);
+Task<BartModel> fitting = Bart.BartMachineAsync(x, yTrain, options, numThreads: 4, new Progress<double>(shares.Add), stop.Token);
 using (BartModel four = await fitting)
-using (BartModel one = BartModel.Fit(x, yTrain, options, numThreads: 1))
+using (BartModel one = Bart.BartMachine(x, yTrain, options, numThreads: 1))
 {
     Console.WriteLine($"1 and 4 threads give the same model: {one.ToBytes().SequenceEqual(four.ToBytes())}");
 }
 stop.Cancel();
 try
 {
-    await BartModel.FitAsync(x, yTrain, options, cancellationToken: stop.Token);
+    await Bart.BartMachineAsync(x, yTrain, options, cancellationToken: stop.Token);
 }
 catch (OperationCanceledException)
 {

@@ -59,10 +59,13 @@ end
         @test occursin("Assessment of Heteroskedasticity", panel["title"]) == (label !== nothing) && (label === nothing || panel["x_label"] == label)
         @test without.figure === nothing && isequal(without.table, drawn.table) && without.residuals == drawn.residuals
     end
-    # as in R, they are of the residuals of the model itself, also if those of the tests are out of fold
+    # as in R, they are of the residuals that were tested
     points(r) = argmax(layer -> length(layer["y"]), filter(layer -> haskey(layer, "y"), description(r.figure)["panels"][1]["layers"]))
     inside, folds = variance(), variance(; residuals = :out_of_fold, k_folds = 3)
-    @test points(folds)["y"] == inside.residuals != folds.residuals && near(points(folds)["x"], points(inside)["x"])
+    against_y = variance(; residuals = :out_of_fold, k_folds = 3, hetero_plot = :ys)
+    @test points(inside)["y"] == inside.residuals && points(inside)["x"] == inside.fitted
+    @test points(folds)["y"] == folds.residuals != inside.residuals && points(folds)["x"] == folds.fitted
+    @test points(against_y)["y"] == folds.residuals && near(points(against_y)["x"], y)
     @test !haskey(check_assumption_independence(model; order = y, tests = :ljung_box), :figure)
     @test occursin("hetero_plot", message(() -> variance(; hetero_plot = :x)))
     @test !any(isdefined.(Ref(BartMachine), (:check_homoskedasticity, :check_independence, :check_error_normality)))
@@ -78,7 +81,7 @@ end
     @test occursin("loaded model", message(() -> check_assumption_error_normality(loaded)))
 
     gaps = reference_data("classification")[1]
-    missing_model = fit(BartModel, gaps, want["y_missing"]; num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 12,
+    missing_model = bart_machine(gaps, want["y_missing"]; num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 12,
         use_missing_data = true, missing_indicators = true, num_threads = 2)
     same_check("homoskedasticity_missing", check_assumption_homoskedasticity(missing_model, gaps; num_permutations = 19, num_trees = 5, seed = 3))
 end
@@ -120,14 +123,14 @@ end
     for name in ("interval", "ordinal_cloglog")
         @test rstrip(printed(() -> fit_extended_reference(name; verbose = true))[1], '\n') == rstrip(CHECK_TEXTS[name], '\n')
     end
-    said, _ = printed(() -> fit_extended(EX.X, Int.(EX.event); EX_OPTIONS..., num_trees = 7, random_intercepts = "g", dispersed_starts = true, thin = 2, num_cuts = 20,
+    said, _ = printed(() -> bart_machine_extended(EX.X, Int.(EX.event); EX_OPTIONS..., num_trees = 7, random_intercepts = "g", dispersed_starts = true, thin = 2, num_cuts = 20,
         sig_sq_est = 2.0, use_missing_data = true, missing_indicators = true, verbose = true))
     @test rstrip(said, '\n') == rstrip(CHECK_TEXTS["mixed_options"], '\n')
 end
 
 @testset "tidy and augment of a causal forest" begin
     want = Dict(reference_lines("extended", "bcf.txt"))
-    model = fit_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 5, EX_OPTIONS..., num_threads = 2)
+    model = bart_machine_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 5, EX_OPTIONS..., num_threads = 2)
     for t in (tidy(model), tidy(model; conf_level = 0.95))
         @test [t.estimate; t.std_error; t.conf_low; t.conf_high] == want["causal.estimates"] && t.n == want["causal.num_averaged"]
     end
@@ -138,9 +141,9 @@ end
     @test_throws ArgumentError tidy(loaded)
     @test_throws ArgumentError augment(loaded, EX.X, EX.treatment)
     # with units flagged and left out of the averages, where the ATE is not the mean effect over all units
-    some = fit_bcf(EX.X, EX.treatment, EX.y; propensity_scores = 0.3 .+ 0.4 .* EX.X.x1, num_effect_trees = 5, exclude_flagged = true, overlap_cut = 0.1,
+    some = bart_machine_bcf(EX.X, EX.treatment, EX.y; propensity = 0.3 .+ 0.4 .* EX.X.x1, num_effect_trees = 5, exclude_flagged = true, overlap_cut = 0.1,
         EX_OPTIONS..., num_threads = 2)
-    @test vec(model_summary(some).num_flagged) == CHECKS["causal"]["forest.num_flagged"]
+    @test vec(summary_values(some).num_flagged) == CHECKS["causal"]["forest.num_flagged"]
     for (name, t) in (("forest", tidy(some)), ("forest", tidy(some; conf_level = 0.95)), ("forest_80", tidy(some; conf_level = 0.8)))
         for (column, r_name) in (:estimate => "estimate", :std_error => "std.error", :conf_low => "conf.low", :conf_high => "conf.high", :n => "n")
             @test t[column] == CHECKS["causal"]["$name.$r_name"]
@@ -150,10 +153,10 @@ end
 
 @testset "the defaults of the replicated models are R's" begin
     X, y, o = EX.X, EX.y, (; num_burn_in = 5, num_samples = 10, num_chains = 1, seed = 1)
-    @test replicate_inclusion(X, y; o...).shares == replicate_inclusion(X, y; num_trees = 20, num_replicates = 5, o...).shares
-    @test isequal(replicate_interactions(X, y; o...).mean, replicate_interactions(X, y; num_trees = 20, num_replicates = 5, o...).mean)
+    @test investigate_var_importance(X, y; o...).shares == investigate_var_importance(X, y; num_trees = 20, num_replicates = 5, o...).shares
+    @test isequal(interaction_investigator(X, y; o...).mean, interaction_investigator(X, y; num_trees = 20, num_replicates = 5, o...).mean)
     r = rmse_by_num_trees(X, y; o...)
-    @test r.rmse == rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates = 4, holdout_share = 0.3, o...).rmse
+    @test r.rmse == rmse_by_num_trees(X, y; num_trees = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates = 4, holdout_share = 0.3, o...).rmse
     @test size(r.rmse) == (4, 9) && !r.in_sample
 end
 
@@ -161,7 +164,7 @@ end
     d = read_columns("multiclass", "data.csv")[2]
     X = (x1 = numbers(d["x1"]), x2 = numbers(d["x2"]), g = d["g"])
     for (method, extra) in (:sequential => (; class_order = ["lo", "mid", "hi"]), :probit_independent => (;), :probit => (; reference_class = "lo"))
-        r = summary_values(fit(BartMulticlassModel, X, d["y"]; method, EX_OPTIONS..., num_threads = 2, extra...))
+        r = summary_values(bart_machine_multiclass(X, d["y"]; multiclass_method = method, EX_OPTIONS..., num_threads = 2, extra...))
         same_list("multiclass", "summary_$method", r)
         @test r.multiclass_method === method && r.classes == ["hi", "lo", "mid"]
     end
@@ -172,33 +175,35 @@ end
     X = (x1 = numbers(d["x1"]), x2 = numbers(d["x2"]), g = d["g"])
     for (method, extra, forests) in ((:sequential, (; class_order = ["lo", "mid", "hi"]), ["lo vs later", "mid vs later"]),
             (:probit_independent, (;), ["hi", "lo", "mid"]), (:probit, (; reference_class = "lo"), ["hi", "mid"]))
-        options = (; method, EX_OPTIONS..., num_threads = 2, extra...)
-        model = fit(BartMulticlassModel, X, d["y"]; options...)
-        for m in (model, BartMulticlassModel(bytes(model))), (name, count_trees) in ("importance" => false, "importance_trees" => true)
-            r = var_importance(m; count_trees)
+        options = (; multiclass_method = method, EX_OPTIONS..., num_threads = 2, extra...)
+        model = bart_machine_multiclass(X, d["y"]; options...)
+        for m in (model, BartMulticlassModel(bytes(model))), (name, type) in ("importance" => :splits, "importance_trees" => :trees)
+            r = investigate_var_importance(m; type)
             order = sortperm(r.mean; rev = true, alg = MergeSort)
             @test order .- 1 == want["$(name)_$method.term"] && r.forests == forests && r.features == feature_names(model)
             @test r.mean[order] == want["$(name)_$method.mean"] && vec(r.by_forest[:, order]) == want["$(name)_$method.by_forest"]
         end
-        @test occursin("average over the forests", description(plot_var_importance(var_importance(model); num_plot = 2))["panels"][1]["y_label"])
+        @test occursin("average over the forests", description(plot_var_importance(investigate_var_importance(model); num_var_plot = 2))["panels"][1]["y_label"])
         values = want["pd_$method.values"]
-        draws = partial_dependence(model, X, :x1, values)
+        shown = pd_plot(model, X, :x1, values; conf_level = 0.9)
+        draws = shown.averages
+        @test pd_plot(model, X, :x1, values; plot = false).figure === nothing
         @test size(draws) == (3, num_samples(model), 3) && vec(draws) == want["pd_$method.draws"]
-        @test [p["title"] for p in description(plot_partial_dependence(values, draws, "x1"; classes = class_names(model), conf_level = 0.9))["panels"]] == class_names(model)
-        @test occursin("feature", message(() -> partial_dependence(model, X, "nope", values)))
-        for (name, columns, title) in (("test_g", "g", "covariate(s): g (multiclass)"), ("test_all", String[], "omnibus test for covariate importance (multiclass)"))
+        @test [p["title"] for p in description(shown.figure)["panels"]] == class_names(model)
+        @test occursin("feature", message(() -> pd_plot(model, X, "nope", values)))
+        for (name, covariates, title) in (("test_g", "g", "covariate(s): g (multiclass)"), ("test_all", String[], "omnibus test for covariate importance (multiclass)"))
             for num_threads in (1, 2)
-                t = permutation_test(X, d["y"]; columns, num_permutations = 7, options..., num_threads)
+                t = cov_importance_test(X, d["y"]; covariates, num_permutations = 7, options..., num_threads)
                 @test t.fit == only(want["$(name)_$method.fit"]) && t.p_value == only(want["$(name)_$method.p_value"])
                 @test t.permuted_fits == want["$(name)_$method.permuted_fits"] && occursin(title, description(plot_permutation_test(t))["panels"][1]["title"])
             end
         end
-        @test occursin("stop_alpha", message(() -> permutation_test(X, d["y"]; columns = "g", stop_alpha = 0.1, options...)))
+        @test occursin("stop_alpha", message(() -> cov_importance_test(X, d["y"]; covariates = "g", stop_alpha = 0.1, options...)))
     end
 end
 
-@testset "tidy and augment of a causal model, messages of a causal forest, build_info" begin
-    model = load_model(joinpath(REFERENCE, "wrappers", "causal.bart"))
+@testset "tidy and augment of a causal model, messages of a causal forest, bart_machine_build_info" begin
+    model = bart_machine_load(joinpath(REFERENCE, "wrappers", "causal.bart"))
     for (name, t) in ("tidy" => tidy(model), "tidy_80" => tidy(model; conf_level = 0.8))
         @test t.term == ["ATE", "ATT", "ATC"] && t.n == CHECKS["causal"]["$name.n"]
         for (column, r_name) in (:estimate => "estimate", :std_error => "std.error", :conf_low => "conf.low", :conf_high => "conf.high")
@@ -207,15 +212,15 @@ end
     end
     @test_throws ArgumentError augment(model, EX.X, EX.treatment)
     small = (num_trees = 5, num_burn_in = 5, num_samples = 10, num_chains = 1, seed = 7)
-    fitted = fit_causal(EX.X, EX.treatment, EX.y; small...)
+    fitted = bart_machine_causal(EX.X, EX.treatment, EX.y; small...)
     a, r = augment(fitted, EX.X, EX.treatment), fit_results(fitted)
     @test keys(a)[1:5] == (:x1, :x2, :g, :treatment, :fitted) && a.cate == vec(r.cate_mean)
     @test all(a.fitted[i] == (EX.treatment[i] == 1 ? r.mu_1[i] : r.mu_0[i]) for i in eachindex(a.fitted))
-    said, _ = printed(() -> fit_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 2, verbose = true, small...))
+    said, _ = printed(() -> bart_machine_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 2, verbose = true, small...))
     @test rstrip(said, '\n') == rstrip(CHECK_TEXTS["bcf"], '\n')
-    said, _ = printed(() -> fit_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 2, propensity_scores = fill(0.5, length(EX.y)), verbose = true, small...))
+    said, _ = printed(() -> bart_machine_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 2, propensity = fill(0.5, length(EX.y)), verbose = true, small...))
     @test said == ""
-    @test printed(() -> fit_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 2, small...))[1] == ""
-    info = build_info()
+    @test printed(() -> bart_machine_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 2, small...))[1] == ""
+    info = bart_machine_build_info()
     @test keys(info) == (:version, :compiler, :openmp, :kernels, :fast_math) && info.version == engine_version() && info.fast_math === false
 end

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine;
 
-/** The result of MulticlassModel::variableImportance(): how much the forests of a multiclass model use each feature. */
+/** The result of MulticlassModel::investigateVarImportance(): how much the forests of a multiclass model use each feature. */
 final class MulticlassImportance
 {
     /**

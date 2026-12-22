@@ -37,12 +37,12 @@ final class ErrorsTest extends TestCase
     {
         $r = new Reference('regression');
         $options = new Options(numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 1, seed: 1);
-        $cv = Bart::crossValidate($r->data, $r->response, $options, ['numTrees' => [10, 20]], 3, 1);
+        $cv = Bart::kFoldCv($r->data, $r->response, $options, ['numTrees' => [10, 20]], 3, 1);
         foreach ([0, 1] as $g) {
             self::assertSame(Bart::regressionErrors($r->response->values, $cv->predictions->column($g))->rmse, $cv->errors[$g]);
         }
         $c = new Reference('classification');
-        $ccv = Bart::crossValidate($c->data, $c->response, $c->options->with(numChains: 1), ['numTrees' => [10]], 3, 1);
+        $ccv = Bart::kFoldCv($c->data, $c->response, $c->options->with(numChains: 1), ['numTrees' => [10]], 3, 1);
         $e = Bart::classificationErrors($c->response->values, $ccv->predictions->column(0));
         self::assertSame([$e->brier, $e->logLoss], [$ccv->oosError[0], $ccv->logLoss[0]]);
     }

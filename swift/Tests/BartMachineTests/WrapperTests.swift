@@ -81,27 +81,27 @@ final class WrapperTests: XCTestCase {
         let n = r.rows, x = try r.table(0..<n)
         let codes = { (name: String) in self.r.columns[name]!.map { Int($0)! } }
         switch kind {
-        case "causal": return try .fitCausal(x, treatment: r.numbers("treatment", 0..<n), y: r.numbers("y", 0..<n), options: options, wrapperOptions: w, run: run)
-        case "survival": return try .fitSurvival(x, time: r.numbers("time", 0..<n), event: codes("event"), options: options, wrapperOptions: w, run: run)
+        case "causal": return try Bart.bartMachineCausal(x, treatment: r.numbers("treatment", 0..<n), y: r.numbers("y", 0..<n), options: options, wrapperOptions: w, run: run)
+        case "survival": return try Bart.bartMachineSurvival(x, time: r.numbers("time", 0..<n), event: codes("event"), options: options, wrapperOptions: w, run: run)
         case "competing_risks":
-            return try .fitCompetingRisks(x, time: r.numbers("time", 0..<n), event: codes("cause"), options: options, wrapperOptions: w, run: run)
+            return try Bart.bartMachineCompetingRisks(x, time: r.numbers("time", 0..<n), event: codes("cause"), options: options, wrapperOptions: w, run: run)
         case "recurrent":
-            return try .fitRecurrent(x, eventTimes: histories, endTime: r.numbers("end_time", 0..<n), options: options, wrapperOptions: w, run: run)
-        default: return try .fitHurdle(x, y: r.numbers("y_hurdle", 0..<n), options: options, wrapperOptions: w, run: run)
+            return try Bart.bartMachineRecurrent(x, eventTimes: histories, endTime: r.numbers("end_time", 0..<n), options: options, wrapperOptions: w, run: run)
+        default: return try Bart.bartMachineHurdle(x, y: r.numbers("y_hurdle", 0..<n), options: options, wrapperOptions: w, run: run)
         }
     }
 
     func predict(_ model: WrapperModel, threads: Int) throws -> [(String, Results)] {
         let first = try r.table(0..<10)
         switch model.kind {
-        case .causal: return [("effects", try model.causalEffects(first, confLevel: 0.95, threads: threads))]
+        case .causal: return [("effects", try model.predictCausal(first, confLevel: 0.95, threads: threads))]
         case .survival, .competingRisks:
-            return [("curves", try model.eventCurves(first, confLevel: 0.95, threads: threads)),
-                    ("hazard_ratio", try model.hazardRatio(first, try r.table(10..<20), event: 1, confLevel: 0.95, threads: threads))]
+            return [("curves", try model.predictSurvival(first, confLevel: 0.95, threads: threads)),
+                    ("hazard_ratio", try model.bartMachineHazardRatio(first, try r.table(10..<20), event: 1, confLevel: 0.95, threads: threads))]
         case .recurrent:
-            return [("recurrent", try model.recurrent(first, eventTimes: Array(histories.prefix(10)), endTime: r.numbers("end_time", 0..<10),
+            return [("recurrent", try model.predictRecurrent(first, eventTimes: Array(histories.prefix(10)), endTime: r.numbers("end_time", 0..<10),
                                                       confLevel: 0.95, threads: threads))]
-        default: return [("hurdle", try model.hurdle(first, confLevel: 0.95, threads: threads))]
+        default: return [("hurdle", try model.predictHurdle(first, confLevel: 0.95, threads: threads))]
         }
     }
 
@@ -113,7 +113,7 @@ final class WrapperTests: XCTestCase {
                 XCTAssertGreaterThan(calls, 0)
                 XCTAssertEqual(model.kind.label, kind)
                 XCTAssertEqual(try Data(contentsOf: r.directory.appendingPathComponent("\(kind).bart")), try model.serialized(), kind)
-                XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("summary_\(kind)_fit.txt"), encoding: .utf8), try model.summaryText())
+                XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("summary_\(kind)_fit.txt"), encoding: .utf8), try model.summary())
                 let fitted = try model.fitResults()
                 XCTAssertEqual(kind == "hurdle", fitted.isEmpty)
                 if kind == "causal" {
@@ -130,7 +130,7 @@ final class WrapperTests: XCTestCase {
         for kind in Self.kinds {
             let file = r.directory.appendingPathComponent("\(kind).bart")
             XCTAssertEqual(try Bart.kind(of: Data(contentsOf: file)).label, kind)
-            guard case .wrapper(let model) = try Bart.load(contentsOf: file) else { return XCTFail("not a wrapper model") }
+            guard case .wrapper(let model) = try Bart.bartMachineLoad(contentsOf: file) else { return XCTFail("not a wrapper model") }
             let expected = try r.expected("\(kind)_predictions.txt")
             for threads in [1, 4] {
                 var got: [(String, [Double])] = []
@@ -144,8 +144,8 @@ final class WrapperTests: XCTestCase {
             }
             XCTAssertEqual(try Data(contentsOf: file), try model.serialized())
             XCTAssertTrue(try model.fitResults().isEmpty)
-            XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("summary_\(kind)_loaded.txt"), encoding: .utf8), try model.summaryText())
-            XCTAssertEqual(try model.summary().scalar("conf_level"), 0.95)
+            XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("summary_\(kind)_loaded.txt"), encoding: .utf8), try model.summary())
+            XCTAssertEqual(try model.summaryValues().scalar("conf_level"), 0.95)
             XCTAssertEqual(model.confLevel, 0.95)
             XCTAssertEqual(model.trainingColumns.map(\.name), ["x1", "x2", "g"])
             XCTAssertEqual(model.featureNames, ["x1", "x2", "g_a", "g_b", "g_c"])
@@ -165,18 +165,18 @@ final class WrapperTests: XCTestCase {
     func testRefusals() throws {
         let n = r.rows
         let causal = try WrapperModel(contentsOf: r.directory.appendingPathComponent("causal.bart"))
-        assertInvalid { _ = try causal.hurdle(try r.table(0..<10)) }
-        assertInvalid { _ = try causal.eventCurves(try r.table(0..<10)) }
-        assertInvalid { _ = try causal.summary().vector("nothing") }
+        assertInvalid { _ = try causal.predictHurdle(try r.table(0..<10)) }
+        assertInvalid { _ = try causal.predictSurvival(try r.table(0..<10)) }
+        assertInvalid { _ = try causal.summaryValues().vector("nothing") }
         var without = DataTable()
         try without.append("x1", numbers: r.numbers("x1", 0..<10))
-        assertInvalid { _ = try causal.causalEffects(without) }
+        assertInvalid { _ = try causal.predictCausal(without) }
         let survival = try WrapperModel(contentsOf: r.directory.appendingPathComponent("survival.bart"))
-        assertInvalid { _ = try survival.hazardRatio(try r.table(0..<10), try r.table(10..<20), event: 3) }
+        assertInvalid { _ = try survival.bartMachineHazardRatio(try r.table(0..<10), try r.table(10..<20), event: 3) }
         let regression = try Data(contentsOf: Reference.root.appendingPathComponent("regression/model.bart"))
         assertInvalid { _ = try WrapperModel(serialized: regression) }
         assertInvalid { _ = try BartModel(serialized: Data(contentsOf: r.directory.appendingPathComponent("hurdle.bart"))) }
-        guard case .bart = try Bart.load(serialized: regression) else { return XCTFail("not a plain model") }
+        guard case .bart = try Bart.bartMachineLoad(serialized: regression) else { return XCTFail("not a plain model") }
         let hurdle = try Data(contentsOf: r.directory.appendingPathComponent("hurdle.bart"))
         assertInvalid { _ = try WrapperModel(serialized: hurdle.dropLast()) }
         var x1 = r.numbers("x1", 0..<n)
@@ -186,7 +186,7 @@ final class WrapperTests: XCTestCase {
         try missing.append("x1", numbers: x1)
         try missing.append("x2", numbers: r.numbers("x2", 0..<n))
         try missing.append("g", factor: r.columns["g"]!, levels: r.levels)
-        assertInvalid { _ = try WrapperModel.fitHurdle(missing, y: r.numbers("y_hurdle", 0..<n), options: r.options, run: RunOptions(threads: 1)) }
+        assertInvalid { _ = try Bart.bartMachineHurdle(missing, y: r.numbers("y_hurdle", 0..<n), options: r.options, run: RunOptions(threads: 1)) }
         var w = WrapperOptions()
         w.numTimePoints = 1
         assertInvalid { _ = try fit("survival", r.options, w, RunOptions(threads: 1)) }
@@ -194,18 +194,18 @@ final class WrapperTests: XCTestCase {
         w.confLevel = 2
         assertInvalid { _ = try fit("causal", r.options, w, RunOptions(threads: 1)) }
         assertInvalid {
-            _ = try WrapperModel.fitCausal(try r.table(0..<n), treatment: r.numbers("treatment", 0..<n), y: r.numbers("y", 0..<n), options: r.options,
+            _ = try Bart.bartMachineCausal(try r.table(0..<n), treatment: r.numbers("treatment", 0..<n), y: r.numbers("y", 0..<n), options: r.options,
                                            wrapperOptions: WrapperOptions(), run: RunOptions(threads: 1), propensityCode: 7)
         }
         var bad = r.options
         bad.numTrees = 0
         assertInvalid { _ = try fit("hurdle", bad, WrapperOptions(), RunOptions(threads: 1)) }
         assertInvalid {
-            _ = try WrapperModel.fitSurvival(try r.table(0..<n), time: r.numbers("time", 0..<n), event: r.columns["cause"]!.map { Int($0)! },
+            _ = try Bart.bartMachineSurvival(try r.table(0..<n), time: r.numbers("time", 0..<n), event: r.columns["cause"]!.map { Int($0)! },
                                              options: r.options)
         }
         assertInvalid {
-            _ = try WrapperModel.fitCompetingRisks(try r.table(0..<n), time: r.numbers("time", 0..<n), event: r.columns["event"]!.map { Int($0)! },
+            _ = try Bart.bartMachineCompetingRisks(try r.table(0..<n), time: r.numbers("time", 0..<n), event: r.columns["event"]!.map { Int($0)! },
                                                    options: r.options)
         }
         XCTAssertThrowsError(try fit("hurdle", r.options, WrapperOptions(), RunOptions(threads: 1, progress: { _ in false }))) { error in
@@ -233,23 +233,23 @@ final class WrapperTests: XCTestCase {
         w = WrapperOptions(); w.propensityScores = scores
         let given = try fit("causal", r.options, w, one)
         XCTAssertEqual(given.roles, ["outcome"])
-        XCTAssertEqual(try given.causalEffects(try r.table(0..<10), propensityScores: Array(scores.prefix(10))).vector("cate_mean").count, 10)
+        XCTAssertEqual(try given.predictCausal(try r.table(0..<10), newPropensity: Array(scores.prefix(10))).vector("cate_mean").count, 10)
         var constrained = r.options
         constrained.interactionConstraints = [["x1", "treatment"], ["x2", "g"]]
         XCTAssertNotEqual(reference, try fit("causal", constrained, WrapperOptions(), one).serialized())
         w = WrapperOptions(); w.binary = true; w.eventLevel = "high"
-        let binary = try WrapperModel.fitCausal(try r.table(0..<n), treatment: r.numbers("treatment", 0..<n), y: r.numbers("y", 0..<n).map { $0 > 1 ? 1 : 0 },
+        let binary = try Bart.bartMachineCausal(try r.table(0..<n), treatment: r.numbers("treatment", 0..<n), y: r.numbers("y", 0..<n).map { $0 > 1 ? 1 : 0 },
                                                 options: r.options, wrapperOptions: w, run: one)
         XCTAssertEqual(binary.eventLevel, "high")
         w = WrapperOptions(); w.logTransform = false
         let model = try fit("hurdle", r.options, w, one)
         XCTAssertNotEqual(try fit("hurdle", r.options, WrapperOptions(), one).serialized(), try model.serialized())
-        let draws = try model.hurdle(try r.table(0..<10), confLevel: 0.9, seed: 3, keepDraws: true, threads: 1)
+        let draws = try model.predictHurdle(try r.table(0..<10), confLevel: 0.9, seed: 3, keepDraws: true, threads: 1)
         XCTAssertEqual(draws["predictive_draws"]?.dims, [10, 100])
         XCTAssertEqual(try draws.vector("predictive_draws"),
-                       try model.hurdle(try r.table(0..<10), confLevel: 0.9, seed: 3, keepDraws: true, threads: 4).vector("predictive_draws"))
+                       try model.predictHurdle(try r.table(0..<10), confLevel: 0.9, seed: 3, keepDraws: true, threads: 4).vector("predictive_draws"))
         w = WrapperOptions(); w.numTimePoints = 5
-        XCTAssertEqual(try fit("survival", r.options, w, one).summary().vector("times").count, 5)
+        XCTAssertEqual(try fit("survival", r.options, w, one).summaryValues().vector("times").count, 5)
     }
 
     func testVersion1Files() throws {
@@ -260,11 +260,11 @@ final class WrapperTests: XCTestCase {
             XCTAssertEqual(v1, try model.serialized(version: 1))
             XCTAssertEqual(try Data(contentsOf: ref.directory.appendingPathComponent("model.bart")), try model.serialized(version: 2))
             XCTAssertThrowsError(try model.serialized(version: 3))
-            guard case .bart(let loaded) = try Bart.load(serialized: v1) else { return XCTFail("not a plain model") }
+            guard case .bart(let loaded) = try Bart.bartMachineLoad(serialized: v1) else { return XCTFail("not a plain model") }
             XCTAssertEqual(loaded.kind, name == "regression" ? .regression : .classification)
             XCTAssertEqual(try loaded.predict(ref.data, threads: 1), try ref.column("predictions.csv", "mean"))
-            XCTAssertEqual(try loaded.credibleIntervals(ref.data, threads: 4).lower, try ref.column("predictions.csv", "credible_lower"))
-            XCTAssertEqual(try loaded.posterior(ref.data, threads: 1).row(0), try ref.column("posterior_row1.csv", "draw"))
+            XCTAssertEqual(try loaded.calcCredibleIntervals(ref.data, threads: 4).lower, try ref.column("predictions.csv", "credible_lower"))
+            XCTAssertEqual(try loaded.bartMachineGetPosterior(ref.data, threads: 1).row(0), try ref.column("posterior_row1.csv", "draw"))
             XCTAssertEqual(try Data(contentsOf: ref.directory.appendingPathComponent("model.bart")), try loaded.serialized())
         }
     }
@@ -279,9 +279,9 @@ final class MulticlassTests: XCTestCase {
     func options(_ method: String) -> MulticlassOptions {
         var m = MulticlassOptions()
         switch method {
-        case "sequential": (m.method, m.classOrder) = (.sequential, ["lo", "mid", "hi"])
-        case "probit": (m.method, m.referenceClass) = (.probit, "lo")
-        default: m.method = .probitIndependent
+        case "sequential": (m.multiclassMethod, m.classOrder) = (.sequential, ["lo", "mid", "hi"])
+        case "probit": (m.multiclassMethod, m.referenceClass) = (.probit, "lo")
+        default: m.multiclassMethod = .probitIndependent
         }
         return m
     }
@@ -291,7 +291,7 @@ final class MulticlassTests: XCTestCase {
             let expected = Dictionary(uniqueKeysWithValues: try r.expected("\(method)_predictions.txt"))
             for threads in [1, 4] {
                 var calls = 0
-                let model = try MulticlassModel.fit(try r.table(0..<r.rows), try Response.classes(y), options: r.options, multiclassOptions: options(method),
+                let model = try Bart.bartMachineMulticlass(try r.table(0..<r.rows), try Response.classes(y), options: r.options, multiclassOptions: options(method),
                                                     run: RunOptions(threads: threads, progress: { _ in calls += 1; return true }))
                 XCTAssertGreaterThan(calls, 0)
                 XCTAssertEqual(try Data(contentsOf: r.directory.appendingPathComponent("\(method).bart")), try model.serialized(), method)
@@ -315,15 +315,15 @@ final class MulticlassTests: XCTestCase {
         for method in Self.methods {
             let file = r.directory.appendingPathComponent("\(method).bart")
             XCTAssertEqual(try Bart.kind(of: Data(contentsOf: file)).label, "multiclass_\(method)")
-            guard case .multiclass(let model) = try Bart.load(contentsOf: file) else { return XCTFail("not a multiclass model") }
+            guard case .multiclass(let model) = try Bart.bartMachineLoad(contentsOf: file) else { return XCTFail("not a multiclass model") }
             XCTAssertEqual(model.classLabels, ["hi", "lo", "mid"])
             let expected = Dictionary(uniqueKeysWithValues: try r.expected("\(method)_predictions.txt"))
             let first = try r.table(0..<10)
             for threads in [1, 4] {
-                XCTAssertEqual(try model.probabilities(first, threads: threads).values, expected["probabilities.mean"])
-                let draws = try model.probabilityDraws(first, threads: threads)
+                XCTAssertEqual(try model.predict(first, threads: threads).values, expected["probabilities.mean"])
+                let draws = try model.bartMachineGetPosterior(first, threads: threads)
                 XCTAssertEqual(model.classLabels.flatMap { draws[$0]!.values }, expected["probabilities.draws"])
-                let intervals = try model.credibleIntervals(first, confLevel: 0.95, threads: threads)
+                let intervals = try model.calcCredibleIntervals(first, confLevel: 0.95, threads: threads)
                 XCTAssertEqual(model.classLabels.flatMap { intervals[$0]!.lower + intervals[$0]!.upper }, expected["credible_intervals"])
             }
             XCTAssertTrue(try model.fitResults().isEmpty)
@@ -339,14 +339,14 @@ final class MulticlassTests: XCTestCase {
                 XCTAssertNil(model.referenceClass)
                 XCTAssertThrowsError(try model.covariances())
             }
-            XCTAssertEqual(try model.classify(first).count, 10)
+            XCTAssertEqual(try model.predictClass(first).count, 10)
             XCTAssertTrue(model.description.contains(method))
         }
     }
 
     func testTheSummaryValuesAreRs() throws {
         for method in Self.methods {
-            let model = try MulticlassModel.fit(try r.table(0..<r.rows), try Response.classes(y), options: r.options, multiclassOptions: options(method),
+            let model = try Bart.bartMachineMulticlass(try r.table(0..<r.rows), try Response.classes(y), options: r.options, multiclassOptions: options(method),
                                                 run: RunOptions(threads: 2))
             let summary = try model.summaryValues()
             try sameSummary(try checksNumbers("multiclass"), "summary_\(method)", summary)
@@ -369,58 +369,70 @@ final class MulticlassTests: XCTestCase {
         }
         for (method, forests) in [("sequential", ["lo vs later", "mid vs later"]), ("probit_independent", ["hi", "lo", "mid"]), ("probit", ["hi", "mid"])] {
             let values = try XCTUnwrap(want["pd_\(method).values"])
-            let model = try MulticlassModel.fit(data, response, options: r.options, multiclassOptions: options(method), run: two)
+            let model = try Bart.bartMachineMulticlass(data, response, options: r.options, multiclassOptions: options(method), run: two)
             for (threads, m) in [(1, model), (3, try MulticlassModel(serialized: try model.serialized()))] {
-                let averages = try m.partialDependence(data, feature: "x1", values: values, threads: threads)
+                let pd = try m.pdPlot(data, j: "x1", values: values, confLevel: 0.9, threads: threads), averages = pd.averages
+                XCTAssertEqual(pd.values, values)
+                try drawn(try XCTUnwrap(pd.figure), "mid")
                 XCTAssertEqual(m.classLabels.flatMap { averages[$0]!.values }, want["pd_\(method).draws"], method)
-                for trees in [false, true] {
-                    let name = (trees ? "importance_trees_" : "importance_") + method, importance = try m.variableImportance(countTrees: trees)
+                for type in [CountType.splits, .trees] {
+                    let name = (type == .trees ? "importance_trees_" : "importance_") + method, importance = try m.investigateVarImportance(type: type)
                     let order = try XCTUnwrap(want["\(name).term"]).map { Int($0) }
                     XCTAssertEqual(order.count, importance.featureNames.count)
                     XCTAssertEqual(order.map { importance.mean[$0] }, want["\(name).mean"], name)
                     XCTAssertEqual(order.flatMap { j in forests.indices.map { importance.byForest[$0, j] } }, want["\(name).by_forest"], name)
                     XCTAssertEqual(importance.forests, forests)
-                    try drawn(try Plots.variableImportance(importance, numPlot: 2), importance.featureNames[order[0]])
+                    try drawn(try Plots.variableImportance(importance, numVarPlot: 2), importance.featureNames[order[0]])
                 }
             }
-            try drawn(try Plots.partialDependence(model, data: data, feature: "x1", values: values, confLevel: 0.9, threads: 2), "mid")
-            XCTAssertThrowsError(try model.partialDependence(data, feature: "x9", values: values))
-            let one = try MulticlassModel.permutationTest(data, response, options: r.options, multiclassOptions: options(method), columns: ["g"],
+            XCTAssertNil(try model.pdPlot(data, j: "x1", values: values, plot: false).figure)
+            let tested = try model.bartPredictForTestData(data, y, threads: 2), inSample = try model.fitResults() // the same rows
+            XCTAssertEqual(tested.yHat, try model.predictClass(data))
+            XCTAssertEqual(tested.pHat, try model.predict(data))
+            for error in ["counts", "misclassified", "brier", "log_loss"] {
+                for (a, b) in zip(try tested.errors.vector(error), try inSample.vector(error)) { XCTAssertEqual(a, b, accuracy: 1e-12, error) }
+            }
+            XCTAssertThrowsError(try model.bartPredictForTestData(data, ["hi"]))
+            XCTAssertThrowsError(try model.bartPredictForTestData(data, y.map { _ in "x" })) {
+                XCTAssertTrue("\($0)".contains("new_y has levels the model was not trained on: x"), "\($0)")
+            }
+            XCTAssertThrowsError(try model.pdPlot(data, j: "x9", values: values))
+            let one = try MulticlassModel.covImportanceTest(data, response, options: r.options, multiclassOptions: options(method), covariates: ["g"],
                                                           numPermutations: 7, run: two)
             same("test_g_\(method)", one)
-            same("test_all_\(method)", try MulticlassModel.permutationTest(data, response, options: r.options, multiclassOptions: options(method),
+            same("test_all_\(method)", try MulticlassModel.covImportanceTest(data, response, options: r.options, multiclassOptions: options(method),
                                                                           numPermutations: 7, run: RunOptions(threads: 1)))
             if method == "probit_independent" { // the default method
-                same("test_g_\(method)", try Bart.permutationTest(data, response, options: r.options, columns: ["g"], numPermutations: 7, run: two))
-                XCTAssertThrowsError(try Bart.permutationTest(data, response, options: r.options, columns: ["g"], numPermutations: 7, stopAlpha: 0.05, run: two))
+                same("test_g_\(method)", try Bart.covImportanceTest(data, response, options: r.options, covariates: ["g"], numPermutations: 7, run: two))
+                XCTAssertThrowsError(try Bart.covImportanceTest(data, response, options: r.options, covariates: ["g"], numPermutations: 7, stopAlpha: 0.05, run: two))
             }
             try drawn(try Plots.multiclassPermutationTest(one, title: "a test of g"), "a test of g")
         }
     }
 
     func testPlainFitsOfMoreClassesAreMulticlass() throws {
-        XCTAssertEqual(MulticlassOptions().method, .probitIndependent)
-        guard case .multiclass(let model) = try Bart.fit(try r.table(0..<r.rows), try Response.classes(y), options: r.options, run: RunOptions(threads: 1)) else {
+        XCTAssertEqual(MulticlassOptions().multiclassMethod, .probitIndependent)
+        guard case .multiclass(let model) = try Bart.bartMachineClasses(try r.table(0..<r.rows), try Response.classes(y), options: r.options, run: RunOptions(threads: 1)) else {
             return XCTFail("not a multiclass model")
         }
         XCTAssertEqual(try Data(contentsOf: r.directory.appendingPathComponent("probit_independent.bart")), try model.serialized())
         XCTAssertEqual(try Response.classes(y).allClasses, ["hi", "lo", "mid"])
-        XCTAssertThrowsError(try BartModel.fit(try r.table(0..<r.rows), try Response.classes(y), options: r.options, run: RunOptions(threads: 1)))
+        XCTAssertThrowsError(try Bart.bartMachine(try r.table(0..<r.rows), try Response.classes(y), options: r.options, run: RunOptions(threads: 1)))
     }
 
     func testRefusals() throws {
         let n = r.rows, one = RunOptions(threads: 1)
-        XCTAssertThrowsError(try MulticlassModel.fit(try r.table(0..<n), try Response.classes(y.map { $0 == "hi" ? "a" : "b" }), options: r.options, run: one))
-        XCTAssertThrowsError(try MulticlassModel.fit(try r.table(0..<10), try Response.classes(y), options: r.options, run: one))
+        XCTAssertThrowsError(try Bart.bartMachineMulticlass(try r.table(0..<n), try Response.classes(y.map { $0 == "hi" ? "a" : "b" }), options: r.options, run: one))
+        XCTAssertThrowsError(try Bart.bartMachineMulticlass(try r.table(0..<10), try Response.classes(y), options: r.options, run: one))
         var m = MulticlassOptions()
         m.referenceClass = "none"
-        XCTAssertThrowsError(try MulticlassModel.fit(try r.table(0..<n), try Response.classes(y), options: r.options, multiclassOptions: m, run: one))
-        XCTAssertThrowsError(try MulticlassModel.fit(try r.table(0..<n), try Response.classes(y), options: r.options, multiclassOptions: MulticlassOptions(),
+        XCTAssertThrowsError(try Bart.bartMachineMulticlass(try r.table(0..<n), try Response.classes(y), options: r.options, multiclassOptions: m, run: one))
+        XCTAssertThrowsError(try Bart.bartMachineMulticlass(try r.table(0..<n), try Response.classes(y), options: r.options, multiclassOptions: MulticlassOptions(),
                                                      run: one, methodCode: 9))
         var bad = r.options
         bad.numTrees = 0
-        XCTAssertThrowsError(try MulticlassModel.fit(try r.table(0..<n), try Response.classes(y), options: bad, run: one))
-        XCTAssertThrowsError(try MulticlassModel.fit(try r.table(0..<n), try Response.classes(y), options: r.options,
+        XCTAssertThrowsError(try Bart.bartMachineMulticlass(try r.table(0..<n), try Response.classes(y), options: bad, run: one))
+        XCTAssertThrowsError(try Bart.bartMachineMulticlass(try r.table(0..<n), try Response.classes(y), options: r.options,
                                                      run: RunOptions(threads: 1, progress: { _ in false })))
         XCTAssertThrowsError(try Response.classes(y, positive: "hi"))
         XCTAssertThrowsError(try MulticlassModel(serialized: Data(contentsOf: Reference.root.appendingPathComponent("regression/model.bart"))))

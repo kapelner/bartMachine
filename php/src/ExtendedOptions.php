@@ -21,7 +21,7 @@ final class ExtendedOptions
     /** "probit" or "cloglog": the link of an ordinal model */
     public readonly string $ordinalLink;
     /** The probability above which the confusion matrix of ExtendedModel::summary() predicts the positive class. Classification only. */
-    public readonly float $probRule;
+    public readonly float $probRuleClass;
 
     /**
      * @param list<string> $linearCovariates names of columns of numbers that enter linearly; the trees do not split on them
@@ -39,7 +39,7 @@ final class ExtendedOptions
         public readonly bool $heteroskedastic = false,
         ?int $numVarianceTrees = null,
         ?string $ordinalLink = null,
-        ?float $probRule = null,
+        ?float $probRuleClass = null,
     ) {
         if ($censored !== null && $yUpper !== null) {
             throw new \InvalidArgumentException('give censored or yUpper, not both');
@@ -50,7 +50,7 @@ final class ExtendedOptions
         if (!in_array($this->ordinalLink, self::LINKS, true)) {
             throw new \InvalidArgumentException('ordinalLink must be "probit" or "cloglog"');
         }
-        $this->probRule = $probRule ?? $d->prob_rule;
+        $this->probRuleClass = $probRuleClass ?? $d->prob_rule;
     }
 
     private static function defaults(): CData
@@ -103,7 +103,7 @@ final class ExtendedOptions
         $e->heteroskedastic = (int) $this->heteroskedastic;
         $e->num_variance_trees = $this->numVarianceTrees;
         $e->ordinal_link = array_search($this->ordinalLink, self::LINKS, true);
-        $e->prob_rule = $this->probRule;
+        $e->prob_rule = $this->probRuleClass;
         return [$e, $keep];
     }
 }

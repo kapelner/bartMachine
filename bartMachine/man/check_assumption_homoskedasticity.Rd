@@ -35,7 +35,8 @@ check_assumption_homoskedasticity(
 \item{hetero_plot}{The residual plot: against the fitted values (\code{"yhats"}, the default) or the actual values (\code{"ys"}).}
 
 \item{plot}{If \code{TRUE}, draws the residual plot on the active device: a spread that grows or shrinks along it is the plain sign
-of non-constant variance.}
+of non-constant variance. It shows the residuals that are tested: with \code{residuals = "out_of_fold"}, those against the
+out-of-fold fitted values.}
 
 \item{verbose}{If \code{TRUE}, prints progress.}
 }

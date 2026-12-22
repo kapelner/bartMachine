@@ -45,36 +45,45 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         Check(Plots.ResidualsQq(residuals), "p-val");
         Check(Plots.ResidualsVs(fitted, residuals), "Fitted Values");
         Check(Plots.ResidualsVs(Y, new double[60], false), "Actual Values");
-        Check(Plots.Sigsqs(model), "points");
-        Check(Plots.Acceptance(model), "\"layers\"");
-        Check(Plots.TreeNumNodes(model), "\"layers\"");
-        Check(Plots.TreeDepths(model), "\"layers\"");
-        Check(Plots.Acceptance(classifier), "\"layers\"");
+        ConvergencePlots plots = Plots.PlotConvergenceDiagnostics(model);
+        Check(plots.Sigsqs!, "points");
+        foreach (Figure? figure in new[] { plots.MhAcceptance, plots.NumNodes, plots.TreeDepths })
+        {
+            Check(figure!, "\"layers\"");
+        }
+        ConvergencePlots ofClasses = Plots.PlotConvergenceDiagnostics(classifier);
+        Assert.Null(ofClasses.Sigsqs);
+        Check(ofClasses.MhAcceptance!, "\"layers\"");
+        ConvergencePlots one = Plots.PlotConvergenceDiagnostics(model, "num_nodes");
+        Assert.Equal((null, null, null), (one.Sigsqs, one.MhAcceptance, one.TreeDepths));
+        Check(one.NumNodes!, "\"layers\"");
+        Assert.Throws<ArgumentException>(() => Plots.PlotConvergenceDiagnostics(model, "nodes"));
         foreach (IntervalKind kind in Enum.GetValues<IntervalKind>())
         {
-            Check(Plots.YVsYhat(model, regression.Data, Y, kind, 0.9), "Fitted");
+            Check(Plots.PlotYVsYhat(model, regression.Data, Y, kind, 0.9), "Fitted");
         }
         Check(Plots.SigsqHistogram(model), "bars");
         Check(Plots.SigsqHistogram(model, 0.9, true), "bars");
-        Check(Plots.PartialDependence(model, regression.Data, "x1", [0.1, 0.3, 0.5, 0.7, 0.9]), "x1");
-        Check(Plots.PartialDependence(classifier, classification.Data, "x2", [0.2, 0.8]), "x2");
+        Check(model.PdPlot(regression.Data, "x1", [0.1, 0.3, 0.5, 0.7, 0.9]).Figure!, "x1");
+        Check(classifier.PdPlot(classification.Data, "x2", [0.2, 0.8], 0.9).Figure!, "x2");
+        Assert.Null(model.PdPlot(regression.Data, "x1", [0.1], plot: false).Figure);
     }
 
     [Fact]
     public void EveryPlotOfManyModels()
     {
-        VariableImportance importance = Bart.VariableImportance(regression.Data, regression.Response, Small, 3, Small.NumTrees, false, 1);
+        VariableImportance importance = Bart.InvestigateVarImportance(regression.Data, regression.Response, Small, 3, Small.NumTrees, CountType.Splits, 1);
         Assert.Equal(model.FeatureNames, importance.FeatureNames);
         Assert.Equal(3, importance.Inclusion.GetLength(0));
         Assert.Equal(1, Enumerable.Range(0, 5).Sum(j => importance.Inclusion[1, j]), 12);
         Assert.Equal((importance.Inclusion[0, 0] + importance.Inclusion[1, 0] + importance.Inclusion[2, 0]) / 3, importance.Mean()[0], 15);
         Assert.True(importance.Sd()[0] > 0);
         Check(Plots.VariableImportance(importance), "x1");
-        VariableImportance one = Bart.VariableImportance(regression.Data, regression.Response, Small, 1, Small.NumTrees, true, 1);
+        VariableImportance one = Bart.InvestigateVarImportance(regression.Data, regression.Response, Small, 1, Small.NumTrees, CountType.Trees, 1);
         Assert.True(double.IsNaN(one.Sd()[0]));
         Check(Plots.VariableImportance(one, 3), "x1");
 
-        Interactions interactions = Bart.Interactions(regression.Data, regression.Response, Small, 3, Small.NumTrees, 1);
+        Interactions interactions = Bart.InteractionInvestigator(regression.Data, regression.Response, Small, 3, Small.NumTrees, 1);
         Assert.Equal(5, interactions.Mean.GetLength(0));
         Assert.True(interactions.Mean[0, 1] > 0 && double.IsNaN(interactions.Mean[1, 0]));
         Check(Plots.Interactions(interactions, 6), "x1 x x2");
@@ -89,17 +98,17 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         Assert.Throws<ArgumentException>(() => Bart.RmseByNumTrees(classification.Data, classification.Response, classification.Options, treeCounts, 2, true));
 
         // R's defaults: 20 trees whatever the options say; 9 numbers of trees, 4 replicates, 30% held out
-        Assert.Equal(Bart.VariableImportance(regression.Data, regression.Response, Small, 5, 20, false, 1).Inclusion,
-            Bart.VariableImportance(regression.Data, regression.Response, Small, numThreads: 1).Inclusion);
-        Assert.Equal(Bart.Interactions(regression.Data, regression.Response, Small, 5, 20, 1).Mean,
-            Bart.Interactions(regression.Data, regression.Response, Small, numThreads: 1).Mean);
+        Assert.Equal(Bart.InvestigateVarImportance(regression.Data, regression.Response, Small, 5, 20, CountType.Splits, 1).Inclusion,
+            Bart.InvestigateVarImportance(regression.Data, regression.Response, Small, numThreads: 1).Inclusion);
+        Assert.Equal(Bart.InteractionInvestigator(regression.Data, regression.Response, Small, 5, 20, 1).Mean,
+            Bart.InteractionInvestigator(regression.Data, regression.Response, Small, numThreads: 1).Mean);
         Assert.Equal(Bart.RmseByNumTrees(regression.Data, regression.Response, Small, [5, 10, 20, 30, 40, 50, 100, 150, 200], 4, false, 0.3, 1),
             Bart.RmseByNumTrees(regression.Data, regression.Response, Small, numThreads: 1));
 
-        PermutationTestResult test = Bart.PermutationTest(regression.Data, regression.Response, Small, ["x1"], 9, 1);
+        PermutationTestResult test = Bart.CovImportanceTest(regression.Data, regression.Response, Small, ["x1"], 9, 1);
         Check(Plots.PermutationTest(test, false, 60, "a test of x1"), "a test of x1");
 
-        VariableSelection selection = Bart.SelectVariables(regression.Data, regression.Response, Small, 2, 19, 10, 0.05, 1);
+        VariableSelection selection = Bart.VarSelectionByPermute(regression.Data, regression.Response, Small, 2, 19, 10, 0.05, 1);
         Assert.Equal(5, selection.LocalCutoffs.Length);
         for (int j = 0; j < 5; j++)
         {
@@ -122,7 +131,7 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         double[,] sigsqs = model.SigsqRecord();
         Assert.Equal((101, 2), (sigsqs.GetLength(0), sigsqs.GetLength(1)));
         // without thinning, the kept draw g of a chain is row numBurnIn + g of its record
-        double[] kept = model.Sigsqs();
+        double[] kept = model.GetSigsqs();
         Assert.Equal(kept[..50], Enumerable.Range(50, 50).Select(t => sigsqs[t, 0]));
         Assert.Equal(kept[50..], Enumerable.Range(50, 50).Select(t => sigsqs[t, 1]));
         double[,] accepted = model.AcceptanceRecord();
@@ -142,17 +151,17 @@ public class PlotsTests(Models models) : IClassFixture<Models>
                 splits += (nodes[g, t] - 1) / 2;
             }
         }
-        Assert.Equal(model.SplitCounts().Cast<int>().Sum(), splits);
+        Assert.Equal(model.GetVarCountsOverChain().Cast<int>().Sum(), splits);
 
         // a file does not hold the record, and the plots of it say so
-        using BartModel loaded = BartModel.Load(Path.Combine(regression.Folder, "model.bart"));
+        using BartModel loaded = (BartModel)Bart.BartMachineLoad(Path.Combine(regression.Folder, "model.bart"));
         Assert.Equal(0, loaded.NumIterations);
         Assert.Throws<ArgumentException>(() => loaded.SigsqRecord());
-        Assert.Throws<ArgumentException>(() => Plots.Sigsqs(loaded));
-        Assert.Throws<ArgumentException>(() => Plots.Acceptance(loaded));
-        Check(Plots.TreeDepths(loaded), "\"layers\"");
+        Assert.Throws<ArgumentException>(() => Plots.PlotConvergenceDiagnostics(loaded, "sigsqs"));
+        Assert.Throws<ArgumentException>(() => Plots.PlotConvergenceDiagnostics(loaded, "mh_acceptance"));
+        Assert.Throws<ArgumentException>(() => Plots.PlotConvergenceDiagnostics(loaded));
+        Check(Plots.PlotConvergenceDiagnostics(loaded, "num_nodes", "tree_depths").TreeDepths!, "\"layers\"");
         Check(Plots.SigsqHistogram(loaded), "bars");
-        Assert.Throws<ArgumentException>(() => Plots.Sigsqs(classifier));
     }
 
     [Fact]
@@ -175,7 +184,7 @@ public class PlotsTests(Models models) : IClassFixture<Models>
     [Fact]
     public void FiguresAreFilesAndAreDisposedOf()
     {
-        Figure figure = Plots.TreeDepths(model);
+        Figure figure = Plots.PlotConvergenceDiagnostics(model, "tree_depths").TreeDepths!;
         string file = Path.Combine(Path.GetTempPath(), $"depths-{Guid.NewGuid()}.png");
         try
         {
@@ -195,6 +204,6 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         Assert.Throws<ArgumentException>(() => Plots.ResidualsQq([]));
         using BartModel closed = BartModel.FromBytes(model.ToBytes());
         closed.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => Plots.TreeDepths(closed));
+        Assert.Throws<ObjectDisposedException>(() => Plots.PlotConvergenceDiagnostics(closed, "tree_depths"));
     }
 }

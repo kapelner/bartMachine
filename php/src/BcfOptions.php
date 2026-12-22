@@ -31,14 +31,14 @@ final class BcfOptions
     public readonly float $confLevel;
 
     /**
-     * @param ?list<int|float> $propensityScores the probability of the treatment per row; null: estimated by a probit BART model of the treatment
+     * @param ?list<int|float> $propensity the probability of the treatment per row; null: estimated by a probit BART model of the treatment
      */
     public function __construct(
         ?int $numEffectTrees = null,
         ?float $effectAlpha = null,
         ?float $effectBeta = null,
         ?float $effectK = null,
-        public readonly ?array $propensityScores = null,
+        public readonly ?array $propensity = null,
         ?string $overlapRule = null,
         ?float $overlapCut = null,
         ?bool $excludeFlagged = null,
@@ -80,7 +80,7 @@ final class BcfOptions
     public function forCall(int $rows): array
     {
         [, $b] = self::defaults();
-        $scores = self::scores($this->propensityScores, $rows);
+        $scores = self::scores($this->propensity, $rows);
         if ($scores !== null) {
             $b->propensity_scores = Library::ffi()->cast('const double*', FFI::addr($scores));
         }

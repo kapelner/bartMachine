@@ -1,4 +1,4 @@
-"""bartmachine_convergence, bartmachine_linearity, bartmachine_permtest's stopalpha(), bartmachine_nodes and bartmachine_weights against the
+"""bart_machine_convergence, linearity_test, cov_importance_test's stop_alpha(), extract_raw_node_data and get_projection_weights against the
 references R wrote in bindings/reference (make_convergence_reference.R, make_nodes_reference.R), through the functions the ado files call.
 Numbers with ==, text line for line."""
 import csv
@@ -44,7 +44,7 @@ def test_convergence_is_rs(stata, ref):
     assert result.macros["rows"] == " ".join(str(int(v)) for v in expected["rows"])
     if not ref.classification:
         result = stata.ok("convergence", model="bartmachine",
-                          options="rows(5 1 60 22 37) rhatthreshold(1.05) gewekefrac1(0.2) gewekefrac2(0.4) gewekezthreshold(1) maxrowsshown(1) threads(1)")
+                          options="rows(5 1 60 22 37) rhat_threshold(1.05) geweke_frac1(0.2) geweke_frac2(0.4) geweke_z_threshold(1) max_rows_shown(1) threads(1)")
         assert result.shown == (folder / "convergence_rows.txt").read_text(encoding="utf-8")
     # model.bart loaded: no training data, as R's num_rows = 0
     stata.ok("use", file=str(ref.path), options="name(loaded)" + (" classes(0 1)" if ref.classification else ""))
@@ -86,7 +86,7 @@ def test_early_stop_and_linearity_are_rs(stata):
     regression = reference("regression")
     expected = values_file(REFERENCE / "nodes" / "regression.txt")
     fit(stata, regression)
-    result = stata.ok("permtest", model="bartmachine", vars="x2", options=f"permutations(19) stopalpha(0.2) threads({THREADS})")
+    result = stata.ok("permtest", model="bartmachine", vars="x2", options=f"num_permutations(19) stop_alpha(0.2) threads({THREADS})")
     assert float(result.macros["p"]) == expected["permutation.p_value"][0] and float(result.macros["fit"]) == expected["permutation.fit"][0]
     assert same(column_of(stata.matrix("m_permuted")[0], 0), expected["permutation.permuted_fits"])
     # linearity_test of end_time of wrappers/data.csv on x1, x2, g
@@ -94,9 +94,9 @@ def test_early_stop_and_linearity_are_rs(stata):
         rows = list(csv.DictReader(f))
     stata.set_data({"x1": [float(r["x1"]) for r in rows], "x2": [float(r["x2"]) for r in rows], "g": [r["g"] for r in rows],
                     "end_time": [float(r["end_time"]) for r in rows]})
-    stata.ok("fit", depvar="end_time", indepvars="x1 x2 g", factorvars="g", options="trees(10) burnin(50) samples(100) chains(2) seed(11) nolog")
+    stata.ok("fit", depvar="end_time", indepvars="x1 x2 g", factorvars="g", options="num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(11) nolog")
     expected = values_file(REFERENCE / "nodes" / "linearity.txt")
-    result = stata.ok("linearity", model="bartmachine", options=f"permutations(19) stopalpha(0.2) threads({THREADS})")
+    result = stata.ok("linearity", model="bartmachine", options=f"num_permutations(19) stop_alpha(0.2) threads({THREADS})")
     assert float(result.macros["p"]) == expected["permutation.p_value"][0] and float(result.macros["fit"]) == expected["permutation.fit"][0]
     assert int(result.macros["num_permutations"]) < 19
     assert same(column_of(stata.matrix("m_permuted")[0], 0), expected["permutation.permuted_fits"])

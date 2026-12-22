@@ -50,18 +50,8 @@ public final class BcfModel implements SavedModel {
         return BartOptions.ofBcf();
     }
 
-    /**
-     * Builds a model.
-     *
-     * @param covariates the covariates, without missing values and without a column named {@code propensity}
-     * @param treatment 0 or 1 per row, both present
-     * @param y the response
-     * @param options the settings of the forest of mu and of the sampler: {@link #defaultOptions()}, changed as needed
-     * @param bcfOptions the settings of the forest of the effect, the propensity scores and the average effects
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static BcfModel fit(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run) {
+    /** {@link Bart#bartMachineBcf}. */
+    static BcfModel fit(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run) {
         if (treatment.length != y.length) {
             throw new IllegalArgumentException("the treatment has " + treatment.length + " values, the response " + y.length);
         }
@@ -77,18 +67,6 @@ public final class BcfModel implements SavedModel {
             model[0] = out.get(ADDRESS, 0);
         });
         return new BcfModel(model[0]);
-    }
-
-    /**
-     * Reads a model that this or any other package of bartMachine's engine, or R's {@code bart_machine_save()}, saved. {@link Bart#load(Path)} reads any
-     * kind.
-     *
-     * @param file the file
-     * @return the model
-     * @throws IOException if the file cannot be read
-     */
-    public static BcfModel load(Path file) throws IOException {
-        return fromBytes(Files.readAllBytes(file));
     }
 
     /**
@@ -108,12 +86,12 @@ public final class BcfModel implements SavedModel {
      * @throws IOException if the file cannot be written
      */
     @Override
-    public void save(Path file) throws IOException {
+    public void bartMachineSave(Path file) throws IOException {
         Files.write(file, toBytes());
     }
 
     /**
-     * The content of the file that {@link #save(Path)} writes.
+     * The content of the file that {@link #bartMachineSave(Path)} writes.
      *
      * @return the bytes
      */
@@ -184,7 +162,7 @@ public final class BcfModel implements SavedModel {
      *
      * @return the results
      */
-    public Results results() {
+    public Results summaryValues() {
         return handle.results((model, out, arena) -> (int) Native.BCF_RESULTS.invokeExact(model, out));
     }
 
@@ -202,19 +180,19 @@ public final class BcfModel implements SavedModel {
      * R's {@code bcf_effects()}: the effects at new rows.
      *
      * @param covariates new rows
-     * @param propensityScores the rows' propensity scores, needed if the model was given its scores; else null
+     * @param propensity the rows' propensity scores, needed if the model was given its scores; else null
      * @param confLevel the probability of the intervals, such as 0.95
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return {@code ate_draws} (the mean effect over the rows, per draw), {@code cate_draws} (rows x draws), {@code cate_mean}, {@code cate_sd},
      *     {@code cate_lower}, {@code cate_upper}, {@code mu_0}, {@code mu_1}, {@code sd_0}, {@code sd_1}
      */
-    public Results causalEffects(DataTable covariates, double[] propensityScores, double confLevel, RunOptions run) {
-        if (propensityScores != null) {
-            checkScores(propensityScores, covariates.rows());
+    public Results bcfEffects(DataTable covariates, double[] propensity, double confLevel, RunOptions run) {
+        if (propensity != null) {
+            checkScores(propensity, covariates.rows());
         }
         handle.warnOfNewData(covariates, run, Native.BCF_NEW_DATA_WARNING);
         return handle.results(covariates, (model, table, out, arena) -> {
-            MemorySegment scores = propensityScores == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, propensityScores);
+            MemorySegment scores = propensity == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, propensity);
             return (int) Native.BCF_EFFECTS.invokeExact(model, table, scores, confLevel, run.numThreads(), out);
         });
     }
@@ -230,19 +208,19 @@ public final class BcfModel implements SavedModel {
      *
      * @return the text, ending in a newline
      */
-    public String summaryText() {
+    public String summary() {
         return handle.use(model -> Native.text((buffer, size) -> (int) Native.BCF_SUMMARY_TEXT.invokeExact(model, buffer, size)));
     }
 
     /**
      * R's {@code tidy()} of a causal model with {@code method = "bcf"}: the average effects ATE, ATT and ATC with their credible intervals. Only for a
-     * model that was fitted in this program: a file holds the draws of the ATE only ({@link #results()}).
+     * model that was fitted in this program: a file holds the draws of the ATE only ({@link #summaryValues()}).
      *
      * @param confLevel the probability of the intervals, such as 0.95
      * @return the three effects
      */
     public List<AverageEffect> tidy(double confLevel) {
-        return AverageEffect.of(results(), confLevel);
+        return AverageEffect.of(summaryValues(), confLevel);
     }
 
     /**

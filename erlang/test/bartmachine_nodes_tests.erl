@@ -52,7 +52,7 @@ options(Kind) ->
 
 fit(Kind, More) ->
     {X, Y, Labels} = data(Kind, 60),
-    {ok, M} = bartmachine:fit(X, case Kind of "classification" -> Labels; _ -> Y end, maps:merge(options(Kind), More)),
+    {ok, M} = bartmachine:bart_machine(X, case Kind of "classification" -> Labels; _ -> Y end, maps:merge(options(Kind), More)),
     M.
 
 flat(Map) -> fun(Key) -> V = maps:get(Key, Map), case V of [L | _] when is_list(L) -> lists:append(transpose(V)); _ -> V end end.
@@ -71,11 +71,11 @@ convergence_test_() ->
     [?T(begin
             {X, _, _} = data(Kind, 60),
             Model = fit(Kind, #{}),
-            {ok, #{results := #{converged := [+0.0]}}} = D = bartmachine:convergence_diagnostics(Model, X),
+            {ok, #{results := #{converged := [+0.0]}}} = D = bartmachine:bart_machine_convergence_diagnostics(Model, X),
             same_diagnostics(Kind, "convergence_fit", D),
             case Kind of
                 "regression" ->
-                    Rows = bartmachine:convergence_diagnostics(Model, X, #{rows => [5, 1, 60, 22, 37], rhat_threshold => 1.05, geweke_frac1 => 0.2,
+                    Rows = bartmachine:bart_machine_convergence_diagnostics(Model, X, #{rows => [5, 1, 60, 22, 37], rhat_threshold => 1.05, geweke_frac1 => 0.2,
                                                                            geweke_frac2 => 0.4, geweke_z_threshold => 1, max_rows_shown => 1}),
                     same_diagnostics(Kind, "convergence_rows", Rows),
                     %% rows from 1 in and out, as the reference (R) has them: 60 is the last row
@@ -84,17 +84,17 @@ convergence_test_() ->
                     ?assertEqual([1, 5, 22, 37, 60], lists:sort([round(R) || R <- RowsOut])),
                     ?assertEqual(1, round(lists:min(ChainsF))),
                     Uneven = fit(Kind, #{num_chains => 3, thin => 2, dispersed_starts => true}),
-                    same_diagnostics(Kind, "convergence_uneven", bartmachine:convergence_diagnostics(Uneven, X, #{num_rows => 7}));
+                    same_diagnostics(Kind, "convergence_uneven", bartmachine:bart_machine_convergence_diagnostics(Uneven, X, #{num_rows => 7}));
                 _ -> ok
             end,
             %% refusals: a row beyond the data, f(x) without the training data, thresholds out of range, an unknown option
-            {error, {invalid, _}} = bartmachine:convergence_diagnostics(Model, X, #{rows => [61]}),
-            {error, {invalid, _}} = bartmachine:convergence_diagnostics(Model, undefined),
-            {error, {invalid, _}} = bartmachine:convergence_diagnostics(Model, undefined, #{num_rows => 0, geweke_frac1 => 0.6}),
-            {error, {invalid, _}} = bartmachine:convergence_diagnostics(Model, undefined, #{num_rows => 0, rhat_threshold => 0.99}),
-            {error, {invalid, _}} = bartmachine:convergence_diagnostics(Model, X, #{nothing => 1}),
-            {ok, Loaded} = bartmachine:load(path([Kind, "model.bart"])),
-            same_diagnostics(Kind, "convergence_loaded", bartmachine:convergence_diagnostics(Loaded, undefined, #{num_rows => 0}))
+            {error, {invalid, _}} = bartmachine:bart_machine_convergence_diagnostics(Model, X, #{rows => [61]}),
+            {error, {invalid, _}} = bartmachine:bart_machine_convergence_diagnostics(Model, undefined),
+            {error, {invalid, _}} = bartmachine:bart_machine_convergence_diagnostics(Model, undefined, #{num_rows => 0, geweke_frac1 => 0.6}),
+            {error, {invalid, _}} = bartmachine:bart_machine_convergence_diagnostics(Model, undefined, #{num_rows => 0, rhat_threshold => 0.99}),
+            {error, {invalid, _}} = bartmachine:bart_machine_convergence_diagnostics(Model, X, #{nothing => 1}),
+            {ok, Loaded} = bartmachine:bart_machine_load(path([Kind, "model.bart"])),
+            same_diagnostics(Kind, "convergence_loaded", bartmachine:bart_machine_convergence_diagnostics(Loaded, undefined, #{num_rows => 0}))
         end) || Kind <- ["regression", "classification"]].
 
 nodes_test_() ->
@@ -108,24 +108,24 @@ check_nodes(Kind) ->
     {FirstK, _, _} = data(Kind, K),
     {ok, Residuals} = bartmachine:ols_residuals(X, Y),
     ?assert(same(Residuals, E(<<"ols_residuals">>))),
-    {ok, #{names := Names, matrix := Matrix}} = bartmachine:model_matrix(X),
+    {ok, #{names := Names, matrix := Matrix}} = bartmachine:dummify_data(X),
     ?assertEqual([<<"x1">>, <<"x2">>, <<"group_blue">>, <<"group_green">>, <<"group_red">>], Names),
     ?assert(same(lists:append(transpose(Matrix)), E(<<"model_matrix">>))),
     C = Kind =:= "classification",
-    {ok, #{names := WithNames, matrix := WithOptions}} = bartmachine:model_matrix(X, #{use_missing_data => C, missing_indicators => C}),
+    {ok, #{names := WithNames, matrix := WithOptions}} = bartmachine:dummify_data(X, #{use_missing_data => C, missing_indicators => C}),
     ?assertEqual(length(WithNames), length(hd(WithOptions))),
     ?assert(same([hd(Row) || Row <- WithOptions], element(2, lists:keyfind(<<"x1">>, 1, X)))),
 
     Model = fit(Kind, #{keep_leaf_y_avg => true}),
     {ok, #{num_samples := G, num_trees := M, features := ModelFeatures}} = bartmachine:info(Model),
     N = 60,
-    {ok, Weights} = bartmachine:projection_weights(Model, X, FirstK),
+    {ok, Weights} = bartmachine:get_projection_weights(Model, X, FirstK),
     ?assertEqual({K, N}, {length(Weights), length(hd(Weights))}),
     ?assert(same(lists:append(transpose(Weights)), E(<<"projection_weights">>))),
-    {ok, All} = bartmachine:projection_weights(Model, X, undefined),
+    {ok, All} = bartmachine:get_projection_weights(Model, X, undefined),
     ?assertEqual(lists:sublist(All, K), Weights),
 
-    {ok, Same} = bartmachine:same_leaf(Model, X, FirstK),
+    {ok, Same} = bartmachine:node_prediction_training_data_indices(Model, X, FirstK),
     ?assertEqual(K * G * M * N, byte_size(Same)),
     At = fun(S, Sample, T, I) -> binary:at(Same, S + K * (Sample + G * (T + M * I))) end,
     Counts = [float(lists:sum([At(S, Sample, T, I) || I <- lists:seq(0, N - 1)])) || T <- lists:seq(0, M - 1), Sample <- lists:seq(0, G - 1),
@@ -145,7 +145,7 @@ check_nodes(Kind) ->
     FromZero = [tree, node, left, split_feature],
     Shift = fun(Column, Values) -> case lists:member(Column, FromZero) of true -> [plus_one(V) || V <- Values]; false -> Values end end,
     lists:foreach(fun(Sample) ->
-                      {ok, Nodes} = bartmachine:node_table(Model, X, Sample),
+                      {ok, Nodes} = bartmachine:extract_raw_node_data(Model, X, Sample),
                       ?assertEqual(13, map_size(Nodes)),
                       [?assert({Column, same(Values, Shift(Column, E(<<"nodes_", (integer_to_binary(Sample))/binary, ".",
                                                                      (atom_to_binary(Column))/binary>>)))} =:=
@@ -153,27 +153,27 @@ check_nodes(Kind) ->
                       #{tree := Trees, node := NodeOf, depth := Depths, is_leaf := IsLeaf, split_feature := Features} = Nodes,
                       ?assertEqual({1.0, 1.0, 0.0, float(M)}, {hd(Trees), hd(NodeOf), hd(Depths), lists:max(Trees)}),
                       ?assert(lists:all(fun(F) -> F =:= nan orelse (F >= 1 andalso F =< length(ModelFeatures)) end, Features)),
-                      %% the leaves of leaves/2 are the leaf nodes of node_table/3
+                      %% the leaves of leaves/2 are the leaf nodes of extract_raw_node_data/3
                       LeafNodes = [{round(T), round(Nd)} || {T, Nd, 1.0} <- lists:zip3(Trees, NodeOf, IsLeaf)],
                       ?assert(lists:all(fun({I, T}) -> lists:member({T, element(1 + I + N * ((Sample - 1) + G * (T - 1)), LT)}, LeafNodes) end,
                                         [{I, T} || I <- lists:seq(0, N - 1), T <- lists:seq(1, M)])),
-                      {ok, #{num_records := Records, posterior_variance := Variance, leaf_value := Values}} = bartmachine:node_table(Model, undefined, Sample),
+                      {ok, #{num_records := Records, posterior_variance := Variance, leaf_value := Values}} = bartmachine:extract_raw_node_data(Model, undefined, Sample),
                       ?assert(lists:all(fun(V) -> V =:= nan end, Records ++ Variance)),
                       ?assert(same(Values, maps:get(leaf_value, Nodes)))
                   end, [1, 40]),
-    {error, {invalid, _}} = bartmachine:node_table(Model, FirstK, 1),
-    {error, {invalid, _}} = bartmachine:node_table(Model, X, G + 1),
+    {error, {invalid, _}} = bartmachine:extract_raw_node_data(Model, FirstK, 1),
+    {error, {invalid, _}} = bartmachine:extract_raw_node_data(Model, X, G + 1),
 
     %% a model from bytes has the trees, without y_avg and the record of sigma^2 and k
     {ok, Bytes} = bartmachine:to_binary(Model),
     {ok, Loaded} = bartmachine:from_binary(Bytes),
     {ok, #{num_records := LoadedRecords, leaf_value := LoadedValues, y_avg := YAvg, posterior_variance := LoadedVariance}} =
-        bartmachine:node_table(Loaded, X, 40),
+        bartmachine:extract_raw_node_data(Loaded, X, 40),
     ?assert(same(LoadedRecords, E(<<"nodes_40.num_records">>)) andalso same(LoadedValues, E(<<"nodes_40.leaf_value">>))),
-    {ok, #{node := LoadedNodes}} = bartmachine:node_table(Loaded, X, 40),
+    {ok, #{node := LoadedNodes}} = bartmachine:extract_raw_node_data(Loaded, X, 40),
     ?assert(same(LoadedNodes, [plus_one(V) || V <- E(<<"nodes_40.node">>)])),
     ?assert(lists:all(fun(V) -> V =:= nan end, YAvg ++ LoadedVariance)),
-    {ok, LoadedWeights} = bartmachine:projection_weights(Loaded, X, FirstK),
+    {ok, LoadedWeights} = bartmachine:get_projection_weights(Loaded, X, FirstK),
     ?assertEqual(Weights, LoadedWeights),
 
     %% cov_importance_test(covariates = "x2", num_permutations = 19, stop_alpha = 0.2)
@@ -183,7 +183,7 @@ check_nodes(Kind) ->
             ?assertEqual(E(<<"permutation.stop_after">>), [float(StopAfter)]),
             lists:foreach(fun(Threads) ->
                               {ok, #{fit := F, permuted_fits := Fits, p_value := P}} =
-                                  bartmachine:permutation_test(X, Y, maps:merge(options(Kind), #{columns => [<<"x2">>], num_permutations => 19,
+                                  bartmachine:cov_importance_test(X, Y, maps:merge(options(Kind), #{covariates => [<<"x2">>], num_permutations => 19,
                                                                                                   stop_alpha => 0.2, num_threads => Threads})),
                               ?assertEqual({Fit, E(<<"permutation.permuted_fits">>), E(<<"permutation.p_value">>)}, {[F], Fits, [P]})
                           end, [1, 3]);

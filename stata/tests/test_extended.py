@@ -14,7 +14,7 @@ from test_diagnostics import column_of, same, values_file
 from test_wrappers import WRAPPERS, expected, stata_options
 
 FOLDER = REFERENCE / "extended"
-OPTIONS = "trees(10) burnin(50) samples(100) chains(2) seed(7) nolog"
+OPTIONS = "num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog"
 
 
 def data():
@@ -35,13 +35,13 @@ DATA = data()
 N = len(DATA["y"])
 NEW = {name: values[:9] + values[:1] for name, values in DATA.items()}
 MODELS = {
-    "mixed": ("y", "linearcovariates(x2) randomintercepts(g)"),
-    "mixed_class": ("event", "classification randomintercepts(g)"),
+    "mixed": ("y", "linear_covariates(x2) random_intercepts(g)"),
+    "mixed_class": ("event", "classification random_intercepts(g)"),
     "censored": ("logtime", "censored(cens)"),
-    "interval": ("y", "linearcovariates(x2) yupper(upper)"),
-    "ordinal": ("level", "ordinal linearcovariates(x2)"),
-    "ordinal_cloglog": ("level", "ordinal link(cloglog)"),
-    "heteroskedastic": ("y", "heteroskedastic variancetrees(5)"),
+    "interval": ("y", "linear_covariates(x2) y_upper(upper)"),
+    "ordinal": ("level", "ordinal linear_covariates(x2)"),
+    "ordinal_cloglog": ("level", "ordinal ordinal_link(cloglog)"),
+    "heteroskedastic": ("y", "heteroskedastic num_variance_trees(5)"),
 }
 
 
@@ -82,7 +82,8 @@ def predicted(stata, model, options, count=1, draws=False):
 
 
 def draws_file(stata, model, what, path):
-    stata.ok("draws", model=model, file=str(path), options=what + " replace")
+    command, options = ("draws", "effects replace") if what == "effects" else (what, "replace")
+    stata.ok(command, model=model, file=str(path), options=options)
     with open(path, newline="") as f:
         header, *rows = csv.reader(f)
     return header[1:], [float(row[j]) for j in range(1, len(header)) for row in rows]
@@ -118,34 +119,34 @@ def test_the_models_are_rs(stata, name, tmp_path):
             of_high = predicted(stata, model, "draws outcome(3)", draws=True)
             assert all(abs(sum(of_high[i::10]) / 100 - want["class_probs"][20 + i]) < 1e-12 for i in range(10))
         elif binary:
-            assert predicted(stata, model, "class probrule(0.7)") == [float(p > 0.7) for p in want["mean"]]
+            assert predicted(stata, model, "class prob_rule_class(0.7)") == [float(p > 0.7) for p in want["mean"]]
         else:
             ends = predicted(stata, model, "prediction", 2)
             compared["prediction_lower"], compared["prediction_upper"] = ends[:10], ends[10:]
             compared["sd_mean"], compared["sd_draws"] = predicted(stata, model, "sd"), predicted(stata, model, "sddraws", draws=True)
         if "beta" in want or "tau_sq" in want:
-            header, numbers = draws_file(stata, model, "linear", tmp_path / "d.csv")
+            header, numbers = draws_file(stata, model, "linear_part", tmp_path / "d.csv")
             parts = {"beta": ["beta_x2"], "random_intercepts": ["intercept_a", "intercept_b", "intercept_c"], "tau_sq": ["tau_sq"]}
             assert header == [column for part, columns in parts.items() if part in want for column in columns]
             assert numbers == [v for part in parts if part in want for v in want[part]]
             compared.update({part: want[part] for part in parts if part in want})
         else:
-            assert stata.call("draws", model=model, file=str(tmp_path / "none"), options="linear").rc == 198
+            assert stata.call("linear_part", model=model, file=str(tmp_path / "none"), options="").rc == 198
         for key, numbers in compared.items():
             assert same(numbers, want[key]), (state, key)
         assert {key for key in want if not key.startswith("aft.")} == set(compared)
         # what is asked about the trees
-        stata.ok("importance", model=model, options="")
+        stata.ok("var_props", model=model, options="")
         assert abs(sum(v[0] for v in stata.matrix("m_importance")[0]) - 1) < 1e-12
-        assert stata.call("importance", model=model, options="replicates(2)").rc == 198
-        assert stata.call("cv", model=model, options="folds(2)").rc == 198
+        assert stata.call("importance", model=model, options="num_replicates(2)").rc == 198
+        assert stata.call("cv", model=model, options="k_folds(2)").rc == 198
 
 
 def test_curves_of_a_censored_model_are_rs(stata, tmp_path):
     want = {key[4:]: v for key, v in values_file(FOLDER / "censored.txt").items() if key.startswith("aft.")}
     fit(stata, "censored")
     stata.set_data(NEW)
-    result = stata.ok("curves", model="bartmachine", options="times(0.5 1 2) generate(c) draws threads(2)", clevel="95")
+    result = stata.ok("aft_survival", model="bartmachine", options="times(0.5 1 2) generate(c) draws threads(2)", clevel="95")
     values, _, cols = stata.matrix("m_survival")
     assert column_of(values, 0) == [0.5, 1, 2] and cols == ["time", "mean", "lower", "upper"]
     assert column_of(values, 1) == want.pop("average_survival_mean")
@@ -159,11 +160,13 @@ def test_curves_of_a_censored_model_are_rs(stata, tmp_path):
     for what in list(want):
         assert stata.column(f"c_{what}") == want.pop(what), what
     stata.set_data({name: values[:3] for name, values in DATA.items()} | {"g": ["a", "b", "z"]})
-    assert "    g_z" in stata.ok("curves", model="bartmachine", options="times(1 2) verbose", clevel="95").shown.split("\n")
+    assert "    g_z" in stata.ok("aft_survival", model="bartmachine", options="times(1 2) verbose", clevel="95").shown.split("\n")
     for bad in ("", "times(0.5 1) draws", "times(1 0.5)"):
-        assert stata.call("curves", model="bartmachine", options=bad, clevel="95").rc == 198
+        assert stata.call("aft_survival", model="bartmachine", options=bad, clevel="95").rc == 198
+    result = stata.call("curves", model="bartmachine", options="", clevel="95")
+    assert result.rc == 198 and "bart_machine_aft_survival" in result.error
     fit(stata, "mixed")
-    assert stata.call("curves", model="bartmachine", options="times(1 2)", clevel="95").rc == 198
+    assert stata.call("aft_survival", model="bartmachine", options="times(1 2)", clevel="95").rc == 198
 
 
 def test_refusals_and_stopping(stata):
@@ -173,24 +176,24 @@ def test_refusals_and_stopping(stata):
         result = stata.call("fit", depvar=depvar, indepvars="x1 x2 g", factorvars="g", options=f"{options} {OPTIONS} threads(1)")
         assert result.rc == rc and message in result.error, result.error
 
-    refused("linearcovariates(x9)", "not a predictor")
-    refused("linearcovariates(g)", "numbers")
-    refused("linearcovariates(x1 x1)", "twice")
-    refused("linearcovariates(x1 x2) randomintercepts(g)", "at least one predictor")
-    refused("censored(cens) yupper(upper)", "only one of")
-    refused("yupper(x1)", "below y", depvar="time")
+    refused("linear_covariates(x9)", "not a predictor")
+    refused("linear_covariates(g)", "numbers")
+    refused("linear_covariates(x1 x1)", "twice")
+    refused("linear_covariates(x1 x2) random_intercepts(g)", "at least one predictor")
+    refused("censored(cens) y_upper(upper)", "only one of")
+    refused("y_upper(x1)", "below y", depvar="time")
     refused("censored(nosuch)", "not found", rc=111)
     refused("classification heteroskedastic", "for regressions", depvar="event")
     refused("ordinal censored(cens)", "for regressions", depvar="level")
     refused("ordinal", "", depvar="event")
-    refused("ordinal link(logit)", "probit or cloglog", depvar="level")
-    refused("ordinal link(cloglog) linearcovariates(x2)", "", depvar="level")
-    refused("link(probit)", "needs option ordinal")
-    refused("variancetrees(5)", "needs option heteroskedastic")
+    refused("ordinal ordinal_link(logit)", "probit or cloglog", depvar="level")
+    refused("ordinal ordinal_link(cloglog) linear_covariates(x2)", "", depvar="level")
+    refused("ordinal_link(probit)", "needs option ordinal")
+    refused("num_variance_trees(5)", "needs option heteroskedastic")
     refused("heteroskedastic array(2)", "not allowed")
     assert host.model_names() == set()
     stata.state.polls, stata.state.break_at_poll = 0, 3
-    result = stata.call("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options="heteroskedastic samples(1000000) chains(1) threads(1) nolog")
+    result = stata.call("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options="heteroskedastic num_samples(1000000) num_chains(1) threads(1) nolog")
     stata.state.break_at_poll = 0
     assert result.rc == 1 and host.model_names() == set()
 
@@ -198,12 +201,12 @@ def test_refusals_and_stopping(stata):
 def test_groups_of_numbers_and_what_new_data_lack(stata):
     codes = {"a": 1.0, "b": 2.0, "c": 3.0}
     stata.set_data({**DATA, "group": [codes[g] for g in DATA["g"]]})
-    stata.ok("fit", depvar="y", indepvars="x1 x2 group", factorvars="", options=f"randomintercepts(group) {OPTIONS}")
+    stata.ok("fit", depvar="y", indepvars="x1 x2 group", factorvars="", options=f"random_intercepts(group) {OPTIONS}")
     stata.set_data({"x1": [0.5, 0.5], "x2": [0.5, 0.5], "group": [1.0, 9.0]})
     result = stata.ok("predict", newvars="p", model="bartmachine", options="verbose", clevel="95")
     assert None not in stata.column("p") and result.shown.count("group") <= 1
     stata.set_data({**DATA, "group": [codes[g] for g in DATA["g"]]})
-    stata.ok("fit", depvar="x1", indepvars="x2 group", factorvars="group", options="linearcovariates(x2) trees(5) burnin(5) samples(10) chains(1) seed(1) nolog")
+    stata.ok("fit", depvar="x1", indepvars="x2 group", factorvars="group", options="linear_covariates(x2) num_trees(5) num_burn_in(5) num_samples(10) num_chains(1) seed(1) nolog")
     stata.set_data({"x2": [0.5, 0.5], "group": [1.0, 2.0]})
     result = stata.ok("predict", newvars="q", model="bartmachine", options="verbose", clevel="95")
     assert result.shown == ""
@@ -216,7 +219,7 @@ def test_groups_of_numbers_and_what_new_data_lack(stata):
 def test_causal_forests_are_rs(stata, name, tmp_path):
     given, want = name == "bcf_given", values_file(FOLDER / f"{name}.txt")
     stata.set_data(DATA)
-    options = f"effecttrees(5) {OPTIONS}" + (" propensity(score)" if given else "")
+    options = f"num_effect_trees(5) {OPTIONS}" + (" propensity(score)" if given else "")
     result = stata.ok("bcf", depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", options=f"{options} threads(2) generate(t)", m_results="__res")
     # the averages, and the results at the training observations
     values, rows, cols = stata.matrix("m_results")
@@ -257,9 +260,9 @@ def test_refusals_of_causal_forests(stata):
     assert "both values" in stata.call("bcf", secondvar="one", indepvars="x1 x2 g", options=OPTIONS, **common).error
     assert stata.call("bcf", secondvar="treatment", indepvars="hole x2 g", options=OPTIONS, **common).rc == 416
     assert stata.call("bcf", secondvar="treatment", indepvars="propensity x2 g", options=OPTIONS, **common).rc == 198
-    assert stata.call("bcf", secondvar="treatment", indepvars="x1 x2 g", options=f"overlaprule(max) {OPTIONS}", **common).rc == 198
+    assert stata.call("bcf", secondvar="treatment", indepvars="x1 x2 g", options=f"overlap_rule(max) {OPTIONS}", **common).rc == 198
     # the engine's defaults of this model, R's, and not those of a plain one
-    result = stata.ok("bcf", secondvar="treatment", indepvars="x1 x2 g", options="propensity(score) burnin(5) samples(10) chains(1) seed(1) nolog", **common)
+    result = stata.ok("bcf", secondvar="treatment", indepvars="x1 x2 g", options="propensity(score) num_burn_in(5) num_samples(10) num_chains(1) seed(1) nolog", **common)
     assert (result.macros["num_trees"], result.macros["num_effect_trees"]) == ("200", "50")
     assert stata.call("curves", model="bartmachine", options="", clevel="95").rc == 198
 
@@ -411,5 +414,5 @@ def test_a_causal_model_with_given_scores_predicts_with_scores(stata):
     stata.set_data(DATA)
     stata.ok("causal", depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", options=f"propensity(score) {OPTIONS}", m_results="__res")
     assert stata.call("predict", newvars="p", model="bartmachine", options="cate", clevel="95").rc == 198
-    stata.ok("predict", newvars="p", model="bartmachine", options="cate propensity(score)", clevel="95")
+    stata.ok("predict", newvars="p", model="bartmachine", options="cate new_propensity(score)", clevel="95")
     assert None not in stata.column("p")

@@ -1,6 +1,6 @@
 package io.github.kapelner.bartmachine;
 
-/** The rules of {@link Bart#selectVariables} (Bleich et al. 2014). */
+/** The rules of {@link Bart#varSelectionByPermute} (Bleich et al. 2014). */
 public enum SelectionRule {
     /** The local rule: a cutoff per feature (R's {@code important_vars_local_names}). */
     LOCAL,

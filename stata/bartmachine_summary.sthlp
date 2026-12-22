@@ -15,14 +15,14 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_summary} [{cmd:,} {opt probrule(#)} {opt counttrees} {opt level(#)}]
+{cmd:bartmachine_summary} [{cmd:,} {opt prob_rule_class(#)} {opt type(string)} {opt level(#)}]
 
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opt probrule(#)}}for a classification of two classes: the cut-off of the confusion matrix; default 0.5{p_end}
-{synopt:{opt counttrees}}in {cmd:r(tidy)}: count the trees that use a feature and not its splits{p_end}
-{synopt:{opt level(#)}}after {helpb bartmachine_causal} and {helpb bartmachine_bcf}: coverage of the intervals in {cmd:r(tidy)}, in percent; default that of the model{p_end}
+{synopt:{opt prob_rule_class(#)}}for a classification of two classes: the cut-off of the confusion matrix; default 0.5{p_end}
+{synopt:{opt type(string)}}in {cmd:r(tidy)}: {cmd:splits} (the default), or {cmd:trees}: count the trees that use a feature and not its splits{p_end}
+{synopt:{opt level(#)}}after {helpb bart_machine_causal} and {helpb bart_machine_bcf}: coverage of the intervals in {cmd:r(tidy)}, in percent; default that of the model{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
@@ -31,14 +31,14 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-{cmd:bartmachine} shows R's {cmd:summary()} of a model as text; {cmd:bartmachine_summary} stores its numbers, unrounded, as the list that R's {cmd:summary()} returns, among
+{cmd:bart_machine} shows R's {cmd:summary()} of a model as text; {cmd:bartmachine_summary} stores its numbers, unrounded, as the list that R's {cmd:summary()} returns, among
 them those of R's {cmd:glance()} (whose r.squared is {cmd:r(PseudoRsq)}). {cmd:r(tidy)}, which it also shows, is R's {cmd:tidy()}: how much the trees use each feature, the most used first, or,
-after {helpb bartmachine_causal} and {helpb bartmachine_bcf}, the average effects ATE, ATT and ATC. What a model does not have, or a model from {helpb bartmachine_use} does not know, is missing.
+after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effects ATE, ATT and ATC. What a model does not have, or a model from {helpb bart_machine_load} does not know, is missing.
 
 
 {title:Examples}
 
-{phang2}{cmd:. bartmachine price mpg weight i.foreign, seed(1) chains(4)}{p_end}
+{phang2}{cmd:. bart_machine price mpg weight i.foreign, seed(1) num_chains(4)}{p_end}
 {phang2}{cmd:. bartmachine_summary}{p_end}
 {phang2}{cmd:. display r(rmse) "  " r(PseudoRsq)}{p_end}
 

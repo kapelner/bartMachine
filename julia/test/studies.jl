@@ -55,7 +55,7 @@ end
 
     @testset "k-fold cross-validation" begin
         for (name, chains, threads) in (("k_fold", 2, 1), ("k_fold", 2, 3), ("k_fold_one_chain", 0, 2))
-            cv = cross_validate(X, y; folds = 5, options..., num_chains = chains, num_threads = threads)
+            cv = k_fold_cv(X, y; k_folds = 5, options..., num_chains = chains, num_threads = threads)
             found = Dict{String, Any}("y_hat" => cv.predictions, "folds" => cv.folds)
             if regression
                 merge!(found, Dict("L1_err" => cv.L1, "L2_err" => cv.L2, "rmse" => cv.rmse, "PseudoRsq" => cv.pseudo_rsq))
@@ -67,98 +67,98 @@ end
             same_study(kind, expected, name, found)
             @test cv.best == 1
         end
-        cv = cross_validate(X, y; grid = (k = [2, 3], num_trees = [5, 10]), folds = 3, options...)
+        cv = k_fold_cv(X, y; grid = (k = [2, 3], num_trees = [5, 10]), k_folds = 3, options...)
         @test length(cv.oos_error) == 4 && cv.best == argmin(cv.oos_error) && size(cv.predictions) == (60, 4)
         if !regression
-            for (loss, error) in (:log => :log_loss, :misclassification => :misclassification_error)
-                cv = cross_validate(X, y; folds = 3, loss, options...)
+            for (loss_function, error) in (:log => :log_loss, :misclassification => :misclassification_error)
+                cv = k_fold_cv(X, y; k_folds = 3, loss_function, options...)
                 @test round(cv.oos_error[1]; digits = 3) == round(cv[error][1]; digits = 3)
             end
-            @test_throws ArgumentError cross_validate(X, y; loss = :other, options...)
+            @test_throws ArgumentError k_fold_cv(X, y; loss_function = :other, options...)
         end
     end
 
-    grid = (; num_trees_cvs = [5, 10], k_cvs = [2, 3], num_folds = 3, (regression ? (; nu_q_cvs = [(3, 0.9), (10, 0.75)]) : (;))...)
+    grid = (; num_trees_cvs = [5, 10], k_cvs = [2, 3], k_folds = 3, (regression ? (; nu_q_cvs = [(3, 0.9), (10, 0.75)]) : (;))...)
     more = (; alpha_cvs = [0.95, 0.5], num_cuts_cvs = [nothing, 20])
-    @testset "fit_cv: $name" for (name, given) in ("cv" => (;), "cv_more" => (; more..., cv_chain_share = 0.5, loss = regression ? :brier : :log),
+    @testset "fit_cv: $name" for (name, given) in ("cv" => (;), "cv_more" => (; more..., cv_chain_share = 0.5, loss_function = regression ? :brier : :log),
             "random" => (; search = :random, search_budget = 6), "halving" => (; search = :halving, search_budget = 6),
             "bayesopt" => (; search = :bayesopt, search_budget = 6))
         shares = Float64[]
-        text, cv = printed(() -> fit_cv(X, y; grid..., given..., progress = share -> push!(shares, share), options...))
+        text, cv = printed(() -> bart_machine_cv(X, y; grid..., given..., progress = share -> push!(shares, share), options...))
         @test text == "" && issorted(shares) && 0 <= first(shares) && last(shares) <= 1
         @test cv.model isa BartModel && class_names(cv.model) == (regression ? nothing : ("0", "1"))
         same_study(kind, expected, name, found_by_cv(cv, predict(cv.model, first_9)))
         @test (cv.cv_trials === nothing) == startswith(name, "cv") && num_trees(cv.model) == cv.cv_stats.num_trees[1]
     end
-    @testset "what fit_cv prints" begin
+    @testset "what bart_machine_cv prints" begin
         for (name, given) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3))
-            text, cv = printed(() -> fit_cv(X, y; grid..., given..., verbose = true, options...))
+            text, cv = printed(() -> bart_machine_cv(X, y; grid..., given..., verbose = true, options...))
             # R's lines about the settings, and then what R prints of the model with the chosen one
             cuts = cv.cv_stats.num_cuts[1]
             best = (; num_trees = Int(cv.cv_stats.num_trees[1]), num_cuts = isnan(cuts) ? 0 : Int(cuts))
-            fitted = printed(() -> fit(BartModel, X, y; options..., best..., verbose = true))[1]
+            fitted = printed(() -> bart_machine(X, y; options..., best..., verbose = true))[1]
             @test startswith(fitted, "bartMachine initializing with $(best.num_trees) trees...") && endswith(text, "\n" * fitted)
             same_text("$kind.$name", chopsuffix(text, fitted))
         end
     end
-    @testset "refusals of fit_cv" begin
-        @test occursin("search_budget", message(() -> fit_cv(X, y; search_budget = 3, options...)))
-        @test occursin("num_folds", message(() -> fit_cv(X, y; num_folds = 1, options...)))
-        @test occursin("one fold per row", message(() -> fit_cv(X, y; folds = [1, 2], options...)))
-        @test occursin("search", message(() -> fit_cv(X, y; search = :other, options...)))
-        @test occursin("k_cvs is empty", message(() -> fit_cv(X, y; k_cvs = [], options...)))
-        @test occursin("pairs", message(() -> fit_cv(X, y; nu_q_cvs = [3, 10], options...)))
-        regression || @test occursin("regression only", message(() -> fit_cv(X, y; nu_q_cvs = [(3, 0.9)], options...)))
-        @test_throws InterruptException fit_cv(X, y; grid..., progress = _ -> false, options...)
-        @test_throws DomainError fit_cv(X, y; grid..., progress = share -> sqrt(-share - 1), options...)
+    @testset "refusals of bart_machine_cv" begin
+        @test occursin("search_budget", message(() -> bart_machine_cv(X, y; search_budget = 3, options...)))
+        @test occursin("k_folds", message(() -> bart_machine_cv(X, y; k_folds = 1, options...)))
+        @test occursin("one fold per row", message(() -> bart_machine_cv(X, y; folds_vec = [1, 2], options...)))
+        @test occursin("search", message(() -> bart_machine_cv(X, y; search = :other, options...)))
+        @test occursin("k_cvs is empty", message(() -> bart_machine_cv(X, y; k_cvs = [], options...)))
+        @test occursin("pairs", message(() -> bart_machine_cv(X, y; nu_q_cvs = [3, 10], options...)))
+        regression || @test occursin("regression only", message(() -> bart_machine_cv(X, y; nu_q_cvs = [(3, 0.9)], options...)))
+        @test_throws InterruptException bart_machine_cv(X, y; grid..., progress = _ -> false, options...)
+        @test_throws DomainError bart_machine_cv(X, y; grid..., progress = share -> sqrt(-share - 1), options...)
         # the folds given are the folds used
-        folds = fit_cv(X, y; grid..., options...).folds
-        given = fit_cv(X, y; grid..., num_folds = nothing, folds, options...)
+        folds = bart_machine_cv(X, y; grid..., options...).folds
+        given = bart_machine_cv(X, y; grid..., k_folds = nothing, folds_vec = folds, options...)
         same_study(kind, expected, "cv", found_by_cv(given, predict(given.model, first_9)))
     end
 
     @testset "selection by cross-validation" begin
-        s = select_variables_cv(X, y; num_folds = 3, num_replicates = 2, num_permutations = 39, selection_num_trees = 10, num_trees_final = 10, options...)
+        s = var_selection_by_permute_cv(X, y; options..., k_folds = 3, num_replicates = 2, num_permutations = 39, num_trees = 10, num_trees_final = 10)
         rules = Dict(:local => 0, :global_max => 1, :global_se => 2)
         numbers_of(names) = Float64[findfirst(==(v), s.features) - 1 for v in names]
         same_study(kind, expected, "selection",
             Dict("error_by_method" => s.error_by_method, "best_method" => [rules[s.best_method]], "important_vars_cv" => numbers_of(s.important_vars_cv)))
         @test size(s.error_by_method) == (3, 3) && size(s.chosen) == (length(s.features), 3) && sort(unique(s.folds)) == 1:3
         @test Set(s.important_vars_cv) == Set(s.features[s.chosen[:, rules[s.best_method] + 1] .== 1])
-        @test_throws InterruptException select_variables_cv(X, y; num_folds = 3, progress = _ -> false, options...)
-        @test_throws ArgumentError select_variables_cv(X, y; num_folds = 1, options...)
+        @test_throws InterruptException var_selection_by_permute_cv(X, y; k_folds = 3, progress = _ -> false, options...)
+        @test_throws ArgumentError var_selection_by_permute_cv(X, y; k_folds = 1, options...)
     end
 
     @testset "counts, shares and weights" begin
-        model = fit(BartModel, X, y; options...)
-        same_study(kind, expected, "tree_counts", split_counts(model; count_trees = true))
-        same_study(kind, expected, "tree_shares", last.(inclusion_proportions(model; count_trees = true)))
-        same_study(kind, expected, "split_shares", last.(inclusion_proportions(model)))
+        model = bart_machine(X, y; options...)
+        same_study(kind, expected, "tree_counts", get_var_counts_over_chain(model; type = :trees))
+        same_study(kind, expected, "tree_shares", last.(get_var_props_over_chain(model; type = :trees)))
+        same_study(kind, expected, "split_shares", last.(get_var_props_over_chain(model)))
         same_study(kind, expected, "split_probs", last.(split_probabilities(model)))
         @test first.(split_probabilities(model)) == feature_names(model)
         same_study(kind, expected, "split_concentrations", split_concentrations(model))
         @test size(split_concentrations(model)) == (num_iterations(model) + 1, 2)
-        @test_throws ArgumentError split_probabilities(fit(BartModel, X, y; options..., sparse = false))
+        @test_throws ArgumentError split_probabilities(bart_machine(X, y; options..., sparse = false))
         loaded = BartModel(bytes(model))
         @test occursin("loaded", message(() -> split_probabilities(loaded)))
         @test_throws ArgumentError split_concentrations(loaded)
         if regression
-            weights = projection_weights(model, X, first_9; regression_kludge = true, y)
+            weights = get_projection_weights(model, X, first_9; regression_kludge = true, y)
             want = expected["scaled_weights"]
             push!(COMPARED, (kind, "scaled_weights"))
             @test length(weights) == length(want) && all(abs.(vec(weights) .- want) .<= 1e-10 .* abs.(want))
-            @test occursin("needs y", message(() -> projection_weights(model, X, first_9; regression_kludge = true)))
-            @test occursin("59 rows", message(() -> projection_weights(model, X, first_9; regression_kludge = true, y = y[2:end])))
+            @test occursin("needs y", message(() -> get_projection_weights(model, X, first_9; regression_kludge = true)))
+            @test occursin("59 rows", message(() -> get_projection_weights(model, X, first_9; regression_kludge = true, y = y[2:end])))
         else
-            @test occursin("regression", message(() -> projection_weights(model, X, first_9; regression_kludge = true, y = parse.(Float64, y))))
+            @test occursin("regression", message(() -> get_projection_weights(model, X, first_9; regression_kludge = true, y = parse.(Float64, y))))
         end
 
         # the warning about new data, in every function that predicts, and none without verbose or without unknown features
         new = (; map(c -> c[1:3], X)..., extra = [1, 2, 3], group = ["violet", "blue", "red"])
         warning = rstrip(STUDY_TEXTS["$kind.new_data"], '\n')
         push!(COMPARED, "$kind.new_data")
-        uses = [predict, posterior, credible_intervals, (m, x; o...) -> average_prediction([m, m], x; o...)]
-        append!(uses, regression ? [prediction_intervals] : [predict_classes])
+        uses = [predict, bart_machine_get_posterior, calc_credible_intervals, (m, x; o...) -> predict_bart_machine_arr([m, m], x; o...)]
+        append!(uses, regression ? [calc_prediction_intervals] : [predict_class])
         for use in uses
             @test (@test_logs (:warn, warning) use(model, new; verbose = true)) == (@test_logs use(model, new))
             @test_logs use(model, first_9; verbose = true)
@@ -166,19 +166,19 @@ end
     end
 
     @testset "what fit prints" begin
-        text, model = printed(() -> fit(BartModel, X, y; verbose = true, options...))
+        text, model = printed(() -> bart_machine(X, y; verbose = true, options...))
         same_text("$kind.fit", text)
-        text, quiet = printed(() -> fit(BartModel, X, y; options...))
+        text, quiet = printed(() -> bart_machine(X, y; options...))
         @test text == "" && bytes(quiet) == bytes(model)
         all_of_them = (; options..., num_trees = 7, dispersed_starts = true, thin = 2, num_cuts = 20, sig_sq_est = regression ? 2 : nothing)
-        same_text("$kind.fit_all", printed(() -> fit(BartModel, X, y; verbose = true, all_of_them...))[1])
+        same_text("$kind.fit_all", printed(() -> bart_machine(X, y; verbose = true, all_of_them...))[1])
         if regression
             four = map(c -> c[1:4], X)
-            same_text("few_rows.fit", printed(() -> fit(BartModel, four, y[1:4]; verbose = true, options..., num_trees = 5))[1])
-            @test occursin("The response y is integer", printed(() -> fit(BartModel, X, round.(Int, y); verbose = true, options...))[1])
+            same_text("few_rows.fit", printed(() -> bart_machine(four, y[1:4]; verbose = true, options..., num_trees = 5))[1])
+            @test occursin("The response y is integer", printed(() -> bart_machine(X, round.(Int, y); verbose = true, options...))[1])
         else
             labels = [v == "1" ? "yes" : "no" for v in y]
-            @test occursin("where \"no\" is considered the target level", printed(() -> fit(BartModel, X, labels; target = "no", verbose = true, options...))[1])
+            @test occursin("where \"no\" is considered the target level", printed(() -> bart_machine(X, labels; target = "no", verbose = true, options...))[1])
         end
     end
 end
@@ -190,10 +190,10 @@ end
         @test_logs (:warn, rstrip(STUDY_TEXTS[name], '\n')) BartMachine.warn_permutations(parse(Int, num_permutations), parse(Float64, alpha))
     end
     @test_logs BartMachine.warn_permutations(19, 0.05)
-    few = (; num_replicates = 1, num_permutations = 2, selection_num_trees = 5, SMALL...)
-    @test_logs (:warn, r"use at least 19 permutations") select_variables(X, Y; few..., verbose = true)
-    @test_logs select_variables(X, Y; few...)
-    @test_logs (:warn, r"use at least 19 permutations") select_variables_cv(X, Y; few..., num_folds = 2, num_trees_final = 5, verbose = true)
+    few = (; SMALL..., num_replicates = 1, num_permutations = 2, num_trees = 5)
+    @test_logs (:warn, r"use at least 19 permutations") var_selection_by_permute(X, Y; few..., verbose = true)
+    @test_logs var_selection_by_permute(X, Y; few...)
+    @test_logs (:warn, r"use at least 19 permutations") var_selection_by_permute_cv(X, Y; few..., k_folds = 2, num_trees_final = 5, verbose = true)
 end
 
 @testset "studies: multiclass" begin
@@ -203,48 +203,48 @@ end
     options = (; num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, num_threads = 2)
     @testset "diagnostics: $method" for (method, given) in (:sequential => (; class_order = ["lo", "mid", "hi"]), :probit_independent => (;),
             :probit => (; reference_class = "lo"))
-        model = fit(BartMulticlassModel, X, y; method, given..., options...)
-        diagnostics = convergence_diagnostics(model, X; num_rows = 4)
+        model = bart_machine_multiclass(X, y; multiclass_method = method, given..., options...)
+        diagnostics = bart_machine_convergence_diagnostics(model, X; num_rows = 4)
         same_study("multiclass", expected, "convergence_$method", Dict(String(k) => v for (k, v) in pairs(diagnostics.results)))
         same_text("multiclass.convergence_$method", diagnostics.text)
         @test length(diagnostics.results.class) == length(diagnostics.results.rhat) && Set(diagnostics.results.class) == Set(1:3)
         @test startswith(sprint(show, diagnostics), "ConvergenceDiagnostics(")
-        @test convergence_diagnostics(model, X; rows = [1, 90]).results.rows == [1, 90]
-        @test_throws ArgumentError convergence_diagnostics(model, X; rows = [0])
-        @test occursin("no record", message(() -> convergence_diagnostics(BartMulticlassModel(bytes(model)), X; num_rows = 4)))
+        @test bart_machine_convergence_diagnostics(model, X; rows = [1, 90]).results.rows == [1, 90]
+        @test_throws ArgumentError bart_machine_convergence_diagnostics(model, X; rows = [0])
+        @test occursin("no record", message(() -> bart_machine_convergence_diagnostics(BartMulticlassModel(bytes(model)), X; num_rows = 4)))
         new = (; X..., extra = X.x1)
-        for use in (predict, class_probabilities, predict_classes, credible_intervals)
+        for use in (predict, bart_machine_get_posterior, predict_class, calc_credible_intervals)
             @test_logs (:warn, r"\n    extra\n") use(model, new; verbose = true)
             @test_logs use(model, new)
             @test_logs use(model, X; verbose = true)
         end
     end
-    same_text("multiclass.fit", printed(() -> fit(BartModel, X, y; verbose = true, options...))[1])
-    @test printed(() -> fit(BartModel, X, y; options...))[1] == ""
-    grid = (; num_trees_cvs = [5, 10], k_cvs = [1, 2], num_folds = 3)
+    same_text("multiclass.fit", printed(() -> bart_machine(X, y; verbose = true, options...))[1])
+    @test printed(() -> bart_machine(X, y; options...))[1] == ""
+    grid = (; num_trees_cvs = [5, 10], k_cvs = [1, 2], k_folds = 3)
     for num_threads in (1, 3)
-        text, cv = printed(() -> fit_cv(X, y; grid..., verbose = true, options..., num_threads))
+        text, cv = printed(() -> bart_machine_cv(X, y; grid..., verbose = true, options..., num_threads))
         fitted = STUDY_TEXTS["multiclass.fit"]
         @test endswith(text, "\n" * fitted)
         same_text("multiclass.cv", chopsuffix(text, fitted))
         @test cv.model isa BartMulticlassModel && cv.cv_trials === nothing
-        same_study("multiclass", expected, "cv", found_by_cv(cv, class_probabilities(cv.model, map(c -> c[1:9], X))))
+        same_study("multiclass", expected, "cv", found_by_cv(cv, predict(cv.model, map(c -> c[1:9], X))))
     end
-    @test occursin("grid", message(() -> fit_cv(X, y; search = :random, options...)))
-    @test fit_cv(X, y; grid..., method = :sequential, options...).model |> multiclass_method === :sequential
-    @test_throws InterruptException fit_cv(X, y; grid..., progress = _ -> false, options...)
+    @test occursin("grid", message(() -> bart_machine_cv(X, y; search = :random, options...)))
+    @test bart_machine_cv(X, y; grid..., multiclass_method = :sequential, options...).model |> multiclass_method === :sequential
+    @test_throws InterruptException bart_machine_cv(X, y; grid..., progress = _ -> false, options...)
 end
 
 @testset "studies: models built on the fits" begin
     treatment = Int.(X.x2 .> 0.5)
-    text, causal = printed(() -> fit_causal(X, treatment, Y; verbose = true, SMALL...))
+    text, causal = printed(() -> bart_machine_causal(X, treatment, Y; verbose = true, SMALL...))
     @test text == ""  # as R
-    hurdle = fit_hurdle(X, max.(Y .- 2, 0); SMALL...)
-    survival = fit_survival(X, 1 .+ Y, treatment; num_time_points = 4, SMALL...)
-    recurrent = fit_recurrent(X, [[1.0, 2.0] for _ in 1:N], fill(5.0, N); num_time_points = 4, SMALL...)
+    hurdle = bart_machine_hurdle(X, max.(Y .- 2, 0); SMALL...)
+    survival = bart_machine_survival(X, 1 .+ Y, treatment; num_time_points = 4, SMALL...)
+    recurrent = bart_machine_recurrent(X, [[1.0, 2.0] for _ in 1:N], fill(5.0, N); num_time_points = 4, SMALL...)
     new = (; X..., extra = X.x1)
-    for use in ((x; o...) -> causal_effects(causal, x; o...), (x; o...) -> hurdle_predictions(hurdle, x; seed = 1, o...), (x; o...) -> event_curves(survival, x; o...),
-            (x; o...) -> hazard_ratio(survival, x, X; o...), (x; o...) -> recurrent_events(recurrent, x, [[1.0] for _ in 1:N], fill(5.0, N); o...))
+    for use in ((x; o...) -> predict(causal, x; o...), (x; o...) -> predict(hurdle, x; seed = 1, o...), (x; o...) -> predict(survival, x; o...),
+            (x; o...) -> bart_machine_hazard_ratio(survival, x, X; o...), (x; o...) -> predict(recurrent, x, [[1.0] for _ in 1:N], fill(5.0, N); o...))
         @test_logs (:warn, r"\n    extra\n") use(new; verbose = true)
         @test_logs use(new)
         @test_logs use(X; verbose = true)

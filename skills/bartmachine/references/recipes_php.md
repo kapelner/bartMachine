@@ -1,7 +1,7 @@
 # bartMachine recipes in PHP (`kapelner/bartmachine`, 2.3.0)
 
 The PHP package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
-files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names in camel case, `probRule` for
+files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names in camel case, `probRuleClass` for
 `prob_rule_class`, and `numThreads` (1 by default) on each call instead of `set_bart_machine_num_cores()`. Rows, folds and features count
 from 0. It needs the extension `ffi`; on a web server it must be preloaded (`php/docs/web-servers.md`). Every block below is run, in order,
 as one script that starts with `require 'vendor/autoload.php'`, by `scripts/dev/run test-lang php`.
@@ -9,7 +9,7 @@ as one script that starts with `require 'vendor/autoload.php'`, by `scripts/dev/
 ## 0. Setup and example data
 
 ```php
-use Kapelner\BartMachine\{Bart, BcfModel, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Model, MulticlassModel, Options, Response, WrapperModel,
+use Kapelner\BartMachine\{Bart, BcfModel, CountType, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Model, MulticlassModel, Options, Response, WrapperModel,
     WrapperOptions};
 
 mt_srand(1);
@@ -34,11 +34,11 @@ $rows = static fn (int $from, int $count): DataTable =>
 
 ```php
 $options = new Options(seed: 1, numChains: 2);                                   // defaults: 50 trees, 250 burn-in, 1000 samples
-$model = Model::fit($train, $yTrain, $options, numThreads: 2);
+$model = Bart::bartMachine($train, $yTrain, $options, numThreads: 2);
 echo $model->summary();                                                          // R's print(), line for line
 $yHat = $model->predict($test);
-$ci = $model->credibleIntervals($test, 0.95);                                    // of f(x)
-$pi = $model->predictionIntervals($test, 0.95);                                  // of a new y
+$ci = $model->calcCredibleIntervals($test, 0.95);                                    // of f(x)
+$pi = $model->calcPredictionIntervals($test, 0.95);                                  // of a new y
 foreach ($yHat as $i => $_) {
     $check($pi->lower[$i] <= $ci->lower[$i] && $ci->upper[$i] <= $pi->upper[$i]);
 }
@@ -50,47 +50,47 @@ printf("test RMSE %.3f\n", Bart::regressionErrors($yTest, $yHat)->rmse);
 ```php
 $label = array_map(static fn (float $v): string => $v + 0.2 * $normal() > 0.5 ? 'high' : 'low', $columns['x1']);
 $classes = Response::classes(array_slice($label, 0, 150), positive: 'high');     // the class whose probability predict() gives
-$classifier = Model::fit($train, $classes, $options, numThreads: 2);
+$classifier = Bart::bartMachine($train, $classes, $options, numThreads: 2);
 $pHigh = $classifier->predict($test);
-$check(min($pHigh) >= 0 && max($pHigh) <= 1 && array_diff($classifier->classify($test, probRule: 0.5), ['high', 'low']) === []);
+$check(min($pHigh) >= 0 && max($pHigh) <= 1 && array_diff($classifier->predictClass($test, probRuleClass: 0.5), ['high', 'low']) === []);
 // three or more classes: a multiclass model, a column of probabilities per class
 $level = array_map(static fn (float $v): string => $v < 1 / 3 ? 'low' : ($v < 2 / 3 ? 'mid' : 'high'), array_slice($columns['x1'], 0, 150));
-$multi = MulticlassModel::fit($train, $level, $options->with(numTrees: 20), numThreads: 2);
-$check(abs(array_sum($multi->probabilities($test)->row(0)) - 1) < 1e-9);
-$check($multi->partialDependence($train, 'x1', [0.1, 0.5, 0.9])['low']->rows === 3);   // Plots::partialDependence() draws a panel per class
-$check(count($multi->variableImportance()->mean) === count($multi->featureNames));     // the average share over the forests
-$check(Bart::permutationTest($train, $level, $options, ['x1'], 4, numThreads: 2)->pValue > 0);
+$multi = Bart::bartMachineMulticlass($train, $level, $options->with(numTrees: 20), numThreads: 2);
+$check(abs(array_sum($multi->predict($test)->row(0)) - 1) < 1e-9);
+$check($multi->pdPlot($train, 'x1', [0.1, 0.5, 0.9])->averages['low']->rows === 3);   // its figure has a panel per class
+$check(count($multi->investigateVarImportance()->mean) === count($multi->featureNames));     // the average share over the forests
+$check(Bart::covImportanceTest($train, $level, $options, ['x1'], 4, numThreads: 2)->pValue > 0);
 ```
 
 ## 3. Tuning by cross-validation
 
 ```php
-$cv = Bart::crossValidate($train, $yTrain, $options, ['k' => [2, 3], 'numTrees' => [20, 50]], folds: 5, numThreads: 2);   // R's k_fold_cv()
+$cv = Bart::kFoldCv($train, $yTrain, $options, ['k' => [2, 3], 'numTrees' => [20, 50]], kFolds: 5, numThreads: 2);   // R's k_fold_cv()
 echo 'RMSE ', implode(', ', $cv->rmse), '; best k ', $cv->points[$cv->best]->k, "\n";
 ```
 
 For two classes it gives the confusion matrices, the misclassification error, the Brier score and the log loss, and the Brier score decides
-unless another `loss` is given (`'log'`, `'misclassification'`). R's `bartMachineCV()` also builds the model with the best setting, and can
+unless another `lossFunction` is given (`'log'`, `'misclassification'`). R's `bartMachineCV()` also builds the model with the best setting, and can
 search between the values instead of trying them all:
 
 ```php
-$tries = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 3], nuQCvs: [[3, 0.9]], numFolds: 3);
-$tuned = Model::fitCv($train, $yTrain, $options, $tries, numThreads: 2);
+$tries = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 3], nuQCvs: [[3, 0.9]], kFolds: 3);
+$tuned = Bart::bartMachineCV($train, $yTrain, $options, $tries, numThreads: 2);
 echo 'errors, best first: ', implode(', ', $tuned->cvStats['oos_error']), "\n";
 $check($tuned->model->numTrees === (int) $tuned->cvStats['num_trees'][0]);       // $tuned->model is a model of all rows, like any other
-$search = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 5], numFolds: 3, search: 'random', searchBudget: 4);
-$searched = Model::fitCv($train, $yTrain, $options, $search, numThreads: 2);
+$search = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 5], kFolds: 3, search: 'random', searchBudget: 4);
+$searched = Bart::bartMachineCV($train, $yTrain, $options, $search, numThreads: 2);
 echo 'tried k: ', implode(', ', $searched->cvTrials['k']), "\n";                 // also search: 'halving' and 'bayesopt'
 ```
 
 ## 4. Which predictors matter
 
 ```php
-$importance = Bart::variableImportance($train, $yTrain, $options, numReplicates: 5, numThreads: 2);   // R's investigate_var_importance
+$importance = Bart::investigateVarImportance($train, $yTrain, $options, numReplicates: 5, numThreads: 2);   // R's investigate_var_importance
 print_r(array_combine($importance->featureNames, $importance->mean()));
-$selection = Bart::selectVariables($train, $yTrain, $options, numReplicates: 5, numPermutations: 20, numTrees: 20, numThreads: 2);
+$selection = Bart::varSelectionByPermute($train, $yTrain, $options, numReplicates: 5, numPermutations: 20, numTrees: 20, numThreads: 2);
 echo 'selected (local rule): ', implode(', ', $selection->local), "\n";
-$x3Test = Bart::permutationTest($train, $yTrain, $options, ['x3'], numPermutations: 20, numThreads: 2);   // R's cov_importance_test
+$x3Test = Bart::covImportanceTest($train, $yTrain, $options, ['x3'], numPermutations: 20, numThreads: 2);   // R's cov_importance_test
 echo "p-value for x3: $x3Test->pValue\n";
 ```
 
@@ -98,21 +98,21 @@ Which of the three rules to trust, by cross-validation; the share of the trees (
 probabilities:
 
 ```php
-$byCv = Bart::selectVariablesCv($train, $yTrain, $options, folds: 3, numReplicates: 2, numPermutations: 20, numThreads: 2);
+$byCv = Bart::varSelectionByPermuteCv($train, $yTrain, $options, kFolds: 3, numReplicates: 2, numPermutations: 20, numThreads: 2);
 echo $byCv->bestMethod, ': ', implode(', ', $byCv->importantVars), "\n";         // R's var_selection_by_permute_cv
-print_r($model->inclusionProportions(countTrees: true));
+print_r($model->getVarPropsOverChain(CountType::Trees));
 print_r($model->splitProbabilities());
 ```
 
 ## 5. Convergence
 
 ```php
-$chains = Model::fit($train, $yTrain, $options->with(numChains: 4), numThreads: 2);
+$chains = Bart::bartMachine($train, $yTrain, $options->with(numChains: 4), numThreads: 2);
 $c = $chains->convergence();                                                     // R-hat and effective sample sizes
 if ($c->rhat > 1.05) {
     echo "not converged: raise numBurnIn and numSamples\n";
 }
-echo $chains->convergenceDiagnostics($train);                                    // R's text; a MulticlassModel has it too
+echo $chains->bartMachineConvergenceDiagnostics($train);                                    // R's text; a MulticlassModel has it too
 printf("rmse %.2f, pseudo-R^2 %.2f\n", $chains->glance()->rmse, $chains->glance()->rSquared);   // R's glance(); summaryValues(): its summary() list
 foreach ($chains->checkAssumptionHomoskedasticity($train, numPermutations: 19, seed: 1)->tests as $t) {   // constant variance? ->figure is the plot
     printf("%s p = %.3f\n", $t->test, $t->pValue);                                // small ones: ExtendedOptions(heteroskedastic: true)
@@ -126,14 +126,14 @@ $check($chains->checkAssumptionErrorNormality()->test('shapiro_wilk')->pValue <=
 
 ```php
 $values = [0.1, 0.3, 0.5, 0.7, 0.9];
-$dependence = $model->partialDependence($train, 'x1', $values);                  // a row per value, a column per draw
-$check(count($dependence->rowMeans()) === count($values));
+$dependence = $model->pdPlot($train, 'x1', $values);                  // averages: a row per value, a column per draw; figure: R's plot
+$check(count($dependence->averages->rowMeans()) === count($values));
 ```
 
 ## 7. R's messages and warnings
 
 ```php
-Model::fit($train, $yTrain, $options, numThreads: 2, verbose: true);             // prints what R prints before the sampler starts
+Bart::bartMachine($train, $yTrain, $options, numThreads: 2, verbose: true);             // prints what R prints before the sampler starts
 $warnings = [];
 set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
     $warnings[] = $message;
@@ -148,8 +148,8 @@ $check(count($warnings) === 1 && str_contains($warnings[0], 'g_d'));            
 
 ```php
 $path = tempnam(sys_get_temp_dir(), 'bart');
-$model->save($path);                                                             // in R: bart_machine_load(path)
-$check(Bart::load($path)->predict($test) === $yHat);
+$model->bartMachineSave($path);                                                             // in R: bart_machine_load(path)
+$check(Bart::bartMachineLoad($path)->predict($test) === $yHat);
 unlink($path);
 ```
 
@@ -158,9 +158,9 @@ unlink($path);
 ```php
 $z = array_map(static fn (float $v): int => $uniform() < 1 / (1 + exp(-3 * ($v - 0.5))) ? 1 : 0, $columns['x1']);   // likelier when x1 is large
 $yObserved = array_map(static fn (float $v, int $t, float $x2): float => $v + $t * (1 + 2 * $x2), $y, $z, $columns['x2']);   // average effect 2
-$causal = WrapperModel::fitCausal($x, $z, $yObserved, $options, numThreads: 2);
-echo $causal->summaryText();                                                     // R's print(): ATE, ATT, ATC with intervals
-$check(count($causal->causalEffects($test)['cate_mean']) === $test->rows);       // effects at new rows
+$causal = Bart::bartMachineCausal($x, $z, $yObserved, $options, numThreads: 2);
+echo $causal->summary();                                                     // R's print(): ATE, ATT, ATC with intervals
+$check(count($causal->predictCausal($test)['cate_mean']) === $test->rows);       // effects at new rows
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -177,12 +177,12 @@ foreach ($columns['x1'] as $i => $v) {
     $eventTimes[] = array_values(array_filter(range(1, $endTime[$i]), static fn (int $t): bool => $uniform() < 0.05 + 0.2 * $v));
 }
 $points = new WrapperOptions(numTimePoints: 15);
-$survival = WrapperModel::fitSurvival($x, $time, $event, $options, $points, numThreads: 2);
-echo implode(', ', $survival->eventCurves($test)->names()), "\n";                // survival_mean (times x rows), rmst_mean, ...
-$risks = WrapperModel::fitCompetingRisks($x, $time, $cause, $options, $points, numThreads: 2);
+$survival = Bart::bartMachineSurvival($x, $time, $event, $options, $points, numThreads: 2);
+echo implode(', ', $survival->predictSurvival($test)->names()), "\n";                // survival_mean (times x rows), rmst_mean, ...
+$risks = Bart::bartMachineCompetingRisks($x, $time, $cause, $options, $points, numThreads: 2);
 $everyTime = new WrapperOptions(numTimePoints: 0);                               // a coarser grid needs at most one event per interval
-$recurrent = WrapperModel::fitRecurrent($x, $eventTimes, $endTime, $options, $everyTime, numThreads: 2);
-$expected = $recurrent->recurrent($test, array_slice($eventTimes, 150), array_slice($endTime, 150));   // new rows need their histories
+$recurrent = Bart::bartMachineRecurrent($x, $eventTimes, $endTime, $options, $everyTime, numThreads: 2);
+$expected = $recurrent->predictRecurrent($test, array_slice($eventTimes, 150), array_slice($endTime, 150));   // new rows need their histories
 $check(count($expected['expected_mean']) === $test->rows);
 ```
 
@@ -191,8 +191,8 @@ $check(count($expected['expected_mean']) === $test->rows);
 ```php
 $amount = array_map(static fn (float $v, float $w): float => $uniform() < 1 / (1 + exp(-2 * (2 * $v - 1))) ? exp(1 + $w + 0.5 * $normal()) : 0.0,
     array_slice($columns['x1'], 0, 150), array_slice($columns['x2'], 0, 150));
-$hurdle = WrapperModel::fitHurdle($train, $amount, $options, numThreads: 2);
-$h = $hurdle->hurdle($test);                                                     // mean = E(y | x) with intervals, prob_zero, positive_mean
+$hurdle = Bart::bartMachineHurdle($train, $amount, $options, numThreads: 2);
+$h = $hurdle->predictHurdle($test);                                                     // mean = E(y | x) with intervals, prob_zero, positive_mean
 $check(min($h['prob_zero']) >= 0 && max($h['prob_zero']) <= 1);
 ```
 
@@ -200,15 +200,15 @@ $check(min($h['prob_zero']) >= 0 && max($h['prob_zero']) <= 1);
 
 ```php
 $parts = new ExtendedOptions(linearCovariates: ['x3'], randomIntercepts: 'g');   // the trees split on neither
-$mixed = ExtendedModel::fit($train, $yTrain, $options, $parts, numThreads: 2);
+$mixed = Bart::bartMachineExtended($train, $yTrain, $options, $parts, numThreads: 2);
 $at = $mixed->predict($test);                                                    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
-$slope = $mixed->linearPart()['beta']->columnMeans()[0];                         // of x3; random_intercepts are by $mixed->groups
+$slope = $mixed->getLinearPart()['beta']->columnMeans()[0];                         // of x3; random_intercepts are by $mixed->groups
 echo implode(', ', $mixed->groups), ": $slope; noise {$at['sd_mean'][0]}\n";
 $censoring = new ExtendedOptions(censored: array_map(static fn (int $e): bool => $e === 0, $event));
-$aft = ExtendedModel::fit($x, array_map(log(...), $time), $options, $censoring, numThreads: 2);   // an accelerated failure time model
-$curves = $aft->aftSurvival($test, [5, 10, 20], logScale: true);                 // names as eventCurves()
-$ordinal = ExtendedModel::fitOrdinal($train, $level, ['low', 'mid', 'high'], $options, numThreads: 2);
-$check(count($ordinal->classify($test)) === $test->rows && $curves['survival_mean']->rows === 3);   // also $ordinal->cutpoints()
+$aft = Bart::bartMachineExtended($x, array_map(log(...), $time), $options, $censoring, numThreads: 2);   // an accelerated failure time model
+$curves = $aft->bartMachineAftSurvival($test, [5, 10, 20], logScale: true);                 // names as predictSurvival()
+$ordinal = Bart::bartMachineOrdinal($train, $level, ['low', 'mid', 'high'], $options, numThreads: 2);
+$check(count($ordinal->predictClass($test)) === $test->rows && $curves['survival_mean']->rows === 3);   // also $ordinal->getCutpoints()
 ```
 
 ## 13. Bayesian causal forests
@@ -217,8 +217,8 @@ R's `bart_machine_bcf()`: a forest for the response and a smaller one, more stro
 
 ```php
 $muOptions = BcfModel::defaultOptions()->with(numTrees: 50, seed: 1, numChains: 2);   // R's defaults, not those of a plain model
-$bcf = BcfModel::fit($x, $z, $yObserved, $muOptions, numThreads: 2);
-echo $bcf->summaryText();                                                        // R's print()
-$estimates = $bcf->results()['estimates'];                                       // ATE, ATT, ATC by mean, sd, lower, upper
-$check(count($bcf->causalEffects($test)['cate_mean']) === $test->rows && $estimates->get(0, 2) < $estimates->get(0, 3));
+$bcf = Bart::bartMachineBcf($x, $z, $yObserved, $muOptions, numThreads: 2);
+echo $bcf->summary();                                                        // R's print()
+$estimates = $bcf->summaryValues()['estimates'];                                       // ATE, ATT, ATC by mean, sd, lower, upper
+$check(count($bcf->bcfEffects($test)['cate_mean']) === $test->rows && $estimates->get(0, 2) < $estimates->get(0, 3));
 ```

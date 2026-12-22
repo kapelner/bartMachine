@@ -128,7 +128,7 @@ public sealed unsafe record BartOptions
     public bool MissingIndicators { get => o.MissingIndicators != 0; init => o.MissingIndicators = value ? 1 : 0; }
 
     /// <summary>Whether the kept trees also hold the average response of the training rows in every leaf, for the <c>y_avg</c> and posterior moments of
-    /// <see cref="BartModel.NodeTable"/>. It changes no draw, and the model file never holds them. Off by default.</summary>
+    /// <see cref="BartModel.ExtractRawNodeData"/>. It changes no draw, and the model file never holds them. Off by default.</summary>
     public bool KeepLeafYAvg { get => o.KeepLeafYAvg != 0; init => o.KeepLeafYAvg = value ? 1 : 0; }
 
     /// <summary>From what the rough estimate of the error variance is computed. Regression only.</summary>

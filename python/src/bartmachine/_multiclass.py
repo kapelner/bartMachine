@@ -16,14 +16,16 @@ from . import _core
 from . import plots as _plots
 from ._checks import summary_values_of
 from ._data import _missing, new_table, training_table
-from ._model import ConvergenceDiagnostics, Options, Progress, _column_number, _diagnose, _options, _say, _threads, _warn_of_new_data
+from ._model import (
+    ConvergenceDiagnostics, Options, PartialDependence, Progress, _diagnose, _known_labels, _one_of, _options, _pd_plot, _say, _threads, _warn_of_new_data,
+)
 
 Floats = NDArray[np.float64]
 Results = dict[str, Floats]
 
 METHODS = ("sequential", "probit_independent", "probit")
 #: The options of multiclass models besides those of :class:`bartmachine.Options`
-MULTICLASS_OPTIONS = ("method", "class_order", "reference_class", "gamma_variance", "phi_df", "phi_scale", "num_mc")
+MULTICLASS_OPTIONS = ("multiclass_method", "class_order", "reference_class", "gamma_variance", "phi_df", "phi_scale", "num_mc")
 
 
 def _labels_of(y: Any) -> tuple[NDArray[Any], list[Any]] | None:
@@ -71,7 +73,7 @@ def _text(label: Any) -> str:
 
 @dataclass(frozen=True)
 class MulticlassImportance:
-    """Of :meth:`MulticlassModel.var_importance`"""
+    """Of :meth:`MulticlassModel.investigate_var_importance`"""
 
     features: list[str]
     forests: list[str]  #: the class of every forest; for the sequential method "<class> vs later"
@@ -83,18 +85,18 @@ class MulticlassImportance:
         """The average share of each feature over the forests."""
         return dict(zip(self.features, self.means.tolist()))
 
-    def figure(self, num_plot: int | None = None) -> _plots.Figure:
+    def figure(self, num_var_plot: int | None = None) -> _plots.Figure:
         """The average shares, largest first (R: ``investigate_var_importance``)."""
-        return _plots.Figure([_core.figure_multiclass_var_importance(self.features, self.means.tolist(), len(self.features) if num_plot is None else num_plot)])
+        return _plots.Figure([_core.figure_multiclass_var_importance(self.features, self.means.tolist(), len(self.features) if num_var_plot is None else num_var_plot)])
 
-    def plot(self, ax: Any = None, num_plot: int | None = None) -> Any:
+    def plot(self, ax: Any = None, num_var_plot: int | None = None) -> Any:
         """Draws :meth:`figure` with matplotlib and returns its figure."""
-        return self.figure(num_plot).draw(ax)
+        return self.figure(num_var_plot).draw(ax)
 
 
 class MulticlassModel:
-    """A model of three or more classes, made by :func:`fit_multiclass`, :func:`bartmachine.fit` (with more than two classes in y),
-    :func:`bartmachine.load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied. The file holds the labels of the
+    """A model of three or more classes, made by :func:`bart_machine_multiclass`, :func:`bartmachine.bart_machine` (with more than two classes in y),
+    :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied. The file holds the labels of the
     classes as texts, so a loaded model has them. New data are as for :class:`bartmachine.BartMachine`."""
 
     def __init__(self, core: _core.Multiclass, labels: Sequence[Any] | None = None) -> None:
@@ -127,10 +129,6 @@ class MulticlassModel:
     def from_bytes(cls, data: bytes) -> MulticlassModel:
         """A model from :meth:`to_bytes` or a multiclass file of R's ``bart_machine_save()``; a model of another kind is refused."""
         return cls(_core.Multiclass.deserialize(data))
-
-    @classmethod
-    def load(cls, path: str | os.PathLike[str]) -> MulticlassModel:
-        return cls.from_bytes(Path(path).read_bytes())
 
     # ---- What is in it
 
@@ -193,17 +191,17 @@ class MulticlassModel:
         of :attr:`class_order`; empty for the others."""
         return self._core.covariances()
 
-    def var_importance(self, *, count_trees: bool = False) -> MulticlassImportance:
+    def investigate_var_importance(self, *, type: str = "splits") -> MulticlassImportance:
         """How much of the splits of every forest each feature gets, and the average over the forests (R: ``investigate_var_importance()`` of a multiclass
-        model). R fits no other models here, unlike :func:`bartmachine.var_importance`, so there is no standard deviation.
+        model). R fits no other models here, unlike :func:`bartmachine.investigate_var_importance`, so there is no standard deviation.
 
-        :param count_trees: count the trees that use a feature and not its splits."""
-        r = dict(self._core.inclusion(bool(count_trees)))
+        :param type: ``"splits"``, or ``"trees"`` to count the trees that use a feature."""
+        r = dict(self._core.inclusion(bool(_one_of(type, ("splits", "trees"), "type"))))
         later = " vs later" if self.method == "sequential" else ""
         forests = [self._core.class_labels[int(c)] + later for c in r["forest_class"]]
         return MulticlassImportance(self.features, forests, r["by_forest"], r["mean"])
 
-    def convergence_diagnostics(
+    def bart_machine_convergence_diagnostics(
         self,
         X: Any = None,
         *,
@@ -216,7 +214,7 @@ class MulticlassModel:
         num_threads: int | None = None,
     ) -> ConvergenceDiagnostics:
         """R's ``bart_machine_convergence_diagnostics()`` of the number of leaves of every forest and of the probability of every class at rows of the
-        training data; ``print()`` of the result is R's text. The arguments are those of :meth:`bartmachine.BartMachine.convergence_diagnostics`. A
+        training data; ``print()`` of the result is R's text. The arguments are those of :meth:`bartmachine.BartMachine.bart_machine_convergence_diagnostics`. A
         loaded model has no record of its chains, which is an error."""
         return ConvergenceDiagnostics(_diagnose(self._core, self._table, X, num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold,
                                                 num_threads), self)
@@ -241,29 +239,32 @@ class MulticlassModel:
         labels: NDArray[Any] = np.array(self._labels, dtype=object)[np.argmax(mean, axis=1)]
         return labels
 
-    def posterior(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
-        """Every posterior draw of the probabilities: rows x ``num_samples`` x classes."""
+    def bart_machine_get_posterior(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
+        """R's ``bart_machine_get_posterior()``: every posterior draw of the probabilities: rows x ``num_samples`` x classes."""
         _, draws = self._core.probabilities(*self._table(X, verbose), _threads(num_threads), True)
         assert draws is not None
         return draws
 
-    def credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None, verbose: bool = False) -> Floats:
-        """The ends of central intervals for each class probability: rows x 2 x classes."""
+    def calc_credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None, verbose: bool = False) -> Floats:
+        """R's ``calc_credible_intervals()``: the ends of central intervals for each class probability: rows x 2 x classes."""
         return self._core.credible_intervals(*self._table(X, verbose), float(conf_level), _threads(num_threads))
 
-    def partial_dependence(
-        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, num_threads: int | None = None, verbose: bool = False
-    ) -> Floats:
-        """The average probability of every class over the rows of X if the feature (a name or number of :attr:`features`) had each of the values in all of
-        them: values x ``num_samples`` x classes."""
-        number = _column_number(feature, self.features, "feature")
-        return self._core.partial_dependence(*self._table(X, verbose), number, [float(v) for v in values], _threads(num_threads))
+    def pd_plot(
+        self, X: Any, j: int | str, values: Sequence[float] | Floats, *, conf_level: float = 0.95, plot: bool = True, ax: Any = None,
+        num_threads: int | None = None, verbose: bool = False,
+    ) -> PartialDependence:
+        """R's ``pd_plot()``: the average probability of every class over the rows of X if the feature ``j`` had each of the values in all of them (``averages``:
+        values x ``num_samples`` x classes), and its plot, a panel per class. The arguments are those of :meth:`bartmachine.BartMachine.pd_plot`."""
+        return _pd_plot(self, X, j, values, conf_level, plot, ax, num_threads, verbose)
 
-    def plot_partial_dependence(
-        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, conf_level: float = 0.95, ax: Any = None, num_threads: int | None = None
-    ) -> Any:
-        """Draws :func:`bartmachine.plots.partial_dependence`, a panel per class, and returns the matplotlib figure."""
-        return _plots.partial_dependence(self, X, feature, values, conf_level=conf_level, num_threads=num_threads).draw(ax)
+    def bart_predict_for_test_data(self, new_data: Any, new_y: Any, *, num_threads: int | None = None, verbose: bool = False) -> dict[str, Any]:
+        """R's ``bart_predict_for_test_data()``: the predictions for data whose classes are known, and their errors: ``y_hat`` (the most probable class of
+        each row), ``p_hat`` (rows x classes) and what :meth:`errors` gives.
+
+        :param new_y: labels of :attr:`classes`."""
+        _known_labels(np.asarray(new_y).tolist(), self._labels)
+        p_hat = self.predict(new_data, num_threads=num_threads, verbose=verbose)
+        return {"y_hat": np.array(self._labels, dtype=object)[np.argmax(p_hat, axis=1)], "p_hat": p_hat, **self.errors(new_y, p_hat)}
 
     def errors(self, y: Any, probabilities: Floats) -> Results:
         """The errors of probabilities (rows x classes) for the classes y (labels of :attr:`classes`): ``counts`` (actual by predicted),
@@ -282,7 +283,8 @@ class MulticlassModel:
         """The model as a file of the engine's format (version 3, with the labels of the classes), which R and every language's package read."""
         return self._core.serialize()
 
-    def save(self, path: str | os.PathLike[str]) -> None:
+    def bart_machine_save(self, path: str | os.PathLike[str]) -> None:
+        """R's ``bart_machine_save()``: writes :meth:`to_bytes` to a file."""
         Path(path).write_bytes(self.to_bytes())
 
 
@@ -297,14 +299,14 @@ def is_multiclass_kind(data: bytes) -> bool:
 class _MulticlassProblem:
     """Training data and settings of a multiclass model as the engine takes them"""
 
-    def __init__(self, X: Any, y: Any, *, method: str | None = None, class_order: Sequence[Any] | None = None, reference_class: Any = None,
+    def __init__(self, X: Any, y: Any, *, multiclass_method: str | None = None, class_order: Sequence[Any] | None = None, reference_class: Any = None,
                  gamma_variance: float | None = None, phi_df: float | None = None, phi_scale: float | None = None, num_mc: int | None = None,
                  **options: Any) -> None:
         found = _labels_of(y)
         assert found is not None
         values, self.labels = found
         if len(self.labels) < 3:
-            raise ValueError(f"a multiclass model needs at least 3 classes, and y has {len(self.labels)}: use fit for 2")
+            raise ValueError(f"a multiclass model needs at least 3 classes, and y has {len(self.labels)}: use bart_machine for 2")
         number = {label: k for k, label in enumerate(self.labels)}
         self.codes = np.fromiter((number[v] for v in values.tolist()), dtype=np.int32, count=len(values))
         self.table, rows = training_table(X)
@@ -313,10 +315,10 @@ class _MulticlassProblem:
         self.names = [c[0] for c in self.table]
         self.options = _options(options, self.names)
         self.multiclass: dict[str, Any] = {}
-        if method is not None:
-            if method not in METHODS:
-                raise ValueError(f"method must be one of {', '.join(METHODS)}")
-            self.multiclass["method"] = METHODS.index(method)
+        if multiclass_method is not None:
+            if multiclass_method not in METHODS:
+                raise ValueError(f"multiclass_method must be one of {', '.join(METHODS)}")
+            self.multiclass["method"] = METHODS.index(multiclass_method)
 
         def code_of(label: Any, what: str) -> int:
             if label in number:
@@ -336,11 +338,11 @@ class _MulticlassProblem:
         return self.table, self.codes, [_text(label) for label in self.labels], self.options, self.multiclass
 
 
-def fit_multiclass(
+def bart_machine_multiclass(
     X: Any,
     y: Any,
     *,
-    method: str | None = None,
+    multiclass_method: str | None = None,
     class_order: Sequence[Any] | None = None,
     reference_class: Any = None,
     gamma_variance: float | None = None,
@@ -352,11 +354,11 @@ def fit_multiclass(
     verbose: bool = False,
     **options: Unpack[Options],
 ) -> MulticlassModel:
-    """A model of three or more classes (R: ``bartMachine()`` with a factor of more than two levels). :func:`bartmachine.fit` calls it when y has
+    """A model of three or more classes (R: ``bartMachine()`` with a factor of more than two levels). :func:`bartmachine.bart_machine` calls it when y has
     more than two classes.
 
     :param y: the class of every row: texts or numbers, three or more different ones. They are sorted (texts by their bytes, numbers by value).
-    :param method: ``"probit_independent"`` (the engine's default, as R's): a probit BART model per class, normalized; ``"sequential"``: binary
+    :param multiclass_method: ``"probit_independent"`` (the engine's default, as R's): a probit BART model per class, normalized; ``"sequential"``: binary
         models of one class against the rest, one after the other; ``"probit"``: the multinomial probit with correlated utilities.
     :param class_order: the sequential method: the classes in the order of the binary models (all, or all but the last).
     :param reference_class: the probit method: the class whose utility is 0 (by default the last).
@@ -366,8 +368,8 @@ def fit_multiclass(
     :param phi_scale: see ``gamma_variance``.
     :param num_mc: the probit method: the normal vectors that simulate the probabilities of a prediction.
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints when it starts to build the model.
-    :param options: those of :func:`bartmachine.fit` (:class:`bartmachine.Options`), for every forest."""
-    problem = _MulticlassProblem(X, y, method=method, class_order=class_order, reference_class=reference_class, gamma_variance=gamma_variance,
+    :param options: those of :func:`bartmachine.bart_machine` (:class:`bartmachine.Options`), for every forest."""
+    problem = _MulticlassProblem(X, y, multiclass_method=multiclass_method, class_order=class_order, reference_class=reference_class, gamma_variance=gamma_variance,
                                  phi_df=phi_df, phi_scale=phi_scale, num_mc=num_mc, **options)
     if verbose:
         _say(_core.multiclass_fit_messages(len(problem.labels), problem.options, problem.multiclass))

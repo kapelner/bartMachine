@@ -14,7 +14,7 @@ from sklearn.utils.multiclass import check_classification_targets, type_of_targe
 from sklearn.utils.validation import check_is_fitted, validate_data
 
 from ._data import _is_frame
-from ._model import BartMachine, _threads, fit
+from ._model import BartMachine, _threads, bart_machine
 
 __all__ = ["BartClassifier", "BartRegressor"]
 
@@ -97,12 +97,12 @@ class _Bart(BaseEstimator):  # type: ignore[misc]
 
     def _seed(self) -> int:
         if isinstance(self.random_state, (int, np.integer)) and -(2**31) <= self.random_state < 2**31:
-            return int(self.random_state)  # as it is, so that fit(seed=) gives the same model
+            return int(self.random_state)  # as it is, so that bart_machine(seed=) gives the same model
         return int(check_random_state(self.random_state).randint(2**31 - 1))
 
     def _fit(self, X: Any, y: Any, classification: bool, positive_class: Any = None) -> None:
         options = {name: value for name, value in self.get_params(deep=False).items() if name not in ("random_state", "n_jobs")}
-        self.model_ = fit(X, y, classification=classification, positive_class=positive_class, num_threads=self._num_threads(), seed=self._seed(), **options)
+        self.model_ = bart_machine(X, y, classification=classification, positive_class=positive_class, num_threads=self._num_threads(), seed=self._seed(), **options)
 
     def _validated(self, X: Any, y: Any = None, reset: bool = False) -> Any:
         """X, and y if given, checked as scikit-learn wants it. A DataFrame stays one, so that its factors are kept."""
@@ -122,21 +122,21 @@ class _Bart(BaseEstimator):  # type: ignore[misc]
             self, X, y, reset=reset, dtype=np.float64, ensure_all_finite=finite, y_numeric=isinstance(self, RegressorMixin), ensure_min_samples=2
         )
 
-    def posterior(self, X: Any) -> NDArray[np.float64]:
-        """See :meth:`bartmachine.BartMachine.posterior`."""
+    def bart_machine_get_posterior(self, X: Any) -> NDArray[np.float64]:
+        """See :meth:`bartmachine.BartMachine.bart_machine_get_posterior`."""
         check_is_fitted(self)
-        return self.model_.posterior(self._validated(X), num_threads=self._num_threads())
+        return self.model_.bart_machine_get_posterior(self._validated(X), num_threads=self._num_threads())
 
-    def credible_intervals(self, X: Any, conf_level: float = 0.95) -> NDArray[np.float64]:
-        """See :meth:`bartmachine.BartMachine.credible_intervals`."""
+    def calc_credible_intervals(self, X: Any, conf_level: float = 0.95) -> NDArray[np.float64]:
+        """See :meth:`bartmachine.BartMachine.calc_credible_intervals`."""
         check_is_fitted(self)
-        return self.model_.credible_intervals(self._validated(X), conf_level=conf_level, num_threads=self._num_threads())
+        return self.model_.calc_credible_intervals(self._validated(X), conf_level=conf_level, num_threads=self._num_threads())
 
     @property
     def feature_importances_(self) -> NDArray[np.float64]:
         """The share of the splits on every column of X; the features of a factor are added up."""
         check_is_fitted(self)
-        share = self.model_.inclusion_proportions()
+        share = self.model_.get_var_props_over_chain()
         out = []
         for name, levels in self.model_.columns.items():
             features = [name] if levels is None else [f"{name}_{level}" for level in levels]
@@ -162,10 +162,10 @@ class BartRegressor(RegressorMixin, _Bart):  # type: ignore[misc]
         check_is_fitted(self)
         return self.model_.predict(self._validated(X), num_threads=self._num_threads())
 
-    def prediction_intervals(self, X: Any, conf_level: float = 0.95) -> NDArray[np.float64]:
-        """See :meth:`bartmachine.BartMachine.prediction_intervals`."""
+    def calc_prediction_intervals(self, X: Any, conf_level: float = 0.95) -> NDArray[np.float64]:
+        """See :meth:`bartmachine.BartMachine.calc_prediction_intervals`."""
         check_is_fitted(self)
-        return self.model_.prediction_intervals(self._validated(X), conf_level=conf_level, num_threads=self._num_threads())
+        return self.model_.calc_prediction_intervals(self._validated(X), conf_level=conf_level, num_threads=self._num_threads())
 
 
 class BartClassifier(ClassifierMixin, _Bart):  # type: ignore[misc]

@@ -1,7 +1,7 @@
 module BartMachine
   # What the models built on the existing fits have in common (engine 2.3.0): causal effects, survival and competing risks, recurrent events and
   # hurdle models, R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-  # `bart_machine_hurdle()`. Made by {BartMachine.fit_causal} and the other `fit_...` functions, {BartMachine.load} or {BartMachine.from_bytes}.
+  # `bart_machine_hurdle()`. Made by {BartMachine.bart_machine_causal} and the other `bart_machine_...` functions, {BartMachine.bart_machine_load} or {BartMachine.from_bytes}.
   #
   # The engine computes everything; files are version 3 of the model file, which R's `bart_machine_save()` writes and `bart_machine_load()` reads.
   # Results are Hashes by the engine's names (R's where R has them): a vector is an Array of Floats, a matrix an Array of rows. New data (`x`) are as
@@ -22,10 +22,6 @@ module BartMachine
       # A model of this class from {#to_bytes} or a file of R's `bart_machine_save()`; a model of another kind is refused
       # @return [WrapperModel]
       def from_bytes(bytes) = new(Core::Wrapper.deserialize(bytes))
-
-      # As {from_bytes}, from a file. {BartMachine.load} takes a file of any kind.
-      # @return [WrapperModel]
-      def load(path) = from_bytes(File.binread(path))
     end
 
     # @return [String] "causal", "survival", "competing_risks", "recurrent" or "hurdle"
@@ -51,18 +47,18 @@ module BartMachine
     def num_trees = roles.to_h { |role| [role, @core.num_trees(role)] }
 
     # @return [Float] the confidence level of the intervals at fitting time (R's conf_level), the default of the predictions' intervals
-    def conf_level = summary["conf_level"].first
+    def conf_level = summary_values["conf_level"].first
 
     # @return [Hash{String => Array}] what the file holds besides the forests: what R's print() and $estimates show (estimates, the grid of
     #   times, counts, the settings of the kind)
-    def summary = WrapperModel.results(@core.summary)
+    def summary_values = WrapperModel.results(@core.summary)
 
     # @return [String] R's print() of the model (and summary() of a causal one), line for line
-    def summary_text = @core.summary_text
+    def summary = @core.summary_text
 
-    # The text of {#summary_text}, so that puts model prints it as R's print(model)
+    # The text of {#summary}, so that puts model prints it as R's print(model)
     # @return [String]
-    def to_s = summary_text
+    def to_s = summary
 
     # @return [Hash{String => Array}] what only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws (a row
     #   of draws per row), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged,
@@ -75,7 +71,7 @@ module BartMachine
 
     # Writes {#to_bytes} to a file.
     # @return [void]
-    def save(path)
+    def bart_machine_save(path)
       File.binwrite(path, to_bytes)
       nil
     end
@@ -131,19 +127,19 @@ module BartMachine
     def conf_level_or_default(given) = given.nil? ? conf_level : Float(given)
   end
 
-  # Causal effects of a binary treatment (Hill 2011; R: bart_machine_causal()), made by {BartMachine.fit_causal}.
+  # Causal effects of a binary treatment (Hill 2011; R: bart_machine_causal()), made by {BartMachine.bart_machine_causal}.
   class CausalModel < WrapperModel
     # The kinds of model of this class
     KINDS = %w[causal].freeze
 
     # @return [Hash{String => Array}] R's $estimates: the columns "estimand" (ATE, ATT, ATC), "estimate", "sd", "lower", "upper" and "n" (the
     #   units averaged)
-    def estimates = CausalModel.estimates_of(summary)
+    def estimates = CausalModel.estimates_of(summary_values)
 
     # R's tidy(): {#estimates} under the names of broom, with intervals of any level.
     # @param conf_level [Float, nil] by default that of the model
     # @return [Hash{String => Array}] the columns "term", "estimate", "std.error", "conf.low", "conf.high" and "n"
-    def tidy(conf_level: nil) = CausalModel.tidy_of(summary, conf_level_or_default(conf_level))
+    def tidy(conf_level: nil) = CausalModel.tidy_of(summary_values, conf_level_or_default(conf_level))
 
     # R's augment(): the training data, which the model does not keep, with its results at each row. A loaded model has none: use {#predict}.
     # @param x the covariates of the fit
@@ -162,7 +158,7 @@ module BartMachine
 
     # @private
     def self.augmented(r, x, treatment)
-      raise ArgumentError, "a loaded model has no results at the training data: use predict" unless r.key?("cate_mean")
+      raise ArgumentError, "a loaded model has no results at the training data: use predict or bcf_effects" unless r.key?("cate_mean")
 
       rows = r["cate_mean"].size
       z = WrapperModel.vector("treatment", treatment, rows).unpack("d*")
@@ -182,58 +178,58 @@ module BartMachine
     end
 
     # The individual (conditional) effects at the rows of x.
-    # @param propensity [Array<Float>, nil] the propensity scores of the rows, if the model was given scores when it was fitted (and only then)
+    # @param new_propensity [Array<Float>, nil] the propensity scores of the rows, if the model was given scores when it was fitted (and only then)
     # @param conf_level [Float, nil] of the intervals; by default that of the model
     # @return [Hash{String => Array}] cate_draws (a row of draws per row), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
-    def predict(x, propensity: nil, conf_level: nil, num_threads: nil, verbose: false)
+    def predict(x, new_propensity: nil, conf_level: nil, num_threads: nil, verbose: false)
       data, rows = table(x, verbose)
-      scores = propensity.nil? ? nil : WrapperModel.vector("propensity", propensity, rows)
+      scores = new_propensity.nil? ? nil : WrapperModel.vector("new_propensity", new_propensity, rows)
       WrapperModel.results(@core.causal_effects(data, rows, scores, conf_level_or_default(conf_level), BartMachine.threads(num_threads)))
     end
   end
 
   # A discrete-time survival model (Sparapani et al. 2016) or, with more than one type of event, competing risks (R: bart_machine_survival(),
-  # bart_machine_competing_risks()), made by {BartMachine.fit_survival} or {BartMachine.fit_competing_risks}.
+  # bart_machine_competing_risks()), made by {BartMachine.bart_machine_survival} or {BartMachine.bart_machine_competing_risks}.
   class SurvivalModel < WrapperModel
     # The kinds of model of this class
     KINDS = %w[survival competing_risks].freeze
 
     # @return [Array<Float>] the grid of times
-    def times = summary["times"]
+    def times = summary_values["times"]
 
     # @return [Integer] the number of types of event (1 for survival)
     def num_events = roles.size
 
     # The curves at the rows of x on the grid of K times.
-    # @param horizon [Float, nil] the end of the restricted mean survival time (R's rmst_horizon); by default the last time of the grid, and at most that
+    # @param rmst_horizon [Float, nil] the end of the restricted mean survival time; by default the last time of the grid, and at most that
     # @return [Hash{String => Array}] times; survival_mean, survival_lower, survival_upper (K rows, a column per row of x); for competing risks
     #   incidence_mean, incidence_lower, incidence_upper (K rows, columns by event, then row); rmst and median (a row of draws per row);
     #   median_estimate, median_lower, median_upper (Infinity where the curve stays above 1/2); average_survival, average_incidence,
     #   average_hazard (K rows of draws); rmst_mean, rmst_sd, rmst_lower, rmst_upper, average_rmst_mean, _sd, _lower, _upper, rmst_horizon,
     #   average_survival_mean, _lower, _upper and, for competing risks, average_incidence_mean, _lower, _upper (K rows, a column per event)
-    def predict(x, horizon: nil, conf_level: nil, num_threads: nil, verbose: false)
+    def predict(x, rmst_horizon: nil, conf_level: nil, num_threads: nil, verbose: false)
       data, rows = table(x, verbose)
-      end_at = horizon.nil? ? Float::NAN : Float(horizon)
+      end_at = rmst_horizon.nil? ? Float::NAN : Float(rmst_horizon)
       WrapperModel.results(@core.event_curves(data, rows, end_at, conf_level_or_default(conf_level), BartMachine.threads(num_threads)))
     end
 
-    # The ratio of the average hazard of the type of event (from 1) over the rows of x1 to that over the rows of x0, at each time of the grid and,
+    # The ratio of the average hazard of the type of event (from 1) over the rows of new_data_1 to that over the rows of new_data_0, at each time of the grid and,
     # last, of their sums over the grid (R: bart_machine_hazard_ratio()).
     # @return [Hash{String => Array<Float>}] mean, median, lower, upper
-    def hazard_ratio(x1, x0, event: 1, conf_level: nil, num_threads: nil, verbose: false)
-      one, rows_1 = table(x1, verbose)
-      zero, rows_0 = table(x0, verbose)
+    def bart_machine_hazard_ratio(new_data_1, new_data_0, event: 1, conf_level: nil, num_threads: nil, verbose: false)
+      one, rows_1 = table(new_data_1, verbose)
+      zero, rows_0 = table(new_data_0, verbose)
       WrapperModel.results(@core.hazard_ratio(one, rows_1, zero, rows_0, Integer(event), conf_level_or_default(conf_level), BartMachine.threads(num_threads)))
     end
   end
 
-  # Recurrent events (Sparapani et al. 2020; R: bart_machine_recurrent()), made by {BartMachine.fit_recurrent}.
+  # Recurrent events (Sparapani et al. 2020; R: bart_machine_recurrent()), made by {BartMachine.bart_machine_recurrent}.
   class RecurrentModel < WrapperModel
     # The kinds of model of this class
     KINDS = %w[recurrent].freeze
 
     # @return [Array<Float>] the grid of times
-    def times = summary["times"]
+    def times = summary_values["times"]
 
     # For subjects with covariates x and their histories: the times of their events (increasing) and the ends of their follow-up.
     # @return [Hash{String => Array}] per record (subject and grid time of its follow-up): record_subject (from 0), record_time (from 0),
@@ -247,7 +243,7 @@ module BartMachine
     end
   end
 
-  # A two-part (hurdle) model of a response with zeros (R: bart_machine_hurdle()), made by {BartMachine.fit_hurdle}.
+  # A two-part (hurdle) model of a response with zeros (R: bart_machine_hurdle()), made by {BartMachine.bart_machine_hurdle}.
   class HurdleModel < WrapperModel
     # The kinds of model of this class
     KINDS = %w[hurdle].freeze
@@ -269,7 +265,7 @@ module BartMachine
     # Causal effects of a binary treatment (R: bart_machine_causal()): a BART model of y given the covariates and the treatment (and the
     # propensity score), whose differences at treatment 1 and 0 are the effects.
     #
-    # @param x the covariates, as for {fit}
+    # @param x the covariates, as for {bart_machine}
     # @param treatment [Array<Numeric>] 0 or 1 per row (both must occur)
     # @param y [Array<Numeric>] the response; 0 or 1 with binary
     # @param binary [Boolean, nil] y is 0/1 and the effects are differences of P(y = 1)
@@ -282,12 +278,12 @@ module BartMachine
     # @param conf_level [Float, nil] of the intervals at fitting time (R's conf_level; 0.95 by default)
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weights of the columns the model adds: treatment and, with a propensity score,
     #   propensity_score
-    # @param options those of {fit} ({default_options}), for every forest; factor_orders is not taken, and `verbose:` prints nothing, as R does not for
+    # @param options those of {bart_machine} ({default_options}), for every forest; factor_orders is not taken, and `verbose:` prints nothing, as R does not for
     #   these models. The groups of interaction_constraints may
     #   name the columns the model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the
     #   covariates; an added column that no group names interacts with every column.
     # @return [CausalModel]
-    def fit_causal(x, treatment, y, binary: nil, propensity: nil, overlap_rule: nil, overlap_cut: nil, exclude_flagged: nil, event_level: nil,
+    def bart_machine_causal(x, treatment, y, binary: nil, propensity: nil, overlap_rule: nil, overlap_cut: nil, exclude_flagged: nil, event_level: nil,
                    conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
       table, rows, given = covariates(x, options, ["treatment"] + (propensity == false ? [] : ["propensity_score"]))
       raise ArgumentError, 'overlap_rule must be "sd" or "chisq"' unless [nil, "sd", "chisq"].include?(overlap_rule&.to_s)
@@ -315,14 +311,14 @@ module BartMachine
     # @param num_time_points [Integer, nil] the grid has so many quantiles of the times; by default every distinct time
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weight of the column time
     # @return [SurvivalModel]
-    def fit_survival(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
+    def bart_machine_survival(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
       fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, options, false)
     end
 
-    # Competing risks (R: bart_machine_competing_risks()): as {fit_survival}, with event 0 for censored and 1, ..., C for the type of event (each
+    # Competing risks (R: bart_machine_competing_risks()): as {bart_machine_survival}, with event 0 for censored and 1, ..., C for the type of event (each
     # must occur, C at least 2), a model per type.
     # @return [SurvivalModel]
-    def fit_competing_risks(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
+    def bart_machine_competing_risks(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
       fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, options, true)
     end
 
@@ -333,7 +329,7 @@ module BartMachine
     # @param end_time [Array<Numeric>] per subject, the end of its follow-up
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weights of time, num_previous and time_since
     # @return [RecurrentModel]
-    def fit_recurrent(x, event_times, end_time, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
+    def bart_machine_recurrent(x, event_times, end_time, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
       table, rows, given = covariates(x, options, %w[time num_previous time_since])
       histories = WrapperModel.histories(event_times, end_time, rows)
       wrapper = wrapper_options(num_time_points: num_time_points, conf_level: conf_level, added_weights: added_weights)
@@ -345,7 +341,7 @@ module BartMachine
     # @param y [Array<Numeric>] not negative, with zeros and at least 5 positive values
     # @param log_transform [Boolean, nil] model the positive part on the log scale (the engine's default: true)
     # @return [HurdleModel]
-    def fit_hurdle(x, y, log_transform: nil, conf_level: nil, num_threads: nil, progress: nil, **options)
+    def bart_machine_hurdle(x, y, log_transform: nil, conf_level: nil, num_threads: nil, progress: nil, **options)
       table, rows, given = covariates(x, options)
       wrapper = wrapper_options(log_transform: log_transform, conf_level: conf_level)
       HurdleModel.new(Core::Wrapper.fit_hurdle(table, WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads), progress))
@@ -386,10 +382,10 @@ module BartMachine
       raise ArgumentError, "event must have a value per row of the data (#{rows})" if codes.size != rows
       raise TypeError, "event must be whole numbers: 0 for censored, else the type of event" unless codes.all?(Integer)
       if !competing && !codes.all? { |c| [0, 1].include?(c) }
-        raise ArgumentError, "event must be 0 (censored) or 1: for more types of event, use fit_competing_risks"
+        raise ArgumentError, "event must be 0 (censored) or 1: for more types of event, use bart_machine_competing_risks"
       end
       if competing && (codes.max || 0) < 2
-        raise ArgumentError, "competing risks need at least two types of event (codes 1 and 2): for one, use fit_survival"
+        raise ArgumentError, "competing risks need at least two types of event (codes 1 and 2): for one, use bart_machine_survival"
       end
 
       wrapper = wrapper_options(num_time_points: num_time_points, conf_level: conf_level, added_weights: added_weights)

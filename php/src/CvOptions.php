@@ -8,7 +8,7 @@ use FFI;
 use FFI\CData;
 
 /**
- * The settings of Bart::fitCv(), R's arguments of bartMachineCV() besides those of the model: `new CvOptions(kCvs: [2, 3], numFolds: 10)`. What is not
+ * The settings of Bart::bartMachineCV(), R's arguments of bartMachineCV() besides those of the model: `new CvOptions(kCvs: [2, 3], kFolds: 10)`. What is not
  * given (null) has the engine's default, which is R's. The engine checks them.
  */
 final class CvOptions
@@ -19,11 +19,11 @@ final class CvOptions
     public const SEARCHES = ['grid', 'random', 'halving', 'bayesopt'];
 
     /** The number of random folds */
-    public readonly int $numFolds;
+    public readonly int $kFolds;
     /** "brier", "log" or "misclassification" */
-    public readonly string $loss;
+    public readonly string $lossFunction;
     /** The probability above which the positive class is predicted, for the misclassification error */
-    public readonly float $probRule;
+    public readonly float $probRuleClass;
     /** "grid", "random", "halving" (successive halving) or "bayesopt" (Bayesian optimization) */
     public readonly string $search;
     /** The work of a search, in settings; 0 for the size of the grid that the values make */
@@ -39,8 +39,8 @@ final class CvOptions
      * @param ?list<array{int|float, int|float}> $nuQCvs the pairs of nu and q; null: [3, 0.9], [3, 0.99] and [10, 0.75]. Regression only
      * @param ?list<int|float> $alphaCvs the values of alpha; null: that of the Options
      * @param ?list<int> $numCutsCvs the numbers of split points per feature, 0 for the values of the data (R's NULL); null: that of the Options
-     * @param ?int $numFolds the number of random folds, which follow from the seed (5); ignored with $folds
-     * @param ?list<int> $folds the fold of every row, from 0 to the number of folds - 1
+     * @param ?int $kFolds the number of random folds, which follow from the seed (5); ignored with $foldsVec
+     * @param ?list<int> $foldsVec the fold of every row, from 0 to the number of folds - 1
      */
     public function __construct(
         public readonly ?array $numTreesCvs = null,
@@ -48,10 +48,10 @@ final class CvOptions
         public readonly ?array $nuQCvs = null,
         public readonly ?array $alphaCvs = null,
         public readonly ?array $numCutsCvs = null,
-        ?int $numFolds = null,
-        public readonly ?array $folds = null,
-        ?string $loss = null,
-        ?float $probRule = null,
+        ?int $kFolds = null,
+        public readonly ?array $foldsVec = null,
+        ?string $lossFunction = null,
+        ?float $probRuleClass = null,
         ?string $search = null,
         ?int $searchBudget = null,
         ?float $cvChainShare = null,
@@ -63,10 +63,10 @@ final class CvOptions
             }
         }
         $d = self::defaults();
-        $this->numFolds = $numFolds ?? $d->num_folds;
-        $this->loss = $loss ?? self::LOSSES[$d->loss];
-        self::lossCode($this->loss);
-        $this->probRule = $probRule ?? $d->prob_rule;
+        $this->kFolds = $kFolds ?? $d->num_folds;
+        $this->lossFunction = $lossFunction ?? self::LOSSES[$d->loss];
+        self::lossCode($this->lossFunction);
+        $this->probRuleClass = $probRuleClass ?? $d->prob_rule;
         $this->search = $search ?? self::SEARCHES[$d->search];
         if (!in_array($this->search, self::SEARCHES, true)) {
             throw new \InvalidArgumentException('search must be "grid", "random", "halving" or "bayesopt"');
@@ -77,10 +77,10 @@ final class CvOptions
     }
 
     /** @internal */
-    public static function lossCode(string $loss): int
+    public static function lossCode(string $lossFunction): int
     {
-        $at = array_search($loss, self::LOSSES, true);
-        return $at === false ? throw new \InvalidArgumentException('loss must be "brier", "log" or "misclassification"') : $at;
+        $at = array_search($lossFunction, self::LOSSES, true);
+        return $at === false ? throw new \InvalidArgumentException('lossFunction must be "brier", "log" or "misclassification"') : $at;
     }
 
     private static function defaults(): CData
@@ -116,14 +116,14 @@ final class CvOptions
         $set('q_cvs', 'num_nu_q_cvs', $pairs === null ? null : array_column($pairs, 1), false);
         $set('alpha_cvs', 'num_alpha_cvs', $this->alphaCvs, false);
         $set('num_cuts_cvs', 'num_num_cuts_cvs', $this->numCutsCvs, true);
-        $cv->num_folds = $this->numFolds;
-        if ($this->folds !== null) {
-            [$fold, $cv->num_folds] = Native::folds($this->folds, $rows);
+        $cv->num_folds = $this->kFolds;
+        if ($this->foldsVec !== null) {
+            [$fold, $cv->num_folds] = Native::folds($this->foldsVec, $rows);
             $keep[] = $fold;
             $cv->folds = $ffi->cast('const int32_t*', FFI::addr($fold));
         }
-        $cv->loss = self::lossCode($this->loss);
-        $cv->prob_rule = $this->probRule;
+        $cv->loss = self::lossCode($this->lossFunction);
+        $cv->prob_rule = $this->probRuleClass;
         $cv->search = array_search($this->search, self::SEARCHES, true);
         $cv->search_budget = $this->searchBudget;
         $cv->cv_chain_share = $this->cvChainShare;

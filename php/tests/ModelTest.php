@@ -142,7 +142,7 @@ final class ModelTest extends TestCase
         ];
         $bytes = [];
         foreach ($changes as $change) {
-            $other = Model::fit(self::$regression->data, self::$regression->response, self::$regression->options->with(...$change));
+            $other = Bart::bartMachine(self::$regression->data, self::$regression->response, self::$regression->options->with(...$change));
             $bytes[] = $other->toBytes();
             self::assertFalse($before === end($bytes), json_encode($change));
         }
@@ -152,13 +152,13 @@ final class ModelTest extends TestCase
     public function testConstraintsHold(): void
     {
         $r = self::$regression;
-        $pairs = Model::fit($r->data, $r->response, $r->options->with(interactionConstraints: [['x1'], ['group', 'x2']]))->interactionCounts();
+        $pairs = Bart::bartMachine($r->data, $r->response, $r->options->with(interactionConstraints: [['x1'], ['group', 'x2']]))->interactionCounts();
         self::assertSame([0, 0, 0, 0], array_slice($pairs[0], 1));
         self::assertGreaterThan(0, $pairs[1][2] + $pairs[1][3] + $pairs[1][4]);
         $this->assertThrows(
             \InvalidArgumentException::class,
             'no column "x9"',
-            static fn () => Model::fit($r->data, $r->response, self::small()->with(interactionConstraints: [['x9']]))
+            static fn () => Bart::bartMachine($r->data, $r->response, self::small()->with(interactionConstraints: [['x9']]))
         );
     }
 
@@ -169,10 +169,10 @@ final class ModelTest extends TestCase
         self::assertSame(100, $model->numDraws);
         self::assertFalse($model->isClassification);
         self::assertNull($model->classLabels);
-        $share = $model->inclusionProportions();
+        $share = $model->getVarPropsOverChain();
         self::assertSame($model->featureNames, array_keys($share));
         self::assertEqualsWithDelta(1.0, array_sum($share), 1e-12);
-        $counts = $model->splitCounts();
+        $counts = $model->getVarCountsOverChain();
         self::assertSame(array_sum(array_column($counts, 0)) / array_sum(array_map(array_sum(...), $counts)), $share['x1']);
         $pairs = $model->interactionCounts();
         self::assertGreaterThan(0, $pairs[0][1]);
@@ -180,13 +180,13 @@ final class ModelTest extends TestCase
         $c = $model->convergence();
         self::assertTrue($c->rhat > 0.9 && $c->essBulk > 0 && $c->essTail > 0);
         self::assertGreaterThan(0, self::$classifier->convergence()->essBulk);
-        $this->assertThrows(\InvalidArgumentException::class, 'no sigma^2', static fn () => self::$classifier->sigsqs());
+        $this->assertThrows(\InvalidArgumentException::class, 'no sigma^2', static fn () => self::$classifier->getSigsqs());
     }
 
     public function testIntervalsAndDraws(): void
     {
         $data = self::$regression->data;
-        $draws = self::$model->posterior($data);
+        $draws = self::$model->bartMachineGetPosterior($data);
         self::assertSame([60, 100], [$draws->rows, $draws->columns]);
         $mean = self::$model->predict($data);
         self::assertEqualsWithDelta($mean, $draws->rowMeans(), 1e-12);
@@ -194,9 +194,9 @@ final class ModelTest extends TestCase
         self::assertSame($draws->get(3, 7), $draws->column(7)[3]);
         self::assertSame($draws->get(3, 7), $draws->toArray()[3][7]);
         $this->assertThrows(\OutOfRangeException::class, 'no row 60', static fn () => $draws->get(60, 0));
-        $narrow = self::$model->credibleIntervals($data);
-        $wide = self::$model->predictionIntervals($data);
-        $simulated = self::$model->predictionIntervals($data, 0.95, 2000);
+        $narrow = self::$model->calcCredibleIntervals($data);
+        $wide = self::$model->calcPredictionIntervals($data);
+        $simulated = self::$model->calcPredictionIntervals($data, 0.95, 2000);
         foreach ($mean as $i => $m) {
             self::assertTrue($narrow->lower[$i] < $m && $m < $narrow->upper[$i]);
             self::assertTrue($wide->lower[$i] < $m && $m < $wide->upper[$i]);
@@ -205,27 +205,37 @@ final class ModelTest extends TestCase
             self::assertEqualsWithDelta($wide->lower[$i], $simulated->lower[$i], 0.5);
             self::assertEqualsWithDelta($wide->upper[$i], $simulated->upper[$i], 0.5);
         }
-        $this->assertThrows(\InvalidArgumentException::class, 'conf_level', static fn () => self::$model->credibleIntervals($data, 2));
-        $this->assertThrows(\InvalidArgumentException::class, '', static fn () => self::$classifier->predictionIntervals(self::$classification->data));
+        $this->assertThrows(\InvalidArgumentException::class, 'conf_level', static fn () => self::$model->calcCredibleIntervals($data, 2));
+        $this->assertThrows(\InvalidArgumentException::class, '', static fn () => self::$classifier->calcPredictionIntervals(self::$classification->data));
     }
 
     public function testPartialDependence(): void
     {
         $values = [0.1, 0.5, 0.9];
-        $pd = self::$model->partialDependence(self::$regression->data, 'x1', $values);
-        self::assertSame([3, 100], [$pd->rows, $pd->columns]);
+        $pd = self::$model->pdPlot(self::$regression->data, 'x1', $values);
+        self::assertSame($values, $pd->values);
+        self::assertSame([3, 100], [$pd->averages->rows, $pd->averages->columns]);
+        $json = $pd->figure->json();
+        PlotsTest::check($pd->figure, 'x1'); // which closes it
+        $byPlace = self::$model->pdPlot(self::$regression->data, 0, $values, plot: false, numThreads: 2); // x1 is the first feature
+        self::assertNull($byPlace->figure);
+        self::assertSame($pd->averages->bytes(), $byPlace->averages->bytes());
+        $narrow = self::$model->pdPlot(self::$regression->data, 'x1', $values, 0.5);
+        self::assertFalse($json === $narrow->figure->json());
         $average = [];
         foreach ($values as $v) {
             $changed = DataTable::fromColumns(['x1' => array_fill(0, 60, $v), 'x2' => self::x2(), 'group' => self::$regression->factor('group')]);
             $average[] = array_sum(self::$model->predict($changed)) / 60;
         }
-        self::assertEqualsWithDelta($average, $pd->rowMeans(), 1e-10);
+        self::assertEqualsWithDelta($average, $pd->averages->rowMeans(), 1e-10);
         $this->assertThrows(
             \InvalidArgumentException::class,
             'no feature "group"',
-            static fn () => self::$model->partialDependence(self::$regression->data, 'group', $values)
+            static fn () => self::$model->pdPlot(self::$regression->data, 'group', $values)
         );
-        $this->assertThrows(\InvalidArgumentException::class, 'no values', static fn () => self::$model->partialDependence(self::$regression->data, 'x1', []));
+        $this->assertThrows(\InvalidArgumentException::class, 'no feature "99"',
+            static fn () => self::$model->pdPlot(self::$regression->data, 99, $values));
+        $this->assertThrows(\InvalidArgumentException::class, 'no values', static fn () => self::$model->pdPlot(self::$regression->data, 'x1', []));
     }
 
     public function testColumnsAreFoundByName(): void
@@ -273,7 +283,7 @@ final class ModelTest extends TestCase
         $data = self::$classification->data;
         self::assertSame(['0', '1'], self::$classifier->classLabels);
         $p = self::$classifier->predict($data);
-        $classes = self::$classifier->classify($data);
+        $classes = self::$classifier->predictClass($data);
         self::assertSame(array_map(static fn (float $v) => $v > 0.5 ? '1' : '0', $p), $classes);
         $y = self::$classification->response->values;
         $text = array_map(static fn (float $v) => $v === 1.0 ? 'yes' : 'no', $y);
@@ -292,17 +302,17 @@ final class ModelTest extends TestCase
         $this->assertThrows(\InvalidArgumentException::class, 'two classes, not 1', static fn () => Response::classes([1, 1]));
         $this->assertThrows(\InvalidArgumentException::class, 'not a class', static fn () => Response::classes($text, 'maybe'));
         $this->assertThrows(\InvalidArgumentException::class, 'a class must be', static fn () => Response::classes(['a', null, 'b']));
-        $this->assertThrows(\LogicException::class, 'no classes', static fn () => self::$model->classify(self::$regression->data));
+        $this->assertThrows(\LogicException::class, 'no classes', static fn () => self::$model->predictClass(self::$regression->data));
 
         // a file does not hold the names, and says so; PHP's own serialization keeps them
         $bytes = self::$classifier->toBytes();
         $loaded = Model::fromBytes($bytes);
         self::assertNull($loaded->classLabels);
-        $this->assertThrows(\LogicException::class, 'load()', static fn () => $loaded->classify($data));
+        $this->assertThrows(\LogicException::class, 'bartMachineLoad()', static fn () => $loaded->predictClass($data));
         self::assertSame($p, $loaded->predict($data));
-        self::assertSame($classes, Model::fromBytes($bytes, ['0', '1'])->classify($data));
+        self::assertSame($classes, Model::fromBytes($bytes, ['0', '1'])->predictClass($data));
         $copy = unserialize(serialize(self::$classifier));
-        self::assertSame($classes, $copy->classify($data));
+        self::assertSame($classes, $copy->predictClass($data));
         self::assertTrue($bytes === $copy->toBytes());
         $this->assertThrows(\InvalidArgumentException::class, 'no classes', static fn () => Model::fromBytes(self::$model->toBytes(), ['a', 'b']));
         $this->assertThrows(\LogicException::class, 'cloned', static fn () => clone self::$model);
@@ -313,7 +323,7 @@ final class ModelTest extends TestCase
         // a locale would put "a" before "Z", and the keys of PHP's arrays turn "10" into a number
         $emoji = "\u{1F600}";
         $t = DataTable::fromColumns(['fü' => [$emoji, "\u{FF5E}", 'z', 'Z', 'ä', null, '10', '9'], 'x' => [1, 2.5, null, 4, 5, 6, 7, 8]]);
-        $m = Model::fit($t, [1, 2, 3, 4, 5, 6, 7, 8], self::small()->with(useMissingData: true));
+        $m = Bart::bartMachine($t, [1, 2, 3, 4, 5, 6, 7, 8], self::small()->with(useMissingData: true));
         self::assertSame(['10', '9', 'Z', 'z', 'ä', "\u{FF5E}", $emoji], $m->trainingColumns[0]->levels);
         self::assertContains("fü_$emoji", $m->featureNames);
         self::assertSame($m->featureNames, Bart::featureNames($t, self::small()->with(useMissingData: true)));
@@ -323,7 +333,7 @@ final class ModelTest extends TestCase
     {
         $r = self::$regression;
         $grid = ['k' => [2, 5], 'numTrees' => [5, 10]];
-        $cv = Bart::crossValidate($r->data, $r->response, self::small(), $grid, 4);
+        $cv = Bart::kFoldCv($r->data, $r->response, self::small(), $grid, 4);
         self::assertSame([60, 4], [$cv->predictions->rows, $cv->predictions->columns]);
         self::assertSame([5.0, 5, 50], [$cv->points[2]->k, $cv->points[2]->numTrees, $cv->points[2]->numBurnIn]);
         self::assertSame(min($cv->errors), $cv->errors[$cv->best]);
@@ -332,49 +342,49 @@ final class ModelTest extends TestCase
             $sum += ($p - $r->response->values[$i]) ** 2;
         }
         self::assertEqualsWithDelta(sqrt($sum / 60), $cv->errors[1], 1e-12);
-        self::assertSame($cv->predictions->toArray(), Bart::crossValidate($r->data, $r->response, self::small(), $grid, 4, 4)->predictions->toArray());
+        self::assertSame($cv->predictions->toArray(), Bart::kFoldCv($r->data, $r->response, self::small(), $grid, 4, 4)->predictions->toArray());
 
         $c = self::$classification;
         $folds = array_map(static fn (int $i) => $i % 3, range(0, 59)); // folds from 0
-        $given = Bart::crossValidate($c->data, $c->response, $c->options, ['q' => [0.9], 'nu' => [3], 'alpha' => [0.9, 0.95]], $folds);
+        $given = Bart::kFoldCv($c->data, $c->response, $c->options, ['q' => [0.9], 'nu' => [3], 'alpha' => [0.9, 0.95]], foldsVec: $folds);
         self::assertTrue($given->errors[0] < 0.5 && $given->errors[1] < 0.5);
         $invalid = \InvalidArgumentException::class;
-        $this->assertThrows($invalid, 'one fold per row', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), $grid, [1, 2]));
-        $this->assertThrows($invalid, 'numbered from 0', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), $grid,
-            array_map(static fn (int $i) => $i % 3 - 1, range(0, 59))));
-        $this->assertThrows($invalid, 'num_folds', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), $grid, 1));
-        $this->assertThrows($invalid, 'no values of k', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), ['k' => []]));
-        $this->assertThrows($invalid, 'not beta', static fn () => Bart::crossValidate($r->data, $r->response, self::small(), ['beta' => [1]]));
+        $this->assertThrows($invalid, 'one fold per row', static fn () => Bart::kFoldCv($r->data, $r->response, self::small(), $grid, foldsVec: [1, 2]));
+        $this->assertThrows($invalid, 'numbered from 0', static fn () => Bart::kFoldCv($r->data, $r->response, self::small(), $grid,
+            foldsVec: array_map(static fn (int $i) => $i % 3 - 1, range(0, 59))));
+        $this->assertThrows($invalid, 'num_folds', static fn () => Bart::kFoldCv($r->data, $r->response, self::small(), $grid, 1));
+        $this->assertThrows($invalid, 'no values of k', static fn () => Bart::kFoldCv($r->data, $r->response, self::small(), ['k' => []]));
+        $this->assertThrows($invalid, 'not beta', static fn () => Bart::kFoldCv($r->data, $r->response, self::small(), ['beta' => [1]]));
     }
 
     public function testListOfGrids(): void
     {
         // the points of a list of grids are those of one grid with the same points, in their order, with the same predictions
         $r = self::$regression;
-        $one = Bart::crossValidate($r->data, $r->response, self::small(), ['q' => [0.9, 0.99], 'nu' => [3], 'numTrees' => [5]], 4);
-        $two = Bart::crossValidate($r->data, $r->response, self::small(),
+        $one = Bart::kFoldCv($r->data, $r->response, self::small(), ['q' => [0.9, 0.99], 'nu' => [3], 'numTrees' => [5]], 4);
+        $two = Bart::kFoldCv($r->data, $r->response, self::small(),
             [['q' => [0.9], 'nu' => [3], 'numTrees' => [5]], ['numTrees' => [5], 'nu' => [3], 'q' => [0.99]]], 4);
         self::assertSame($one->predictions->toArray(), $two->predictions->toArray());
         self::assertSame(0.99, $two->points[1]->q);
         // pairs that no product of values has
-        $pairs = Bart::crossValidate($r->data, $r->response, self::small(), [['q' => [0.9], 'nu' => [3]], ['q' => [0.75], 'nu' => [10]]], 4);
+        $pairs = Bart::kFoldCv($r->data, $r->response, self::small(), [['q' => [0.9], 'nu' => [3]], ['q' => [0.75], 'nu' => [10]]], 4);
         self::assertSame([10.0, 0.75], [$pairs->points[1]->nu, $pairs->points[1]->q]);
         $this->assertThrows(\InvalidArgumentException::class, 'the same settings',
-            static fn () => Bart::crossValidate($r->data, $r->response, self::small(), [['k' => [2]], ['nu' => [3]]]));
+            static fn () => Bart::kFoldCv($r->data, $r->response, self::small(), [['k' => [2]], ['nu' => [3]]]));
     }
 
     public function testPermutationTest(): void
     {
         $r = self::$regression;
-        $useful = Bart::permutationTest($r->data, $r->response, self::small(), ['x1', 'x2'], 19);
+        $useful = Bart::covImportanceTest($r->data, $r->response, self::small(), ['x1', 'x2'], 19);
         self::assertEqualsWithDelta(1 / 20, $useful->pValue, 1e-12);
         self::assertCount(19, $useful->permutedFits);
         self::assertGreaterThan(0.8, $useful->fit);
         self::assertLessThan($useful->fit, max($useful->permutedFits));
-        self::assertEqualsWithDelta(0.2, Bart::permutationTest($r->data, $r->response, self::small(), [], 4)->pValue, 1e-12);
+        self::assertEqualsWithDelta(0.2, Bart::covImportanceTest($r->data, $r->response, self::small(), [], 4)->pValue, 1e-12);
         $invalid = \InvalidArgumentException::class;
-        $this->assertThrows($invalid, 'no column "x9"', static fn () => Bart::permutationTest($r->data, $r->response, self::small(), ['x9'], 4));
-        $this->assertThrows($invalid, 'permutation', static fn () => Bart::permutationTest($r->data, $r->response, self::small(), [], 0));
+        $this->assertThrows($invalid, 'no column "x9"', static fn () => Bart::covImportanceTest($r->data, $r->response, self::small(), ['x9'], 4));
+        $this->assertThrows($invalid, 'permutation', static fn () => Bart::covImportanceTest($r->data, $r->response, self::small(), [], 0));
     }
 
     public function testVariableSelection(): void
@@ -386,7 +396,7 @@ final class ModelTest extends TestCase
         $noise = array_map(static fn () => $uniform(), range(1, 200));
         $y = array_map(static fn (float $v) => 5 * $v + 0.2 * ($uniform() - 0.5), $signal);
         $data = DataTable::fromColumns(['noise' => $noise, 'signal' => $signal]);
-        $s = Bart::selectVariables($data, $y, self::small(), 2, 19, 10);
+        $s = Bart::varSelectionByPermute($data, $y, self::small(), 2, 19, 10);
         self::assertSame(['noise', 'signal'], $s->featureNames);
         self::assertEqualsWithDelta(1.0, array_sum($s->inclusion), 1e-12);
         self::assertGreaterThan($s->inclusion[0], $s->inclusion[1]);
@@ -396,8 +406,8 @@ final class ModelTest extends TestCase
         self::assertLessThanOrEqual($s->localCutoffs[0], $s->inclusion[0]);
         self::assertSame(in_array('signal', $s->globalMax, true), $s->inclusion[1] > $s->globalMaxCutoff);
         self::assertCount(2, $s->globalSeCutoffs);
-        self::assertSame($s->inclusion, Bart::selectVariables($data, $y, self::small(), 2, 19, 10)->inclusion);
-        $this->assertThrows(\InvalidArgumentException::class, 'alpha', static fn () => Bart::selectVariables($data, $y, self::small(), 2, 19, 10, 2));
+        self::assertSame($s->inclusion, Bart::varSelectionByPermute($data, $y, self::small(), 2, 19, 10)->inclusion);
+        $this->assertThrows(\InvalidArgumentException::class, 'alpha', static fn () => Bart::varSelectionByPermute($data, $y, self::small(), 2, 19, 10, 2));
     }
 
     public function testWrongArguments(): void
@@ -405,18 +415,18 @@ final class ModelTest extends TestCase
         $r = self::$regression;
         $c = self::$classification;
         $invalid = \InvalidArgumentException::class;
-        $this->assertThrows($invalid, 'num_trees', static fn () => Model::fit($r->data, $r->response, self::small()->with(numTrees: 0)));
-        $this->assertThrows($invalid, 'use_missing_data', static fn () => Model::fit($c->data, $c->response, self::small()));
+        $this->assertThrows($invalid, 'num_trees', static fn () => Bart::bartMachine($r->data, $r->response, self::small()->with(numTrees: 0)));
+        $this->assertThrows($invalid, 'use_missing_data', static fn () => Bart::bartMachine($c->data, $c->response, self::small()));
         $this->assertThrows($invalid, 'without use_missing_data', static fn () => self::$model->predict($c->data));
-        $this->assertThrows($invalid, '3 values, the data 60 rows', static fn () => Model::fit($r->data, [1, 2, 3], self::small()));
-        $this->assertThrows($invalid, 'missing or infinite', static fn () => Model::fit(DataTable::fromColumns(['x' => [1, 2]]), [1, NAN], self::small()));
-        $this->assertThrows($invalid, '2 weights', static fn () => Model::fit($r->data, $r->response, self::small()->with(covPriorVec: [1, 2])));
+        $this->assertThrows($invalid, '3 values, the data 60 rows', static fn () => Bart::bartMachine($r->data, [1, 2, 3], self::small()));
+        $this->assertThrows($invalid, 'missing or infinite', static fn () => Bart::bartMachine(DataTable::fromColumns(['x' => [1, 2]]), [1, NAN], self::small()));
+        $this->assertThrows($invalid, '2 weights', static fn () => Bart::bartMachine($r->data, $r->response, self::small()->with(covPriorVec: [1, 2])));
         $this->assertThrows(
             $invalid,
             'no weight for the column "x2"',
-            static fn () => Model::fit($r->data, $r->response, self::small()->with(covPriorVec: ['x1' => 1, 'group' => 2]))
+            static fn () => Bart::bartMachine($r->data, $r->response, self::small()->with(covPriorVec: ['x1' => 1, 'group' => 2]))
         );
-        $this->assertThrows($invalid, 'has no levels', static fn () => Model::fit(DataTable::builder()->factor('f', [null, null])->build(), [1, 2], self::small()));
+        $this->assertThrows($invalid, 'has no levels', static fn () => Bart::bartMachine(DataTable::builder()->factor('f', [null, null])->build(), [1, 2], self::small()));
         $this->assertThrows($invalid, 'numThreads', static fn () => self::$model->predict($r->data, 0));
         $this->assertThrows($invalid, 'empty', static fn () => DataTable::builder()->build());
         $this->assertThrows($invalid, 'has 3 values', static fn () => DataTable::fromColumns(['a' => [1, 2], 'b' => [1, 2, 3]]));
@@ -434,8 +444,8 @@ final class ModelTest extends TestCase
         $this->assertThrows(\InvalidArgumentException::class, 'damaged', static fn () => Model::fromBytes(substr($bytes, 0, -1)));
         $this->assertThrows(\InvalidArgumentException::class, 'not a file of a bartMachine model', static fn () => Model::fromBytes(''));
         $none = sys_get_temp_dir() . '/' . bin2hex(random_bytes(6)) . '/model.bart';
-        $this->assertThrows(BartException::class, 'cannot read', static fn () => Model::load($none));
-        $this->assertThrows(BartException::class, 'cannot write', static fn () => self::$model->save($none));
+        $this->assertThrows(BartException::class, 'cannot read', static fn () => Bart::bartMachineLoad($none));
+        $this->assertThrows(BartException::class, 'cannot write', static fn () => self::$model->bartMachineSave($none));
         $this->assertThrows(
             \InvalidArgumentException::class,
             'not a serialized model',
@@ -447,20 +457,20 @@ final class ModelTest extends TestCase
     {
         $r = self::$regression;
         $shares = [];
-        Model::fit($r->data, $r->response, self::small(), 1, function (float $share) use (&$shares): void {
+        Bart::bartMachine($r->data, $r->response, self::small(), 1, function (float $share) use (&$shares): void {
             $shares[] = $share;
         });
         self::assertNotEmpty($shares);
         self::assertTrue(min($shares) >= 0 && max($shares) <= 1);
         $start = microtime(true);
         $stopped = InterruptedException::class;
-        $this->assertThrows($stopped, 'interrupted', static fn () => Model::fit($r->data, $r->response, self::long(), 1, static fn () => false));
+        $this->assertThrows($stopped, 'interrupted', static fn () => Bart::bartMachine($r->data, $r->response, self::long(), 1, static fn () => false));
         // an exception does not end the script but comes out
         $mine = new \DomainException('mine');
         $thrown = $this->assertThrows(
             \DomainException::class,
             'mine',
-            static fn () => Model::fit($r->data, $r->response, self::long(), 1, static fn () => throw $mine)
+            static fn () => Bart::bartMachine($r->data, $r->response, self::long(), 1, static fn () => throw $mine)
         );
         self::assertSame($mine, $thrown);
         // the engine can be used from a progress function, and the outer call still stops afterwards
@@ -469,12 +479,12 @@ final class ModelTest extends TestCase
             self::assertCount(60, self::$model->predict($r->data, 1, 5.0));
             return ++$calls < 3;
         };
-        $this->assertThrows($stopped, 'interrupted', static fn () => Model::fit($r->data, $r->response, self::long(), 1, $progress));
+        $this->assertThrows($stopped, 'interrupted', static fn () => Bart::bartMachine($r->data, $r->response, self::long(), 1, $progress));
         self::assertSame(3, $calls);
         $this->assertThrows(
             $stopped,
             'interrupted',
-            static fn () => Bart::crossValidate($r->data, $r->response, self::small(), ['k' => [1, 2, 3]], 5, 1, static fn () => false)
+            static fn () => Bart::kFoldCv($r->data, $r->response, self::small(), ['k' => [1, 2, 3]], 5, 1, static fn () => false)
         );
         self::assertLessThan(10, microtime(true) - $start);
     }
@@ -487,14 +497,14 @@ final class ModelTest extends TestCase
         }
         $stopped = InterruptedException::class;
         $start = microtime(true);
-        $this->assertThrows($stopped, 'time limit of 0.3 seconds', static fn () => Model::fit($r->data, $r->response, self::long(), 1, null, 0.3));
+        $this->assertThrows($stopped, 'time limit of 0.3 seconds', static fn () => Bart::bartMachine($r->data, $r->response, self::long(), 1, null, 0.3));
         $took = microtime(true) - $start;
         self::assertTrue($took >= 0.3 && $took < 3, "$took seconds");
-        $this->assertThrows($stopped, 'time limit', static fn () => Bart::permutationTest($r->data, $r->response, self::long(), [], 5, 1, null, 0.2));
+        $this->assertThrows($stopped, 'time limit', static fn () => Bart::covImportanceTest($r->data, $r->response, self::long(), [], 5, 1, null, 0.2));
         if (Timer::available()) { // without the timer only what reports its progress can be stopped
             $n = 2_000_000;
             $many = DataTable::fromColumns(['x1' => array_fill(0, $n, 0.5), 'x2' => array_fill(0, $n, 0.5), 'group' => array_fill(0, $n, 'red')]);
-            $big = Model::fit($r->data, $r->response, $r->options->with(numTrees: 200, numSamples: 1000));
+            $big = Bart::bartMachine($r->data, $r->response, $r->options->with(numTrees: 200, numSamples: 1000));
             $start = microtime(true);
             $this->assertThrows($stopped, 'time limit', static fn () => $big->predict($many, 1, 0.2));
             self::assertLessThan(3, microtime(true) - $start);
@@ -516,7 +526,7 @@ final class ModelTest extends TestCase
         $closed = ClosedModelException::class;
         $this->assertThrows($closed, 'closed', static fn () => $m->predict(self::$regression->data));
         $this->assertThrows($closed, 'closed', static fn () => $m->toBytes());
-        $this->assertThrows($closed, 'closed', static fn () => $m->sigsqs());
+        $this->assertThrows($closed, 'closed', static fn () => $m->getSigsqs());
         $this->assertThrows($closed, 'closed', static fn () => serialize($m));
         self::assertSame(100, $m->numDraws);
     }
@@ -526,7 +536,7 @@ final class ModelTest extends TestCase
     {
         mt_srand(1);
         $x = array_map(static fn () => mt_rand() / mt_getrandmax(), range(1, 200));
-        $model = Model::fit(DataTable::fromColumns(['x' => $x]), $x, self::small()->with(numTrees: 50, numSamples: 1000, numBurnIn: 10));
+        $model = Bart::bartMachine(DataTable::fromColumns(['x' => $x]), $x, self::small()->with(numTrees: 50, numSamples: 1000, numBurnIn: 10));
         $bytes = $model->toBytes();
         $copies = intdiv(5_000_000_000, strlen($model->toBytes(1))); // version 1 is about as large as the model in memory; version 2 is a third
         $most = 0;

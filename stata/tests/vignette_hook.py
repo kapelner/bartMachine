@@ -68,7 +68,7 @@ def variable(name):
 
 
 def summary_text(probrule):
-    """The summary that the output of bartmachine (a fit or its replay) ends with, from the log of a replay. r() stays as it was."""
+    """The summary that the output of bart_machine (a fit or its replay) ends with, from the log of a replay. r() stays as it was."""
     import os
     import tempfile
 
@@ -76,7 +76,7 @@ def summary_text(probrule):
     run = sfi.SFIToolkit.stata
     run("_return hold bm_hook")
     run(f'quietly log using "{path}", text replace name(bm_hook)')
-    run(f"bartmachine, probrule({probrule})")
+    run(f"bart_machine, prob_rule_class({probrule})")
     run("quietly log close bm_hook")
     run("_return restore bm_hook")
     with open(path) as f:
@@ -96,21 +96,21 @@ def after_line(block, encoded):
     for name, value in snapshot("r", R_NAMES).items():
         if value is not None:
             LAST_R[name] = value
-    if line.startswith("bartmachine_cv") and "loss(brier)" in line and "kgrid" in line:
+    if line.startswith("k_fold_cv") and "loss_function(brier)" in line and "k_cvs" in line:
         STATE["cv_classification"] = returned("r", "cv")
-    if line.startswith("bartmachine_cv") and "alphagrid(0.5)" in line:
+    if line.startswith("k_fold_cv") and "alpha_cvs(0.5)" in line:
         STATE["alpha_losses"] = [returned("r", "best_loss")]
-    if line.startswith("bartmachine_cv") and "alphagrid(0.95)" in line:
+    if line.startswith("k_fold_cv") and "alpha_cvs(0.95)" in line:
         STATE.setdefault("alpha_losses", []).append(returned("r", "best_loss"))
     if "e(sigsq_mean)" in line:
         STATE["sigsq_mean"] = returned("e", "sigsq_mean")
     if line.startswith("checksum"):
         STATE["filelen"] = returned("r", "filelen")
-    if line.startswith("bartmachine_errors"):
+    if line.startswith("bart_predict_for_test_data"):
         STATE["errors"] = snapshot("r", R_NAMES)
         STATE["last_rmse"] = STATE["errors"]["rmse"]
         STATE["brier"], STATE["logloss"] = STATE["errors"]["brier_score"], STATE["errors"]["log_loss"]
-    if line.startswith("bartmachine_permtest") and block == "1600":
+    if line.startswith("cov_importance_test") and block == "1600":
         STATE["permtest_p"] = STATE.get("permtest_p", []) + [returned("r", "p")]
     if line.startswith("predict lo_m hi_m"):
         lo, hi = variable("lo_m"), variable("hi_m")
@@ -119,13 +119,13 @@ def after_line(block, encoded):
         name = line.split()[2]
         STATE.setdefault("stored", {})[name] = [snapshot("e", ["rhat", "ess_bulk", "ess_tail"]), None]
     words = line.replace(",", " , ").split()
-    if words and words[0] == "bartmachine":
+    if words and words[0] == "bart_machine":
         # a fit or its replay: the output ends with R's summary, for a regression or a classification of two classes
         num_classes = returned("e", "num_classes")
         if not (isinstance(num_classes, float) and num_classes >= 3):
             rule = "0.5"
-            if "prob" in line:
-                rule = line.split("prob")[1].split("(")[1].split(")")[0]
+            if "prob_rule_class(" in line:
+                rule = line.split("prob_rule_class")[1].split("(")[1].split(")")[0]
             STATE["last_summary"] = summary_text(rule)
 
 

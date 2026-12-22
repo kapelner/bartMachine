@@ -199,11 +199,11 @@ public final class ExtendedOptions {
         /**
          * The probability above which the confusion matrix of {@link ExtendedModel#summary()} predicts the positive class (0.5). Classification only.
          *
-         * @param probRule between 0 and 1
+         * @param probRuleClass between 0 and 1
          * @return this builder
          */
-        public Builder probRule(double probRule) {
-            values.set(JAVA_DOUBLE, at("prob_rule"), probRule);
+        public Builder probRuleClass(double probRuleClass) {
+            values.set(JAVA_DOUBLE, at("prob_rule"), probRuleClass);
             return this;
         }
 

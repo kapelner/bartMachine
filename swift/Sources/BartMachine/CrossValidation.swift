@@ -10,7 +10,7 @@ public struct ConfusionMatrix: Sendable, Equatable {
     public let values: Matrix
 }
 
-/// The result of ``Bart/crossValidate(_:_:options:grid:folds:loss:probRule:run:)``: the out-of-fold predictions and the errors of R's `k_fold_cv()` at
+/// The result of ``Bart/kFoldCv(_:_:options:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``: the out-of-fold predictions and the errors of R's `k_fold_cv()` at
 /// every point of the grid, computed by the engine. The errors of regression are `nil` for classification, and those of classification for
 /// regression.
 public struct CrossValidation: Sendable {
@@ -68,7 +68,7 @@ public struct CrossValidation: Sendable {
     }
 }
 
-/// The settings of ``Bart/fitCv(_:_:options:cvOptions:run:)``, R's arguments of `bartMachineCV()` besides those of the model. The defaults are the
+/// The settings of ``Bart/bartMachineClassesCV(_:_:options:cvOptions:run:)``, R's arguments of `bartMachineCV()` besides those of the model. The defaults are the
 /// engine's, which are R's; the engine checks the settings.
 public struct CvOptions: Sendable {
     /// The error that a choice among classification models minimizes (R's `loss_function`); for regression it is always the RMSE.
@@ -103,12 +103,14 @@ public struct CvOptions: Sendable {
     public var alphaCvs: [Double]?
     /// The numbers of split points per feature, 0 for the values of the data (R's `NULL`); `nil`: that of the ``BartOptions``.
     public var numCutsCvs: [Int]?
-    /// Random folds, which follow from the seed, or given ones.
-    public var folds: Folds
+    /// The number of random folds, which follow from the seed; ignored with ``foldsVec``.
+    public var kFolds: Int
+    /// The fold of every row, from 0 to the number of folds - 1; `nil`: random folds.
+    public var foldsVec: [Int]?
     /// The error to minimize, for classification.
-    public var loss: Loss
+    public var lossFunction: Loss
     /// The probability above which the positive class is predicted, for the misclassification error.
-    public var probRule: Double
+    public var probRuleClass: Double
     /// All combinations of the values, or a search between the smallest and the largest of them.
     public var search: Search
     /// The work of a search, in settings; 0 for the size of the grid that the values make.
@@ -127,9 +129,9 @@ public struct CvOptions: Sendable {
     /// The engine's defaults.
     public init() {
         let cv = Self.defaults()
-        folds = .random(Int(cv.num_folds))
-        loss = Loss(rawValue: cv.loss) ?? .brier
-        probRule = cv.prob_rule
+        kFolds = Int(cv.num_folds)
+        lossFunction = Loss(rawValue: cv.loss) ?? .brier
+        probRuleClass = cv.prob_rule
         search = Search(rawValue: cv.search) ?? .grid
         searchBudget = Int(cv.search_budget)
         cvChainShare = cv.cv_chain_share
@@ -139,10 +141,10 @@ public struct CvOptions: Sendable {
     /// Makes the struct for a call with data of this many rows.
     func withCOptions<R>(rows: Int, _ body: (UnsafePointer<bart_cv_options>) throws -> R) throws -> R {
         var cv = Self.defaults()
-        let (fold, numFolds) = try folds.forC(rows: rows)
+        let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: rows)
         cv.num_folds = numFolds
-        cv.loss = loss.rawValue
-        cv.prob_rule = probRule
+        cv.loss = lossFunction.rawValue
+        cv.prob_rule = probRuleClass
         cv.search = search.rawValue
         cv.search_budget = Int32(clamping: searchBudget)
         cv.cv_chain_share = cvChainShare
@@ -174,22 +176,17 @@ public struct CvOptions: Sendable {
     }
 }
 
-extension Folds {
-    /// The folds for C, which numbers them from 1, or `nil` for random ones, and their number.
-    func forC(rows: Int) throws -> ([Int32]?, Int32) {
-        switch self {
-        case .random(let n): return (nil, Int32(clamping: n))
-        case .given(let fold):
-            guard fold.count == rows else { throw BartError.invalidArgument("there must be one fold per row") }
-            guard fold.allSatisfy({ $0 >= 0 && $0 < Int(Int32.max) }) else {
-                throw BartError.invalidArgument("a fold must be from 0 to the number of folds - 1")
-            }
-            return (fold.map { Int32($0 + 1) }, Int32((fold.max() ?? -1) + 1))
-        }
+/// The folds for C, which numbers them from 1, or `nil` for `kFolds` random ones, and their number.
+func foldsForC(_ kFolds: Int, _ foldsVec: [Int]?, rows: Int) throws -> ([Int32]?, Int32) {
+    guard let fold = foldsVec else { return (nil, Int32(clamping: kFolds)) }
+    guard fold.count == rows else { throw BartError.invalidArgument("there must be one fold per row") }
+    guard fold.allSatisfy({ $0 >= 0 && $0 < Int(Int32.max) }) else {
+        throw BartError.invalidArgument("a fold must be from 0 to the number of folds - 1")
     }
+    return (fold.map { Int32($0 + 1) }, Int32((fold.max() ?? -1) + 1))
 }
 
-/// The result of ``Bart/fitCv(_:_:options:cvOptions:run:)``, R's `bartMachineCV()`: the model of all rows with the best setting, and what the
+/// The result of ``Bart/bartMachineClassesCV(_:_:options:cvOptions:run:)``, R's `bartMachineCV()`: the model of all rows with the best setting, and what the
 /// cross-validation found.
 public struct CvFit<Model> {
     /// The model, one like any other.
@@ -226,7 +223,7 @@ public struct CvFit<Model> {
 
 extension CvFit: Sendable where Model: Sendable {}
 
-/// The rules of ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` (Bleich et al. 2014), by R's names.
+/// The rules of ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` (Bleich et al. 2014), by R's names.
 public enum SelectionRule: String, Sendable, CaseIterable {
     /// The local rule: a cutoff per feature.
     case local
@@ -237,7 +234,7 @@ public enum SelectionRule: String, Sendable, CaseIterable {
 }
 
 /// The result of
-/// ``Bart/selectVariablesCv(_:_:options:folds:numReplicates:numPermutations:numTrees:alpha:numTreesFinal:probRule:run:)``, R's
+/// ``Bart/varSelectionByPermuteCv(_:_:options:kFolds:foldsVec:numReplicates:numPermutations:numTrees:alpha:numTreesFinal:probRuleClass:run:)``, R's
 /// `var_selection_by_permute_cv()`.
 public struct VariableSelectionCv: Sendable {
     /// The rule whose features predict best out of fold.
@@ -265,15 +262,16 @@ extension Bart {
     ///   - response: what to predict
     ///   - options: the settings that the grid does not change
     ///   - grid: the settings to compare
-    ///   - folds: random folds or given ones
-    ///   - loss: for classification, the error that ``CrossValidation/oosError`` has and ``CrossValidation/best`` minimizes
-    ///   - probRule: the probability above which the positive class is predicted
+    ///   - kFolds: the number of random folds, which follow from the seed
+    ///   - foldsVec: the fold of every row, from 0, in place of random ones
+    ///   - lossFunction: for classification, the error that ``CrossValidation/oosError`` has and ``CrossValidation/best`` minimizes
+    ///   - probRuleClass: the probability above which the positive class is predicted
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func crossValidate(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), grid: Grid, folds: Folds = .random(5),
-                                     loss: CvOptions.Loss = .brier, probRule: Double = 0.5, run: RunOptions = RunOptions()) throws -> CrossValidation {
+    public static func kFoldCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), grid: Grid, kFolds: Int = 5, foldsVec: [Int]? = nil,
+                                     lossFunction: CvOptions.Loss = .brier, probRuleClass: Double = 0.5, run: RunOptions = RunOptions()) throws -> CrossValidation {
         let points = grid.points(from: options)
         guard !points.isEmpty else { throw BartError.invalidArgument("the grid has no points") }
-        let (fold, numFolds) = try folds.forC(rows: data.rowCount)
+        let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: data.rowCount)
         let (k, q, nu, alpha) = (points.map(\.k), points.map(\.q), points.map(\.nu), points.map(\.alpha))
         let trees = points.map { Int32(clamping: $0.numTrees) }
         var out: OpaquePointer?
@@ -286,7 +284,7 @@ extension Bart {
                             try trees.withUnsafeBufferPointer { trees in
                                 var g = bart_grid(num_points: Int32(points.count), k: k.baseAddress, q: q.baseAddress, nu: nu.baseAddress,
                                                   alpha: alpha.baseAddress, num_trees: trees.baseAddress)
-                                try check(bart_k_fold_cv(table, y, o, &g, fold, numFolds, loss.rawValue, probRule, threads, progress, user, &out))
+                                try check(bart_k_fold_cv(table, y, o, &g, fold, numFolds, lossFunction.rawValue, probRuleClass, threads, progress, user, &out))
                             }
                         }
                     }
@@ -296,9 +294,9 @@ extension Bart {
         return try CrossValidation(Results(taking: out!), classLabels: response.classLabels, points: points)
     }
 
-    /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one: a ``BartModel`` for numbers or two
+    /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one, of the type that the response asks for: a ``BartModel`` for numbers or two
     /// classes, a ``MulticlassModel`` (with the default method) for three or more classes.
-    /// ``BartModel/fitCv(_:_:options:cvOptions:run:)`` and ``MulticlassModel/fitCv(_:_:options:multiclassOptions:cvOptions:run:)`` do the same for one
+    /// ``Bart/bartMachineCV(_:_:options:cvOptions:run:)`` and ``Bart/bartMachineMulticlassCV(_:_:options:multiclassOptions:cvOptions:run:)`` do the same for one
     /// kind.
     /// - Parameters:
     ///   - data: the predictors
@@ -306,18 +304,18 @@ extension Bart {
     ///   - options: the settings that the cross-validation does not choose
     ///   - cvOptions: the settings to try, the folds, the loss and the search
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fitCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), cvOptions: CvOptions = CvOptions(),
+    public static func bartMachineClassesCV(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), cvOptions: CvOptions = CvOptions(),
                              run: RunOptions = RunOptions()) throws -> CvFit<SavedModel> {
         if response.allClasses != nil {
-            let fit = try MulticlassModel.fitCv(data, response, options: options, cvOptions: cvOptions, run: run)
+            let fit = try Bart.bartMachineMulticlassCV(data, response, options: options, cvOptions: cvOptions, run: run)
             return fit.with(.multiclass(fit.model))
         }
-        let fit = try BartModel.fitCv(data, response, options: options, cvOptions: cvOptions, run: run)
+        let fit = try Bart.bartMachineCV(data, response, options: options, cvOptions: cvOptions, run: run)
         return fit.with(.bart(fit.model))
     }
 
     /// R's `var_selection_by_permute_cv()`: which of the three rules of
-    /// ``selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` selects the features that predict best out of fold, and what
+    /// ``varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` selects the features that predict best out of fold, and what
     /// this rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of burn-in, at
     /// least 100 samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number of
     /// threads.
@@ -325,23 +323,24 @@ extension Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models, except for the numbers of trees
-    ///   - folds: random folds, which follow from the seed, or given ones
+    ///   - kFolds: the number of random folds, which follow from the seed
+    ///   - foldsVec: the fold of every row, from 0, in place of random ones
     ///   - numReplicates: the number of models whose shares of splits are averaged
     ///   - numPermutations: the number of models of a permuted response
     ///   - numTrees: the number of trees of the models that select
     ///   - alpha: the level of the rules
     ///   - numTreesFinal: the number of trees of the models that predict
-    ///   - probRule: classification: the probability above which the positive class is predicted
+    ///   - probRuleClass: classification: the probability above which the positive class is predicted
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func selectVariablesCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), folds: Folds = .random(5),
+    public static func varSelectionByPermuteCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), kFolds: Int = 5, foldsVec: [Int]? = nil,
                                          numReplicates: Int = 5, numPermutations: Int = 100, numTrees: Int = 20, alpha: Double = 0.05,
-                                         numTreesFinal: Int = 50, probRule: Double = 0.5, run: RunOptions = RunOptions()) throws -> VariableSelectionCv {
+                                         numTreesFinal: Int = 50, probRuleClass: Double = 0.5, run: RunOptions = RunOptions()) throws -> VariableSelectionCv {
         try warnOfPermutations(numPermutations, alpha, run)
-        let (fold, numFolds) = try folds.forC(rows: data.rowCount)
+        let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: data.rowCount)
         var out: OpaquePointer?
         try build(data, response, options, run) { table, y, o, progress, user in
             try check(bart_select_variables_cv(table, y, o, fold, numFolds, Int32(clamping: numReplicates), Int32(clamping: numPermutations),
-                                               Int32(clamping: numTrees), alpha, Int32(clamping: numTreesFinal), probRule, try run.threadCount(),
+                                               Int32(clamping: numTrees), alpha, Int32(clamping: numTreesFinal), probRuleClass, try run.threadCount(),
                                                progress, user, &out))
         }
         let r = Results(taking: out!)

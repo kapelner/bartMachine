@@ -103,18 +103,8 @@ public sealed unsafe class BcfModel : ISavedModel
     /// <summary>The columns of the covariates that the model was built with, which new data need too.</summary>
     public IReadOnlyList<TrainingColumn> TrainingColumns { get; }
 
-    /// <summary>Builds a model.</summary>
-    /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
-    /// <param name="treatment">0 or 1 per row, both present.</param>
-    /// <param name="y">The response.</param>
-    /// <param name="options">The settings of the forest of mu and of the sampler; null for <see cref="DefaultOptions"/>, from which others should start.</param>
-    /// <param name="bcfOptions">The settings of the forest of the effect, the propensity scores and the average effects; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
-    /// <returns>The model.</returns>
-    public static BcfModel Fit(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
+    /// <summary><see cref="Bart.BartMachineBcf"/>.</summary>
+    internal static BcfModel Fit(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
         BcfOptions? bcfOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
         bool verbose = false)
     {
@@ -146,12 +136,6 @@ public sealed unsafe class BcfModel : ISavedModel
     internal static double[]? Scores(IReadOnlyList<double>? scores, int rows) => scores == null || scores.Count == rows ? scores?.ToArray()
         : throw new ArgumentException($"there are {scores.Count} propensity scores, the covariates have {rows} rows");
 
-    /// <summary>Reads a model that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved. <see cref="Bart.Load"/> reads any
-    /// kind.</summary>
-    /// <param name="path">The file.</param>
-    /// <returns>The model.</returns>
-    public static BcfModel Load(string path) => FromBytes(File.ReadAllBytes(path));
-
     /// <summary>Reads a model from the bytes that <see cref="ToBytes"/> gives.</summary>
     /// <param name="bytes">The content of a model file.</param>
     /// <returns>The model.</returns>
@@ -168,17 +152,17 @@ public sealed unsafe class BcfModel : ISavedModel
 
     /// <summary>Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.</summary>
     /// <param name="path">The file.</param>
-    public void Save(string path) => File.WriteAllBytes(path, ToBytes());
+    public void BartMachineSave(string path) => File.WriteAllBytes(path, ToBytes());
 
-    /// <summary>The content of the file that <see cref="Save"/> writes.</summary>
+    /// <summary>The content of the file that <see cref="BartMachineSave"/> writes.</summary>
     /// <returns>The bytes.</returns>
     public byte[] ToBytes() => Native.BytesOf((buffer, size) => Native.bart_bcf_serialize(model, buffer, size));
 
-    /// <summary>The average effects over the training rows: "num_units", "num_treated", "ate_draws"; of a model that <see cref="Fit"/>
+    /// <summary>The average effects over the training rows: "num_units", "num_treated", "ate_draws"; of a model that <see cref="Bart.BartMachineBcf"/>
     /// built, but not of one that was loaded, also "att_draws", "atc_draws", "estimates" (3 x 4: ATE, ATT, ATC by mean, sd, lower, upper), "num_averaged"
     /// and "num_flagged".</summary>
     /// <returns>The results.</returns>
-    public NamedArrays Results()
+    public NamedArrays SummaryValues()
     {
         nint result = 0;
         Native.Check(Native.bart_bcf_results(model, &result));
@@ -196,19 +180,19 @@ public sealed unsafe class BcfModel : ISavedModel
 
     /// <summary>R's bcf_effects(): the effects at new rows.</summary>
     /// <param name="covariates">New rows.</param>
-    /// <param name="propensityScores">The rows' propensity scores, needed if the model was given its scores; else null.</param>
+    /// <param name="propensity">The rows' propensity scores, needed if the model was given its scores; else null.</param>
     /// <param name="confLevel">The probability of the intervals.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>"ate_draws" (the mean effect over the rows, per draw), "cate_draws" (rows x draws), "cate_mean", "cate_sd", "cate_lower", "cate_upper", "mu_0", "mu_1",
     /// "sd_0", "sd_1".</returns>
-    public NamedArrays CausalEffects(BartData covariates, IReadOnlyList<double>? propensityScores = null, double confLevel = 0.95, int numThreads = 0,
+    public NamedArrays BcfEffects(BartData covariates, IReadOnlyList<double>? propensity = null, double confLevel = 0.95, int numThreads = 0,
         CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(covariates);
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
-        double[]? scores = Scores(propensityScores, covariates.Rows);
+        double[]? scores = Scores(propensity, covariates.Rows);
         nint result = 0;
         covariates.Use(table =>
         {
@@ -229,13 +213,13 @@ public sealed unsafe class BcfModel : ISavedModel
 
     /// <summary>The text R's print() shows for the model, line for line. <see cref="ToString"/> stays one line.</summary>
     /// <returns>The text, ending in a newline.</returns>
-    public string SummaryText() => Native.TextOf((buffer, size) => Native.bart_bcf_summary_text(model, buffer, size));
+    public string Summary() => Native.TextOf((buffer, size) => Native.bart_bcf_summary_text(model, buffer, size));
 
     /// <summary>R's tidy() of a causal model with method = "bcf": the average effects ATE, ATT and ATC with their credible intervals. Only for a model that was
-    /// fitted in this program: a file holds the draws of the ATE only (<see cref="Results"/>).</summary>
+    /// fitted in this program: a file holds the draws of the ATE only (<see cref="SummaryValues"/>).</summary>
     /// <param name="confLevel">The probability of the intervals.</param>
     /// <returns>The three effects.</returns>
-    public IReadOnlyList<AverageEffect> Tidy(double confLevel = 0.95) => AverageEffect.Of(Results(), confLevel);
+    public IReadOnlyList<AverageEffect> Tidy(double confLevel = 0.95) => AverageEffect.Of(SummaryValues(), confLevel);
 
     /// <summary>R's augment() of a causal model with method = "bcf": what it adds to the covariates, a row per training row. Only for a model that was fitted in
     /// this program.</summary>

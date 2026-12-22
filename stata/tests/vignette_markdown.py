@@ -149,9 +149,9 @@ def markdown_to_smcl(markdown, blocks=None, version_line=None):
         if line.startswith("<!-- Generated from bindings/vignette/vignette.src.md"):  # the header of scripts/vignette/vignette_source.py
             i += 1
             continue
-        if line.startswith("## "):
+        if line.startswith(("## ", "### ")):  # both run into the paragraph that follows: SMCL has one kind of title
             assert runin is None, f"line {i + 1}: two headings in a row"
-            runin = line[3:].strip()
+            runin = line.lstrip("#").strip()
             i += 1
             while i < len(lines) and not lines[i].strip():
                 i += 1
@@ -188,6 +188,7 @@ def markdown_to_smcl(markdown, blocks=None, version_line=None):
             text = "**" + runin + ".** " + text
             runin = None
         out += ["{pstd}"] + (inline(text) + "{p_end}").split("\n")
+        assert j > i, f"line {i + 1}: {line}"
         i = j
     assert runin is None, "a heading at the end"
     return "\n".join(out)

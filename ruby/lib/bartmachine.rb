@@ -2,7 +2,7 @@ require_relative "bartmachine/version"
 
 # Bayesian additive regression trees (BART) for regression and classification, on the C++ engine of the R package bartMachine.
 #
-#     model = BartMachine.fit({ "age" => ages, "group" => groups }, heights, seed: 1, num_chains: 4)
+#     model = BartMachine.bart_machine({ "age" => ages, "group" => groups }, heights, seed: 1, num_chains: 4)
 #     model.predict({ "age" => [40], "group" => ["a"] })
 #
 # Data (`x`) are a Hash with a column per name, or anything else that has `keys` and `to_h`, such as a data frame of Rover, or rows of numbers: an

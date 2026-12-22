@@ -118,12 +118,12 @@ final class WrapperTest extends TestCase
         $n = self::rows();
         $x = self::table(0, $n);
         return match ($kind) {
-            'causal' => WrapperModel::fitCausal($x, self::numbers('treatment', 0, $n), self::numbers('y', 0, $n), $options, $w, $numThreads, $progress),
-            'survival' => WrapperModel::fitSurvival($x, self::numbers('time', 0, $n), self::codes('event'), $options, $w, $numThreads, $progress),
-            'competing_risks' => WrapperModel::fitCompetingRisks($x, self::numbers('time', 0, $n), self::codes('cause'), $options, $w, $numThreads,
+            'causal' => Bart::bartMachineCausal($x, self::numbers('treatment', 0, $n), self::numbers('y', 0, $n), $options, $w, $numThreads, $progress),
+            'survival' => Bart::bartMachineSurvival($x, self::numbers('time', 0, $n), self::codes('event'), $options, $w, $numThreads, $progress),
+            'competing_risks' => Bart::bartMachineCompetingRisks($x, self::numbers('time', 0, $n), self::codes('cause'), $options, $w, $numThreads,
                 $progress),
-            'recurrent' => WrapperModel::fitRecurrent($x, self::$histories, self::numbers('end_time', 0, $n), $options, $w, $numThreads, $progress),
-            'hurdle' => WrapperModel::fitHurdle($x, self::numbers('y_hurdle', 0, $n), $options, $w, $numThreads, $progress),
+            'recurrent' => Bart::bartMachineRecurrent($x, self::$histories, self::numbers('end_time', 0, $n), $options, $w, $numThreads, $progress),
+            'hurdle' => Bart::bartMachineHurdle($x, self::numbers('y_hurdle', 0, $n), $options, $w, $numThreads, $progress),
         };
     }
 
@@ -132,14 +132,14 @@ final class WrapperTest extends TestCase
     {
         $first = self::table(0, 10);
         return match ($model->kind) {
-            ModelKind::Causal => ['effects' => $model->causalEffects($first, null, 0.95, $numThreads)],
+            ModelKind::Causal => ['effects' => $model->predictCausal($first, null, 0.95, $numThreads)],
             ModelKind::Survival, ModelKind::CompetingRisks => [
-                'curves' => $model->eventCurves($first, null, 0.95, $numThreads),
-                'hazard_ratio' => $model->hazardRatio($first, self::table(10, 20), 1, 0.95, $numThreads),
+                'curves' => $model->predictSurvival($first, null, 0.95, $numThreads),
+                'hazard_ratio' => $model->bartMachineHazardRatio($first, self::table(10, 20), 1, 0.95, $numThreads),
             ],
-            ModelKind::Recurrent => ['recurrent' => $model->recurrent($first, array_slice(self::$histories, 0, 10), self::numbers('end_time', 0, 10),
+            ModelKind::Recurrent => ['recurrent' => $model->predictRecurrent($first, array_slice(self::$histories, 0, 10), self::numbers('end_time', 0, 10),
                 0.95, $numThreads)],
-            ModelKind::Hurdle => ['hurdle' => $model->hurdle($first, 0.95, null, false, $numThreads)],
+            ModelKind::Hurdle => ['hurdle' => $model->predictHurdle($first, 0.95, null, false, $numThreads)],
         };
     }
 
@@ -190,12 +190,12 @@ final class WrapperTest extends TestCase
         self::assertTrue($expected === $model->toBytes());
         $file = sys_get_temp_dir() . '/modèle-' . bin2hex(random_bytes(6)) . '.bart';
         try {
-            $model->save($file);
+            $model->bartMachineSave($file);
             self::assertTrue($expected === file_get_contents($file));
         } finally {
             @unlink($file);
         }
-        self::assertStringEqualsFile(self::$dir . "/summary_{$kind}_fit.txt", $model->summaryText());
+        self::assertStringEqualsFile(self::$dir . "/summary_{$kind}_fit.txt", $model->summary());
         $fitted = $model->fitResults();
         self::assertSame($kind === 'hurdle', count($fitted) === 0);
         if ($kind === 'causal') {
@@ -219,14 +219,14 @@ final class WrapperTest extends TestCase
     {
         $file = self::$dir . "/$kind.bart";
         self::assertSame($kind, Bart::kindOf(file_get_contents($file))->label());
-        $model = Bart::load($file);
+        $model = Bart::bartMachineLoad($file);
         self::assertInstanceOf(WrapperModel::class, $model);
         self::checkPredictions($kind, $model, 1);
         self::checkPredictions($kind, $model, 4);
         self::assertTrue(file_get_contents($file) === $model->toBytes());
         self::assertCount(0, $model->fitResults());
-        self::assertStringEqualsFile(self::$dir . "/summary_{$kind}_loaded.txt", $model->summaryText());
-        self::assertSame(0.95, $model->summary()->scalar('conf_level'));
+        self::assertStringEqualsFile(self::$dir . "/summary_{$kind}_loaded.txt", $model->summary());
+        self::assertSame(0.95, $model->summaryValues()->scalar('conf_level'));
         self::assertSame(0.95, $model->confLevel);
         self::assertSame(['x1', 'x2', 'g'], array_map(static fn ($c) => $c->name, $model->trainingColumns));
         self::assertSame(self::$levels, $model->trainingColumns[2]->levels);
@@ -236,8 +236,8 @@ final class WrapperTest extends TestCase
         self::assertSame(10, $model->numTrees[$model->roles()[0]]);
         self::assertNull($model->eventLevel);
         if ($kind === 'survival' || $kind === 'competing_risks') {
-            self::assertSame($model->eventCurves(self::table(0, 10), null, 0.95)->values('rmst_mean'),
-                $model->eventCurves(self::table(0, 10))->values('rmst_mean'));
+            self::assertSame($model->predictSurvival(self::table(0, 10), null, 0.95)->values('rmst_mean'),
+                $model->predictSurvival(self::table(0, 10))->values('rmst_mean'));
         }
         $copy = unserialize(serialize($model));
         self::assertTrue($copy->toBytes() === $model->toBytes());
@@ -245,8 +245,8 @@ final class WrapperTest extends TestCase
 
     public function testTheSummaryOfACausalModel(): void
     {
-        $model = WrapperModel::load(self::$dir . '/causal.bart');
-        $summary = $model->summary();
+        $model = Bart::bartMachineLoad(self::$dir . '/causal.bart');
+        $summary = $model->summaryValues();
         self::assertSame(['outcome', 'propensity'], $model->roles());
         $estimates = $summary['estimates'];
         self::assertInstanceOf(Matrix::class, $estimates);
@@ -272,21 +272,21 @@ final class WrapperTest extends TestCase
     public function testRefusals(): void
     {
         $n = self::rows();
-        $causal = WrapperModel::load(self::$dir . '/causal.bart');
-        self::refused(\InvalidArgumentException::class, fn () => $causal->hurdle(self::table(0, 10), 0.95));
-        self::refused(\InvalidArgumentException::class, fn () => $causal->eventCurves(self::table(0, 10)));
+        $causal = Bart::bartMachineLoad(self::$dir . '/causal.bart');
+        self::refused(\InvalidArgumentException::class, fn () => $causal->predictHurdle(self::table(0, 10), 0.95));
+        self::refused(\InvalidArgumentException::class, fn () => $causal->predictSurvival(self::table(0, 10)));
         $without = DataTable::builder()->numbers('x1', self::numbers('x1', 0, 10))->numbers('x2', self::numbers('x2', 0, 10))->build();
-        self::refused(\InvalidArgumentException::class, fn () => $causal->causalEffects($without));
-        $summary = $causal->summary();
+        self::refused(\InvalidArgumentException::class, fn () => $causal->predictCausal($without));
+        $summary = $causal->summaryValues();
         self::refused(\LogicException::class, function () use ($summary): void {
             $summary['x'] = [1.0];
         });
         $causal->close();
+        self::refused(ClosedModelException::class, fn () => $causal->summaryValues());
         self::refused(ClosedModelException::class, fn () => $causal->summary());
-        self::refused(ClosedModelException::class, fn () => $causal->summaryText());
         $causal->close();
-        $survival = WrapperModel::load(self::$dir . '/survival.bart');
-        self::refused(\InvalidArgumentException::class, fn () => $survival->hazardRatio(self::table(0, 10), self::table(10, 20), 3));
+        $survival = Bart::bartMachineLoad(self::$dir . '/survival.bart');
+        self::refused(\InvalidArgumentException::class, fn () => $survival->bartMachineHazardRatio(self::table(0, 10), self::table(10, 20), 3));
         $regression = file_get_contents(dirname(self::$dir) . '/regression/model.bart');
         self::refused(\InvalidArgumentException::class, fn () => WrapperModel::fromBytes($regression));
         self::refused(\InvalidArgumentException::class, fn () => Model::fromBytes(file_get_contents(self::$dir . '/hurdle.bart')));
@@ -297,7 +297,7 @@ final class WrapperTest extends TestCase
         $x1 = self::numbers('x1', 0, $n);
         $x1[3] = NAN;
         $missing = DataTable::builder()->numbers('x1', $x1)->numbers('x2', self::numbers('x2', 0, $n))->factor('g', self::$data['g'], self::$levels)->build();
-        self::refused(\InvalidArgumentException::class, fn () => WrapperModel::fitHurdle($missing, self::numbers('y_hurdle', 0, $n), self::$options));
+        self::refused(\InvalidArgumentException::class, fn () => Bart::bartMachineHurdle($missing, self::numbers('y_hurdle', 0, $n), self::$options));
         // bad options
         self::refused(\InvalidArgumentException::class, fn () => self::fit('survival', self::$options, new WrapperOptions(numTimePoints: 1), 1));
         self::refused(\InvalidArgumentException::class, fn () => self::fit('causal', self::$options, new WrapperOptions(confLevel: 2.0), 1));
@@ -305,11 +305,11 @@ final class WrapperTest extends TestCase
         self::refused(\InvalidArgumentException::class, fn () => new WrapperOptions(overlapRule: 'max'));
         self::refused(\InvalidArgumentException::class, fn () => self::fit('hurdle', self::$options->with(numTrees: 0), new WrapperOptions(), 1));
         // event codes, as R checks them
-        self::refused(\InvalidArgumentException::class, fn () => WrapperModel::fitSurvival(self::table(0, $n), self::numbers('time', 0, $n),
+        self::refused(\InvalidArgumentException::class, fn () => Bart::bartMachineSurvival(self::table(0, $n), self::numbers('time', 0, $n),
             self::codes('cause'), self::$options));
-        self::refused(\InvalidArgumentException::class, fn () => WrapperModel::fitCompetingRisks(self::table(0, $n), self::numbers('time', 0, $n),
+        self::refused(\InvalidArgumentException::class, fn () => Bart::bartMachineCompetingRisks(self::table(0, $n), self::numbers('time', 0, $n),
             self::codes('event'), self::$options));
-        self::refused(\InvalidArgumentException::class, fn () => WrapperModel::fitHurdle(self::table(0, $n), self::numbers('y_hurdle', 0, 10),
+        self::refused(\InvalidArgumentException::class, fn () => Bart::bartMachineHurdle(self::table(0, $n), self::numbers('y_hurdle', 0, 10),
             self::$options));
     }
 
@@ -333,20 +333,20 @@ final class WrapperTest extends TestCase
             === self::fit('causal', $weighted, new WrapperOptions(addedWeights: [5.0, 1.0]), 1)->toBytes());
         $given = self::fit('causal', self::$options, new WrapperOptions(propensityScores: $scores), 1);
         self::assertSame(['outcome'], $given->roles());
-        self::assertCount(10, $given->causalEffects(self::table(0, 10), array_slice($scores, 0, 10))['cate_mean']);
+        self::assertCount(10, $given->predictCausal(self::table(0, 10), array_slice($scores, 0, 10))['cate_mean']);
         $constrained = self::fit('causal', self::$options->with(interactionConstraints: [['x1', 'treatment'], ['x2', 'g']]), new WrapperOptions(), 1);
         self::assertFalse($reference === $constrained->toBytes());
         $binary = array_map(static fn (float $v): float => $v > 1 ? 1.0 : 0.0, self::numbers('y', 0, $n));
-        $model = WrapperModel::fitCausal(self::table(0, $n), self::numbers('treatment', 0, $n), $binary, self::$options,
+        $model = Bart::bartMachineCausal(self::table(0, $n), self::numbers('treatment', 0, $n), $binary, self::$options,
             new WrapperOptions(binary: true, eventLevel: 'high'));
         self::assertSame('high', $model->eventLevel);
         $plain = self::fit('hurdle', self::$options, new WrapperOptions(), 1);
         $model = self::fit('hurdle', self::$options, new WrapperOptions(logTransform: false), 1);
         self::assertFalse($plain->toBytes() === $model->toBytes());
-        $draws = $model->hurdle(self::table(0, 10), 0.9, 3, true, 1);
+        $draws = $model->predictHurdle(self::table(0, 10), 0.9, 3, true, 1);
         self::assertSame([10, 100], $draws->dims('predictive_draws'));
-        self::assertSame($draws->values('predictive_draws'), $model->hurdle(self::table(0, 10), 0.9, 3, true, 4)->values('predictive_draws'));
-        self::assertCount(5, self::fit('survival', self::$options, new WrapperOptions(numTimePoints: 5), 1)->summary()['times']);
+        self::assertSame($draws->values('predictive_draws'), $model->predictHurdle(self::table(0, 10), 0.9, 3, true, 4)->values('predictive_draws'));
+        self::assertCount(5, self::fit('survival', self::$options, new WrapperOptions(numTimePoints: 5), 1)->summaryValues()['times']);
         self::assertSame(10, (new WrapperOptions(numTimePoints: 7))->with(numTimePoints: 10)->numTimePoints);
     }
 }

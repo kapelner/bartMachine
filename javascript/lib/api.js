@@ -151,17 +151,20 @@ const LOSSES = ["brier", "log", "misclassification"];
 const SEARCHES = ["grid", "random", "halving", "bayesopt"];
 const RULES = ["local", "globalMax", "globalSe"];
 
+// R's argument type of the functions that count the splits, or the trees that use a feature
+const byTrees = (type) => oneOf(type, ["splits", "trees"], "type") === 1;
+
 function oneOf(value, known, name) {
   if (!known.includes(value)) throw invalid(`${name} must be one of ${known.join(", ")}`);
   return known.indexOf(value);
 }
 
 // The folds, given from 0, as the core numbers them, from 1; none: at random
-function foldsOf(folds, numFolds) {
+function foldsOf(folds, kFolds) {
   if (folds === undefined || folds === null) return new Int32Array(0);
   if (folds.length === 0) throw invalid("folds is empty");
   return Int32Array.from(folds, (f) => {
-    if (!Number.isInteger(f) || f < 0 || f >= numFolds) throw invalid("fold must be 0, ..., numFolds - 1");
+    if (!Number.isInteger(f) || f < 0 || f >= kFolds) throw invalid("fold must be 0, ..., kFolds - 1");
     return f + 1;
   });
 }
@@ -195,6 +198,11 @@ function indexOf(which, names, what = "column") {
   const number = typeof which === "number" ? which : names.indexOf(which);
   if (!Number.isInteger(number) || number < 0 || number >= names.length) throw invalid(`there is no ${what} ${JSON.stringify(which)}`);
   return number;
+}
+
+function knownLabels(given, classes) {
+  const known = new Set(classes.map(String)), unknown = [...new Set(Array.from(given, String))].filter((label) => !known.has(label));
+  if (unknown.length > 0) throw invalid(`newY has levels the model was not trained on: ${unknown.join(", ")}. Drop those rows.`);
 }
 
 const CALL_OPTIONS = ["classification", "positiveClass", "numThreads", "signal", "onProgress", "verbose"];
@@ -265,12 +273,12 @@ export function createApi(core, io) {
   const regression = (model, what) => {
     if (model.classification) throw invalid(`${what} is for regression models`);
   };
-  const CONVERGENCE = { sigsqs: "sigsq_trace", mhAcceptance: "acceptance", numNodes: "tree_num_nodes", treeDepths: "tree_depths" };
+  const CONVERGENCE = { sigsqs: "sigsq_trace", mh_acceptance: "acceptance", num_nodes: "tree_num_nodes", tree_depths: "tree_depths" }; // R's names
   const INTERVALS = { none: 0, credible: 1, prediction: 2 };
 
   const plots = {
     PD_QUANTILES: Object.freeze([0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]),
-    convergenceDiagnostics(model, which = Object.keys(CONVERGENCE)) {
+    plotConvergenceDiagnostics(model, which = Object.keys(CONVERGENCE)) {
       for (const name of which) {
         if (!(name in CONVERGENCE)) throw invalid(`there is no plot ${name}: they are ${Object.keys(CONVERGENCE).join(", ")}`);
       }
@@ -278,7 +286,7 @@ export function createApi(core, io) {
       if (wanted.length === 0) throw invalid("a classification has no sigma^2 to plot");
       return new Figure(wanted.map((name) => coreFigure(CONVERGENCE[name], { model: model[CORE]() })), wanted.length > 1 ? 2 : 1);
     },
-    async yVsYhat(model, x, y, options = {}) {
+    async plotYVsYhat(model, x, y, options = {}) {
       regression(model, "the plot of y against its fit");
       if (model.ordinal) throw invalid("the plot of y against its fit is for regression models");
       const extended = model instanceof ExtendedModel ? await model.predict(x, { ...options, keepDraws: false }) : null; // everything at once
@@ -292,7 +300,7 @@ export function createApi(core, io) {
         lower = extended[`${of}lower`];
         upper = extended[`${of}upper`];
       } else if (intervals !== "none") {
-        const ends = await (intervals === "credible" ? model.credibleIntervals(x, options) : model.predictionIntervals(x, { ...options, numDrawsPerRow: 0 }));
+        const ends = await (intervals === "credible" ? model.calcCredibleIntervals(x, options) : model.calcPredictionIntervals(x, { ...options, numDrawsPerRow: 0 }));
         lower = ends.column(0);
         upper = ends.column(1);
       }
@@ -304,23 +312,14 @@ export function createApi(core, io) {
       regression(model, "the histogram of sigma^2");
       return new Figure([coreFigure("sigsq_histogram", { model: model[CORE](), conf_level: options.confLevel ?? 0.95, sigma: options.sigma ?? false })]);
     },
-    async partialDependence(model, x, feature, values, options = {}) {
-      const at = Float64Array.from(values, Number);
-      const draws = await model.partialDependence(x, feature, at, options);
-      if (model instanceof MulticlassModel) {
-        const given = {
-          values: at, averages: draws.data, num_samples: model.numSamples, class_labels: model.classes.map(String), conf_level: options.confLevel ?? 0.95,
-          feature: typeof feature === "number" ? model.features[feature] : feature,
-        };
-        return new Figure([coreFigure("multiclass_partial_dependence", given)]);
-      }
-      const a = {
-        values: at, averages: draws.data, num_samples: model.numSamples, conf_level: options.confLevel ?? 0.95,
-        feature: typeof feature === "number" ? model.features[feature] : feature, classification: model.classification,
-      };
-      return new Figure([coreFigure("partial_dependence", a)]);
-    },
   };
+
+  // The figure of pdPlot() from the averages at the values; of a multiclass model a panel per class
+  function dependenceFigure(model, values, averages, feature, confLevel) {
+    const a = { values, averages, num_samples: model.numSamples, conf_level: confLevel, feature };
+    return new Figure([model instanceof MulticlassModel ? coreFigure("multiclass_partial_dependence", { ...a, class_labels: model.classes.map(String) })
+      : coreFigure("partial_dependence", { ...a, classification: model.classification })]);
+  }
 
   function defaultOptions() {
     return Object.fromEntries(Object.entries(core.default_options()).map(([name, value]) => [camel(name), ArrayBuffer.isView(value) ? Array.from(value) : value]));
@@ -416,7 +415,7 @@ export function createApi(core, io) {
     return table;
   }
 
-  // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.convergenceDiagnostics}); its text is R's print()
+  // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.bartMachineConvergenceDiagnostics}); its text is R's print()
   // The results of the convergence diagnostics that are indexes: from 1 in the core (as R's), from 0 here
   const CONVERGENCE_INDEXES = ["row", "rows", "chains_f"];
 
@@ -544,7 +543,7 @@ export function createApi(core, io) {
   }
 
   // How the engine was compiled (R's bart_machine_build_info()); results do not depend on it
-  function buildInfo() {
+  function bartMachineBuildInfo() {
     const pairs = core.build_info().trimEnd().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]);
     return { version: core.engine_version, ...Object.fromEntries(pairs.map(([name, value]) => [name, value === "true" ? true : value === "false" ? false : value])) };
   }
@@ -577,17 +576,17 @@ export function createApi(core, io) {
     get numSamples() {
       return this.#info.num_samples;
     }
-    sigsqs() {
+    getSigsqs() {
       return this.#alive().sigsqs();
     }
-    splitCounts({ countTrees = false } = {}) {
-      return new Matrix(this.#alive().inclusion_counts(countTrees), this.numSamples, this.features.length);
+    getVarCountsOverChain({ type = "splits" } = {}) {
+      return new Matrix(this.#alive().inclusion_counts(byTrees(type)), this.numSamples, this.features.length);
     }
     #byFeature(values) {
       return Object.fromEntries(this.features.map((name, j) => [name, values[j]]));
     }
-    inclusionProportions({ countTrees = false } = {}) {
-      return this.#byFeature(this.#alive().inclusion_shares(countTrees));
+    getVarPropsOverChain({ type = "splits" } = {}) {
+      return this.#byFeature(this.#alive().inclusion_shares(byTrees(type)));
     }
     // the draws of the sparse prior, which only the program that built the model has
     #ofSparsePrior(values) {
@@ -622,26 +621,41 @@ export function createApi(core, io) {
     }
     async predictClass(x, options = {}) {
       if (!this.classification) throw invalid("the model is a regression");
-      if (this.classes === null) throw invalid("the model was loaded without the labels of its classes: give them to load() or fromBytes()");
-      const probRule = options.probRule ?? 0.5;
-      return Array.from(await this.predict(x, options), (p) => this.classes[p > probRule ? 1 : 0]);
+      if (this.classes === null) throw invalid("the model was loaded without the labels of its classes: give them to bartMachineLoad() or fromBytes()");
+      const probRuleClass = options.probRuleClass ?? 0.5;
+      return Array.from(await this.predict(x, options), (p) => this.classes[p > probRuleClass ? 1 : 0]);
     }
-    async posterior(x, options = {}) {
+    async bartMachineGetPosterior(x, options = {}) {
       const [draws, rows] = this.#predictions("posterior", x, options);
       return new Matrix(await draws, rows, this.numSamples);
     }
-    async credibleIntervals(x, options = {}) {
+    async calcCredibleIntervals(x, options = {}) {
       const [ends, rows] = this.#predictions("credible_intervals", x, options, options.confLevel ?? 0.95);
       return new Matrix(await ends, rows, 2);
     }
-    async predictionIntervals(x, options = {}) {
+    async calcPredictionIntervals(x, options = {}) {
       const [ends, rows] = this.#predictions("prediction_intervals", x, options, options.confLevel ?? 0.95, options.numDrawsPerRow ?? 0);
       return new Matrix(await ends, rows, 2);
     }
-    async partialDependence(x, feature, values, options = {}) {
-      const at = Float64Array.from(values, Number);
-      const [draws] = this.#predictions("partial_dependence", x, options, indexOf(feature, this.features, "feature"), at);
-      return new Matrix(await draws, at.length, this.numSamples);
+    // R's pd_plot(): the average prediction over the rows of x if feature j had each of the values in all of them (values x draws), and the plot
+    async pdPlot(x, j, values, options = {}) {
+      const at = Float64Array.from(values, Number), number = indexOf(j, this.features, "feature");
+      const [draws] = this.#predictions("partial_dependence", x, options, number, at);
+      const averages = new Matrix(await draws, at.length, this.numSamples);
+      const figure = options.plot ?? true ? dependenceFigure(this, at, averages.data, this.features[number], options.confLevel ?? 0.95) : null;
+      return { values: at, averages, figure };
+    }
+    // R's bart_predict_for_test_data(): the predictions for data whose response is known, and their errors
+    async bartPredictForTestData(newData, newY, options = {}) {
+      const predicted = await this.predict(newData, options);
+      if (!this.classification) {
+        const y = floats(newY, "newY");
+        return { yHat: predicted, ...regressionErrors(y, predicted), e: y.map((v, i) => v - predicted[i]) };
+      }
+      const classes = this.classes ?? [0, 1], probRuleClass = options.probRuleClass ?? 0.5;
+      knownLabels(newY, classes);
+      const actual = Array.from(newY, (v) => String(v) === String(classes[1]));
+      return { yHat: Array.from(predicted, (p) => classes[p > probRuleClass ? 1 : 0]), pHat: predicted, ...classificationErrors(actual, predicted, { probRuleClass }) };
     }
     treeDepths() {
       return new Matrix(this.#alive().tree_shapes()[0], this.numSamples, this.numTrees);
@@ -663,10 +677,10 @@ export function createApi(core, io) {
     }
     // R's bart_machine_convergence_diagnostics(), with R's defaults. x: the training data, needed to check f(x) at its rows (a model does not keep
     // them); numRows evenly spaced rows of them (50; 0 without x) or the rows numbered from 0 (as in the results; the text numbers them from 1, as R's)
-    async convergenceDiagnostics(x = null, options = {}) {
+    async bartMachineConvergenceDiagnostics(x = null, options = {}) {
       return new ConvergenceDiagnostics(await diagnose(this.#alive(), this.columns, x, options));
     }
-    // The leaf of every row of x in every tree, by its position in the tree (the node of nodeTable, from 0 at the root): rows x numSamples x numTrees
+    // The leaf of every row of x in every tree, by its position in the tree (the node of extractRawNodeData, from 0 at the root): rows x numSamples x numTrees
     async leaves(x, options = {}) {
       const coreModel = this.#alive();
       const [table, rows] = newTable(x, this.columns);
@@ -681,7 +695,7 @@ export function createApi(core, io) {
     }
     // R's node_prediction_training_data_indices(): 1 where a row of xNew (by default the training data) and a training row reach the same leaf of a
     // tree, new rows x numSamples x numTrees x training rows. xTrain must be the data the model was fitted to, which a model does not keep.
-    async sameLeaf(xTrain, xNew = null, options = {}) {
+    async nodePredictionTrainingDataIndices(xTrain, xNew = null, options = {}) {
       const coreModel = this.#alive();
       const [training, n, other, m] = this.#trainingAndNew(xTrain, xNew);
       const data = await run(options, () => coreModel.same_leaf(training, n, other, other === null ? 0 : m));
@@ -690,7 +704,7 @@ export function createApi(core, io) {
     // R's get_projection_weights(): the weight of every training row in the prediction at every row of xNew (by default the training data), new rows x
     // training rows. xTrain must be the data the model was fitted to. regressionKludge (with yTrain, their response): R's regression_kludge, times the
     // slope of the least-squares line of the predictions at xNew on the averages of yTrain with these weights.
-    async projectionWeights(xTrain, xNew = null, options = {}) {
+    async getProjectionWeights(xTrain, xNew = null, options = {}) {
       const coreModel = this.#alive();
       const [training, n, other, m] = this.#trainingAndNew(xTrain, xNew);
       let y = null;
@@ -701,13 +715,13 @@ export function createApi(core, io) {
       const data = await run(options, () => coreModel.projection_weights(training, n, other, other === null ? 0 : m, threads(options), y));
       return new Matrix(data, m, n);
     }
-    // R's extract_raw_node_data() of posterior sample `sample` (from 0): a column per name, a row per node. With xTrain, the data the model was fitted
+    // R's extract_raw_node_data() of posterior sample `g` (from 0; R's is from 1): a column per name, a row per node. With xTrain, the data the model was fitted
     // to, also the numbers of records and the posterior moments of the leaves (the mean needs keepLeafYAvg).
-    async nodeTable(sample = 0, xTrain = null, options = {}) {
+    async extractRawNodeData(g = 0, xTrain = null, options = {}) {
       const coreModel = this.#alive();
-      if (!Number.isInteger(sample)) throw invalid("sample must be a whole number, from 0");
+      if (!Number.isInteger(g)) throw invalid("g must be a whole number, from 0");
       const [training, n] = xTrain === null || xTrain === undefined ? [null, 0] : newTable(xTrain, this.columns);
-      return run(options, () => coreModel.node_table(training, n, sample));
+      return run(options, () => coreModel.node_table(training, n, g));
     }
     // for the figures: the model of the core
     [CORE]() {
@@ -717,7 +731,7 @@ export function createApi(core, io) {
       const version = options.version ?? 2;
       return guardedCore(() => this.#alive().serialize(version));
     }
-    async save(path, options = {}) {
+    async bartMachineSave(path, options = {}) {
       await io.write(path, this.toBytes(options));
     }
     free() {
@@ -731,8 +745,8 @@ export function createApi(core, io) {
     }
     // R's summary() (and print()) of the model, line for line. labels: for classification, the names of the class whose probability is predicted
     // and of the other (R's levels coded 1 and 0); by default `classes` (second, then first), or "1" and "0" for a model loaded without them.
-    // probRule: the class is predicted where its probability is above it, for the confusion matrix (R's prob_rule_class).
-    summary({ labels = null, probRule = 0.5 } = {}) {
+    // probRuleClass: the class is predicted where its probability is above it, for the confusion matrix (R's prob_rule_class).
+    summary({ labels = null, probRuleClass = 0.5 } = {}) {
       let names = [];
       if (labels !== null && labels !== undefined) {
         names = Array.from(labels, String);
@@ -740,21 +754,20 @@ export function createApi(core, io) {
       } else if (this.classification && this.classes !== null) {
         names = [String(this.classes[1]), String(this.classes[0])];
       }
-      return guardedCore(() => this.#alive().summary(names, Number(probRule)));
+      return guardedCore(() => this.#alive().summary(names, Number(probRuleClass)));
     }
     // the number of rows of the training data; 0 for a loaded model
     get numRows() {
       return this.#alive().num_rows();
     }
     // The numbers of summary(), unrounded, by the names of the list that R's summary() returns
-    summaryValues({ probRule = 0.5 } = {}) {
+    summaryValues({ probRuleClass = 0.5 } = {}) {
       const first = this.classification ? { pred_type: "classification", rhat_of: "num leaves" } : { pred_type: "regression", rhat_of: "sigsq" };
-      return summaryValuesOf(guardedCore(() => this.#alive().summary_values(Number(probRule))), first);
+      return summaryValuesOf(guardedCore(() => this.#alive().summary_values(Number(probRuleClass))), first);
     }
     // R's tidy(): a record per feature, the most used first; type: "splits", or "trees" to count the trees that use the feature
     tidy({ type = "splits" } = {}) {
-      const countTrees = oneOf(type, ["splits", "trees"], "type") === 1;
-      const shares = this.#alive().inclusion_shares(countTrees), counts = this.splitCounts({ countTrees });
+      const shares = this.#alive().inclusion_shares(byTrees(type)), counts = this.getVarCountsOverChain({ type });
       const rows = this.features.map((term, j) => ({ term, inclusion_proportion: shares[j], count: counts.column(j).reduce((sum, c) => sum + c, 0) }));
       return rows.sort((a, b) => b.inclusion_proportion - a.inclusion_proportion); // stable: ties in the order of the features
     }
@@ -772,11 +785,10 @@ export function createApi(core, io) {
       const check = checkOf(await run(options, (report) => coreModel.check_homoskedasticity(table, rows, threads(options), report, o)));
       check.figure = null;
       if (options.plot ?? true) {
-        // the residuals of the model itself, also if those of the tests are out of fold (as in R)
-        const y = check.fitted.map((v, i) => v + check.residuals[i]);
-        const own = folds === 0 ? check.residuals : checkOf(guardedCore(() => this.#alive().check_error_normality())).residuals;
-        const fitted = folds === 0 ? check.fitted : y.map((v, i) => v - own[i]);
-        check.figure = new Figure([coreFigure("residuals_vs", { x: againstFitted ? fitted : y, residuals: own, x_is_fitted: againstFitted })]);
+        // the residuals that were tested, against their fitted values (out of fold if they are) or the response
+        const { fitted, residuals: tested } = check;
+        const at = againstFitted ? fitted : fitted.map((v, i) => v + tested[i]);
+        check.figure = new Figure([coreFigure("residuals_vs", { x: at, residuals: tested, x_is_fitted: againstFitted })]);
       }
       return check;
     }
@@ -812,7 +824,7 @@ export function createApi(core, io) {
 
   const KINDS = { causal: 10, survival: 11, competing_risks: 12, recurrent: 13, hurdle: 14 };
   const wrapperDefaults = core.default_wrapper_options();
-  // The options that the fits of these models take besides those of fit(), by their names in JavaScript and in C
+  // The options that the fits of these models take besides those of bartMachine(), by their names in JavaScript and in C
   const WRAPPER_OPTIONS = {
     binary: "binary", overlapCut: "overlap_cut", excludeFlagged: "exclude_flagged", eventLevel: "event_level", confLevel: "conf_level",
     addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform",
@@ -891,9 +903,6 @@ export function createApi(core, io) {
       if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
       return new this(guardedCore(() => core.deserialize_wrapper(bytes)));
     }
-    static async load(path) {
-      return this.fromBytes(await io.read(path));
-    }
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
       return this.#core;
@@ -911,13 +920,13 @@ export function createApi(core, io) {
       return Object.fromEntries(this.roles.map((role, i) => [role, this.#info.num_trees[i]]));
     }
     get confLevel() {
-      return this.summary().conf_level[0];
+      return this.summaryValues().conf_level[0];
     }
-    summary() {
+    summaryValues() {
       return results(this.#alive().summary());
     }
-    // R's print() of the model (and summary() of a causal one), line for line
-    summaryText() {
+    // The text that R prints, line for line
+    summary() {
       return guardedCore(() => this.#alive().summary_text());
     }
     fitResults() {
@@ -926,7 +935,7 @@ export function createApi(core, io) {
     toBytes() {
       return this.#alive().serialize();
     }
-    async save(path) {
+    async bartMachineSave(path) {
       await io.write(path, this.toBytes());
     }
     free() {
@@ -975,13 +984,13 @@ export function createApi(core, io) {
     static kinds = ["causal"];
     /** R's $estimates: estimand (ATE, ATT, ATC), estimate, sd, lower, upper, n */
     estimates() {
-      const s = this.summary();
+      const s = this.summaryValues();
       const e = s.estimates;
       return { estimand: ["ATE", "ATT", "ATC"], estimate: e.column(0), sd: e.column(1), lower: e.column(2), upper: e.column(3), n: s.num_averaged };
     }
     // R's tidy(): the estimates under the names of broom, a record each, with intervals of any level (by default that of the model)
     tidy(options = {}) {
-      return tidyEffects(this.summary(), this._confLevel(options));
+      return tidyEffects(this.summaryValues(), this._confLevel(options));
     }
     // R's augment(): the training data, which the model does not keep, with its results: a record per row
     augment(x, treatment) {
@@ -989,7 +998,7 @@ export function createApi(core, io) {
     }
     async predict(x, options = {}) {
       const [table, rows] = this._table(x, options);
-      const scores = options.propensity === undefined || options.propensity === null ? null : vector("propensity", options.propensity, rows);
+      const scores = isGiven(options.newPropensity) ? vector("newPropensity", options.newPropensity, rows) : null;
       return this._results("causal_effects", options, [[table, rows]], scores, this._confLevel(options));
     }
   }
@@ -997,17 +1006,17 @@ export function createApi(core, io) {
   class SurvivalModel extends WrapperModel {
     static kinds = ["survival", "competing_risks"];
     get times() {
-      return this.summary().times;
+      return this.summaryValues().times;
     }
     get numEvents() {
       return this.roles.length;
     }
     async predict(x, options = {}) {
       const [table, rows] = this._table(x, options);
-      return this._results("event_curves", options, [[table, rows]], options.horizon ?? NaN, this._confLevel(options));
+      return this._results("event_curves", options, [[table, rows]], options.rmstHorizon ?? NaN, this._confLevel(options));
     }
-    async hazardRatio(x1, x0, options = {}) {
-      const one = this._table(x1, options), zero = this._table(x0, options);
+    async bartMachineHazardRatio(newData1, newData0, options = {}) {
+      const one = this._table(newData1, options), zero = this._table(newData0, options);
       const event = options.event ?? 1;
       if (!Number.isInteger(event)) throw invalid("event must be an integer");
       return this._results("hazard_ratio", options, [one, zero], event, this._confLevel(options));
@@ -1017,7 +1026,7 @@ export function createApi(core, io) {
   class RecurrentModel extends WrapperModel {
     static kinds = ["recurrent"];
     get times() {
-      return this.summary().times;
+      return this.summaryValues().times;
     }
     async predict(x, eventTimes, endTime, options = {}) {
       const [table, rows] = this._table(x, options);
@@ -1037,7 +1046,7 @@ export function createApi(core, io) {
 
   const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel };
 
-  async function fitCausal(x, treatment, y, options = {}) {
+  async function bartMachineCausal(x, treatment, y, options = {}) {
     const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "confLevel", "addedWeights"],
       options.propensity === false ? ["treatment"] : ["treatment", "propensity_score"]);
     const { propensity, overlapRule } = options;
@@ -1059,22 +1068,22 @@ export function createApi(core, io) {
     const codes = Array.from(event ?? []);
     if (codes.length !== p.rows) throw invalid(`event must have a value per row of the data (${p.rows})`);
     if (!codes.every(Number.isInteger)) throw new TypeError("event must be whole numbers: 0 for censored, else the type of event");
-    if (!competing && !codes.every((c) => c === 0 || c === 1)) throw invalid("event must be 0 (censored) or 1: for more types of event, use fitCompetingRisks");
-    if (competing && Math.max(0, ...codes) < 2) throw invalid("competing risks need at least two types of event (codes 1 and 2): for one, use fitSurvival");
+    if (!competing && !codes.every((c) => c === 0 || c === 1)) throw invalid("event must be 0 (censored) or 1: for more types of event, use bartMachineCompetingRisks");
+    if (competing && Math.max(0, ...codes) < 2) throw invalid("competing risks need at least two types of event (codes 1 and 2): for one, use bartMachineSurvival");
     const t = vector("time", time, p.rows);
     return new SurvivalModel(await run(options, (report) => core.fit_events(p.table, p.rows, t, Int32Array.from(codes), p.engine, p.wrapper, p.threads, report)));
   }
 
-  const fitSurvival = (x, time, event, options = {}) => fitEvents(x, time, event, options, false);
-  const fitCompetingRisks = (x, time, event, options = {}) => fitEvents(x, time, event, options, true);
+  const bartMachineSurvival = (x, time, event, options = {}) => fitEvents(x, time, event, options, false);
+  const bartMachineCompetingRisks = (x, time, event, options = {}) => fitEvents(x, time, event, options, true);
 
-  async function fitRecurrent(x, eventTimes, endTime, options = {}) {
+  async function bartMachineRecurrent(x, eventTimes, endTime, options = {}) {
     const p = wrapperProblem(x, options, ["numTimePoints", "confLevel", "addedWeights"], ["time", "num_previous", "time_since"]);
     const h = histories(eventTimes, endTime, p.rows);
     return new RecurrentModel(await run(options, (report) => core.fit_recurrent(p.table, p.rows, ...h, p.engine, p.wrapper, p.threads, report)));
   }
 
-  async function fitHurdle(x, y, options = {}) {
+  async function bartMachineHurdle(x, y, options = {}) {
     const p = wrapperProblem(x, options, ["logTransform", "confLevel"]);
     const response = vector("y", y, p.rows);
     return new HurdleModel(await run(options, (report) => core.fit_hurdle(p.table, p.rows, response, p.engine, p.wrapper, p.threads, report)));
@@ -1083,7 +1092,7 @@ export function createApi(core, io) {
   // ---- Classification with three or more classes
 
   const METHODS = ["sequential", "probit_independent", "probit"];
-  const MULTICLASS_OPTIONS = { method: "method", classOrder: "class_order", referenceClass: "reference_class", gammaVariance: "gamma_variance", phiDf: "phi_df", phiScale: "phi_scale", numMc: "num_mc" };
+  const MULTICLASS_OPTIONS = { multiclassMethod: "method", classOrder: "class_order", referenceClass: "reference_class", gammaVariance: "gamma_variance", phiDf: "phi_df", phiScale: "phi_scale", numMc: "num_mc" };
 
   // The sorted classes of y (numbers by value, strings by their bytes), or null if y is not classes of three or more
   function multiclassLabels(y, classification, positiveClass) {
@@ -1111,9 +1120,6 @@ export function createApi(core, io) {
     static fromBytes(bytes) {
       if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
       return new MulticlassModel(guardedCore(() => core.deserialize_multiclass(bytes)));
-    }
-    static async load(path) {
-      return MulticlassModel.fromBytes(await io.read(path));
     }
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
@@ -1155,7 +1161,7 @@ export function createApi(core, io) {
       return this.#alive().covariances();
     }
     // The diagnostics of the number of leaves of every forest and of the probability of every class at rows of the training data, as BartMachine's
-    async convergenceDiagnostics(x = null, options = {}) {
+    async bartMachineConvergenceDiagnostics(x = null, options = {}) {
       const entries = await diagnose(this.#alive(), this.columns, x, options);
       return new ConvergenceDiagnostics(entries, (given, maxRowsShown) => this.#alive().convergence_text(given, maxRowsShown));
     }
@@ -1169,35 +1175,45 @@ export function createApi(core, io) {
       return new Matrix(mean, rows, this.numClasses);
     }
     async predictClass(x, options = {}) {
-      const p = await this.predict(x, options);
+      return this.#mostProbable(await this.predict(x, options));
+    }
+    #mostProbable(p) {
       return Array.from({ length: p.rows }, (_, i) => {
         let best = 0;
         for (let k = 1; k < p.columns; k++) if (p.get(i, k) > p.get(i, best)) best = k;
         return this.classes[best];
       });
     }
-    async posterior(x, options = {}) {
+    async bartMachineGetPosterior(x, options = {}) {
       const [[, draws], rows] = await this.#probabilities(x, options, true);
       return { data: draws, dims: [rows, this.numSamples, this.numClasses] };
     }
-    async credibleIntervals(x, options = {}) {
+    async calcCredibleIntervals(x, options = {}) {
       const coreModel = this.#alive();
       const [table, rows] = newData(coreModel, x, this.columns, options);
       const data = await run(options, () => coreModel.credible_intervals(table, rows, threads(options), options.confLevel ?? 0.95));
       return { data, dims: [rows, 2, this.numClasses] };
     }
-    // The average probability of every class over the rows of x if a feature had each of the values in all of them (R: pd_plot): values x draws x classes
-    async partialDependence(x, feature, values, options = {}) {
+    // R's pd_plot(): the average probability of every class over the rows of x if feature j had each of the values in all of them (values x draws x
+    // classes), and the plot, a panel per class
+    async pdPlot(x, j, values, options = {}) {
       const coreModel = this.#alive();
       const at = Float64Array.from(values, Number);
-      const number = indexOf(feature, this.features, "feature");
+      const number = indexOf(j, this.features, "feature");
       const [table, rows] = newData(coreModel, x, this.columns, options);
       const data = await run(options, () => coreModel.partial_dependence(table, rows, threads(options), number, at));
-      return { data, dims: [at.length, this.numSamples, this.numClasses] };
+      const figure = options.plot ?? true ? dependenceFigure(this, at, data, this.features[number], options.confLevel ?? 0.95) : null;
+      return { values: at, averages: { data, dims: [at.length, this.numSamples, this.numClasses] }, figure };
+    }
+    // R's bart_predict_for_test_data(): the predictions for data whose classes are known, and their errors
+    async bartPredictForTestData(newData, newY, options = {}) {
+      knownLabels(newY, this.classes);
+      const pHat = await this.predict(newData, options);
+      return { yHat: this.#mostProbable(pHat), pHat, ...this.errors(newY, pHat) };
     }
     // The share of every feature among the splits of every forest, and the average over the forests (R: investigate_var_importance of a multiclass model)
-    varImportance({ countTrees = false } = {}) {
-      const r = results(guardedCore(() => this.#alive().inclusion(Boolean(countTrees))));
+    investigateVarImportance({ type = "splits" } = {}) {
+      const r = results(guardedCore(() => this.#alive().inclusion(byTrees(type))));
       const features = [...this.features], mean = Float64Array.from(r.mean);
       const later = this.method === "sequential" ? " vs later" : "";
       return {
@@ -1205,7 +1221,7 @@ export function createApi(core, io) {
         forests: Array.from(r.forest_class, (k) => String(this.classes[k]) + later),
         byForest: r.by_forest,
         mean: Object.fromEntries(features.map((name, j) => [name, mean[j]])),
-        figure: (given = {}) => new Figure([coreFigure("multiclass_var_importance", { features, mean, num_plot: given.numPlot ?? features.length })]),
+        figure: (given = {}) => new Figure([coreFigure("multiclass_var_importance", { features, mean, num_plot: given.numVarPlot ?? features.length })]),
       };
     }
     errors(y, probabilities) {
@@ -1222,7 +1238,7 @@ export function createApi(core, io) {
     toBytes() {
       return this.#alive().serialize();
     }
-    async save(path) {
+    async bartMachineSave(path) {
       await io.write(path, this.toBytes());
     }
     free() {
@@ -1242,7 +1258,7 @@ export function createApi(core, io) {
     if (values.some(isMissing)) throw invalid("the response has missing values");
     const numeric = values.every((v) => typeof v === "number");
     const labels = [...new Set(values)].sort(numeric ? (a, b) => a - b : (a, b) => byBytes(String(a), String(b)));
-    if (labels.length < 3) throw invalid(`a multiclass model needs at least 3 classes, and y has ${labels.length}: use fit for 2`);
+    if (labels.length < 3) throw invalid(`a multiclass model needs at least 3 classes, and y has ${labels.length}: use bartMachine for 2`);
     const code = new Map(labels.map((label, k) => [label, k]));
     const [table, rows] = trainingTable(x);
     if (rows !== values.length) throw invalid(`the data have ${rows} rows and the response ${values.length} values`);
@@ -1256,7 +1272,7 @@ export function createApi(core, io) {
       const value = options[name];
       if (value === undefined || value === null) continue;
       if (key === "method") {
-        if (!METHODS.includes(value)) throw invalid(`method must be one of ${METHODS.join(", ")}`);
+        if (!METHODS.includes(value)) throw invalid(`multiclassMethod must be one of ${METHODS.join(", ")}`);
         multiclass.method = METHODS.indexOf(value);
       } else if (key === "class_order") multiclass.class_order = Int32Array.from(value, (c) => classCode(c, "the class"));
       else if (key === "reference_class") multiclass.reference_class = classCode(value, "referenceClass");
@@ -1269,7 +1285,7 @@ export function createApi(core, io) {
     return { args: [table, rows, codes, labels.map(String), engine, multiclass, threads(options)], labels, engine, multiclass, names: table.map((c) => c[0]) };
   }
 
-  async function fitMulticlass(x, y, options = {}) {
+  async function bartMachineMulticlass(x, y, options = {}) {
     const p = multiclassProblem(x, y, options);
     if (options.verbose) say(guardedCore(() => core.multiclass_fit_messages(p.labels.length, p.engine, p.multiclass)));
     return new MulticlassModel(await run(options, (report) => core.fit_multiclass(...p.args, report)), p.labels);
@@ -1308,9 +1324,6 @@ export function createApi(core, io) {
       if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
       return new ExtendedModel(guardedCore(() => core.deserialize_extended(bytes)));
     }
-    static async load(path) {
-      return ExtendedModel.fromBytes(await io.read(path));
-    }
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
       return this.#core;
@@ -1337,10 +1350,10 @@ export function createApi(core, io) {
     trees() {
       return new BartMachine(this.#alive().trees());
     }
-    linearPart() {
+    getLinearPart() {
       return results(guardedCore(() => this.#alive().linear_part()));
     }
-    cutpoints() {
+    getCutpoints() {
       return results(guardedCore(() => this.#alive().cutpoints())).cutpoints;
     }
     fitResults() {
@@ -1374,23 +1387,28 @@ export function createApi(core, io) {
       const table = this.#table(x, options);
       return results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false)));
     }
+    // R's bart_machine_get_sd_posterior(): the draws of the standard deviation of the noise at each row, rows x draws
+    async bartMachineGetSdPosterior(newData, options = {}) {
+      if (!this.heteroskedastic) throw invalid("This model was not built with heteroskedastic = true.");
+      return (await this.predict(newData, { ...options, keepDraws: true })).sd_draws;
+    }
     async predictClass(x, options = {}) {
       if (this.classes === null) throw invalid("the model is a regression");
       const r = await this.predict(x, { ...options, keepDraws: false });
-      const probRule = options.probRule ?? 0.5;
-      return Array.from(this.ordinal ? r.class : r.mean, (v) => this.classes[this.ordinal ? v : v > probRule ? 1 : 0]);
+      const probRuleClass = options.probRuleClass ?? 0.5;
+      return Array.from(this.ordinal ? r.class : r.mean, (v) => this.classes[this.ordinal ? v : v > probRuleClass ? 1 : 0]);
     }
-    async aftSurvival(x, times, options = {}) {
+    async bartMachineAftSurvival(x, times, options = {}) {
       const coreModel = this.#alive();
       const table = this.#table(x, options);
-      const { logScale = true, horizon = null, confLevel = 0.95, keepDraws = false } = options;
+      const { logScale = true, rmstHorizon = null, confLevel = 0.95, keepDraws = false } = options;
       const at = Float64Array.from(times, Number);
-      return results(await run(options, () => coreModel.aft_survival(...table, threads(options), at, logScale, horizon ?? NaN, confLevel, keepDraws)));
+      return results(await run(options, () => coreModel.aft_survival(...table, threads(options), at, logScale, rmstHorizon ?? NaN, confLevel, keepDraws)));
     }
     toBytes() {
       return this.#alive().serialize();
     }
-    async save(path) {
+    async bartMachineSave(path) {
       await io.write(path, this.toBytes());
     }
     free() {
@@ -1417,8 +1435,8 @@ export function createApi(core, io) {
   }
 
   // R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic
-  async function fitExtended(x, y, options = {}) {
-    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRule"];
+  async function bartMachineExtended(x, y, options = {}) {
+    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRuleClass"];
     const p = problem(x, y, options, own);
     const extended = parts(options, p.names);
     const response = p.args[1];
@@ -1430,7 +1448,7 @@ export function createApi(core, io) {
       }
       extended.y_upper = Float64Array.from(flags, (flag, i) => (flag ? Infinity : response[i]));
     } else if (isGiven(options.yUpper)) extended.y_upper = vector("yUpper", options.yUpper, p.rows);
-    for (const [name, key, type] of [["heteroskedastic", "heteroskedastic", "boolean"], ["numVarianceTrees", "num_variance_trees", "number"], ["probRule", "prob_rule", "number"]]) {
+    for (const [name, key, type] of [["heteroskedastic", "heteroskedastic", "boolean"], ["numVarianceTrees", "num_variance_trees", "number"], ["probRuleClass", "prob_rule", "number"]]) {
       if (!isGiven(options[name])) continue;
       if (typeof options[name] !== type) throw new TypeError(`${name} must be a ${type}`);
       extended[key] = options[name];
@@ -1441,7 +1459,7 @@ export function createApi(core, io) {
   }
 
   // R's bartMachine() with an ordered factor of three or more levels: levels, from the lowest to the highest, each of which occurs in y
-  async function fitOrdinal(x, y, levels, options = {}) {
+  async function bartMachineOrdinal(x, y, levels, options = {}) {
     if (!Array.isArray(levels)) throw new TypeError("give the levels of y in an array, from the lowest to the highest");
     const code = new Map(levels.map((level, k) => [level, k]));
     if (code.size !== levels.length) throw invalid("two levels are the same");
@@ -1452,8 +1470,8 @@ export function createApi(core, io) {
     const [table, rows] = trainingTable(x);
     if (rows !== codes.length) throw invalid(`the data have ${rows} rows and the response ${codes.length} values`);
     const names = table.map((c) => c[0]);
-    const engine = engineOptions(options, names, ["linearCovariates", "randomIntercepts", "link"]);
-    const extended = { ...parts(options, names), ordinal_link: oneOf(options.link ?? "probit", LINKS, "link"), labels: levels.map(String) };
+    const engine = engineOptions(options, names, ["linearCovariates", "randomIntercepts", "ordinalLink"]);
+    const extended = { ...parts(options, names), ordinal_link: oneOf(options.ordinalLink ?? "probit", LINKS, "ordinalLink"), labels: levels.map(String) };
     if (options.verbose) say(guardedCore(() => core.extended_fit_messages(table, rows, false, engine, extended, true, "1", false)));
     const coreModel = await run(options, (report) => core.fit_ordinal(table, rows, codes, engine, extended, threads(options), report));
     return new ExtendedModel(coreModel, levels, names);
@@ -1470,9 +1488,6 @@ export function createApi(core, io) {
     static fromBytes(bytes) {
       if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
       return new BcfModel(guardedCore(() => core.deserialize_bcf(bytes)));
-    }
-    static async load(path) {
-      return BcfModel.fromBytes(await io.read(path));
     }
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
@@ -1495,30 +1510,32 @@ export function createApi(core, io) {
     }
     /** As CausalModel's: estimand (ATE, ATT, ATC), estimate, sd, lower, upper, n; not of a loaded model */
     estimates() {
-      const s = this.summary();
-      if (s.estimates === undefined) throw invalid("a loaded model has only the draws of the average effect: summary().ate_draws");
+      const s = this.summaryValues();
+      if (s.estimates === undefined) throw invalid("a loaded model has only the draws of the average effect: summaryValues().ate_draws");
       const e = s.estimates;
       return { estimand: ["ATE", "ATT", "ATC"], estimate: e.column(0), sd: e.column(1), lower: e.column(2), upper: e.column(3), n: s.num_averaged };
     }
     // R's tidy() and augment() of bart_machine_causal(method = "bcf"), as CausalModel's; confLevel is by default that of the fit
     tidy({ confLevel = null } = {}) {
       const e = this.estimates();
-      if (given(confLevel)) return tidyEffects(this.summary(), confLevel);
+      if (given(confLevel)) return tidyEffects(this.summaryValues(), confLevel);
       return e.estimand.map((term, i) => ({ term, estimate: e.estimate[i], "std.error": e.sd[i], "conf.low": e.lower[i], "conf.high": e.upper[i], n: e.n[i] }));
     }
     augment(x, treatment) {
       return augmentEffects(this.fitResults(), x, treatment);
     }
-    summary() {
+    summaryValues() {
       return results(this.#alive().summary());
     }
     fitResults() {
       return results(this.#alive().fit_results());
     }
-    summaryText() {
+    // The text that R prints, line for line
+    summary() {
       return guardedCore(() => this.#alive().summary_text());
     }
-    async predict(x, options = {}) {
+    // R's bcf_effects()
+    async bcfEffects(x, options = {}) {
       const coreModel = this.#alive();
       const [table, rows] = newData(coreModel, x, this.columns, options);
       const scores = isGiven(options.propensity) ? vector("propensity", options.propensity, rows) : null;
@@ -1527,7 +1544,7 @@ export function createApi(core, io) {
     toBytes() {
       return this.#alive().serialize();
     }
-    async save(path) {
+    async bartMachineSave(path) {
       await io.write(path, this.toBytes());
     }
     free() {
@@ -1540,8 +1557,8 @@ export function createApi(core, io) {
     }
   }
 
-  // R's bart_machine_bcf(): the options of fit() are those of mu, whose defaults are the engine's for this model
-  async function fitBcf(x, treatment, y, options = {}) {
+  // R's bart_machine_bcf(): the options of bartMachine() are those of mu, whose defaults are the engine's for this model
+  async function bartMachineBcf(x, treatment, y, options = {}) {
     const own = { numEffectTrees: "number", effectAlpha: "number", effectBeta: "number", effectK: "number", overlapCut: "number", excludeFlagged: "boolean", confLevel: "number" };
     const [table, rows] = trainingTable(x);
     const engine = engineOptions(options, table.map((c) => c[0]), [...Object.keys(own), "propensity", "overlapRule"]);
@@ -1581,7 +1598,7 @@ export function createApi(core, io) {
     }
   }
 
-  async function load(path, options = {}) {
+  async function bartMachineLoad(path, options = {}) {
     return fromBytes(await io.read(path), options);
   }
 
@@ -1591,10 +1608,10 @@ export function createApi(core, io) {
     }
   }
 
-  async function fit(x, y, options = {}) {
+  async function bartMachine(x, y, options = {}) {
     if (multiclassLabels(y, options.classification, options.positiveClass)) {
       const { classification, ...rest } = options;
-      return fitMulticlass(x, y, rest);
+      return bartMachineMulticlass(x, y, rest);
     }
     refuseMulticlassOptions(options);
     const p = problem(x, y, options);
@@ -1602,13 +1619,13 @@ export function createApi(core, io) {
     return new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
   }
 
-  // R's bartMachineArr(bartMachine(x, y, ...), R = numModels): the model that fit() gives and numModels - 1 more of the same data and options with other
-  // trees (the engine's replicates, whose seeds follow from seed), bit for bit. averagePrediction() averages their predictions as R's predict() of a
+  // R's bartMachineArr(bartMachine(x, y, ...), R = numModels): the model that bartMachine() gives and numModels - 1 more of the same data and options with other
+  // trees (the engine's replicates, whose seeds follow from seed), bit for bit. predictBartMachineArr() averages their predictions as R's predict() of a
   // bartMachineArr. onProgress is called for the first model, then for the others.
-  async function fitArray(x, y, numModels = 10, options = {}) {
+  async function bartMachineArr(x, y, numModels = 10, options = {}) {
     if (!(Number.isInteger(numModels) && numModels >= 1)) throw invalid("numModels must be an integer of at least 1");
     if (multiclassLabels(y, options.classification, options.positiveClass)) throw invalid("an array of models is for regressions and classifications of two classes");
-    const first = await fit(x, y, options);
+    const first = await bartMachine(x, y, options);
     if (numModels === 1) return [first];
     const p = problem(x, y, options);
     const more = await run(options, (report) => core.replicates(...p.args, report, numModels - 1));
@@ -1621,8 +1638,8 @@ export function createApi(core, io) {
     return [Int32Array.from(folds, (f) => f - 1), rest];
   };
 
-  async function crossValidate(x, y, grid = {}, options = {}) {
-    const p = problem(x, y, options, ["numFolds", "folds", "loss", "probRule"]);
+  async function kFoldCv(x, y, grid = {}, options = {}) {
+    const p = problem(x, y, options, ["kFolds", "foldsVec", "lossFunction", "probRuleClass"]);
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -1641,8 +1658,8 @@ export function createApi(core, io) {
       if (!["k", "q", "nu", "alpha", "numTrees"].includes(name)) throw invalid(`${name} cannot be in the grid: it can have k, q, nu, alpha and numTrees`);
     }
     const columns = Object.fromEntries(names.map((name) => [snake(name), (name === "numTrees" ? Int32Array : Float64Array).from(points, (point) => point[name])]));
-    const numFolds = options.numFolds ?? 5;
-    const given = [foldsOf(options.folds, numFolds), numFolds, oneOf(options.loss ?? "brier", LOSSES, "loss"), Number(options.probRule ?? 0.5)];
+    const kFolds = options.kFolds ?? 5;
+    const given = [foldsOf(options.foldsVec, kFolds), kFolds, oneOf(options.lossFunction ?? "brier", LOSSES, "lossFunction"), Number(options.probRuleClass ?? 0.5)];
     const [folds, r] = withoutFolds(await run(options, (report) => core.k_fold_cv(...p.args, report, columns, points.length, ...given)));
     const kinds = p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
     return {
@@ -1657,7 +1674,7 @@ export function createApi(core, io) {
     };
   }
 
-  const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "numFolds", "folds", "loss", "probRule", "search", "searchBudget",
+  const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "kFolds", "foldsVec", "lossFunction", "probRuleClass", "search", "searchBudget",
     "cvChainShare", "shareModels"];
 
   // The options of R's bartMachineCV() besides those of the model as the core takes them; one that is not given has the engine's default
@@ -1677,20 +1694,21 @@ export function createApi(core, io) {
       list("nuQCvs", "nu_cvs", Array.from(options.nuQCvs, (pair) => pair[0]), false);
       list("nuQCvs", "q_cvs", Array.from(options.nuQCvs, (pair) => pair[1]), false);
     }
-    if (given("folds")) cv.folds = foldsOf(options.folds, options.numFolds ?? 5);
-    if (given("loss")) cv.loss = oneOf(options.loss, LOSSES, "loss");
+    if (given("foldsVec")) cv.folds = foldsOf(options.foldsVec, options.kFolds ?? 5);
+    if (given("lossFunction")) cv.loss = oneOf(options.lossFunction, LOSSES, "lossFunction");
     if (given("search")) cv.search = oneOf(options.search, SEARCHES, "search");
-    for (const name of ["numFolds", "searchBudget", "probRule", "cvChainShare", "shareModels"]) {
+    const keys = { kFolds: "num_folds", searchBudget: "search_budget", probRuleClass: "prob_rule", cvChainShare: "cv_chain_share", shareModels: "share_models" };
+    for (const [name, key] of Object.entries(keys)) {
       if (!given(name)) continue;
       const type = name === "shareModels" ? "boolean" : "number";
       if (typeof options[name] !== type) throw new TypeError(`${name} must be a ${type}`);
-      cv[snake(name)] = options[name];
+      cv[key] = options[name];
     }
     return cv;
   }
 
   // R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one
-  async function fitCv(x, y, options = {}) {
+  async function bartMachineCV(x, y, options = {}) {
     for (const [name, instead] of [["numTrees", "numTreesCvs"], ["k", "kCvs"], ["nu", "nuQCvs"], ["q", "nuQCvs"]]) {
       if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is chosen by the cross-validation: give its values as ${instead}`);
     }
@@ -1722,14 +1740,14 @@ export function createApi(core, io) {
     };
   }
 
-  async function permutationTest(x, y, options = {}) {
+  async function covImportanceTest(x, y, options = {}) {
     const several = multiclassLabels(y, options.classification, options.positiveClass);
     if (!several) refuseMulticlassOptions(options);
     else if (options.stopAlpha !== undefined && options.stopAlpha !== null) throw invalid("stopAlpha is not for three or more classes: every permutation is done");
-    const p = (several ? multiclassProblem : problem)(x, y, options, ["columns", "numPermutations", "stopAlpha"]);
-    const none = options.columns === undefined || options.columns === null;
-    const which = none ? [] : Array.isArray(options.columns) ? options.columns : [options.columns];
-    if (!none && which.length === 0) throw invalid("columns is empty: leave it out to test all columns");
+    const p = (several ? multiclassProblem : problem)(x, y, options, ["covariates", "numPermutations", "stopAlpha"]);
+    const none = options.covariates === undefined || options.covariates === null;
+    const which = none ? [] : Array.isArray(options.covariates) ? options.covariates : [options.covariates];
+    if (!none && which.length === 0) throw invalid("covariates is empty: leave it out to test all columns");
     const numbers = Int32Array.from(which, (c) => indexOf(c, p.names));
     const numPermutations = options.numPermutations ?? 100;
     if (several) {
@@ -1756,7 +1774,7 @@ export function createApi(core, io) {
     };
   }
 
-  // The residuals of the least-squares regression of y on the model matrix of x (modelMatrix), as R's linearity_test() takes them: NaN for rows
+  // The residuals of the least-squares regression of y on the model matrix of x (dummifyData), as R's linearity_test() takes them: NaN for rows
   // with missing values, which the regression leaves out
   function olsResiduals(x, y) {
     const [table, rows] = trainingTable(x);
@@ -1766,7 +1784,7 @@ export function createApi(core, io) {
   }
 
   // R's linearity_test(X = x, y = y): whether y depends on x beyond a linear model. BART is fitted to the residuals of the least-squares regression
-  // (olsResiduals), and its pseudo R^2 is compared with those of models of numPermutations null draws of them, as in the omnibus permutationTest.
+  // (olsResiduals), and its pseudo R^2 is compared with those of models of numPermutations null draws of them, as in the omnibus covImportanceTest.
   // A regression only; neither x nor y may have missing values.
   //
   // The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its leverage),
@@ -1777,7 +1795,7 @@ export function createApi(core, io) {
   // leverages; strongly skewed noise can still look like non-linearity. In simulations (100 data sets, 19 draws) linear data were rejected at 5% in
   // 5% (n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%.
   async function linearityTest(x, y, options = {}) {
-    for (const name of ["columns", "classification", "positiveClass"]) {
+    for (const name of ["covariates", "classification", "positiveClass"]) {
       if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is not an option of the linearity test`);
     }
     const p = problem(x, y, { ...options, classification: false }, ["numPermutations", "stopAlpha"]);
@@ -1796,7 +1814,7 @@ export function createApi(core, io) {
 
   // R's dummify_data(): the matrix the trees of a model of x with these options split on (rows x features: an indicator per level of a factor and,
   // with useMissingData and missingIndicators, those of missing values; NaN where a value is missing) and the names of its columns (the features)
-  function modelMatrix(x, options = {}) {
+  function dummifyData(x, options = {}) {
     const [table, rows] = trainingTable(x);
     const engine = engineOptions(options, table.map((c) => c[0]));
     const [values, features] = guardedCore(() => core.model_matrix(table, rows, options.classification ?? false, engine));
@@ -1810,7 +1828,7 @@ export function createApi(core, io) {
 
   // The average of the predictions of several models at the rows of x, by the engine (R's predict() of a bartMachineArr). The models must have the
   // same columns (as models of the same data do) and be all regressions or all classifications.
-  async function averagePrediction(models, x, options = {}) {
+  async function predictBartMachineArr(models, x, options = {}) {
     if (!Array.isArray(models) || models.length === 0 || !models.every((m) => m instanceof BartMachine)) {
       throw invalid("give one or more models (BartMachine)");
     }
@@ -1826,14 +1844,14 @@ export function createApi(core, io) {
   }
 
   // The errors of the probabilities of a class, by the engine, with the bits of R's: y true (or 1) where the row is of that class; the class is
-  // predicted where its probability is above probRule (R's prob_rule_class)
-  function classificationErrors(y, prob, { probRule = 0.5 } = {}) {
+  // predicted where its probability is above probRuleClass (R's prob_rule_class)
+  function classificationErrors(y, prob, { probRuleClass = 0.5 } = {}) {
     const actual = Float64Array.from(y, (v) => {
       if (v === true || v === 1) return 1;
       if (v === false || v === 0) return 0;
       throw new TypeError("y must be true (or 1) for the class of the probabilities and false (or 0) otherwise");
     });
-    const result = guardedCore(() => core.classification_errors(actual, floats(prob, "prob"), Number(probRule)));
+    const result = guardedCore(() => core.classification_errors(actual, floats(prob, "prob"), Number(probRuleClass)));
     const counts = Int32Array.from(result.counts);
     const [misclassification_error, brier_score, log_loss] = result.values;
     return { counts: [[counts[0], counts[1]], [counts[2], counts[3]]], misclassification_error, brier_score, log_loss };
@@ -1847,11 +1865,11 @@ export function createApi(core, io) {
     return Float64Array.from(guardedCore(() => core.reduce(data, m.rows, m.columns, ofRows, mean, skipNan)));
   }
 
-  async function varImportance(x, y, options = {}) {
-    const { numReplicates = 5, numTrees = 20, countTrees = false, ...rest } = options;
+  async function investigateVarImportance(x, y, options = {}) {
+    const { numReplicates = 5, numTrees = 20, type = "splits", ...rest } = options;
     if (!(numReplicates >= 2)) throw invalid("numReplicates must be at least 2");
     const p = problem(x, y, { ...rest, numTrees });
-    const result = await run(options, (report) => core.replicate_inclusion(...p.args, report, numReplicates, countTrees));
+    const result = await run(options, (report) => core.replicate_inclusion(...p.args, report, numReplicates, byTrees(type)));
     const proportions = new Matrix(result.shares, numReplicates, result.features.length);
     const means = Array.from(reduce(proportions, { mean: true }));
     const sds = means.map((mean, j) => Math.sqrt(proportions.column(j).reduce((a, v) => a + (v - mean) ** 2, 0) / (numReplicates - 1)));
@@ -1865,13 +1883,13 @@ export function createApi(core, io) {
         new Figure([
           coreFigure("var_importance", {
             features: result.features, mean: Float64Array.from(means), sd: Float64Array.from(sds), num_replicates: numReplicates,
-            num_plot: given.numPlot ?? result.features.length,
+            num_plot: given.numVarPlot ?? result.features.length,
           }),
         ]),
     };
   }
 
-  async function interactions(x, y, options = {}) {
+  async function interactionInvestigator(x, y, options = {}) {
     const { numReplicates = 5, numTrees = 20, ...rest } = options;
     if (!(numReplicates >= 2)) throw invalid("numReplicates must be at least 2");
     const p = problem(x, y, { ...rest, numTrees });
@@ -1884,15 +1902,15 @@ export function createApi(core, io) {
       numReplicates,
       figure: (given = {}) =>
         new Figure([
-          coreFigure("interactions", { features: result.features, mean: result.mean, sd: result.sd, num_replicates: numReplicates, num_plot: given.numPlot ?? 50 }),
+          coreFigure("interactions", { features: result.features, mean: result.mean, sd: result.sd, num_replicates: numReplicates, num_plot: given.numVarPlot ?? 50 }),
         ]),
     };
   }
 
-  async function rmseByNumTrees(x, y, treeCounts = [5, 10, 20, 30, 40, 50, 100, 150, 200], options = {}) {
+  async function rmseByNumTrees(x, y, numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200], options = {}) {
     const { numReplicates = 4, inSample = false, holdoutShare = 0.3, ...rest } = options;
     const p = problem(x, y, { ...rest, classification: false });
-    const counts = Int32Array.from(treeCounts);
+    const counts = Int32Array.from(numTrees);
     const rmses = await run(options, (report) => core.rmse_by_num_trees(...p.args, report, counts, numReplicates, inSample, holdoutShare));
     return {
       treeCounts: Array.from(counts),
@@ -1902,7 +1920,7 @@ export function createApi(core, io) {
     };
   }
 
-  async function selectVariables(x, y, options = {}) {
+  async function varSelectionByPermute(x, y, options = {}) {
     const { numReplicates = 10, numPermutations = 100, numTrees = 20, alpha = 0.05, model = {}, ...call } = options;
     for (const name of Object.keys(call)) {
       if (!CALL_OPTIONS.includes(name)) throw new TypeError(`there is no option ${name} here: the options of the models go into "model"`);
@@ -1924,14 +1942,14 @@ export function createApi(core, io) {
       localCutoffs: byName(result.local_cutoff),
       globalMaxCutoff: result.global_max_cutoff,
       globalSeCutoffs: byName(result.global_se_cutoff),
-      figure: (given = {}) => new Figure([coreFigure("variable_selection", { ...a, num_plot: given.numPlot ?? result.features.length })]),
+      figure: (given = {}) => new Figure([coreFigure("variable_selection", { ...a, num_plot: given.numVarPlot ?? result.features.length })]),
     };
   }
 
-  // R's var_selection_by_permute_cv(): which rule of selectVariables() selects the features that predict best out of fold, and what it selects from all rows
-  async function selectVariablesCv(x, y, options = {}) {
+  // R's var_selection_by_permute_cv(): which rule of varSelectionByPermute() selects the features that predict best out of fold, and what it selects from all rows
+  async function varSelectionByPermuteCv(x, y, options = {}) {
     const {
-      numFolds = 5, folds = null, numReplicates = 5, numPermutations = 100, numTrees = 20, alpha = 0.05, numTreesFinal = 50, probRule = 0.5, model = {}, ...call
+      kFolds = 5, foldsVec = null, numReplicates = 5, numPermutations = 100, numTrees = 20, alpha = 0.05, numTreesFinal = 50, probRuleClass = 0.5, model = {}, ...call
     } = options;
     for (const name of Object.keys(call)) {
       if (!CALL_OPTIONS.includes(name)) throw new TypeError(`there is no option ${name} here: the options of the models go into "model"`);
@@ -1939,8 +1957,8 @@ export function createApi(core, io) {
     const p = problem(x, y, { ...model, ...call });
     if (options.verbose) warn(guardedCore(() => core.permutations_warning(numPermutations, alpha)));
     const selection = {
-      folds: foldsOf(folds, numFolds), num_folds: numFolds, num_replicates: numReplicates, num_permutations: numPermutations, num_trees: numTrees, alpha,
-      num_trees_final: numTreesFinal, prob_rule: probRule,
+      folds: foldsOf(foldsVec, kFolds), num_folds: kFolds, num_replicates: numReplicates, num_permutations: numPermutations, num_trees: numTrees, alpha,
+      num_trees_final: numTreesFinal, prob_rule: probRuleClass,
     };
     const { features, results: entries } = await run(options, (report) => core.select_variables_cv(...p.args, report, selection));
     const [given, r] = withoutFolds(entries);
@@ -1956,12 +1974,12 @@ export function createApi(core, io) {
   }
 
   return {
-    BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, buildInfo, fit, load, fromBytes, crossValidate,
-    fitCv, selectVariablesCv,
-    permutationTest, selectVariables, varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
-    fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
-    regressionErrors, classificationErrors, averagePrediction, fitArray, ConvergenceDiagnostics, olsResiduals, linearityTest, modelMatrix,
-    ExtendedModel, fitExtended, fitOrdinal, BcfModel, fitBcf,
+    BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, bartMachineBuildInfo, bartMachine, bartMachineLoad, fromBytes, kFoldCv,
+    bartMachineCV, varSelectionByPermuteCv,
+    covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
+    bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, MulticlassModel, bartMachineMulticlass,
+    regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, olsResiduals, linearityTest, dummifyData,
+    ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf,
     // internal, not part of the API: the engine's sums and means, for the tests and the vignette (as Python's bartmachine._core.reduce)
     [INTERNAL]: { reduce },
   };

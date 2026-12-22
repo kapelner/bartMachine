@@ -9,7 +9,7 @@ tempfile want
 save `want'
 import delimited using "`ref'/data.csv", clear varnames(1) asdouble stringcols(3)
 merge 1:1 _n using `want', nogenerate
-bartmachine_use using "`ref'/model.bart"
+bart_machine_load using "`ref'/model.bart"
 predict double got
 count if got != want
 display "stata equal: " cond(r(N) == 0, "TRUE", "FALSE") " " _N

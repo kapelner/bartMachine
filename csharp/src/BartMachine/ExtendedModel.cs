@@ -51,7 +51,7 @@ public sealed unsafe record ExtendedOptions
     public OrdinalLink OrdinalLink { get => (OrdinalLink)o.OrdinalLink; init => o.OrdinalLink = (int)value; }
 
     /// <summary>The probability above which the confusion matrix of <see cref="ExtendedModel.Summary"/> predicts the positive class. Classification only.</summary>
-    public double ProbRule { get => o.ProbRule; init => o.ProbRule = value; }
+    public double ProbRuleClass { get => o.ProbRule; init => o.ProbRule = value; }
 
     internal delegate void Use(Native.ExtendedOptions* options);
 
@@ -139,27 +139,17 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <summary>The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.</summary>
     public IReadOnlyList<string> Labels { get; }
 
-    /// <summary>The covariates that enter linearly, in the order of the columns of "beta" of <see cref="LinearPart"/>.</summary>
+    /// <summary>The covariates that enter linearly, in the order of the columns of "beta" of <see cref="GetLinearPart"/>.</summary>
     public IReadOnlyList<string> LinearCovariates { get; }
 
     /// <summary>The column whose levels have random intercepts, or null.</summary>
     public string? RandomIntercepts { get; }
 
-    /// <summary>The groups of the random intercepts, in the order of the columns of "random_intercepts" of <see cref="LinearPart"/>.</summary>
+    /// <summary>The groups of the random intercepts, in the order of the columns of "random_intercepts" of <see cref="GetLinearPart"/>.</summary>
     public IReadOnlyList<string> Groups { get; }
 
-    /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>.</summary>
-    /// <param name="data">The predictors, with the linear covariates and the groups among them.</param>
-    /// <param name="response">Numbers or two classes, one value per row.</param>
-    /// <param name="options">The settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null for the
-    /// defaults.</param>
-    /// <param name="extendedOptions">The parts.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
-    /// <returns>The model.</returns>
-    public static ExtendedModel Fit(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions, int numThreads = 0,
+    /// <summary><see cref="Bart.BartMachineExtended"/>.</summary>
+    internal static ExtendedModel Fit(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -182,18 +172,8 @@ public sealed unsafe class ExtendedModel : ISavedModel
         return new ExtendedModel(handle);
     }
 
-    /// <summary>Builds a model of an ordinal response, as R's bartMachine() with an ordered factor: a cumulative probit or cloglog model of the level.</summary>
-    /// <param name="data">The predictors.</param>
-    /// <param name="response">The label of every row.</param>
-    /// <param name="labels">The labels from the lowest to the highest, at least three, each of which occurs.</param>
-    /// <param name="options">The settings of the trees and the sampler; null for the defaults.</param>
-    /// <param name="extendedOptions">The link, and a linear part or random intercepts, if any; null for the probit link and neither.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
-    /// <returns>The model.</returns>
-    public static ExtendedModel FitOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options = null,
+    /// <summary><see cref="Bart.BartMachineOrdinal"/>.</summary>
+    internal static ExtendedModel FitOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options = null,
         ExtendedOptions? extendedOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
         bool verbose = false)
     {
@@ -225,12 +205,6 @@ public sealed unsafe class ExtendedModel : ISavedModel
         return new ExtendedModel(handle);
     }
 
-    /// <summary>Reads a model that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved. <see cref="Bart.Load"/> reads any
-    /// kind.</summary>
-    /// <param name="path">The file.</param>
-    /// <returns>The model.</returns>
-    public static ExtendedModel Load(string path) => FromBytes(File.ReadAllBytes(path));
-
     /// <summary>Reads a model from the bytes that <see cref="ToBytes"/> gives.</summary>
     /// <param name="bytes">The content of a model file.</param>
     /// <returns>The model.</returns>
@@ -247,9 +221,9 @@ public sealed unsafe class ExtendedModel : ISavedModel
 
     /// <summary>Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.</summary>
     /// <param name="path">The file.</param>
-    public void Save(string path) => File.WriteAllBytes(path, ToBytes());
+    public void BartMachineSave(string path) => File.WriteAllBytes(path, ToBytes());
 
-    /// <summary>The content of the file that <see cref="Save"/> writes.</summary>
+    /// <summary>The content of the file that <see cref="BartMachineSave"/> writes.</summary>
     /// <returns>The bytes.</returns>
     public byte[] ToBytes() => Native.BytesOf((buffer, size) => Native.bart_extended_serialize(model, buffer, size));
 
@@ -291,13 +265,24 @@ public sealed unsafe class ExtendedModel : ISavedModel
         Take(data, verbose, cancellationToken,
             (table, result) => Native.bart_extended_predict(model, table, confLevel, keepDraws ? 1 : 0, Bart.Threads(numThreads), result));
 
+    /// <summary>R's bart_machine_get_sd_posterior() of a heteroskedastic model: every posterior draw of the standard deviation of the noise at every row. R returns
+    /// their mean over the draws as sd_hat too: <see cref="Bart.RowMeans"/>.</summary>
+    /// <param name="data">New data.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">As for <see cref="Predict"/>.</param>
+    /// <returns>An element per row of the data (first index) and draw (second index).</returns>
+    public double[,] BartMachineGetSdPosterior(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false) =>
+        IsHeteroskedastic ? Predict(data, 0.95, true, numThreads, cancellationToken, verbose).Matrix("sd_draws")
+            : throw new InvalidOperationException("This model was not built with Heteroskedastic = true.");
+
     /// <summary>The most probable label of every row, of an ordinal model.</summary>
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">As for <see cref="Predict"/>.</param>
     /// <returns>A label per row.</returns>
-    public string[] Classify(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false) =>
+    public string[] PredictClass(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false) =>
         Kind == ModelKind.Ordinal
             ? Predict(data, 0.95, false, numThreads, cancellationToken, verbose).Vector("class").Select(c => Labels[(int)c]).ToArray()
             : throw new InvalidOperationException("only an ordinal model gives the most probable label; for two classes compare the mean of Predict() with a cutoff");
@@ -314,24 +299,24 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <summary>R's get_linear_part(): what the model has of "beta" (draws x linear covariates, per unit of each), "random_intercepts" (draws x groups) and "tau_sq"
     /// (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).</summary>
     /// <returns>The draws.</returns>
-    public NamedArrays LinearPart() => Take(result => Native.bart_extended_linear_part(model, result));
+    public NamedArrays GetLinearPart() => Take(result => Native.bart_extended_linear_part(model, result));
 
     /// <summary>R's get_cutpoints() of an ordinal model.</summary>
     /// <returns>An element per draw (first index) and cutpoint (second index), one less than labels.</returns>
-    public double[,] Cutpoints() => Take(result => Native.bart_extended_cutpoints(model, result)).Matrix("cutpoints");
+    public double[,] GetCutpoints() => Take(result => Native.bart_extended_cutpoints(model, result)).Matrix("cutpoints");
 
     /// <summary>R's bart_machine_aft_survival(): survival curves of a censored model of a time or of its logarithm (an accelerated failure time model).</summary>
     /// <param name="data">New data.</param>
     /// <param name="times">Increasing times.</param>
     /// <param name="logScale">Whether the response is the logarithm of the time.</param>
-    /// <param name="horizon">The end of the restricted mean survival time; null for the last of the times.</param>
+    /// <param name="rmstHorizon">The end of the restricted mean survival time; null for the last of the times.</param>
     /// <param name="confLevel">The probability of the intervals.</param>
     /// <param name="keepDraws">Whether to return the draws of the median and of the restricted mean too.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">As for <see cref="Predict"/>.</param>
-    /// <returns>The names of <see cref="WrapperModel.EventCurves"/>: "survival_mean" (times x rows), "median_estimate", "rmst_mean", ....</returns>
-    public NamedArrays AftSurvival(BartData data, IReadOnlyList<double> times, bool logScale = true, double? horizon = null, double confLevel = 0.95,
+    /// <returns>The names of <see cref="WrapperModel.PredictSurvival"/>: "survival_mean" (times x rows), "median_estimate", "rmst_mean", ....</returns>
+    public NamedArrays BartMachineAftSurvival(BartData data, IReadOnlyList<double> times, bool logScale = true, double? rmstHorizon = null, double confLevel = 0.95,
         bool keepDraws = false, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
     {
         double[] at = [.. times, 0]; // never empty, so that there is an address
@@ -339,7 +324,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
         {
             fixed (double* t = at)
             {
-                return Native.bart_extended_aft_survival(model, table, t, times.Count, logScale ? 1 : 0, horizon ?? double.NaN, confLevel, keepDraws ? 1 : 0,
+                return Native.bart_extended_aft_survival(model, table, t, times.Count, logScale ? 1 : 0, rmstHorizon ?? double.NaN, confLevel, keepDraws ? 1 : 0,
                     Bart.Threads(numThreads), result);
             }
         });

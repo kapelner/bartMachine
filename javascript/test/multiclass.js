@@ -45,7 +45,7 @@ const same = (a, b) => Buffer.from(a).equals(Buffer.from(b));
 
 export function multiclassSuite(name, bart, { threaded }) {
   const many = threaded ? 4 : 1;
-  const fit = (method, extra = {}) => bart.fitMulticlass(X, Y, { method, ...methodOptions(method), ...COMMON, numThreads: 1, ...extra });
+  const fit = (method, extra = {}) => bart.bartMachineMulticlass(X, Y, { multiclassMethod: method, ...methodOptions(method), ...COMMON, numThreads: 1, ...extra });
 
   describe(`${name}: multiclass classification`, () => {
     for (const method of METHODS) {
@@ -71,8 +71,8 @@ export function multiclassSuite(name, bart, { threaded }) {
         const want = expected(method);
         for (const numThreads of [1, many]) {
           assert.deepEqual(Array.from((await model.predict(first, { numThreads })).data), want["probabilities.mean"]);
-          assert.deepEqual(Array.from((await model.posterior(first, { numThreads })).data), want["probabilities.draws"]);
-          assert.deepEqual(Array.from((await model.credibleIntervals(first, { confLevel: 0.95, numThreads })).data), want.credible_intervals);
+          assert.deepEqual(Array.from((await model.bartMachineGetPosterior(first, { numThreads })).data), want["probabilities.draws"]);
+          assert.deepEqual(Array.from((await model.calcCredibleIntervals(first, { confLevel: 0.95, numThreads })).data), want.credible_intervals);
         }
       });
       test(`the summary of ${method} is R's`, async () => {
@@ -94,6 +94,11 @@ export function multiclassSuite(name, bart, { threaded }) {
       assert.deepEqual((await fit("sequential")).classOrder, ["lo", "mid", "hi"]);
       const labels = await model.predictClass(first);
       assert.ok(labels.every((l) => model.classes.includes(l)));
+      const known = await model.bartPredictForTestData(X, Y), inSample = model.fitResults();
+      assert.deepEqual(Object.keys(known), ["yHat", "pHat", "counts", "misclassified", "brier", "log_loss"]);
+      assert.deepEqual([known.yHat, known.pHat.data, known.counts.data], [await model.predictClass(X), (await model.predict(X)).data, inSample.counts.data]);
+      for (const key of ["misclassified", "brier", "log_loss"]) assert.ok(Math.abs(known[key][0] - inSample[key][0]) <= 1e-12 * inSample[key][0], key);
+      await assert.rejects(model.bartPredictForTestData(first, Array(10).fill("nope")), /levels the model was not trained on: nope/);
       const errors = model.errors(Y.slice(0, 10), await model.predict(first));
       assert.equal(Array.from(errors.counts.data).reduce((a, b) => a + b, 0), 10);
       assert.match(Object.prototype.toString.call(model), /3 classes/);
@@ -102,21 +107,21 @@ export function multiclassSuite(name, bart, { threaded }) {
     });
 
     test("fit makes a multiclass model for three classes", async () => {
-      const model = await bart.fit(X, Y, { ...COMMON, numThreads: 1 });
+      const model = await bart.bartMachine(X, Y, { ...COMMON, numThreads: 1 });
       assert.ok(model instanceof bart.MulticlassModel);
       assert.equal(model.method, "probit_independent");
       assert.ok(same(model.toBytes(), readFileSync(join(FOLDER, "probit_independent.bart"))));
-      const numbers = await bart.fit(X, Y.map((v) => ({ hi: 3, lo: 1, mid: 2 })[v]), { classification: true, ...COMMON, numSamples: 20, numThreads: 1 });
+      const numbers = await bart.bartMachine(X, Y.map((v) => ({ hi: 3, lo: 1, mid: 2 })[v]), { classification: true, ...COMMON, numSamples: 20, numThreads: 1 });
       assert.deepEqual([...numbers.classes], [1, 2, 3]);
     });
 
     test("refusals", async () => {
-      await assert.rejects(bart.fitMulticlass(X, Y.map((_, i) => (i % 2 ? "a" : "b"))), /at least 3/);
-      await assert.rejects(bart.fitMulticlass(X, Y, { method: "sequential", classOrder: ["lo", "nope"] }), /not a class/);
-      await assert.rejects(bart.fitMulticlass(X, Y, { classOrder: ["lo", "mid", "hi"], ...COMMON, numThreads: 1 }), /class_order is only/);
-      await assert.rejects(bart.fitMulticlass(X, Y, { method: "softmax" }), /method/);
-      await assert.rejects(bart.fit(X, Y.map((_, i) => i), { method: "probit" }), /three or more/);
-      await assert.rejects(bart.fitMulticlass({ ...X, x1: [NaN, ...X.x1.slice(1)] }, Y, { ...COMMON, numThreads: 1 }), /missing/);
+      await assert.rejects(bart.bartMachineMulticlass(X, Y.map((_, i) => (i % 2 ? "a" : "b"))), /at least 3/);
+      await assert.rejects(bart.bartMachineMulticlass(X, Y, { multiclassMethod: "sequential", classOrder: ["lo", "nope"] }), /not a class/);
+      await assert.rejects(bart.bartMachineMulticlass(X, Y, { classOrder: ["lo", "mid", "hi"], ...COMMON, numThreads: 1 }), /class_order is only/);
+      await assert.rejects(bart.bartMachineMulticlass(X, Y, { multiclassMethod: "softmax" }), /multiclassMethod must be one of/);
+      await assert.rejects(bart.bartMachine(X, Y.map((_, i) => i), { multiclassMethod: "probit" }), /three or more/);
+      await assert.rejects(bart.bartMachineMulticlass({ ...X, x1: [NaN, ...X.x1.slice(1)] }, Y, { ...COMMON, numThreads: 1 }), /missing/);
       assert.throws(() => bart.CausalModel.fromBytes(new Uint8Array(readFileSync(join(FOLDER, "probit.bart")))), /multiclass/);
       assert.throws(() => bart.fromBytes(new Uint8Array(readFileSync(join(FOLDER, "probit.bart"))), { classes: ["a", "b"] }), /labels/);
     });

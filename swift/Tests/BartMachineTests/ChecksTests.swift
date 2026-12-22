@@ -63,8 +63,19 @@ final class ChecksTests: XCTestCase {
             let h = try model.checkAssumptionHomoskedasticity(training: r.data, numPermutations: 19, numTrees: 5, seed: 3, run: run)
             same(want, "homoskedasticity", h)
             for (y, (f, e)) in zip(Reference.numbers(r.raw["y"]!), zip(h.fitted!, h.residuals)) { XCTAssertEqual(y, f + e, accuracy: 1e-12) }
-            same(want, "homoskedasticity_folds",
-                 try model.checkAssumptionHomoskedasticity(training: r.data, numFolds: 4, numPermutations: 19, numTrees: 5, seed: 3, run: run))
+            let folds = try model.checkAssumptionHomoskedasticity(training: r.data, residuals: "out_of_fold", kFolds: 4, numPermutations: 19, numTrees: 5, seed: 3,
+                                                                  run: run)
+            same(want, "homoskedasticity_folds", folds)
+            // the plot has the residuals that were tested, against their fitted values or the response
+            let inSamplePlot = try XCTUnwrap(h.figure).json(), foldsPlot = try XCTUnwrap(folds.figure).json()
+            XCTAssertEqual(inSamplePlot, try Plots.residualsVs(h.fitted!, residuals: h.residuals).json())
+            XCTAssertEqual(foldsPlot, try Plots.residualsVs(folds.fitted!, residuals: folds.residuals).json())
+            XCTAssertNotEqual(inSamplePlot, foldsPlot)
+            let ys = try model.checkAssumptionHomoskedasticity(training: r.data, tests: ["white"], residuals: "out_of_fold", kFolds: 4, seed: 3, heteroPlot: "ys",
+                                                               run: run)
+            XCTAssertEqual(ys.residuals, folds.residuals)
+            XCTAssertEqual(try XCTUnwrap(ys.figure).json(),
+                           try Plots.residualsVs(zip(ys.fitted!, ys.residuals).map { $0 + $1 }, residuals: ys.residuals, xIsFitted: false).json())
             same(want, "independence", try model.checkAssumptionIndependence(order: want["order"], groups: groups, coordinates: places, numPermutations: 99,
                                                                     bartPermutations: 19, numTrees: 5, seed: 4, run: run))
             XCTAssertFalse(shares.isEmpty)
@@ -96,6 +107,8 @@ final class ChecksTests: XCTestCase {
         same(want, "homoskedasticity", plain)
         XCTAssertNil(some.figure)
         refused("yhats") { _ = try model.checkAssumptionHomoskedasticity(training: r.data, heteroPlot: "x") }
+        refused("out_of_fold") { _ = try model.checkAssumptionHomoskedasticity(training: r.data, residuals: "x") }
+        refused("kFolds") { _ = try model.checkAssumptionHomoskedasticity(training: r.data, residuals: "out_of_fold", kFolds: 1) }
 
         refused("there is no test") { _ = try model.checkAssumptionHomoskedasticity(training: r.data, tests: ["levene"]) }
         refused("ljung_box") { _ = try model.checkAssumptionHomoskedasticity(training: r.data, tests: ["ljung_box"]) }
@@ -125,15 +138,40 @@ final class ChecksTests: XCTestCase {
             }
             let l = try loaded.glance()
             XCTAssertTrue(l.nobs == nil && l.rmse == nil && l.misclassificationError == nil)
-            for (of, trees) in [("tidy", false), ("tidy_trees", true)] {
-                let tidy = try model.tidy(countTrees: trees)
+            for (of, type) in [("tidy", CountType.splits), ("tidy_trees", .trees)] {
+                let tidy = try model.tidy(type: type)
                 assertSame(want, "\(of).term", tidy.map { Double(model.featureNames.firstIndex(of: $0.term)!) })
                 assertSame(want, "\(of).inclusion_proportion", tidy.map(\.inclusionProportion))
                 assertSame(want, "\(of).count", tidy.map { Double($0.count) })
             }
+            let r = try Reference(name), pHat = try model.predict(r.data)
+            if name == "regression" {
+                let tested = try model.bartPredictForTestData(r.data, Reference.numbers(r.raw["y"]!), threads: 2), e = try XCTUnwrap(tested.regressionErrors)
+                XCTAssertEqual(tested.yHat, pHat) // the training rows, so the errors are those of R's summary
+                XCTAssertTrue(tested.pHat == nil && tested.yHatLabels == nil && tested.classificationErrors == nil)
+                XCTAssertEqual(tested.e, zip(Reference.numbers(r.raw["y"]!), pHat).map { $0 - $1 })
+                for (what, value) in [("L1_err", e.l1), ("L2_err", e.l2), ("rmse", e.rmse), ("PseudoRsq", e.pseudoRsq)] {
+                    assertNear(want["summary.\(what)"], [value], what)
+                }
+                refused("newY has 1 values") { _ = try model.bartPredictForTestData(r.data, [1.0]) }
+                refused("classes") { _ = try model.bartPredictForTestData(r.data, r.raw["y"]!) }
+            } else {
+                let classes = r.raw["y"]!, tested = try model.bartPredictForTestData(r.data, classes, threads: 2)
+                XCTAssertEqual(tested.pHat, pHat)
+                XCTAssertEqual(tested.yHatLabels, try model.predictClass(r.data))
+                XCTAssertTrue(tested.yHat == nil && tested.e == nil && tested.regressionErrors == nil)
+                XCTAssertEqual(try XCTUnwrap(tested.classificationErrors).misclassified, try XCTUnwrap(want["glance.misclassification_error"])[0], accuracy: 5e-4)
+                let strict = try model.bartPredictForTestData(r.data, classes, probRuleClass: 0.7)
+                XCTAssertEqual(strict.yHatLabels, try model.predictClass(r.data, probRuleClass: 0.7))
+                XCTAssertEqual(strict.classificationErrors?.counts, try Bart.classificationErrors(r.response.values, pHat, probRuleClass: 0.7).counts)
+                refused("newY has 1 values") { _ = try model.bartPredictForTestData(r.data, ["1"]) }
+                refused("new_y has levels the model was not trained on: x") { _ = try model.bartPredictForTestData(r.data, classes.map { _ in "x" }) }
+                refused("give the classes") { _ = try model.bartPredictForTestData(r.data, pHat) }
+                refused("names of its classes") { _ = try loaded.bartPredictForTestData(r.data, classes) }
+            }
             if name == "classification" {
                 refused("regression") { _ = try model.checkAssumptionErrorNormality() }
-                refused("prob_rule") { _ = try model.summaryValues(probRule: 1) }
+                refused("prob_rule") { _ = try model.summaryValues(probRuleClass: 1) }
             }
         }
     }
@@ -151,7 +189,7 @@ final class ChecksTests: XCTestCase {
             assertSame(want, "\(name).n", t.map { Double($0.n) })
         }
         let r = try WrapperReference("wrappers"), z = r.numbers("treatment", 0..<r.rows)
-        let fitted = try WrapperModel.fitCausal(try r.table(0..<r.rows), treatment: z, y: r.numbers("y", 0..<r.rows), options: r.options, run: two)
+        let fitted = try Bart.bartMachineCausal(try r.table(0..<r.rows), treatment: z, y: r.numbers("y", 0..<r.rows), options: r.options, run: two)
         let fit = try fitted.fitResults(), rows = try fitted.augment(treatment: z)
         XCTAssertEqual(rows.map(\.cate), try fit.vector("cate_mean"))
         XCTAssertEqual(rows.map(\.cateUpper), try fit.vector("cate_upper"))
@@ -163,7 +201,7 @@ final class ChecksTests: XCTestCase {
     }
 
     func testTheBuildOfTheLibrary() throws {
-        let info = try Bart.buildInfo()
+        let info = try Bart.bartMachineBuildInfo()
         XCTAssertEqual(info.keys.sorted(), ["compiler", "fast_math", "kernels", "openmp", "version"])
         XCTAssertEqual(info["version"], Bart.engineVersion)
     }

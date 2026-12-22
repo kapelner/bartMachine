@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine;
 
-/** The result of Bart::permutationTest(). */
+/** The result of Bart::covImportanceTest(). */
 final class PermutationTest
 {
     /**

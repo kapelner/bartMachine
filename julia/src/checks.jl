@@ -35,14 +35,14 @@ end
                                       hetero_plot = :yhats, plot = true, progress = nothing, stop = nothing)
 
 R's `check_assumption_homoskedasticity()`: tests of whether the noise of a regression has the same variance everywhere, as the model assumes. Small p-values say
-that it has not; [`fit_extended`](@ref) with `heteroskedastic = true` then models the variance. `X` is the training data, and the model one that was fitted, not
+that it has not; [`bart_machine_extended`](@ref) with `heteroskedastic = true` then models the variance. `X` is the training data, and the model one that was fitted, not
 read from a file.
 
 - `tests`: of `:breusch_pagan` (the squared residuals on the predictors, by least squares), `:white` (on the fitted values and their squares) and `:bart` (a BART
   model of them, compared with those of `num_permutations` permutations, of `num_trees` trees); `nothing`: all.
 - `residuals`: `:in_sample`, or `:out_of_fold` for those of models of `k_folds` folds, which reject too often.
 - `seed`: of the folds and of the test `:bart`.
-- `hetero_plot`: the plot is of the residuals of the model against its fitted values (`:yhats`) or against the response (`:ys`).
+- `hetero_plot`: the plot is of the residuals that were tested against the fitted values (`:yhats`; out of fold if the residuals are) or against the response (`:ys`).
 - `plot`: whether to make that plot. It is shown in a notebook, VS Code or Pluto, and the result has it as `figure`, a [`Figure`](@ref) (`nothing` without).
 
 Returns `(; table, residuals, fitted, figure)`: `table` is a table of Tables.jl with a row per test and the columns `test`, `statistic`, `df` (`NaN`: none), `p_value` and
@@ -66,11 +66,9 @@ function check_assumption_homoskedasticity(model::BartModel, X; tests = nothing,
     end
     check = check_of(take_results(out[]))
     plot || return with_figure(check, nothing)
-    # the residuals of the model itself, also if those of the tests are out of fold (as in R)
-    y = check.fitted .+ check.residuals
-    own = residuals === :in_sample ? check.residuals : normality_results(model).residuals
-    x = hetero_plot === :ys ? y : residuals === :in_sample ? check.fitted : y .- own
-    return with_figure(check, plot_residuals(x, own; against = hetero_plot === :ys ? :response : :fitted))
+    # the residuals that were tested, as in R: out of fold, also the fitted values are
+    x = hetero_plot === :ys ? check.fitted .+ check.residuals : check.fitted
+    return with_figure(check, plot_residuals(x, check.residuals; against = hetero_plot === :ys ? :response : :fitted))
 end
 
 """
@@ -152,19 +150,19 @@ function summary_of(r::NamedTuple, first::NamedTuple)
 end
 
 """
-    summary_values(model; prob_rule = 0.5)
+    summary_values(model; prob_rule_class = 0.5)
 
-The numbers of [`summary_text`](@ref), unrounded, as a `NamedTuple` with the names of the list that R's `summary()` returns: `version`, `pred_type`, `rhat_of` (what
+The numbers of [`summary`](@ref), unrounded, as a `NamedTuple`, for every kind of model. For the plain one they have the names of the list that R's `summary()` returns: `version`, `pred_type`, `rhat_of` (what
 `rhat` is of: `:sigsq` or `:num_leaves`), `n`, `p` (the features), `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `num_cores`, `thin`, `time_to_build`
 (seconds), `use_missing_data`, `rhat` and, if it was sampled, `k` (mean and 95% interval); for a regression `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`,
 `PseudoRsq`, `normality_p_val`, `zero_mean_p_val`; for a classification `confusion_matrix` (3 × 3: the actual classes in rows, the target first, the shares of
-errors in the margins; `prob_rule` is its cut-off) and `misclassification_error`. What a model read from a file does not know is `NaN` or not there, as in R.
+errors in the margins; `prob_rule_class` is its cut-off) and `misclassification_error`. What a model read from a file does not know is `NaN` or not there, as in R.
 
 A [`BartExtendedModel`](@ref) has the same; an ordinal one has no `rhat`. A `BartMulticlassModel` has `multiclass_method`, `classes`, `n`, `num_trees`, `num_burn_in`,
 `num_samples`, `time_to_build` and `confusion_matrix`.
 """
-function summary_values(model::BartModel; prob_rule::Real = 0.5)
-    r = results((m, _, out) -> ccall(sym(:bart_summary_values), Int32, (Ptr{Cvoid}, Cdouble, Ref{Ptr{Cvoid}}), m, prob_rule, out), model)
+function summary_values(model::BartModel; prob_rule_class::Real = 0.5)
+    r = results((m, _, out) -> ccall(sym(:bart_summary_values), Int32, (Ptr{Cvoid}, Cdouble, Ref{Ptr{Cvoid}}), m, prob_rule_class, out), model)
     return summary_of(r, is_classification(model) ? (pred_type = :classification, rhat_of = :num_leaves) : (pred_type = :regression, rhat_of = :sigsq))
 end
 function summary_values(model::BartExtendedModel)
@@ -183,26 +181,24 @@ end
     tidy(model::BartBcfModel; conf_level)
 
 R's `tidy()`, as a table of Tables.jl. Of a [`BartModel`](@ref) or a [`BartExtendedModel`](@ref), a row per feature, the most used first: `term`,
-`inclusion_proportion` and `count`, of the splits or, with `type = :trees`, of the trees that use it. Of a model of [`fit_causal`](@ref) or [`fit_bcf`](@ref), a row per average effect
+`inclusion_proportion` and `count`, of the splits or, with `type = :trees`, of the trees that use it. Of a model of [`bart_machine_causal`](@ref) or [`bart_machine_bcf`](@ref), a row per average effect
 (ATE, ATT, ATC): `term`, `estimate`, `std_error`, `conf_low`, `conf_high` and `n`, at any `conf_level` (by default that of the model).
 """
 function tidy(model::BartModel; type::Symbol = :splits)
-    type in (:splits, :trees) || throw(ArgumentError("type must be :splits or :trees"))
-    count_trees = type === :trees
-    names, shares = feature_names(model), Float64.(last.(inclusion_proportions(model; count_trees)))
-    counts = vec(sum(split_counts(model; count_trees); dims = 1))
+    names, shares = feature_names(model), Float64.(last.(get_var_props_over_chain(model; type)))
+    counts = vec(sum(get_var_counts_over_chain(model; type); dims = 1))
     order = sortperm(shares; rev = true, alg = MergeSort)  # stable: ties in the order of the features
     return (; term = names[order], inclusion_proportion = shares[order], count = Int.(counts[order]))
 end
 tidy(model::BartExtendedModel; type::Symbol = :splits) = tidy(tree_model(model); type)
 function tidy(model::BartWrapperModel; conf_level = nothing)
-    kind(model) === :causal || throw(ArgumentError("tidy is for the models of fit and fit_causal; this is a $(kind(model)) model"))
-    s = model_summary(model)
+    kind(model) === :causal || throw(ArgumentError("tidy is for the models of bart_machine and bart_machine_causal; this is a $(kind(model)) model"))
+    s = summary_values(model)
     return tidy_effects(s, something(conf_level, s.conf_level[1]))
 end
 function tidy(model::BartBcfModel; conf_level = nothing)
-    s = model_summary(model)
-    haskey(s, :estimates) || throw(ArgumentError("a model read from a file has only the draws of the average effect: model_summary(model).ate_draws"))
+    s = summary_values(model)
+    haskey(s, :estimates) || throw(ArgumentError("a model read from a file has only the draws of the average effect: summary_values(model).ate_draws"))
     conf_level === nothing || return tidy_effects(s, conf_level)
     e = s.estimates  # with the conf_level of the fit
     return (; term = ["ATE", "ATT", "ATC"], estimate = e[:, 1], std_error = e[:, 2], conf_low = e[:, 3], conf_high = e[:, 4], n = Int.(vec(s.num_averaged)))
@@ -232,15 +228,15 @@ end
 """
     augment(model, X, treatment)
 
-R's `augment()` of a model of [`fit_causal`](@ref) or [`fit_bcf`](@ref): the covariates and the treatment that it was fitted to, which it does not keep, with its results at each row, as a
+R's `augment()` of a model of [`bart_machine_causal`](@ref) or [`bart_machine_bcf`](@ref): the covariates and the treatment that it was fitted to, which it does not keep, with its results at each row, as a
 table of Tables.jl: the columns of `X`, then `treatment`, `fitted` (the mean of the unit's own arm), `mu_0`, `mu_1`, `cate`, `cate_sd`, `cate_lower`, `cate_upper` and
 `flagged` (no overlap). R writes these names with a dot before them; a column of `X` must not have one of them. A model read from a file has no results at its
-training data: use [`causal_effects`](@ref).
+training data: use [`predict`](@ref) or [`bcf_effects`](@ref).
 """
 function augment(model::Union{BartWrapperModel, BartBcfModel}, X, treatment::AbstractVector)
-    kind(model) in (:causal, :bcf) || throw(ArgumentError("augment is for the models of fit_causal and fit_bcf; this is a $(kind(model)) model"))
+    kind(model) in (:causal, :bcf) || throw(ArgumentError("augment is for the models of bart_machine_causal and bart_machine_bcf; this is a $(kind(model)) model"))
     r = fit_results(model)
-    haskey(r, :cate_mean) || throw(ArgumentError("a model read from a file has no results at the training data: use causal_effects"))
+    haskey(r, :cate_mean) || throw(ArgumentError("a model read from a file has no results at the training data: use predict or bcf_effects"))
     n = length(r.cate_mean)
     z = Float64.(treatment)
     length(z) == n || throw(ArgumentError("treatment has $(length(z)) rows and the model was fitted to $n"))
@@ -255,12 +251,12 @@ function augment(model::Union{BartWrapperModel, BartBcfModel}, X, treatment::Abs
 end
 
 """
-    build_info()
+    bart_machine_build_info()
 
 How the engine was compiled (R's `bart_machine_build_info()`), as a `NamedTuple`: `version`, `compiler`, `openmp`, `kernels` (the vectorized version of the inner loops
 in use on this processor) and `fast_math`. Results do not depend on any of them.
 """
-function build_info()
+function bart_machine_build_info()
     pairs = split.(split(rstrip(engine_text((buffer, size) -> ccall(sym(:bart_build_info), Int32, (Ptr{UInt8}, Ref{Csize_t}), buffer, size)), '\n'), '\n'), '='; limit = 2)
     value(v) = v == "true" ? true : v == "false" ? false : String(v)
     return NamedTuple{Tuple(Symbol(name) for (name, _) in pairs)}(Tuple(value(v) for (_, v) in pairs))

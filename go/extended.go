@@ -51,10 +51,10 @@ type ExtendedOptions struct {
 	// Heteroskedastic, for a regression: the standard deviation of the noise depends on the predictors, by a forest of its own of NumVarianceTrees trees.
 	Heteroskedastic  bool
 	NumVarianceTrees int
-	// OrdinalLink of FitOrdinal
+	// OrdinalLink of BartMachineOrdinal
 	OrdinalLink OrdinalLink
-	// ProbRule, for a classification, is the probability above which a class is predicted, in the summary (R's prob_rule_class).
-	ProbRule float64
+	// ProbRuleClass, for a classification, is the probability above which a class is predicted, in the summary (R's prob_rule_class).
+	ProbRuleClass float64
 }
 
 // DefaultExtendedOptions returns the defaults of the engine.
@@ -62,7 +62,7 @@ func DefaultExtendedOptions() *ExtendedOptions {
 	var c C.bart_extended_options
 	C.bart_extended_options_default(&c, C.sizeof_bart_extended_options)
 	return &ExtendedOptions{Heteroskedastic: c.heteroskedastic != 0, NumVarianceTrees: int(c.num_variance_trees), OrdinalLink: OrdinalLink(c.ordinal_link),
-		ProbRule: float64(c.prob_rule)}
+		ProbRuleClass: float64(c.prob_rule)}
 }
 
 // extendedOptions: y is the response of a regression or classification, or nil.
@@ -104,7 +104,7 @@ func (s *session) extendedOptions(e *ExtendedOptions, y []float64, rows int) (*C
 		}
 		c.y_upper = s.numbers(upper)
 	}
-	c.heteroskedastic, c.ordinal_link, c.prob_rule = flag(e.Heteroskedastic), C.int32_t(e.OrdinalLink), C.double(e.ProbRule)
+	c.heteroskedastic, c.ordinal_link, c.prob_rule = flag(e.Heteroskedastic), C.int32_t(e.OrdinalLink), C.double(e.ProbRuleClass)
 	var err error
 	c.num_variance_trees, err = int32Of("NumVarianceTrees", e.NumVarianceTrees)
 	return c, err
@@ -122,10 +122,10 @@ func (s *session) sayExtended(table *C.bart_table, options *C.bart_options, c *C
 	})
 }
 
-// FitExtended builds a regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of e. The
+// BartMachineExtended builds a regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of e. The
 // weights and interaction constraints of opts are on all columns of x, and the constraints must not name one that the trees do not split on. Contexts and
-// Options.Progress work as for Fit, and so does Options.Verbose.
-func FitExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions) (*ExtendedModel, error) {
+// Options.Progress work as for BartMachine, and so does Options.Verbose.
+func BartMachineExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions) (*ExtendedModel, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -156,9 +156,9 @@ func FitExtended(ctx context.Context, x *Table, y Response, opts *Options, e *Ex
 	return m, err
 }
 
-// FitOrdinal builds a model of an ordinal response (R's bartMachine() with an ordered factor of three or more levels): a cumulative probit or cloglog
-// model. levels are from the lowest to the highest, and each must occur in labels. The rest is as for FitExtended.
-func FitOrdinal(ctx context.Context, x *Table, labels, levels []string, opts *Options, e *ExtendedOptions) (*ExtendedModel, error) {
+// BartMachineOrdinal builds a model of an ordinal response (R's bartMachine() with an ordered factor of three or more levels): a cumulative probit or cloglog
+// model. levels are from the lowest to the highest, and each must occur in labels. The rest is as for BartMachineExtended.
+func BartMachineOrdinal(ctx context.Context, x *Table, labels, levels []string, opts *Options, e *ExtendedOptions) (*ExtendedModel, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -208,7 +208,7 @@ func FitOrdinal(ctx context.Context, x *Table, labels, levels []string, opts *Op
 	return m, err
 }
 
-// An ExtendedModel is a model whose sampler does more than the trees, made by FitExtended or FitOrdinal. The file holds the labels of the classes or levels,
+// An ExtendedModel is a model whose sampler does more than the trees, made by BartMachineExtended or BartMachineOrdinal. The file holds the labels of the classes or levels,
 // so a loaded model has them. Several goroutines can use it at once; Close or the garbage collector frees it.
 type ExtendedModel struct {
 	mu         sync.RWMutex
@@ -271,8 +271,8 @@ func (m *ExtendedModel) names(count func() C.int32_t, name func(i C.int32_t) *C.
 	return names
 }
 
-// Save writes the model (version 3 of the model file), which R's bart_machine_load() reads too.
-func (m *ExtendedModel) Save(path string) error {
+// BartMachineSave writes the model (version 3 of the model file), which R's bart_machine_load() reads too.
+func (m *ExtendedModel) BartMachineSave(path string) error {
 	data, err := m.MarshalBinary()
 	if err != nil {
 		return err
@@ -280,7 +280,7 @@ func (m *ExtendedModel) Save(path string) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// MarshalBinary returns what Save writes to a file.
+// MarshalBinary returns what BartMachineSave writes to a file.
 func (m *ExtendedModel) MarshalBinary() (data []byte, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		data, err = s.bytes(func(buffer *C.uchar, size *C.size_t) C.bart_status {
@@ -291,7 +291,7 @@ func (m *ExtendedModel) MarshalBinary() (data []byte, err error) {
 	return data, err
 }
 
-// UnmarshalBinary replaces the model by the one in data, the bytes of a file of such a model; LoadAny reads a file of any kind.
+// UnmarshalBinary replaces the model by the one in data, the bytes of a file of such a model; BartMachineLoad reads a file of any kind.
 func (m *ExtendedModel) UnmarshalBinary(data []byte) error {
 	var model *C.bart_extended
 	err := run(context.Background(), func(s *session) error {
@@ -457,9 +457,22 @@ func (m *ExtendedModel) Predict(ctx context.Context, x *Table, confLevel float64
 	})
 }
 
-// PredictClasses returns the class at every row of x: of an ordinal model the most probable level, of a classification the second class where its probability
-// is more than probRule (R's prob_rule_class).
-func (m *ExtendedModel) PredictClasses(ctx context.Context, x *Table, probRule float64) ([]string, error) {
+// BartMachineGetSdPosterior returns R's bart_machine_get_sd_posterior(): the posterior draws of the standard deviation of the noise at the rows of x, which only
+// a model with Heteroskedastic noise has: a row per row of x and a column per draw. R's sd_hat is the mean over the draws.
+func (m *ExtendedModel) BartMachineGetSdPosterior(ctx context.Context, x *Table) (*Matrix[float64], error) {
+	if !m.IsHeteroskedastic() && m.Kind() != 0 { // 0: the model is closed, which Predict says
+		return nil, invalid("This model was not built with Heteroskedastic = true.")
+	}
+	r, err := m.Predict(ctx, x, 0.95, true)
+	if err != nil {
+		return nil, err
+	}
+	return r.Get("sd_draws").Matrix(), nil
+}
+
+// PredictClass returns the class at every row of x: of an ordinal model the most probable level, of a classification the second class where its probability
+// is more than probRuleClass.
+func (m *ExtendedModel) PredictClass(ctx context.Context, x *Table, probRuleClass float64) ([]string, error) {
 	r, err := m.Predict(ctx, x, 0.95, false)
 	if err != nil {
 		return nil, err
@@ -472,7 +485,7 @@ func (m *ExtendedModel) PredictClasses(ctx context.Context, x *Table, probRule f
 	if codes == nil {
 		for _, p := range r.Values("mean") {
 			code := 0.0
-			if p > probRule {
+			if p > probRuleClass {
 				code = 1
 			}
 			codes = append(codes, code)
@@ -485,16 +498,16 @@ func (m *ExtendedModel) PredictClasses(ctx context.Context, x *Table, probRule f
 	return out, nil
 }
 
-// LinearPart returns R's get_linear_part(): the draws of what the model has of beta (draws x linear covariates, per unit of each), random_intercepts (draws x
+// GetLinearPart returns R's get_linear_part(): the draws of what the model has of beta (draws x linear covariates, per unit of each), random_intercepts (draws x
 // groups) and tau_sq (their variance), on the scale of the response (the probit scale for classes).
-func (m *ExtendedModel) LinearPart() (Results, error) {
+func (m *ExtendedModel) GetLinearPart() (Results, error) {
 	return m.results(context.Background(), nil, func(_ *session, _ *C.bart_table, _ C.int32_t, out **C.bart_results) C.bart_status {
 		return C.bart_extended_linear_part(m.model, out)
 	})
 }
 
-// Cutpoints returns R's get_cutpoints() of an ordinal model: a row per draw and a column per cutpoint, one less than the levels.
-func (m *ExtendedModel) Cutpoints() (*Matrix[float64], error) {
+// GetCutpoints returns R's get_cutpoints() of an ordinal model: a row per draw and a column per cutpoint, one less than the levels.
+func (m *ExtendedModel) GetCutpoints() (*Matrix[float64], error) {
 	r, err := m.results(context.Background(), nil, func(_ *session, _ *C.bart_table, _ C.int32_t, out **C.bart_results) C.bart_status {
 		return C.bart_extended_cutpoints(m.model, out)
 	})
@@ -504,26 +517,26 @@ func (m *ExtendedModel) Cutpoints() (*Matrix[float64], error) {
 	return r.Get("cutpoints").Matrix(), nil
 }
 
-// AFTOptions are those of AFTSurvival. Start from DefaultAFTOptions; nil means the defaults.
+// AFTOptions are those of BartMachineAftSurvival. Start from DefaultAFTOptions; nil means the defaults.
 type AFTOptions struct {
 	// LogScale: the response of the model is the logarithm of the time; else the time itself.
 	LogScale bool
-	// Horizon is the end of the restricted mean survival time (R's rmst_horizon); NaN: the last of the times.
-	Horizon   float64
-	ConfLevel float64
+	// RmstHorizon is the end of the restricted mean survival time (R's rmst_horizon); NaN: the last of the times.
+	RmstHorizon float64
+	ConfLevel   float64
 	// KeepDraws also gives the draws median and rmst (rows x draws).
 	KeepDraws bool
 }
 
 // DefaultAFTOptions returns the defaults of R's bart_machine_aft_survival().
 func DefaultAFTOptions() *AFTOptions {
-	return &AFTOptions{LogScale: true, Horizon: math.NaN(), ConfLevel: 0.95}
+	return &AFTOptions{LogScale: true, RmstHorizon: math.NaN(), ConfLevel: 0.95}
 }
 
-// AFTSurvival returns R's bart_machine_aft_survival(): the survival curves of a censored model at increasing times, for the rows of x. The results: times,
+// BartMachineAftSurvival returns R's bart_machine_aft_survival(): the survival curves of a censored model at increasing times, for the rows of x. The results: times,
 // survival_mean, survival_lower, survival_upper (times x rows), median_estimate, ..., rmst_mean, ..., average_rmst_mean, ..., rmst_horizon,
 // average_survival_mean, ...
-func (m *ExtendedModel) AFTSurvival(ctx context.Context, x *Table, times []float64, o *AFTOptions) (Results, error) {
+func (m *ExtendedModel) BartMachineAftSurvival(ctx context.Context, x *Table, times []float64, o *AFTOptions) (Results, error) {
 	if x == nil {
 		return nil, errNil
 	}
@@ -531,7 +544,7 @@ func (m *ExtendedModel) AFTSurvival(ctx context.Context, x *Table, times []float
 		o = DefaultAFTOptions()
 	}
 	return m.results(ctx, x, func(s *session, table *C.bart_table, threads C.int32_t, out **C.bart_results) C.bart_status {
-		return C.bart_extended_aft_survival(m.model, table, s.numbers(times), C.int32_t(len(times)), flag(o.LogScale), C.double(o.Horizon), C.double(o.ConfLevel),
+		return C.bart_extended_aft_survival(m.model, table, s.numbers(times), C.int32_t(len(times)), flag(o.LogScale), C.double(o.RmstHorizon), C.double(o.ConfLevel),
 			flag(o.KeepDraws), threads, out)
 	})
 }
@@ -557,13 +570,13 @@ func (m *ExtendedModel) Summary() (text string, err error) {
 
 // ---- Bayesian causal forests
 
-// BCFOptions are the settings of FitBCF besides those of mu. Start from DefaultBCFOptions; nil means the defaults.
+// BCFOptions are the settings of BartMachineBcf besides those of mu. Start from DefaultBCFOptions; nil means the defaults.
 type BCFOptions struct {
 	// NumEffectTrees are the trees of the effect b(x); EffectAlpha, EffectBeta and EffectK their prior, which makes them shallower than those of mu.
 	NumEffectTrees                   int
 	EffectAlpha, EffectBeta, EffectK float64
-	// PropensityScores has a score per row, between 0 and 1; nil: they are estimated by a probit model of the treatment.
-	PropensityScores []float64
+	// Propensity has a score per row, between 0 and 1; nil: they are estimated by a probit model of the treatment.
+	Propensity []float64
 	// OverlapRule and OverlapCut flag the units without overlap, and ExcludeFlagged leaves them out of the averages, as in WrapperOptions.
 	OverlapRule    OverlapRule
 	OverlapCut     float64
@@ -588,17 +601,17 @@ func DefaultBCFOptions() *BCFOptions {
 	return b
 }
 
-// DefaultBCFModelOptions returns the defaults of the Options of FitBCF, those of mu, which are R's of bart_machine_bcf(): more trees and a longer burn-in than
+// DefaultBCFModelOptions returns the defaults of the Options of BartMachineBcf, those of mu, which are R's of bart_machine_bcf(): more trees and a longer burn-in than
 // DefaultOptions.
 func DefaultBCFModelOptions() *Options {
 	o, _ := bcfDefaults()
 	return optionsOf(&o)
 }
 
-// FitBCF builds a Bayesian causal forest (R's bart_machine_bcf(); Hahn, Murray and Carvalho 2020): y = mu(x, propensity) + b(x) treatment + noise, with a
+// BartMachineBcf builds a Bayesian causal forest (R's bart_machine_bcf(); Hahn, Murray and Carvalho 2020): y = mu(x, propensity) + b(x) treatment + noise, with a
 // forest for mu, whose settings are opts (nil: DefaultBCFModelOptions, from which to start), and one of shallower trees for the effect b. treatment is 0 or
-// 1 per row, and x must not have missing values. Contexts and Options.Progress work as for Fit.
-func FitBCF(ctx context.Context, x *Table, treatment, y []float64, opts *Options, b *BCFOptions) (*BCFModel, error) {
+// 1 per row, and x must not have missing values. Contexts and Options.Progress work as for BartMachine.
+func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts *Options, b *BCFOptions) (*BCFModel, error) {
 	if opts == nil {
 		opts = DefaultBCFModelOptions()
 	}
@@ -608,8 +621,8 @@ func FitBCF(ctx context.Context, x *Table, treatment, y []float64, opts *Options
 	if err := sameRows("treatment", len(treatment), x); err != nil {
 		return nil, err
 	}
-	if b.PropensityScores != nil {
-		if err := sameRows("the propensity scores", len(b.PropensityScores), x); err != nil {
+	if b.Propensity != nil {
+		if err := sameRows("the propensity scores", len(b.Propensity), x); err != nil {
 			return nil, err
 		}
 	}
@@ -622,7 +635,7 @@ func FitBCF(ctx context.Context, x *Table, treatment, y []float64, opts *Options
 			return err
 		}
 		c.effect_alpha, c.effect_beta, c.effect_k = C.double(b.EffectAlpha), C.double(b.EffectBeta), C.double(b.EffectK)
-		c.propensity_scores = s.numbers(b.PropensityScores)
+		c.propensity_scores = s.numbers(b.Propensity)
 		c.overlap_chisq, c.overlap_cut = flag(b.OverlapRule == OverlapChisq), C.double(b.OverlapCut)
 		c.exclude_flagged, c.conf_level = flag(b.ExcludeFlagged), C.double(b.ConfLevel)
 		if opts.Verbose {
@@ -643,7 +656,7 @@ func FitBCF(ctx context.Context, x *Table, treatment, y []float64, opts *Options
 	return m, err
 }
 
-// A BCFModel is a Bayesian causal forest, made by FitBCF. Several goroutines can use it at once; Close or the garbage collector frees it.
+// A BCFModel is a Bayesian causal forest, made by BartMachineBcf. Several goroutines can use it at once; Close or the garbage collector frees it.
 type BCFModel struct {
 	mu         sync.RWMutex
 	model      *C.bart_bcf
@@ -687,8 +700,8 @@ func (m *BCFModel) number(f func() C.int32_t) (n int) {
 	return n
 }
 
-// Save writes the model (version 3 of the model file), which R's bart_machine_load() reads too.
-func (m *BCFModel) Save(path string) error {
+// BartMachineSave writes the model (version 3 of the model file), which R's bart_machine_load() reads too.
+func (m *BCFModel) BartMachineSave(path string) error {
 	data, err := m.MarshalBinary()
 	if err != nil {
 		return err
@@ -696,7 +709,7 @@ func (m *BCFModel) Save(path string) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// MarshalBinary returns what Save writes to a file.
+// MarshalBinary returns what BartMachineSave writes to a file.
 func (m *BCFModel) MarshalBinary() (data []byte, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		data, err = s.bytes(func(buffer *C.uchar, size *C.size_t) C.bart_status {
@@ -707,7 +720,7 @@ func (m *BCFModel) MarshalBinary() (data []byte, err error) {
 	return data, err
 }
 
-// UnmarshalBinary replaces the model by the one in data, the bytes of a file of such a model; LoadAny reads a file of any kind.
+// UnmarshalBinary replaces the model by the one in data, the bytes of a file of such a model; BartMachineLoad reads a file of any kind.
 func (m *BCFModel) UnmarshalBinary(data []byte) error {
 	var model *C.bart_bcf
 	err := run(context.Background(), func(s *session) error {
@@ -762,14 +775,14 @@ func (m *BCFModel) TrainingColumns() []TrainingColumn {
 	return columns
 }
 
-// SetNumThreads sets the number of threads of Effects; the results do not depend on it.
+// SetNumThreads sets the number of threads of BcfEffects; the results do not depend on it.
 func (m *BCFModel) SetNumThreads(n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.numThreads = n
 }
 
-// SetVerbose sets whether Effects warns on the standard error, as R does, of features of new data that the training data did not have, which are ignored
+// SetVerbose sets whether BcfEffects warns on the standard error, as R does, of features of new data that the training data did not have, which are ignored
 // (NewDataWarning): at first as Options.Verbose, false for a model from a file.
 func (m *BCFModel) SetVerbose(verbose bool) {
 	m.mu.Lock()
@@ -783,7 +796,7 @@ func (m *BCFModel) newDataWarning(table *C.bart_table) func(buffer *C.char, size
 	}
 }
 
-// NewDataWarning returns R's warning about features of new data that the training data did not have, which Effects ignores; "" if there are none.
+// NewDataWarning returns R's warning about features of new data that the training data did not have, which BcfEffects ignores; "" if there are none.
 func (m *BCFModel) NewDataWarning(x *Table) (text string, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		table, err := s.table(x)
@@ -805,14 +818,14 @@ func (m *BCFModel) results(f func(out **C.bart_results) C.bart_status) (Results,
 	return r, err
 }
 
-// Summary returns num_units, num_treated and ate_draws, the draws of the average effect over the training rows; of a model that is not from a file also
+// SummaryValues returns num_units, num_treated and ate_draws, the draws of the average effect over the training rows; of a model that is not from a file also
 // averaged_ate_draws (over the units not left out), att_draws, atc_draws, estimates (3 x 4: ATE, ATT, ATC by mean, sd, lower, upper), num_averaged and num_flagged.
-func (m *BCFModel) Summary() (Results, error) {
+func (m *BCFModel) SummaryValues() (Results, error) {
 	return m.results(func(out **C.bart_results) C.bart_status { return C.bart_bcf_results(m.model, out) })
 }
 
-// SummaryText returns R's print() of the model, line for line; Summary gives the numbers.
-func (m *BCFModel) SummaryText() (text string, err error) {
+// Summary returns R's print() of the model, line for line; SummaryValues gives the numbers.
+func (m *BCFModel) Summary() (text string, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
 			return C.bart_bcf_summary_text(m.model, buffer, size)
@@ -828,11 +841,11 @@ func (m *BCFModel) FitResults() (Results, error) {
 	return m.results(func(out **C.bart_results) C.bart_status { return C.bart_bcf_fit_results(m.model, out) })
 }
 
-// Effects returns the effects at the rows of x (R's bcf_effects()): ate_draws (the draws of the mean effect over them), cate_draws (rows x draws), cate_mean,
-// cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1. propensityScores: the rows' if the model was given scores, else nil.
-func (m *BCFModel) Effects(ctx context.Context, x *Table, propensityScores []float64, confLevel float64) (Results, error) {
-	if propensityScores != nil {
-		if err := sameRows("the propensity scores", len(propensityScores), x); err != nil {
+// BcfEffects returns the effects at the rows of x (R's bcf_effects()): ate_draws (the draws of the mean effect over them), cate_draws (rows x draws), cate_mean,
+// cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1. propensity: the rows' if the model was given scores, else nil.
+func (m *BCFModel) BcfEffects(ctx context.Context, x *Table, propensity []float64, confLevel float64) (Results, error) {
+	if propensity != nil {
+		if err := sameRows("the propensity scores", len(propensity), x); err != nil {
 			return nil, err
 		}
 	}
@@ -852,7 +865,7 @@ func (m *BCFModel) Effects(ctx context.Context, x *Table, propensityScores []flo
 			return err
 		}
 		r, err = s.results(func(out **C.bart_results) C.bart_status {
-			return C.bart_bcf_effects(m.model, table, s.numbers(propensityScores), C.double(confLevel), threads, out)
+			return C.bart_bcf_effects(m.model, table, s.numbers(propensity), C.double(confLevel), threads, out)
 		})
 		return err
 	})

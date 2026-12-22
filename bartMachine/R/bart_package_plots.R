@@ -69,13 +69,13 @@ residual_qq_plot = function(es, normal_p_val){
 }
 
 ##private: the residuals against the fitted values ("yhats") or the actual values ("ys")
-residual_plot = function(bart_machine, hetero_plot){
-	es = bart_machine$residuals
+residual_plot = function(y, fitted, hetero_plot){
+	es = y - fitted
 	if (hetero_plot == "yhats"){
-		hetero_df = data.frame(x = bart_machine$y_hat, residual = es)
+		hetero_df = data.frame(x = fitted, residual = es)
 		x_label = "Fitted Values"
 	} else {
-		hetero_df = data.frame(x = bart_machine$y, residual = es)
+		hetero_df = data.frame(x = y, residual = es)
 		x_label = "Actual Values"
 	}
 	ggplot2::ggplot(hetero_df, ggplot2::aes(x = x, y = residual)) +

@@ -54,14 +54,14 @@ def rows(lo, hi):
 def fit(kind, num_threads=THREADS, **extra):
     options = dict(COMMON, num_threads=num_threads, **extra)
     if kind == "causal":
-        return bartmachine.fit_causal(X, numbers("treatment"), numbers("y"), **options)
+        return bartmachine.bart_machine_causal(X, numbers("treatment"), numbers("y"), **options)
     if kind == "survival":
-        return bartmachine.fit_survival(X, numbers("time"), numbers("event").astype(int), **EVENTS, **options)
+        return bartmachine.bart_machine_survival(X, numbers("time"), numbers("event").astype(int), **EVENTS, **options)
     if kind == "competing_risks":
-        return bartmachine.fit_competing_risks(X, numbers("time"), numbers("cause").astype(int), **EVENTS, **options)
+        return bartmachine.bart_machine_competing_risks(X, numbers("time"), numbers("cause").astype(int), **EVENTS, **options)
     if kind == "recurrent":
-        return bartmachine.fit_recurrent(X, HISTORIES, numbers("end_time"), **options)
-    return bartmachine.fit_hurdle(X, numbers("y_hurdle"), **options)
+        return bartmachine.bart_machine_recurrent(X, HISTORIES, numbers("end_time"), **options)
+    return bartmachine.bart_machine_hurdle(X, numbers("y_hurdle"), **options)
 
 
 def expected(kind):
@@ -82,7 +82,7 @@ def predictions(model, kind):
         return {"effects": model.predict(first, conf_level=0.95, num_threads=1)}
     if kind in ("survival", "competing_risks"):
         return {"curves": model.predict(first, conf_level=0.95, num_threads=1),
-                "hazard_ratio": model.hazard_ratio(first, rows(10, 20), event=1, conf_level=0.95, num_threads=1)}
+                "hazard_ratio": model.bart_machine_hazard_ratio(first, rows(10, 20), event=1, conf_level=0.95, num_threads=1)}
     if kind == "recurrent":
         return {"recurrent": model.predict(first, HISTORIES[:10], numbers("end_time")[:10], conf_level=0.95, num_threads=1)}
     return {"hurdle": model.predict(first, conf_level=0.95, num_threads=1)}
@@ -107,12 +107,12 @@ def test_fitting_gives_the_bytes_of_the_reference(kind, fitted, tmp_path):
     reference = (FOLDER / f"{kind}.bart").read_bytes()
     assert fitted.kind == kind
     assert fitted.to_bytes() == reference
-    fitted.save(tmp_path / "m.bart")
+    fitted.bart_machine_save(tmp_path / "m.bart")
     assert (tmp_path / "m.bart").read_bytes() == reference
 
 
 def test_loading_gives_every_number_of_the_reference(kind):
-    model = bartmachine.load(FOLDER / f"{kind}.bart")
+    model = bartmachine.bart_machine_load(FOLDER / f"{kind}.bart")
     assert model.kind == kind
     assert model.fit_results() == {}
     want = expected(kind)
@@ -124,9 +124,9 @@ def test_loading_gives_every_number_of_the_reference(kind):
 
 def test_the_printed_summary_is_rs(kind, fitted):
     """R's print(model) of the fit and of the file loaded, line for line"""
-    assert fitted.summary_text() == (FOLDER / f"summary_{kind}_fit.txt").read_text()
-    assert str(fitted) == fitted.summary_text()
-    assert bartmachine.load(FOLDER / f"{kind}.bart").summary_text() == (FOLDER / f"summary_{kind}_loaded.txt").read_text()
+    assert fitted.summary() == (FOLDER / f"summary_{kind}_fit.txt").read_text()
+    assert str(fitted) == fitted.summary()
+    assert bartmachine.bart_machine_load(FOLDER / f"{kind}.bart").summary() == (FOLDER / f"summary_{kind}_loaded.txt").read_text()
     assert repr(fitted).startswith("<bartmachine.")
 
 
@@ -155,7 +155,7 @@ def test_what_a_model_holds(kind, fitted):
     assert fitted.features == ["x1", "x2", "g_a", "g_b", "g_c"]
     assert fitted.conf_level == 0.95
     assert not fitted.use_missing_data
-    assert "conf_level" in fitted.summary()
+    assert "conf_level" in fitted.summary_values()
     results = fitted.fit_results()
     if kind == "causal":
         assert results["cate_draws"].shape == (N, 100)
@@ -165,7 +165,7 @@ def test_what_a_model_holds(kind, fitted):
     elif kind in ("survival", "competing_risks", "recurrent"):
         assert set(results) >= {"record_subject", "record_time", "record_y"}
         assert results["record_time"][0] == 0  # the first record of the first subject is at times[0]
-        assert len(fitted.times) == (8 if kind != "recurrent" else len(fitted.summary()["times"]))
+        assert len(fitted.times) == (8 if kind != "recurrent" else len(fitted.summary_values()["times"]))
     else:
         assert results == {}
     copy = pickle.loads(pickle.dumps(fitted))
@@ -174,52 +174,52 @@ def test_what_a_model_holds(kind, fitted):
 
 
 def test_the_package_load_dispatches_on_the_kind():
-    assert isinstance(bartmachine.load(FOLDER / "causal.bart"), bartmachine.CausalModel)
-    assert isinstance(bartmachine.load(FOLDER / "survival.bart"), bartmachine.SurvivalModel)
-    assert isinstance(bartmachine.load(FOLDER / "competing_risks.bart"), bartmachine.SurvivalModel)
-    assert isinstance(bartmachine.load(FOLDER / "recurrent.bart"), bartmachine.RecurrentModel)
-    assert isinstance(bartmachine.load(FOLDER / "hurdle.bart"), bartmachine.HurdleModel)
-    assert isinstance(bartmachine.load(REFERENCE / "regression" / "model.bart"), bartmachine.BartMachine)
+    assert isinstance(bartmachine.bart_machine_load(FOLDER / "causal.bart"), bartmachine.CausalModel)
+    assert isinstance(bartmachine.bart_machine_load(FOLDER / "survival.bart"), bartmachine.SurvivalModel)
+    assert isinstance(bartmachine.bart_machine_load(FOLDER / "competing_risks.bart"), bartmachine.SurvivalModel)
+    assert isinstance(bartmachine.bart_machine_load(FOLDER / "recurrent.bart"), bartmachine.RecurrentModel)
+    assert isinstance(bartmachine.bart_machine_load(FOLDER / "hurdle.bart"), bartmachine.HurdleModel)
+    assert isinstance(bartmachine.bart_machine_load(REFERENCE / "regression" / "model.bart"), bartmachine.BartMachine)
     with pytest.raises(ValueError, match="only a classification"):
-        bartmachine.load(FOLDER / "hurdle.bart", classes=["a", "b"])
+        bartmachine.bart_machine_load(FOLDER / "hurdle.bart", classes=["a", "b"])
 
 
 def test_refusals():
     # the function of a wrong kind
     with pytest.raises(ValueError, match="survival model, not a causal"):
-        bartmachine.CausalModel.load(FOLDER / "survival.bart")
+        bartmachine.CausalModel.from_bytes((FOLDER / "survival.bart").read_bytes())
     with pytest.raises(ValueError, match="hurdle model"):
-        bartmachine.RecurrentModel.load(FOLDER / "hurdle.bart")
+        bartmachine.RecurrentModel.from_bytes((FOLDER / "hurdle.bart").read_bytes())
     with pytest.raises(ValueError):
-        bartmachine.HurdleModel.load(REFERENCE / "regression" / "model.bart")
+        bartmachine.HurdleModel.from_bytes((REFERENCE / "regression" / "model.bart").read_bytes())
     with pytest.raises(ValueError, match="another kind"):
-        bartmachine.load(FOLDER / "causal.bart")._core.event_curves([], 0, math.nan, 0.95, 1)
+        bartmachine.bart_machine_load(FOLDER / "causal.bart")._core.event_curves([], 0, math.nan, 0.95, 1)
     # a missing value without use_missing_data
     holes = dict(X, x1=[math.nan] + X["x1"][1:])
     with pytest.raises(ValueError, match="missing"):
-        bartmachine.fit_hurdle(holes, numbers("y_hurdle"), **COMMON, num_threads=1)
-    model = bartmachine.load(FOLDER / "hurdle.bart")
+        bartmachine.bart_machine_hurdle(holes, numbers("y_hurdle"), **COMMON, num_threads=1)
+    model = bartmachine.bart_machine_load(FOLDER / "hurdle.bart")
     with pytest.raises(ValueError, match="missing"):
         model.predict({"x1": [math.nan], "x2": [0.5], "g": ["a"]})
     # bad options
     with pytest.raises(TypeError, match="no option"):
-        bartmachine.fit_hurdle(X, numbers("y_hurdle"), num_tree=10)
+        bartmachine.bart_machine_hurdle(X, numbers("y_hurdle"), num_tree=10)
     with pytest.raises(ValueError, match="factor_orders"):
-        bartmachine.fit_hurdle(X, numbers("y_hurdle"), factor_orders=2, **COMMON, num_threads=1)
+        bartmachine.bart_machine_hurdle(X, numbers("y_hurdle"), factor_orders=2, **COMMON, num_threads=1)
     with pytest.raises(ValueError, match="conf_level"):
-        bartmachine.fit_hurdle(X, numbers("y_hurdle"), conf_level=1.5, **COMMON, num_threads=1)
+        bartmachine.bart_machine_hurdle(X, numbers("y_hurdle"), conf_level=1.5, **COMMON, num_threads=1)
     with pytest.raises(ValueError, match="overlap_rule"):
-        bartmachine.fit_causal(X, numbers("treatment"), numbers("y"), overlap_rule="max")
-    with pytest.raises(ValueError, match="fit_competing_risks"):
-        bartmachine.fit_survival(X, numbers("time"), numbers("cause").astype(int))
-    with pytest.raises(ValueError, match="fit_survival"):
-        bartmachine.fit_competing_risks(X, numbers("time"), numbers("event").astype(int))
+        bartmachine.bart_machine_causal(X, numbers("treatment"), numbers("y"), overlap_rule="max")
+    with pytest.raises(ValueError, match="bart_machine_competing_risks"):
+        bartmachine.bart_machine_survival(X, numbers("time"), numbers("cause").astype(int))
+    with pytest.raises(ValueError, match="bart_machine_survival"):
+        bartmachine.bart_machine_competing_risks(X, numbers("time"), numbers("event").astype(int))
     with pytest.raises(ValueError, match="added_weights"):
-        bartmachine.fit_survival(X, numbers("time"), numbers("event").astype(int), added_weights=[1.0], **COMMON, num_threads=1)
+        bartmachine.bart_machine_survival(X, numbers("time"), numbers("event").astype(int), added_weights=[1.0], **COMMON, num_threads=1)
     with pytest.raises(ValueError, match="per row"):
-        bartmachine.fit_hurdle(X, numbers("y_hurdle")[:5])
-    with pytest.raises(ValueError, match="new_propensity|propensity"):
-        bartmachine.load(FOLDER / "causal.bart").predict(rows(0, 3), propensity=[0.5, 0.5, 0.5])
+        bartmachine.bart_machine_hurdle(X, numbers("y_hurdle")[:5])
+    with pytest.raises(ValueError, match="propensity"):
+        bartmachine.bart_machine_load(FOLDER / "causal.bart").predict(rows(0, 3), new_propensity=[0.5, 0.5, 0.5])
     with pytest.raises(ValueError, match="no column"):
         model.predict({"x1": [0.1], "g": ["a"]})
 
@@ -232,12 +232,12 @@ def test_wrapper_options_change_the_model():
     assert causal.roles == ["outcome"] and "propensity" not in causal.fit_results()
     given = fit("causal", num_threads=1, propensity=np.full(N, 0.5), overlap_rule="chisq", exclude_flagged=True)
     assert given.roles == ["outcome"]
-    effects = given.predict(rows(0, 4), propensity=[0.5] * 4, conf_level=0.5)
+    effects = given.predict(rows(0, 4), new_propensity=[0.5] * 4, conf_level=0.5)
     assert effects["cate_draws"].shape == (4, 100)
     assert np.all(effects["cate_lower"] <= effects["cate_upper"])
     weights = fit("survival", num_threads=1, cov_prior_vec=[1, 1, 1], added_weights=[2.0])
     assert weights.to_bytes() != (FOLDER / "survival.bart").read_bytes()
-    curves = fit("survival", num_threads=1).predict(rows(0, 3), horizon=0.5)
+    curves = fit("survival", num_threads=1).predict(rows(0, 3), rmst_horizon=0.5)
     assert curves["rmst_horizon"].tolist() == [0.5]
     # a group may name a column the model adds: the treatment alone, so every unit has the same effect
     alone = fit("causal", num_threads=1, interaction_constraints=[["x1", "x2", "g", "propensity_score"], ["treatment"]])
@@ -245,7 +245,7 @@ def test_wrapper_options_change_the_model():
     assert np.allclose(cate, cate[0], rtol=0, atol=1e-12)
     with pytest.raises(ValueError, match="no column"):
         fit("causal", num_threads=1, propensity=False, interaction_constraints=[["x1", "propensity_score"]])
-    draws = bartmachine.load(FOLDER / "hurdle.bart").predict(rows(0, 3), keep_draws=True, seed=11)
+    draws = bartmachine.bart_machine_load(FOLDER / "hurdle.bart").predict(rows(0, 3), keep_draws=True, seed=11)
     assert draws["predictive_draws"].shape == (3, 100)
 
 
@@ -260,10 +260,10 @@ def test_progress_and_stopping():
 def test_version_one_and_two_of_the_plain_model_file(tmp_path):
     for kind in ("regression", "classification"):
         folder = REFERENCE / kind
-        v1, v2 = bartmachine.load(folder / "model_v1.bart"), bartmachine.load(folder / "model.bart")
+        v1, v2 = bartmachine.bart_machine_load(folder / "model_v1.bart"), bartmachine.bart_machine_load(folder / "model.bart")
         assert v1.to_bytes() == (folder / "model.bart").read_bytes()
         assert v2.to_bytes(version=1) == (folder / "model_v1.bart").read_bytes()
-        v2.save(tmp_path / "v1.bart", version=1)
+        v2.bart_machine_save(tmp_path / "v1.bart", version=1)
         assert (tmp_path / "v1.bart").read_bytes() == (folder / "model_v1.bart").read_bytes()
         with pytest.raises(ValueError):
             v2.to_bytes(version=3)

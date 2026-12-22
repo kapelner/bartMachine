@@ -26,14 +26,15 @@ module BartMachine
     private_constant :TESTS
 
     # R's `check_assumption_homoskedasticity()`: whether the noise has the same variance everywhere, as the model assumes. If not,
-    # {BartMachine.fit_extended} with `heteroskedastic: true` models the variance.
+    # {BartMachine.bart_machine_extended} with `heteroskedastic: true` models the variance.
     # @param x the training data
     # @param tests [Array<String>, String, nil] of "breusch_pagan" (the squared residuals on the predictors, by least squares), "white" (on the fitted values and
     #   their squares) and "bart" (a BART model of them, compared with those of permutations); by default all
     # @param residuals [String] "in_sample", or "out_of_fold" for those of models of k_folds folds, which reject too often
     # @param num_permutations [Integer] of the test "bart", whose models have num_trees trees
     # @param seed [Integer, nil] of the folds and of the test "bart"
-    # @param hetero_plot [String] the plot is of the residuals of the model against its fitted values ("yhats") or against the response ("ys")
+    # @param hetero_plot [String] the plot is of the residuals that were tested against the fitted values ("yhats"; out of fold if the residuals are) or
+    #   against the response ("ys")
     # @param plot [Boolean] whether the result has that plot, as `figure`
     # @return [AssumptionCheck]
     def check_assumption_homoskedasticity(x, tests: nil, residuals: "in_sample", k_folds: 5, num_permutations: 50, num_trees: 20, seed: nil, hetero_plot: "yhats", plot: true,
@@ -47,7 +48,7 @@ module BartMachine
       codes = test_codes(tests, %w[breusch_pagan white bart])
       check = checked(@core.check_homoskedasticity(*table(x), codes, in_sample ? 0 : Integer(k_folds), Integer(num_permutations), Integer(num_trees), seed,
                                                    BartMachine.threads(num_threads), progress))
-      check.figure = hetero_figure(check, in_sample, hetero_plot.to_s == "yhats") if plot
+      check.figure = hetero_figure(check, hetero_plot.to_s == "yhats") if plot
       check
     end
 
@@ -94,12 +95,10 @@ module BartMachine
 
     private
 
-    # The residuals of the model itself, also if those of the tests are out of fold (as in R), against its fitted values or the response
-    def hetero_figure(check, in_sample, against_fitted)
-      y = check.fitted.zip(check.residuals).map(&:sum)
-      residuals = in_sample ? check.residuals : checked(@core.check_error_normality).residuals
-      fitted = in_sample ? check.fitted : y.zip(residuals).map { |v, e| v - e }
-      Figure.new([Core.figure_residuals_vs((against_fitted ? fitted : y).pack("d*"), residuals.pack("d*"), against_fitted)])
+    # The residuals that were tested (as in R), against the fitted values that they are of or the response
+    def hetero_figure(check, against_fitted)
+      x = against_fitted ? check.fitted : check.fitted.zip(check.residuals).map(&:sum)
+      Figure.new([Core.figure_residuals_vs(x.pack("d*"), check.residuals.pack("d*"), against_fitted)])
     end
 
     def checked(entries, structures: false)
@@ -152,11 +151,8 @@ module BartMachine
     # @param type [String] "splits", or "trees" to count the trees that use the feature
     # @return [Hash{String => Array}] the columns "term", "inclusion_proportion" and "count"
     def tidy(type: "splits")
-      raise ArgumentError, 'type must be "splits" or "trees"' unless %w[splits trees].include?(type.to_s)
-
-      count_trees = type.to_s == "trees"
-      shares = @core.inclusion_shares(count_trees).unpack("d*")
-      counts = split_counts(count_trees: count_trees).transpose.map(&:sum)
+      shares = @core.inclusion_shares(BartMachine.count_trees?(type)).unpack("d*")
+      counts = get_var_counts_over_chain(type: type).transpose.map(&:sum)
       order = shares.each_index.sort_by { |j| [-shares[j], j] } # ties in the order of the features
       { "term" => features.values_at(*order), "inclusion_proportion" => shares.values_at(*order), "count" => counts.values_at(*order) }
     end

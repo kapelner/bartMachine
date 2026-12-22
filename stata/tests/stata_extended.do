@@ -3,7 +3,7 @@
 python: import sys, sfi; sys.path.insert(0, sfi.Macro.getGlobal("BM_REPO") + "/stata/tests"); import stata_helpers as h
 set type double
 set linesize 255
-local options trees(10) burnin(50) samples(100) chains(2) seed(7) nolog threads(2)
+local options num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog threads(2)
 
 import delimited using "$BM_REPO/bindings/reference/wrappers/data.csv", clear
 generate logtime = ln(time)
@@ -16,23 +16,23 @@ generate score = 0.3 + 0.4 * x1
 save extended_data, replace
 
 * ---- linear part, random intercepts, censored, ordinal and heteroskedastic models
-local mixed y x1 x2 g, linearcovariates(x2) randomintercepts(g)
-local mixed_class event x1 x2 g, classification randomintercepts(g)
+local mixed y x1 x2 g, linear_covariates(x2) random_intercepts(g)
+local mixed_class event x1 x2 g, classification random_intercepts(g)
 local censored logtime x1 x2 g, censored(cens)
-local interval y x1 x2 g, linearcovariates(x2) yupper(upper)
-local ordinal level x1 x2 g, ordinal linearcovariates(x2)
-local ordinal_cloglog level x1 x2 g, ordinal link(cloglog)
-local heteroskedastic y x1 x2 g, heteroskedastic variancetrees(5)
+local interval y x1 x2 g, linear_covariates(x2) y_upper(upper)
+local ordinal level x1 x2 g, ordinal linear_covariates(x2)
+local ordinal_cloglog level x1 x2 g, ordinal ordinal_link(cloglog)
+local heteroskedastic y x1 x2 g, heteroskedastic num_variance_trees(5)
 foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic {
     use extended_data, clear
     log using "fit_`name'.txt", text replace name(said)
-    bartmachine ``name'' `options'
+    bart_machine ``name'' `options'
     log close said
     python: h.lines_in_log("fit_`name'.txt", "`name'.fit", "extended")
-    bartmachine_save using "`name'.bart", replace
+    bart_machine_save using "`name'.bart", replace
     python: h.same_bytes("`name'.bart", "extended/`name'.bart")
     log using "loaded_`name'.txt", text replace name(said)
-    bartmachine_use using "`name'.bart", name(again)
+    bart_machine_load using "`name'.bart", name(again)
     log close said
     python: h.lines_in_log("loaded_`name'.txt", "`name'.loaded", "extended")
 
@@ -55,7 +55,7 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
         predict c, class
         replace c = c - 1
         python: h.equal_to_values("c", "extended/`name'.txt", "class")
-        bartmachine_draws using cutpoints, cutpoints replace
+        get_cutpoints using cutpoints, replace
         python: h.csv_equals("cutpoints.csv", "cutpoint1 cutpoint2", "extended/`name'.txt", "cutpoints")
     }
     else if "`name'" != "mixed_class" {
@@ -68,7 +68,7 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
         python: h.equal_to_values(["sd_%d" % j for j in range(1, 101)], "extended/`name'.txt", "sd_draws")
     }
     if inlist("`name'", "mixed", "interval", "ordinal") {
-        bartmachine_draws using linear, linear replace
+        get_linear_part using linear, replace
         python: h.csv_equals("linear.csv", "beta_x2", "extended/`name'.txt", "beta")
     }
     if "`name'" == "mixed" {
@@ -76,13 +76,13 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
         python: h.csv_equals("linear.csv", "tau_sq", "extended/mixed.txt", "tau_sq")
     }
     if "`name'" == "censored" {
-        bartmachine_curves, times(0.5 1 2) generate(c)
+        bart_machine_aft_survival, times(0.5 1 2) generate(c)
         assert r(num_rows) == 10 & r(num_times) == 3
         python: h.matrix_equals("r(survival)", "extended/censored.txt", "aft.average_survival_mean", column="mean")
         python: h.equal_to_values("c_median_estimate", "extended/censored.txt", "aft.median_estimate")
         python: h.equal_to_values("c_rmst_mean", "extended/censored.txt", "aft.rmst_mean")
     }
-    bartmachine_importance
+    get_var_props_over_chain
     bartmachine_drop _all
 }
 
@@ -91,7 +91,7 @@ foreach name in bcf bcf_given {
     use extended_data, clear
     local scores = cond("`name'" == "bcf_given", "propensity(score)", "")
     log using "fit_`name'.txt", text replace name(said)
-    bartmachine_bcf y treatment x1 x2 g, effecttrees(5) `scores' generate(t) `options'
+    bart_machine_bcf y treatment x1 x2 g, num_effect_trees(5) `scores' generate(t) `options'
     log close said
     python: h.lines_in_log("fit_`name'.txt", "`name'.fit", "extended")
     matrix averages = e(estimates)
@@ -99,7 +99,7 @@ foreach name in bcf bcf_given {
     python: h.matrix_equals("averages", "extended/`name'.txt", "causal.estimates", by_columns=True)
     python: h.equal_to_values("t_propensity", "extended/`name'.txt", "propensity")
     python: h.equal_to_values("t_flagged", "extended/`name'.txt", "causal.flagged")
-    bartmachine_save using "`name'.bart", replace
+    bart_machine_save using "`name'.bart", replace
     if "`name'" == "bcf_given" {
         python: h.same_bytes("bcf_given.bart", "extended/bcf_given.bart")
     }
@@ -109,7 +109,7 @@ foreach name in bcf bcf_given {
     bartmachine_draws using effects, effects replace
     python: h.csv_equals("effects.csv", "ate", "extended/`name'.txt", "ate_draws_training")
     log using "loaded_`name'.txt", text replace name(said)
-    bartmachine_use using "`name'.bart", name(again)
+    bart_machine_load using "`name'.bart", name(again)
     log close said
     python: h.lines_in_log("loaded_`name'.txt", "`name'.loaded", "extended")
     predict cate in 1/9, cate `scores'
@@ -138,14 +138,14 @@ replace event = 0
 append using histories
 python: h.stata_options("wrappers")
 log using fit_recurrent.txt, text replace name(summary)
-bartmachine_recurrent t event x1 x2 g, id(id) `bm_test_options' threads(1) nolog
+bart_machine_recurrent t event x1 x2 g, id(id) `bm_test_options' threads(1) nolog
 log close summary
-assert e(num_subjects) == 80 & "`e(cmd)'" == "bartmachine_recurrent"
+assert e(num_subjects) == 80 & "`e(cmd)'" == "bart_machine_recurrent"
 python: h.summary_in_log("fit_recurrent.txt", "wrappers/summary_recurrent_fit.txt")
-bartmachine_save using recurrent.bart, replace
+bart_machine_save using recurrent.bart, replace
 python: h.same_bytes("recurrent.bart", "wrappers/recurrent.bart")
 log using loaded_recurrent.txt, text replace name(summary)
-bartmachine_use using recurrent.bart, name(again)
+bart_machine_load using recurrent.bart, name(again)
 log close summary
 python: h.summary_in_log("loaded_recurrent.txt", "wrappers/summary_recurrent_loaded.txt")
 keep if id <= 10
@@ -168,7 +168,7 @@ assert _N == 946
 * ---- all curves of survival and competing risks, with the cumulative incidences
 foreach kind in survival competing_risks {
     use extended_data, clear
-    bartmachine_use using "$BM_REPO/bindings/reference/wrappers/`kind'.bart"
+    bart_machine_load using "$BM_REPO/bindings/reference/wrappers/`kind'.bart"
     keep in 1/10
     bartmachine_curves, generate(c)
     python: h.matrix_equals("r(survival)", "wrappers/`kind'_predictions.txt", "curves.average_survival_mean", column="mean")
@@ -183,7 +183,7 @@ foreach kind in survival competing_risks {
     predict s, survival(3)
     assert s == c_s3
     generate byte first = _n <= 5
-    bartmachine_hazard_ratio, over(first)
+    bart_machine_hazard_ratio, over(first)
     assert rowsof(r(hazard_ratio)) == r(num_times) + 1 & r(num_rows_1) == 5
     python: h.equal_to_lines("c_rmst_mean", "wrappers/`kind'_predictions.txt", "curves.rmst_mean", 10)
 }
@@ -191,35 +191,35 @@ foreach kind in survival competing_risks {
 * ---- after three or more classes: intervals, draws and errors; the draws of effects and of hurdle models; results larger than a matrix
 import delimited using "$BM_REPO/bindings/reference/multiclass/data.csv", clear
 encode y, generate(class)
-bartmachine class x1 x2 g, classification trees(5) burnin(5) samples(10) chains(1) seed(7) nolog
+bart_machine class x1 x2 g, classification num_trees(5) num_burn_in(5) num_samples(10) num_chains(1) seed(7) nolog
 predict double p1 p2 p3, pr
 predict double lo hi, credible outcome(2)
 assert lo <= hi & lo < .
 predict double d, draws outcome(2)
 egen double average = rowmean(d1-d10)
 assert reldif(average, p2) < 1e-12
-bartmachine_errors class p1 p2 p3, classification
+bart_predict_for_test_data class p1 p2 p3, classification
 assert r(num_classes) == 3 & rowsof(r(counts)) == 3 & r(brier_score) < .
 use extended_data, clear
-local small trees(5) burnin(5) samples(10) chains(1) seed(7) nolog
-bartmachine_causal y treatment x1 x2 g, `small'
+local small num_trees(5) num_burn_in(5) num_samples(10) num_chains(1) seed(7) nolog
+bart_machine_causal y treatment x1 x2 g, `small'
 predict double e, draws
 predict double effect, cate
 egen double average = rowmean(e1-e10)
 assert reldif(average, effect) < 1e-9
 bartmachine_draws using effects, effects replace
 confirm file effects.csv
-bartmachine_hurdle y_hurdle x1 x2 g, `small'
+bart_machine_hurdle y_hurdle x1 x2 g, `small'
 predict double h, predictivedraws seed(3)
 assert h10 < .
-bartmachine y x1 x2 g, `small'
-predict double pl pu, prediction drawsperrow(100)
+bart_machine y x1 x2 g, `small'
+predict double pl pu, prediction num_draws_per_row(100)
 assert pl < pu
-bartmachine_weights in 1/3 using weights, replace
+get_projection_weights in 1/3 using weights, replace
 assert r(num_rows) == 3 & "`r(filename)'" == "weights.csv"
-bartmachine_nodes using nodes, replace
+extract_raw_node_data using nodes, replace
 assert "`r(filename)'" == "nodes.csv"
-bartmachine_leaves in 1/3 using leaves, same replace
+node_prediction_training_data in 1/3 using leaves, same replace
 assert "`r(filename)'" == "leaves.csv"
 import delimited using leaves.csv, clear
 assert _N == 3 & c(k) == 80 & t1[1] == 5
@@ -230,14 +230,13 @@ assert _N == 3 & reldif(total, 1) < 1e-6
 * ---- the importance, the partial dependence and the permutation test of three classes, with their graphs
 import delimited using "$BM_REPO/bindings/reference/multiclass/data.csv", clear
 encode y, generate(class)
-bartmachine class x1 x2 g, classification method(probit_independent) trees(10) burnin(50) samples(100) chains(2) seed(7) nolog
-bartmachine_importance
+bart_machine class x1 x2 g, classification multiclass_method(probit_independent) num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog
+investigate_var_importance
 assert colsof(r(importance)) == 4
 bartmachine_graph importance
-bartmachine_permtest g, permutations(7) nolog
+cov_importance_test g, num_permutations(7) nolog
 python: h.scalar_equals("r(p)", "checks/multiclass.txt", "test_g_probit_independent.p_value")
 python: h.scalar_equals("r(fit)", "checks/multiclass.txt", "test_g_probit_independent.fit")
 bartmachine_graph permtest
-bartmachine_pd x1, values(0.1 0.5 0.9)
+pd_plot x1, values(0.1 0.5 0.9)
 assert rowsof(r(pd)) == 9 & colsof(r(pd)) == 5
-bartmachine_graph pd

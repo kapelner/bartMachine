@@ -34,7 +34,7 @@ impl Loss {
     }
 }
 
-/// How [`Options::fit_cv`] looks for the best setting. All but the grid search between the smallest and the largest of the values given.
+/// How [`Options::bart_machine_cv`] looks for the best setting. All but the grid search between the smallest and the largest of the values given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Search {
@@ -80,7 +80,7 @@ pub struct CvClassificationErrors {
     pub log_loss: f64,
 }
 
-/// What [`Options::cross_validate`] gives: R's `k_fold_cv()` at every point of a grid. It is also the matrix of its
+/// What [`Options::k_fold_cv`] gives: R's `k_fold_cv()` at every point of a grid. It is also the matrix of its
 /// [`predictions`](CrossValidation::predictions), so `cv.column(j)` are those of point j.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CrossValidation {
@@ -111,8 +111,8 @@ impl std::ops::Deref for CrossValidation {
 ///
 /// ```
 /// use bartmachine::{CvOptions, Folds, Search};
-/// let cv = CvOptions::new().num_trees_cvs([20, 50]).k_cvs([2.0, 3.0]).folds(Folds::Random(3)).search(Search::Random).search_budget(4);
-/// assert_eq!((cv.prob_rule, cv.cv_chain_share, cv.share_models), (0.5, 1.0, true));
+/// let cv = CvOptions::new().num_trees_cvs([20, 50]).k_cvs([2.0, 3.0]).folds(Folds::KFolds(3)).search(Search::Random).search_budget(4);
+/// assert_eq!((cv.prob_rule_class, cv.cv_chain_share, cv.share_models), (0.5, 1.0, true));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -130,9 +130,9 @@ pub struct CvOptions {
     /// 5 random folds by default
     pub folds: Folds,
     /// What a classification minimizes
-    pub loss: Loss,
-    /// The probability above which a class is predicted, for [`Loss::Misclassification`] (R's `prob_rule_class`)
-    pub prob_rule: f64,
+    pub loss_function: Loss,
+    /// The probability above which a class is predicted, for [`Loss::Misclassification`]
+    pub prob_rule_class: f64,
     pub search: Search,
     /// The work of a search, in settings; `None`: the size of the grid
     pub search_budget: Option<usize>,
@@ -158,9 +158,9 @@ impl Default for CvOptions {
             nu_q_cvs: Vec::new(),
             alpha_cvs: Vec::new(),
             num_cuts_cvs: Vec::new(),
-            folds: Folds::Random(c.num_folds.max(0) as usize),
-            loss: Loss::default(),
-            prob_rule: c.prob_rule,
+            folds: Folds::KFolds(c.num_folds.max(0) as usize),
+            loss_function: Loss::default(),
+            prob_rule_class: c.prob_rule,
             search: Search::default(),
             search_budget: None,
             cv_chain_share: c.cv_chain_share,
@@ -186,7 +186,7 @@ impl CvOptions {
         CvOptions::default()
     }
     setters!(CvOptions; num_trees_cvs: impl Into<Vec<usize>>, k_cvs: impl Into<Vec<f64>>, nu_q_cvs: impl Into<Vec<(f64, f64)>>,
-        alpha_cvs: impl Into<Vec<f64>>, num_cuts_cvs: impl Into<Vec<usize>>, folds: Folds, loss: Loss, prob_rule: f64, search: Search,
+        alpha_cvs: impl Into<Vec<f64>>, num_cuts_cvs: impl Into<Vec<usize>>, folds: Folds, loss_function: Loss, prob_rule_class: f64, search: Search,
         cv_chain_share: f64, share_models: bool);
     /// Sets [`search_budget`](CvOptions#structfield.search_budget).
     #[must_use]
@@ -199,10 +199,10 @@ impl CvOptions {
 /// The folds of C, which count from 1 (empty: random ones), and their number
 fn raw_folds(folds: &Folds, rows: usize) -> Result<(Vec<i32>, i32)> {
     match folds {
-        Folds::Random(n) => Ok((Vec::new(), int("the number of folds", *n)?)),
-        Folds::Given(fold) if fold.len() != rows || rows == 0 => invalid("there must be one fold per row"),
-        Folds::Given(fold) if fold.iter().any(|&f| f < 0 || f == i32::MAX) => invalid("a fold must be from 0 to the number of folds - 1"),
-        Folds::Given(fold) => Ok((fold.iter().map(|&f| f + 1).collect(), fold.iter().max().map_or(0, |f| f + 1))),
+        Folds::KFolds(n) => Ok((Vec::new(), int("the number of folds", *n)?)),
+        Folds::FoldsVec(fold) if fold.len() != rows || rows == 0 => invalid("there must be one fold per row"),
+        Folds::FoldsVec(fold) if fold.iter().any(|&f| f < 0 || f == i32::MAX) => invalid("a fold must be from 0 to the number of folds - 1"),
+        Folds::FoldsVec(fold) => Ok((fold.iter().map(|&f| f + 1).collect(), fold.iter().max().map_or(0, |f| f + 1))),
     }
 }
 
@@ -238,8 +238,8 @@ impl RawCvOptions {
         (c.folds, c.num_folds) = (pointer(&folds), num_folds);
         c.search = cv.search.code();
         c.search_budget = int("search_budget", cv.search_budget.unwrap_or(0))?;
-        c.loss = cv.loss.code();
-        c.prob_rule = cv.prob_rule;
+        c.loss = cv.loss_function.code();
+        c.prob_rule = cv.prob_rule_class;
         c.cv_chain_share = cv.cv_chain_share;
         c.share_models = cv.share_models.into();
         // moving the vectors does not move what they point to
@@ -247,7 +247,7 @@ impl RawCvOptions {
     }
 }
 
-/// What [`Options::fit_cv`] gives: R's `bartMachineCV()`
+/// What [`Options::bart_machine_cv`] gives: R's `bartMachineCV()`
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct CvFit<M = Model> {
@@ -290,7 +290,7 @@ fn from_0(folds: &[f64]) -> Vec<i32> {
     folds.iter().map(|&f| f as i32 - 1).collect()
 }
 
-/// A rule of [`Options::select_variables`]
+/// A rule of [`Options::var_selection_by_permute`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionRule {
     Local,
@@ -298,7 +298,7 @@ pub enum SelectionRule {
     GlobalSe,
 }
 
-/// The settings of [`Options::select_variables_cv`]
+/// The settings of [`Options::var_selection_by_permute_cv`]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectionCv {
     pub folds: Folds,
@@ -313,17 +313,17 @@ pub struct SelectionCv {
     /// The trees of the models that predict from the selected features
     pub num_trees_final: usize,
     /// For classification: the probability above which a class is predicted
-    pub prob_rule: f64,
+    pub prob_rule_class: f64,
 }
 
 impl Default for SelectionCv {
     /// The defaults of R's `var_selection_by_permute_cv()`
     fn default() -> Self {
-        SelectionCv { folds: Folds::Random(5), num_replicates: 5, num_permutations: 100, num_trees: 20, alpha: 0.05, num_trees_final: 50, prob_rule: 0.5 }
+        SelectionCv { folds: Folds::KFolds(5), num_replicates: 5, num_permutations: 100, num_trees: 20, alpha: 0.05, num_trees_final: 50, prob_rule_class: 0.5 }
     }
 }
 
-/// What [`Options::select_variables_cv`] gives. `inclusion`, `local`, `global_max` and `global_se` have an element per feature and are of all rows.
+/// What [`Options::var_selection_by_permute_cv`] gives. `inclusion`, `local`, `global_max` and `global_se` have an element per feature and are of all rows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectedVariablesCv {
     /// The rule whose features predict best out of fold
@@ -363,7 +363,7 @@ fn messages_of_fit(table: &RawTable<'_>, options: &ffi::bart_options, response: 
 }
 
 impl Options {
-    /// What R's `bartMachine(verbose = TRUE)` prints before the sampler starts, line for line. [`fit`](Options::fit) prints it with
+    /// What R's `bartMachine(verbose = TRUE)` prints before the sampler starts, line for line. [`bart_machine`](Options::bart_machine) prints it with
     /// [`verbose`](Options#structfield.verbose).
     pub fn fit_messages<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<String> {
         let response = checked(data, response)?;
@@ -372,7 +372,7 @@ impl Options {
     }
 
     /// Cross-validates the models of a grid (R's `k_fold_cv()` at each of its points): the out-of-fold predictions, their errors and the best point,
-    /// which for a classification is that with the smallest Brier score; see [`cross_validate_with`](Options::cross_validate_with).
+    /// which for a classification is that with the smallest Brier score; see [`k_fold_cv_with`](Options::k_fold_cv_with).
     ///
     /// As in R, the models of the folds of a regression have one chain unless [`num_chains`](Options#structfield.num_chains) is set.
     ///
@@ -380,28 +380,28 @@ impl Options {
     /// use bartmachine::{Folds, Grid, Options, Table};
     /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
     /// let options = Options::new().num_trees(5).num_samples(100).num_threads(1).seed(1);
-    /// let cv = options.cross_validate(&Table::new().numbers("x", &x)?, &x, &Grid::new().k([2.0, 5.0]), &Folds::Random(5))?;
+    /// let cv = options.k_fold_cv(&Table::new().numbers("x", &x)?, &x, &Grid::new().k([2.0, 5.0]), &Folds::KFolds(5))?;
     /// assert_eq!((cv.points.len(), cv.predictions.num_rows()), (2, 50));
     /// assert_eq!(cv.oos_error[1], cv.regression_errors[1].rmse);
     /// println!("the best k is {:?}", cv.best.and_then(|j| cv.points[j].k));
     /// # Ok::<(), bartmachine::Error>(())
     /// ```
-    pub fn cross_validate<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<CrossValidation> {
-        self.run().cross_validate(data, response, grid, folds)
+    pub fn k_fold_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<CrossValidation> {
+        self.run().k_fold_cv(data, response, grid, folds)
     }
 
-    /// [`cross_validate`](Options::cross_validate) with the error that the best point of a classification minimizes, and the probability above which a
+    /// [`k_fold_cv`](Options::k_fold_cv) with the error that the best point of a classification minimizes, and the probability above which a
     /// class is predicted (R's `prob_rule_class`, 0.5)
-    pub fn cross_validate_with<'y>(
+    pub fn k_fold_cv_with<'y>(
         &self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
         grid: &Grid,
         folds: &Folds,
-        loss: Loss,
-        prob_rule: f64,
+        loss_function: Loss,
+        prob_rule_class: f64,
     ) -> Result<CrossValidation> {
-        self.run().cross_validate_with(data, response, grid, folds, loss, prob_rule)
+        self.run().k_fold_cv_with(data, response, grid, folds, loss_function, prob_rule_class)
     }
 
     /// R's `bartMachineCV()`: tries settings by cross-validation, on a grid or by a [`Search`], and builds the model of all rows with the best one.
@@ -411,57 +411,57 @@ impl Options {
     /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
     /// let table = Table::new().numbers("x", &x)?;
     /// let options = Options::new().num_samples(100).num_chains(1).num_threads(1).seed(1);
-    /// let fit = options.fit_cv(&table, &x, &CvOptions::new().num_trees_cvs([5, 10]).k_cvs([2.0]).nu_q_cvs([(3.0, 0.9)]))?;
+    /// let fit = options.bart_machine_cv(&table, &x, &CvOptions::new().num_trees_cvs([5, 10]).k_cvs([2.0]).nu_q_cvs([(3.0, 0.9)]))?;
     /// assert_eq!(fit.cv_stats["num_trees"].values[0], fit.model.num_trees() as f64);
     /// assert!(fit.cv_stats["oos_error"].values[0] <= fit.cv_stats["oos_error"].values[1]);
     /// # Ok::<(), bartmachine::Error>(())
     /// ```
-    pub fn fit_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
-        self.run().fit_cv(data, response, cv)
+    pub fn bart_machine_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
+        self.run().bart_machine_cv(data, response, cv)
     }
 
-    /// [`fit_cv`](Options::fit_cv) for a response of three or more classes: a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only
-    pub fn fit_multiclass_cv<S: AsRef<str>>(
+    /// [`bart_machine_cv`](Options::bart_machine_cv) for a response of three or more classes: a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only
+    pub fn bart_machine_multiclass_cv<S: AsRef<str>>(
         &self,
         data: &Table<'_>,
         labels: &[S],
         multiclass: &MulticlassOptions,
         cv: &CvOptions,
     ) -> Result<CvFit<MulticlassModel>> {
-        self.run().fit_multiclass_cv(data, labels, multiclass, cv)
+        self.run().bart_machine_multiclass_cv(data, labels, multiclass, cv)
     }
 
-    /// [`fit_cv`](Options::fit_cv) for class labels, as [`fit_classes`](Options::fit_classes): of a classification for two classes, of a multiclass
+    /// [`bart_machine_cv`](Options::bart_machine_cv) for class labels, as [`bart_machine_classes`](Options::bart_machine_classes): of a classification for two classes, of a multiclass
     /// model with the default [`MulticlassOptions`] for more
-    pub fn fit_classes_cv<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S], cv: &CvOptions) -> Result<CvFit<AnyModel>> {
+    pub fn bart_machine_classes_cv<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S], cv: &CvOptions) -> Result<CvFit<AnyModel>> {
         if labels.iter().map(AsRef::as_ref).collect::<BTreeSet<&str>>().len() > 2 {
-            return Ok(self.fit_multiclass_cv(data, labels, &MulticlassOptions::new(), cv)?.map(AnyModel::Multiclass));
+            return Ok(self.bart_machine_multiclass_cv(data, labels, &MulticlassOptions::new(), cv)?.map(AnyModel::Multiclass));
         }
-        Ok(self.fit_cv(data, Response::classes(labels)?, cv)?.map(AnyModel::Plain))
+        Ok(self.bart_machine_cv(data, Response::classes(labels)?, cv)?.map(AnyModel::Plain))
     }
 
-    /// R's `var_selection_by_permute_cv()`: which of the three rules of [`select_variables`](Options::select_variables) selects the features that
+    /// R's `var_selection_by_permute_cv()`: which of the three rules of [`var_selection_by_permute`](Options::var_selection_by_permute) selects the features that
     /// predict best out of fold, and what it selects from all rows. The models that select have R's settings: one chain for regression and one per thread
     /// for classification (whose result therefore depends on [`num_threads`](Options#structfield.num_threads), as in R), at most 250 iterations of
     /// burn-in, at least 100 samples and no sparse prior.
-    pub fn select_variables_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, selection: &SelectionCv) -> Result<SelectedVariablesCv> {
-        self.run().select_variables_cv(data, response, selection)
+    pub fn var_selection_by_permute_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, selection: &SelectionCv) -> Result<SelectedVariablesCv> {
+        self.run().var_selection_by_permute_cv(data, response, selection)
     }
 }
 
 impl Run<'_> {
-    pub fn cross_validate<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<CrossValidation> {
-        self.cross_validate_with(data, response, grid, folds, Loss::default(), raw_default().prob_rule)
+    pub fn k_fold_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<CrossValidation> {
+        self.k_fold_cv_with(data, response, grid, folds, Loss::default(), raw_default().prob_rule)
     }
 
-    pub fn cross_validate_with<'y>(
+    pub fn k_fold_cv_with<'y>(
         &mut self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
         grid: &Grid,
         folds: &Folds,
-        loss: Loss,
-        prob_rule: f64,
+        loss_function: Loss,
+        prob_rule_class: f64,
     ) -> Result<CrossValidation> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
@@ -492,8 +492,8 @@ impl Run<'_> {
                 &raw,
                 pointer(&fold),
                 num_folds,
-                loss.code(),
-                prob_rule,
+                loss_function.code(),
+                prob_rule_class,
                 o.num_threads,
                 progress,
                 user,
@@ -529,7 +529,7 @@ impl Run<'_> {
         Ok(cv)
     }
 
-    pub fn fit_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
+    pub fn bart_machine_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
@@ -558,7 +558,7 @@ impl Run<'_> {
         Ok(fit)
     }
 
-    pub fn fit_multiclass_cv<S: AsRef<str>>(
+    pub fn bart_machine_multiclass_cv<S: AsRef<str>>(
         &mut self,
         data: &Table<'_>,
         labels: &[S],
@@ -600,7 +600,7 @@ impl Run<'_> {
         Ok(CvFit::new(model, stats.copy()))
     }
 
-    pub fn select_variables_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, selection: &SelectionCv) -> Result<SelectedVariablesCv> {
+    pub fn var_selection_by_permute_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, selection: &SelectionCv) -> Result<SelectedVariablesCv> {
         let response = checked(data, response)?;
         let s = selection;
         warn_of_permutations(self.options, s.num_permutations, s.alpha)?;
@@ -623,7 +623,7 @@ impl Run<'_> {
                 trees,
                 s.alpha,
                 trees_final,
-                s.prob_rule,
+                s.prob_rule_class,
                 o.num_threads,
                 progress,
                 user,

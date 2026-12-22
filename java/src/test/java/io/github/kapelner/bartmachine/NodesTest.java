@@ -50,22 +50,22 @@ class NodesTest {
         Map<String, double[]> reference = numbersOf(Reference.DIRECTORY.resolve("nodes").resolve(name + ".txt"));
         double[] y = r.response.values();
         same(reference, "ols_residuals", Bart.olsResiduals(r.data, y));
-        same(reference, "model_matrix", Bart.modelMatrix(r.data, null).toArray());
+        same(reference, "model_matrix", Bart.dummifyData(r.data, null).toArray());
         BartOptions options = r.options.toBuilder().keepLeafYAvg(true).build();
         assertTrue(options.keepLeafYAvg());
         int n = r.data.rows();
-        try (BartModel model = BartModel.fit(r.data, r.response, options, RunOptions.threads(1))) {
+        try (BartModel model = Bart.bartMachine(r.data, r.response, options, RunOptions.threads(1))) {
             int g = model.numDraws(), m = model.numTrees();
             DataTable first = firstRows(r, K);
-            Matrix weights = model.projectionWeights(r.data, first, 1);
+            Matrix weights = model.getProjectionWeights(r.data, first, 1);
             same(reference, "projection_weights", weights.toArray());
-            Matrix all = model.projectionWeights(r.data, null, 3);
+            Matrix all = model.getProjectionWeights(r.data, null, 3);
             for (int i = 0; i < n; i++) {
                 for (int s = 0; s < K; s++) {
                     assertEquals(weights.get(s, i), all.get(s, i));
                 }
             }
-            byte[] same = model.sameLeaf(r.data, first);
+            byte[] same = model.nodePredictionTrainingDataIndices(r.data, first);
             double[] counts = new double[K * g * m];
             double[] firstTwo = new double[K * 2 * m * n];
             for (int i = 0; i < n; i++) {
@@ -94,28 +94,28 @@ class NodesTest {
                 }
             }
             for (int sample : new int[] {0, 39}) {
-                Results nodes = model.nodeTable(r.data, sample);
+                Results nodes = model.extractRawNodeData(r.data, sample);
                 assertEquals(13, nodes.names().size());
                 for (String column : nodes.names()) {
                     same(reference, "nodes_" + (sample + 1) + "." + column, nodes.get(column));
                 }
-                Results without = model.nodeTable(null, sample);
+                Results without = model.extractRawNodeData(null, sample);
                 assertTrue(Arrays.stream(without.get("num_records")).allMatch(Double::isNaN));
                 assertArrayEquals(nodes.get("leaf_value"), without.get("leaf_value"));
             }
-            assertThrows(IllegalArgumentException.class, () -> model.nodeTable(first, 0));
-            assertThrows(IllegalArgumentException.class, () -> model.nodeTable(r.data, g));
+            assertThrows(IllegalArgumentException.class, () -> model.extractRawNodeData(first, 0));
+            assertThrows(IllegalArgumentException.class, () -> model.extractRawNodeData(r.data, g));
             try (BartModel loaded = BartModel.fromBytes(model.toBytes())) {
-                Results nodes = loaded.nodeTable(r.data, 39);
+                Results nodes = loaded.extractRawNodeData(r.data, 39);
                 same(reference, "nodes_40.num_records", nodes.get("num_records"));
                 assertTrue(Arrays.stream(nodes.get("y_avg")).allMatch(Double::isNaN));
-                same(reference, "projection_weights", loaded.projectionWeights(r.data, first, 2).toArray());
+                same(reference, "projection_weights", loaded.getProjectionWeights(r.data, first, 2).toArray());
             }
             if (reference.containsKey("permutation.fit")) {
                 int stopAfter = Bart.permutationStopAfter(0.2, 19);
                 same(reference, "permutation.stop_after", new double[] {stopAfter});
                 for (int threads : new int[] {1, 3}) {
-                    PermutationTest test = Bart.permutationTest(r.data, r.response, options, List.of("x2"), 19, 0.2, RunOptions.threads(threads));
+                    PermutationTest test = Bart.covImportanceTest(r.data, r.response, options, List.of("x2"), 19, 0.2, RunOptions.threads(threads));
                     same(reference, "permutation.fit", new double[] {test.fit()});
                     same(reference, "permutation.permuted_fits", test.permutedFits());
                     same(reference, "permutation.p_value", new double[] {test.pValue()});

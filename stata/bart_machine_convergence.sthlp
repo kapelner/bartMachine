@@ -1,0 +1,75 @@
+{smcl}
+{* *! version 2.3.0-beta  22dec2026}{...}
+{pstd}
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS.} See {help bartmachine}; please
+report what fails, and what works, at
+{browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+
+{title:Title}
+
+{p2colset 5 30 32 2}{...}
+{p2col:{cmd:bart_machine_convergence} {hline 2}}convergence diagnostics of the sampler (R's bart_machine_convergence_diagnostics()){p_end}
+{p2colreset}{...}
+
+
+{title:Syntax}
+
+{p 8 20 2}
+{cmd:bart_machine_convergence} {ifin} [{cmd:,} {opt num_rows(#)} {opt rows(numlist)} {opt rhat_threshold(#)} {opt geweke_frac1(#)} {opt geweke_frac2(#)} {opt geweke_z_threshold(#)} {opt max_rows_shown(#)} {opt threads(#)}]
+
+{synoptset 30}{...}
+{synopthdr}
+{synoptline}
+{synopt:{opt num_rows(#)}}check f(x) at so many evenly spaced observations of the training data; default 50 (0 after {helpb bart_machine_load}){p_end}
+{synopt:{opt rows(numlist)}}check f(x) at these observations instead, numbered from 1 within the training data{p_end}
+{synopt:{opt rhat_threshold(#)}}R-hat above which a quantity is flagged; default 1.01{p_end}
+{synopt:{opt geweke_frac1(#)}}share of the draws of a chain at its start that Geweke's test compares; default 0.1{p_end}
+{synopt:{opt geweke_frac2(#)}}share at its end; default 0.5{p_end}
+{synopt:{opt geweke_z_threshold(#)}}|z| above which a quantity is flagged; default 1.96{p_end}
+{synopt:{opt max_rows_shown(#)}}flagged observations named in the output; default 10{p_end}
+{synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
+{synoptline}
+
+
+{title:Description}
+
+{pstd}
+R's {cmd:bart_machine_convergence_diagnostics()} and its print(), line for line: the rank-normalised split R-hat, the bulk and tail effective
+sample sizes and the Geweke z-scores of each chain (Vehtari et al. 2021; Geweke 1992) of sigma^2 (regression), k (if sampled), the number of
+leaves and f(x) at observations of the training data (for a classification on the probit scale), with the quantities that are flagged.
+
+{pstd}
+The training data are the estimation sample or, if {it:if} or {it:in} is given, those observations, which must be as many as those of the fit.
+After {helpb bart_machine_load} there are no training data and f(x) is not checked; as in R, a loaded model has only its kept draws.
+
+{pstd}
+Of a model of three or more classes, the quantities are the number of leaves of every forest and the probability of every class at the observations. Such a model that was
+loaded has no record of its chains, which is an error.
+
+
+{title:Examples}
+
+{phang2}{cmd:. bart_machine_convergence}{p_end}
+{phang2}{cmd:. bart_machine_convergence, rows(5 1 60) rhat_threshold(1.05) max_rows_shown(1)}{p_end}
+
+
+{title:Stored results}
+
+{pstd}
+{cmd:bart_machine_convergence} stores the following in {cmd:r()}:
+
+{synoptset 24 tabbed}{...}
+{p2col 5 24 28 2: Scalars}{p_end}
+{synopt:{cmd:r(max_rhat)}}the largest R-hat{p_end}
+{synopt:{cmd:r(converged)}}1 if no R-hat is above the threshold, else 0 (missing if none could be computed){p_end}
+{synopt:{cmd:r(num_chains)}}number of chains{p_end}
+{synopt:{cmd:r(draws_per_chain)}}draws of each chain{p_end}
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:r(rows)}}the observations whose f(x) was checked{p_end}
+{p2col 5 24 28 2: Matrices}{p_end}
+{synopt:{cmd:r(diagnostics)}}a row per quantity: quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 the probability of a class), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag and, of three or more classes, class (its number, from 1, in {cmd:e(classes)}) (not stored if there are more than 800 rows){p_end}
+
+{title:Also see}
+
+{pstd}
+{help bartmachine}, where the methods, the references and how to cite are.{p_end}

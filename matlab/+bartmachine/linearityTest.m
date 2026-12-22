@@ -2,7 +2,7 @@ function result = linearityTest(X, y, varargin)
 %bartmachine.linearityTest Tests whether y depends on X beyond a linear model (R's linearity_test(X = X, y = y)).
 %   result = bartmachine.linearityTest(X, y) fits BART to the residuals of the least-squares regression of y on X (bartmachine.olsResiduals),
 %   and compares its fit (result.Fit, the pseudo R^2) with those of models of 'NumPermutations' null draws of them (result.PermutedFits), as the
-%   omnibus bartmachine.permutationTest does: a small result.PValue says that y is not linear in X. A regression only; neither X nor y may have
+%   omnibus bartmachine.covImportanceTest does: a small result.PValue says that y is not linear in X. A regression only; neither X nor y may have
 %   missing values.
 %
 %   The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its leverage), and
@@ -13,10 +13,10 @@ function result = linearityTest(X, y, varargin)
 %   strongly skewed noise can still look like non-linearity. In simulations (100 data sets, 19 draws) linear data were rejected at 5% in 5%
 %   (n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%.
 %
-%   Options: 'NumPermutations' (100 by default), 'StopAlpha' (as in bartmachine.permutationTest; []: all draws), 'NumThreads', 'Progress' and
-%   those of bartmachine.fit.
+%   Options: 'NumPermutations' (100 by default), 'StopAlpha' (as in bartmachine.covImportanceTest; []: all draws), 'NumThreads', 'Progress' and
+%   those of bartmachine.bartMachine.
 %
-%   See also bartmachine.permutationTest, bartmachine.olsResiduals.
+%   See also bartmachine.covImportanceTest, bartmachine.olsResiduals.
 [columns, numbers, engine, call] = bartmachine.internal.problem(X, y, [varargin, {'Classification', false}], struct('NumPermutations', 100, 'StopAlpha', []));
 stopAfter = 0;
 if ~isempty(call.StopAlpha)

@@ -103,7 +103,7 @@ func TestChecksOfTheNoiseAreRs(t *testing.T) {
 	for _, threads := range []int{1, 3} {
 		model.SetNumThreads(threads)
 		var shares []float64
-		h.NumFolds, h.Progress = 0, func(share float64) error { shares = append(shares, share); return nil }
+		h.Residuals, h.Progress = "in_sample", func(share float64) error { shares = append(shares, share); return nil }
 		c := must(model.CheckAssumptionHomoskedasticity(background, x, h))(t)
 		r.checks("homoskedasticity", c, 0)
 		for i := range y {
@@ -111,14 +111,14 @@ func TestChecksOfTheNoiseAreRs(t *testing.T) {
 				t.Fatal(i, y[i], c.Fitted[i], c.Residuals[i])
 			}
 		}
-		h.NumFolds, h.Progress = 4, nil
+		h.Residuals, h.KFolds, h.Progress = "out_of_fold", 4, nil
 		r.checks("homoskedasticity_folds", must(model.CheckAssumptionHomoskedasticity(background, x, h))(t), 0)
 		r.checks("independence", must(model.CheckAssumptionIndependence(background, o))(t), 0)
 		if len(shares) == 0 {
 			t.Error("no progress")
 		}
 	}
-	h.NumFolds, h.Tests = 0, []string{"white"}
+	h.Residuals, h.Tests = "in_sample", []string{"white"}
 	white := must(model.CheckAssumptionHomoskedasticity(background, x, h))(t)
 	if len(white.Tests) != 1 || white.Test("white") == nil || white.Test("bart") != nil {
 		t.Error(white.Tests)
@@ -153,13 +153,34 @@ func TestChecksOfTheNoiseAreRs(t *testing.T) {
 	}
 	h.Plot = true
 	fitted := drawn(must(model.CheckAssumptionHomoskedasticity(background, x, h))(t))
-	h.NumFolds = 4
-	if ofFolds := drawn(must(model.CheckAssumptionHomoskedasticity(background, x, h))(t)); ofFolds != fitted || !strings.Contains(fitted, "Fitted Values") {
-		t.Error("the plot is not that of the model's own residuals, as in R")
+	if !strings.Contains(fitted, "Fitted Values") {
+		t.Error("not against the fitted values")
 	}
-	h.NumFolds, h.PlotResponse = 0, true
-	if !strings.Contains(drawn(must(model.CheckAssumptionHomoskedasticity(background, x, h))(t)), "Actual Values") {
-		t.Error("not against the response")
+	// the plot shows the residuals that were tested, in sample or out of fold
+	for _, residuals := range []string{"in_sample", "out_of_fold"} {
+		h.Residuals = residuals
+		for _, against := range []string{"yhats", "ys"} {
+			h.HeteroPlot = against
+			c := must(model.CheckAssumptionHomoskedasticity(background, x, h))(t)
+			at := slices.Clone(c.Fitted)
+			if against == "ys" {
+				for i := range at {
+					at[i] += c.Residuals[i]
+				}
+			}
+			text := drawn(c)
+			if text != string(must(must(PlotResiduals(at, c.Residuals, against == "yhats"))(t).JSON())(t)) || strings.Contains(text, "Actual Values") != (against == "ys") {
+				t.Error(residuals, against, "the plot is not of the residuals tested")
+			}
+			if (residuals == "in_sample" && against == "yhats") != (text == fitted) {
+				t.Error(residuals, against, "the plot of other residuals")
+			}
+		}
+	}
+	h.Residuals, h.HeteroPlot = "in_sample", "yhats"
+	for part, wrong := range map[string]*HomoskedasticityOptions{"Residuals must be": {Residuals: "folds"}, "HeteroPlot must be": {HeteroPlot: "y"}, "KFolds": {Residuals: "out_of_fold", KFolds: 1}} {
+		_, err := model.CheckAssumptionHomoskedasticity(background, x, wrong)
+		wantError(t, err, part)
 	}
 
 	refused := func(part string, tests ...string) {
@@ -208,6 +229,19 @@ func TestSummaryGlanceAndTidyAreRs(t *testing.T) {
 		if v.PredType != kind || (v.RhatOf == "sigsq") != (kind == "regression") || !(v.Values.Values("time_to_build")[0] >= 0) {
 			t.Error(v)
 		}
+		// the errors of predictions of the training data are R's in-sample ones, but for the last bits: the summary's are of the sampler's own sums of the trees
+		_, y := referenceProblem(t, kind, 2)
+		test := must(model.BartPredictForTestData(background, referenceTable(t, kind), y, 0.5))(t)
+		if kind == "regression" {
+			r.near("summary.L1_err", []float64{test.RegressionErrors.L1}, 1e-12)
+			r.near("summary.L2_err", []float64{test.RegressionErrors.L2}, 1e-12)
+			r.near("summary.rmse", []float64{test.RegressionErrors.RMSE}, 1e-12)
+		} else {
+			matrix, counts := r.values["summary.confusion_matrix"], test.ClassificationErrors.Counts
+			if !slices.Equal([]float64{matrix[0], matrix[1], matrix[3], matrix[4]}, []float64{float64(counts[0][0]), float64(counts[1][0]), float64(counts[0][1]), float64(counts[1][1])}) {
+				t.Error(matrix, counts)
+			}
+		}
 		r.summary("summary_loaded", must(loaded.SummaryValues(0.5))(t))
 		g := must(model.Glance())(t)
 		for what, value := range map[string]float64{"nobs": float64(g.NObs), "num_predictors": float64(g.NumPredictors), "num_trees": float64(g.NumTrees),
@@ -222,9 +256,9 @@ func TestSummaryGlanceAndTidyAreRs(t *testing.T) {
 		if g := must(loaded.Glance())(t); g.NObs != 0 || !math.IsNaN(g.RMSE) || !math.IsNaN(g.MisclassificationError) {
 			t.Error(g)
 		}
-		for name, trees := range map[string]bool{"tidy": false, "tidy_trees": true} {
+		for name, countType := range map[string]CountType{"tidy": CountSplits, "tidy_trees": CountTrees} {
 			var terms, shares, counts []float64
-			for _, f := range must(model.Tidy(trees))(t) {
+			for _, f := range must(model.Tidy(countType))(t) {
 				terms, shares = append(terms, float64(slices.Index(model.FeatureNames(), f.Term))), append(shares, f.InclusionProportion)
 				counts = append(counts, float64(f.Count))
 			}
@@ -244,7 +278,7 @@ func TestSummaryGlanceAndTidyAreRs(t *testing.T) {
 
 func TestTidyAndAugmentOfACausalModelAreRs(t *testing.T) {
 	r, d := checksReference(t, "causal"), readWrapperData(t)
-	loaded := must(LoadWrapper(filepath.Join("..", "bindings", "reference", "wrappers", "causal.bart")))(t)
+	loaded := must(loadAs[*WrapperModel](filepath.Join("..", "bindings", "reference", "wrappers", "causal.bart")))(t)
 	for name, level := range map[string]float64{"tidy": 0.95, "tidy_80": 0.8} {
 		var estimate, sd, low, high, n []float64
 		for i, e := range must(loaded.Tidy(level))(t) {
@@ -288,7 +322,7 @@ func TestMulticlassSummariesAreRs(t *testing.T) {
 	r := checksReference(t, "multiclass")
 	for _, method := range []string{"sequential", "probit_independent", "probit"} {
 		opts, options := multiclassOptions(t, 2, method)
-		v := must(must(FitMulticlass(background, multiclassTable(t, d, len(d["y"])), d["y"], opts, options))(t).SummaryValues())(t)
+		v := must(must(BartMachineMulticlass(background, multiclassTable(t, d, len(d["y"])), d["y"], opts, options))(t).SummaryValues())(t)
 		r.summary("summary_"+method, v)
 		if v.PredType != "multiclass" || v.MulticlassMethod != method || !slices.Equal(v.Classes, []string{"hi", "lo", "mid"}) {
 			t.Error(v)
@@ -313,18 +347,18 @@ func TestFeaturesOfMulticlassModelsAreRs(t *testing.T) {
 	}
 	for method, forests := range map[string][]string{"sequential": {"lo vs later", "mid vs later"}, "probit_independent": {"hi", "lo", "mid"}, "probit": {"hi", "mid"}} {
 		opts, options := multiclassOptions(t, 2, method)
-		model := must(FitMulticlass(background, x, y, opts, options))(t)
+		model := must(BartMachineMulticlass(background, x, y, opts, options))(t)
 		defer model.Close()
 		loaded := must(UnmarshalAny(must(model.MarshalBinary())(t)))(t).(*MulticlassModel)
 		values := r.values["pd_"+method+".values"]
 		r.same("pd_"+method+".values", values...)
 		for _, m := range []*MulticlassModel{model, loaded} {
-			for _, countTrees := range []bool{false, true} {
+			for _, countType := range []CountType{CountSplits, CountTrees} {
 				name := "importance_" + method
-				if countTrees {
+				if countType == CountTrees {
 					name = "importance_trees_" + method
 				}
-				v := must(m.VarImportance(countTrees))(t)
+				v := must(m.InvestigateVarImportance(countType))(t)
 				if !slices.Equal(v.Forests, forests) || !slices.Equal(v.Features, m.FeatureNames()) || v.ByForest.Rows != len(forests) {
 					t.Error(v)
 				}
@@ -342,26 +376,30 @@ func TestFeaturesOfMulticlassModelsAreRs(t *testing.T) {
 				r.same(name+".by_forest", byForest...)
 				drawn(must(v.Plot(len(v.Mean)))(t), "average over the forests", 1)
 			}
-			averages := must(m.PartialDependence(background, x, "x1", values))(t)
+			pd := must(m.PdPlot(background, x, "x1", values, 0.95, true))(t)
+			averages := pd.Averages
 			if !slices.Equal(averages.Dims, []int{3, 100, 3}) {
 				t.Error(averages.Dims)
 			}
 			r.same("pd_"+method+".draws", averages.Values...)
-			drawn(must(PlotMulticlassPartialDependence(values, averages, m.ClassLabels(), 0.95, "x1"))(t), "class probability", 3)
-			if _, err := PlotMulticlassPartialDependence(values[:2], averages, m.ClassLabels(), 0.95, "x1"); err == nil {
+			drawn(pd.Figure, "class probability", 3)
+			if quiet := must(m.PdPlot(background, x, "x1", values, 0.95, false))(t); quiet.Figure != nil || !slices.Equal(quiet.Averages.Values, averages.Values) {
+				t.Error("a figure nobody asked for")
+			}
+			if _, err := plotMulticlassPartialDependence(values[:2], averages, m.ClassLabels(), 0.95, "x1"); err == nil {
 				t.Error("two values of three")
 			}
-			if _, err := PlotMulticlassPartialDependence(values, averages, []string{"a"}, 0.95, "x1"); err == nil {
+			if _, err := plotMulticlassPartialDependence(values, averages, []string{"a"}, 0.95, "x1"); err == nil {
 				t.Error("one label of three")
 			}
 		}
-		_, err := model.PartialDependence(background, x, "x9", values)
+		_, err := model.PdPlot(background, x, "x9", values, 0.95, true)
 		wantError(t, err, "x9")
 		loaded.Close()
-		if _, err := loaded.VarImportance(false); !errors.Is(err, ErrClosed) {
+		if _, err := loaded.InvestigateVarImportance(CountSplits); !errors.Is(err, ErrClosed) {
 			t.Error(err)
 		}
-		if _, err := loaded.PartialDependence(background, x, "x1", values); !errors.Is(err, ErrClosed) {
+		if _, err := loaded.PdPlot(background, x, "x1", values, 0.95, true); !errors.Is(err, ErrClosed) {
 			t.Error(err)
 		}
 		for name, columns := range map[string][]string{"test_g_" + method: {"g"}, "test_all_" + method: nil} {
@@ -369,7 +407,7 @@ func TestFeaturesOfMulticlassModelsAreRs(t *testing.T) {
 				opts, options := multiclassOptions(t, threads, method)
 				var shares []float64
 				opts.Progress = func(share float64) error { shares = append(shares, share); return nil }
-				test := must(PermuteColumnsMulticlass(background, x, y, opts, options, columns, 7))(t)
+				test := must(CovImportanceTestMulticlass(background, x, y, opts, options, columns, 7))(t)
 				r.same(name+".fit", test.Fit)
 				r.same(name+".permuted_fits", test.PermutedFits...)
 				r.same(name+".p_value", test.PValue)
@@ -379,13 +417,13 @@ func TestFeaturesOfMulticlassModelsAreRs(t *testing.T) {
 				drawn(must(test.PlotMulticlass("bartMachine omnibus test for covariate importance (multiclass)"))(t), "Null Samples of Multiclass Brier Scores", 1)
 			}
 		}
-		_, err = PermuteColumnsMulticlass(background, x, y, opts, options, []string{"x9"}, 7)
+		_, err = CovImportanceTestMulticlass(background, x, y, opts, options, []string{"x9"}, 7)
 		wantError(t, err, "x9")
-		_, err = PermuteColumnsMulticlass(background, x, y, opts, options, nil, 0)
+		_, err = CovImportanceTestMulticlass(background, x, y, opts, options, nil, 0)
 		wantError(t, err, "at least one permutation")
 		enough := errors.New("enough")
 		opts.Progress = func(float64) error { return enough }
-		if _, err := PermuteColumnsMulticlass(background, x, y, opts, options, nil, 7); !errors.Is(err, enough) {
+		if _, err := CovImportanceTestMulticlass(background, x, y, opts, options, nil, 7); !errors.Is(err, enough) {
 			t.Error(err)
 		}
 	}
@@ -399,11 +437,11 @@ func TestTidyOfACausalForestWithoutFlaggedUnitsIsRs(t *testing.T) {
 	b := DefaultBCFOptions()
 	b.NumEffectTrees, b.OverlapCut, b.ExcludeFlagged = 5, 0.1, true
 	for _, v := range floats(t, d["x1"]) {
-		b.PropensityScores = append(b.PropensityScores, 0.3+0.4*v)
+		b.Propensity = append(b.Propensity, 0.3+0.4*v)
 	}
-	model := must(FitBCF(background, firstOf(t, d, len(y)), floats(t, d["treatment"]), y, smallExtended(2), b))(t)
+	model := must(BartMachineBcf(background, firstOf(t, d, len(y)), floats(t, d["treatment"]), y, smallExtended(2), b))(t)
 	defer model.Close()
-	summary := must(model.Summary())(t)
+	summary := must(model.SummaryValues())(t)
 	r.same("forest.num_flagged", summary.Values("num_flagged")...)
 	if slices.Equal(summary.Values("ate_draws"), summary.Values("averaged_ate_draws")) {
 		t.Error("the two averages are the same")
@@ -423,7 +461,7 @@ func TestTidyOfACausalForestWithoutFlaggedUnitsIsRs(t *testing.T) {
 }
 
 func TestBuildInfo(t *testing.T) {
-	if info := must(BuildInfo())(t); len(info) != 5 || info["version"] != EngineVersion() || info["fast_math"] != "false" {
+	if info := must(BartMachineBuildInfo())(t); len(info) != 5 || info["version"] != EngineVersion() || info["fast_math"] != "false" {
 		t.Error(info)
 	}
 }

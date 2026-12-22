@@ -83,7 +83,7 @@ def stata_options(kind, extra_line=None, without=()):
             continue
         if note:
             if extra_line and extra_line in note:
-                words.append(f"timepoints({value})")
+                words.append(f"num_time_points({value})")
             continue
         name, how = stata_name[python]
         if how == "flag":

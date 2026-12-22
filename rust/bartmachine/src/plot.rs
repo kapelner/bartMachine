@@ -4,10 +4,10 @@
 //! use bartmachine::{plot, Options, Table};
 //! # let (x, y) = (vec![0.0; 9], vec![0.0; 9]);
 //! let table = Table::new().numbers("x", &x)?;
-//! let model = Options::new().fit(&table, &y)?;
+//! let model = Options::new().bart_machine(&table, &y)?;
 //! let fitted = model.predict(&table)?;
-//! let intervals = model.credible_intervals(&table, 0.95)?;
-//! let figure = plot::y_vs_yhat(&y, &fitted, Some((&intervals, plot::Intervals::Credible)), 0.95, true)?;
+//! let intervals = model.calc_credible_intervals(&table, 0.95)?;
+//! let figure = plot::plot_y_vs_yhat(&y, &fitted, Some((&intervals, plot::Intervals::Credible)), 0.95, true)?;
 //! std::fs::write("fit.png", figure.png(800, 600, 1.0)?)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -91,7 +91,7 @@ impl Figure {
     }
 }
 
-/// The intervals drawn by [`y_vs_yhat`]
+/// The intervals drawn by [`plot_y_vs_yhat`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intervals {
     Credible,
@@ -129,7 +129,7 @@ pub fn residuals_vs(x: &[f64], residuals: &[f64], against: Against) -> Result<Fi
 }
 
 /// Fitted against actual values, with intervals if given. `in_sample` says in the title whether the rows are those of the training data.
-pub fn y_vs_yhat(y: &[f64], y_hat: &[f64], intervals: Option<(&[Interval], Intervals)>, conf_level: f64, in_sample: bool) -> Result<Figure> {
+pub fn plot_y_vs_yhat(y: &[f64], y_hat: &[f64], intervals: Option<(&[Interval], Intervals)>, conf_level: f64, in_sample: bool) -> Result<Figure> {
     let n = same_length(y.len(), y_hat.len())?;
     let (lower, upper, kind) = match intervals {
         None => (Vec::new(), Vec::new(), 0),
@@ -142,27 +142,27 @@ pub fn y_vs_yhat(y: &[f64], y_hat: &[f64], intervals: Option<(&[Interval], Inter
     Figure::new(|out| unsafe { ffi::bart_plot_y_vs_yhat(y.as_ptr(), y_hat.as_ptr(), pointer(&lower), pointer(&upper), n, kind, conf_level, in_sample.into(), out) })
 }
 
-/// The mean shares of the splits of the `num_plot` most used features, with error bars if there are several models
-pub fn var_importance(inclusion: &ReplicateInclusion, num_plot: usize) -> Result<Figure> {
+/// The mean shares of the splits of the `num_var_plot` most used features, with error bars if there are several models
+pub fn var_importance(inclusion: &ReplicateInclusion, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&inclusion.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let (mean, sd) = (inclusion.mean(), inclusion.sd());
-    let (p, models, shown) = (int("the number of features", names.len())?, int("num_replicates", inclusion.shares.num_rows())?, int("num_plot", num_plot)?);
+    let (p, models, shown) = (int("the number of features", names.len())?, int("num_replicates", inclusion.shares.num_rows())?, int("num_var_plot", num_var_plot)?);
     Figure::new(|out| unsafe { ffi::bart_plot_var_importance(pointers.as_ptr(), mean.as_ptr(), sd.as_ptr(), p, models, shown, out) })
 }
 
-/// The `num_plot` pairs of features that interact most
-pub fn interactions(interactions: &ReplicateInteractions, num_plot: usize) -> Result<Figure> {
+/// The `num_var_plot` pairs of features that interact most
+pub fn interactions(interactions: &ReplicateInteractions, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&interactions.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
-    let (p, models, shown) = (int("the number of features", names.len())?, int("num_replicates", interactions.num_replicates)?, int("num_plot", num_plot)?);
+    let (p, models, shown) = (int("the number of features", names.len())?, int("num_replicates", interactions.num_replicates)?, int("num_var_plot", num_var_plot)?);
     Figure::new(|out| unsafe {
         ffi::bart_plot_interactions(pointers.as_ptr(), interactions.mean.as_slice().as_ptr(), interactions.sd.as_slice().as_ptr(), p, models, shown, out)
     })
 }
 
-/// Partial dependence: `averages` is the result of [`Model::partial_dependence`] for `feature` at `values`.
-pub fn partial_dependence(values: &[f64], averages: &Matrix<f64>, conf_level: f64, feature: &str, classification: bool) -> Result<Figure> {
+/// The figure of [`Model::pd_plot`]
+pub(crate) fn partial_dependence(values: &[f64], averages: &Matrix<f64>, conf_level: f64, feature: &str, classification: bool) -> Result<Figure> {
     let n = same_length(values.len(), averages.num_rows())?;
     let feature = CString::new(feature).map_err(|_| Error::Invalid("a name has a zero byte".into()))?;
     let draws = int("the number of draws", averages.num_columns())?;
@@ -190,12 +190,11 @@ pub fn permutation_test(test: &PermutationTest, classification: bool, num_rows: 
     })
 }
 
-/// Partial dependence of the class probabilities, a panel per class with one scale: `averages` is the result of
-/// [`MulticlassModel::partial_dependence`](crate::MulticlassModel::partial_dependence) for `feature` at `values`, and `class_labels` the model's.
-pub fn multiclass_partial_dependence<S: AsRef<str>>(
+/// The figure of [`MulticlassModel::pd_plot`](crate::MulticlassModel::pd_plot): a panel per class with one scale
+pub(crate) fn multiclass_partial_dependence(
     values: &[f64],
     averages: &NamedArray,
-    class_labels: &[S],
+    class_labels: &[String],
     conf_level: f64,
     feature: &str,
 ) -> Result<Figure> {
@@ -205,8 +204,7 @@ pub fn multiclass_partial_dependence<S: AsRef<str>>(
     let n = same_length(values.len(), rows)?;
     let k = same_length(class_labels.len(), classes)?;
     same_length(averages.values.len(), rows * draws * classes)?;
-    let labels: Vec<String> = class_labels.iter().map(|l| l.as_ref().to_string()).collect();
-    let names = c_names(&labels)?;
+    let names = c_names(class_labels)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let feature = CString::new(feature).map_err(|_| Error::Invalid("a name has a zero byte".into()))?;
     let draws = int("the number of draws", draws)?;
@@ -225,17 +223,17 @@ pub fn multiclass_partial_dependence<S: AsRef<str>>(
     })
 }
 
-/// The average shares over the forests of a multiclass model of the `num_plot` most used features
-pub fn multiclass_var_importance(importance: &MulticlassImportance, num_plot: usize) -> Result<Figure> {
+/// The average shares over the forests of a multiclass model of the `num_var_plot` most used features
+pub fn multiclass_var_importance(importance: &MulticlassImportance, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&importance.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let p = same_length(names.len(), importance.mean.len())?;
-    let shown = int("num_plot", num_plot)?;
+    let shown = int("num_var_plot", num_var_plot)?;
     Figure::new(|out| unsafe { ffi::bart_plot_multiclass_var_importance(pointers.as_ptr(), importance.mean.as_ptr(), p, shown, out) })
 }
 
 /// The multiclass Brier scores of the permuted models and that of the model itself, of
-/// [`Options::multiclass_permutation_test`](crate::Options::multiclass_permutation_test). `title` is, for example, "bartMachine omnibus test for covariate
+/// [`Options::cov_importance_test_multiclass`](crate::Options::cov_importance_test_multiclass). `title` is, for example, "bartMachine omnibus test for covariate
 /// importance (multiclass)".
 pub fn multiclass_permutation_test(test: &PermutationTest, title: &str) -> Result<Figure> {
     let title = CString::new(title).map_err(|_| Error::Invalid("the title has a zero byte".into()))?;
@@ -243,8 +241,8 @@ pub fn multiclass_permutation_test(test: &PermutationTest, title: &str) -> Resul
     Figure::new(|out| unsafe { ffi::bart_plot_multiclass_permutation_test(test.fit, test.permuted_fits.as_ptr(), n, test.p_value, title.as_ptr(), out) })
 }
 
-/// The local and the global procedures of a variable selection, for the `num_plot` most used features
-pub fn variable_selection(selected: &SelectedVariables, num_plot: usize) -> Result<Figure> {
+/// The local and the global procedures of a variable selection, for the `num_var_plot` most used features
+pub fn variable_selection(selected: &SelectedVariables, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&selected.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let p = names.len();
@@ -255,7 +253,7 @@ pub fn variable_selection(selected: &SelectedVariables, num_plot: usize) -> Resu
         return invalid("the parts of the selection have different lengths");
     }
     let chosen: Vec<i32> = [&selected.local, &selected.global_max, &selected.global_se].iter().flat_map(|rule| rule.iter().map(|&c| i32::from(c))).collect();
-    let (p, shown) = (int("the number of features", p)?, int("num_plot", num_plot)?);
+    let (p, shown) = (int("the number of features", p)?, int("num_var_plot", num_var_plot)?);
     Figure::new(|out| unsafe {
         ffi::bart_plot_variable_selection(
             pointers.as_ptr(),
@@ -292,23 +290,38 @@ pub fn png_of(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The figures of [`Model::plot_convergence_diagnostics`], by the names of R's argument `plots`; `None` for one that was not asked for
+#[derive(Debug, Default)]
+pub struct ConvergencePlots {
+    /// sigma^2 by iteration, with the burn-in; `None` for a classification, which has none
+    pub sigsqs: Option<Figure>,
+    /// The share of the trees whose proposal was accepted, by iteration and chain
+    pub mh_acceptance: Option<Figure>,
+    /// The numbers of nodes of the trees by draw
+    pub num_nodes: Option<Figure>,
+    /// The depths of the trees by draw
+    pub tree_depths: Option<Figure>,
+}
+
 /// The plots of a model. Those of the sampler's record need a model that was built in this program, not loaded.
 impl Model {
-    /// sigma^2 by iteration, with the burn-in (regression)
-    pub fn plot_sigsqs(&self) -> Result<Figure> {
-        Figure::new(|out| unsafe { ffi::bart_plot_sigsqs(self.raw(), out) })
-    }
-    /// The share of the trees whose proposal was accepted, by iteration and chain
-    pub fn plot_acceptance(&self) -> Result<Figure> {
-        Figure::new(|out| unsafe { ffi::bart_plot_acceptance(self.raw(), out) })
-    }
-    /// The numbers of nodes of the trees by draw
-    pub fn plot_tree_num_nodes(&self) -> Result<Figure> {
-        Figure::new(|out| unsafe { ffi::bart_plot_tree_num_nodes(self.raw(), out) })
-    }
-    /// The depths of the trees by draw
-    pub fn plot_tree_depths(&self) -> Result<Figure> {
-        Figure::new(|out| unsafe { ffi::bart_plot_tree_depths(self.raw(), out) })
+    /// The plots of R's `plot_convergence_diagnostics()`: those of `plots`, by R's names `sigsqs`, `mh_acceptance`, `num_nodes` and `tree_depths`, or all four if
+    /// it is empty. The first two need the record of the sampler, which a loaded model does not have: asking for them is an error, so name the other two for such
+    /// a model.
+    pub fn plot_convergence_diagnostics(&self, plots: &[&str]) -> Result<ConvergencePlots> {
+        let plots = if plots.is_empty() { &["sigsqs", "mh_acceptance", "num_nodes", "tree_depths"] } else { plots };
+        let mut out = ConvergencePlots::default();
+        for &name in plots {
+            match name {
+                "sigsqs" if self.is_classification() => {}
+                "sigsqs" => out.sigsqs = Some(Figure::new(|f| unsafe { ffi::bart_plot_sigsqs(self.raw(), f) })?),
+                "mh_acceptance" => out.mh_acceptance = Some(Figure::new(|f| unsafe { ffi::bart_plot_acceptance(self.raw(), f) })?),
+                "num_nodes" => out.num_nodes = Some(Figure::new(|f| unsafe { ffi::bart_plot_tree_num_nodes(self.raw(), f) })?),
+                "tree_depths" => out.tree_depths = Some(Figure::new(|f| unsafe { ffi::bart_plot_tree_depths(self.raw(), f) })?),
+                _ => return invalid(format!("there is no plot {name:?}; the plots are sigsqs, mh_acceptance, num_nodes, tree_depths")),
+            }
+        }
+        Ok(out)
     }
     /// The histogram of the draws of sigma^2, or of sigma, with a credible interval (regression)
     pub fn plot_sigsq_histogram(&self, conf_level: f64, sigma: bool) -> Result<Figure> {

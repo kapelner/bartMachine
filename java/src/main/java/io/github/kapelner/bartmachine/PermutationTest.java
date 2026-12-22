@@ -1,7 +1,7 @@
 package io.github.kapelner.bartmachine;
 
 /**
- * The result of {@link Bart#permutationTest}.
+ * The result of {@link Bart#covImportanceTest}.
  *
  * @param fit how well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified; with
  *     three or more classes the multiclass Brier score

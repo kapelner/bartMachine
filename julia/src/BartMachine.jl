@@ -4,12 +4,12 @@ predictions with intervals, the importance of variables and more. A thin layer o
 
 ```julia
 using BartMachine
-model = fit(BartModel, X, y; seed = 1, num_chains = 4)   # X: any table, or a matrix
+model = bart_machine(X, y; seed = 1, num_chains = 4)   # X: any table, or a matrix
 predict(model, X_new)
-prediction_intervals(model, X_new)
+calc_prediction_intervals(model, X_new)
 ```
 
-See the manual, or `?fit`, `?BartModel`.
+The functions have the names of R's. See the manual, or `?bart_machine`, `?BartModel`.
 """
 module BartMachine
 
@@ -18,24 +18,26 @@ using StatsAPI: StatsAPI, fit, predict
 using Tables: Tables
 import bartmachine_jll
 
-export engine_sum, engine_mean, regression_errors, classification_errors
-export BartModel, StopFlag, fit, predict, summary_text, num_rows, average_prediction, replicates, fit_array, predict_classes, posterior, credible_intervals, prediction_intervals, partial_dependence
-export sigsqs, split_counts, inclusion_proportions, split_probabilities, split_concentrations, interaction_counts, convergence
-export feature_names, training_columns, num_trees, num_samples, num_features, is_classification, class_names, set_classes!, engine_version
-export default_options, cross_validate, fit_cv, permutation_test, select_variables, select_variables_cv, bytes, request!, reset!
-export replicate_inclusion, replicate_interactions, rmse_by_num_trees, tree_shapes, num_iterations, num_chains, num_burn_in, sigsq_record, acceptance_record
-export Figure, png_bytes, pixels, description, shapiro_wilk, plot_residuals_qq, plot_residuals, plot_y_vs_yhat, plot_sigsqs, plot_acceptance, plot_tree_num_nodes
-export plot_tree_depths, plot_sigsq_histogram, plot_var_importance, plot_interactions, plot_partial_dependence, plot_rmse_by_num_trees
-export plot_permutation_test, plot_variable_selection
-export BartWrapperModel, fit_causal, fit_survival, fit_competing_risks, fit_recurrent, fit_hurdle, default_wrapper_options, model_summary, fit_results
-export BartMulticlassModel, default_multiclass_options, multiclass_method, class_order, reference_class, class_probabilities, classification_errors, covariances
-export var_importance
-export ConvergenceDiagnostics, convergence_diagnostics, leaves, same_leaf, projection_weights, node_table, model_matrix, ols_residuals
-export permutation_stop_after, linearity_test
-export BartExtendedModel, fit_extended, fit_ordinal, extended_predictions, linear_part, cutpoints, aft_survival, tree_model, linear_covariates
-export random_intercepts, is_censored, is_heteroskedastic, BartBcfModel, fit_bcf, default_bcf_options, num_effect_trees, estimated_propensity
-export causal_effects, event_curves, hazard_ratio, recurrent_events, hurdle_predictions, kind, kind_of, load_model, roles, use_missing_data, event_level
-export check_assumption_homoskedasticity, check_assumption_independence, check_assumption_error_normality, summary_values, tidy, glance, augment, build_info
+# R's functions, by R's names
+export bart_machine, bart_machine_multiclass, bart_machine_extended, bart_machine_ordinal, bart_machine_cv, bart_machine_arr, predict_bart_machine_arr
+export bart_machine_causal, bart_machine_survival, bart_machine_competing_risks, bart_machine_recurrent, bart_machine_hurdle, bart_machine_bcf
+export k_fold_cv, var_selection_by_permute, var_selection_by_permute_cv, cov_importance_test, linearity_test, investigate_var_importance, interaction_investigator
+export rmse_by_num_trees, dummify_data, predict, predict_class, bart_predict_for_test_data, bart_machine_get_posterior, bart_machine_get_sd_posterior
+export calc_credible_intervals, calc_prediction_intervals, pd_plot, plot_convergence_diagnostics, plot_y_vs_yhat, get_sigsqs, get_var_counts_over_chain
+export get_var_props_over_chain, get_linear_part, get_cutpoints, bart_machine_aft_survival, bart_machine_hazard_ratio, bcf_effects, extract_raw_node_data
+export node_prediction_training_data_indices, get_projection_weights, bart_machine_convergence_diagnostics, check_assumption_homoskedasticity
+export check_assumption_independence, check_assumption_error_normality, summary_values, tidy, glance, augment, bart_machine_build_info, bart_machine_save, bart_machine_load
+# The models, their options and what they are
+export BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, BartBcfModel, StopFlag, request!, reset!, fit
+export default_options, default_multiclass_options, default_wrapper_options, default_bcf_options, engine_version
+export feature_names, training_columns, num_rows, num_trees, num_samples, num_features, num_iterations, num_chains, num_burn_in, is_classification, class_names, set_classes!
+export kind, kind_of, bytes, roles, use_missing_data, event_level, multiclass_method, class_order, reference_class, covariances, tree_model, linear_covariates
+export random_intercepts, is_censored, is_heteroskedastic, num_effect_trees, estimated_propensity, fit_results, extended_predictions, class_probabilities
+# What R has no function for
+export engine_sum, engine_mean, regression_errors, classification_errors, replicates, split_probabilities, split_concentrations, interaction_counts, convergence
+export tree_shapes, sigsq_record, acceptance_record, ConvergenceDiagnostics, leaves, ols_residuals, permutation_stop_after, shapiro_wilk
+export Figure, png_bytes, pixels, description, plot_residuals_qq, plot_residuals, plot_sigsq_histogram, plot_var_importance, plot_interactions
+export plot_rmse_by_num_trees, plot_permutation_test, plot_variable_selection
 
 include("library.jl")
 include("data.jl")

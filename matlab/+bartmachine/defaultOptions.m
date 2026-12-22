@@ -1,8 +1,8 @@
 function options = defaultOptions()
 %bartmachine.defaultOptions The options of a model and their defaults, as the engine has them.
-%   options = bartmachine.defaultOptions() is a struct with a field per option; [] means that the option is not set. bartmachine.fit explains them.
+%   options = bartmachine.defaultOptions() is a struct with a field per option; [] means that the option is not set. bartmachine.bartMachine explains them.
 %
-%   See also bartmachine.fit.
+%   See also bartmachine.bartMachine.
 given = bartmachine.internal.bartmex('defaults');
 names = fieldnames(given);
 shown = bartmachine.internal.pascalNames(names);

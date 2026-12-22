@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine;
 
-/** The result of Bart::selectVariablesCv(), R's var_selection_by_permute_cv(). */
+/** The result of Bart::varSelectionByPermuteCv(), R's var_selection_by_permute_cv(). */
 final class VariableSelectionCv
 {
     /** The rules, in the order of the columns of $errorByMethod */

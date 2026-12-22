@@ -6,6 +6,7 @@ namespace Kapelner\BartMachine\Tests;
 
 use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\ClosedModelException;
+use Kapelner\BartMachine\CountType;
 use Kapelner\BartMachine\CrossValidation;
 use Kapelner\BartMachine\CvFit;
 use Kapelner\BartMachine\CvOptions;
@@ -88,14 +89,14 @@ final class StudiesTest extends TestCase
     {
         $best = $r->options;
         $text = self::printed(static function () use ($r, $cv, &$best): void {
-            $s = Bart::fitCv($r->data, $r->response, $r->options, $cv, 2, verbose: true)->cvStats;
+            $s = Bart::bartMachineCV($r->data, $r->response, $r->options, $cv, 2, verbose: true)->cvStats;
             $cuts = $s['num_cuts'][0];
             $best = $best->with(numTrees: (int) $s['num_trees'][0], k: $s['k'][0], alpha: $s['alpha'][0], numCuts: is_nan($cuts) ? 0 : (int) $cuts);
             if (!$r->response->isClassification()) {
                 $best = $best->with(nu: $s['nu'][0], q: $s['q'][0]);
             }
         })[0];
-        $fit = self::printed(static fn () => Model::fit($r->data, $r->response, $best, 2, verbose: true))[0];
+        $fit = self::printed(static fn () => Bart::bartMachine($r->data, $r->response, $best, 2, verbose: true))[0];
         self::assertStringEndsWith($fit, $text);
         self::sameText($name, substr($text, 0, -strlen($fit)));
     }
@@ -176,7 +177,7 @@ final class StudiesTest extends TestCase
     /** @return array<string, mixed> arguments of CvOptions */
     private static function grid(bool $regression): array
     {
-        return ['numTreesCvs' => [5, 10], 'kCvs' => [2, 3], 'nuQCvs' => $regression ? [[3, 0.9], [10, 0.75]] : null, 'numFolds' => 3];
+        return ['numTreesCvs' => [5, 10], 'kCvs' => [2, 3], 'nuQCvs' => $regression ? [[3, 0.9], [10, 0.75]] : null, 'kFolds' => 3];
     }
 
     private const MORE = ['alphaCvs' => [0.95, 0.5], 'numCutsCvs' => [0, 20]];
@@ -195,7 +196,7 @@ final class StudiesTest extends TestCase
         $first = self::first($r, 9);
 
         foreach ([1, 3] as $threads) {
-            $cv = Bart::crossValidate($r->data, $r->response, $r->options, ['k' => [2]], 5, $threads);
+            $cv = Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], 5, $threads);
             $this->all('k_fold.', self::kFold($cv));
             self::assertSame(0, $cv->best);
             self::assertSame($regression ? $cv->rmse : $cv->brierScore, $cv->oosError);
@@ -203,14 +204,15 @@ final class StudiesTest extends TestCase
             self::assertSame($regression, $cv->confusionMatrix === null);
             self::assertSame(!$regression, $cv->l1Err === null && $cv->rmse === null);
         }
-        $oneChain = Bart::crossValidate($r->data, $r->response, $r->options->with(numChains: 0), ['k' => [2]], 5, 2);
+        $oneChain = Bart::kFoldCv($r->data, $r->response, $r->options->with(numChains: 0), ['k' => [2]], 5, 2);
         $this->all('k_fold_one_chain.', self::kFold($oneChain));
-        $given = Bart::crossValidate($r->data, $r->response, $r->options, ['k' => [2]], $oneChain->folds, 2, loss: 'misclassification');
+        $given = Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], numThreads: 2, lossFunction: 'misclassification',
+            foldsVec: $oneChain->folds);
         self::assertSame($this->expected['k_fold.y_hat'], self::flat($given->predictions));
         if (!$regression) {
             self::assertEqualsWithDelta($given->misclassificationError[0], $given->oosError[0], 5e-4);
             self::assertSame(['1', '0'], $given->confusionMatrix[0]->classes);
-            $log = Bart::crossValidate($r->data, $r->response, $r->options, ['k' => [1, 2, 5]], 5, 2, loss: 'log', probRule: 0.7);
+            $log = Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [1, 2, 5]], 5, 2, lossFunction: 'log', probRuleClass: 0.7);
             self::assertSame($log->logLoss, $log->oosError);
             self::assertCount(3, $log->confusionMatrix);
             self::assertSame(min($log->logLoss), $log->logLoss[$log->best]);
@@ -219,14 +221,14 @@ final class StudiesTest extends TestCase
         $grid = self::grid($regression);
         $cases = [
             'cv' => $grid,
-            'cv_more' => [...$grid, ...self::MORE, 'cvChainShare' => 0.5, 'loss' => $regression ? 'brier' : 'log'],
+            'cv_more' => [...$grid, ...self::MORE, 'cvChainShare' => 0.5, 'lossFunction' => $regression ? 'brier' : 'log'],
             'random' => [...$grid, 'search' => 'random', 'searchBudget' => 6],
             'halving' => [...$grid, 'search' => 'halving', 'searchBudget' => 6],
             'bayesopt' => [...$grid, 'search' => 'bayesopt', 'searchBudget' => 6],
         ];
         foreach ($cases as $name => $settings) {
             $shares = [];
-            $fit = Model::fitCv($r->data, $r->response, $r->options, new CvOptions(...$settings), 2, static function (float $share) use (&$shares): void {
+            $fit = Bart::bartMachineCV($r->data, $r->response, $r->options, new CvOptions(...$settings), 2, static function (float $share) use (&$shares): void {
                 $shares[] = $share;
             });
             $this->all("$name.", self::ofFit($fit, $fit->model->predict($first, 2)));
@@ -240,46 +242,46 @@ final class StudiesTest extends TestCase
         }
 
         $settings = ['numReplicates' => 2, 'numPermutations' => 39, 'numTrees' => 10, 'numTreesFinal' => 10, 'numThreads' => 2];
-        $selection = Bart::selectVariablesCv($r->data, $r->response, $r->options, 3, ...$settings);
+        $selection = Bart::varSelectionByPermuteCv($r->data, $r->response, $r->options, 3, ...$settings);
         $this->same('selection.error_by_method', self::flat($selection->errorByMethod));
         $this->same('selection.best_method', [(float) array_search($selection->bestMethod, ['local', 'global_max', 'global_se'], true)]);
         $this->same('selection.important_vars_cv',
             array_map(static fn (string $v): float => (float) array_search($v, $selection->featureNames, true), $selection->importantVars));
         self::assertEqualsCanonicalizing($selection->chosen[$selection->bestMethod], $selection->importantVars);
         self::assertSameSize($selection->featureNames, $selection->inclusion);
-        $again = Bart::selectVariablesCv($r->data, $r->response, $r->options, $selection->folds, ...$settings);
+        $again = Bart::varSelectionByPermuteCv($r->data, $r->response, $r->options, ...$settings, foldsVec: $selection->folds);
         self::assertSame($selection->errorByMethod->toArray(), $again->errorByMethod->toArray());
 
         $model = $r->fit(2);
-        $counts = $model->splitCounts(countTrees: true);
+        $counts = $model->getVarCountsOverChain(CountType::Trees);
         $this->same('tree_counts', array_map(floatval(...), array_merge(...array_map(static fn (int $j): array => array_column($counts, $j),
             array_keys($counts[0])))));
-        $this->same('tree_shares', $model->inclusionProportions(countTrees: true));
-        $this->same('split_shares', $model->inclusionProportions());
+        $this->same('tree_shares', $model->getVarPropsOverChain(CountType::Trees));
+        $this->same('split_shares', $model->getVarPropsOverChain());
         $this->same('split_probs', $model->splitProbabilities());
         self::assertSame($model->featureNames, array_keys($model->splitProbabilities()));
         $this->same('split_concentrations', self::flat($model->splitConcentrations()));
         $y = $r->response->values;
         if ($regression) {
-            $weights = self::flat($model->scaledProjectionWeights($r->data, $y, $first, 2));
+            $weights = self::flat($model->getProjectionWeights($r->data, $y, $first, 2));
             self::assertSameSize($this->expected['scaled_weights'], $weights);
             foreach ($this->expected['scaled_weights'] as $i => $w) {
                 self::assertEqualsWithDelta($w, $weights[$i], 1e-10 * abs($w));
             }
             $this->compared['scaled_weights'] = true;
-            self::assertSame($r->data->rows, $model->scaledProjectionWeights($r->data, $y)->rows);
-            self::refused('3 values', static fn () => $model->scaledProjectionWeights($r->data, [1, 2, 3], $first));
+            self::assertSame($r->data->rows, $model->getProjectionWeights($r->data, $y)->rows);
+            self::refused('3 values', static fn () => $model->getProjectionWeights($r->data, [1, 2, 3], $first));
         } else {
-            self::refused('regression', static fn () => $model->scaledProjectionWeights($r->data, $y, $first));
+            self::refused('regression', static fn () => $model->getProjectionWeights($r->data, $y, $first));
         }
 
         $three = DataTable::fromColumns(['x1' => array_slice(Reference::numbers($r->raw['x1']), 0, 3),
             'x2' => array_slice(Reference::numbers($r->raw['x2']), 0, 3), 'extra' => [1, 2, 3], 'group' => ['violet', 'blue', 'red']]);
         $calls = [
             static fn () => $model->predict($three, verbose: true),
-            static fn () => $model->posterior($three, verbose: true),
-            static fn () => $model->credibleIntervals($three, verbose: true),
-            $regression ? static fn () => $model->predictionIntervals($three, verbose: true) : static fn () => $model->classify($three, verbose: true),
+            static fn () => $model->bartMachineGetPosterior($three, verbose: true),
+            static fn () => $model->calcCredibleIntervals($three, verbose: true),
+            $regression ? static fn () => $model->calcPredictionIntervals($three, verbose: true) : static fn () => $model->predictClass($three, verbose: true),
         ];
         foreach ($calls as $call) {
             [$output, $warnings] = self::printed($call);
@@ -293,8 +295,8 @@ final class StudiesTest extends TestCase
         $loaded = Model::fromBytes($model->toBytes());
         self::refused('loaded', static fn () => $loaded->splitProbabilities());
         self::refused('loaded', static fn () => $loaded->splitConcentrations());
-        self::assertSame($counts, $loaded->splitCounts(true));
-        $plain = Model::fit($r->data, $r->response, $r->options->with(sparse: false), 2);
+        self::assertSame($counts, $loaded->getVarCountsOverChain(CountType::Trees));
+        $plain = Bart::bartMachine($r->data, $r->response, $r->options->with(sparse: false), 2);
         self::refused('sparse', static fn () => $plain->splitProbabilities());
         $this->nothingLeft();
     }
@@ -304,40 +306,40 @@ final class StudiesTest extends TestCase
     {
         $r = new Reference($kind);
         $regression = $kind === 'regression';
-        [$output, $warnings] = self::printed(static fn () => Model::fit($r->data, $r->response, $r->options, 2, verbose: true));
+        [$output, $warnings] = self::printed(static fn () => Bart::bartMachine($r->data, $r->response, $r->options, 2, verbose: true));
         self::sameText("$kind.fit", $output);
         self::assertSame([], $warnings);
         $all = $r->options->with(numTrees: 7, dispersedStarts: true, thin: 2, numCuts: 20, sigSqEst: $regression ? 2.0 : null);
-        self::sameText("$kind.fit_all", self::printed(static fn () => Bart::fit($r->data, $r->response, $all, 2, verbose: true))[0]);
+        self::sameText("$kind.fit_all", self::printed(static fn () => Bart::bartMachine($r->data, $r->response, $all, 2, verbose: true))[0]);
         $grid = self::grid($regression);
         self::cvText($r, new CvOptions(...$grid), "$kind.cv");
         $random = new CvOptions(...$grid, ...self::MORE, search: 'random', searchBudget: 3);
         self::cvText($r, $random, "$kind.cv_random");
         self::assertSame(['', []], self::printed(static function () use ($r, $grid): void {
-            Model::fit($r->data, $r->response, $r->options, 2);
-            Model::fitCv($r->data, $r->response, $r->options, new CvOptions(...$grid), 2);
+            Bart::bartMachine($r->data, $r->response, $r->options, 2);
+            Bart::bartMachineCV($r->data, $r->response, $r->options, new CvOptions(...$grid), 2);
         }));
         if ($regression) {
             $y = array_slice($r->response->values, 0, 4);
-            self::sameText('few_rows.fit', self::printed(static fn () => Model::fit(self::first($r, 4), $y, $r->options->with(numTrees: 5), 2, verbose: true))[0]);
-            $integers = self::printed(static fn () => Model::fit($r->data, range(1, $r->data->rows), $r->options, 2, verbose: true))[0];
+            self::sameText('few_rows.fit', self::printed(static fn () => Bart::bartMachine(self::first($r, 4), $y, $r->options->with(numTrees: 5), 2, verbose: true))[0]);
+            $integers = self::printed(static fn () => Bart::bartMachine($r->data, range(1, $r->data->rows), $r->options, 2, verbose: true))[0];
             self::assertStringContainsString('The response y is integer', $integers);
             foreach (['permutations.10_0.05' => [10, 0.05], 'permutations.100_0.001' => [100, 0.001]] as $name => [$permutations, $alpha]) {
-                $warnings = self::printed(static fn () => Bart::selectVariables($r->data, $r->response, $r->options, 1, $permutations, 5, $alpha, 2,
+                $warnings = self::printed(static fn () => Bart::varSelectionByPermute($r->data, $r->response, $r->options, 1, $permutations, 5, $alpha, 2,
                     verbose: true))[1];
                 self::assertCount(1, $warnings);
                 self::sameText($name, $warnings[0]);
             }
-            $warnings = self::printed(static fn () => Bart::selectVariablesCv($r->data, $r->response, $r->options, 2, 1, 5, 5, 0.0, 5, 0.5, 2, verbose: true))[1];
+            $warnings = self::printed(static fn () => Bart::varSelectionByPermuteCv($r->data, $r->response, $r->options, 2, 1, 5, 5, 0.0, 5, 0.5, 2, verbose: true))[1];
             self::assertCount(1, $warnings);
             self::sameText('permutations.5_0', $warnings[0]);
-            self::assertSame(['', []], self::printed(static fn () => Bart::selectVariables($r->data, $r->response, $r->options, 1, 10, 5, 0.05, 2)));
+            self::assertSame(['', []], self::printed(static fn () => Bart::varSelectionByPermute($r->data, $r->response, $r->options, 1, 10, 5, 0.05, 2)));
             self::assertSame(['', []],
-                self::printed(static fn () => Bart::selectVariables($r->data, $r->response, $r->options, 1, 19, 5, 0.05, 2, verbose: true)));
+                self::printed(static fn () => Bart::varSelectionByPermute($r->data, $r->response, $r->options, 1, 19, 5, 0.05, 2, verbose: true)));
         } else {
             $named = Response::classes(array_map(static fn (float $v): string => $v === 1.0 ? 'yes' : 'no', $r->response->values));
             self::assertStringContainsString('where "yes" is considered the target level',
-                self::printed(static fn () => Model::fit($r->data, $named, $r->options, 2, verbose: true))[0]);
+                self::printed(static fn () => Bart::bartMachine($r->data, $named, $r->options, 2, verbose: true))[0]);
         }
     }
 
@@ -358,75 +360,74 @@ final class StudiesTest extends TestCase
     {
         $this->expect('multiclass');
         [$y, $options, $data, $first] = self::multiclass();
-        $methods = ['sequential' => new MulticlassOptions(method: 'sequential', classOrder: ['lo', 'mid', 'hi']),
-            'probit_independent' => new MulticlassOptions(), 'probit' => new MulticlassOptions(method: 'probit', referenceClass: 'lo')];
+        $methods = ['sequential' => new MulticlassOptions(multiclassMethod: 'sequential', classOrder: ['lo', 'mid', 'hi']),
+            'probit_independent' => new MulticlassOptions(), 'probit' => new MulticlassOptions(multiclassMethod: 'probit', referenceClass: 'lo')];
         foreach ($methods as $method => $multiclassOptions) {
-            $model = MulticlassModel::fit($data, $y, $options, $multiclassOptions, 2);
-            $d = $model->convergenceDiagnostics($data, numRows: 4, numThreads: 2);
+            $model = Bart::bartMachineMulticlass($data, $y, $options, $multiclassOptions, 2);
+            $d = $model->bartMachineConvergenceDiagnostics($data, numRows: 4, numThreads: 2);
             $this->all("convergence_$method.", static fn (string $name): array => $name === 'row'
                 ? array_map(static fn (float $v): float => $v + 1, $d->values->values($name)) : $d->values->values($name));
             self::sameText("multiclass.convergence_$method", $d->text);
             self::assertSameSize($d->values->values('rhat'), $d->values->values('class'));
-            self::assertNotContains(4.0, $model->convergenceDiagnostics()->values->values('quantity'));
-            self::assertSame(['', []], self::printed(static fn () => $model->probabilities($data, 2, verbose: true)));
+            self::assertNotContains(4.0, $model->bartMachineConvergenceDiagnostics()->values->values('quantity'));
+            self::assertSame(['', []], self::printed(static fn () => $model->predict($data, 2, verbose: true)));
             $loaded = MulticlassModel::fromBytes($model->toBytes());
-            self::refused('no record', static fn () => $loaded->convergenceDiagnostics($data));
+            self::refused('no record', static fn () => $loaded->bartMachineConvergenceDiagnostics($data));
         }
-        $cv = new CvOptions(numTreesCvs: [5, 10], kCvs: [1, 2], numFolds: 3);
+        $cv = new CvOptions(numTreesCvs: [5, 10], kCvs: [1, 2], kFolds: 3);
         foreach ([1, 3] as $threads) {
-            $fit = Bart::fitCv($data, Response::classes($y), $options, $cv, $threads);
+            $fit = Bart::bartMachineCV($data, Response::classes($y), $options, $cv, $threads);
             self::assertInstanceOf(MulticlassModel::class, $fit->model);
-            $this->all('cv.', self::ofFit($fit, self::flat($fit->model->probabilities($first))));
+            $this->all('cv.', self::ofFit($fit, self::flat($fit->model->predict($first))));
             self::assertNull($fit->cvTrials);
         }
         $this->nothingLeft();
-        $chosen = self::printed(static fn () => Bart::fit($data, Response::classes($y), $options, 2, verbose: true))[0];
+        $chosen = self::printed(static fn () => Bart::bartMachine($data, Response::classes($y), $options, 2, verbose: true))[0];
         self::sameText('multiclass.fit', $chosen);
-        $text = self::printed(static fn () => MulticlassModel::fitCv($data, $y, $options, null, $cv, 2, verbose: true))[0];
+        $text = self::printed(static fn () => Bart::bartMachineMulticlassCV($data, $y, $options, null, $cv, 2, verbose: true))[0];
         self::assertStringEndsWith($chosen, $text);
         self::sameText('multiclass.cv', substr($text, 0, -strlen($chosen)));
         $extra = DataTable::fromColumns(['x1' => [0], 'x2' => [0], 'g' => ['zebra'], 'extra' => [0]]);
         $model = $fit->model;
-        foreach (['probabilities', 'probabilityDraws', 'credibleIntervals', 'classify'] as $method) {
+        foreach (['predict', 'bartMachineGetPosterior', 'calcCredibleIntervals', 'predictClass'] as $method) {
             self::assertStringContainsString('extra, g_zebra', self::printed(static fn () => $model->$method($extra, verbose: true))[1][0]);
         }
-        self::refused('grid', static fn () => Bart::fitCv($data, Response::classes($y), $options, new CvOptions(search: 'random')));
-        self::refused('3 classes', static fn () => Model::fitCv($data, Response::classes($y), $options, $cv));
-        self::refused('3 classes', static fn () => Bart::crossValidate($data, Response::classes($y), $options, ['k' => [2]], 3));
+        self::refused('grid', static fn () => Bart::bartMachineCV($data, Response::classes($y), $options, new CvOptions(search: 'random')));
+        self::refused('3 classes', static fn () => Bart::kFoldCv($data, Response::classes($y), $options, ['k' => [2]], 3));
     }
 
     public function testWrappersWarnOfNewData(): void
     {
         $extra = DataTable::fromColumns(['x1' => [0], 'x2' => [0], 'g' => ['zebra'], 'extra' => [0]]);
-        $of = static fn (string $kind): WrapperModel => WrapperModel::load(self::directory('wrappers') . "/$kind.bart");
+        $of = static fn (string $kind): WrapperModel => Bart::bartMachineLoad(self::directory('wrappers') . "/$kind.bart");
         $calls = [
-            static fn () => $of('hurdle')->hurdle($extra, seed: 1, verbose: true),
-            static fn () => $of('survival')->eventCurves($extra, verbose: true),
-            static fn () => $of('causal')->causalEffects($extra, verbose: true),
-            static fn () => $of('recurrent')->recurrent($extra, [[]], [1], verbose: true),
+            static fn () => $of('hurdle')->predictHurdle($extra, seed: 1, verbose: true),
+            static fn () => $of('survival')->predictSurvival($extra, verbose: true),
+            static fn () => $of('causal')->predictCausal($extra, verbose: true),
+            static fn () => $of('recurrent')->predictRecurrent($extra, [[]], [1], verbose: true),
         ];
         foreach ($calls as $call) {
             self::assertStringContainsString('extra, g_zebra', self::printed($call)[1][0]);
         }
-        self::assertCount(2, self::printed(static fn () => $of('survival')->hazardRatio($extra, $extra, verbose: true))[1]);
-        self::assertSame(['', []], self::printed(static fn () => $of('hurdle')->hurdle($extra, seed: 1)));
+        self::assertCount(2, self::printed(static fn () => $of('survival')->bartMachineHazardRatio($extra, $extra, verbose: true))[1]);
+        self::assertSame(['', []], self::printed(static fn () => $of('hurdle')->predictHurdle($extra, seed: 1)));
     }
 
     public function testRefusalsAndStopping(): void
     {
         $r = new Reference('regression');
         $c = new Reference('classification');
-        $fit = static fn (CvOptions $cv, mixed ...$more): CvFit => Bart::fitCv($r->data, $r->response, $r->options, $cv, ...$more);
+        $fit = static fn (CvOptions $cv, mixed ...$more): CvFit => Bart::bartMachineCV($r->data, $r->response, $r->options, $cv, ...$more);
         self::refused('search_budget', static fn () => $fit(new CvOptions(searchBudget: 3)));
-        self::refused('num_folds', static fn () => $fit(new CvOptions(numFolds: 1)));
+        self::refused('num_folds', static fn () => $fit(new CvOptions(kFolds: 1)));
         self::refused('k_cvs', static fn () => $fit(new CvOptions(kCvs: [])));
-        self::refused('regression only', static fn () => Bart::fitCv($c->data, $c->response, $c->options, new CvOptions(nuQCvs: [[3, 0.9]])));
-        self::refused('one fold per row', static fn () => $fit(new CvOptions(folds: [0, 1])));
+        self::refused('regression only', static fn () => Bart::bartMachineCV($c->data, $c->response, $c->options, new CvOptions(nuQCvs: [[3, 0.9]])));
+        self::refused('one fold per row', static fn () => $fit(new CvOptions(foldsVec: [0, 1])));
         self::refused('pairs', static fn () => new CvOptions(nuQCvs: [[3]]));
-        self::refused('loss must be', static fn () => new CvOptions(loss: 'rmse'));
+        self::refused('lossFunction must be', static fn () => new CvOptions(lossFunction: 'rmse'));
         self::refused('search must be', static fn () => new CvOptions(search: 'all'));
-        self::refused('loss must be', static fn () => Bart::crossValidate($r->data, $r->response, $r->options, ['k' => [2]], loss: 'rmse'));
-        self::refused('num_folds', static fn () => Bart::selectVariablesCv($r->data, $r->response, $r->options, 1));
+        self::refused('lossFunction must be', static fn () => Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], lossFunction: 'rmse'));
+        self::refused('num_folds', static fn () => Bart::varSelectionByPermuteCv($r->data, $r->response, $r->options, 1));
         $small = new CvOptions(...self::grid(true));
         $shares = [];
         $progress = static function (float $share) use (&$shares): bool {
@@ -436,21 +437,21 @@ final class StudiesTest extends TestCase
         self::refused('interrupted', static fn () => $fit($small, 1, $progress), InterruptedException::class);
         self::assertNotEmpty($shares);
         self::assertLessThan(1, end($shares));
-        self::refused('interrupted', static fn () => Bart::selectVariablesCv($r->data, $r->response, $r->options, progress: static fn () => false),
+        self::refused('interrupted', static fn () => Bart::varSelectionByPermuteCv($r->data, $r->response, $r->options, progress: static fn () => false),
             InterruptedException::class);
         [$y, $options, $data] = self::multiclass();
-        self::refused('interrupted', static fn () => MulticlassModel::fitCv($data, $y, $options, progress: static fn () => false), InterruptedException::class);
+        self::refused('interrupted', static fn () => Bart::bartMachineMulticlassCV($data, $y, $options, progress: static fn () => false), InterruptedException::class);
         // an error handler that throws does not lose the engine's table or results
         set_error_handler(static fn (int $level, string $message): bool => throw new \ErrorException($message), E_USER_WARNING);
         try {
-            self::refused('no variable can be selected', static fn () => Bart::selectVariables($r->data, $r->response, $r->options, 1, 10, 5, 0.05, 1,
+            self::refused('no variable can be selected', static fn () => Bart::varSelectionByPermute($r->data, $r->response, $r->options, 1, 10, 5, 0.05, 1,
                 verbose: true), \ErrorException::class);
         } finally {
             restore_error_handler();
         }
         // the folds that a cross-validation drew, given
         $drawn = $fit($small, 2);
-        $given = $fit(new CvOptions(...[...self::grid(true), 'folds' => $drawn->folds]), 2);
+        $given = $fit(new CvOptions(...[...self::grid(true), 'foldsVec' => $drawn->folds]), 2);
         self::assertSame($drawn->folds, $given->folds);
         self::assertSame($drawn->cvStats['oos_error'], $given->cvStats['oos_error']);
         $closed = $r->fit(1);

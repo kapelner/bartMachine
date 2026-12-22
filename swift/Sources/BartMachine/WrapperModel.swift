@@ -161,7 +161,7 @@ public struct NamedArray: Sendable, Equatable {
     }
 }
 
-/// Named arrays of numbers, the results of a ``WrapperModel``, of ``BartModel/nodeTable(training:draw:)``, of convergence diagnostics and of a
+/// Named arrays of numbers, the results of a ``WrapperModel``, of ``BartModel/extractRawNodeData(training:g:)``, of convergence diagnostics and of a
 /// ``CvFit``, copied from the engine once, in its order. The names are R's where R has them; every name and its meaning is listed in `bindings/c/bart.h` at
 /// `bart_wrapper_summary()` and the functions after it.
 public struct Results: Sendable, RandomAccessCollection {
@@ -223,7 +223,7 @@ public struct Results: Sendable, RandomAccessCollection {
     }
 }
 
-/// A model of any kind that a model file holds: what ``Bart/load(contentsOf:)`` returns.
+/// A model of any kind that a model file holds: what ``Bart/bartMachineLoad(contentsOf:)`` returns.
 public enum SavedModel {
     /// Regression or classification.
     case bart(BartModel)
@@ -252,9 +252,9 @@ public enum SavedModel {
 /// `bart_machine_recurrent()` and `bart_machine_hurdle()`: one class for the five kinds (``kind``), whose methods for another kind throw
 /// ``BartError/invalidArgument(_:)`` with the engine's message. Several threads and tasks can use it at once.
 ///
-/// Results are ``Results``: named arrays, with R's names. ``summary()`` is what R's `print()` and `$estimates` show, ``fitResults()`` what only
+/// Results are ``Results``: named arrays, with R's names. ``summaryValues()`` is what R's `print()` and `$estimates` show, ``fitResults()`` what only
 /// fitting gives (none after loading). The model is saved as version 3 of the model file, which R's `bart_machine_load()` reads;
-/// ``Bart/load(contentsOf:)`` reads any file. Its memory is the engine's and is freed with the object. A `confLevel` of `nil` is that of the model
+/// ``Bart/bartMachineLoad(contentsOf:)`` reads any file. Its memory is the engine's and is freed with the object. A `confLevel` of `nil` is that of the model
 /// (``confLevel``).
 public final class WrapperModel: @unchecked Sendable {
     let model: OpaquePointer
@@ -296,14 +296,14 @@ public final class WrapperModel: @unchecked Sendable {
                            levels: (0..<bart_wrapper_column_num_levels(model, j)).map { String(cString: bart_wrapper_column_level(model, j, $0)) })
         }
         eventLevel = bart_wrapper_event_level(model).map { String(cString: $0) }
-        confLevel = try summary().scalar("conf_level")
+        confLevel = try summaryValues().scalar("conf_level")
     }
 
     deinit {
         bart_wrapper_free(model)
     }
 
-    private static func fit(_ covariates: DataTable, count: Int, _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+    fileprivate static func fit(_ covariates: DataTable, count: Int, _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
                             added: [String], propensityCode: Int32? = nil,
                             _ body: (OpaquePointer, UnsafePointer<bart_options>, UnsafePointer<bart_wrapper_options>, bart_progress?,
                                      UnsafeMutableRawPointer?, inout OpaquePointer?) throws -> Void) throws -> WrapperModel {
@@ -321,119 +321,8 @@ public final class WrapperModel: @unchecked Sendable {
         return try WrapperModel(model!)
     }
 
-    /// Causal effects of a binary treatment on a response (R's `bart_machine_causal()`): BART models of the outcome and, by default, of the
-    /// propensity score; the conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
-    /// - Parameters:
-    ///   - covariates: the covariates
-    ///   - treatment: 0 or 1 per row
-    ///   - y: the response
-    ///   - options: the settings of the fits; classification is not one of them
-    ///   - wrapperOptions: the settings of the model
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fitCausal(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BartOptions(),
-                                 wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        try fitCausal(covariates, treatment: treatment, y: y, options: options, wrapperOptions: wrapperOptions, run: run, propensityCode: nil)
-    }
-
-    /// The same with the propensity mode as a raw code, to test the engine's check.
-    static func fitCausal(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions, wrapperOptions: WrapperOptions,
-                          run: RunOptions, propensityCode: Int32?) throws -> WrapperModel {
-        guard treatment.count == y.count else {
-            throw BartError.invalidArgument("the treatment has \(treatment.count) values, the response \(y.count)")
-        }
-        let added = wrapperOptions.propensity == .none ? ["treatment"] : ["treatment", "propensity_score"]
-        let threads = try run.threadCount()
-        return try fit(covariates, count: y.count, options, wrapperOptions, run, added: added, propensityCode: propensityCode) { table, o, w, progress, user, model in
-            try check(bart_fit_causal(table, treatment, y, o, w, threads, progress, user, &model))
-        }
-    }
-
-    /// Survival (R's `bart_machine_survival()`): a discrete-time BART model of the hazard on a grid of times.
-    /// - Parameters:
-    ///   - covariates: the covariates
-    ///   - time: the positive time of every row
-    ///   - event: 1 for an event, 0 for censoring, per row
-    ///   - options: the settings of the fit
-    ///   - wrapperOptions: the settings of the model, such as ``WrapperOptions/numTimePoints``
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fitSurvival(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
-                                   wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        guard event.allSatisfy({ $0 == 0 || $0 == 1 }) else {
-            throw BartError.invalidArgument("the events of survival are 0 (censored) or 1; use fitCompetingRisks() for more types")
-        }
-        return try fitEvents(covariates, time: time, event: event, options: options, wrapperOptions: wrapperOptions, run: run)
-    }
-
-    /// Competing risks (R's `bart_machine_competing_risks()`): a discrete-time BART model of the cause-specific hazards on a grid of times.
-    /// - Parameters:
-    ///   - covariates: the covariates
-    ///   - time: the positive time of every row
-    ///   - event: the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
-    ///   - options: the settings of the fits
-    ///   - wrapperOptions: the settings of the model, such as ``WrapperOptions/numTimePoints``
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fitCompetingRisks(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
-                                         wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        guard (event.max() ?? 0) >= 2 else {
-            throw BartError.invalidArgument("competing risks need at least two types of event (codes 1, 2, ...); use fitSurvival() for one")
-        }
-        return try fitEvents(covariates, time: time, event: event, options: options, wrapperOptions: wrapperOptions, run: run)
-    }
-
-    private static func fitEvents(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions, wrapperOptions: WrapperOptions,
-                                  run: RunOptions) throws -> WrapperModel {
-        guard time.count == event.count else {
-            throw BartError.invalidArgument("the times have \(time.count) values, the events \(event.count)")
-        }
-        let codes = try event.map { e -> Int32 in
-            guard let code = Int32(exactly: e) else { throw BartError.invalidArgument("an event code is too large") }
-            return code
-        }
-        let threads = try run.threadCount()
-        return try fit(covariates, count: time.count, options, wrapperOptions, run, added: ["time"]) { table, o, w, progress, user, model in
-            try check(bart_fit_events(table, time, codes, o, w, threads, progress, user, &model))
-        }
-    }
-
-    /// Recurrent events (R's `bart_machine_recurrent()`): a BART model of the intensity of events given the history of each subject.
-    /// - Parameters:
-    ///   - covariates: the covariates, a row per subject
-    ///   - eventTimes: the times of the events of every subject, increasing and not after its end time; empty for none
-    ///   - endTime: the end of the observation of every subject
-    ///   - options: the settings of the fit
-    ///   - wrapperOptions: the settings of the model, such as ``WrapperOptions/numTimePoints``
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fitRecurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], options: BartOptions = BartOptions(),
-                                    wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        guard eventTimes.count == endTime.count else {
-            throw BartError.invalidArgument("there are \(eventTimes.count) histories and \(endTime.count) end times")
-        }
-        let (offsets, flat) = try histories(eventTimes)
-        let threads = try run.threadCount()
-        return try fit(covariates, count: endTime.count, options, wrapperOptions, run, added: ["time", "num_previous", "time_since"]) {
-            table, o, w, progress, user, model in
-            try check(bart_fit_recurrent(table, offsets, flat, endTime, o, w, threads, progress, user, &model))
-        }
-    }
-
-    /// A hurdle model (R's `bart_machine_hurdle()`) of a response that is zero or positive: a BART model of whether it is zero and one of its
-    /// positive values.
-    /// - Parameters:
-    ///   - covariates: the covariates
-    ///   - y: the response, not negative, with zeros and at least 5 positive values
-    ///   - options: the settings of the fits
-    ///   - wrapperOptions: the settings of the model
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func fitHurdle(_ covariates: DataTable, y: [Double], options: BartOptions = BartOptions(),
-                                 wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        let threads = try run.threadCount()
-        return try fit(covariates, count: y.count, options, wrapperOptions, run, added: []) { table, o, w, progress, user, model in
-            try check(bart_fit_hurdle(table, y, o, w, threads, progress, user, &model))
-        }
-    }
-
     /// The offsets from 0 and all times, as the engine wants them; never empty, so that there is an address.
-    private static func histories(_ eventTimes: [[Double]]) throws -> ([Int32], [Double]) {
+    fileprivate static func histories(_ eventTimes: [[Double]]) throws -> ([Int32], [Double]) {
         var offsets: [Int32] = [0]
         for history in eventTimes {
             guard let next = Int32(exactly: Int(offsets.last!) + history.count) else { throw BartError.invalidArgument("too many events") }
@@ -443,7 +332,7 @@ public final class WrapperModel: @unchecked Sendable {
     }
 
     /// Reads a model built on the fits that this or any other package of bartMachine's engine, or R's `bart_machine_save()`, saved.
-    /// ``Bart/load(contentsOf:)`` reads any kind.
+    /// ``Bart/bartMachineLoad(contentsOf:)`` reads any kind.
     public convenience init(contentsOf url: URL) throws {
         try self.init(serialized: Data(contentsOf: url))
     }
@@ -460,11 +349,11 @@ public final class WrapperModel: @unchecked Sendable {
     }
 
     /// Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.
-    public func write(to url: URL) throws {
+    public func bartMachineSave(to url: URL) throws {
         try serialized().write(to: url)
     }
 
-    /// The content of the file that ``write(to:)`` writes.
+    /// The content of the file that ``bartMachineSave(to:)`` writes.
     public func serialized() throws -> Data {
         var size = 0
         try check(bart_wrapper_serialize(model, nil, &size))
@@ -508,18 +397,18 @@ public final class WrapperModel: @unchecked Sendable {
     /// What the model holds besides its forests: what R's `print()` and `$estimates` show. Causal effects: `estimates` (3 x 4: ATE, ATT, ATC by
     /// mean, sd, lower, upper), `ate_draws`, `att_draws`, `atc_draws`, the counts and the settings; survival, competing risks and recurrent
     /// events: `times`, the counts; hurdle: the counts and the settings. Every kind has `conf_level`.
-    public func summary() throws -> Results {
+    public func summaryValues() throws -> Results {
         try take { bart_wrapper_summary(model, &$0) }
     }
 
-    /// The text R's `print()` shows for the model (and `summary()` for a causal one), line for line, ending in a newline. ``summary()`` gives the
+    /// The text R's `print()` shows for the model (and `summary()` for a causal one), line for line, ending in a newline. ``summaryValues()`` gives the
     /// numbers and ``description`` one line.
-    public func summaryText() throws -> String {
+    public func summary() throws -> String {
         try textOf { bart_wrapper_summary_text(model, $0, $1) }
     }
 
     /// What only fitting gives, at the training rows: causal `cate_draws`, `cate_mean`, ... and `flagged`; survival and the others the
-    /// person-time records (`record_subject`, from 0, `record_time`, the position in the grid `times` of ``summary()``, from 0,
+    /// person-time records (`record_subject`, from 0, `record_time`, the position in the grid `times` of ``summaryValues()``, from 0,
     /// `record_y`, ...). None after loading, and none for a hurdle model.
     public func fitResults() throws -> Results {
         try take { bart_wrapper_fit_results(model, &$0) }
@@ -529,16 +418,16 @@ public final class WrapperModel: @unchecked Sendable {
     /// `sd_1`.
     /// - Parameters:
     ///   - covariates: new rows
-    ///   - propensityScores: their propensity scores if the model was given scores, else `nil`
+    ///   - newPropensity: their propensity scores if the model was given scores, else `nil`
     ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func causalEffects(_ covariates: DataTable, propensityScores: [Double]? = nil, confLevel: Double? = nil, threads: Int? = nil,
+    public func predictCausal(_ covariates: DataTable, newPropensity: [Double]? = nil, confLevel: Double? = nil, threads: Int? = nil,
                               stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
         try warnOfNewData(covariates, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
-        let scores = (propensityScores ?? []) + [0], given = propensityScores != nil
+        let scores = (newPropensity ?? []) + [0], given = newPropensity != nil
         return try scores.withUnsafeBufferPointer { s in
             try take(covariates, stop: stop) { bart_wrapper_causal_effects(model, $0, given ? s.baseAddress : nil, level, n, &$1) }
         }
@@ -549,40 +438,40 @@ public final class WrapperModel: @unchecked Sendable {
     /// `survival_mean` (times x rows), ..., `rmst_mean`, ... (names in `bart.h`).
     /// - Parameters:
     ///   - covariates: new rows
-    ///   - horizon: the end of the RMST; `nil` for the last time of the grid
+    ///   - rmstHorizon: the end of the RMST; `nil` for the last time of the grid
     ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func eventCurves(_ covariates: DataTable, horizon: Double? = nil, confLevel: Double? = nil, threads: Int? = nil,
+    public func predictSurvival(_ covariates: DataTable, rmstHorizon: Double? = nil, confLevel: Double? = nil, threads: Int? = nil,
                             stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
         try warnOfNewData(covariates, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
-        return try take(covariates, stop: stop) { bart_wrapper_event_curves(model, $0, horizon ?? .nan, level, n, &$1) }
+        return try take(covariates, stop: stop) { bart_wrapper_event_curves(model, $0, rmstHorizon ?? .nan, level, n, &$1) }
     }
 
     /// Survival and competing risks: the ratio of the average hazards of an event over two sets of rows at every time of the grid, and of their
     /// sums (last): `mean`, `median`, `lower`, `upper` (R's `bart_machine_hazard_ratio()`).
     /// - Parameters:
-    ///   - rows1: the rows of the numerator
-    ///   - rows0: the rows of the denominator
+    ///   - newData1: the rows of the numerator
+    ///   - newData0: the rows of the denominator
     ///   - event: the type of event, from 1
     ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func hazardRatio(_ rows1: DataTable, _ rows0: DataTable, event: Int = 1, confLevel: Double? = nil, threads: Int? = nil,
+    public func bartMachineHazardRatio(_ newData1: DataTable, _ newData0: DataTable, event: Int = 1, confLevel: Double? = nil, threads: Int? = nil,
                             stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
-        try warnOfNewData(rows1, verbose)
-        try warnOfNewData(rows0, verbose)
+        try warnOfNewData(newData1, verbose)
+        try warnOfNewData(newData0, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel, code = Int32(clamping: event)
-        return try rows0.withTable { second in
-            try take(rows1, stop: stop) { bart_wrapper_hazard_ratio(model, $0, second, code, level, n, &$1) }
+        return try newData0.withTable { second in
+            try take(newData1, stop: stop) { bart_wrapper_hazard_ratio(model, $0, second, code, level, n, &$1) }
         }
     }
 
     /// Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records (`record_*`;
-    /// `record_subject` and `record_time`, the position in the grid `times` of ``summary()``, from 0),
+    /// `record_subject` and `record_time`, the position in the grid `times` of ``summaryValues()``, from 0),
     /// `intensity_mean`, ..., `cumulative_mean`, ... per record, `expected_draws` (subjects x draws), `expected_mean`, ... per subject.
     /// - Parameters:
     ///   - covariates: a row per subject
@@ -592,7 +481,7 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func recurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], confLevel: Double? = nil, threads: Int? = nil,
+    public func predictRecurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], confLevel: Double? = nil, threads: Int? = nil,
                           stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
         try warnOfNewData(covariates, verbose)
         guard eventTimes.count == covariates.rowCount, endTime.count == covariates.rowCount else {
@@ -613,7 +502,7 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func hurdle(_ covariates: DataTable, confLevel: Double? = nil, seed: Int32? = nil, keepDraws: Bool = false, threads: Int? = nil,
+    public func predictHurdle(_ covariates: DataTable, confLevel: Double? = nil, seed: Int32? = nil, keepDraws: Bool = false, threads: Int? = nil,
                        stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
         try warnOfNewData(covariates, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
@@ -638,5 +527,118 @@ extension WrapperModel: CustomStringConvertible {
     /// The kind, the forests and the size.
     public var description: String {
         "WrapperModel(\(kind.label), forests \(roles.joined(separator: ", ")), \(numDraws) draws, \(featureNames.count) features)"
+    }
+}
+
+extension Bart {
+    /// Causal effects of a binary treatment on a response (R's `bart_machine_causal()`): BART models of the outcome and, by default, of the
+    /// propensity score; the conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
+    /// - Parameters:
+    ///   - covariates: the covariates
+    ///   - treatment: 0 or 1 per row
+    ///   - y: the response
+    ///   - options: the settings of the fits; classification is not one of them
+    ///   - wrapperOptions: the settings of the model
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineCausal(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BartOptions(),
+                                 wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        try bartMachineCausal(covariates, treatment: treatment, y: y, options: options, wrapperOptions: wrapperOptions, run: run, propensityCode: nil)
+    }
+
+    /// The same with the propensity mode as a raw code, to test the engine's check.
+    static func bartMachineCausal(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions, wrapperOptions: WrapperOptions,
+                          run: RunOptions, propensityCode: Int32?) throws -> WrapperModel {
+        guard treatment.count == y.count else {
+            throw BartError.invalidArgument("the treatment has \(treatment.count) values, the response \(y.count)")
+        }
+        let added = wrapperOptions.propensity == .none ? ["treatment"] : ["treatment", "propensity_score"]
+        let threads = try run.threadCount()
+        return try WrapperModel.fit(covariates, count: y.count, options, wrapperOptions, run, added: added, propensityCode: propensityCode) { table, o, w, progress, user, model in
+            try check(bart_fit_causal(table, treatment, y, o, w, threads, progress, user, &model))
+        }
+    }
+
+    /// Survival (R's `bart_machine_survival()`): a discrete-time BART model of the hazard on a grid of times.
+    /// - Parameters:
+    ///   - covariates: the covariates
+    ///   - time: the positive time of every row
+    ///   - event: 1 for an event, 0 for censoring, per row
+    ///   - options: the settings of the fit
+    ///   - wrapperOptions: the settings of the model, such as ``WrapperOptions/numTimePoints``
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineSurvival(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
+                                   wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        guard event.allSatisfy({ $0 == 0 || $0 == 1 }) else {
+            throw BartError.invalidArgument("the events of survival are 0 (censored) or 1; use bartMachineCompetingRisks() for more types")
+        }
+        return try fitEvents(covariates, time: time, event: event, options: options, wrapperOptions: wrapperOptions, run: run)
+    }
+
+    /// Competing risks (R's `bart_machine_competing_risks()`): a discrete-time BART model of the cause-specific hazards on a grid of times.
+    /// - Parameters:
+    ///   - covariates: the covariates
+    ///   - time: the positive time of every row
+    ///   - event: the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
+    ///   - options: the settings of the fits
+    ///   - wrapperOptions: the settings of the model, such as ``WrapperOptions/numTimePoints``
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineCompetingRisks(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
+                                         wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        guard (event.max() ?? 0) >= 2 else {
+            throw BartError.invalidArgument("competing risks need at least two types of event (codes 1, 2, ...); use bartMachineSurvival() for one")
+        }
+        return try fitEvents(covariates, time: time, event: event, options: options, wrapperOptions: wrapperOptions, run: run)
+    }
+
+    /// Recurrent events (R's `bart_machine_recurrent()`): a BART model of the intensity of events given the history of each subject.
+    /// - Parameters:
+    ///   - covariates: the covariates, a row per subject
+    ///   - eventTimes: the times of the events of every subject, increasing and not after its end time; empty for none
+    ///   - endTime: the end of the observation of every subject
+    ///   - options: the settings of the fit
+    ///   - wrapperOptions: the settings of the model, such as ``WrapperOptions/numTimePoints``
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineRecurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], options: BartOptions = BartOptions(),
+                                    wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        guard eventTimes.count == endTime.count else {
+            throw BartError.invalidArgument("there are \(eventTimes.count) histories and \(endTime.count) end times")
+        }
+        let (offsets, flat) = try WrapperModel.histories(eventTimes)
+        let threads = try run.threadCount()
+        return try WrapperModel.fit(covariates, count: endTime.count, options, wrapperOptions, run, added: ["time", "num_previous", "time_since"]) {
+            table, o, w, progress, user, model in
+            try check(bart_fit_recurrent(table, offsets, flat, endTime, o, w, threads, progress, user, &model))
+        }
+    }
+
+    /// A hurdle model (R's `bart_machine_hurdle()`) of a response that is zero or positive: a BART model of whether it is zero and one of its
+    /// positive values.
+    /// - Parameters:
+    ///   - covariates: the covariates
+    ///   - y: the response, not negative, with zeros and at least 5 positive values
+    ///   - options: the settings of the fits
+    ///   - wrapperOptions: the settings of the model
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineHurdle(_ covariates: DataTable, y: [Double], options: BartOptions = BartOptions(),
+                                 wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        let threads = try run.threadCount()
+        return try WrapperModel.fit(covariates, count: y.count, options, wrapperOptions, run, added: []) { table, o, w, progress, user, model in
+            try check(bart_fit_hurdle(table, y, o, w, threads, progress, user, &model))
+        }
+    }
+
+    private static func fitEvents(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions, wrapperOptions: WrapperOptions,
+                                  run: RunOptions) throws -> WrapperModel {
+        guard time.count == event.count else {
+            throw BartError.invalidArgument("the times have \(time.count) values, the events \(event.count)")
+        }
+        let codes = try event.map { e -> Int32 in
+            guard let code = Int32(exactly: e) else { throw BartError.invalidArgument("an event code is too large") }
+            return code
+        }
+        let threads = try run.threadCount()
+        return try WrapperModel.fit(covariates, count: time.count, options, wrapperOptions, run, added: ["time"]) { table, o, w, progress, user, model in
+            try check(bart_fit_events(table, time, codes, o, w, threads, progress, user, &model))
+        }
     }
 }

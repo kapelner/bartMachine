@@ -317,7 +317,7 @@ public final class BartOptions {
     }
 
     /**
-     * Whether the kept trees also hold the average response of the training rows in every leaf, for {@link BartModel#nodeTable}'s {@code y_avg}
+     * Whether the kept trees also hold the average response of the training rows in every leaf, for {@link BartModel#extractRawNodeData}'s {@code y_avg}
      * and posterior moments. It changes no draw, and the model file never holds them.
      *
      * @return yes or no
@@ -595,7 +595,7 @@ public final class BartOptions {
         }
 
         /**
-         * Whether the kept trees also hold the average response of the training rows in every leaf ({@link BartModel#nodeTable}). It changes no
+         * Whether the kept trees also hold the average response of the training rows in every leaf ({@link BartModel#extractRawNodeData}). It changes no
          * draw; off by default.
          *
          * @param keepLeafYAvg yes or no

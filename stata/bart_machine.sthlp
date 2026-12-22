@@ -1,0 +1,271 @@
+{smcl}
+{* *! version 2.3.0-beta  22dec2026}{...}
+{vieweralsosee "bartmachine: the overview" "help bartmachine"}{...}
+{viewerjumpto "Syntax" "bart_machine##syntax"}{...}
+{viewerjumpto "Description" "bart_machine##description"}{...}
+{viewerjumpto "Options" "bart_machine##options"}{...}
+{viewerjumpto "Examples" "bart_machine##examples"}{...}
+{viewerjumpto "Stored results" "bart_machine##results"}{...}
+{pstd}
+{err:BETA: run in StataNow 19.5 MP on Linux, not yet tried in Stata 14 to 18, on Windows or on macOS.}
+Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+
+{title:Title}
+
+{p2colset 5 22 24 2}{...}
+{p2col:{cmd:bart_machine} {hline 2}}fits a BART model: a regression or a classification (R's bartMachine()){p_end}
+{p2colreset}{...}
+
+
+{marker syntax}{...}
+{title:Syntax}
+
+{p 8 20 2}
+{cmd:bart_machine} {depvar} {it:predictors} {ifin} [{cmd:,} {it:options}]
+
+{p 8 20 2}
+{cmd:bart_machine} [{cmd:,} {opt prob_rule_class(#)}]    (replay: the results of the last model again)
+
+{pstd}
+{it:predictors} is a list of variables. A variable written as {cmd:i.}{it:varname} is a factor; a string variable is always a factor.
+Variable lists such as {cmd:x1-x5} and {cmd:x*} are understood. Other factor-variable operators ({cmd:c.}, {cmd:#}, {cmd:ib2.}) and
+time-series operators are not.
+
+{pstd}
+Typed without arguments, {cmd:bart_machine} shows the last model again.
+
+{synoptset 34 tabbed}{...}
+{synopthdr}
+{synoptline}
+{syntab:Model}
+{synopt:{opt classification}}{depvar} has two values, the classes; the probability of the larger one is modelled{p_end}
+{synopt:{opt positive(#)}}with {opt classification}: the value of {depvar} whose probability is modelled{p_end}
+{synopt:{opt multiclass_method(name)}}with {opt classification} and three or more values: {cmd:probit_independent} (the default), {cmd:sequential} or {cmd:probit}{p_end}
+{synopt:{opt class_order(numlist)}}the sequential method: the classes in the order of its binary models{p_end}
+{synopt:{opt reference_class(#)}}the probit method: the class whose utility is 0{p_end}
+{synopt:{opt use_missing_data}}let the trees send missing values left or right; without it missing predictors are an error{p_end}
+{synopt:{opt missing_indicators}}with {opt use_missing_data}: also add a feature that says where each predictor is missing{p_end}
+
+{syntab:Beyond the trees}
+{synopt:{opth linear_covariates(varlist)}}these predictors, numbers, enter linearly; the trees do not split on them{p_end}
+{synopt:{opth random_intercepts(varname)}}this predictor, a factor, has a random intercept per level; the trees do not split on it{p_end}
+{synopt:{opth censored(varname)}}right censored where this variable is not 0: the response is then at least {depvar} (regression){p_end}
+{synopt:{opth y_upper(varname)}}the response lies between {depvar} and this variable: equal where it is observed exactly, missing where it is right censored (regression){p_end}
+{synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
+{synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
+{synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
+{synopt:{opt ordinal_link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
+
+{syntab:Sampler}
+{synopt:{opt num_trees(#)}}number of trees in the sum{p_end}
+{synopt:{opt num_burn_in(#)}}first iterations of every chain, which are dropped{p_end}
+{synopt:{opt num_samples(#)}}posterior draws that are kept, in all chains together. By default 1500 for classification with a sampled k ({opt sample_k}), else 1000{p_end}
+{synopt:{opt num_chains(#)}}independent chains; 0: one per thread{p_end}
+{synopt:{opt thin(#)}}keep every #th draw of a chain{p_end}
+{synopt:{opt seed(#)}}seed of the random numbers; without it every fit differs{p_end}
+{synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
+{synopt:{opt dispersed_starts}}start the chains from trees drawn from the prior{p_end}
+{synopt:{opt num_warm_start(#)}}so many burn-in iterations build every tree anew from its root{p_end}
+{synopt:{opt keep_leaf_y_avg}}the kept trees also hold the average response in every leaf, for {helpb extract_raw_node_data}; changes no draw{p_end}
+{synopt:{opt mh_prob_steps(# # #)}}how often the sampler tries to grow, prune and change a tree: three weights{p_end}
+{synopt:{opt change_any_node}}the change step may alter any split and not only the lowest ones{p_end}
+
+{syntab:Prior}
+{synopt:{opt alpha(#)}}base of the prior probability that a node is split{p_end}
+{synopt:{opt beta(#)}}how fast that probability falls with the depth of the node{p_end}
+{synopt:{opt k(#)}}shrinkage of the leaf values: larger is smoother{p_end}
+{synopt:{opt sample_k}}draw the shrinkage along with the trees; {opt k(#)} is the start. By default the engine draws it for classifications only; {opt nosample_k} never{p_end}
+{synopt:{opt q(#)}}quantile of the prior of sigma^2 at which the estimate from the data is put (regression){p_end}
+{synopt:{opt nu(#)}}degrees of freedom of the prior of sigma^2 (regression){p_end}
+{synopt:{opt s_sq_y(string)}}the estimate for the prior of sigma^2: {cmd:mse} of a linear regression, or {cmd:var}, the variance of {depvar}{p_end}
+{synopt:{opt sig_sq_est(#)}}that estimate itself, on the scale of {depvar}{p_end}
+
+{syntab:Splits}
+{synopt:{opt num_cuts(#)}}split values from a grid of so many in the range of a predictor; 0: those of the data{p_end}
+{synopt:{opt factor_orders(#)}}split a factor of many levels by so many random orders of its levels; 0: an indicator per level{p_end}
+{synopt:{opt sparse}}learn which predictors to split on (Linero's sparse Dirichlet prior), for many predictors of which few matter; on by default since engine 2.3.0, {opt nosparse} turns it off{p_end}
+{synopt:{opth cov_prior_vec(numlist)}}a weight per predictor, in their order: how often it is proposed for a split{p_end}
+{synopt:{opt interaction_constraints(groups)}}groups of predictors that may interact, separated by commas: {cmd:interaction_constraints(x1 x2, x3 g)}{p_end}
+
+{syntab:Reporting}
+{synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
+{synopt:{opt nolog}}do not show the progress of the sampler{p_end}
+{synopt:{opt verbose}}show what R's {cmd:bartMachine(verbose = TRUE)} prints before the sampler starts: the settings, and warnings about the data; also an option of {cmd:predict} and of the commands that select variables{p_end}
+{synoptline}
+{p 4 6 2}
+Options are written in full and in lowercase: they are read by the package's plugin and cannot be abbreviated.
+An on/off option of the engine can be turned off with {cmd:no} before its name, for example {cmd:nosparse}.{p_end}
+{p 4 6 2}
+An option that is not given has the default of the engine. With engine 2.3.0 these are num_trees(50), num_burn_in(250), num_samples(0) (which stands for 1500 draws for classification with a sampled k and 1000 otherwise), alpha(0.95), beta(2),
+k(2), q(0.9), nu(3), num_chains(0), thin(1), num_cuts(0), num_warm_start(0), factor_orders(0), mh_prob_steps(2.5 2.5 4) and s_sq_y(mse). The list of the engine
+is that of {cmd:help bartMachine} in R.{p_end}
+
+
+{marker description}{...}
+{title:Description}
+
+{pstd}
+{cmd:bart_machine} fits a Bayesian additive regression tree model (Chipman, George and McCulloch 2010): the response is a sum of many small
+regression trees plus normal noise, with priors that keep each tree small and its leaf values close to zero, so that no tree explains much by
+itself. A Markov chain Monte Carlo sampler draws trees from their posterior distribution. The model needs no specification of functional form or
+of interactions, gives intervals along with its predictions, and handles missing values within the trees. For a response with two values a probit
+link is used ({opt classification}).
+
+{pstd}
+The computations are those of the R package bartMachine (Kapelner and Bleich 2016), by the same C++ engine. That engine is compiled into a
+plugin of Stata, so the package needs neither R nor Python (see {help bartmachine##installation:Installation}). With the same data, options, {opt seed()} and {opt num_chains()}, the
+model is the same, bit for bit, as in R, Python and the other languages of bartMachine, on every machine and for any number of threads.
+
+{pstd}
+{bf:Observations.} The model is fitted to the observations of {it:if} and {it:in} that have a response. A missing value of a predictor
+({cmd:.}, {cmd:.a} to {cmd:.z}, or an empty string) is an error unless {opt use_missing_data} is given, with which missing values are data that the trees
+split on (Kapelner and Bleich 2015).
+
+{pstd}
+{bf:Factors.} The levels of a factor are texts: the value labels of the variable where it has them, else its numbers written without trailing
+zeros, else its strings. Each level becomes a feature of the model, called {it:varname}{cmd:_}{it:level}. This matters when a model is used with
+other data, or in another language: the levels are matched by their text.
+
+{pstd}
+{bf:Where the model is.} The fitted model lives in the memory of the plugin under the name of {opt name()}, and {cmd:e(model_name)} holds that name.
+It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bartmachine_drop} and when Stata exits; {helpb bart_machine_save} keeps it in a file.
+{cmd:estimates store} and {cmd:estimates restore} work as long as the model of that name is still in memory. Fit two models under two names to
+keep both.
+
+{pstd}
+{bf:The output} is a header with the model in memory, followed by R's {cmd:summary()}
+(what R's {cmd:print()} shows) of the model, line for line, from the engine: the settings, the size of the training data, the time the fit took,
+sigma^2 before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for a classification, the confusion matrix
+(classes named by their value labels); for three or more classes, the method, the order of the classes or the reference class and the mean covariance of
+the utilities, the size, the time and the confusion matrix. {cmd:bart_machine} without a varlist shows it again; {opt prob_rule_class(#)} sets the probability above which the
+class {cmd:e(class1)} is predicted in the confusion matrix (R's {cmd:prob_rule_class}; default 0.5). A model loaded with {helpb bart_machine_load}
+has no in-sample information, as in R.{p_end}
+
+
+{marker options}{...}
+{title:Options}
+
+{dlgtab:Model}
+
+{phang}
+{opt classification} says that {depvar} holds two classes, as any two numbers. The model gives the probability of the larger of the two, or of
+{opt positive(#)}. Without it {depvar} is a continuous response.
+
+{pstd}
+With {opt classification} and three or more values of {depvar}, the model is one of three or more classes, as R's {cmd:bartMachine()} makes for a
+factor of more than two levels: {opt multiclass_method(probit_independent)} (the default, as in R), {opt multiclass_method(sequential)} (with {opt class_order()}) or
+{opt multiclass_method(probit)} (with {opt reference_class()}). {cmd:predict} {it:newvar1 newvar2 ...}{cmd:, pr} then makes a variable per class with its
+probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. The file that {helpb bart_machine_save} writes holds the classes.
+
+{pstd}
+{opt linear_covariates()}, {opt random_intercepts()}, {opt censored()} or {opt y_upper()}, {opt heteroskedastic} and {opt ordinal} are R's {cmd:linear_covariates},
+{cmd:random_intercepts}, {cmd:censored}, {cmd:y_upper}, {cmd:heteroskedastic} and an ordered factor as the response. They can be combined, but censoring and unequal variances
+need a regression, and the cloglog link takes neither of the first two. Name the variables of the first two among the predictors too. {cmd:predict} then gives the whole model's
+predictions (see {helpb bartmachine_p}), {helpb get_linear_part} the draws of the linear part and the intercepts, {helpb get_cutpoints} those of the cutpoints, and
+{helpb bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_props_over_chain}, {helpb interaction_investigator} and
+{helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
+do not take them.
+
+{phang}
+{opt use_missing_data} and {opt missing_indicators}: see Description. A model that was fitted without {opt use_missing_data} predicts a missing value where
+a predictor is missing.
+
+{dlgtab:Sampler}
+
+{phang}
+{opt seed(#)} and {opt num_chains(#)} together make a fit reproducible. With {cmd:num_chains(0)}, the default, there is one chain per thread, so the result
+depends on the machine: give both options for results that can be repeated ({opt seed()} with {opt threads(#)} fixes it too, as R's cores
+do). The commands that fit the model again (cross-validation, importance, ...) then use as many chains as the model has.
+
+{phang}
+{opt threads(#)} is the number of threads of this command. If it is not given, the environment variable {cmd:BARTMACHINE_THREADS} is used if it
+is set, and else all processors. The result does not depend on it.
+
+{phang}
+{opt num_burn_in(#)}, {opt num_samples(#)} and {opt thin(#)}: every chain runs {it:num_burn_in} iterations that are dropped, and the chains together then
+keep {it:num_samples} draws. The R-hat that {cmd:bart_machine} shows compares the chains: if it is above 1.05, lengthen the burn-in.
+
+{dlgtab:Prior and splits}
+
+{phang}
+The options of the table above are passed to the engine unchanged. {opth cov_prior_vec(numlist)} takes plain numbers, one per predictor in the order
+of {cmd:e(indepvars)} (the engine documents it as a weight per column of the data). The groups of {opt interaction_constraints()} name predictors
+of this model.
+
+
+{marker examples}{...}
+{title:Examples}
+
+{pstd}Regression, with intervals and a look at convergence{p_end}
+{phang2}{cmd:. sysuse auto, clear}{p_end}
+{phang2}{cmd:. bart_machine price mpg weight length i.foreign, seed(1) num_chains(4)}{p_end}
+{phang2}{cmd:. predict yhat}{p_end}
+{phang2}{cmd:. predict lo hi, credible level(90)}{p_end}
+{phang2}{cmd:. predict plo phi, prediction}{p_end}
+{phang2}{cmd:. plot_convergence_diagnostics}{p_end}
+{phang2}{cmd:. plot_y_vs_yhat, intervals(prediction)}{p_end}
+
+{pstd}Classification{p_end}
+{phang2}{cmd:. bart_machine foreign mpg weight price, classification seed(1) num_chains(4)}{p_end}
+{phang2}{cmd:. predict pr, pr}{p_end}
+{phang2}{cmd:. predict class, class}{p_end}
+
+{pstd}Missing values{p_end}
+{phang2}{cmd:. bart_machine price mpg weight rep78, use_missing_data missing_indicators seed(1) num_chains(4)}{p_end}
+
+
+{marker results}{...}
+{title:Stored results}
+
+{pstd}
+{cmd:bart_machine} stores the following in {cmd:e()}:
+
+{synoptset 24 tabbed}{...}
+{p2col 5 24 28 2: Scalars}{p_end}
+{synopt:{cmd:e(N)}}number of observations{p_end}
+{synopt:{cmd:e(classification)}}1 for a classification, 0 for a regression{p_end}
+{synopt:{cmd:e(class0)}, {cmd:e(class1)}}the two values of {depvar}; the probability is that of {cmd:e(class1)}{p_end}
+{synopt:{cmd:e(num_trees)}}number of trees{p_end}
+{synopt:{cmd:e(num_samples)}}number of posterior draws{p_end}
+{synopt:{cmd:e(num_chains)}}number of chains{p_end}
+{synopt:{cmd:e(num_burn_in)}}burn-in iterations of each chain{p_end}
+{synopt:{cmd:e(thin)}}thinning{p_end}
+{synopt:{cmd:e(num_features)}}number of features that the trees split on{p_end}
+{synopt:{cmd:e(rhat)}}split R-hat of the draws of sigma^2 or, for a classification, of the number of leaves{p_end}
+{synopt:{cmd:e(sigsq_mean)}}average of the draws of sigma^2, with the bits of R's summary (missing for a classification){p_end}
+{synopt:{cmd:e(ess_bulk)}}effective number of independent draws, for means{p_end}
+{synopt:{cmd:e(ess_tail)}}the same for the ends of intervals{p_end}
+{synopt:{cmd:e(usemissing)}}1 if the model takes missing values{p_end}
+{synopt:{cmd:e(num_classes)}}the number of classes (2 for a classification, three or more for a multiclass model; missing for a regression){p_end}
+
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:e(classes)}}the classes of a multiclass or ordinal model{p_end}
+{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
+{synopt:{cmd:e(cmd)}}{cmd:bart_machine}{p_end}
+{synopt:{cmd:e(cmdline)}}command as typed{p_end}
+{synopt:{cmd:e(title)}}title of the model{p_end}
+{synopt:{cmd:e(depvar)}}name of the response{p_end}
+{synopt:{cmd:e(indepvars)}}names of the predictors{p_end}
+{synopt:{cmd:e(factorvars)}}those of them that are factors{p_end}
+{synopt:{cmd:e(features)}}names of the features: the numeric predictors, {it:varname}{cmd:_}{it:level} for every level of a factor, and
+{cmd:M_}{it:feature} for the indicators of missing values{p_end}
+{synopt:{cmd:e(model_name)}}name of the model in memory{p_end}
+{synopt:{cmd:e(engine_version)}}version of the C++ engine{p_end}
+{synopt:{cmd:e(has_esample)}}1 after {cmd:bart_machine}, 0 after {cmd:bart_machine_load}{p_end}
+{synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}
+
+{p2col 5 24 28 2: Matrices}{p_end}
+{synopt:{cmd:e(inclusion)}}share of all splits that are on each feature (a row; the column names are the features, with characters that
+Stata does not allow in such names replaced by _){p_end}
+
+{p2col 5 24 28 2: Functions}{p_end}
+{synopt:{cmd:e(sample)}}marks the estimation sample{p_end}
+
+{pstd}
+There is no {cmd:e(b)} and no {cmd:e(V)}: the model has no coefficients.
+
+
+{title:Also see}
+
+{pstd}
+{help bartmachine}, with the commands that follow a fit, the installation, the methods, the references and how to cite.{p_end}

@@ -54,17 +54,8 @@ public final class ExtendedModel implements SavedModel {
         return java.util.stream.IntStream.range(0, count).mapToObj(text).toList();
     }
 
-    /**
-     * Builds a model of numbers or two classes with at least one of the parts of {@link ExtendedOptions}.
-     *
-     * @param data the predictors, with the linear covariates and the groups among them
-     * @param response numbers or two classes, one value per row
-     * @param options the settings of the trees and the sampler; weights and interaction constraints are by the columns of the data
-     * @param extendedOptions the parts
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static ExtendedModel fit(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run) {
+    /** {@link Bart#bartMachineExtended}. */
+    static ExtendedModel fit(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run) {
         MemorySegment[] model = new MemorySegment[1];
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment e = extendedOptions.forCall(response.isClassification() ? null : response.values(), data.rows(), arena);
@@ -81,18 +72,8 @@ public final class ExtendedModel implements SavedModel {
         return new ExtendedModel(model[0]);
     }
 
-    /**
-     * Builds a model of an ordinal response, as R's {@code bartMachine()} with an ordered factor: a cumulative probit or cloglog model of the level.
-     *
-     * @param data the predictors
-     * @param response the label of every row
-     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
-     * @param options the settings of the trees and the sampler
-     * @param extendedOptions the link, and a linear part or random intercepts, if any
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static ExtendedModel fitOrdinal(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+    /** {@link Bart#bartMachineOrdinal}. */
+    static ExtendedModel fitOrdinal(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
             RunOptions run) {
         if (response.length != data.rows()) {
             throw new IllegalArgumentException("the response has " + response.length + " values, the data " + data.rows() + " rows");
@@ -140,18 +121,6 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
-     * Reads a model that this or any other package of bartMachine's engine, or R's {@code bart_machine_save()}, saved. {@link Bart#load(Path)} reads any
-     * kind.
-     *
-     * @param file the file
-     * @return the model
-     * @throws IOException if the file cannot be read
-     */
-    public static ExtendedModel load(Path file) throws IOException {
-        return fromBytes(Files.readAllBytes(file));
-    }
-
-    /**
      * Reads a model from the bytes that {@link #toBytes()} gives.
      *
      * @param bytes the content of a model file
@@ -168,12 +137,12 @@ public final class ExtendedModel implements SavedModel {
      * @throws IOException if the file cannot be written
      */
     @Override
-    public void save(Path file) throws IOException {
+    public void bartMachineSave(Path file) throws IOException {
         Files.write(file, toBytes());
     }
 
     /**
-     * The content of the file that {@link #save(Path)} writes.
+     * The content of the file that {@link #bartMachineSave(Path)} writes.
      *
      * @return the bytes
      */
@@ -240,7 +209,7 @@ public final class ExtendedModel implements SavedModel {
     /**
      * The covariates that enter linearly.
      *
-     * @return their names, in the order of the columns of {@code beta} of {@link #linearPart()}
+     * @return their names, in the order of the columns of {@code beta} of {@link #getLinearPart()}
      */
     public List<String> linearCovariates() {
         return linearCovariates;
@@ -258,7 +227,7 @@ public final class ExtendedModel implements SavedModel {
     /**
      * The groups of the random intercepts.
      *
-     * @return the levels, in the order of the columns of {@code random_intercepts} of {@link #linearPart()}
+     * @return the levels, in the order of the columns of {@code random_intercepts} of {@link #getLinearPart()}
      */
     public List<String> groups() {
         return groups;
@@ -285,13 +254,38 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
+     * R's {@code bart_machine_get_sd_posterior()} of a heteroskedastic model: every posterior draw of the standard deviation of the noise at every row.
+     * R returns their mean over the draws as {@code sd_hat} too: {@link Matrix#rowMeans()}.
+     *
+     * @param data new data
+     * @return a row per row of the data and a column per draw
+     */
+    public Matrix bartMachineGetSdPosterior(DataTable data) {
+        return bartMachineGetSdPosterior(data, RunOptions.defaults());
+    }
+
+    /**
+     * {@link #bartMachineGetSdPosterior(DataTable)} with a number of threads.
+     *
+     * @param data new data
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return a row per row of the data and a column per draw
+     */
+    public Matrix bartMachineGetSdPosterior(DataTable data, RunOptions run) {
+        if (!heteroskedastic) {
+            throw new IllegalStateException("This model was not built with heteroskedastic(true).");
+        }
+        return predict(data, 0.95, true, run).matrix("sd_draws");
+    }
+
+    /**
      * The most probable label of every row, of an ordinal model.
      *
      * @param data new data
      * @param run the number of threads and whether R's warning about new columns and levels is printed
      * @return a label per row
      */
-    public String[] classify(DataTable data, RunOptions run) {
+    public String[] predictClass(DataTable data, RunOptions run) {
         if (kind != ModelKind.ORDINAL) {
             throw new IllegalStateException("only an ordinal model gives the most probable label; for two classes compare the mean of predict() with a cutoff");
         }
@@ -304,7 +298,7 @@ public final class ExtendedModel implements SavedModel {
      *
      * @return the draws
      */
-    public Results linearPart() {
+    public Results getLinearPart() {
         return handle.results((model, out, arena) -> (int) Native.EXTENDED_LINEAR_PART.invokeExact(model, out));
     }
 
@@ -313,7 +307,7 @@ public final class ExtendedModel implements SavedModel {
      *
      * @return a row per draw and a column per cutpoint, one less than labels
      */
-    public Matrix cutpoints() {
+    public Matrix getCutpoints() {
         return handle.results((model, out, arena) -> (int) Native.EXTENDED_CUTPOINTS.invokeExact(model, out)).matrix("cutpoints");
     }
 
@@ -323,19 +317,19 @@ public final class ExtendedModel implements SavedModel {
      * @param data new data
      * @param times increasing times
      * @param logScale whether the response is the logarithm of the time
-     * @param horizon the end of the restricted mean survival time, or NaN for the last of the times
+     * @param rmstHorizon the end of the restricted mean survival time, or NaN for the last of the times
      * @param confLevel the probability of the intervals, such as 0.95
      * @param keepDraws whether to return the draws of the median and of the restricted mean too
      * @param run the number of threads and whether R's warning about new columns and levels is printed
-     * @return the names of {@link WrapperModel#eventCurves}: {@code survival_mean} (times x rows), {@code median_estimate}, {@code rmst_mean}, ...
+     * @return the names of {@link WrapperModel#predictSurvival}: {@code survival_mean} (times x rows), {@code median_estimate}, {@code rmst_mean}, ...
      */
-    public Results aftSurvival(DataTable data, double[] times, boolean logScale, double horizon, double confLevel, boolean keepDraws, RunOptions run) {
+    public Results bartMachineAftSurvival(DataTable data, double[] times, boolean logScale, double rmstHorizon, double confLevel, boolean keepDraws, RunOptions run) {
         handle.warnOfNewData(data, run, Native.EXTENDED_NEW_DATA_WARNING);
         int log = logScale ? 1 : 0;
         int keep = keepDraws ? 1 : 0;
         return handle.results(data, (model, table, out, arena) -> {
             MemorySegment at = arena.allocateFrom(JAVA_DOUBLE, times.length == 0 ? new double[1] : times);
-            return (int) Native.EXTENDED_AFT_SURVIVAL.invokeExact(model, table, at, times.length, log, horizon, confLevel, keep, run.numThreads(), out);
+            return (int) Native.EXTENDED_AFT_SURVIVAL.invokeExact(model, table, at, times.length, log, rmstHorizon, confLevel, keep, run.numThreads(), out);
         });
     }
 

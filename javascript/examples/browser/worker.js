@@ -15,7 +15,7 @@ onmessage = async ({ data: { rows, numTrees, numSamples } }) => {
 
     const started = performance.now();
     let last = 0;
-    const model = await bart.fit(x.slice(0, split), y.slice(0, split), {
+    const model = await bart.bartMachine(x.slice(0, split), y.slice(0, split), {
       numTrees, numSamples, numChains: 4, seed: 1,
       onProgress(share) {
         if (share - last >= 0.01) postMessage({ type: "progress", share: (last = share) });
@@ -25,10 +25,10 @@ onmessage = async ({ data: { rows, numTrees, numSamples } }) => {
 
     const xTest = x.slice(split), yTest = y.slice(split);
     const yHat = await model.predict(xTest);
-    const intervals = await model.predictionIntervals(xTest, { confLevel: 0.9 });
+    const intervals = await model.calcPredictionIntervals(xTest, { confLevel: 0.9 });
     const rmse = Math.sqrt(yHat.reduce((sum, v, i) => sum + (v - yTest[i]) ** 2, 0) / yHat.length);
     const covered = yTest.filter((v, i) => intervals.get(i, 0) <= v && v <= intervals.get(i, 1)).length / yTest.length;
-    const shares = Object.entries(model.inclusionProportions()).sort((a, b) => b[1] - a[1]);
+    const shares = Object.entries(model.getVarPropsOverChain()).sort((a, b) => b[1] - a[1]);
     const { rhat } = model.convergence();
     const text = [
       `${split} rows fitted, ${xTest.length} held out`,
@@ -37,7 +37,7 @@ onmessage = async ({ data: { rows, numTrees, numSamples } }) => {
       `R-hat of sigma^2: ${rhat.toFixed(3)}`,
       `share of the splits: ${shares.map(([name, share]) => `${name} ${share.toFixed(2)}`).join(", ")}`,
     ].join("\n");
-    const figure = await bart.plots.yVsYhat(model, xTest, yTest, { intervals: "prediction", confLevel: 0.9, inSample: false });
+    const figure = await bart.plots.plotYVsYhat(model, xTest, yTest, { intervals: "prediction", confLevel: 0.9, inSample: false });
     const image = figure.pixels({ width: 900, height: 600 });
     const bytes = model.toBytes();
     model.free(); // models hold memory of the WebAssembly module

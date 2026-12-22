@@ -30,7 +30,7 @@ pub enum OrdinalLink {
 /// ```
 /// use bartmachine::ExtendedOptions;
 /// let parts = ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic");
-/// assert_eq!((parts.num_variance_trees, parts.prob_rule), (50, 0.5));
+/// assert_eq!((parts.num_variance_trees, parts.prob_rule_class), (50, 0.5));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -47,10 +47,10 @@ pub struct ExtendedOptions {
     pub heteroskedastic: bool,
     /// The trees of that forest
     pub num_variance_trees: usize,
-    /// The link of [`Options::fit_ordinal`]
+    /// The link of [`Options::bart_machine_ordinal`]
     pub ordinal_link: OrdinalLink,
     /// Classification: the probability above which a class is predicted, in the summary (R's `prob_rule_class`)
-    pub prob_rule: f64,
+    pub prob_rule_class: f64,
 }
 
 fn raw_extended() -> ffi::bart_extended_options {
@@ -71,7 +71,7 @@ impl Default for ExtendedOptions {
             heteroskedastic: c.heteroskedastic != 0,
             num_variance_trees: c.num_variance_trees.max(0) as usize,
             ordinal_link: OrdinalLink::default(),
-            prob_rule: c.prob_rule,
+            prob_rule_class: c.prob_rule,
         }
     }
 }
@@ -92,7 +92,7 @@ impl ExtendedOptions {
     pub fn new() -> Self {
         ExtendedOptions::default()
     }
-    setters!(ExtendedOptions; heteroskedastic: bool, num_variance_trees: usize, ordinal_link: OrdinalLink, prob_rule: f64);
+    setters!(ExtendedOptions; heteroskedastic: bool, num_variance_trees: usize, ordinal_link: OrdinalLink, prob_rule_class: f64);
     /// Sets [`linear_covariates`](ExtendedOptions#structfield.linear_covariates).
     #[must_use]
     pub fn linear_covariates<S: AsRef<str>>(mut self, names: impl IntoIterator<Item = S>) -> Self {
@@ -171,7 +171,7 @@ impl RawExtendedOptions {
             OrdinalLink::Probit => 0,
             OrdinalLink::Cloglog => 1,
         };
-        c.prob_rule = e.prob_rule;
+        c.prob_rule = e.prob_rule_class;
         // moving the vectors does not move what they point to
         Ok(RawExtendedOptions { options: c, _linear: linear, _random: random, _upper: upper })
     }
@@ -180,7 +180,7 @@ impl RawExtendedOptions {
 impl Options {
     /// A regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of [`ExtendedOptions`]. The
     /// weights and interaction constraints of the options are on all columns of the table, and the constraints must not name one that the trees do not
-    /// split on. [`verbose`](Options#structfield.verbose) prints what R prints, as for [`fit`](Options::fit).
+    /// split on. [`verbose`](Options#structfield.verbose) prints what R prints, as for [`bart_machine`](Options::bart_machine).
     ///
     /// ```
     /// use bartmachine::{ExtendedOptions, Options, Table};
@@ -190,28 +190,28 @@ impl Options {
     /// let y: Vec<f64> = (0..60).map(|i| (x[i] / 3.0).sin() + 2.0 * dose[i] + (i % 3) as f64).collect();
     /// let table = Table::new().numbers("x", &x)?.numbers("dose", &dose)?.factor("clinic", &clinic)?;
     /// let options = Options::new().num_trees(10).num_samples(100).num_chains(1).num_threads(1).seed(1);
-    /// let model = options.fit_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
-    /// let slope = bartmachine::mean(&model.linear_part()?["beta"].values);
+    /// let model = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
+    /// let slope = bartmachine::mean(&model.get_linear_part()?["beta"].values);
     /// assert!((slope - 2.0).abs() < 0.5);
     /// # Ok::<(), bartmachine::Error>(())
     /// ```
-    pub fn fit_extended<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, extended: &ExtendedOptions) -> Result<ExtendedModel> {
-        self.run().fit_extended(data, response, extended)
+    pub fn bart_machine_extended<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, extended: &ExtendedOptions) -> Result<ExtendedModel> {
+        self.run().bart_machine_extended(data, response, extended)
     }
 
     /// A model of an ordinal response (R's `bartMachine()` with an ordered factor of three or more levels): a cumulative probit or cloglog model.
     /// `levels`: from the lowest to the highest; each must occur in `labels`.
-    pub fn fit_ordinal<S: AsRef<str>, L: AsRef<str>>(
+    pub fn bart_machine_ordinal<S: AsRef<str>, L: AsRef<str>>(
         &self,
         data: &Table<'_>,
         labels: &[S],
         levels: &[L],
         extended: &ExtendedOptions,
     ) -> Result<ExtendedModel> {
-        self.run().fit_ordinal(data, labels, levels, extended)
+        self.run().bart_machine_ordinal(data, labels, levels, extended)
     }
 
-    /// The options of [`fit_bcf`](Options::fit_bcf) with their defaults, which are R's of `bart_machine_bcf()`: more trees and a longer burn-in than
+    /// The options of [`bart_machine_bcf`](Options::bart_machine_bcf) with their defaults, which are R's of `bart_machine_bcf()`: more trees and a longer burn-in than
     /// [`Options::new`]
     pub fn for_bcf() -> Self {
         Options::from_raw(&raw_bcf().0)
@@ -227,13 +227,13 @@ impl Options {
     /// let treatment: Vec<f64> = (0..80).map(|i| f64::from(i % 2)).collect();
     /// let y: Vec<f64> = (0..80).map(|i| x[i] + 3.0 * treatment[i]).collect();
     /// let options = Options::for_bcf().num_trees(20).num_burn_in(100).num_samples(100).num_chains(1).num_threads(1).seed(1);
-    /// let model = options.fit_bcf(&Table::new().numbers("x", &x)?, &treatment, &y, &BcfOptions::new())?;
-    /// let ate = bartmachine::mean(&model.summary()?["ate_draws"].values);
+    /// let model = options.bart_machine_bcf(&Table::new().numbers("x", &x)?, &treatment, &y, &BcfOptions::new())?;
+    /// let ate = bartmachine::mean(&model.summary_values()?["ate_draws"].values);
     /// assert!((ate - 3.0).abs() < 0.5, "{ate}");
     /// # Ok::<(), bartmachine::Error>(())
     /// ```
-    pub fn fit_bcf(&self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], bcf: &BcfOptions) -> Result<BcfModel> {
-        self.run().fit_bcf(covariates, treatment, y, bcf)
+    pub fn bart_machine_bcf(&self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], bcf: &BcfOptions) -> Result<BcfModel> {
+        self.run().bart_machine_bcf(covariates, treatment, y, bcf)
     }
 }
 
@@ -248,7 +248,7 @@ fn say_extended(table: &RawTable<'_>, o: &RawOptions, e: &RawExtendedOptions, or
 }
 
 impl Run<'_> {
-    pub fn fit_extended<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, extended: &ExtendedOptions) -> Result<ExtendedModel> {
+    pub fn bart_machine_extended<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, extended: &ExtendedOptions) -> Result<ExtendedModel> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
@@ -266,7 +266,7 @@ impl Run<'_> {
         ExtendedModel::from_raw(model, self.options.num_threads, self.options.verbose)
     }
 
-    pub fn fit_ordinal<S: AsRef<str>, L: AsRef<str>>(
+    pub fn bart_machine_ordinal<S: AsRef<str>, L: AsRef<str>>(
         &mut self,
         data: &Table<'_>,
         labels: &[S],
@@ -295,7 +295,7 @@ impl Run<'_> {
         ExtendedModel::from_raw(model, self.options.num_threads, self.options.verbose)
     }
 
-    pub fn fit_bcf(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], bcf: &BcfOptions) -> Result<BcfModel> {
+    pub fn bart_machine_bcf(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], bcf: &BcfOptions) -> Result<BcfModel> {
         let rows = |name: &str, n: usize| {
             if n == covariates.num_rows() {
                 return Ok(());
@@ -309,7 +309,7 @@ impl Run<'_> {
         let mut b = raw_bcf().1;
         b.num_effect_trees = int("num_effect_trees", bcf.num_effect_trees)?;
         (b.effect_alpha, b.effect_beta, b.effect_k) = (bcf.effect_alpha, bcf.effect_beta, bcf.effect_k);
-        if let Some(scores) = &bcf.propensity_scores {
+        if let Some(scores) = &bcf.propensity {
             rows("the propensity scores", scores.len())?;
             b.propensity_scores = scores.as_ptr();
         }
@@ -358,12 +358,8 @@ macro_rules! model {
                 int("num_threads", self.num_threads)
             }
             /// Writes the model (version 3 of the model file), which R's `bart_machine_load()` reads too
-            pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+            pub fn bart_machine_save(&self, path: impl AsRef<Path>) -> Result<()> {
                 Ok(std::fs::write(path, self.to_bytes()?)?)
-            }
-            /// Reads a file of this kind (one of another is refused: see [`load`](crate::load))
-            pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-                $name::from_bytes(&std::fs::read(path)?)
             }
             pub fn to_bytes(&self) -> Result<Vec<u8>> {
                 bytes_of(|buffer, size| unsafe { ffi::$serialize(self.raw(), buffer, size) })
@@ -404,7 +400,7 @@ macro_rules! model {
     };
 }
 
-/// A model whose sampler does more than the trees, made by [`Options::fit_extended`] or [`Options::fit_ordinal`]. The file holds the labels of the classes or
+/// A model whose sampler does more than the trees, made by [`Options::bart_machine_extended`] or [`Options::bart_machine_ordinal`]. The file holds the labels of the classes or
 /// levels, so a loaded model has them.
 ///
 /// Several threads can use it at once; it is freed when it is dropped.
@@ -490,9 +486,18 @@ impl ExtendedModel {
         results(|out| unsafe { ffi::bart_extended_predict(self.raw(), table.as_ptr(), conf_level, keep_draws.into(), threads, out) })
     }
 
+    /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at the rows of `data`, which only a model with
+    /// `heteroskedastic` noise has: a row per row of the data and a column per draw. R's `sd_hat` is the mean over the draws.
+    pub fn bart_machine_get_sd_posterior(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
+        if !self.is_heteroskedastic() {
+            return invalid("This model was not built with heteroskedastic = true.");
+        }
+        Ok(self.predict(data, 0.95, true)?["sd_draws"].to_matrix())
+    }
+
     /// The class of every row: of an ordinal model the most probable level, of a classification the second class where its probability is more than
-    /// `prob_rule` (R's `prob_rule_class`)
-    pub fn predict_classes(&self, data: &Table<'_>, prob_rule: f64) -> Result<Vec<String>> {
+    /// `prob_rule_class`
+    pub fn predict_class(&self, data: &Table<'_>, prob_rule_class: f64) -> Result<Vec<String>> {
         let classes = self.classes();
         if classes.is_empty() {
             return invalid("a regression model has no classes");
@@ -500,35 +505,35 @@ impl ExtendedModel {
         let predictions = self.predict(data, 0.95, false)?;
         let codes: Vec<usize> = match predictions.get("class") {
             Some(class) => class.values.iter().map(|&k| k as usize).collect(),
-            None => predictions["mean"].values.iter().map(|&p| usize::from(p > prob_rule)).collect(),
+            None => predictions["mean"].values.iter().map(|&p| usize::from(p > prob_rule_class)).collect(),
         };
         Ok(codes.into_iter().map(|k| classes[k].clone()).collect())
     }
 
     /// R's `get_linear_part()`: the draws of what the model has of `beta` (draws x linear covariates, per unit of each), `random_intercepts` (draws x
     /// groups) and `tau_sq` (their variance), on the scale of the response (the probit scale for classes)
-    pub fn linear_part(&self) -> Result<Results> {
+    pub fn get_linear_part(&self) -> Result<Results> {
         results(|out| unsafe { ffi::bart_extended_linear_part(self.raw(), out) })
     }
     /// R's `get_cutpoints()` of an ordinal model: a row per draw and a column per cutpoint, one less than the levels
-    pub fn cutpoints(&self) -> Result<Matrix<f64>> {
+    pub fn get_cutpoints(&self) -> Result<Matrix<f64>> {
         Ok(results(|out| unsafe { ffi::bart_extended_cutpoints(self.raw(), out) })?["cutpoints"].to_matrix())
     }
     /// R's `bart_machine_aft_survival()`: the survival curves of a censored model of the logarithm of the time (`log_scale`; else of the time itself) at
-    /// increasing `times`. `horizon`: the end of the restricted mean survival time, `None` for the last of the times. The results: `times`, `survival_mean`,
+    /// increasing `times`. `rmst_horizon`: the end of the restricted mean survival time, `None` for the last of the times. The results: `times`, `survival_mean`,
     /// `survival_lower`, `survival_upper` (times x rows), `median_estimate`, ..., `rmst_mean`, ..., `average_rmst_mean`, ..., `rmst_horizon`,
     /// `average_survival_mean`, ...; with `keep_draws` also `median` and `rmst` (rows x draws).
-    pub fn aft_survival(
+    pub fn bart_machine_aft_survival(
         &self,
         data: &Table<'_>,
         times: &[f64],
         log_scale: bool,
-        horizon: Option<f64>,
+        rmst_horizon: Option<f64>,
         conf_level: f64,
         keep_draws: bool,
     ) -> Result<Results> {
         let table = self.new_table(data)?;
-        let (count, threads, horizon) = (int("the number of times", times.len())?, self.threads()?, horizon.unwrap_or(f64::NAN));
+        let (count, threads, horizon) = (int("the number of times", times.len())?, self.threads()?, rmst_horizon.unwrap_or(f64::NAN));
         results(|out| unsafe {
             ffi::bart_extended_aft_survival(
                 self.raw(),
@@ -557,7 +562,7 @@ impl ExtendedModel {
 
 // ---- Bayesian causal forests
 
-/// The settings of [`Options::fit_bcf`] besides those of mu. The defaults are the engine's, which are R's.
+/// The settings of [`Options::bart_machine_bcf`] besides those of mu. The defaults are the engine's, which are R's.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BcfOptions {
@@ -567,7 +572,7 @@ pub struct BcfOptions {
     pub effect_beta: f64,
     pub effect_k: f64,
     /// One score per row, between 0 and 1; `None`: estimated by a probit model of the treatment
-    pub propensity_scores: Option<Vec<f64>>,
+    pub propensity: Option<Vec<f64>>,
     /// The rule that flags units without overlap, and its cut (`None`: 1 for `Sd`, 0.05 for `Chisq`), as in [`WrapperOptions`](crate::WrapperOptions)
     pub overlap_rule: OverlapRule,
     pub overlap_cut: Option<f64>,
@@ -594,7 +599,7 @@ impl Default for BcfOptions {
             effect_alpha: b.effect_alpha,
             effect_beta: b.effect_beta,
             effect_k: b.effect_k,
-            propensity_scores: None,
+            propensity: None,
             overlap_rule: if b.overlap_chisq != 0 { OverlapRule::Chisq } else { OverlapRule::Sd },
             overlap_cut: Some(b.overlap_cut).filter(|c| !c.is_nan()),
             exclude_flagged: b.exclude_flagged != 0,
@@ -610,10 +615,10 @@ impl BcfOptions {
     }
     setters!(BcfOptions; num_effect_trees: usize, effect_alpha: f64, effect_beta: f64, effect_k: f64, overlap_rule: OverlapRule, exclude_flagged: bool,
         conf_level: f64);
-    /// Sets [`propensity_scores`](BcfOptions#structfield.propensity_scores).
+    /// Sets [`propensity`](BcfOptions#structfield.propensity).
     #[must_use]
-    pub fn propensity_scores(mut self, scores: impl Into<Vec<f64>>) -> Self {
-        self.propensity_scores = Some(scores.into());
+    pub fn propensity(mut self, scores: impl Into<Vec<f64>>) -> Self {
+        self.propensity = Some(scores.into());
         self
     }
     /// Sets [`overlap_cut`](BcfOptions#structfield.overlap_cut).
@@ -624,7 +629,7 @@ impl BcfOptions {
     }
 }
 
-/// A Bayesian causal forest, made by [`Options::fit_bcf`]
+/// A Bayesian causal forest, made by [`Options::bart_machine_bcf`]
 ///
 /// Several threads can use it at once; it is freed when it is dropped.
 pub struct BcfModel {
@@ -674,11 +679,11 @@ impl BcfModel {
     }
     /// `num_units`, `num_treated` and `ate_draws`, the draws of the average effect over the training rows; of a model that was not loaded also
     /// `averaged_ate_draws` (over the units not left out), `att_draws`, `atc_draws`, `estimates` (3 x 4: ATE, ATT, ATC by mean, sd, lower, upper), `num_averaged` and `num_flagged`
-    pub fn summary(&self) -> Result<Results> {
+    pub fn summary_values(&self) -> Result<Results> {
         results(|out| unsafe { ffi::bart_bcf_results(self.raw(), out) })
     }
-    /// R's `print()` of the model, line for line; [`summary`](BcfModel::summary) gives the numbers
-    pub fn summary_text(&self) -> Result<String> {
+    /// R's `print()` of the model, line for line; [`summary_values`](BcfModel::summary_values) gives the numbers
+    pub fn summary(&self) -> Result<String> {
         text_of(|buffer, size| unsafe { ffi::bart_bcf_summary_text(self.raw(), buffer, size) })
     }
     /// What only fitting gives, at the training rows; empty after loading: `cate_draws`, `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`,
@@ -687,13 +692,13 @@ impl BcfModel {
         results(|out| unsafe { ffi::bart_bcf_fit_results(self.raw(), out) })
     }
     /// The effects at new rows (R's `bcf_effects()`): `ate_draws` (the draws of the mean effect over them), `cate_draws` (rows x draws), `cate_mean`, `cate_sd`,
-    /// `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`. `propensity_scores`: the rows' if the model was given scores, else `None`.
-    pub fn effects(&self, covariates: &Table<'_>, propensity_scores: Option<&[f64]>, conf_level: f64) -> Result<Results> {
-        if propensity_scores.is_some_and(|s| s.len() != covariates.num_rows()) {
+    /// `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`. `propensity`: the rows' if the model was given scores, else `None`.
+    pub fn bcf_effects(&self, covariates: &Table<'_>, propensity: Option<&[f64]>, conf_level: f64) -> Result<Results> {
+        if propensity.is_some_and(|s| s.len() != covariates.num_rows()) {
             return invalid("there must be one propensity score per row");
         }
         let table = self.new_table(covariates)?;
-        let scores = propensity_scores.map_or(std::ptr::null(), <[f64]>::as_ptr);
+        let scores = propensity.map_or(std::ptr::null(), <[f64]>::as_ptr);
         let threads = self.threads()?;
         results(|out| unsafe { ffi::bart_bcf_effects(self.raw(), table.as_ptr(), scores, conf_level, threads, out) })
     }

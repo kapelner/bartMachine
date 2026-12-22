@@ -57,8 +57,8 @@ public record RunOptions(int numThreads, Progress progress, boolean verbose) {
     }
 
     /**
-     * The same with or without what R prints with {@code verbose = TRUE}, line for line: the messages of {@link Bart#fit}, {@link Bart#fitCv},
-     * {@link ExtendedModel#fit} and {@link BcfModel#fit} to the standard output, and the warnings to the standard error: of {@link Bart#selectVariables} and {@link Bart#selectVariablesCv} when the
+     * The same with or without what R prints with {@code verbose = TRUE}, line for line: the messages of {@link Bart#bartMachineClasses}, {@link Bart#bartMachineClassesCV},
+     * {@link Bart#bartMachineExtended} and {@link Bart#bartMachineBcf} to the standard output, and the warnings to the standard error: of {@link Bart#varSelectionByPermute} and {@link Bart#varSelectionByPermuteCv} when the
      * permutations are too few to select anything, and of the predictions when new data have columns or levels that the training data did not have.
      * Other calls print nothing, and neither does the building of a {@link WrapperModel}.
      *

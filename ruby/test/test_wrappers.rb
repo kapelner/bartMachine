@@ -34,11 +34,11 @@ class TestWrappers < Minitest::Test
   def fit(kind, num_threads: THREADS, **extra)
     options = COMMON.merge(num_threads: num_threads, **extra)
     case kind
-    when "causal" then BartMachine.fit_causal(X, numbers("treatment"), numbers("y"), **options)
-    when "survival" then BartMachine.fit_survival(X, numbers("time"), numbers("event").map(&:to_i), **EVENTS, **options)
-    when "competing_risks" then BartMachine.fit_competing_risks(X, numbers("time"), numbers("cause").map(&:to_i), **EVENTS, **options)
-    when "recurrent" then BartMachine.fit_recurrent(X, HISTORIES, numbers("end_time"), **options)
-    else BartMachine.fit_hurdle(X, numbers("y_hurdle"), **options)
+    when "causal" then BartMachine.bart_machine_causal(X, numbers("treatment"), numbers("y"), **options)
+    when "survival" then BartMachine.bart_machine_survival(X, numbers("time"), numbers("event").map(&:to_i), **EVENTS, **options)
+    when "competing_risks" then BartMachine.bart_machine_competing_risks(X, numbers("time"), numbers("cause").map(&:to_i), **EVENTS, **options)
+    when "recurrent" then BartMachine.bart_machine_recurrent(X, HISTORIES, numbers("end_time"), **options)
+    else BartMachine.bart_machine_hurdle(X, numbers("y_hurdle"), **options)
     end
   end
 
@@ -59,7 +59,7 @@ class TestWrappers < Minitest::Test
     when "causal" then { "effects" => model.predict(first, conf_level: 0.95, num_threads: num_threads) }
     when "survival", "competing_risks"
       { "curves" => model.predict(first, conf_level: 0.95, num_threads: num_threads),
-        "hazard_ratio" => model.hazard_ratio(first, rows(10, 20), event: 1, conf_level: 0.95, num_threads: num_threads) }
+        "hazard_ratio" => model.bart_machine_hazard_ratio(first, rows(10, 20), event: 1, conf_level: 0.95, num_threads: num_threads) }
     when "recurrent" then { "recurrent" => model.predict(first, HISTORIES[0...10], numbers("end_time")[0...10], conf_level: 0.95, num_threads: num_threads) }
     else { "hurdle" => model.predict(first, conf_level: 0.95, num_threads: num_threads) }
     end
@@ -80,14 +80,14 @@ class TestWrappers < Minitest::Test
         assert_equal kind, model.kind
         assert_equal reference, model.to_bytes
         Tempfile.create("model") do |f|
-          model.save(f.path)
+          model.bart_machine_save(f.path)
           assert_equal reference, File.binread(f.path)
         end
       end
     end
 
     define_method("test_loading_#{kind}_gives_every_number_of_the_reference") do
-      model = BartMachine.load(File.join(FOLDER, "#{kind}.bart"))
+      model = BartMachine.bart_machine_load(File.join(FOLDER, "#{kind}.bart"))
       assert_equal kind, model.kind
       assert_empty model.fit_results
       want = expected(kind)
@@ -100,9 +100,9 @@ class TestWrappers < Minitest::Test
     # R's print(model) of the fit and of the file loaded, line for line
     define_method("test_the_printed_summary_of_#{kind}_is_rs") do
       model = fit(kind)
-      assert_equal File.read(File.join(FOLDER, "summary_#{kind}_fit.txt")), model.summary_text
-      assert_equal model.summary_text, model.to_s
-      assert_equal File.read(File.join(FOLDER, "summary_#{kind}_loaded.txt")), BartMachine.load(File.join(FOLDER, "#{kind}.bart")).summary_text
+      assert_equal File.read(File.join(FOLDER, "summary_#{kind}_fit.txt")), model.summary
+      assert_equal model.summary, model.to_s
+      assert_equal File.read(File.join(FOLDER, "summary_#{kind}_loaded.txt")), BartMachine.bart_machine_load(File.join(FOLDER, "#{kind}.bart")).summary
     end
 
     define_method("test_what_a_#{kind}_model_holds") do
@@ -137,37 +137,37 @@ class TestWrappers < Minitest::Test
   def test_the_package_load_dispatches_on_the_kind
     { "causal" => BartMachine::CausalModel, "survival" => BartMachine::SurvivalModel, "competing_risks" => BartMachine::SurvivalModel,
       "recurrent" => BartMachine::RecurrentModel, "hurdle" => BartMachine::HurdleModel }.each do |kind, klass|
-      assert_instance_of klass, BartMachine.load(File.join(FOLDER, "#{kind}.bart"))
+      assert_instance_of klass, BartMachine.bart_machine_load(File.join(FOLDER, "#{kind}.bart"))
     end
-    assert_instance_of BartMachine::Model, BartMachine.load(File.join(Reference::FOLDER, "regression", "model.bart"))
-    assert_raises(ArgumentError) { BartMachine.load(File.join(FOLDER, "hurdle.bart"), classes: %w[a b]) }
+    assert_instance_of BartMachine::Model, BartMachine.bart_machine_load(File.join(Reference::FOLDER, "regression", "model.bart"))
+    assert_raises(ArgumentError) { BartMachine.bart_machine_load(File.join(FOLDER, "hurdle.bart"), classes: %w[a b]) }
   end
 
   def test_refusals
-    error = assert_raises(ArgumentError) { BartMachine::CausalModel.load(File.join(FOLDER, "survival.bart")) }
+    error = assert_raises(ArgumentError) { BartMachine::CausalModel.from_bytes(File.binread(File.join(FOLDER, "survival.bart"))) }
     assert_match(/survival model, not a causal/, error.message)
-    assert_raises(ArgumentError) { BartMachine::HurdleModel.load(File.join(Reference::FOLDER, "regression", "model.bart")) }
+    assert_raises(ArgumentError) { BartMachine::HurdleModel.from_bytes(File.binread(File.join(Reference::FOLDER, "regression", "model.bart"))) }
     holes = X.merge("x1" => [Float::NAN] + X["x1"][1..])
-    error = assert_raises(ArgumentError) { BartMachine.fit_hurdle(holes, numbers("y_hurdle"), **COMMON, num_threads: 1) }
+    error = assert_raises(ArgumentError) { BartMachine.bart_machine_hurdle(holes, numbers("y_hurdle"), **COMMON, num_threads: 1) }
     assert_match(/missing/, error.message)
-    hurdle = BartMachine.load(File.join(FOLDER, "hurdle.bart"))
+    hurdle = BartMachine.bart_machine_load(File.join(FOLDER, "hurdle.bart"))
     error = assert_raises(ArgumentError) { hurdle.predict({ "x1" => [nil], "x2" => [0.5], "g" => ["a"] }) }
     assert_match(/missing/, error.message)
-    assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle"), num_tree: 10) }
-    error = assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle"), factor_orders: 2, **COMMON, num_threads: 1) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_hurdle(X, numbers("y_hurdle"), num_tree: 10) }
+    error = assert_raises(ArgumentError) { BartMachine.bart_machine_hurdle(X, numbers("y_hurdle"), factor_orders: 2, **COMMON, num_threads: 1) }
     assert_match(/factor_orders/, error.message)
-    error = assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle"), conf_level: 1.5, **COMMON, num_threads: 1) }
+    error = assert_raises(ArgumentError) { BartMachine.bart_machine_hurdle(X, numbers("y_hurdle"), conf_level: 1.5, **COMMON, num_threads: 1) }
     assert_match(/conf_level/, error.message)
-    assert_raises(ArgumentError) { BartMachine.fit_causal(X, numbers("treatment"), numbers("y"), overlap_rule: "max") }
-    assert_raises(ArgumentError) { BartMachine.fit_survival(X, numbers("time"), numbers("cause").map(&:to_i)) }
-    assert_raises(ArgumentError) { BartMachine.fit_competing_risks(X, numbers("time"), numbers("event").map(&:to_i)) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_causal(X, numbers("treatment"), numbers("y"), overlap_rule: "max") }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_survival(X, numbers("time"), numbers("cause").map(&:to_i)) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_competing_risks(X, numbers("time"), numbers("event").map(&:to_i)) }
     error = assert_raises(ArgumentError) do
-      BartMachine.fit_survival(X, numbers("time"), numbers("event").map(&:to_i), added_weights: [1.0], **COMMON, num_threads: 1)
+      BartMachine.bart_machine_survival(X, numbers("time"), numbers("event").map(&:to_i), added_weights: [1.0], **COMMON, num_threads: 1)
     end
     assert_match(/added_weights/, error.message)
-    assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle")[0...5]) }
-    causal = BartMachine.load(File.join(FOLDER, "causal.bart"))
-    assert_raises(ArgumentError) { causal.predict(rows(0, 3), propensity: [0.5, 0.5, 0.5]) }
+    assert_raises(ArgumentError) { BartMachine.bart_machine_hurdle(X, numbers("y_hurdle")[0...5]) }
+    causal = BartMachine.bart_machine_load(File.join(FOLDER, "causal.bart"))
+    assert_raises(ArgumentError) { causal.predict(rows(0, 3), new_propensity: [0.5, 0.5, 0.5]) }
     assert_raises(ArgumentError) { hurdle.predict({ "x1" => [0.1], "g" => ["a"] }) }
   end
 
@@ -177,15 +177,15 @@ class TestWrappers < Minitest::Test
     assert_equal base, fit("hurdle", num_threads: 1, log_transform: true).to_bytes
     assert_equal %w[outcome], fit("causal", num_threads: 1, propensity: false).roles
     given = fit("causal", num_threads: 1, propensity: Array.new(N, 0.5), overlap_rule: "chisq", exclude_flagged: true)
-    effects = given.predict(rows(0, 4), propensity: [0.5] * 4, conf_level: 0.5)
+    effects = given.predict(rows(0, 4), new_propensity: [0.5] * 4, conf_level: 0.5)
     assert_equal 4, effects["cate_draws"].size
     weighted = fit("survival", num_threads: 1, cov_prior_vec: [1, 1, 1], added_weights: [2.0])
     refute_equal File.binread(File.join(FOLDER, "survival.bart")), weighted.to_bytes
-    assert_equal [0.5], fit("survival", num_threads: 1).predict(rows(0, 3), horizon: 0.5)["rmst_horizon"]
+    assert_equal [0.5], fit("survival", num_threads: 1).predict(rows(0, 3), rmst_horizon: 0.5)["rmst_horizon"]
     alone = fit("causal", num_threads: 1, interaction_constraints: [%w[x1 x2 g propensity_score], %w[treatment]])
     cate = alone.fit_results["cate_mean"]
     assert(cate.all? { |v| (v - cate.first).abs < 1e-12 })
-    draws = BartMachine.load(File.join(FOLDER, "hurdle.bart")).predict(rows(0, 3), keep_draws: true, seed: 11)
+    draws = BartMachine.bart_machine_load(File.join(FOLDER, "hurdle.bart")).predict(rows(0, 3), keep_draws: true, seed: 11)
     assert_equal [3, 100], [draws["predictive_draws"].size, draws["predictive_draws"].first.size]
   end
 
@@ -200,12 +200,12 @@ class TestWrappers < Minitest::Test
   def test_version_one_and_two_of_the_plain_model_file
     %w[regression classification].each do |kind|
       folder = File.join(Reference::FOLDER, kind)
-      v1 = BartMachine.load(File.join(folder, "model_v1.bart"))
-      v2 = BartMachine.load(File.join(folder, "model.bart"))
+      v1 = BartMachine.bart_machine_load(File.join(folder, "model_v1.bart"))
+      v2 = BartMachine.bart_machine_load(File.join(folder, "model.bart"))
       assert_equal File.binread(File.join(folder, "model.bart")), v1.to_bytes
       assert_equal File.binread(File.join(folder, "model_v1.bart")), v2.to_bytes(version: 1)
       Tempfile.create("v1") do |f|
-        v2.save(f.path, version: 1)
+        v2.bart_machine_save(f.path, version: 1)
         assert_equal File.binread(File.join(folder, "model_v1.bart")), File.binread(f.path)
       end
       assert_raises(ArgumentError) { v2.to_bytes(version: 3) }

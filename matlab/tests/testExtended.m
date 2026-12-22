@@ -114,16 +114,16 @@ function model = fitted(name, threads, varargin)
 d = data();
 o = [options(threads), varargin];
 switch name
-    case 'mixed', model = bartmachine.fitExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:});
-    case 'mixed_class', model = bartmachine.fitExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:});
-    case 'censored', model = bartmachine.fitExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:});
+    case 'mixed', model = bartmachine.bartMachineExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:});
+    case 'mixed_class', model = bartmachine.bartMachineExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:});
+    case 'censored', model = bartmachine.bartMachineExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:});
     case 'interval'
         upper = d.y;
         upper(1:3:end) = upper(1:3:end) + 0.5;
-        model = bartmachine.fitExtended(d.X, d.y, 'YUpper', upper, 'LinearCovariates', {'x2'}, o{:});
-    case 'ordinal', model = bartmachine.fitOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'LinearCovariates', {'x2'}, o{:});
-    case 'ordinal_cloglog', model = bartmachine.fitOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'OrdinalLink', 'cloglog', o{:});
-    otherwise, model = bartmachine.fitExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:});
+        model = bartmachine.bartMachineExtended(d.X, d.y, 'YUpper', upper, 'LinearCovariates', {'x2'}, o{:});
+    case 'ordinal', model = bartmachine.bartMachineOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'LinearCovariates', {'x2'}, o{:});
+    case 'ordinal_cloglog', model = bartmachine.bartMachineOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'OrdinalLink', 'cloglog', o{:});
+    otherwise, model = bartmachine.bartMachineExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:});
 end
 end
 
@@ -138,8 +138,8 @@ model = fitted(name, 2, 'Progress', @shares);
 seen = shares('get');
 assert(isequal(model.toBytes(), file) && all(seen >= 0 & seen <= 1));
 path = [tempname() '.bart'];
-model.save(path);
-loaded = bartmachine.load(path);
+model.bartMachineSave(path);
+loaded = bartmachine.bartMachineLoad(path);
 delete(path);
 assert(isa(loaded, 'bartmachine.ExtendedModel') && isequal(loaded.toBytes(), file));
 known = rowsOf(d.X, [1:9 1]);
@@ -157,45 +157,52 @@ for s = 1:2
     end
     assert(~isfield(m.predict(new), 'draws'));
     if isfield(want, 'beta') || isfield(want, 'tau_sq')
-        part = m.linearPart();
+        part = m.getLinearPart();
         assert(isequal(sort(fieldnames(part))', intersect({'beta', 'random_intercepts', 'tau_sq'}, fieldnames(want)')));
         for field = fieldnames(part)', same(name, want, field{1}, part.(field{1})); end
     else
-        expectError(@() m.linearPart(), 'neither', 'bartmachine:invalid');
+        expectError(@() m.getLinearPart(), 'neither', 'bartmachine:invalid');
     end
     if m.Ordinal
         same(name, want, 'class', r.class - 1);  % the levels from 1 in MATLAB
-        same(name, want, 'cutpoints', m.cutpoints());
-        assert(isequal(size(m.cutpoints()), [100 2]) && isequal(m.Classes, {'low', 'mid', 'high'}));
+        same(name, want, 'cutpoints', m.getCutpoints());
+        assert(isequal(size(m.getCutpoints()), [100 2]) && isequal(m.Classes, {'low', 'mid', 'high'}));
         assert(isequal(size(r.class_draws), [10 100 3]) && max(max(abs(sum(r.class_draws, 3) - 1))) < 1e-9);
         assert(isequal(m.predictClass(new), reshape(m.Classes(r.class), [], 1)));
     else
-        expectError(@() m.cutpoints(), 'ordinal', 'bartmachine:invalid');
+        expectError(@() m.getCutpoints(), 'ordinal', 'bartmachine:invalid');
     end
     if strcmp(name, 'mixed_class')
-        labels = m.predictClass(new, 'ProbRule', 0.7);
+        labels = m.predictClass(new, 'ProbRuleClass', 0.7);
         assert(m.Classification && isequal(labels, reshape(m.Classes(1 + (r.mean > 0.7)), [], 1)));
     elseif ~m.Ordinal
         assert(isempty(m.Classes));
         expectError(@() m.predictClass(new), 'regression', 'bartmachine:invalid');
     end
     if strcmp(name, 'censored')
-        curves = m.aftSurvival(known, [0.5 1 2], 'KeepDraws', true, 'NumThreads', 2);
+        curves = m.bartMachineAftSurvival(known, [0.5 1 2], 'KeepDraws', true, 'NumThreads', 2);
         for field = fieldnames(want)'
             if strncmp(field{1}, 'aft_', 4), same(name, want, field{1}, curves.(field{1}(5:end))); end
         end
-        assert(~isfield(m.aftSurvival(known, [0.5 1], 'Horizon', 0.8), 'rmst'));
+        assert(~isfield(m.bartMachineAftSurvival(known, [0.5 1], 'RmstHorizon', 0.8), 'rmst'));
     elseif strcmp(name, 'interval')   % censored too, so it has survival curves
-        curves = m.aftSurvival(known, [0.5 1 2]);
+        curves = m.bartMachineAftSurvival(known, [0.5 1 2]);
         assert(isequal(size(curves.survival_mean), [3 10]));
     else
-        expectError(@() m.aftSurvival(known, [0.5 1 2]), '.', 'bartmachine:invalid');
+        expectError(@() m.bartMachineAftSurvival(known, [0.5 1 2]), '.', 'bartmachine:invalid');
+    end
+    if m.Heteroskedastic
+        same(name, want, 'sd_draws', m.bartMachineGetSdPosterior(new, 'NumThreads', 2));
+        near = abs(mean(m.bartMachineGetSdPosterior(new), 2) - r.sd_mean) <= 1e-12 * r.sd_mean;  % R's sd_hat
+        assert(all(near));
+    else
+        expectError(@() m.bartMachineGetSdPosterior(new), 'not built with', 'bartmachine:invalid');
     end
     assert(m.Censored == any(strcmp(name, {'censored', 'interval'})) && m.Heteroskedastic == strcmp(name, 'heteroskedastic'));
     sameText([name '.' states{s}], m.summary());
     assert(strcmp(evalc('disp(m)'), m.summary()));
     trees = m.treeModel();
-    assert(isa(trees, 'bartmachine.BartMachine') && sum(sum(trees.splitCounts())) > 0);
+    assert(isa(trees, 'bartmachine.BartModel') && sum(sum(trees.getVarCountsOverChain())) > 0);
     assert(numel(trees.Columns) == 3 - numel(m.LinearCovariates) - ~isempty(m.RandomIntercepts));
     more = new;
     more.extra = (1:10)';
@@ -221,13 +228,13 @@ assert(isequal(numbers.Classes, [0 1]));
 expectError(@() m.predict(rmfield(d.X, 'g')), '"?g"?', 'bartmachine:invalid');
 expectError(@() bartmachine.fromBytes(fileBytes('mixed'), 'Classes', {'a', 'b'}), 'labels');
 m.delete();
-expectError(@() m.linearPart(), 'closed', 'bartmachine:closed');
+expectError(@() m.getLinearPart(), 'closed', 'bartmachine:closed');
 end
 
 function extendedRefusals()
 d = data();
 o = options(1);
-fit = @(varargin) bartmachine.fitExtended(d.X, d.y, o{:}, varargin{:});
+fit = @(varargin) bartmachine.bartMachineExtended(d.X, d.y, o{:}, varargin{:});
 expectError(@() fit(), 'none of the parts', 'bartmachine:invalid');
 expectError(@() fit('LinearCovariates', 'x9'), 'x9', 'bartmachine:invalid');
 expectError(@() fit('LinearCovariates', 'g'), 'numbers', 'bartmachine:invalid');
@@ -246,7 +253,7 @@ function ordinalLevels()
 d = data();
 o = options(1);
 levels = {'low', 'mid', 'high'};
-fit = @(varargin) bartmachine.fitOrdinal(d.X, d.level, o{:}, varargin{:});
+fit = @(varargin) bartmachine.bartMachineOrdinal(d.X, d.level, o{:}, varargin{:});
 expectError(@() fit(), 'Levels', 'bartmachine:invalid');
 expectError(@() fit('Levels', {'low', 'mid', 'top'}), 'not one of the levels', 'bartmachine:invalid');
 expectError(@() fit('Levels', [levels, {'top'}]), 'every level', 'bartmachine:invalid');
@@ -256,12 +263,12 @@ expectError(@() fit('Levels', levels, 'Progress', @(share) false), 'stopped', 'b
 % numbers as levels
 [~, codes] = ismember(d.level, levels);
 expected = fit('Levels', levels);
-model = bartmachine.fitOrdinal(d.X, 10 * codes, 'Levels', [10 20 30], o{:});
+model = bartmachine.bartMachineOrdinal(d.X, 10 * codes, 'Levels', [10 20 30], o{:});
 a = model.predict(d.X);
 b = expected.predict(d.X);
 assert(isequal(a.class_probs, b.class_probs) && isequal(model.Classes, [10 20 30]) && all(ismember(model.predictClass(d.X), [10 20 30])));
 if ~exist('OCTAVE_VERSION', 'builtin')  % an ordinal categorical has its levels, and fit makes an ordinal model of it
-    model = bartmachine.fit(d.X, categorical(d.level, levels, 'Ordinal', true), o{:});
+    model = bartmachine.bartMachine(d.X, categorical(d.level, levels, 'Ordinal', true), o{:});
     assert(isa(model, 'bartmachine.ExtendedModel') && isequal(model.toBytes(), expected.toBytes()));
 end
 end
@@ -280,9 +287,9 @@ if strcmp(name, 'bcf_given')
 end
 o1 = options(1);
 o2 = options(2);
-one = bartmachine.fitBcf(d.X, d.treatment, d.y, o1{:}, 'NumEffectTrees', 5, given{:});
+one = bartmachine.bartMachineBcf(d.X, d.treatment, d.y, o1{:}, 'NumEffectTrees', 5, given{:});
 shares('reset');
-model = bartmachine.fitBcf(d.X, d.treatment, d.y, o2{:}, 'NumEffectTrees', 5, given{:}, 'Progress', @shares);
+model = bartmachine.bartMachineBcf(d.X, d.treatment, d.y, o2{:}, 'NumEffectTrees', 5, given{:}, 'Progress', @shares);
 seen = shares('get');
 assert(issorted(seen) && seen(end) <= 1);
 file = model.toBytes();
@@ -299,23 +306,23 @@ models = {model, loaded};
 known = rowsOf(d.X, 1:9);
 for s = 1:2
     m = models{s};
-    r = m.predict(known, nine{:}, 'NumThreads', 2);
+    r = m.bcfEffects(known, nine{:}, 'NumThreads', 2);
     for field = {'ate_draws', 'cate_mean', 'cate_draws', 'cate_lower', 'cate_upper', 'mu_0', 'mu_1'}
         same(name, want, field{1}, r.(field{1}));
     end
-    averages = m.summary();
+    averages = m.summaryValues();
     same(name, want, 'ate_draws_training', averages.ate_draws);
     assert(averages.num_units == 80 && averages.num_treated == sum(d.treatment));
-    sameText([name '.' states{s}], m.summaryText());
-    assert(strcmp(evalc('disp(m)'), m.summaryText()));
+    sameText([name '.' states{s}], m.summary());
+    assert(strcmp(evalc('disp(m)'), m.summary()));
     assert(strcmp(m.Kind, 'bcf') && isequal([m.NumTrees m.NumEffectTrees m.NumSamples], [10 5 100]) && m.EstimatedPropensity == isempty(given));
     assert(isequal({m.Columns.Name}, {'x1', 'x2', 'g'}) && isequal(m.Columns(3).Levels, {'a', 'b', 'c'}));
     more = known;
     more.extra = (1:9)';
-    assert(~isempty(strfind(warningOf(@() m.predict(more, nine{:}, 'Verbose', true)), sprintf('    extra\n'))));
-    assert(isempty(warningOf(@() m.predict(known, nine{:}, 'Verbose', true))));
+    assert(~isempty(strfind(warningOf(@() m.bcfEffects(more, nine{:}, 'Verbose', true)), sprintf('    extra\n'))));
+    assert(isempty(warningOf(@() m.bcfEffects(known, nine{:}, 'Verbose', true))));
 end
-averages = model.summary();
+averages = model.summaryValues();
 for field = {'estimates', 'num_averaged', 'num_flagged', 'att_draws'}, same(name, want, ['causal_' field{1}], averages.(field{1})); end
 results = model.fitResults();
 for field = {'sd_factual', 'sd_counterfactual', 'flagged'}, same(name, want, ['causal_' field{1}], results.(field{1})); end
@@ -323,21 +330,21 @@ same(name, want, 'propensity', results.propensity);
 e = model.estimates();
 assert(isequal(e.estimate, averages.estimates(:, 1)) && isempty(fieldnames(loaded.fitResults())));
 expectError(@() loaded.estimates(), 'no estimates', 'bartmachine:invalid');
-if ~isempty(given), expectError(@() model.predict(known), 'propensity scores', 'bartmachine:invalid'); end
+if ~isempty(given), expectError(@() model.bcfEffects(known), 'propensity scores', 'bartmachine:invalid'); end
 expectError(@() bartmachine.internal.bartmex('xdeserialize', file), 'another kind', 'bartmachine:invalid');
 end
 
 function causalForestRefusals()
 d = data();
 o = options(1);
-fit = @(z, varargin) bartmachine.fitBcf(d.X, z, d.y, o{:}, varargin{:});
+fit = @(z, varargin) bartmachine.bartMachineBcf(d.X, z, d.y, o{:}, varargin{:});
 expectError(@() fit(ones(80, 1)), 'both values', 'bartmachine:invalid');
 expectError(@() fit(d.treatment, 'Propensity', [0.5; 0.5]), 'per row', 'bartmachine:invalid');
 expectError(@() fit(d.treatment, 'OverlapRule', 'other'), 'OverlapRule must be one of', 'bartmachine:invalid');
 expectError(@() fit(d.treatment, 'NumVarianceTrees', 5), 'there is no option');
 expectError(@() fit(d.treatment, 'Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
 % the defaults of the forest of mu are those of bart_machine_bcf(), not those of a plain model
-m = bartmachine.fitBcf(d.X, d.treatment, d.y, 'NumSamples', 4, 'NumBurnIn', 2, 'NumChains', 1, 'Seed', 1);
+m = bartmachine.bartMachineBcf(d.X, d.treatment, d.y, 'NumSamples', 4, 'NumBurnIn', 2, 'NumChains', 1, 'Seed', 1);
 assert(isequal([m.NumTrees m.NumEffectTrees m.NumSamples], [200 50 4]));
 end
 

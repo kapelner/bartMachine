@@ -58,9 +58,9 @@ fn method_options(name: &str) -> MulticlassOptions {
     match name {
         "sequential" => {
             let order: Vec<String> = setting("sequential: class_order").unwrap().split(", ").map(String::from).collect();
-            MulticlassOptions::new().method(MulticlassMethod::Sequential).class_order(&order)
+            MulticlassOptions::new().multiclass_method(MulticlassMethod::Sequential).class_order(&order)
         }
-        "probit" => MulticlassOptions::new().method(MulticlassMethod::Probit).reference_class(&setting("probit: reference_class").unwrap()),
+        "probit" => MulticlassOptions::new().multiclass_method(MulticlassMethod::Probit).reference_class(&setting("probit: reference_class").unwrap()),
         _ => MulticlassOptions::new(),
     }
 }
@@ -94,7 +94,7 @@ fn fitted_models_have_the_bytes_and_fit_results_of_the_reference() {
     for name in METHODS {
         let want = expected(name);
         for threads in [1, 4] {
-            let model = options(threads).fit_multiclass(&x, &d["y"], &method_options(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let model = options(threads).bart_machine_multiclass(&x, &d["y"], &method_options(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(model.to_bytes().unwrap() == fs::read(folder().join(format!("{name}.bart"))).unwrap(), "{name}, {threads} threads: the bytes differ");
             let printed = fs::read_to_string(folder().join(format!("summary_{name}_fit.txt"))).unwrap();
             assert_eq!(masked(&model.summary().unwrap()), masked(&printed), "{name}");
@@ -106,10 +106,17 @@ fn fitted_models_have_the_bytes_and_fit_results_of_the_reference() {
             let p = fit["p_hat_train"].to_matrix();
             let errors = model.errors(&d["y"], &p).unwrap();
             assert!(errors["brier"].values == want["fit.brier"], "{name} errors");
+            // and with the predictions of the training data as test data
+            let test = model.bart_predict_for_test_data(&x, &d["y"]).unwrap();
+            assert!(test.p_hat.as_slice() == &want["fit.p_hat_train"][..] && test.y_hat == model.predict_class(&x).unwrap(), "{name}");
+            for key in ["counts", "misclassified", "brier", "log_loss"] {
+                assert!(test.errors[key].values == want[&format!("fit.{key}")], "{name}: {key} of bart_predict_for_test_data");
+            }
+            assert!(model.bart_predict_for_test_data(&x, &d["y"][1..]).is_err() && model.bart_predict_for_test_data(&x, &d["g"]).is_err());
         }
     }
-    // the default method is probit_independent, and fit_classes makes a multiclass model of three labels
-    let AnyModel::Multiclass(model) = options(1).fit_classes(&x, &d["y"]).unwrap() else { panic!("not multiclass") };
+    // the default method is probit_independent, and bart_machine_classes makes a multiclass model of three labels
+    let AnyModel::Multiclass(model) = options(1).bart_machine_classes(&x, &d["y"]).unwrap() else { panic!("not multiclass") };
     assert_eq!(model.method(), MulticlassMethod::ProbitIndependent);
     assert!(model.to_bytes().unwrap() == fs::read(folder().join("probit_independent.bart")).unwrap());
 }
@@ -121,20 +128,20 @@ fn loaded_models_predict_every_number_of_the_reference() {
     for name in METHODS {
         let path = folder().join(format!("{name}.bart"));
         assert_eq!(Kind::of_file(&path).unwrap().name(), format!("multiclass_{name}"));
-        let AnyModel::Multiclass(model) = bartmachine::load(&path).unwrap() else { panic!("{name}") };
+        let AnyModel::Multiclass(model) = bartmachine::bart_machine_load(&path).unwrap() else { panic!("{name}") };
         let want = expected(name);
-        assert!(model.probabilities(&first).unwrap().as_slice() == &want["probabilities.mean"][..], "{name} mean");
-        let draws = model.probability_draws(&first).unwrap();
+        assert!(model.predict(&first).unwrap().as_slice() == &want["probabilities.mean"][..], "{name} mean");
+        let draws = model.bart_machine_get_posterior(&first).unwrap();
         assert_eq!(draws.dims, [10, 100, 3]);
         assert!(draws.values == want["probabilities.draws"], "{name} draws");
-        assert!(model.credible_intervals(&first, 0.95).unwrap().values == want["credible_intervals"], "{name} intervals");
+        assert!(model.calc_credible_intervals(&first, 0.95).unwrap().values == want["credible_intervals"], "{name} intervals");
         assert_eq!(model.class_labels(), ["hi", "lo", "mid"]);
         assert_eq!((model.num_classes(), model.num_samples(), model.num_trees()), (3, 100, 10));
         assert_eq!(model.feature_names(), ["x1", "x2", "g_a", "g_b", "g_c"]);
         assert_eq!(model.training_columns()[2].levels, ["a", "b", "c"]);
         assert!(model.fit_results().unwrap().is_empty());
         assert_eq!(model.summary().unwrap(), fs::read_to_string(folder().join(format!("summary_{name}_loaded.txt"))).unwrap());
-        assert_eq!(model.predict_classes(&first).unwrap().len(), 10);
+        assert_eq!(model.predict_class(&first).unwrap().len(), 10);
         assert!(model.to_bytes().unwrap() == fs::read(&path).unwrap());
         match name {
             "sequential" => assert_eq!(model.class_order(), ["lo", "mid", "hi"]),
@@ -153,19 +160,19 @@ fn refusals() {
     let d = data();
     let x = table(&d, d["x1"].len());
     let o = options(1);
-    assert!(matches!(o.fit_multiclass(&x, &d["y"][..10], &MulticlassOptions::new()), Err(Error::Invalid(_))));
-    assert!(matches!(o.fit_multiclass(&x, &d["y"], &MulticlassOptions::new().reference_class("nope")), Err(Error::Invalid(_))));
-    assert!(matches!(o.clone().num_trees(0).fit_multiclass(&x, &d["y"], &MulticlassOptions::new()), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_multiclass(&x, &d["y"][..10], &MulticlassOptions::new()), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_multiclass(&x, &d["y"], &MulticlassOptions::new().reference_class("nope")), Err(Error::Invalid(_))));
+    assert!(matches!(o.clone().num_trees(0).bart_machine_multiclass(&x, &d["y"], &MulticlassOptions::new()), Err(Error::Invalid(_))));
     let two: Vec<&str> = d["y"].iter().map(|y| if y == "hi" { "hi" } else { "other" }).collect();
-    assert!(matches!(o.fit_classes(&x, &two).unwrap(), AnyModel::Plain(_)));
+    assert!(matches!(o.bart_machine_classes(&x, &two).unwrap(), AnyModel::Plain(_)));
     let mut x1 = numbers(&d["x1"]);
     x1[0] = f64::NAN;
     let missing = Table::new().numbers("x1", x1).and_then(|t| t.numbers("x2", numbers(&d["x2"]))).and_then(|t| t.factor("g", &d["g"])).unwrap();
-    assert!(matches!(o.fit_multiclass(&missing, &d["y"], &MulticlassOptions::new()), Err(Error::Invalid(_))));
-    let loaded = MulticlassModel::load(folder().join("sequential.bart")).unwrap();
+    assert!(matches!(o.bart_machine_multiclass(&missing, &d["y"], &MulticlassOptions::new()), Err(Error::Invalid(_))));
+    let loaded = MulticlassModel::try_from(bartmachine::bart_machine_load(folder().join("sequential.bart")).unwrap()).unwrap();
     assert!(matches!(loaded.covariances(), Err(Error::Invalid(_))));
-    assert!(matches!(loaded.probabilities(&Table::new().numbers("x1", vec![0.5]).unwrap()), Err(Error::Invalid(_))));
-    assert!(MulticlassModel::load(folder().join("../regression/model.bart")).is_err());
-    let stopped = o.progress(|_| std::ops::ControlFlow::Break(())).fit_multiclass(&x, &d["y"], &MulticlassOptions::new());
+    assert!(matches!(loaded.predict(&Table::new().numbers("x1", vec![0.5]).unwrap()), Err(Error::Invalid(_))));
+    assert!(MulticlassModel::try_from(bartmachine::bart_machine_load(folder().join("../regression/model.bart")).unwrap()).is_err());
+    let stopped = o.progress(|_| std::ops::ControlFlow::Break(())).bart_machine_multiclass(&x, &d["y"], &MulticlassOptions::new());
     assert!(matches!(stopped, Err(Error::Interrupted)));
 }

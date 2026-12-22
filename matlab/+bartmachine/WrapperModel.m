@@ -1,6 +1,6 @@
 classdef WrapperModel < handle
     %bartmachine.WrapperModel A model built on the existing fits: causal effects, survival, competing risks, recurrent events or a hurdle model.
-    %   Made by bartmachine.fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, bartmachine.load and bartmachine.fromBytes (R:
+    %   Made by bartmachine.bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartmachine.bartMachineLoad and bartmachine.fromBytes (R:
     %   bart_machine_causal, bart_machine_survival, bart_machine_competing_risks, bart_machine_recurrent, bart_machine_hurdle). The engine computes
     %   everything; files are version 3 of the model file, which R's bart_machine_save writes and bart_machine_load reads. Results are structs with
     %   a field per name of the engine (R's names): a vector is a column, a matrix a matrix. A model is a handle; DELETE gives its memory back.
@@ -15,15 +15,15 @@ classdef WrapperModel < handle
     %     ConfLevel   - of the intervals at fitting time (R's conf_level), the default of the predictions
     %
     %   WrapperModel methods:
-    %     predict      - the results of the kind at new rows (see its help)
-    %     hazardRatio  - survival and competing risks: the ratio of average hazards of two sets of rows
-    %     estimates    - causal: R's $estimates (ATE, ATT, ATC)
-    %     summary      - what the file holds besides the forests
-    %     summaryText  - R's print() text of the model (disp shows it)
-    %     fitResults   - what only fitting gives (empty after loading)
-    %     toBytes, save - the model for a file, which R and every language read
+    %     predict                  - the results of the kind at new rows (see its help)
+    %     bartMachineHazardRatio   - survival and competing risks: the ratio of average hazards of two sets of rows
+    %     estimates                - causal: R's $estimates (ATE, ATT, ATC)
+    %     summaryValues            - what the file holds besides the forests
+    %     summary                  - R's print() text of the model (disp shows it)
+    %     fitResults               - what only fitting gives (empty after loading)
+    %     toBytes, bartMachineSave - the model for a file, which R and every language read
     %
-    %   See also bartmachine.fitCausal, bartmachine.fitSurvival, bartmachine.load.
+    %   See also bartmachine.bartMachineCausal, bartmachine.bartMachineSurvival, bartmachine.bartMachineLoad.
 
     properties (SetAccess = private)
         Kind
@@ -42,7 +42,7 @@ classdef WrapperModel < handle
 
     methods
         function obj = WrapperModel(id)
-            %WRAPPERMODEL For the functions of the toolbox: use the fit functions, bartmachine.load or bartmachine.fromBytes.
+            %WRAPPERMODEL For the functions of the toolbox: use the fit functions, bartmachine.bartMachineLoad or bartmachine.fromBytes.
             info = bartmachine.internal.bartmex('winfo', id);
             obj.Id = id;
             info.column_names = bartmachine.internal.utf8text(info.column_names);
@@ -66,13 +66,13 @@ classdef WrapperModel < handle
             end
         end
 
-        function s = summary(obj)
-            %SUMMARY What the file holds besides the forests: what R's print and $estimates show (estimates, the grid of times, counts, settings).
+        function s = summaryValues(obj)
+            %SUMMARYVALUES What the file holds besides the forests: what R's print and $estimates show (estimates, the grid of times, counts, settings).
             s = bartmachine.internal.bartmex('wsummary', obj.Id);
         end
 
-        function text = summaryText(obj)
-            %SUMMARYTEXT R's print() of the model (and summary() of a causal one), line for line: a char array. disp(model), and typing the model's
+        function text = summary(obj)
+            %SUMMARY R's print() of the model (and summary() of a causal one), line for line: a char array. disp(model), and typing the model's
             %   name, show it.
             text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('wsummary_text', obj.Id));
         end
@@ -88,7 +88,7 @@ classdef WrapperModel < handle
         function e = estimates(obj)
             %ESTIMATES Causal: R's $estimates, a struct with estimand (ATE, ATT, ATC), estimate, sd, lower, upper and n (a table in MATLAB).
             obj.need({'causal'}, 'estimates');
-            e = bartmachine.internal.estimatesOf(obj.summary());
+            e = bartmachine.internal.estimatesOf(obj.summaryValues());
         end
 
         function t = tidy(obj, varargin)
@@ -96,7 +96,7 @@ classdef WrapperModel < handle
             %   n (a table in MATLAB). 'ConfLevel' is that of the intervals, by default the model's.
             obj.need({'causal'}, 'tidy');
             call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', []));
-            t = bartmachine.internal.tidyEffects(obj.summary(), obj.confLevel(call));
+            t = bartmachine.internal.tidyEffects(obj.summaryValues(), obj.confLevel(call));
         end
 
         function data = augment(obj, X, treatment)
@@ -110,9 +110,9 @@ classdef WrapperModel < handle
         function r = predict(obj, X, varargin)
             %PREDICT The results of the model's kind at the rows of X. 'ConfLevel': of the intervals (by default the model's); 'NumThreads';
             %   'Verbose', true warns of columns and levels that the training data did not have, which are ignored, as R does.
-            %   causal:   r = predict(model, X, 'Propensity', scores) with the scores of the rows if the model was given scores: cate_draws (rows x
+            %   causal:   r = predict(model, X, 'NewPropensity', scores) with the scores of the rows if the model was given scores: cate_draws (rows x
             %             draws), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
-            %   survival, competing_risks: r = predict(model, X, 'Horizon', tau): times; survival_mean, survival_lower, survival_upper (times x rows);
+            %   survival, competing_risks: r = predict(model, X, 'RmstHorizon', tau): times; survival_mean, survival_lower, survival_upper (times x rows);
             %             incidence_mean, _lower, _upper (times x rows * events, competing risks); rmst, median (rows x draws); median_estimate,
             %             median_lower, median_upper (Inf where a curve stays above 1/2); average_survival, average_incidence, average_hazard;
             %             rmst_mean, rmst_sd, rmst_lower, rmst_upper, average_rmst_mean, _sd, _lower, _upper, rmst_horizon, average_survival_mean,
@@ -125,14 +125,14 @@ classdef WrapperModel < handle
             %             positive_mean; with KeepDraws mean_draws, predictive_draws
             switch obj.Kind
                 case 'causal'
-                    call = bartmachine.internal.ownOptions(varargin, struct('Propensity', [], 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+                    call = bartmachine.internal.ownOptions(varargin, struct('NewPropensity', [], 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
                     data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
-                    r = bartmachine.internal.bartmex('wcausal', obj.Id, data, call.NumThreads, double(call.Propensity(:)), obj.confLevel(call));
+                    r = bartmachine.internal.bartmex('wcausal', obj.Id, data, call.NumThreads, double(call.NewPropensity(:)), obj.confLevel(call));
                 case {'survival', 'competing_risks'}
-                    call = bartmachine.internal.ownOptions(varargin, struct('Horizon', [], 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+                    call = bartmachine.internal.ownOptions(varargin, struct('RmstHorizon', [], 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
                     data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
                     horizon = NaN;
-                    if ~isempty(call.Horizon), horizon = double(call.Horizon); end
+                    if ~isempty(call.RmstHorizon), horizon = double(call.RmstHorizon); end
                     r = bartmachine.internal.bartmex('wcurves', obj.Id, data, call.NumThreads, horizon, obj.confLevel(call));
                 case 'recurrent'
                     if numel(varargin) < 2, bartmachine.internal.fail('a recurrent model predicts with the event times and the ends of follow-up of the rows'); end
@@ -148,10 +148,10 @@ classdef WrapperModel < handle
             end
         end
 
-        function r = hazardRatio(obj, X1, X0, varargin)
-            %HAZARDRATIO Survival and competing risks: the ratio of the average hazard of the type of event 'Event' (1 by default) over the rows of
+        function r = bartMachineHazardRatio(obj, X1, X0, varargin)
+            %BARTMACHINEHAZARDRATIO Survival and competing risks: the ratio of the average hazard of the type of event 'Event' (1 by default) over the rows of
             %   X1 to that over X0, at each time of the grid and, last, over the grid (R: bart_machine_hazard_ratio): mean, median, lower, upper.
-            obj.need({'survival', 'competing_risks'}, 'hazardRatio');
+            obj.need({'survival', 'competing_risks'}, 'bartMachineHazardRatio');
             call = bartmachine.internal.ownOptions(varargin, struct('Event', 1, 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
             r = bartmachine.internal.bartmex('whazard', obj.Id, bartmachine.internal.newData(obj.Id, X1, obj.Info, call.Verbose), call.NumThreads, ...
                                              bartmachine.internal.newData(obj.Id, X0, obj.Info, call.Verbose), double(call.Event), obj.confLevel(call));
@@ -162,8 +162,8 @@ classdef WrapperModel < handle
             bytes = bartmachine.internal.bartmex('wserialize', obj.Id);
         end
 
-        function save(obj, path)
-            %SAVE Writes toBytes(model) to a file.
+        function bartMachineSave(obj, path)
+            %BARTMACHINESAVE Writes toBytes(model) to a file.
             file = fopen(path, 'w');
             if file < 0, error('bartmachine:file', 'cannot write %s', path); end
             fwrite(file, obj.toBytes(), 'uint8');
@@ -180,7 +180,7 @@ classdef WrapperModel < handle
                 fprintf('  %s array of bartmachine.WrapperModel models\n', mat2str(size(obj)));
                 return
             end
-            fprintf('%s', obj.summaryText());
+            fprintf('%s', obj.summary());
         end
     end
 

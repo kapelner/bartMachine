@@ -31,9 +31,9 @@ func newModel(model *C.bart_model, numThreads int) *Model {
 	return m
 }
 
-// Fit builds a model of y at the rows of x: for regression if y is made by Values, for classification if by Classes or ClassesOf. When ctx is done, it stops
+// BartMachine builds a model of y at the rows of x: for regression if y is made by Values, for classification if by Classes or ClassesOf. When ctx is done, it stops
 // within about 0.1 seconds and returns the error of ctx; this holds for every function with a context.
-func Fit(ctx context.Context, x *Table, y Response, opts *Options) (*Model, error) {
+func BartMachine(ctx context.Context, x *Table, y Response, opts *Options) (*Model, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -57,8 +57,8 @@ func Fit(ctx context.Context, x *Table, y Response, opts *Options) (*Model, erro
 	return m, err
 }
 
-// Replicates builds numModels more models of y at the rows of x with the options opts, with other trees: with the model of Fit first, they are
-// R's bartMachineArr(model, R = numModels + 1), bit for bit, as their seeds follow from opts.Seed. AveragePrediction averages their predictions.
+// Replicates builds numModels more models of y at the rows of x with the options opts, with other trees: with the model of BartMachine first, they are
+// R's bartMachineArr(model, R = numModels + 1), bit for bit, as their seeds follow from opts.Seed. PredictBartMachineArr averages their predictions.
 func Replicates(ctx context.Context, x *Table, y Response, opts *Options, numModels int) ([]*Model, error) {
 	if opts == nil {
 		opts = DefaultOptions()
@@ -94,13 +94,13 @@ func Replicates(ctx context.Context, x *Table, y Response, opts *Options, numMod
 	return models, err
 }
 
-// FitArray builds R's bartMachineArr(model, R = numModels): the model of Fit and numModels - 1 Replicates, whose predictions AveragePrediction
+// BartMachineArr builds R's bartMachineArr(model, R = numModels): the model of BartMachine and numModels - 1 Replicates, whose predictions PredictBartMachineArr
 // averages as R's predict() does. R's default is 10 models.
-func FitArray(ctx context.Context, x *Table, y Response, opts *Options, numModels int) ([]*Model, error) {
+func BartMachineArr(ctx context.Context, x *Table, y Response, opts *Options, numModels int) ([]*Model, error) {
 	if numModels < 1 {
 		return nil, invalid("there must be at least one model")
 	}
-	first, err := Fit(ctx, x, y, opts)
+	first, err := BartMachine(ctx, x, y, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -148,9 +148,9 @@ func (m *Model) number(f func() C.int32_t) (n int) {
 	return n
 }
 
-// Save writes the model to a file that bartMachine's packages for all languages read. The training data are not in it, nor are the names of the two
-// classes of a classification model: keep them, and give them to SetClasses after Load.
-func (m *Model) Save(path string) error {
+// BartMachineSave writes the model to a file that bartMachine's packages for all languages read. The training data are not in it, nor are the names of the two
+// classes of a classification model: keep them, and give them to SetClasses after BartMachineLoad.
+func (m *Model) BartMachineSave(path string) error {
 	data, err := m.MarshalBinary()
 	if err != nil {
 		return err
@@ -158,21 +158,8 @@ func (m *Model) Save(path string) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// Load reads a model written by Save, in Go or another language.
-func Load(path string) (*Model, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	m := new(Model)
-	if err := m.UnmarshalBinary(data); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-// SaveVersion writes version 2 of the model file (what Save writes: the compact trees) or 1 (the layout of bartMachine 2.2, for programs that read
-// only that). Load reads both.
+// SaveVersion writes version 2 of the model file (what BartMachineSave writes: the compact trees) or 1 (the layout of bartMachine 2.2, for programs that read
+// only that). BartMachineLoad reads both.
 func (m *Model) SaveVersion(path string, version int) error {
 	data, err := m.MarshalBinaryVersion(version)
 	if err != nil {
@@ -181,7 +168,7 @@ func (m *Model) SaveVersion(path string, version int) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// MarshalBinary returns what Save writes to a file, version 2 of the model file. It makes a Model an encoding.BinaryMarshaler.
+// MarshalBinary returns what BartMachineSave writes to a file, version 2 of the model file. It makes a Model an encoding.BinaryMarshaler.
 func (m *Model) MarshalBinary() (data []byte, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		data, err = s.bytes(func(buffer *C.uchar, size *C.size_t) C.bart_status { return C.bart_serialize(m.model, buffer, size) })
@@ -399,28 +386,112 @@ func (m *Model) Predict(ctx context.Context, x *Table) ([]float64, error) {
 	return out.Data, nil
 }
 
-// PredictClasses returns the class at every row of x: the target class where its probability is more than probRule (R's prob_rule_class).
-func (m *Model) PredictClasses(ctx context.Context, x *Table, probRule float64) ([]string, error) {
+// PredictClass returns the class at every row of x: the target class where its probability is more than probRuleClass (R's prob_rule_class).
+func (m *Model) PredictClass(ctx context.Context, x *Table, probRuleClass float64) ([]string, error) {
 	p, err := m.Predict(ctx, x)
 	if err != nil {
 		return nil, err
 	}
 	other, target, known := m.Classes()
 	if !known {
-		return nil, invalid("the model has no names of classes; give those of a classification model from a file to SetClasses")
+		return nil, errNoClasses
 	}
+	return labelsAbove(p, probRuleClass, other, target), nil
+}
+
+// TestPredictions are the predictions for data whose response is known, and their errors: what Model.BartPredictForTestData returns. What does not apply to
+// the kind of model is nil.
+type TestPredictions struct {
+	// YHat are the predictions of a regression, and E the errors, the response minus them.
+	YHat, E []float64
+	// YHatLabels are the predicted classes of a classification, and PHat the probabilities of the target class.
+	YHatLabels []string
+	PHat       []float64
+	// RegressionErrors are L1, L2 and RMSE of a regression.
+	RegressionErrors *RegressionErrors
+	// ClassificationErrors of a classification count the target class first.
+	ClassificationErrors *ClassificationErrors
+}
+
+// BartPredictForTestData is R's bart_predict_for_test_data(): it predicts at the rows of newData, compares with their response newY and returns both. newY is
+// made by Values for a regression, by Classes or ClassesOf for a classification; the class whose probability is predicted is the model's, and rows of one
+// class only are fine here. probRuleClass, for a classification, is the probability above which the target class is predicted (0.5 in R).
+func (m *Model) BartPredictForTestData(ctx context.Context, newData *Table, newY Response, probRuleClass float64) (*TestPredictions, error) {
+	if m.IsClassification() {
+		return m.testClasses(ctx, newData, newY.labels, probRuleClass)
+	}
+	if newY.err != nil {
+		return nil, newY.err
+	}
+	if newY.classification {
+		return nil, invalid("the model is a regression, and newY has classes")
+	}
+	if err := sameRows("newY", len(newY.y), newData); err != nil {
+		return nil, err
+	}
+	yHat, err := m.Predict(ctx, newData)
+	if err != nil {
+		return nil, err
+	}
+	errs, err := ErrorsOfRegression(newY.y, yHat)
+	if err != nil {
+		return nil, err
+	}
+	e := make([]float64, len(yHat))
+	for i := range e {
+		e[i] = newY.y[i] - yHat[i]
+	}
+	return &TestPredictions{YHat: yHat, E: e, RegressionErrors: &errs}, nil
+}
+
+func (m *Model) testClasses(ctx context.Context, newData *Table, labels []string, probRuleClass float64) (*TestPredictions, error) {
+	other, target, known := m.Classes()
+	if !known {
+		return nil, errNoClasses
+	}
+	if labels == nil {
+		return nil, invalid("the model is a classification, and newY has no classes")
+	}
+	if err := sameRows("newY", len(labels), newData); err != nil {
+		return nil, err
+	}
+	y := make([]float64, len(labels))
+	for i, label := range labels {
+		switch label {
+		case target:
+			y[i] = 1
+		case other:
+		default:
+			return nil, invalid("newY has the class %q, which the model was not trained on", label)
+		}
+	}
+	p, err := m.Predict(ctx, newData)
+	if err != nil {
+		return nil, err
+	}
+	errs, err := ErrorsOfClassification(y, p, probRuleClass)
+	if err != nil {
+		return nil, err
+	}
+	return &TestPredictions{YHatLabels: labelsAbove(p, probRuleClass, other, target), PHat: p, ClassificationErrors: &errs}, nil
+}
+
+var errNoClasses = invalid("the model has no names of classes; give those of a classification model from a file to SetClasses")
+
+// labelsAbove are the classes of rows with the probabilities p of target.
+func labelsAbove(p []float64, probRuleClass float64, other, target string) []string {
 	labels := make([]string, len(p))
 	for i := range p {
 		labels[i] = other
-		if p[i] > probRule {
+		if p[i] > probRuleClass {
 			labels[i] = target
 		}
 	}
-	return labels, nil
+	return labels
 }
 
-// Posterior returns all posterior draws of the mean response or the probability: a row per row of x and a column per draw.
-func (m *Model) Posterior(ctx context.Context, x *Table) (*Matrix[float64], error) {
+// BartMachineGetPosterior returns all posterior draws of the mean response or the probability: a row per row of x and a column per draw.
+func (m *Model) BartMachineGetPosterior(ctx context.Context, x *Table) (*Matrix[float64], error) {
 	return m.at(ctx, x, m.draws, func(x *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
 		return C.bart_posterior(m.model, x, threads, out)
 	})
@@ -440,28 +511,19 @@ func intervals(ends *Matrix[float64], err error) ([]Interval, error) {
 	return out, nil
 }
 
-// CredibleIntervals returns, for every row of x, an interval that holds the mean response, or the probability, with the posterior probability confLevel.
-func (m *Model) CredibleIntervals(ctx context.Context, x *Table, confLevel float64) ([]Interval, error) {
+// CalcCredibleIntervals returns, for every row of x, an interval that holds the mean response, or the probability, with the posterior probability confLevel.
+func (m *Model) CalcCredibleIntervals(ctx context.Context, x *Table, confLevel float64) ([]Interval, error) {
 	return intervals(m.at(ctx, x, columns(2), func(x *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
 		return C.bart_credible_intervals(m.model, x, C.double(confLevel), threads, out)
 	}))
 }
 
-// PredictionIntervals returns, for every row of x, an interval that holds a new response with probability confLevel (regression): the exact
-// quantiles of the posterior predictive distribution.
-func (m *Model) PredictionIntervals(ctx context.Context, x *Table, confLevel float64) ([]Interval, error) {
-	return m.intervalsForNew(ctx, x, confLevel, 0)
-}
-
-// SimulatedPredictionIntervals is PredictionIntervals from numDrawsPerRow simulated responses per row.
-func (m *Model) SimulatedPredictionIntervals(ctx context.Context, x *Table, confLevel float64, numDrawsPerRow int) ([]Interval, error) {
-	if numDrawsPerRow < 1 {
-		return nil, invalid("numDrawsPerRow must be positive")
+// CalcPredictionIntervals returns, for every row of x, an interval that holds a new response with probability confLevel (regression): with
+// numDrawsPerRow 0 (R's default) from the exact quantiles of the posterior predictive distribution, else from so many simulated responses per row.
+func (m *Model) CalcPredictionIntervals(ctx context.Context, x *Table, confLevel float64, numDrawsPerRow int) ([]Interval, error) {
+	if numDrawsPerRow < 0 {
+		return nil, invalid("numDrawsPerRow must not be negative")
 	}
-	return m.intervalsForNew(ctx, x, confLevel, numDrawsPerRow)
-}
-
-func (m *Model) intervalsForNew(ctx context.Context, x *Table, confLevel float64, numDrawsPerRow int) ([]Interval, error) {
 	draws, err := int32Of("numDrawsPerRow", numDrawsPerRow)
 	if err != nil {
 		return nil, err
@@ -471,9 +533,33 @@ func (m *Model) intervalsForNew(ctx context.Context, x *Table, confLevel float64
 	}))
 }
 
-// PartialDependence returns the average over the rows of x of the prediction when feature, one of FeatureNames, has each of values: a row per value
-// and a column per posterior draw. For classification it is on the probit scale.
-func (m *Model) PartialDependence(ctx context.Context, x *Table, feature string, values []float64) (*Matrix[float64], error) {
+// A PdPlot is what Model.PdPlot returns.
+type PartialDependence struct {
+	// Values are those that the feature was set to.
+	Values []float64
+	// Averages has the average prediction over the rows, a row per value and a column per posterior draw. For classification it is on the probit scale.
+	Averages *Matrix[float64]
+	// Figure is R's plot of them with credible intervals, or nil if it was not asked for.
+	Figure *Figure
+}
+
+// PdPlot is R's pd_plot(): the average over the rows of x of the prediction when the feature j, one of FeatureNames, has each of values. plot also draws them,
+// with credible intervals of the probability confLevel, as R does.
+func (m *Model) PdPlot(ctx context.Context, x *Table, j string, values []float64, confLevel float64, plot bool) (*PartialDependence, error) {
+	averages, err := m.partialDependence(ctx, x, j, values)
+	if err != nil {
+		return nil, err
+	}
+	pd := &PartialDependence{Values: values, Averages: averages}
+	if plot {
+		if pd.Figure, err = plotPartialDependence(values, averages, confLevel, j, m.IsClassification()); err != nil {
+			return nil, err
+		}
+	}
+	return pd, nil
+}
+
+func (m *Model) partialDependence(ctx context.Context, x *Table, feature string, values []float64) (*Matrix[float64], error) {
 	names := m.FeatureNames()
 	var out *Matrix[float64]
 	err := m.use(ctx, func(s *session) error {
@@ -505,8 +591,8 @@ func (m *Model) PartialDependence(ctx context.Context, x *Table, feature string,
 	return out, nil
 }
 
-// SigSqs returns the posterior draws of sigma^2, the variance of the errors (regression).
-func (m *Model) SigSqs() ([]float64, error) {
+// GetSigsqs returns the posterior draws of sigma^2, the variance of the errors (regression).
+func (m *Model) GetSigsqs() ([]float64, error) {
 	var out []float64
 	err := m.use(context.Background(), func(s *session) error {
 		draws := make([]float64, m.draws())
@@ -563,18 +649,34 @@ func (m *Model) AcceptanceRecord() (*Matrix[float64], error) {
 	return m.record(func(out *C.double) C.bart_status { return C.bart_acceptance_record(m.model, out) })
 }
 
-// SplitCounts returns how often the trees split on each feature: a row per draw and a column per feature.
-func (m *Model) SplitCounts() (*Matrix[int32], error) { return m.inclusionCounts(false) }
+// A CountType says what is counted of the use of a feature: R's argument type.
+type CountType int
 
-// TreeCounts returns the number of trees that split on each feature (R's get_var_counts_over_chain(type = "trees")): as SplitCounts, but a tree
-// counts once however often it splits on the feature.
-func (m *Model) TreeCounts() (*Matrix[int32], error) { return m.inclusionCounts(true) }
+const (
+	// CountSplits counts every split (R's type = "splits", the default there).
+	CountSplits CountType = iota
+	// CountTrees counts the trees that split on the feature, once however often they do (R's type = "trees").
+	CountTrees
+)
 
-func (m *Model) inclusionCounts(countTrees bool) (*Matrix[int32], error) {
+func (t CountType) flag() (C.int32_t, error) {
+	if t != CountSplits && t != CountTrees {
+		return 0, invalid("the type must be CountSplits or CountTrees")
+	}
+	return flag(t == CountTrees), nil
+}
+
+// GetVarCountsOverChain returns how often the trees split on each feature, or with CountTrees how many trees do (R's get_var_counts_over_chain()): a row
+// per draw and a column per feature.
+func (m *Model) GetVarCountsOverChain(countType CountType) (*Matrix[int32], error) {
+	trees, err := countType.flag()
+	if err != nil {
+		return nil, err
+	}
 	var out *Matrix[int32]
-	err := m.use(context.Background(), func(s *session) error {
+	err = m.use(context.Background(), func(s *session) error {
 		out = newMatrix[int32](m.draws(), int(C.bart_num_features(m.model)))
-		return s.check(C.bart_inclusion_counts(m.model, flag(countTrees), s.integers(out.Data)))
+		return s.check(C.bart_inclusion_counts(m.model, trees, s.integers(out.Data)))
 	})
 	return out, err
 }
@@ -593,15 +695,14 @@ func (m *Model) perFeature(fill func(out *C.double) C.bart_status) ([]float64, e
 	return out, err
 }
 
-// InclusionProportions returns the share of every feature, in the order of FeatureNames, among the splits of all draws (R's
-// get_var_props_over_chain()). The shares are NaN if no tree has a split.
-func (m *Model) InclusionProportions() ([]float64, error) {
-	return m.perFeature(func(out *C.double) C.bart_status { return C.bart_inclusion_shares(m.model, 0, out) })
-}
-
-// TreeInclusionProportions is InclusionProportions of the TreeCounts (R's type = "trees").
-func (m *Model) TreeInclusionProportions() ([]float64, error) {
-	return m.perFeature(func(out *C.double) C.bart_status { return C.bart_inclusion_shares(m.model, 1, out) })
+// GetVarPropsOverChain returns the share of every feature, in the order of FeatureNames, among the splits of all draws, or with CountTrees among the uses by
+// their trees (R's get_var_props_over_chain()). The shares are NaN if no tree has a split.
+func (m *Model) GetVarPropsOverChain(countType CountType) ([]float64, error) {
+	trees, err := countType.flag()
+	if err != nil {
+		return nil, err
+	}
+	return m.perFeature(func(out *C.double) C.bart_status { return C.bart_inclusion_shares(m.model, trees, out) })
 }
 
 // SplitProbabilities returns the posterior means of the split probabilities of the sparse prior, in the order of FeatureNames (R's fit$split_probs).
@@ -644,10 +745,10 @@ func (m *Model) Convergence() (Convergence, error) {
 	return Convergence{out[0], out[1], out[2]}, err
 }
 
-// AveragePrediction returns the average of the predictions of several models at the rows of x, as R's predict() of a bartMachineArr (bit for
+// PredictBartMachineArr returns the average of the predictions of several models at the rows of x, as R's predict() of a bartMachineArr (bit for
 // bit): models of the same data with different seeds, which must have the same columns and be all for regression or all for classification. It
 // uses the threads of the first model.
-func AveragePrediction(ctx context.Context, models []*Model, x *Table) ([]float64, error) {
+func PredictBartMachineArr(ctx context.Context, models []*Model, x *Table) ([]float64, error) {
 	if len(models) == 0 {
 		return nil, invalid("there are no models to average")
 	}
@@ -689,7 +790,7 @@ func AveragePrediction(ctx context.Context, models []*Model, x *Table) ([]float6
 }
 
 // Summary returns R's summary() (and print()) of the model: the text of R's summary.bartMachine, line for line. A classification model names its
-// classes in the confusion matrix (those of Classes, else "1" and "0") and uses the cut-off probRule 0.5; see SummaryWith. A loaded model, as in R, has no
+// classes in the confusion matrix (those of Classes, else "1" and "0") and uses the cut-off 0.5; see SummaryWith. A loaded model, as in R, has no
 // in-sample statistics. String gives a line instead.
 func (m *Model) Summary() (string, error) {
 	var classes []string
@@ -700,8 +801,8 @@ func (m *Model) Summary() (string, error) {
 }
 
 // SummaryWith is Summary with the names of the two classes, nil or in the order of Classes (other, then target, whose probability is predicted:
-// R's level coded 1), and the cut-off probRule of the confusion matrix (R's prob_rule_class).
-func (m *Model) SummaryWith(classes []string, probRule float64) (string, error) {
+// R's level coded 1), and the cut-off probRuleClass of the confusion matrix (R's prob_rule_class).
+func (m *Model) SummaryWith(classes []string, probRuleClass float64) (string, error) {
 	if classes != nil && len(classes) != 2 {
 		return "", invalid("a classification model has two classes, not %d", len(classes))
 	}
@@ -714,11 +815,11 @@ func (m *Model) SummaryWith(classes []string, probRule float64) (string, error) 
 			defer C.free(unsafe.Pointer(label0))
 		}
 		var size C.size_t
-		if err := s.check(C.bart_summary(m.model, label1, label0, C.double(probRule), nil, &size)); err != nil {
+		if err := s.check(C.bart_summary(m.model, label1, label0, C.double(probRuleClass), nil, &size)); err != nil {
 			return err
 		}
 		out = make([]byte, size)
-		if err := s.check(C.bart_summary(m.model, label1, label0, C.double(probRule), (*C.char)(unsafe.Pointer(&out[0])), &size)); err != nil {
+		if err := s.check(C.bart_summary(m.model, label1, label0, C.double(probRuleClass), (*C.char)(unsafe.Pointer(&out[0])), &size)); err != nil {
 			return err
 		}
 		for len(out) > 0 && out[len(out)-1] == 0 {

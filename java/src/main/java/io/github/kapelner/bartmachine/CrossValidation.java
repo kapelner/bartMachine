@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The result of {@link Bart#crossValidate}: the out-of-fold predictions and the errors of R's {@code k_fold_cv()} at every point of the grid, computed
+ * The result of {@link Bart#kFoldCv}: the out-of-fold predictions and the errors of R's {@code k_fold_cv()} at every point of the grid, computed
  * by the engine. The errors of regression are null for classification, and those of classification for regression.
  *
  * @param predictions the out-of-fold prediction for every row of the data (rows) at every point of the grid (columns); for classification, probabilities

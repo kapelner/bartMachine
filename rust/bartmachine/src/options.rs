@@ -86,10 +86,10 @@ pub struct Options {
     /// model file never holds them
     pub keep_leaf_y_avg: bool,
     /// Print what R prints with `verbose = TRUE`: the messages of fitting a [`Model`](crate::Model) or a [`MulticlassModel`](crate::MulticlassModel)
-    /// ([`Options::fit_messages`]) and of [`Options::fit_cv`] to the standard output, and R's warnings to the standard error: when variables cannot be
+    /// ([`Options::fit_messages`]) and of [`Options::bart_machine_cv`] to the standard output, and R's warnings to the standard error: when variables cannot be
     /// selected with so few permutations, and, by predictions of the models made with it, of features of new data that the training data did not have,
     /// which are ignored. Off by default. A progress function reports what R prints of the iterations. The models built on the fits
-    /// ([`Options::fit_causal`], ...) print nothing when they are fitted, as R.
+    /// ([`Options::bart_machine_causal`], ...) print nothing when they are fitted, as R.
     pub verbose: bool,
 }
 

@@ -66,7 +66,7 @@ public final class MulticlassOptions {
      *
      * @return the method
      */
-    public Method method() {
+    public Method multiclassMethod() {
         return Method.values()[values.get(JAVA_INT, at("method"))];
     }
 
@@ -105,11 +105,11 @@ public final class MulticlassOptions {
         /**
          * The method.
          *
-         * @param method the method
+         * @param multiclassMethod the method
          * @return this builder
          */
-        public Builder method(Method method) {
-            values.set(JAVA_INT, at("method"), method.ordinal());
+        public Builder multiclassMethod(Method multiclassMethod) {
+            values.set(JAVA_INT, at("method"), multiclassMethod.ordinal());
             return this;
         }
 

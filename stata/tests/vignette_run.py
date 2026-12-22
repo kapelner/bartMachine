@@ -9,7 +9,7 @@ this script does first (in every mode but --compare-dump).
 
 There is no Stata here, so this script reads the do-file and plays the part of Stata for it:
 
-- Every command of the package (bartmachine, predict after it, bartmachine_cv, bartmachine_permtest, ...) runs through the compiled plugin that
+- Every command of the package (bart_machine, predict after it, k_fold_cv, cov_importance_test, ...) runs through the compiled plugin that
   its ado file calls, with the local macros that the ado file sets, against the stand-in for Stata of tests/host.py. What the ado file itself displays and returns after the call (the header of a model, r() and e()) is done here
   as the ado file says.
 - Stata's own commands that the do-file uses (import delimited, egen rowmiss, generate, replace, summarize, display, regress, swilk, ttest,
@@ -186,7 +186,7 @@ class Interpreter:
     def call(self, command, **macros):
         s = state()
         s.locals = {"bm_" + k: str(v) for k, v in macros.items()}
-        for j, name in enumerate(("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_results", "m_counts")):
+        for j, name in enumerate(("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_results", "m_counts", "m_tests")):
             s.locals.setdefault("bm_" + name, f"__00000{j}")
         s.displayed, s.errors = [], []
         host.run(command)
@@ -203,14 +203,13 @@ class Interpreter:
         return {"values": values, "rows": list(m["rows"]), "cols": list(m["cols"])}
 
     def post_model(self, macros, esample, cmd_line):
-        self.e = {"N": float(macros["n"]) if macros["n"] not in ("", ".") else None, "cmd": "bartmachine", "has_esample": "1" if esample is not None else "0"}
+        self.e = {"N": float(macros["n"]) if macros["n"] not in ("", ".") else None, "cmd": "bart_machine", "has_esample": "1" if esample is not None else "0"}
         for name in ("classification", "class0", "class1", "num_trees", "num_samples", "num_chains", "num_burn_in", "thin", "num_features", "rhat",
                      "sigsq_mean", "ess_bulk", "ess_tail", "usemissing", "num_classes"):
             v = macros[name]
             self.e[name] = None if v in ("", ".") else float(v)
         self.e.update(engine_version=macros["engine"], features=macros["features"], factorvars=macros["factorvars_out"],
-                      indepvars=macros["indepvars_out"], depvar=macros["depvar_out"], model_name=macros["name"], cmdline=cmd_line,
-                      arr=macros.get("arr", ""))
+                      indepvars=macros["indepvars_out"], depvar=macros["depvar_out"], model_name=macros["name"], cmdline=cmd_line)
         self.e["inclusion"] = self.matrix_of(macros, "m_inclusion")
         self.esample = esample
         self.display_model()
@@ -230,9 +229,9 @@ class Interpreter:
         what = "Convergence (number of leaves):" if e["classification"] == 1 else "Convergence (sigma^2):"
         self.say(f"{what}  R-hat = {e['rhat']:6.3f}   ESS bulk = {e['ess_bulk']:6.0f}   ESS tail = {e['ess_tail']:6.0f}")
         if e["rhat"] is not None and 1.05 < e["rhat"]:
-            self.say("note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().")
+            self.say("note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().")
         self.say(f"Model {e['model_name']} is in memory (engine {e['engine_version']}); see help bartmachine for what can be done with it.")
-        # as Display in bartmachine.ado: R's summary() of a regression or a classification of two classes
+        # as Display in bart_machine.ado: R's summary() of a regression or a classification of two classes
         if not (e.get("num_classes") is not None and 3 <= e["num_classes"]):
             before = len(self.out)
             self.call("summary", model=e["model_name"], probrule=probrule)
@@ -249,7 +248,7 @@ class Interpreter:
                 names.append(word)
         return names
 
-    def bartmachine(self, rest, line):
+    def bart_machine(self, rest, line):
         spec, _, options = rest.partition(",")
         spec, mask = self.rows(spec.split())
         terms = spec.split()
@@ -471,12 +470,12 @@ class Interpreter:
         if command == "predict":
             self.predict(rest)
             return
-        if command == "bartmachine":
+        if command == "bart_machine":
             if not rest.strip() or rest.strip().startswith(","):  # replay
-                m = re.search(r"prob(?:rule)?\(([^)]*)\)", rest)
+                m = re.search(r"prob_rule_class\(([^)]*)\)", rest)
                 self.display_model(m.group(1) if m else "0.5")
                 return
-            self.bartmachine(rest, line)
+            self.bart_machine(rest, line)
             return
         handler = getattr(self, "cmd_" + command, None)
         if handler is None:
@@ -614,62 +613,88 @@ class Interpreter:
         self.touse(mask, default_esample=False)
         self.call("predict", newvars=" ".join(newvars), touse="__touse", model=self.e["model_name"], options=options.strip(), clevel="95")
 
-    def cmd_bartmachine_cv(self, words):
+    def cmd_k_fold_cv(self, words):
         def returned(macros):
             self.r = {"best": float(macros["best"]), "best_loss": float(macros["best_loss"]), "num_points": float(macros["num_points"]),
                       "num_folds": float(macros["num_folds"]), "loss": macros["loss"], "best_options": macros["best_options"],
                       "cv": self.matrix_of(macros, "m_cv")}
         self.model_command("cv", words, lambda head: {}, returned)
 
-    def cmd_bartmachine_rmse(self, words):
+    def cmd_rmse_by_num_trees(self, words):
         def returned(macros):
             self.r = {"insample": float(macros["insample"]), "treecounts": macros["treecounts"], "rmse": self.matrix_of(macros, "m_rmse")}
             self.list_matrix(self.r["rmse"], "%9.4f", "RMSE of each replicate (rows) by number of trees (columns)")
         self.model_command("rmse", words, lambda head: {}, returned)
 
-    def cmd_bartmachine_importance(self, words):
+    def cmd_investigate_var_importance(self, words):
         def returned(macros):
             self.r = {"replicated": float(macros["replicated"]), "features": macros["features"], "importance": self.matrix_of(macros, "m_importance")}
             title = "Inclusion proportions: mean and standard deviation over the models" if macros["replicated"] == "1" else "Inclusion proportions of the model"
             self.list_matrix(self.r["importance"], "%9.4f", title)
         self.model_command("importance", words, lambda head: {}, returned)
 
-    def cmd_bartmachine_interactions(self, words):
+    def cmd_interaction_investigator(self, words):
         def returned(macros):
             self.r = {"replicated": float(macros["replicated"]), "features": macros["features"], "mean": self.matrix_of(macros, "m_mean")}
             self.say("Interaction counts: mean over the models (r(sd): their standard deviation)")
             self.say("(the matrix of 10 x 10 means is not shown here; the graph shows the largest)")
         self.model_command("interactions", words, lambda head: {}, returned)
 
-    def cmd_bartmachine_select(self, words):
+    def cmd_var_selection_by_permute(self, words):
         def returned(macros):
             self.r = {"global_max_cutoff": float(macros["global_max_cutoff"]), "features": macros["features"], "local": macros["local"],
                       "global_se": macros["global_se"], "global_max": macros["global_max"], "selection": self.matrix_of(macros, "m_select")}
         self.model_command("select", words, lambda head: {}, returned)
 
-    def cmd_bartmachine_permtest(self, words):
+    def cmd_cov_importance_test(self, words):
         def returned(macros):
             self.r = {"p": float(macros["p"]), "fit": float(macros["fit"]), "num_permutations": float(macros["num_permutations"]), "tested": macros["tested"]}
         self.model_command("permtest", words, lambda head: {"vars": head}, returned)
 
-    def cmd_bartmachine_pd(self, words):
+    def cmd_linearity_test(self, words):
+        def returned(macros):
+            self.r = {"p": float(macros["p"]), "fit": float(macros["fit"]), "num_permutations": float(macros["num_permutations"])}
+        self.model_command("linearity", words, lambda head: {}, returned)
+
+    def cmd_pd_plot(self, words):
         def returned(macros):
             self.r = {"num_values": float(macros["num_values"]), "level": float(macros["level"]), "feature": macros["feature_out"], "pd": self.matrix_of(macros, "m_pd")}
             self.list_matrix(self.r["pd"], "%9.4f", f"Partial dependence on {macros['feature_out']}: posterior mean and {macros['level']}% credible interval")
+            self.draw("pd_plot", macros)
         self.model_command("pd", words, lambda head: {"feature": head}, returned)
+
+    def draw(self, kind, macros):
+        """The graph that the ado file draws from the plugin's commands, if there is one"""
+        count = int(macros["num_commands"])
+        if count:
+            self.graphs.append((kind, host.graph_data(count)[1]))
+
+    def cmd_plot_convergence_diagnostics(self, words):
+        self.model_command("plot_convergence", words, lambda head: {}, lambda macros: self.draw("plot_convergence_diagnostics", macros))
+
+    def cmd_plot_y_vs_yhat(self, words):
+        self.model_command("plot_y_vs_yhat", words, lambda head: {}, lambda macros: self.draw("plot_y_vs_yhat", macros))
+
+    def cmd_check_assumption(self, words):
+        def returned(macros):
+            self.r = {"num_tests": float(macros["num_tests"]), "min_p": float(macros["min_p"]), "names": macros["test_names"], "tests": self.matrix_of(macros, "m_tests")}
+            self.draw("check_assumption", macros)
+        self.model_command("check", words, lambda head: {"kind": head}, returned)
+
+    def cmd_bart_machine_arr(self, words):
+        def returned(macros):
+            self.r = {"num_models": float(macros["num_models"]), "arr": macros["arr"]}
+        self.model_command("arr", words, lambda head: {"names": head}, returned)
 
     def cmd_bartmachine_graph(self, words):
         text = " ".join(words)
         kind = text.split(",")[0].split()[0]
         rest = text[len(kind):]
 
-        def draw(macros):
-            _, commands = host.graph_data(int(macros["num_commands"]))
-            self.graphs.append((kind, commands))
-        self.model_command("graph", rest.split(), lambda head: {"kind": kind}, draw)
+        self.model_command("graph", rest.split(), lambda head: {"kind": kind}, lambda macros: self.draw(kind, macros))
 
-    def cmd_bartmachine_errors(self, words):
-        # as bartmachine_errors.ado: marksample of the two variables (an observation with either missing is left out by the plugin too)
+    def cmd_bart_predict_for_test_data(self, words):
+        # as bart_predict_for_test_data.ado: marksample of the two variables (an observation with either missing is left out by the plugin too)
         head, _, options = " ".join(words).partition(",")
         head, mask = self.rows(head.split())
         self.touse(mask, default_esample=False)
@@ -686,7 +711,7 @@ class Interpreter:
         macros = self.call("draws", model=self.e["model_name"], file=m.group(1), options=m.group(2) or "")
         self.r = {"num_draws": float(macros["num_draws"]), "filename": macros["file_out"]}
 
-    def cmd_bartmachine_save(self, words):
+    def cmd_bart_machine_save(self, words):
         m = re.match(r'using\s+"?([^",]+)"?\s*(?:,\s*(.*))?$', " ".join(words))
         macros = self.call("save", model=self.e["model_name"], file=m.group(1), options=m.group(2) or "")
         self.r = {"filename": macros["file_out"]}
@@ -696,13 +721,13 @@ class Interpreter:
         self.say(f"dropped: {macros['dropped']}")
         self.r = {"dropped": macros["dropped"]}
 
-    def cmd_bartmachine_use(self, words):
+    def cmd_bart_machine_load(self, words):
         m = re.match(r'using\s+"?([^",]+)"?\s*(?:,\s*(.*))?$', " ".join(words))
         macros = self.call("use", file=m.group(1), options=m.group(2) or "")
-        self.post_model(macros, None, "bartmachine_use " + " ".join(words))
+        self.post_model(macros, None, "bart_machine_load " + " ".join(words))
 
 
-    # ---- the models built on the fits: as bartmachine_causal.ado and the others parse their variables and post e()
+    # ---- the models built on the fits: as bart_machine_causal.ado and the others parse their variables and post e()
     def wrapper_model(self, command, words, two):
         text = " ".join(words)
         spec, _, options = text.partition(",")
@@ -724,7 +749,7 @@ class Interpreter:
                            options=options.strip(), clevel="95", m_results="__results")
         number = lambda v: None if v in ("", ".") else float(v)  # noqa: E731
         results = self.matrix_of(macros, "m_results")
-        self.e = {"cmd": f"bartmachine_{command}", "N": number(macros["n"]), "num_trees": number(macros["num_trees"]),
+        self.e = {"cmd": f"bart_machine_{command}", "N": number(macros["n"]), "num_trees": number(macros["num_trees"]),
                   "num_samples": number(macros["num_samples"]), "level": number(macros["level"]), "num_flagged": number(macros["num_flagged"]),
                   "num_treated": number(macros["num_treated"]), "kind": macros["kind"], "roles": macros["roles"], "model_name": macros["name"],
                   "depvar": macros["depvar_out"], "secondvar": macros["secondvar_out"], "has_esample": "1",
@@ -736,16 +761,16 @@ class Interpreter:
         if command == "causal":
             self.list_matrix(results, "%9.4f")
 
-    def cmd_bartmachine_causal(self, words):
+    def cmd_bart_machine_causal(self, words):
         self.wrapper_model("causal", words, True)
 
-    def cmd_bartmachine_survival(self, words):
+    def cmd_bart_machine_survival(self, words):
         self.wrapper_model("survival", words, True)
 
-    def cmd_bartmachine_competing_risks(self, words):
+    def cmd_bart_machine_competing_risks(self, words):
         self.wrapper_model("competing_risks", words, True)
 
-    def cmd_bartmachine_hurdle(self, words):
+    def cmd_bart_machine_hurdle(self, words):
         self.wrapper_model("hurdle", words, False)
 
 
@@ -905,7 +930,7 @@ def record_all(interp, block, numbers, data=None):
     elif block == "540":
         check(block, same=float(interp.r["N"] == 0))
     elif block == "2914":
-        # R's table from the counts of the engine (r(counts) of bartmachine_errors), its errors computed as R does
+        # R's table from the counts of the engine (r(counts) of bart_predict_for_test_data), its errors computed as R does
         counts = np.array(interp.errors["counts"]["values"], dtype=float)
         table = np.zeros((3, 3))
         table[:2, :2] = counts
@@ -972,11 +997,11 @@ def run_do_file():
         for line, body in lines:
             run_block(interp, [(line, body)])
             # what the recording needs from the middle of a block
-            if line.startswith("bartmachine_cv") and "loss(brier)" in line and "kgrid" in line:
+            if line.startswith("k_fold_cv") and "loss_function(brier)" in line and "k_cvs" in line:
                 interp.cv_classification = interp.r["cv"]
-            if line.startswith("bartmachine_cv") and "alphagrid(0.5)" in line:
+            if line.startswith("k_fold_cv") and "alpha_cvs(0.5)" in line:
                 interp.alpha_losses = [interp.r["best_loss"]]
-            if line.startswith("bartmachine_cv") and "alphagrid(0.95)" in line:
+            if line.startswith("k_fold_cv") and "alpha_cvs(0.95)" in line:
                 interp.alpha_losses.append(interp.r["best_loss"])
             if "e(sigsq_mean)" in line:
                 interp.sigsq_mean = interp.e["sigsq_mean"]
@@ -984,11 +1009,11 @@ def run_do_file():
                 interp.sig_sq_est = interp.e["rss"] / (interp.e["N"] - 1)
             if line.startswith("checksum"):
                 interp.filelen = interp.r["filelen"]
-            if line.startswith("bartmachine_errors"):
+            if line.startswith("bart_predict_for_test_data"):
                 interp.errors = dict(interp.r)
                 interp.last_rmse = interp.r.get("rmse")
                 interp.brier, interp.logloss = interp.r.get("brier_score"), interp.r.get("log_loss")
-            if line.startswith("bartmachine_permtest") and name == "1600":
+            if line.startswith("cov_importance_test") and name == "1600":
                 interp.permtest_p = getattr(interp, "permtest_p", []) + [interp.r["p"]]
             if line.startswith("predict lo_m hi_m"):
                 interp.lo_m = [column("lo_m")[19], column("hi_m")[19]]
@@ -1248,7 +1273,7 @@ def compare(numbers):
 
 
 # Numbers of R's that the Stata vignette leaves out, with the reason; they are listed, and not counted as differences
-LEFT_OUT = {}  # none since the output of bartmachine shows R's summary from the engine
+LEFT_OUT = {}  # none since the output of bart_machine shows R's summary from the engine
 
 
 class Recorded:
