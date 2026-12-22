@@ -19,9 +19,9 @@
 #           [--reps-dbarts 10] [--cores 4] [--out results.csv]
 #   Rscript calibration/inference/var_selection_study.R report --in <dir of csv> [--report report.md]
 # report exits with status 1 when the gate fails, on the null scenario and bartMachine only (no predictor matters): the
-# global max rule selects anything in significantly more than 5% of the data sets, or the local rule selects a given
-# predictor in significantly more than 5% of the chances (one-sided binomial tests, Bonferroni over the null cells at 0.01).
-# The global SE rule promises no error rate, so it is reported only.
+# global max or the global SE rule selects anything in significantly more than 5% of the data sets, or the local rule selects a
+# given predictor in significantly more than 5% of the chances (one-sided binomial tests, Bonferroni over the null cells at
+# 0.01). The global SE rule keeps to alpha since 2.2.0; before, it promised no error rate.
 #
 # Predictors U[0, 1] (independent, or AR(1)-correlated with rho 0.7 in the -correlated scenarios), n in {250, 500},
 # N(0, 1) noise. The first 5 predictors matter (except in null), the others do not:
@@ -188,7 +188,7 @@ report <- function() {
   emit("bartMachine() and var_selection_by_permute() at their defaults (10 replicates, 100 permutations, 20 trees, alpha 0.05)",
     " on simulated data whose first 5 predictors matter (none in `null`). Per rule: `false per useless predictor` is the",
     " share of the chances a useless predictor is selected (the local rule's promise: at most 5%); `any false` the share of",
-    " data sets with at least one useless predictor selected (the global max rule's promise: at most 5%); `power` the share",
+    " data sets with at least one useless predictor selected (the global rules' promise: at most 5%); `power` the share",
     " of the useful predictors found; `exact` the share of data sets in which exactly the useful ones are selected.",
     " ± binomial standard errors.")
   emit("")
@@ -206,7 +206,7 @@ report <- function() {
       r$exact, " |")
     if (c$null && rule == "local") gate[[length(gate) + 1]] <- data.frame(cell = paste("null n", c$n), rule = rule,
       what = "useless predictor selected", k = sum(x$false_selected), of = sum(x$useless))
-    if (c$null && rule == "global_max") gate[[length(gate) + 1]] <- data.frame(cell = paste("null n", c$n), rule = rule,
+    if (c$null && rule %in% c("global_max", "global_se")) gate[[length(gate) + 1]] <- data.frame(cell = paste("null n", c$n), rule = rule,
       what = "data set with a false selection", k = sum(x$false_selected > 0), of = nrow(x))
   }
   emit("")

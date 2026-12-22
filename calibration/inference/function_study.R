@@ -1,9 +1,11 @@
 #!/usr/bin/env Rscript
 # Calibration of bartMachine's inference and interpretation functions that the main study does not reach, one component
 # (one CI job of .github/workflows/function-study.yml) each:
-#   cov-importance-regression, cov-importance-classification   cov_importance_test(): size (covariates without effect,
-#                     and the omnibus test on a response without signal) and power (covariates with a weak and a strong effect),
-#                     at the package's defaults as users run it (50 trees, 100 permutations)
+#   cov-importance-regression, -classification, -multiclass, -ordinal   cov_importance_test(): size (covariates without
+#                     effect, and the omnibus test on a response without signal) and power (covariates with a weak and a strong
+#                     effect), at the package's defaults as users run it (50 trees, 100 permutations). Multiclass and ordinal
+#                     responses have three levels and one n, 250, as their permuted models take several times as long; a component
+#                     named with -<k>of<m> runs every m-th data set, and the report joins the parts
 #   partial-dependence  pd_plot(): the partial dependence of f on x1, x3 and x4 of Friedman's function and its 95% band against
 #                     the truth (f averaged over the training rows with x_j set), against dbarts::pdbart and BayesTree::pdbart
 #   hazard-ratio      bart_machine_hazard_ratio(): the hazard ratio of a treatment in proportional-hazards data, at each time of
@@ -69,21 +71,30 @@ sfx <- function(m, s) setNames(m, paste0(names(m), "_", s))
 # tests (covariates, null?) on Friedman's function with 10 predictors, X6..X10 without effect; omnibus on y without signal
 COV_TESTS <- list(useless = list(cov = "X6", null = TRUE), weak = list(cov = "X5", null = FALSE), strong = list(cov = "X1", null = FALSE),
   omnibus_noise = list(cov = NULL, null = TRUE, noise = TRUE), omnibus = list(cov = NULL, null = FALSE))
-run_cov_importance <- function(classification) {
+# the response of each kind from f: binary and ordinal by a probit model of the standardized f, multiclass as the largest of three
+# utilities with normal noise, of which f raises the first and lowers the second; without signal every level has the same probability
+COV_RESPONSES <- list(
+  regression = function(f, z, n) f + rnorm(n),
+  classification = function(f, z, n) factor(rbinom(n, 1, pnorm(z)), levels = 0:1),
+  multiclass = function(f, z, n) factor(c("a", "b", "c")[max.col(cbind(z, -z, 0) + rnorm(3 * n), ties.method = "first")], levels = c("a", "b", "c")),
+  ordinal = function(f, z, n) { u <- z + rnorm(n); s <- if (all(z == 0)) 1 else sqrt(2)
+    cut(u, c(-Inf, s * qnorm(c(1, 2) / 3), Inf), labels = c("low", "middle", "high"), ordered_result = TRUE) }
+)
+run_cov_importance <- function(kind, part = 1L, parts = 1L) {
   reps_null <- as.integer(arg("reps-null", "200")); reps_alt <- as.integer(arg("reps-alt", "100"))
-  for (n in c(250L, 500L)) for (test in names(COV_TESTS)) {
+  for (n in if (kind %in% c("multiclass", "ordinal")) 250L else c(250L, 500L)) for (test in names(COV_TESTS)) {
     t <- COV_TESTS[[test]]
-    for (r in seq_len(if (t$null) reps_null else reps_alt)) {
-      seed <- 3000000L + 100000L * classification + 10000L * match(test, names(COV_TESTS)) + 1000L * (n == 500L) + r
+    for (r in seq(part, length.out = max(0, ceiling(((if (t$null) reps_null else reps_alt) - part + 1) / parts)), by = parts)) {
+      seed <- 3000000L + 100000L * (match(kind, names(COV_RESPONSES)) - 1L) + 10000L * match(test, names(COV_TESTS)) + 1000L * (n == 500L) + r
       set.seed(seed)
       X <- unif_data(n, 10)
       f <- if (isTRUE(t$noise)) rep(0, n) else friedman(as.matrix(X))
-      y <- if (classification) factor(rbinom(n, 1, pnorm(if (isTRUE(t$noise)) 0 else (f - mean(f)) / sd(f))), levels = 0:1) else f + rnorm(n)
+      y <- COV_RESPONSES[[kind]](f, if (isTRUE(t$noise)) rep(0, n) else (f - mean(f)) / sd(f), n)
       m <- metered({
         fit <- bartMachine::bartMachine(X, y, seed = seed, verbose = FALSE)
         bartMachine::cov_importance_test(fit, covariates = t$cov, plot = FALSE, verbose = FALSE)$pval
       })
-      note(paste0(if (classification) "classification" else "regression", "-", test), n, r,
+      note(paste0(kind, "-", test), n, r,
         list(pval = m$value, null = as.numeric(t$null), secs = m$secs, cpu = m$cpu))
     }
   }
@@ -408,25 +419,28 @@ run_kfold_cv <- function(cores) {
   }
 }
 
-COMPONENTS <- c("cov-importance-regression", "cov-importance-classification", "partial-dependence", "hazard-ratio", "aft-survival",
+COMPONENTS <- c(paste0("cov-importance-", names(COV_RESPONSES)), "partial-dependence", "hazard-ratio", "aft-survival",
   "interactions", "var-importance", "varsel-cv", "kfold-cv")
 
 run <- function() {
   suppressMessages(library(bartMachine))
-  COMPONENT <<- arg("component")
+  name <- arg("component")
+  # "<component>-<k>of<m>": part k of m
+  split <- regmatches(name, regexec("^(cov-importance-.+)-([0-9]+)of([0-9]+)$", name))[[1]]
+  COMPONENT <<- if (length(split)) split[2] else name
+  part <- if (length(split)) as.integer(split[3:4]) else c(1L, 1L)
   if (!COMPONENT %in% COMPONENTS) stop("unknown component ", COMPONENT, "; one of ", paste(COMPONENTS, collapse = ", "))
   cores <- as.integer(arg("cores", "4"))
   set_bart_machine_num_cores(cores, verbose = FALSE)
   t0 <- proc.time()[["elapsed"]]
-  switch(COMPONENT,
-    "cov-importance-regression" = run_cov_importance(FALSE), "cov-importance-classification" = run_cov_importance(TRUE),
+  if (startsWith(COMPONENT, "cov-importance-")) run_cov_importance(sub("^cov-importance-", "", COMPONENT), part[1], part[2]) else switch(COMPONENT,
     "partial-dependence" = run_partial_dependence(cores), "hazard-ratio" = run_hazard_ratio(cores), "aft-survival" = run_aft_survival(cores),
     "interactions" = run_interactions(cores), "var-importance" = run_var_importance(cores), "varsel-cv" = run_varsel_cv(cores),
     "kfold-cv" = run_kfold_cv(cores))
   d <- do.call(rbind, rows)
-  out <- arg("out", paste0("function-", COMPONENT, ".csv"))
+  out <- arg("out", paste0("function-", name, ".csv"))
   write.csv(d, out, row.names = FALSE)
-  cat(sprintf("%s: %d rows in %.1f min -> %s\n", COMPONENT, nrow(d), (proc.time()[["elapsed"]] - t0) / 60, out))
+  cat(sprintf("%s: %d rows in %.1f min -> %s\n", name, nrow(d), (proc.time()[["elapsed"]] - t0) / 60, out))
 }
 
 report <- function() {

@@ -195,7 +195,7 @@ posted directly", and adds it to what is uploaded; other licences are allowed on
 | `engine/include/Eigen` | MPL 2.0; ten files (`*_BLAS.h`, `Assign_MKL.h`, `MKL_support.h`) and `misc/lapacke.h` BSD 3-clause, Intel; `Default/BFloat16.h` Apache 2.0; parts of `Default/Half.h` a BSD-style licence, Fabian Giesen |
 | `engine/include/boost` | Boost Software License 1.0 |
 | `engine/include/xoshiro.h` | public domain (CC0 1.0) |
-| `engine/cpp/bart_font.h` (glyphs of DejaVu Sans) | Bitstream Vera licence; DejaVu's changes public domain. Not listed in `engine/LICENSES` |
+| `engine/cpp/bart_font.h` (glyphs of DejaVu Sans) | the licence of DejaVu Sans (Bitstream Vera and Arev; DejaVu's changes public domain), in `engine/LICENSES` |
 
 If the terms allow it:
 
