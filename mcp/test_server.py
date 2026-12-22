@@ -74,8 +74,9 @@ tool_definitions = {t["name"]: t for t in call("tools/list")["result"]["tools"]}
 names = set(tool_definitions)
 check({"fit_model", "predict", "variable_importance", "variable_selection", "convergence_diagnostics", "partial_dependence",
        "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle",
-       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions"} <= names, "tools/list has every tool")
-R_SERVER = "linearity_test" in names
+       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "linearity_test"} <= names, "tools/list has every tool")
+# only R reads RDS files, whatever else the other servers get
+R_SERVER = "allow_rds" in tool_definitions["load_model"]["inputSchema"]["properties"]
 
 def only_in_r(name, what, **arguments):
     err, msg = tool(name, **arguments)
@@ -131,15 +132,28 @@ err, ea = tool("error_assumptions", model_id=fit["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and len(ea["residual_sd_by_fitted"]) > 1, "error_assumptions")
 err, it = tool("importance_test", model_id=fit["model_id"], predictors=["x1"], num_permutations=5)
 check(not err and 0 < it["pval"] <= 1, "importance_test")
-if R_SERVER:
-    err, lt = tool("linearity_test", data=regression, response="y", predictors=["x1", "x2"], num_permutations=5)
-    check(not err and 0 < lt["pval"] <= 1, "linearity_test")
-else:
-    only_in_r("linearity_test", "linearity_test", data=regression, response="y")
+err, lt = tool("linearity_test", data=regression, response="y", predictors=["x1", "x2"], num_permutations=5)
+check(not err and 0 < lt["pval"] <= 1, "linearity_test")
+curved = [{"x1": r["x1"], "g": r["g"], "y": (r["x1"] - 0.5) ** 2} for r in rows]
+err, lt = tool("linearity_test", data=curved, response="y", num_permutations=19)
+check(not err and abs(lt["pval"] - 0.05) < 1e-9 and lt["observed_error_estimate"] > 0.5, "linearity_test rejects a parabola")
+err, msg = tool("linearity_test", data=regression, response="g")
+check(err and "response" in msg, "linearity_test refuses a response of texts")
+err, msg = tool("linearity_test", data=[dict(r, y=None) if i == 3 else r for i, r in enumerate(regression)], response="y")
+check(err and "missing" in msg, "linearity_test refuses missing responses")
+err, msg = tool("linearity_test", data=[dict(r, x1=None) if i == 3 else r for i, r in enumerate(regression)], response="y")
+check(err and "missing" in msg, "linearity_test refuses missing predictors")
+err, msg = tool("linearity_test", data=regression, response="y", num_permutations=0)
+check(err, "linearity_test needs a permutation")
 err, imp = tool("variable_importance", model_id=fit["model_id"], num_replicates=2)
 check(not err and imp["importance"][0]["predictor"] == "x1", "variable_importance ranks x1 first")
 err, d = tool("convergence_diagnostics", model_id=fit["model_id"])
-check(not err and "converged" in d and d["num_chains"] == 2, "convergence_diagnostics")
+check(not err and "converged" in d and d["num_chains"] == 2 and d["draws_per_chain"] == 100, "convergence_diagnostics")
+lines = d["diagnostics"]
+check([q["quantity"] for q in lines[:4]] == ["sigsq", "num_leaves", "f(x_1)", "f(x_2)"] and len(lines) == 20
+      and all(q["quantity"] == f"f(x_{q['row']})" for q in lines[2:]) and all(q["rhat"] > 0.9 and q["geweke_z_max"] >= 0 for q in lines)
+      and all(q["flag"] == (q["rhat"] > d["rhat_threshold"]) and q["geweke_flag"] == (q["geweke_z_max"] > 1.96) for q in lines)
+      and d["max_rhat"] >= max(q["rhat"] for q in lines), "convergence_diagnostics checks sigma^2, the leaves and f(x), with Geweke's z")
 err, pd = tool("partial_dependence", model_id=fit["model_id"], predictor="x1")
 pdv = [r["average_prediction"] for r in pd["partial_dependence"]]
 check(not err and pdv[-1] > pdv[0], "partial_dependence rises with x1")
@@ -154,10 +168,10 @@ PLOTS = {
     "error_assumptions": ({}, (700, 900)),
     "convergence_diagnostics": ({}, (1000, 750)),
     "partial_dependence": (dict(predictor="x1"), (800, 600)),
+    "linearity_test": (dict(data=regression, response="y", predictors=["x1", "x2"], num_permutations=5), (800, 600)),
 }
 if R_SERVER:
     PLOTS["check_assumption_homoskedasticity"] = (dict(tests=["breusch_pagan"]), (800, 600))
-    PLOTS["linearity_test"] = (dict(data=regression, response="y", predictors=["x1", "x2"], num_permutations=5), (800, 600))
 check({name for name, t in tool_definitions.items() if "plot" in t["inputSchema"]["properties"]} == set(PLOTS), "the tools that draw have the argument plot")
 for name, (arguments, size) in PLOTS.items():
     if name != "linearity_test":
@@ -363,8 +377,8 @@ SEEDED = [
     ("fit_survival", dict(data=plain, time="time", event="event", num_time_points=5, **size)),
     ("fit_hurdle", dict(data=hurdle_rows, response="spend", **size)),
     ("predict", dict(model_id="m5", data=hurdle_rows[:3])),
-] + ([
     ("linearity_test", dict(data=regression, response="y", num_permutations=5)),
+] + ([
     ("check_assumption_homoskedasticity", dict(model_id="m1", num_permutations=5)),
     ("check_assumption_independence", dict(model_id="m1", order=list(range(60)), groups=[i // 6 for i in range(60)])),
 ] if R_SERVER else [])

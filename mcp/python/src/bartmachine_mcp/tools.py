@@ -20,7 +20,7 @@ DEFINITIONS: list[dict[str, Any]] = json.loads(files(__package__).joinpath("tool
 
 R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")'
 #: What only the R server has: tools, and arguments of tools
-NOT_HERE = frozenset({"linearity_test", "check_assumption_homoskedasticity", "check_assumption_independence"})
+NOT_HERE = frozenset({"check_assumption_homoskedasticity", "check_assumption_independence"})
 R_ARGUMENTS = {
     "fit_model": {
         "ordered_levels": "ordinal models", "ordinal_link": "ordinal models", "censored_column": "censored regression", "upper_column": "censored regression",
@@ -33,7 +33,9 @@ R_VALUES = {("fit_causal", "method", "bcf"): "the Bayesian causal forest", ("sav
 
 BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed", "k", "alpha", "beta", "q", "nu", "sparse", "use_missing_data", "missing_indicators")
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
-RHAT_THRESHOLD = 1.01  # as in R
+#: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
+QUANTITIES = ("sigsq", "k", "num_leaves")
+MAX_DIAGNOSTICS = 20  # lines of the table in an answer, as in R's server
 MAGIC = b"BARTMOD\n"
 
 Arguments = dict[str, Any]
@@ -663,18 +665,17 @@ class Session:
         f = self._get(a, "convergence_diagnostics", ("regression", "classification"))
         if f.X is None:
             raise ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence")
-        chains = f.settings["num_chains"]
-        if chains == 1:
+        if f.settings["num_chains"] == 1:
             raise ToolError("this model has one chain: refit with num_chains = 4 to check convergence")
-        c = f.model.convergence()
-        known = math.isfinite(c.rhat)
-        good = c.rhat <= RHAT_THRESHOLD if known else None
-        quantity = "sigsq" if f.kind == "regression" else "num_leaves"
-        answer = {"converged": good, "max_rhat": c.rhat, "rhat_threshold": RHAT_THRESHOLD, "num_chains": f.model.num_chains or chains,
-                  "draws_per_chain": f.model.num_samples // (f.model.num_chains or chains),
-                  "diagnostics": [{"quantity": quantity, "rhat": c.rhat, "ess_bulk": c.ess_bulk, "ess_tail": c.ess_tail, "flag": known and not good}],
-                  "advice": "converged, as far as this quantity shows" if good else "not converged: refit with larger num_burn_in and num_samples",
-                  "note": f"checks {quantity} only; f(x) at training rows, which can mix worse, is checked by the R server's convergence_diagnostics"}
+        r = f.model.convergence_diagnostics(f.X, **self.threads).results
+        one = {name: float(np.ravel(r[name])[0]) for name in ("converged", "max_rhat", "rhat_threshold", "num_chains", "draws_per_chain")}
+        table = table_rows(
+            quantity=[f"f(x_{int(row) + 1})" if code == 3 else QUANTITIES[int(code)] for code, row in zip(r["quantity"], r["row"])],
+            row=r["row"] + 1,  # from 1, as in R
+            rhat=r["rhat"], ess_bulk=r["ess_bulk"], ess_tail=r["ess_tail"], flag=r["flag"] == 1, geweke_z_max=r["geweke_z_max"], geweke_flag=r["geweke_flag"] == 1)
+        good = None if math.isnan(one["converged"]) else one["converged"] == 1
+        answer = {**one, "converged": good, "diagnostics": table[:MAX_DIAGNOSTICS],
+                  "advice": "converged" if good else "not converged: refit with larger num_burn_in and num_samples"}
         return with_plot(a, answer, lambda: bm.plots.convergence_diagnostics(f.model), 1000, 750)
 
     def partial_dependence(self, a: Arguments) -> Any:
@@ -719,6 +720,15 @@ class Session:
             f = Fitted(None, "regression", X=X, y=self._array(column), settings=settings)
         cv = bm.cross_validate(f.X, f.y, num_folds=folds, **self._response(f), **settings, **self.threads)
         return {"task": f.kind, **self._errors(f, cv.predictions[:, 0])}
+
+    def linearity_test(self, a: Arguments) -> Any:
+        table = self._frame(a)
+        y = numbers_of(table, a["response"], "response")
+        X = predictors_of(table, a.get("predictors"), [a["response"]])
+        t = bm.linearity_test(X, y, num_permutations=a.get("num_permutations", 100), **bart_settings(a), **self.threads)
+        answer = {"pval": t.p_value, "observed_error_estimate": t.fit,
+                  "note": "a small pval means BART finds structure in the linear model's residuals, i.e. the relationship is not linear"}
+        return with_plot(a, answer, t.figure)
 
     # ---- Files
 
