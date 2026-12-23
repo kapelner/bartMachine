@@ -456,6 +456,11 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			seed = seed,
 			additions = additions
 	)
+	#the columns that are not predictors of the trees and so not in X: training_data() puts them back
+	columns = c(additions$linear$names, additions$group$name)
+	if (length(columns) > 0){
+		bart_machine$X_additions = X_given[, columns, drop = FALSE]
+	}
 	if (keep_leaf_y_avg){ #absent when off, as in the models of 2.3.0 before the option
 		bart_machine$keep_leaf_y_avg = TRUE
 	}

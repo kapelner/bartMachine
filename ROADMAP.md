@@ -115,8 +115,6 @@ Every function of R's has its counterpart, under R's name, in the 13 languages (
 
 - [ ] **Ordinal models in R, what is left**: `var_selection_by_permute_cv()` and `interaction_investigator()`; searches other than the grid in `bartMachineCV()`;
       and ordinal models with a linear part or random intercepts in the functions that tune and test them.
-- [ ] **`bart_machine_convergence_diagnostics()` fails for models with `linear_covariates` or `random_intercepts`** unless `num_rows = 0`: it predicts at `bart_machine$X`,
-      which lacks those columns. Then the three MCP servers can stop refusing these models.
 
 ### The MCP server without R or a clone of the repository
 
