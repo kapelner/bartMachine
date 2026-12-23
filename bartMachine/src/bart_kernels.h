@@ -59,6 +59,16 @@ struct Kernels {
   void (*label_records)(const RankedSplit* splits, int num_splits, const std::int16_t* codes, std::uint16_t* label);
   // out[i] = normal_cdf(x[i]), see bart_math.h; out may be x
   void (*normal_cdfs)(const double* x, double* out, int n);
+  // The same without the clamping: out[i] = normal_cdf_unclamped(x[i])
+  void (*normal_cdfs_unclamped)(const double* x, double* out, int n);
+  // out[i] = portable_exp(x[i]) and portable_log(x[i]), see bart_elementary.h; out may be x
+  void (*exps)(const double* x, double* out, int n);
+  void (*logs)(const double* x, double* out, int n);
+  // For each of n simulated vectors, which of g[k] + e[k * n + i], k = 0, ..., d - 1, is the largest and above 0 (the first of ties), or d if none is:
+  // counts[0], ..., counts[d] are how often
+  void (*count_highest)(const double* g, const double* e, int d, int n, int* counts);
+  // total[i] = ((total[i] + x[0][i]) + x[1][i]) + ..., for num vectors x of n numbers
+  void (*add_vectors)(double* total, const double* const* x, int num, int n);
   // Which of the BLOCK codes are at most rank: bit i for code i
   std::uint64_t (*at_most)(const std::int16_t* codes, std::int16_t rank);
 };

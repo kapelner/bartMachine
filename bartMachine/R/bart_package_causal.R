@@ -368,7 +368,7 @@ predict.bartMachineCausal = function(object, new_data, new_propensity = NULL, co
 tidy.bartMachineCausal = function(x, conf.int = TRUE, conf.level = x$conf_level, ...){
 	assert_flag(conf.int)
 	assert_number(conf.level, lower = 0, upper = 1)
-	s = bart_summarize_rows_cpp(rbind(x$ate_draws, x$att_draws, x$atc_draws), conf.level)
+	s = bart_summarize_rows_cpp(rbind(x$ate_draws, x$att_draws, x$atc_draws), conf.level, as.integer(bart_machine_num_cores()))
 	out = data.frame(term = c("ATE", "ATT", "ATC"), estimate = s$mean, std.error = s$sd, conf.low = s$lower, conf.high = s$upper, n = x$estimates$n)
 	if (!conf.int){
 		out$conf.low = NULL

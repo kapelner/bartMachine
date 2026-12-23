@@ -837,14 +837,15 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_summarize_rows_cpp
-Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage);
-RcppExport SEXP _bartMachine_bart_summarize_rows_cpp(SEXP drawsSEXP, SEXP coverageSEXP) {
+Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage, int num_cores);
+RcppExport SEXP _bartMachine_bart_summarize_rows_cpp(SEXP drawsSEXP, SEXP coverageSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type draws(drawsSEXP);
     Rcpp::traits::input_parameter< double >::type coverage(coverageSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_summarize_rows_cpp(draws, coverage));
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_summarize_rows_cpp(draws, coverage, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1085,8 +1086,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_aft_curves_cpp
-Rcpp::List bart_aft_curves_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, Rcpp::NumericVector times, bool log_scale, double horizon, double coverage);
-RcppExport SEXP _bartMachine_bart_aft_curves_cpp(SEXP meansSEXP, SEXP variancesSEXP, SEXP timesSEXP, SEXP log_scaleSEXP, SEXP horizonSEXP, SEXP coverageSEXP) {
+Rcpp::List bart_aft_curves_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, Rcpp::NumericVector times, bool log_scale, double horizon, double coverage, int num_cores);
+RcppExport SEXP _bartMachine_bart_aft_curves_cpp(SEXP meansSEXP, SEXP variancesSEXP, SEXP timesSEXP, SEXP log_scaleSEXP, SEXP horizonSEXP, SEXP coverageSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1096,7 +1097,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type log_scale(log_scaleSEXP);
     Rcpp::traits::input_parameter< double >::type horizon(horizonSEXP);
     Rcpp::traits::input_parameter< double >::type coverage(coverageSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_aft_curves_cpp(means, variances, times, log_scale, horizon, coverage));
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_aft_curves_cpp(means, variances, times, log_scale, horizon, coverage, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1215,7 +1217,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_hurdle_fit_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_fit_cpp, 7},
     {"_bartMachine_bart_hurdle_predict_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_predict_cpp, 10},
     {"_bartMachine_bart_reduce_cpp", (DL_FUNC) &_bartMachine_bart_reduce_cpp, 4},
-    {"_bartMachine_bart_summarize_rows_cpp", (DL_FUNC) &_bartMachine_bart_summarize_rows_cpp, 2},
+    {"_bartMachine_bart_summarize_rows_cpp", (DL_FUNC) &_bartMachine_bart_summarize_rows_cpp, 3},
     {"_bartMachine_bart_build_augmented_cpp", (DL_FUNC) &_bartMachine_bart_build_augmented_cpp, 7},
     {"_bartMachine_bart_augmented_posterior_cpp", (DL_FUNC) &_bartMachine_bart_augmented_posterior_cpp, 8},
     {"_bartMachine_bart_mixture_intervals_cpp", (DL_FUNC) &_bartMachine_bart_mixture_intervals_cpp, 4},
@@ -1233,7 +1235,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_multiclass_intervals_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_intervals_cpp, 3},
     {"_bartMachine_bart_causal_bcf_cpp", (DL_FUNC) &_bartMachine_bart_causal_bcf_cpp, 6},
     {"_bartMachine_bart_bcf_causal_effects_cpp", (DL_FUNC) &_bartMachine_bart_bcf_causal_effects_cpp, 5},
-    {"_bartMachine_bart_aft_curves_cpp", (DL_FUNC) &_bartMachine_bart_aft_curves_cpp, 6},
+    {"_bartMachine_bart_aft_curves_cpp", (DL_FUNC) &_bartMachine_bart_aft_curves_cpp, 7},
     {"_bartMachine_bart_multiclass_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_cross_validate_cpp, 10},
     {"_bartMachine_bart_multiclass_permuted_losses_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_permuted_losses_cpp, 13},
     {"_bartMachine_bart_multiclass_partial_dependence_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_partial_dependence_cpp, 6},
