@@ -382,7 +382,7 @@ final class MulticlassTests: XCTestCase {
                     XCTAssertEqual(order.map { importance.mean[$0] }, want["\(name).mean"], name)
                     XCTAssertEqual(order.flatMap { j in forests.indices.map { importance.byForest[$0, j] } }, want["\(name).by_forest"], name)
                     XCTAssertEqual(importance.forests, forests)
-                    try drawn(try Plots.variableImportance(importance, numVarPlot: 2), importance.featureNames[order[0]])
+                    try drawn(try Plots.investigateVarImportance(importance, numVarPlot: 2), importance.featureNames[order[0]])
                 }
             }
             XCTAssertNil(try model.pdPlot(data, j: "x1", values: values, plot: false).figure)
@@ -406,7 +406,7 @@ final class MulticlassTests: XCTestCase {
                 same("test_g_\(method)", try Bart.covImportanceTest(data, response, options: r.options, covariates: ["g"], numPermutations: 7, run: two))
                 XCTAssertThrowsError(try Bart.covImportanceTest(data, response, options: r.options, covariates: ["g"], numPermutations: 7, stopAlpha: 0.05, run: two))
             }
-            try drawn(try Plots.multiclassPermutationTest(one, title: "a test of g"), "a test of g")
+            try drawn(try Plots.covImportanceTestMulticlass(one, title: "a test of g"), "a test of g")
         }
     }
 

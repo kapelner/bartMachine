@@ -186,7 +186,7 @@ func (m *Model) CheckAssumptionHomoskedasticity(ctx context.Context, training *T
 			x[i] += e
 		}
 	}
-	if checks.Figure, err = PlotResiduals(x, checks.Residuals, !againstResponse); err != nil {
+	if checks.Figure, err = PlotCheckAssumptionHomoskedasticity(x, checks.Residuals, !againstResponse); err != nil {
 		return nil, err
 	}
 	return checks, nil
@@ -302,7 +302,7 @@ func (m *Model) CheckAssumptionErrorNormality(opts *NormalityOptions) (*Assumpti
 	}
 	checks := assumptionChecks(r)
 	if opts == nil || opts.Plot {
-		if checks.Figure, err = PlotResidualsQQ(checks.Residuals); err != nil {
+		if checks.Figure, err = PlotCheckAssumptionErrorNormality(checks.Residuals); err != nil {
 			return nil, err
 		}
 	}

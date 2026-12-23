@@ -168,7 +168,7 @@ swift_() {
   have swift || { echo "no swift"; return 77; }
   local w=$1
   python3 "$w/bindings/vendor.py" "$w/swift/Sources/CBartEngine" | tail -1 || return 1
-  (cd "$w/swift" && run python3 Scripts/run_vignette.py)
+  (cd "$w/swift" && run python3 Scripts/run_vignette.py -c release)   # as CI: a debug build runs the engine on one core, for over an hour
 }
 
 [ $# -ge 1 ] || { sed -n '2,19p' "$0"; exit 2; }

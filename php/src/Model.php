@@ -255,7 +255,7 @@ final class Model
             $this->ffi->bart_partial_dependence($model, $table, $at, $given, count($values), Native::threads($numThreads), $out));
         $averages = new Matrix(count($values), $this->numDraws, $bytes);
         return new PartialDependence($values, $averages,
-            $plot ? Plots::partialDependenceOf($values, $averages, $this->featureNames[$at], $this->isClassification, $confLevel) : null);
+            $plot ? Plots::pdPlotOf($values, $averages, $this->featureNames[$at], $this->isClassification, $confLevel) : null);
     }
 
     /**
@@ -490,7 +490,7 @@ final class Model
         }
         $fitted = $heteroPlot === 'yhats'; // the response is the sum of the fitted values and the residuals
         $x = $fitted ? $checks->fitted : array_map(static fn (float $a, float $b): float => $a + $b, $checks->fitted, $checks->residuals);
-        return $checks->with(Plots::residualsVs($x, $checks->residuals, $fitted));
+        return $checks->with(Plots::checkAssumptionHomoskedasticity($x, $checks->residuals, $fitted));
     }
 
     /**
@@ -569,7 +569,7 @@ final class Model
     public function checkAssumptionErrorNormality(bool $plot = true): AssumptionChecks
     {
         $checks = AssumptionChecks::of($this->take(fn (CData $model, CData $out): int => $this->ffi->bart_check_error_normality($model, $out)));
-        return $plot ? $checks->with(Plots::residualsQq($checks->residuals)) : $checks;
+        return $plot ? $checks->with(Plots::checkAssumptionErrorNormality($checks->residuals)) : $checks;
     }
 
     /** @param callable(CData, CData): int $call gets the model and where the results go */

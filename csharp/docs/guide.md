@@ -387,7 +387,7 @@ string folder = Directory.CreateTempSubdirectory("bartmachine-guide").FullName;
 using (Figure fit = Plots.PlotYVsYhat(model, x, yTrain, IntervalKind.Prediction))
 using (Figure curve = dependence.Figure!)
 using (Figure trace = Plots.PlotConvergenceDiagnostics(model, "sigsqs").Sigsqs!)
-using (Figure rules = Plots.VariableSelection(selection))
+using (Figure rules = Plots.VarSelectionByPermute(selection))
 {
     fit.SavePng(Path.Combine(folder, "fit.png"), 800, 600);
     curve.SavePng(Path.Combine(folder, "x3.png"), 800, 600);
@@ -403,9 +403,9 @@ Console.WriteLine(string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFi
 fit.png, x3.png
 ```
 
-`Plots` has the residual plots (`ResidualsQq`, `ResidualsVs`; `CheckAssumptionErrorNormality` and `CheckAssumptionHomoskedasticity` make them too), the four
-plots of the sampler (`PlotConvergenceDiagnostics`: `Sigsqs`, `MhAcceptance`, `NumNodes`, `TreeDepths`), `PlotYVsYhat`, `SigsqHistogram`,
-`VariableImportance`, `Interactions`, `RmseByNumTrees`, `PermutationTest` and `VariableSelection`; `PdPlot` of a model makes its own.
+`Plots` has the residual plots (`CheckAssumptionErrorNormality`, `CheckAssumptionHomoskedasticity`; the model's methods of the same names draw them with their tests), the four
+plots of the sampler (`PlotConvergenceDiagnostics`: `Sigsqs`, `MhAcceptance`, `NumNodes`, `TreeDepths`), `PlotYVsYhat`, `SigsqsHistogram`,
+`InvestigateVarImportance`, `InteractionInvestigator`, `RmseByNumTrees`, `CovImportanceTest` and `VarSelectionByPermute`; `PdPlot` of a model makes its own.
 
 ## Saving a model, and sharing it with other languages
 

@@ -383,7 +383,7 @@ try Plots.plotYVsYhat(model, data: x, y: yTrain, intervals: .prediction).png(wid
 try dependence.figure!.png(width: 800, height: 600)
     .write(to: folder.appendingPathComponent("x3.png"))
 let image = try Plots.plotConvergenceDiagnostics(model).sigsqs!.image(width: 800, height: 600)
-let json = try Plots.variableSelection(selection).json()
+let json = try Plots.varSelectionByPermute(selection).json()
 let panels = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any])["panels"] as! [Any]
 print("\(image.width) x \(image.height) pixels, \(image.rgba.count) bytes; the description of the selection plot has \(panels.count) panels")
 print(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted().joined(separator: ", "))
@@ -395,7 +395,7 @@ fit.png, x3.png
 ```
 
 ``Plots`` has the residual plots, the four plots of the sampler (`plotConvergenceDiagnostics`), `plotYVsYhat`,
-`sigsqHistogram`, `variableImportance`, `interactions`, `rmseByNumTrees`, `permutationTest` and `variableSelection`;
+`sigsqsHistogram`, `investigateVarImportance`, `interactionInvestigator`, `rmseByNumTrees`, `covImportanceTest` and `varSelectionByPermute`;
 that of the partial dependence is the `figure` of `pdPlot`.
 
 ## Saving a model, and sharing it with other languages

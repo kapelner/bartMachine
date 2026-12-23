@@ -40,7 +40,7 @@ public record AssumptionChecks(List<AssumptionTest> tests, double[] residuals, d
         for (int i = 0; i < x.length && !againstFitted; i++) {
             x[i] += residuals[i];
         }
-        return with(Plots.residualsVs(x, residuals, againstFitted));
+        return with(Plots.checkAssumptionHomoskedasticity(x, residuals, againstFitted));
     }
 
     /**

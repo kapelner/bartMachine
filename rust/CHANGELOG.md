@@ -23,7 +23,7 @@ Added since the first draft:
   standard deviation of unequal noise.
 - Multiclass models: `MulticlassModel::pd_plot` (R's `pd_plot()`), `MulticlassModel::investigate_var_importance` (`investigate_var_importance()`; a
   `MulticlassImportance`) and `Options::cov_importance_test_multiclass` (`cov_importance_test()`, also on `Run`), with the figure of `pd_plot`,
-  `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `ExtendedModel::check_assumption_error_normality`.
+  `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `ExtendedModel::check_assumption_error_normality`.
 - R's checks of the assumptions about the noise: `Model::check_assumption_homoskedasticity`, `Model::check_assumption_independence` and
   `Model::check_assumption_error_normality`, with `HomoskedasticityOptions`, `IndependenceOptions` and `NormalityOptions`, which give `AssumptionChecks`.
   The first and the last draw R's plot (`AssumptionChecks::figure`) unless the option `plot` is false.

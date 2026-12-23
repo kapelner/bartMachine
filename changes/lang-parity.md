@@ -62,8 +62,6 @@ package", which stays, and add these. Each names the cells of `bindings/parity.c
       `investigate_var_importance()` and `var_selection_by_permute()` take (ordinal) models in R and are missing in every language. First their loops move from `R/bart_package_ordinal.R` into the engine (as
       `multiclass_cross_validate()` and `multiclass_permuted_losses()` are), then into the C and C++ interfaces with reference numbers made by R, then into the 13 packages. The ranked probability score
       (`loss_function = "RPS"`) is the default loss and the statistic of the test; `pd_plot()` gives every level's probability and the latent mean.
-- [ ] **The tools of the MCP servers in Python and JavaScript for ordinal models**: `tune` in `fit_model`, `variable_importance`, `variable_selection` and `importance_test` take ordinal models in R's
-      server (`mcp_serve()`) only; the two others refuse them and say so. They need the functions of the item on ordinal models above (`mcp/python`, `mcp/javascript`).
 - [ ] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)`, which draws every tree of the posterior to PNG files, is in every language missing. `extract_raw_node_data` has the numbers.
 - [ ] **The parity check on GitHub**: `scripts/check_parity.py` in `.github/workflows/cpp-checks.yaml` beside the other checks, with a trigger on the language folders and `bindings/`
       (`scripts/test_checks.py`, which that workflow runs, includes it, but the workflow does not run when only a language changes).

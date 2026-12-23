@@ -67,7 +67,7 @@ public static unsafe class Plots
     /// <summary>The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's check_assumption_error_normality()).</summary>
     /// <param name="residuals">The response less its prediction, per row.</param>
     /// <returns>The figure.</returns>
-    public static Figure ResidualsQq(double[] residuals) => Build(figure =>
+    public static Figure CheckAssumptionErrorNormality(double[] residuals) => Build(figure =>
     {
         fixed (double* r = residuals)
         {
@@ -80,7 +80,7 @@ public static unsafe class Plots
     /// <param name="residuals">The response less its prediction, per row.</param>
     /// <param name="xIsFitted">Whether x are the fitted values, for the label.</param>
     /// <returns>The figure.</returns>
-    public static Figure ResidualsVs(double[] x, double[] residuals, bool xIsFitted = true)
+    public static Figure CheckAssumptionHomoskedasticity(double[] x, double[] residuals, bool xIsFitted = true)
     {
         SameLength(x.Length, residuals);
         return Build(figure =>
@@ -169,14 +169,14 @@ public static unsafe class Plots
     /// <param name="confLevel">The probability of the interval.</param>
     /// <param name="plotSigma">Whether to show sigma instead of sigma^2.</param>
     /// <returns>The figure.</returns>
-    public static Figure SigsqHistogram(BartModel model, double confLevel = 0.95, bool plotSigma = false) =>
+    public static Figure SigsqsHistogram(BartModel model, double confLevel = 0.95, bool plotSigma = false) =>
         Build(figure => Native.bart_plot_sigsq_histogram(model.Handle, confLevel, plotSigma ? 1 : 0, figure));
 
     /// <summary>The inclusion proportions of the features, with error bars over the models (R's investigate_var_importance()).</summary>
     /// <param name="importance">The result of <see cref="Bart.InvestigateVarImportance"/>.</param>
     /// <param name="numVarPlot">The most features to show, the most important ones; 0 for all.</param>
     /// <returns>The figure.</returns>
-    public static Figure VariableImportance(VariableImportance importance, int numVarPlot = 0)
+    public static Figure InvestigateVarImportance(VariableImportance importance, int numVarPlot = 0)
     {
         int p = importance.FeatureNames.Count;
         double[] mean = importance.Mean(), sd = importance.Sd();
@@ -193,7 +193,7 @@ public static unsafe class Plots
     /// <param name="interactions">The result of <see cref="Bart.InteractionInvestigator"/>.</param>
     /// <param name="numVarPlot">The most pairs to show; 0 for all.</param>
     /// <returns>The figure.</returns>
-    public static Figure Interactions(Interactions interactions, int numVarPlot = 0)
+    public static Figure InteractionInvestigator(Interactions interactions, int numVarPlot = 0)
     {
         int p = interactions.FeatureNames.Count;
         double[] mean = Bart.ColumnMajor(interactions.Mean), sd = Bart.ColumnMajor(interactions.Sd);
@@ -230,7 +230,7 @@ public static unsafe class Plots
     }
 
     /// <summary>Partial dependence of the probability of every class on a feature, a panel per class with one scale (R's pd_plot() of a multiclass model).</summary>
-    internal static Figure MulticlassPartialDependence(double[] values, double[,,] averages, IReadOnlyList<string> classLabels, string j, double confLevel)
+    internal static Figure PdPlotMulticlass(double[] values, double[,,] averages, IReadOnlyList<string> classLabels, string j, double confLevel)
     {
         int n = values.Length, s = averages.GetLength(1), k = averages.GetLength(2);
         double[] flat = Enumerable.Range(0, averages.Length).Select(i => averages[i % n, i / n % s, i / n / s]).ToArray();
@@ -247,7 +247,7 @@ public static unsafe class Plots
     /// <param name="importance">The result of <see cref="MulticlassModel.InvestigateVarImportance"/>.</param>
     /// <param name="numVarPlot">The most features to show, the most important ones; 0 for all.</param>
     /// <returns>The figure.</returns>
-    public static Figure VariableImportance(MulticlassImportance importance, int numVarPlot = 0) => WithTexts(importance.FeatureNames, names => Build(figure =>
+    public static Figure InvestigateVarImportance(MulticlassImportance importance, int numVarPlot = 0) => WithTexts(importance.FeatureNames, names => Build(figure =>
     {
         int p = importance.FeatureNames.Count;
         fixed (double* m = importance.Mean)
@@ -260,7 +260,7 @@ public static unsafe class Plots
     /// <param name="test">The result of <see cref="MulticlassModel.CovImportanceTest"/>.</param>
     /// <param name="title">The title.</param>
     /// <returns>The figure.</returns>
-    public static Figure MulticlassPermutationTest(PermutationTestResult test, string title = "bartMachine omnibus test for covariate importance (multiclass)") =>
+    public static Figure CovImportanceTestMulticlass(PermutationTestResult test, string title = "bartMachine omnibus test for covariate importance (multiclass)") =>
         WithTexts([title], text => Build(figure =>
         {
             fixed (double* fits = test.PermutedFits)
@@ -298,7 +298,7 @@ public static unsafe class Plots
     /// <param name="numRows">The number of rows of the data.</param>
     /// <param name="title">The title.</param>
     /// <returns>The figure.</returns>
-    public static Figure PermutationTest(PermutationTestResult test, bool classification, int numRows,
+    public static Figure CovImportanceTest(PermutationTestResult test, bool classification, int numRows,
         string title = "bartMachine omnibus test for covariate importance") =>
         WithTexts([title], text => Build(figure =>
         {
@@ -313,7 +313,7 @@ public static unsafe class Plots
     /// <param name="selection">The result of <see cref="Bart.VarSelectionByPermute"/>.</param>
     /// <param name="numVarPlot">The most features to show; 0 for all.</param>
     /// <returns>The figure.</returns>
-    public static Figure VariableSelection(VariableSelection selection, int numVarPlot = 0)
+    public static Figure VarSelectionByPermute(VariableSelection selection, int numVarPlot = 0)
     {
         IReadOnlyList<string> features = selection.FeatureNames;
         int p = features.Count;

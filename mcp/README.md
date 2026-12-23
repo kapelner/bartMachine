@@ -111,6 +111,7 @@ or install the plugin, which brings this server and the bartMachine skill:
 **Docker** (no local R needed): build the image from the repository root with
 `docker build -f mcp/Dockerfile -t bartmachine-mcp .`, then use `"command": "docker"` and
 `"args": ["run", "-i", "--rm", "-v", "/your/data:/data", "bartmachine-mcp"]`. CSV paths are then paths under `/data`.
+bartMachine in the image is under the MIT license; R, the R packages and the Linux distribution in it keep their own licenses (R's is the GPL).
 
 ## Notes
 

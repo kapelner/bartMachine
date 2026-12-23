@@ -117,13 +117,13 @@ fn c_names(names: &[String]) -> Result<Vec<CString>> {
 }
 
 /// The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality
-pub fn residuals_qq(residuals: &[f64]) -> Result<Figure> {
+pub fn check_assumption_error_normality(residuals: &[f64]) -> Result<Figure> {
     let n = int("the number of residuals", residuals.len())?;
     Figure::new(|out| unsafe { ffi::bart_plot_residuals_qq(residuals.as_ptr(), n, out) })
 }
 
 /// The residuals against the fitted values or the response
-pub fn residuals_vs(x: &[f64], residuals: &[f64], against: Against) -> Result<Figure> {
+pub fn check_assumption_homoskedasticity(x: &[f64], residuals: &[f64], against: Against) -> Result<Figure> {
     let n = same_length(x.len(), residuals.len())?;
     Figure::new(|out| unsafe { ffi::bart_plot_residuals_vs(x.as_ptr(), residuals.as_ptr(), n, (against == Against::Fitted).into(), out) })
 }
@@ -143,7 +143,7 @@ pub fn plot_y_vs_yhat(y: &[f64], y_hat: &[f64], intervals: Option<(&[Interval], 
 }
 
 /// The mean shares of the splits of the `num_var_plot` most used features, with error bars if there are several models
-pub fn var_importance(inclusion: &ReplicateInclusion, num_var_plot: usize) -> Result<Figure> {
+pub fn investigate_var_importance(inclusion: &ReplicateInclusion, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&inclusion.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let (mean, sd) = (inclusion.mean(), inclusion.sd());
@@ -152,7 +152,7 @@ pub fn var_importance(inclusion: &ReplicateInclusion, num_var_plot: usize) -> Re
 }
 
 /// The `num_var_plot` pairs of features that interact most
-pub fn interactions(interactions: &ReplicateInteractions, num_var_plot: usize) -> Result<Figure> {
+pub fn interaction_investigator(interactions: &ReplicateInteractions, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&interactions.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let (p, models, shown) = (int("the number of features", names.len())?, int("num_replicates", interactions.num_replicates)?, int("num_var_plot", num_var_plot)?);
@@ -182,7 +182,7 @@ pub fn rmse_by_num_trees(rmse: &RmseByNumTrees) -> Result<Figure> {
 }
 
 /// The fits of the permuted models and that of the model itself. `title` is, for example, "bartMachine omnibus test for covariate importance".
-pub fn permutation_test(test: &PermutationTest, classification: bool, num_rows: usize, title: &str) -> Result<Figure> {
+pub fn cov_importance_test(test: &PermutationTest, classification: bool, num_rows: usize, title: &str) -> Result<Figure> {
     let title = CString::new(title).map_err(|_| Error::Invalid("the title has a zero byte".into()))?;
     let (n, rows) = (int("num_permutations", test.permuted_fits.len())?, int("num_rows", num_rows)?);
     Figure::new(|out| unsafe {
@@ -224,7 +224,7 @@ pub(crate) fn multiclass_partial_dependence(
 }
 
 /// The average shares over the forests of a multiclass model of the `num_var_plot` most used features
-pub fn multiclass_var_importance(importance: &MulticlassImportance, num_var_plot: usize) -> Result<Figure> {
+pub fn investigate_var_importance_multiclass(importance: &MulticlassImportance, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&importance.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let p = same_length(names.len(), importance.mean.len())?;
@@ -235,14 +235,14 @@ pub fn multiclass_var_importance(importance: &MulticlassImportance, num_var_plot
 /// The multiclass Brier scores of the permuted models and that of the model itself, of
 /// [`Options::cov_importance_test_multiclass`](crate::Options::cov_importance_test_multiclass). `title` is, for example, "bartMachine omnibus test for covariate
 /// importance (multiclass)".
-pub fn multiclass_permutation_test(test: &PermutationTest, title: &str) -> Result<Figure> {
+pub fn cov_importance_test_multiclass(test: &PermutationTest, title: &str) -> Result<Figure> {
     let title = CString::new(title).map_err(|_| Error::Invalid("the title has a zero byte".into()))?;
     let n = int("num_permutations", test.permuted_fits.len())?;
     Figure::new(|out| unsafe { ffi::bart_plot_multiclass_permutation_test(test.fit, test.permuted_fits.as_ptr(), n, test.p_value, title.as_ptr(), out) })
 }
 
 /// The local and the global procedures of a variable selection, for the `num_var_plot` most used features
-pub fn variable_selection(selected: &SelectedVariables, num_var_plot: usize) -> Result<Figure> {
+pub fn var_selection_by_permute(selected: &SelectedVariables, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&selected.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let p = names.len();
@@ -324,7 +324,7 @@ impl Model {
         Ok(out)
     }
     /// The histogram of the draws of sigma^2, or of sigma, with a credible interval (regression)
-    pub fn plot_sigsq_histogram(&self, conf_level: f64, sigma: bool) -> Result<Figure> {
+    pub fn plot_sigsqs_histogram(&self, conf_level: f64, sigma: bool) -> Result<Figure> {
         Figure::new(|out| unsafe { ffi::bart_plot_sigsq_histogram(self.raw(), conf_level, sigma.into(), out) })
     }
 }

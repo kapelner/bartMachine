@@ -29,7 +29,7 @@ options(warn = 1)
 suppressPackageStartupMessages(library(bartMachine))
 set_bart_machine_num_cores(1)
 
-REVDEPS = c("bartMan", "bartXViz", "condvis2", "evalITR", "MachineShop", "SuperLearner", "vivid")
+REVDEPS = c("bartMan", "bartXViz", "condvis2", "evalITR", "MachineShop", "SuperLearner", "tidytreatment", "vivid")
 NUM_TREES = 20
 NUM_BURN_IN = 100
 NUM_ITER = 200
@@ -278,6 +278,23 @@ if (have("evalITR")) {
 			params = list(n_df = n_itr, n_tb = sum(is_test)),
 			indcv = as.integer(is_test), iter = 1, budget = 0.5),
 		function(v) num_part("pred", v$test$tau_cv, itr$x2 - 0.5, seeded = FALSE))
+
+	#a binary outcome becomes a factor with levels 1, 0 there, and predict() gives P(Y = 1): the effect is a difference in probability
+	n_bin = 400
+	itr_bin = data.frame(T = rbinom(n_bin, 1, 0.5), x1 = runif(n_bin), x2 = runif(n_bin), x3 = rnorm(n_bin))
+	logit_control = itr_bin$x1 - 0.5
+	logit_effect = 6 * (itr_bin$x2 - 0.5)
+	itr_bin$Y = rbinom(n_bin, 1, plogis(logit_control + itr_bin$T * logit_effect))
+	itr_bin = itr_bin[, c("Y", "T", "x1", "x2", "x3")]
+	is_test = seq_len(n_bin) > 300
+	record("evalITR", "run_bartmachine (internal, binary outcome)",
+		getFromNamespace("run_bartmachine", "evalITR")(
+			dat_train = cma(outcome = "Y", treatment = "T", data = itr_bin[!is_test, ]),
+			dat_test = cma(outcome = "Y", treatment = "T", data = itr_bin[is_test, ]),
+			dat_total = cma(outcome = "Y", treatment = "T", data = itr_bin),
+			params = list(n_df = n_bin, n_tb = sum(is_test)),
+			indcv = as.integer(is_test), iter = 1, budget = 0.5),
+		function(v) num_part("pred", v$test$tau_cv, plogis(logit_control + logit_effect) - plogis(logit_control), seeded = FALSE))
 }
 
 ## ---- MachineShop -------------------------------------------------------------------------------------------------
@@ -336,6 +353,80 @@ if (have("SuperLearner")) {
 		SuperLearner::SL.bartMachine(Y = as.numeric(yc_train == "yes"), X = X_train, newX = X_test,
 			family = binomial(), obsWeights = rep(1, n_train), id = seq_len(n_train)),
 		function(v) num_part("pred", v$pred, p_test, seeded = FALSE))
+}
+
+## ---- tidytreatment -----------------------------------------------------------------------------------------------
+## Methods for a bartMachine model: epred_draws, predicted_draws and residual_draws (generics of tidybayes, which has to be
+## attached), variance_draws, model.matrix, covariate_importance (get_var_props_over_chain) and
+## covariate_with_treatment_importance (interaction_investigator, unseeded). treatment_effects and what is built on it predict
+## with epred_draws. predicted_draws needs get_sigsqs(), which bartMachine has for regression only, and residual_draws subtracts
+## from the response: with a classification model both fail in every version, and are run to show it.
+if (have("tidytreatment") && have("tidybayes")) {
+	suppressPackageStartupMessages({library(tidybayes); library(tidytreatment)})
+	set.seed(SEED)
+	#the treatment is an integer 0/1 column in the middle, x1 modifies its effect
+	z = rbinom(n_train, 1, 0.5)
+	tt_X = cbind(X_train[, c("x1", "x2", "x3")], z = z, X_train[, c("x4", "x5")])
+	tt_test = cbind(X_test[, c("x1", "x2", "x3")], z = rep(0:1, length.out = n_test), X_test[, c("x4", "x5")])
+	effect = function(X) 2 + 6 * X$x1
+	tt_mu = friedman(tt_test) + tt_test$z * effect(tt_test)
+	tt_reg = fit_reg(tt_X, friedman(tt_X) + z * effect(tt_X) + rnorm(n_train))
+	tt_p = plogis((tt_mu - 16) / 3)
+	tt_y_class = factor(ifelse(runif(n_train) < plogis((friedman(tt_X) + z * effect(tt_X) - 16) / 3), "yes", "no"),
+		levels = c("yes", "no"))
+	tt_class = fit_reg(tt_X, tt_y_class)
+	row_means = function(v, column) as.numeric(tapply(v[[column]], v$.row, mean))
+
+	record("tidytreatment", "has_tidytreatment_methods", has_tidytreatment_methods(tt_reg),
+		function(v) num_part("exact", v))
+	record("tidytreatment", "model.matrix(regression)", model.matrix(tt_reg), function(v) num_part("exact", v))
+	record("tidytreatment", "epred_draws(regression)", epred_draws(tt_reg, newdata = tt_test, include_sigsqs = TRUE),
+		function(v) num_part("pred", row_means(v, ".value"), tt_mu))
+	record("tidytreatment", "epred_draws(classification)", epred_draws(tt_class, newdata = tt_test),
+		function(v) num_part("pred", row_means(v, ".value"), tt_p))
+	record("tidytreatment", "predicted_draws(regression)",
+		predicted_draws(tt_reg, newdata = tt_test, include_fitted = TRUE, include_sigsqs = TRUE),
+		function(v) list(mean = num_part("pred", row_means(v, ".prediction"), tt_mu),
+			sd = num_part("info", sd(v$.prediction - v$.fit))))
+	record("tidytreatment", "predicted_draws(classification)", predicted_draws(tt_class, newdata = tt_test))
+	record("tidytreatment", "residual_draws(regression)", residual_draws(tt_reg),
+		function(v) list(residual_sd = num_part("info", sd(v$.residual)), fitted = num_part("pred", row_means(v, ".fitted"),
+			friedman(tt_X) + z * effect(tt_X))))
+	record("tidytreatment", "residual_draws(classification)", residual_draws(tt_class))
+	record("tidytreatment", "variance_draws(regression)", variance_draws(tt_reg),
+		function(v) num_part("info", mean(v$.sigma_sq)))
+	record("tidytreatment", "treatment_effects(regression)", treatment_effects(tt_reg, treatment = "z"),
+		function(v) num_part("info", row_means(v, "cte")))
+	record("tidytreatment", "treatment_effects(classification, newdata)",
+		treatment_effects(tt_class, treatment = "z", newdata = tt_test),
+		function(v) num_part("info", row_means(v, "cte")))
+	record("tidytreatment", "treatment_effects(common_support_method = \"sd\")",
+		treatment_effects(tt_reg, treatment = "z", common_support_method = "sd"))
+	record("tidytreatment", "avg_treatment_effects", avg_treatment_effects(tt_reg, treatment = "z", newdata = tt_test),
+		function(v) num_part("info", mean(v$ate)))
+	record("tidytreatment", "tidy_ate(regression)", tidy_ate(tt_reg, treatment = "z"),
+		function(v) num_part("info", mean(v$ate)))
+	record("tidytreatment", "tidy_ate(classification)", tidy_ate(tt_class, treatment = "z"),
+		function(v) num_part("info", mean(v$ate)))
+	record("tidytreatment", "tidy_att(regression)", tidy_att(tt_reg, treatment = "z"),
+		function(v) num_part("info", mean(v$att)))
+	record("tidytreatment", "has_common_support(method = \"chisq\")",
+		has_common_support(tt_reg, treatment = "z", method = "chisq", cutoff = 0.05),
+		function(v) num_part("info", mean(v$common_support)))
+	record("tidytreatment", "covariate_importance(regression)", covariate_importance(tt_reg),
+		function(v) num_part("info", v$avg_inclusion))
+	record("tidytreatment", "covariate_importance(classification)", covariate_importance(tt_class),
+		function(v) num_part("info", v$avg_inclusion))
+	#only the covariates left of the treatment have counts: interaction_investigator fills the upper triangle of its matrix. 2.1.0
+	#corrected these counts, which were halved
+	set.seed(SEED)
+	record("tidytreatment", "covariate_with_treatment_importance(regression)",
+		quietly(covariate_with_treatment_importance(tt_reg, treatment = "z")),
+		function(v) num_part("info", v$avg_inclusion[!is.na(v$avg_inclusion)], seeded = FALSE))
+	set.seed(SEED)
+	record("tidytreatment", "covariate_with_treatment_importance(classification)",
+		quietly(covariate_with_treatment_importance(tt_class, treatment = "z")),
+		function(v) num_part("info", v$avg_inclusion[!is.na(v$avg_inclusion)], seeded = FALSE))
 }
 
 ## ---- vivid -------------------------------------------------------------------------------------------------------

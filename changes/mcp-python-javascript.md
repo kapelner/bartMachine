@@ -15,9 +15,5 @@
       unpacked, the wheel by `uvx` and a session of the official MCP client library ran locally on Linux.
 
 ## ROADMAP
-- Replace "A Python MCP server on the `bartmachine` package" and "A JavaScript MCP server on the `bartmachine` npm package" (2.3.0, "The MCP server
-  without R or a clone of the repository") by:
-  - [ ] **Publish the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`; both built and tested): run the workflow
-        `release-mcp` by hand first, do the setup in its header, then push the tag `mcp-v0.2.0`. The Python one after `bartmachine` is on PyPI; the
-        JavaScript one needs nothing first. Then add the three packages to `mcp/server.json` and publish it (`mcp/README.md`, "Publishing").
-        Not tried yet: the workflow itself, and the extensions in Claude Desktop.
+- Remove "A Python MCP server on the `bartmachine` package" and "A JavaScript MCP server on the `bartmachine` npm package" (2.3.0, "The MCP server
+  without R or a clone of the repository"): done. How to publish them is in `mcp_releases/mcp_python.md` and `mcp_javascript.md`.

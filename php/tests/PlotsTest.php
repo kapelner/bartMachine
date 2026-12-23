@@ -84,9 +84,9 @@ final class PlotsTest extends TestCase
         $r = self::$regression;
         $fitted = self::$model->predict($r->data);
         $residuals = array_map(static fn (float $a, float $b): float => $a - $b, self::y(), $fitted);
-        self::check(Plots::residualsQq($residuals), 'p-val');
-        self::check(Plots::residualsVs($fitted, $residuals), 'Fitted Values');
-        self::check(Plots::residualsVs(self::y(), array_fill(0, 60, 0.0), false), 'Actual Values');
+        self::check(Plots::checkAssumptionErrorNormality($residuals), 'p-val');
+        self::check(Plots::checkAssumptionHomoskedasticity($fitted, $residuals), 'Fitted Values');
+        self::check(Plots::checkAssumptionHomoskedasticity(self::y(), array_fill(0, 60, 0.0), false), 'Actual Values');
         $plots = Plots::plotConvergenceDiagnostics(self::$model);
         self::assertCount(4, array_unique(array_map(static fn (Figure $f): string => $f->json(), get_object_vars($plots))));
         self::check($plots->sigsqs, 'points');
@@ -99,8 +99,8 @@ final class PlotsTest extends TestCase
         foreach ([Plots::NONE, Plots::CREDIBLE, Plots::PREDICTION] as $intervals) {
             self::check(Plots::plotYVsYhat(self::$model, $r->data, self::y(), $intervals, 0.9), 'Fitted');
         }
-        self::check(Plots::sigsqHistogram(self::$model), 'bars');
-        self::check(Plots::sigsqHistogram(self::$model, 0.9, true), 'bars');
+        self::check(Plots::sigsqsHistogram(self::$model), 'bars');
+        self::check(Plots::sigsqsHistogram(self::$model, 0.9, true), 'bars');
         self::check(self::$model->pdPlot($r->data, 'x1', [0.1, 0.3, 0.5, 0.7, 0.9])->figure, 'x1');
         self::check(self::$classifier->pdPlot(self::$classification->data, 'x2', [0.2, 0.8])->figure, 'x2');
         $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::plotYVsYhat(self::$model, $r->data, self::y(), 7));
@@ -115,17 +115,17 @@ final class PlotsTest extends TestCase
         self::assertEqualsWithDelta(1.0, array_sum($importance->inclusion->row(1)), 1e-12);
         self::assertEqualsWithDelta(array_sum($importance->inclusion->column(0)) / 3, $importance->mean()[0], 1e-15);
         self::assertGreaterThan(0, $importance->sd()[0]);
-        self::check(Plots::variableImportance($importance), 'x1');
+        self::check(Plots::investigateVarImportance($importance), 'x1');
         $one = Bart::investigateVarImportance($r->data, $r->response, self::small(), 1, type: CountType::Trees);
         self::assertNan($one->sd()[0]);
-        self::check(Plots::variableImportance($one, 3), 'x1');
+        self::check(Plots::investigateVarImportance($one, 3), 'x1');
 
         $interactions = Bart::interactionInvestigator($r->data, $r->response, self::small(), 3);
         self::assertSame(5, $interactions->mean->rows);
         self::assertGreaterThan(0, $interactions->mean->get(0, 1));
         self::assertNan($interactions->mean->get(1, 0));
-        self::check(Plots::interactions($interactions, 6), 'x1 x x2');
-        self::check(Plots::interactions($interactions), 'x1 x x2');
+        self::check(Plots::interactionInvestigator($interactions, 6), 'x1 x x2');
+        self::check(Plots::interactionInvestigator($interactions), 'x1 x x2');
 
         $numTrees = [2, 10, 20];
         $errors = Bart::rmseByNumTrees($r->data, $r->response, self::small(), $numTrees, 2);
@@ -145,7 +145,7 @@ final class PlotsTest extends TestCase
             Bart::rmseByNumTrees($r->data, $r->response, self::small())->bytes());
 
         $test = Bart::covImportanceTest($r->data, $r->response, self::small(), ['x1'], 9);
-        self::check(Plots::permutationTest($test, false, 60, 'a test of x1'), 'a test of x1');
+        self::check(Plots::covImportanceTest($test, false, 60, 'a test of x1'), 'a test of x1');
 
         $selection = Bart::varSelectionByPermute($r->data, $r->response, self::small(), 2, 19, 10);
         foreach ($selection->featureNames as $j => $feature) {
@@ -153,8 +153,8 @@ final class PlotsTest extends TestCase
             self::assertSame(in_array($feature, $selection->globalSe, true), $selection->inclusion[$j] > $selection->globalSeCutoffs[$j]);
             self::assertSame(in_array($feature, $selection->globalMax, true), $selection->inclusion[$j] > $selection->globalMaxCutoff);
         }
-        self::assertCount(2, json_decode(Plots::variableSelection($selection)->json(), true)['panels'], 'a panel for the local and one for the global rules');
-        self::check(Plots::variableSelection($selection, 3), 'x2');
+        self::assertCount(2, json_decode(Plots::varSelectionByPermute($selection)->json(), true)['panels'], 'a panel for the local and one for the global rules');
+        self::check(Plots::varSelectionByPermute($selection, 3), 'x2');
     }
 
     public function testTheRecordOfTheSampler(): void
@@ -195,7 +195,7 @@ final class PlotsTest extends TestCase
             self::assertSame([null, null], [$plots->sigsqs, $plots->mhAcceptance]);
             self::check($plots->numNodes, 'layers');
             self::check($plots->treeDepths, 'layers');
-            self::check(Plots::sigsqHistogram($loaded), 'bars');
+            self::check(Plots::sigsqsHistogram($loaded), 'bars');
         }
     }
 
@@ -225,8 +225,8 @@ final class PlotsTest extends TestCase
         $figure->close();
         $this->assertThrows(\LogicException::class, static fn () => $figure->png(10, 10));
         $this->assertThrows(\LogicException::class, static fn () => $figure->json());
-        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::residualsVs([1, 2, 3], [1, 2]));
-        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::residualsQq([]));
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::checkAssumptionHomoskedasticity([1, 2, 3], [1, 2]));
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::checkAssumptionErrorNormality([]));
         $closed = Model::fromBytes(self::$model->toBytes());
         $closed->close();
         $this->assertThrows(ClosedModelException::class, static fn () => Plots::plotConvergenceDiagnostics($closed));

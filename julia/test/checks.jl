@@ -183,7 +183,7 @@ end
             @test order .- 1 == want["$(name)_$method.term"] && r.forests == forests && r.features == feature_names(model)
             @test r.mean[order] == want["$(name)_$method.mean"] && vec(r.by_forest[:, order]) == want["$(name)_$method.by_forest"]
         end
-        @test occursin("average over the forests", description(plot_var_importance(investigate_var_importance(model); num_var_plot = 2))["panels"][1]["y_label"])
+        @test occursin("average over the forests", description(plot_investigate_var_importance(investigate_var_importance(model); num_var_plot = 2))["panels"][1]["y_label"])
         values = want["pd_$method.values"]
         shown = pd_plot(model, X, :x1, values; conf_level = 0.9)
         draws = shown.averages
@@ -195,7 +195,7 @@ end
             for num_threads in (1, 2)
                 t = cov_importance_test(X, d["y"]; covariates, num_permutations = 7, options..., num_threads)
                 @test t.fit == only(want["$(name)_$method.fit"]) && t.p_value == only(want["$(name)_$method.p_value"])
-                @test t.permuted_fits == want["$(name)_$method.permuted_fits"] && occursin(title, description(plot_permutation_test(t))["panels"][1]["title"])
+                @test t.permuted_fits == want["$(name)_$method.permuted_fits"] && occursin(title, description(plot_cov_importance_test(t))["panels"][1]["title"])
             end
         end
         @test occursin("stop_alpha", message(() -> cov_importance_test(X, d["y"]; covariates = "g", stop_alpha = 0.1, options...)))

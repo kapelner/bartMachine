@@ -68,14 +68,14 @@ final class ChecksTests: XCTestCase {
             same(want, "homoskedasticity_folds", folds)
             // the plot has the residuals that were tested, against their fitted values or the response
             let inSamplePlot = try XCTUnwrap(h.figure).json(), foldsPlot = try XCTUnwrap(folds.figure).json()
-            XCTAssertEqual(inSamplePlot, try Plots.residualsVs(h.fitted!, residuals: h.residuals).json())
-            XCTAssertEqual(foldsPlot, try Plots.residualsVs(folds.fitted!, residuals: folds.residuals).json())
+            XCTAssertEqual(inSamplePlot, try Plots.checkAssumptionHomoskedasticity(h.fitted!, residuals: h.residuals).json())
+            XCTAssertEqual(foldsPlot, try Plots.checkAssumptionHomoskedasticity(folds.fitted!, residuals: folds.residuals).json())
             XCTAssertNotEqual(inSamplePlot, foldsPlot)
             let ys = try model.checkAssumptionHomoskedasticity(training: r.data, tests: ["white"], residuals: "out_of_fold", kFolds: 4, seed: 3, heteroPlot: "ys",
                                                                run: run)
             XCTAssertEqual(ys.residuals, folds.residuals)
             XCTAssertEqual(try XCTUnwrap(ys.figure).json(),
-                           try Plots.residualsVs(zip(ys.fitted!, ys.residuals).map { $0 + $1 }, residuals: ys.residuals, xIsFitted: false).json())
+                           try Plots.checkAssumptionHomoskedasticity(zip(ys.fitted!, ys.residuals).map { $0 + $1 }, residuals: ys.residuals, xIsFitted: false).json())
             same(want, "independence", try model.checkAssumptionIndependence(order: want["order"], groups: groups, coordinates: places, numPermutations: 99,
                                                                     bartPermutations: 19, numTrees: 5, seed: 4, run: run))
             XCTAssertFalse(shares.isEmpty)

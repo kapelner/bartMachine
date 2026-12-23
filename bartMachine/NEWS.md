@@ -60,7 +60,8 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * `response_transform = "log"` in `bartMachine()` models `log(y)` for a positive response and predicts on the scale of `y`: `predict()` gives the
   posterior mean of `E(y | x) = exp(f(x) + sigma^2 / 2)`, and the credible and prediction intervals, `bart_machine_get_posterior()` and the errors of
   `k_fold_cv()` are on the scale of `y` too. The checks of the assumptions, tests, variable importance and partial dependence are about `log(y)`. It
-  works with `heteroskedastic = TRUE`, not with censoring, and such a model can be saved with `saveRDS()` only. Off by default.
+  works with `heteroskedastic = TRUE`, `linear_covariates` and `random_intercepts`, not with censoring. Off by default. `bart_machine_save()` writes such a
+  model as a kind of its own (36), and the packages of the other languages have the option too.
 
 ## Smaller models
 
@@ -192,7 +193,7 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * The packages for the other 13 languages offer what R's bartMachine offers: also Bayesian causal forests, linear parts, random intercepts, censored and ordinal responses, heteroskedastic
   noise, `bartMachineCV()` with its searches, variable selection by cross-validation, the checks of the assumptions about the noise, `tidy()`, `glance()` and R's messages.
   Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.
-  Not there yet: `response_transform`, `print_tree_illustrations`, and tuning, tests, importance and partial dependence of ordinal models.
+  Not there yet: `print_tree_illustrations`, and tuning, tests, importance and partial dependence of ordinal models.
   `bindings/LANGUAGES.md` has the table, and what only R has, with the reason.
 * `bindings/LANGUAGES.md` says how to install bartMachine in each of its 14 languages, what each can do compared with R, and what each
   calls R's functions and arguments. `llms.txt` lists the 13 packages, every language's README has a section for coding agents, and the

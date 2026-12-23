@@ -59,7 +59,7 @@ Also `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_
 `AnyModel::Multiclass` as R's `bartMachine()` does, and `bart_machine_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
 default, the correlated probit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
 `options.cov_importance_test_multiclass`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
-`MulticlassPartialDependence::figure`, `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
+`MulticlassPartialDependence::figure`, `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 

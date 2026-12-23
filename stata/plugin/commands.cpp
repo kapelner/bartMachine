@@ -2778,7 +2778,7 @@ void importance_of_classes(Fitted& fitted, const Options& options) {
   for (std::size_t j = 0; j < rows.size(); j++) {
     rows[j].insert(rows[j].begin(), mean[j]);
   }
-  fitted.figures["importance"] = [=](int num_plot) {
+  fitted.figures["investigate_var_importance"] = [=](int num_plot) {
     bart_figure* figure = nullptr;
     const auto p = static_cast<int32_t>(features.size());
     check(bart_plot_multiclass_var_importance(pointers(features).data(), mean.data(), p, num_plot < 0 ? p : num_plot, &figure));
@@ -2840,7 +2840,7 @@ void importance() {
     sd.push_back(std::sqrt(squares / (replicates - 1)));
     rows.push_back({mean[size(j)], sd.back()});
   }
-  fitted.figures["importance"] = [=](int num_plot) {
+  fitted.figures["investigate_var_importance"] = [=](int num_plot) {
     bart_figure* out = nullptr;
     check(bart_plot_var_importance(pointers(features).data(), mean.data(), sd.data(), p, replicates, num_plot < 0 ? p : num_plot, &out));
     return out;
@@ -2881,7 +2881,7 @@ void interactions() {
     Progress progress(options.log());
     check(bart_replicate_interactions(table.get(), data.y.data(), engine.get(), replicates, options.threads(), &Progress::report, &progress, mean.data(), sd.data()));
   }
-  fitted.figures["interactions"] = [=](int num_plot) {
+  fitted.figures["interaction_investigator"] = [=](int num_plot) {
     bart_figure* out = nullptr;
     check(bart_plot_interactions(pointers(features).data(), mean.data(), sd.data(), p, replicates, num_plot < 0 ? 50 : num_plot, &out));
     return out;
@@ -2915,7 +2915,7 @@ void select() {
                                              options.integer("num_trees", 20), options.number("alpha", 0.05), options.threads(), &Progress::report, &progress,
                                              inclusion.data(), chosen.data(), local.data(), &global_max, global_se.data()));
   }
-  fitted.figures["select"] = [=](int num_plot) {
+  fitted.figures["var_selection_by_permute"] = [=](int num_plot) {
     bart_figure* out = nullptr;
     check(bart_plot_variable_selection(pointers(features).data(), p, inclusion.data(), chosen.data(), local.data(), global_max, global_se.data(),
                                        num_plot < 0 ? p : num_plot, &out));
@@ -3051,7 +3051,7 @@ void test_by_permutation(Fitted& fitted, const Options& options, const Json& ref
   fits.resize(size(done));
   const int n = x.num_rows;
   const bool all = columns.empty(), of_classes = m != nullptr;
-  fitted.figures["permtest"] = [=](int) {
+  fitted.figures["cov_importance_test"] = [=](int) {
     bart_figure* out = nullptr;
     if (of_classes) {
       check(bart_plot_multiclass_permutation_test(fit_of_model, fits.data(), static_cast<int32_t>(fits.size()), p_value,
@@ -3619,7 +3619,7 @@ void rmse() {
     check(bart_rmse_by_num_trees(table.get(), data.y.data(), engine.get(), counts.data(), num_counts, replicates, in_sample ? 1 : 0, options.number("holdout_share", 0.3),
                                  options.threads(), &Progress::report, &progress, rmses.data()));
   }
-  fitted.figures["rmse"] = [=](int) {
+  fitted.figures["rmse_by_num_trees"] = [=](int) {
     bart_figure* out = nullptr;
     check(bart_plot_rmse_by_num_trees(counts.data(), num_counts, rmses.data(), replicates, in_sample ? 1 : 0, &out));
     return out;
@@ -4166,7 +4166,7 @@ void drop() {
 
 // ---- Graphs
 
-const Texts GRAPH_KINDS = {"sigsq", "importance", "interactions", "rmse", "permtest", "select"};
+const Texts GRAPH_KINDS = {"sigsqs", "investigate_var_importance", "interaction_investigator", "rmse_by_num_trees", "cov_importance_test", "var_selection_by_permute"};
 
 struct PlotData {
   Predictors x;
@@ -4298,7 +4298,7 @@ void graph() {
   Session& s = session();
   const std::string kind = lowercase(s.get("kind"));
   Fitted& any = current(true);
-  Fitted& fitted = contains({"importance", "permtest"}, kind) && any.multiclass != nullptr ? any : current();
+  Fitted& fitted = contains({"investigate_var_importance", "cov_importance_test"}, kind) && any.multiclass != nullptr ? any : current();
   const Options options = read_options({{"name", "word"}, {"threads", "int"}, {"level", "real"}, {"plot_sigma", "flag"}, {"num_var_plot", "int"}}, false);
   if (split_words(kind).size() != 1) {
     throw Fail(198, "give one kind of graph: " + join(GRAPH_KINDS));
@@ -4306,26 +4306,23 @@ void graph() {
   if (!contains(GRAPH_KINDS, kind)) {
     throw Fail(198, "there is no graph " + kind + ": they are " + join(GRAPH_KINDS));
   }
-  const std::map<std::string, Texts> allowed = {{"sigsq", {"level", "plot_sigma"}}, {"importance", {"num_var_plot"}}, {"interactions", {"num_var_plot"}}, {"select", {"num_var_plot"}}};
+  const std::map<std::string, Texts> allowed = {{"sigsqs", {"level", "plot_sigma"}}, {"investigate_var_importance", {"num_var_plot"}}, {"interaction_investigator", {"num_var_plot"}}, {"var_selection_by_permute", {"num_var_plot"}}};
   for (const Json::Member& m : options.mine.members()) {
     if (m.first != "name" && m.first != "threads" && (allowed.count(kind) == 0 || !contains(allowed.at(kind), m.first))) {
       throw Fail(198, "option " + m.first + " is not allowed with the graph " + kind);
     }
   }
-  if (kind == "sigsq" && fitted.classification()) {
+  if (kind == "sigsqs" && fitted.classification()) {
     throw Fail(198, "the histogram of sigma^2 is for regression models");
   }
   Figures parts;
-  if (kind == "sigsq") {
+  if (kind == "sigsqs") {
     const double conf_level = options.conf_level();
     add_figure(parts, [&](bart_figure** out) { return bart_plot_sigsq_histogram(fitted.model.get(), conf_level, options.has("plot_sigma") ? 1 : 0, out); });
   } else {
-    const std::map<std::string, std::string> commands = {{"importance", "investigate_var_importance"},
-                                                         {"interactions", "interaction_investigator, num_replicates(#)"}, {"rmse", "rmse_by_num_trees"},
-                                                         {"permtest", "cov_importance_test"}, {"select", "var_selection_by_permute"}};
     const auto found = fitted.figures.find(kind);
     if (found == fitted.figures.end()) {
-      throw Fail(198, "run " + commands.at(kind) + " first: this graph shows its last result");
+      throw Fail(198, "run " + kind + (kind == "interaction_investigator" ? ", num_replicates(#)" : "") + " first: this graph shows its last result");
     }
     parts.emplace_back(found->second(options.integer("num_var_plot", -1)));
   }

@@ -80,9 +80,9 @@ class PlotsTest {
         double[] fitted = model.predict(regression.data);
         double[] residuals = fitted.clone();
         Arrays.setAll(residuals, i -> y[i] - fitted[i]);
-        check(Plots.residualsQq(residuals), "p-val");
-        check(Plots.residualsVs(fitted, residuals, true), "Fitted Values");
-        check(Plots.residualsVs(y, new double[60], false), "\"layers\"");
+        check(Plots.checkAssumptionErrorNormality(residuals), "p-val");
+        check(Plots.checkAssumptionHomoskedasticity(fitted, residuals, true), "Fitted Values");
+        check(Plots.checkAssumptionHomoskedasticity(y, new double[60], false), "\"layers\"");
         ConvergencePlots plots = Plots.plotConvergenceDiagnostics(model);
         check(plots.sigsqs(), "points");
         for (Figure figure : List.of(plots.mhAcceptance(), plots.numNodes(), plots.treeDepths())) {
@@ -98,8 +98,8 @@ class PlotsTest {
         for (Plots.IntervalKind kind : Plots.IntervalKind.values()) {
             check(Plots.plotYVsYhat(model, regression.data, y, kind, 0.9), "\"layers\"");
         }
-        check(Plots.sigsqHistogram(model, 0.95, false), "bars");
-        check(Plots.sigsqHistogram(model, 0.95, true), "bars");
+        check(Plots.sigsqsHistogram(model, 0.95, false), "bars");
+        check(Plots.sigsqsHistogram(model, 0.95, true), "bars");
         check(model.pdPlot(regression.data, "x1", new double[] {0.1, 0.3, 0.5, 0.7, 0.9}).figure(), "x1");
         check(classifier.pdPlot(classification.data, "x2", new double[] {0.2, 0.8}, 0.9, true, 1).figure(), "x2");
         assertNull(model.pdPlot(regression.data, "x1", new double[] {0.1}, 0.95, false, 1).figure());
@@ -115,14 +115,14 @@ class PlotsTest {
         assertEquals(importance.inclusion().get(0, 0) / 3 + importance.inclusion().get(1, 0) / 3 + importance.inclusion().get(2, 0) / 3,
                 importance.mean()[0], 1e-15);
         assertTrue(importance.sd()[0] > 0);
-        check(Plots.variableImportance(importance, 0), "x1");
-        check(Plots.variableImportance(Bart.investigateVarImportance(regression.data, regression.response, small, 1, CountType.TREES, RUN), 3), "x1");
+        check(Plots.investigateVarImportance(importance, 0), "x1");
+        check(Plots.investigateVarImportance(Bart.investigateVarImportance(regression.data, regression.response, small, 1, CountType.TREES, RUN), 3), "x1");
 
         Interactions interactions = Bart.interactionInvestigator(regression.data, regression.response, small, 3, 10, RUN);
         assertEquals(5, interactions.mean().rows());
         assertTrue(interactions.mean().get(0, 1) > 0 && Double.isNaN(interactions.mean().get(1, 0)));
-        check(Plots.interactions(interactions, 6), "x1 x x2");
-        check(Plots.interactions(interactions, 0), "x1 x x2");
+        check(Plots.interactionInvestigator(interactions, 6), "x1 x x2");
+        check(Plots.interactionInvestigator(interactions, 0), "x1 x x2");
 
         int[] treeCounts = {2, 10, 20};
         Matrix errors = Bart.rmseByNumTrees(regression.data, regression.response, small, treeCounts, 2, false, 0.2, RUN);
@@ -144,7 +144,7 @@ class PlotsTest {
                 .toArray(), Bart.rmseByNumTrees(regression.data, regression.response, small, RUN).toArray());
 
         PermutationTest test = Bart.covImportanceTest(regression.data, regression.response, small, List.of("x1"), 9, RUN);
-        check(Plots.permutationTest(test, false, 60, "a test of x1"), "a test of x1");
+        check(Plots.covImportanceTest(test, false, 60, "a test of x1"), "a test of x1");
 
         VariableSelection selection = Bart.varSelectionByPermute(regression.data, regression.response, small, new SelectionOptions(2, 19, 10, 0.05), RUN);
         assertEquals(5, selection.localCutoffs().length);
@@ -154,10 +154,10 @@ class PlotsTest {
             assertEquals(selection.globalSe().contains(feature), selection.inclusion()[j] > selection.globalSeCutoffs()[j]);
             assertEquals(selection.globalMax().contains(feature), selection.inclusion()[j] > selection.globalMaxCutoff());
         }
-        try (Figure figure = Plots.variableSelection(selection, 0)) {
+        try (Figure figure = Plots.varSelectionByPermute(selection, 0)) {
             assertEquals(2, figure.json().split("\"layers\"", -1).length - 1, "a panel for the local and one for the global rules");
         }
-        check(Plots.variableSelection(selection, 3), "x2");
+        check(Plots.varSelectionByPermute(selection, 3), "x2");
     }
 
     @Test
@@ -199,7 +199,7 @@ class PlotsTest {
             assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(loaded, "mh_acceptance"));
             assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(loaded));
             check(Plots.plotConvergenceDiagnostics(loaded, "num_nodes", "tree_depths").treeDepths(), "\"layers\"");
-            check(Plots.sigsqHistogram(loaded, 0.95, false), "bars");
+            check(Plots.sigsqsHistogram(loaded, 0.95, false), "bars");
         }
     }
 
@@ -230,8 +230,8 @@ class PlotsTest {
         figure.close();
         assertThrows(IllegalStateException.class, () -> figure.png(10, 10, 1));
         assertThrows(IllegalStateException.class, figure::json);
-        assertThrows(IllegalArgumentException.class, () -> Plots.residualsVs(new double[3], new double[2], true));
-        assertThrows(IllegalArgumentException.class, () -> Plots.residualsQq(new double[0]));
+        assertThrows(IllegalArgumentException.class, () -> Plots.checkAssumptionHomoskedasticity(new double[3], new double[2], true));
+        assertThrows(IllegalArgumentException.class, () -> Plots.checkAssumptionErrorNormality(new double[0]));
     }
 
     /** The figures of the gallery in the scratch space of the session, for a look at them; not a part of the package. */
