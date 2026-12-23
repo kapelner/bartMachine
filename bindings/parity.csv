@@ -94,3 +94,5 @@ cov_importance_test (ordinal),option,missing,missing,missing,missing,missing,mis
 pd_plot (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
 investigate_var_importance (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
 var_selection_by_permute (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
+bartMachine (response_transform),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
+k_fold_cv (response_transform),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,

@@ -53,6 +53,8 @@ All that R's bartMachine exports but what the next section lists:
 - `pd_plot (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
 - `investigate_var_importance (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
 - `var_selection_by_permute (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bartMachine (response_transform)`: not yet in the other languages. Planned (ROADMAP.md).
+- `k_fold_cv (response_transform)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ

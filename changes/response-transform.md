@@ -7,4 +7,6 @@
   works with `heteroskedastic = TRUE`, not with censoring, and such a model can be saved with `saveRDS()` only. Off by default.
 
 ## ROADMAP
-- `response_transform` in the model file and the export format, the other languages, the MCP server and the skill (R only in this version).
+- [ ] **`response_transform` beyond R** (2.4.0): `bartMachine (response_transform)` and `k_fold_cv (response_transform)`, models of `log(y)` that predict on
+      the scale of `y`, in every language (R only in 2.3.0). It needs the transform in the model file and the export format first, which hold no
+      such model yet; then the MCP server and the skill.
