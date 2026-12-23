@@ -91,6 +91,12 @@ additions_design = function(additions, processed_data){
 	list(L = unname(L), groups = as.integer(groups))
 }
 
+##private: the training data as the user gave them: X, which has the predictors of the trees only, with the linear covariates and the column of
+##the random intercepts. For the functions that predict at the training rows
+training_data = function(bart_machine){
+	if (is.null(bart_machine$X_additions)) bart_machine$X else cbind(bart_machine$X, bart_machine$X_additions)
+}
+
 ##private: the group codes of the values of the column of the random intercepts
 group_codes = function(additions, values){
 	codes = match(as.character(values), additions$group$levels) - 1L

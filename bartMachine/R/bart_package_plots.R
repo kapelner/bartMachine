@@ -435,7 +435,7 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
   	}
 	
 	if (is.null(new_data) & is.null(new_y)){
-		new_data = bart_machine$X
+		new_data = training_data(bart_machine)
 		new_y = response_on_prediction_scale(bart_machine)
 		y_hat = if (models_log_response(bart_machine)) predict(bart_machine, new_data, verbose = FALSE) else bart_machine$y_hat_train
 		in_sample = TRUE
