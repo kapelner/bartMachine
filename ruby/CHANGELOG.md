@@ -42,6 +42,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `Model#get_var_counts_over_chain(type:)` and `#get_var_props_over_chain(type:)`: the trees that use a feature instead of its splits;
   `#split_probabilities` and `#split_concentrations` of the sparse prior; `#get_projection_weights(..., regression_kludge: true, y:)`;
   `MulticlassModel#bart_machine_convergence_diagnostics`, with R's text.
+- `ExtendedModel#bart_machine_convergence_diagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees` alone.
 - `BartMachine.linearity_test`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the
   test keeps its level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `ols_residuals` is unchanged.
 - Indexes are from 0 everywhere, as Ruby's (README, "Indexing"): `bart_machine_convergence_diagnostics(rows:)` takes rows from 0 and its results `row`,

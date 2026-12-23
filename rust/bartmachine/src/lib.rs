@@ -37,7 +37,7 @@
 //! | tests and selection | [`Options::cov_importance_test`], [`Options::linearity_test`], [`Options::var_selection_by_permute`], [`Options::var_selection_by_permute_cv`] |
 //! | R's messages and warnings | [`Options::verbose`], [`Options::fit_messages`], [`Model::new_data_warning`] |
 //! | what the trees use | [`Model::get_var_props_over_chain`], [`Model::get_var_counts_over_chain`], [`CountType`], [`Model::split_probabilities`] |
-//! | convergence | [`Model::bart_machine_convergence_diagnostics`], [`MulticlassModel::bart_machine_convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
+//! | convergence | [`Model::bart_machine_convergence_diagnostics`], [`MulticlassModel::bart_machine_convergence_diagnostics`], [`ExtendedModel::bart_machine_convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
 //! | a multiclass model's features | [`MulticlassModel::pd_plot`], [`MulticlassModel::investigate_var_importance`], [`Options::cov_importance_test_multiclass`] |
 //! | the assumptions about the noise | [`Model::check_assumption_homoskedasticity`], [`Model::check_assumption_independence`], [`Model::check_assumption_error_normality`] |
 //! | a model as numbers | [`Model::summary_values`], [`Model::glance`], [`Model::tidy`], [`WrapperModel::tidy`], [`WrapperModel::augment`] |

@@ -329,6 +329,8 @@ final class Native {
     static final MethodHandle EXTENDED_GROUP = function("bart_extended_group", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
     static final MethodHandle EXTENDED_TREES = returnsInt("bart_extended_trees", ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_PREDICT = returnsInt("bart_extended_predict", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle EXTENDED_CONVERGENCE_DIAGNOSTICS = returnsInt("bart_extended_convergence_diagnostics", ADDRESS, ADDRESS, JAVA_INT, ADDRESS,
+            JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_INT, ADDRESS);
     static final MethodHandle EXTENDED_LINEAR_PART = returnsInt("bart_extended_linear_part", ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_CUTPOINTS = returnsInt("bart_extended_cutpoints", ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_AFT_SURVIVAL = returnsInt("bart_extended_aft_survival", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE,

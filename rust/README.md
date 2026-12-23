@@ -68,12 +68,13 @@ default, the correlated probit, or sequential models). What the features do in i
 R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
 
 ```rust
-use bartmachine::{BcfOptions, ExtendedOptions, Options};
+use bartmachine::{BcfOptions, ConvergenceOptions, ExtendedOptions, Options};
 
 let options = Options::new().num_chains(4).seed(1);
 let mixed = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
 let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 let slopes = &mixed.get_linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
+println!("{}", mixed.bart_machine_convergence_diagnostics(Some(&table), &ConvergenceOptions::new())?);    // R's text; f(x) has the linear part and the intercepts
 let aft = options.bart_machine_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
 let curves = aft.bart_machine_aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
 let ordinal = options.bart_machine_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;

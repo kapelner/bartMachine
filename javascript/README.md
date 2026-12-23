@@ -650,7 +650,8 @@ plots are offered for these models yet.
 `bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, and `heteroskedastic`; the parts can be
 combined. `bartMachineOrdinal` is `bartMachine()` with an ordered factor of three or more levels, which are given from the lowest to the highest. Both take the
 options of `bartMachine` and make an `ExtendedModel`. Its `predict` gives the mean with its credible interval and, for a regression, the interval of a new response and
-the standard deviation of the noise at each row (its draws: `bartMachineGetSdPosterior`); `trees()` is the model of its trees, for what is asked about trees; `summary()` is R's text.
+the standard deviation of the noise at each row (its draws: `bartMachineGetSdPosterior`); `trees()` is the model of its trees, for what is asked about trees; `bartMachineConvergenceDiagnostics(x)` checks
+the chains as R does, f(x) with the linear part and the intercepts; `summary()` is R's text.
 
 ```js
 const mixed = await bart.bartMachineExtended(w, outcome, { linearCovariates: "age", randomIntercepts: "site", ...fitSettings });

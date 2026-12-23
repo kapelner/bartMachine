@@ -73,6 +73,7 @@ parts.LinearCovariates, parts.RandomIntercepts = []string{"dose"}, "clinic"
 mixed, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(y), opts, parts)
 r, err := mixed.Predict(ctx, newRows, 0.95, false)       // r.Values("mean"), lower, upper, prediction_lower, prediction_upper, sd_mean
 part, err := mixed.GetLinearPart()                          // part.Get("beta"): the draws of the slopes; mixed.Trees() is the model of the trees
+chains, err := mixed.BartMachineConvergenceDiagnostics(ctx, x, nil)   // R's; f(x) has the linear part and the intercepts
 
 censored := bartmachine.DefaultExtendedOptions()
 censored.Censored = lost

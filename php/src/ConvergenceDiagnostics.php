@@ -8,7 +8,7 @@ use FFI;
 use FFI\CData;
 
 /**
- * R's bart_machine_convergence_diagnostics() of a model (Model::bartMachineConvergenceDiagnostics(), MulticlassModel::bartMachineConvergenceDiagnostics()): R-hat (rank-normalised split), the bulk and tail
+ * R's bart_machine_convergence_diagnostics() of a model (Model::bartMachineConvergenceDiagnostics(), MulticlassModel::bartMachineConvergenceDiagnostics(), ExtendedModel::bartMachineConvergenceDiagnostics()): R-hat (rank-normalised split), the bulk and tail
  * effective sample sizes and the Geweke z-scores of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at training rows, with
  * R's print() of them. echo prints the text.
  */

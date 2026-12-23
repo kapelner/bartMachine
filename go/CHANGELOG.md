@@ -56,6 +56,7 @@ Added since the first draft:
   instead of its splits), `SplitProbabilities` and
   `SplitConcentrations` of the sparse prior, `GetProjectionWeights` with `y` (R's `regression_kludge`), and `MulticlassModel.BartMachineConvergenceDiagnostics` with
   R's text. **Changed:** `GetVarPropsOverChain` is the engine's, so the shares of a model without a split are NaN (were 0).
+- `ExtendedModel.BartMachineConvergenceDiagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `Trees` alone.
 - Every index counts from 0, as Go does (README, "Indexing"): `Folds.FoldsVec` takes the folds 0, ..., k - 1 (were 1, ..., k), and
   `ConvergenceOptions.Rows` and the `row`, `rows` and `chains_f` of `ConvergenceDiagnostics.Results` count from 0 (were from 1, as R). The
   node table and `Leaves` were already from 0; their documentation now says so.

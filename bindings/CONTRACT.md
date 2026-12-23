@@ -129,6 +129,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     (`bart_machine_extended`, `bart_machine_ordinal`) where the language's types ask for it. An ordinal response is the language's ordered factor where it has one, else the labels in
     order are given. The model gives predictions, credible and (regression) prediction intervals, the posterior of the noise's standard deviation (`bart_machine_get_sd_posterior`), the class
     probabilities and classes (ordinal), all with their draws on request; `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`;
+    `bart_machine_convergence_diagnostics` of the whole model (`bart_extended_convergence_diagnostics()`), whose f(x) has the linear part and the intercepts, not of its trees alone;
     its trees as a plain model; save and load (one `bart_machine_load` for every kind of file, by `bart_kind_of()`); R's `summary()` text; the warning of item 11.
     The common option `response_transform` ("none" or "log") makes a model of log(y) of this kind too, alone or with the other parts but censoring. Its predictions, their draws and intervals are on
     the scale of y and all else on that of log(y); an accessor says so (`bart_extended_is_log_response()`). `k_fold_cv` takes the option, and `bart_machine_cv` gives such a model

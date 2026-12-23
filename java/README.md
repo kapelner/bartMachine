@@ -62,6 +62,7 @@ BcfModel bcf = Bart.bartMachineBcf(x, treatment, y, forest, BcfOptions.defaults(
 Matrix effects = bcf.summaryValues().matrix("estimates");                  // ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
+`mixed.bartMachineConvergenceDiagnostics(x)` checks the chains as R does, f(x) with the linear part and the intercepts.
 `Bart.bartMachineOrdinal` takes the labels in their order, and `bartMachineAftSurvival` gives the survival curves of a censored model.
 
 ## Cross-validation as in R, and R's messages

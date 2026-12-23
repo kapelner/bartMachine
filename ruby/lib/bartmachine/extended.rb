@@ -7,6 +7,7 @@ module BartMachine
   # (`x`) are as for {Model} and need every column of the training data. Models do not change, and can be given to Marshal.
   class ExtendedModel
     include Broom
+    include Diagnosable
 
     # @private
     def initialize(core, classes = nil)
@@ -179,7 +180,7 @@ module BartMachine
       @core.trees.columns + linear_covariates.map { |name| [name, nil] } + (group ? [[group, groups]] : [])
     end
 
-    def table(x, verbose)
+    def table(x, verbose = false)
       columns = expected
       if Data.named(x).nil? # rows of a model that was fitted to rows: its columns are x1, x2, ... in their order
         raise ArgumentError, "the data must be columns with names, as the training data" unless columns.all? { |name, _| name.match?(/\Ax\d+\z/) }

@@ -125,15 +125,18 @@ final class NodesTests: XCTestCase {
 /// R's bart_machine_convergence_diagnostics() and its print() of the reference models (make_convergence_reference.R), number for number.
 final class ConvergenceTests: XCTestCase {
     private func check(_ r: Reference, _ name: String, _ d: ConvergenceDiagnostics, file: StaticString = #filePath, line: UInt = #line) throws {
-        let values = try numbersOf(r.directory.appendingPathComponent("convergence_\(name)_values.txt"))
+        try Self.checkValues(try numbersOf(r.directory.appendingPathComponent("convergence_\(name)_values.txt")), name, d, file: file, line: line)
+        XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("convergence_\(name).txt"), encoding: .utf8), d.text, name,
+                       file: file, line: line)
+        XCTAssertEqual(d.description, d.text)
+    }
+
+    static func checkValues(_ values: [String: [Double]], _ name: String, _ d: ConvergenceDiagnostics, file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(Set(values.keys), Set(d.values.arrays.map(\.name)), name, file: file, line: line)
         // the reference counts the rows and chains from 1, as R does; Swift counts them from 0
         var shifted = values
         for key in ["row", "rows", "chains_f"] { shifted[key] = values[key]?.map { $0 - 1 } }
         for (key, _) in values { assertSame(shifted, key, try d.values.vector(key), file: file, line: line) }
-        XCTAssertEqual(try String(contentsOf: r.directory.appendingPathComponent("convergence_\(name).txt"), encoding: .utf8), d.text, name,
-                       file: file, line: line)
-        XCTAssertEqual(d.description, d.text)
     }
 
     func testTheDiagnosticsAreRs() throws {

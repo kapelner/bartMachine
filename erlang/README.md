@@ -46,6 +46,7 @@ or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 ```erlang
 {ok, Grouped} = bartmachine:bart_machine_extended(X, Y, #{linear_covariates => [age], random_intercepts => school}),
 {ok, #{mean := Mean, sd_mean := Noise}} = bartmachine:predict(Grouped, NewRows, #{}),    % and intervals; get_linear_part/1
+{ok, Chains} = bartmachine:bart_machine_convergence_diagnostics(Grouped, X),                                   % f(x) with the linear part and the intercepts
 {ok, Aft} = bartmachine:bart_machine_extended(X, LogTime, #{censored => Censored}),                            % bart_machine_aft_survival/4
 {ok, Ordered} = bartmachine:bart_machine_ordinal(X, Grade, [low, mid, high], #{}),                             % class_probs, get_cutpoints/1
 {ok, Forest} = bartmachine:bart_machine_bcf(X, Treatment, Y, #{}),                                             % summary_values/1

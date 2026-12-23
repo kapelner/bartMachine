@@ -117,6 +117,9 @@ and loaded (with 2 threads; the build time masked). `censored_response.txt` hold
 `log()` differs in the last bit between platforms and languages, and the model with it. A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
 `cpp_tests/test_extended.py` does it through the C interface and shows the arguments of every model.
 
+`extended/convergence.txt` and `extended/convergence_messages.txt`, written by `make_convergence_reference.R`, hold R's `bart_machine_convergence_diagnostics()` of these models and its
+`print()`, for `bart_extended_convergence_diagnostics()`: f(x) is that of the whole model, with the linear part and the random intercepts. The header of the script lists the cases.
+
 ## The trees drawn to files (`illustrations/`)
 
 `layouts.txt`, written by `make_illustrations_reference.R` (its header has the format and the models): what R's `bartMachine(print_tree_illustrations = TRUE)` draws, a line

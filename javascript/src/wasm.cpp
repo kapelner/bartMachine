@@ -903,6 +903,15 @@ class Extended {
       return results_of(m_.aft_survival(Data(table, rows).table, numbers_of<double>(times), log_scale, horizon, conf_level, keep_draws, threads));
     });
   }
+  // As the Model's, with f(x) of the whole model; convergence_text prints them
+  val convergence_diagnostics(const val& table, int rows, int num_rows, const val& chosen, double rhat_threshold, double geweke_frac1, double geweke_frac2,
+                              double geweke_z_threshold, int threads) const {
+    return guarded([&] {
+      const auto data = optional_data(table, rows);
+      const auto o = convergence_options_of(num_rows, chosen, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold);
+      return results_of(m_.convergence_diagnostics(data ? &data->table : nullptr, o, threads));
+    });
+  }
   val linear_part() const {
     return guarded([&] { return results_of(m_.linear_part()); });
   }
@@ -1550,6 +1559,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("trees", &Extended::trees)
       .function("predict", &Extended::predict)
       .function("aft_survival", &Extended::aft_survival)
+      .function("convergence_diagnostics", &Extended::convergence_diagnostics)
       .function("linear_part", &Extended::linear_part)
       .function("cutpoints", &Extended::cutpoints)
       .function("fit_results", &Extended::fit_results)

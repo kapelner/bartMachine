@@ -91,6 +91,33 @@ def draws_file(stata, model, what, path):
     return header[1:], [float(row[j]) for j in range(1, len(header)) for row in rows]
 
 
+PRINTED = (FOLDER / "convergence_messages.txt").read_text(encoding="utf-8")
+
+
+def same_diagnostics(stata, result, name):
+    expected = {key.removeprefix(name + "."): v for key, v in values_file(FOLDER / "convergence.txt").items() if key.startswith(name + ".")}
+    values, _, cols = stata.matrix("m_diagnostics")
+    assert cols == ["quantity", "row", "rhat", "ess_bulk", "ess_tail", "flag", "geweke_z_max", "geweke_flag"]
+    for j, column in enumerate(cols):
+        assert same(column_of(values, j), expected[column]), (name, column)
+    assert float(result.macros["max_rhat"]) == expected["max_rhat"][0]
+    assert result.macros["rows"] == " ".join(str(int(v)) for v in expected["rows"])
+    assert f"== {name}\n{result.shown}== " in PRINTED + "== "
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_the_convergence_diagnostics_are_of_the_whole_model(stata, name):
+    fit(stata, name)
+    same_diagnostics(stata, stata.ok("convergence", model="bartmachine", options="threads(2)"), name)
+    if name == "mixed":
+        few = "rows(5 1 60 22 37) rhat_threshold(1.05) geweke_frac1(0.2) geweke_frac2(0.4) geweke_z_threshold(1) max_rows_shown(1)"
+        same_diagnostics(stata, stata.ok("convergence", model="bartmachine", options=few), "mixed_rows")
+    if name in ("mixed", "ordinal", "of_log"):
+        stata.ok("use", file=str(FOLDER / f"{name}.bart"), options="name(loaded)", m_results="__res")
+        same_diagnostics(stata, stata.ok("convergence", model="loaded"), name + "_loaded")
+        assert stata.call("convergence", model="loaded", options="rows(1)").rc == 198
+
+
 @pytest.mark.parametrize("name", MODELS)
 def test_the_models_are_rs(stata, name, tmp_path):
     want = values_file(FOLDER / f"{name}.txt")

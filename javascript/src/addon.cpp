@@ -1134,6 +1134,7 @@ class Extended : public Napi::ObjectWrap<Extended> {
                        {InstanceMethod("free", &Extended::free), InstanceMethod("info", &Extended::info), InstanceMethod("serialize", &Extended::serialize),
                         InstanceMethod("trees", &Extended::trees), InstanceMethod("predict", &Extended::predict),
                         InstanceMethod("aft_survival", &Extended::aft_survival), InstanceMethod("linear_part", &Extended::linear_part),
+                        InstanceMethod("convergence_diagnostics", &Extended::convergence_diagnostics),
                         InstanceMethod("cutpoints", &Extended::cutpoints), InstanceMethod("fit_results", &Extended::fit_results),
                         InstanceMethod("summary", &Extended::summary), InstanceMethod("summary_values", &Extended::summary_values),
                         InstanceMethod("new_data_warning", &Extended::new_data_warning)});
@@ -1199,6 +1200,17 @@ class Extended : public Napi::ObjectWrap<Extended> {
     return Job::start(
         info.Env(), info.Env().Null(),
         [=, m = model()](const bart::ShareDone&) { *out = m.aft_survival(data->table, times, log_scale, horizon, conf_level, keep, threads); },
+        [=](Napi::Env env) { return results_of(env, *out); });
+  }
+  // As the Model's, with f(x) of the whole model; convergence_text prints them
+  Napi::Value convergence_diagnostics(const Napi::CallbackInfo& info) {
+    const auto data = optional_data(info[0], info[1]);
+    const bart::ConvergenceOptions o = convergence_options_of(info);
+    const int threads = integer(info[8]);
+    const auto out = std::make_shared<bart::Results>();
+    return Job::start(
+        info.Env(), info.Env().Null(),
+        [=, m = model()](const bart::ShareDone&) { *out = m.convergence_diagnostics(data ? &data->table : nullptr, o, threads); },
         [=](Napi::Env env) { return results_of(env, *out); });
   }
   Napi::Value linear_part(const Napi::CallbackInfo& info) {

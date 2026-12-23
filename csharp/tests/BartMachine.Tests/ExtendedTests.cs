@@ -63,6 +63,42 @@ public class ExtendedTests
         };
     }
 
+    private static void SameDiagnostics(string name, ConvergenceDiagnostics d)
+    {
+        ConvergenceTests.SameValues(NodesTests.NumbersOf(Path.Combine(Folder, "convergence.txt")).Where(e => e.Key.StartsWith(name + ".", StringComparison.Ordinal))
+            .ToDictionary(e => e.Key[(name.Length + 1)..], e => e.Value), d);
+        Assert.Equal(string.Join('\n', StudiesTests.TextsOf(Path.Combine(Folder, "convergence_messages.txt"))[name]) + "\n", d.Text);
+    }
+
+    [Theory]
+    [InlineData("mixed")]
+    [InlineData("mixed_class")]
+    [InlineData("censored")]
+    [InlineData("interval")]
+    [InlineData("ordinal")]
+    [InlineData("ordinal_cloglog")]
+    [InlineData("heteroskedastic")]
+    [InlineData("of_log")]
+    [InlineData("of_log_mixed")]
+    public void TheConvergenceDiagnosticsAreOfTheWholeModel(string name)
+    {
+        using ExtendedModel model = Fit(name, 2);
+        SameDiagnostics(name, model.BartMachineConvergenceDiagnostics(All()));
+        if (name == "mixed")
+        {
+            SameDiagnostics("mixed_rows", model.BartMachineConvergenceDiagnostics(All(), new ConvergenceOptions
+            {
+                Rows = [4, 0, 59, 21, 36], RhatThreshold = 1.05, GewekeFrac1 = 0.2, GewekeFrac2 = 0.4, GewekeZThreshold = 1, MaxRowsShown = 1,
+            }, 1));
+            Refused("x2", () => model.BartMachineConvergenceDiagnostics(new BartData { { "x1", Numbers("x1") }, { "g", Columns["g"] } }));
+        }
+        if (name is "mixed" or "ordinal" or "of_log")
+        {
+            using ExtendedModel loaded = (ExtendedModel)Bart.FromBytes(File.ReadAllBytes(Path.Combine(Folder, name + ".bart")));
+            SameDiagnostics(name + "_loaded", loaded.BartMachineConvergenceDiagnostics());
+        }
+    }
+
     [Theory]
     [InlineData("mixed", ModelKind.RandomIntercepts)]
     [InlineData("mixed_class", ModelKind.RandomIntercepts)]

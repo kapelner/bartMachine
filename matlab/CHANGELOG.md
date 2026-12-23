@@ -39,6 +39,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   training data did not have (every method that predicts at new data) and too few permutations (`varSelectionByPermute`, `varSelectionByPermuteCv`).
 - `getVarCountsOverChain` and `getVarPropsOverChain` have `'Type'`, `'splits'` or `'trees'`; `splitProbabilities` and `splitConcentrations` of the sparse prior; `getProjectionWeights` has
   `'RegressionKludge'`. `bartMachineConvergenceDiagnostics` also of a `MulticlassModel`, with the class of every quantity and R's text.
+- `bartMachineConvergenceDiagnostics` also of an `ExtendedModel`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `treeModel` alone.
 - Fixed: the summary of a classification of a categorical response names its classes and not their numbers.
 - `bartmachine.linearityTest`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the
   test keeps its level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `olsResiduals` is unchanged.

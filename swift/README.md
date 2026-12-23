@@ -62,6 +62,7 @@ let bcf = try Bart.bartMachineBcf(x, treatment: treatment, y: y)            // o
 let effects = try bcf.summaryValues().matrix("estimates")                  // ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
+`mixed.bartMachineConvergenceDiagnostics(training: x)` checks the chains as R does, f(x) with the linear part and the intercepts.
 `Bart.bartMachineOrdinal` takes the labels in their order, `bartMachineAftSurvival` gives the survival curves of a censored model, and
 `bartMachineGetSdPosterior` the draws of the standard deviation of heteroskedastic noise.
 

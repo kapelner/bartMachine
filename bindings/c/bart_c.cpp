@@ -2019,6 +2019,17 @@ bart_status bart_extended_predict(const bart_extended* model, const bart_table* 
   });
 }
 
+bart_status bart_extended_convergence_diagnostics(const bart_extended* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
+                                                  double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,
+                                                  int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    const bart::ExtendedModel& m = checked_extended(model, out);
+    put_results(m.convergence_diagnostics(training == nullptr ? nullptr : &training->table,
+                                          convergence_given(num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold), num_threads), out);
+  });
+}
+
 bart_status bart_extended_linear_part(const bart_extended* model, bart_results** out) {
   return guarded([&] {
     clear(out);

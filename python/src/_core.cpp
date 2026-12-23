@@ -1237,6 +1237,18 @@ PYBIND11_MODULE(_core, m) {
              const Data data(columns, num_rows);
              return results(run([&] { return model.predict(data.table, conf_level, keep_draws, num_threads); }));
            })
+      // as BartModel.convergence_diagnostics; convergence_text prints them
+      .def("convergence_diagnostics",
+           [](const bart::ExtendedModel& model, const py::object& columns, int table_rows, int num_rows, const std::vector<int>& rows, double rhat_threshold,
+              double geweke_frac1, double geweke_frac2, double geweke_z_threshold, int num_threads) {
+             std::optional<Data> data;
+             if (!columns.is_none()) {
+               data.emplace(py::cast<py::list>(columns), table_rows);
+             }
+             const bart::ConvergenceOptions o = convergence_options(num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold);
+             const bart::Table* training = data ? &data->table : nullptr;
+             return results(run([&] { return model.convergence_diagnostics(training, o, num_threads); }));
+           })
       .def("linear_part", [](const bart::ExtendedModel& model) { return results(model.linear_part()); })
       .def("cutpoints", [](const bart::ExtendedModel& model) { return results(model.cutpoints()); })
       .def("aft_survival",

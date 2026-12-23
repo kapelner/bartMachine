@@ -226,6 +226,7 @@ class ConvergenceDiagnostics:
     ``geweke_z_max``, ``geweke_flag``, ``geweke_z`` (quantities x chains); and ``max_rhat``, ``converged``, ``num_chains``, ``draws_per_chain``,
     ``thin``, ``draws_per_chain_f``, ``chains_f`` (the chains used for f(x), from 0), ``rows`` (from 0), ``rhat_threshold``, ``geweke_frac``,
     ``geweke_z_threshold``, ``dispersed_starts``, ``classification``. NaN is R's NA. The printed text numbers the rows from 1, as R's does.
+    Of an :class:`ExtendedModel` also ``log_response``: 1 where f(x) is on the scale of log(y).
 
     Of a :class:`MulticlassModel`, the quantities are the number of leaves of every forest (2) and the probability of every class at the rows (4; all
     rows of the first class first), and there is one more result: ``class``, the number (from 0, in ``classes``) of the class of each quantity."""

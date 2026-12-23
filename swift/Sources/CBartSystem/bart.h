@@ -820,6 +820,13 @@ BART_API bart_status bart_extended_trees(const bart_extended* model, bart_model*
  * (n x num_samples), sd_draws (regression, n x num_samples) and class_draws (ordinal, n x (num_samples * K), level after level). */
 BART_API bart_status bart_extended_predict(const bart_extended* model, const bart_table* data, double conf_level, int32_t keep_draws,
                                            int32_t num_threads, bart_results** out);
+/* R's bart_machine_convergence_diagnostics() of the model: bart_convergence_diagnostics() with f(x) of the whole model, the linear part and the random
+ * intercepts included, not of its trees alone (bart_extended_trees()): the latent mean of an ordinal model, on the logarithmic scale for a model of log(y),
+ * on the probit scale for classification. training needs every column of the training data. The arguments and results are those of
+ * bart_convergence_diagnostics(), and log_response (1 or 0); bart_convergence_text() prints them. */
+BART_API bart_status bart_extended_convergence_diagnostics(const bart_extended* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
+                                                           double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,
+                                                           int32_t num_threads, bart_results** out);
 /* R's get_linear_part(), what the model has of: beta (num_samples x linear covariates, per unit of each), random_intercepts (num_samples x groups), tau_sq
  * (num_samples), on the scale of the response (classification and ordinal: the probit scale) */
 BART_API bart_status bart_extended_linear_part(const bart_extended* model, bart_results** out);

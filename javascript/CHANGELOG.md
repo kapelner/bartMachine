@@ -39,6 +39,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `getVarCountsOverChain({ type: "trees" })` and `getVarPropsOverChain({ type: "trees" })`: the trees that use a feature instead of its splits; `splitProbabilities()` and
   `splitConcentrations()` of the sparse prior; `getProjectionWeights(xTrain, xNew, { regressionKludge: true, yTrain })`;
   `MulticlassModel.bartMachineConvergenceDiagnostics()`, with R's text.
+- `ExtendedModel.bartMachineConvergenceDiagnostics()`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees()` alone.
 - `linearityTest`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the test keeps its
   level under heteroskedastic noise. The engine does it (`bart::linearity_test`, in the addon and in WebAssembly); `olsResiduals` is unchanged.
 - Indexes are from 0 everywhere, as JavaScript's (README, "Indexing"): `bartMachineConvergenceDiagnostics(x, { rows })` takes rows from 0 and its results

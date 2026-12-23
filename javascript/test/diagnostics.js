@@ -25,7 +25,7 @@ export function same(actual, expected, what) {
   assert.ok(equal, `${what}: ${values.slice(0, 5)}... is not ${expected.slice(0, 5)}... (${values.length} and ${expected.length} numbers)`);
 }
 
-function sameResults(diagnostics, expected) {
+export function sameResults(diagnostics, expected) {
   assert.deepEqual(Object.keys(diagnostics.results), Object.keys(expected));
   for (const [name, numbers] of Object.entries(expected)) {
     // R's (and the reference's) indexes are from 1, the package's from 0 (NaN stays NaN)

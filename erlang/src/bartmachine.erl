@@ -1155,7 +1155,7 @@ dummify_data(X, Opts) ->
 %% ---- convergence diagnostics and the nodes of the trees (bartMachine 2.3.0) ---------------------------------------------------------------
 
 -doc #{equiv => bart_machine_convergence_diagnostics(Model, Training, #{})}.
--spec bart_machine_convergence_diagnostics(model() | multiclass(), table() | undefined) -> result(#{results := results(), text := binary()}).
+-spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training) -> bart_machine_convergence_diagnostics(Model, Training, #{}).
 
 -doc """
@@ -1179,8 +1179,12 @@ Of a multiclass model the quantities are the number of leaves of every forest (`
 (`quantity` 4, all rows of the first class first), and the results have also `class`, the class of each quantity by its number in the `classes` of
 `multiclass_info/1`, from 1 (for the leaves, the class of the forest). It needs `Training`, and a model from a file, which has no record of its chains,
 is an error.
+
+Of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, f(x) is that of the whole model, with the linear part and the random intercepts (whose columns
+`Training` needs), unlike that of `extended_trees/1`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for which
+`log_response` is 1.
 """.
--spec bart_machine_convergence_diagnostics(model() | multiclass(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
+-spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold, max_rows_shown, stop]),
@@ -1199,6 +1203,16 @@ bart_machine_convergence_diagnostics(Model, Training, Opts) ->
                 What = list_to_tuple([convergence_diagnostics, Columns, N | tuple_to_list(Settings)]),
                 case bartmachine_nif:multiclass_call(Ref, What, Threads, caller_flag(), user_flag(Opts)) of
                     {ok, {Items, Text}} -> {ok, #{results => from_one(results_of(Items), [class]), text => Text}};
+                    Error -> Error
+                end;
+            {bartmachine_extended, Ref, Threads} ->
+                {Columns, N} = case Training of
+                                   undefined -> {undefined, 0};
+                                   _ -> {C, Count, _} = table(Training), {C, Count}
+                               end,
+                What = list_to_tuple([convergence_diagnostics, Columns, N | tuple_to_list(Settings)]),
+                case bartmachine_nif:extended_call(Ref, What, Threads, caller_flag(), user_flag(Opts)) of
+                    {ok, {Items, Text}} -> {ok, #{results => results_of(Items), text => Text}};
                     Error -> Error
                 end;
             _ ->

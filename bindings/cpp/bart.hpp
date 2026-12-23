@@ -231,6 +231,9 @@ class BartModel {
   std::string new_data_warning(const Table& data) const;
 
  private:
+  // convergence_diagnostics() with the draws of f(x) from f_draws, at the rows of the table it gets: rows x num_samples; probabilities: they are pnorm(f(x))
+  using DrawsAt = std::function<std::vector<double>(const Table&)>;
+  Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws) const;
   friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built
   struct Data;  // in bart.cpp
   explicit BartModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}

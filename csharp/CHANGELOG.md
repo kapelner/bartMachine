@@ -45,6 +45,7 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   predictions for new data with columns or levels that the training data did not have) to the standard error. It is off by default.
 - `SplitProbabilities()` and `SplitConcentrations()` of the sparse prior; `GetProjectionWeights` with `y` (`get_projection_weights(regression_kludge = TRUE)`);
   `MulticlassModel.BartMachineConvergenceDiagnostics` with R's text.
+- `ExtendedModel.BartMachineConvergenceDiagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `Trees()` alone.
 - Every index counts from 0, as C#'s do (README, Indexing): `ConvergenceOptions.Rows` and the `row`, `rows` and `chains_f` of
   `BartMachineConvergenceDiagnostics` (they counted from 1, as R's), and the folds given to `Bart.KFoldCv`, now 0 to k - 1 (they were 1 to k).
   The node table and the leaves already counted trees, nodes and features from 0.

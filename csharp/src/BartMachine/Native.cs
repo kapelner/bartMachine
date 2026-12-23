@@ -360,6 +360,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial byte* bart_extended_random_intercepts(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_trees(ExtendedHandle model, nint* trees);
     [LibraryImport(Library)] internal static partial int bart_extended_predict(ExtendedHandle model, TableHandle data, double confLevel, int keepDraws, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_extended_convergence_diagnostics(ExtendedHandle model, nint training, int numRows, int* rows, double rhatThreshold, double gewekeFrac1, double gewekeFrac2, double gewekeZThreshold, int numThreads, nint* result);
     [LibraryImport(Library)] internal static partial int bart_extended_linear_part(ExtendedHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_cutpoints(ExtendedHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_aft_survival(ExtendedHandle model, TableHandle data, double* times, int numTimes, int logScale, double horizon, double confLevel, int keepDraws, int numThreads, nint* results);

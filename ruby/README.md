@@ -124,6 +124,7 @@ R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / 
 mixed = BartMachine.bart_machine_extended(x, y, linear_covariates: ["dose"], random_intercepts: "clinic", seed: 1, num_chains: 4)
 mixed.predict(x_new)["mean"]                                             # also lower, upper, prediction_lower, prediction_upper, sd_mean
 mixed.get_linear_part["beta"]                                                # the draws of the slopes; mixed.trees is the model of the trees
+puts mixed.bart_machine_convergence_diagnostics(x)                           # R's text; f(x) has the linear part and the intercepts
 
 aft = BartMachine.bart_machine_extended(x, log_time, censored: lost, seed: 1, num_chains: 4)
 aft.bart_machine_aft_survival(x_new, [1, 2, 5])["survival_mean"]                      # a row per time

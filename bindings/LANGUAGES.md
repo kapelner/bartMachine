@@ -179,6 +179,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `augment.bartMachineCausal (bcf)` | `BcfModel.augment` | `BcfModel#augment` | `augment(::BartBcfModel)` | `BcfModel::augment` | `augment(bcf)` |
 | `plot_y_vs_yhat (additions to the sampler)` | `ExtendedModel.plot_y_vs_yhat` | `Plots.plot_y_vs_yhat` | `plot_y_vs_yhat` | `plot::plot_y_vs_yhat` | `plot_y_vs_yhat` |
 | `check_assumption_error_normality (additions to the sampler)` | `ExtendedModel.check_assumption_error_normality` | `ExtendedModel#check_assumption_error_normality` | `check_assumption_error_normality(::BartExtendedModel)` | `ExtendedModel::check_assumption_error_normality` | `check_assumption_error_normality(extended)` |
+| `bart_machine_convergence_diagnostics (additions to the sampler)` | `ExtendedModel.bart_machine_convergence_diagnostics` | `ExtendedModel#bart_machine_convergence_diagnostics` | `bart_machine_convergence_diagnostics(::BartExtendedModel)` | `ExtendedModel::bart_machine_convergence_diagnostics` | `bart_machine_convergence_diagnostics(extended)` |
 | `get_projection_weights (more than 800 rows)` | `BartMachine.get_projection_weights` | `Model#get_projection_weights` | `get_projection_weights` | `Model::get_projection_weights` | `get_projection_weights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extract_raw_node_data` | `Model#extract_raw_node_data` | `extract_raw_node_data` | `Model::extract_raw_node_data` | `extract_raw_node_data` |
 | `calc_prediction_intervals (num_draws_per_row)` | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `Model::calc_prediction_intervals` | `num_draws_per_row` (option) |
@@ -271,6 +272,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `augment.bartMachineCausal (bcf)` | `BcfModel.augment` | `BcfModel.augment` | `BcfModel.augment` | `BcfModel::augment` | `BcfModel.augment` |
 | `plot_y_vs_yhat (additions to the sampler)` | `plots.plotYVsYhat` | `ExtendedModel.plotYVsYhat` | `Plots.plotYVsYhat` | `Plots::plotYVsYhat` | `Plots.plotYVsYhat` |
 | `check_assumption_error_normality (additions to the sampler)` | `ExtendedModel.checkAssumptionErrorNormality` | `ExtendedModel.checkAssumptionErrorNormality` | `ExtendedModel.checkAssumptionErrorNormality` | `ExtendedModel::checkAssumptionErrorNormality` | `ExtendedModel.checkAssumptionErrorNormality` |
+| `bart_machine_convergence_diagnostics (additions to the sampler)` | `ExtendedModel.bartMachineConvergenceDiagnostics` | `ExtendedModel.bartMachineConvergenceDiagnostics` | `ExtendedModel.bartMachineConvergenceDiagnostics` | `ExtendedModel::bartMachineConvergenceDiagnostics` | `ExtendedModel.bartMachineConvergenceDiagnostics` |
 | `get_projection_weights (more than 800 rows)` | `BartMachine.getProjectionWeights` | `BartModel.getProjectionWeights` | `BartModel.getProjectionWeights` | `Model::getProjectionWeights` | `BartModel.getProjectionWeights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extractRawNodeData` | `BartModel.extractRawNodeData` | `BartModel.extractRawNodeData` | `Model::extractRawNodeData` | `BartModel.extractRawNodeData` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `NumDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) |
@@ -363,6 +365,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `augment.bartMachineCausal (bcf)` | `BcfModel.Augment` | `BCFModel.Augment` | `bart_machine_bcf, generate` |
 | `plot_y_vs_yhat (additions to the sampler)` | `Plots.PlotYVsYhat` | `PlotYVsYhat` | `plot_y_vs_yhat (extended)` |
 | `check_assumption_error_normality (additions to the sampler)` | `ExtendedModel.CheckAssumptionErrorNormality` | `ExtendedModel.CheckAssumptionErrorNormality` | `check_assumption error_normality (extended)` |
+| `bart_machine_convergence_diagnostics (additions to the sampler)` | `ExtendedModel.BartMachineConvergenceDiagnostics` | `ExtendedModel.BartMachineConvergenceDiagnostics` | `bart_machine_convergence (extended)` |
 | `get_projection_weights (more than 800 rows)` | `BartModel.GetProjectionWeights` | `Model.GetProjectionWeights` | `get_projection_weights using` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartModel.ExtractRawNodeData` | `Model.ExtractRawNodeData` | `extract_raw_node_data using` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `Model.CalcPredictionIntervals` | `predict, num_draws_per_row` |

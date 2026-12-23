@@ -974,6 +974,18 @@ extern "C" {
         num_threads: i32,
         out: *mut *mut bart_results,
     ) -> bart_status;
+    pub fn bart_extended_convergence_diagnostics(
+        model: *const bart_extended,
+        training: *const bart_table,
+        num_rows: i32,
+        rows: *const i32,
+        rhat_threshold: c_double,
+        geweke_frac1: c_double,
+        geweke_frac2: c_double,
+        geweke_z_threshold: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
     pub fn bart_extended_linear_part(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_extended_cutpoints(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_extended_aft_survival(

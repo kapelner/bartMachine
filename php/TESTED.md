@@ -159,6 +159,11 @@ engine built from the working tree at 02:16 that day, on one thread (the shared 
 - **Added for the vignette:** a list of grids in `Bart::crossValidate` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `phpunit --filter 'testListOfGrids|testCrossValidation'`: 2 tests, 19 assertions, OK. The whole test suite ran again later (above).
 
 
+## Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang php`: 129 tests passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
+
 ## Not run
 
 - **PHP 8.1 to 8.4**: only 8.5 was used. `composer.json` says `>=8.1`, and the code uses nothing newer than 8.1 that I know of (first-class

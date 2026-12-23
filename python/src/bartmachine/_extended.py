@@ -16,7 +16,8 @@ from . import _core
 from . import plots as _plots
 from ._checks import AssumptionCheck, error_normality, glance_of, summary_values_of
 from ._data import Table, _is_frame, _pandas, new_table, training_table
-from ._model import BartMachine, Options, Progress, _illustrate, _label, _options, _Problem, _say, _threads, _warn_of_new_data
+from ._model import (BartMachine, ConvergenceDiagnostics, Options, Progress, _diagnose, _illustrate, _label, _options, _Problem, _say, _threads,
+                     _warn_of_new_data)
 from ._wrappers import Results, _vector, augment_effects, tidy_effects
 
 Floats = NDArray[np.float64]
@@ -170,6 +171,24 @@ class ExtendedModel:
         """The trees as a model of their own, for what is asked about trees: features, split counts and shares, tree depths, the draws of sigma^2, the record
         of the sampler. Its predictions leave the other parts of the model out."""
         return BartMachine(self._trees)
+
+    def bart_machine_convergence_diagnostics(
+        self,
+        X: Any = None,
+        *,
+        num_rows: int | None = None,
+        rows: Sequence[int] | None = None,
+        rhat_threshold: float = 1.01,
+        geweke_frac1: float = 0.1,
+        geweke_frac2: float = 0.5,
+        geweke_z_threshold: float = 1.96,
+        num_threads: int | None = None,
+    ) -> ConvergenceDiagnostics:
+        """R's ``bart_machine_convergence_diagnostics()``; ``print()`` of the result is R's text. The arguments are those of
+        :meth:`bartmachine.BartMachine.bart_machine_convergence_diagnostics`. f(x) is that of the whole model, with the linear part and the random intercepts (so X
+        needs their columns), unlike that of :attr:`trees`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y)."""
+        return ConvergenceDiagnostics(_diagnose(self._core, lambda X: self._new.table(X, False), X, num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2,
+                                                geweke_z_threshold, num_threads))
 
     def get_linear_part(self) -> Results:
         """R's ``get_linear_part()``, what the model has of: ``beta`` (``num_samples`` x linear covariates, per unit of each), ``random_intercepts``

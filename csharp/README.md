@@ -60,6 +60,7 @@ using BcfModel bcf = Bart.BartMachineBcf(x, treatment, y, BcfModel.DefaultOption
 double[,] effects = bcf.SummaryValues().Matrix("estimates");               // ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
+`mixed.BartMachineConvergenceDiagnostics(x)` checks the chains as R does, f(x) with the linear part and the intercepts.
 `Bart.BartMachineOrdinal` takes the labels in their order, and `BartMachineAftSurvival` gives the survival curves of a censored model.
 
 ## Cross-validation as in R, and R's messages

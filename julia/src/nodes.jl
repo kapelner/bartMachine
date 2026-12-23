@@ -35,14 +35,30 @@ Returns a [`ConvergenceDiagnostics`](@ref): its `text` is R's `print()` of the d
 `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
 `dispersed_starts`, `classification`. `NaN` is R's `NA`.
 """
-function bart_machine_convergence_diagnostics(model::BartModel, X = nothing; num_rows::Integer = 50, rows = nothing, rhat_threshold::Real = 1.01,
+function bart_machine_convergence_diagnostics end
+
+bart_machine_convergence_diagnostics(model::BartModel, X = nothing; o...) =
+    diagnostics_of(model, X === nothing ? nothing : Data(X, model), sym(:bart_convergence_diagnostics); o...)
+
+"""
+    bart_machine_convergence_diagnostics(model::BartExtendedModel, X = nothing; num_rows = 50, rows = nothing, rhat_threshold = 1.01, geweke_frac1 = 0.1,
+                            geweke_frac2 = 0.5, geweke_z_threshold = 1.96, max_rows_shown = 10)
+
+The diagnostics of a model whose sampler does more than the trees: f(x) is that of the whole model, with the linear part and the random intercepts (`X`
+needs their columns), unlike that of its [`tree_model`](@ref); the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y). The
+results have also `log_response`: 1 for a model of log(y).
+"""
+bart_machine_convergence_diagnostics(model::BartExtendedModel, X = nothing; o...) =
+    diagnostics_of(model, X === nothing ? nothing : Data(X), sym(:bart_extended_convergence_diagnostics); o...)
+
+function diagnostics_of(model, data, diagnose::Ptr{Cvoid}; num_rows::Integer = 50, rows = nothing, rhat_threshold::Real = 1.01,
         geweke_frac1::Real = 0.1, geweke_frac2::Real = 0.5, geweke_z_threshold::Real = 1.96, max_rows_shown::Integer = 10)
     given = rows === nothing ? Int32[] : Int32[int32(:rows, r) for r in rows]
     count = rows === nothing ? int32(:num_rows, num_rows) : int32(:rows, length(given))
     out = Ref{Ptr{Cvoid}}(C_NULL)
-    with_optional_table(X === nothing ? nothing : Data(X, model)) do table
+    with_optional_table(data) do table
         GC.@preserve model given engine() do _, _
-            ccall(sym(:bart_convergence_diagnostics), Int32,
+            ccall(diagnose, Int32,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Int32}, Float64, Float64, Float64, Float64, Int32, Ref{Ptr{Cvoid}}),
                 handle(model), table, count, rows === nothing ? C_NULL : pointer(given), rhat_threshold, geweke_frac1, geweke_frac2,
                 geweke_z_threshold, int32(:num_threads, model.num_threads), out)

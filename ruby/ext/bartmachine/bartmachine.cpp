@@ -666,7 +666,7 @@ VALUE select_variables(VALUE columns, VALUE y, bool classification, VALUE given,
 }
 
 // R's bart_machine_convergence_diagnostics(): training data (nil when no rows are checked), num_rows or rows (1-based, packed "l*")
-template <class M>  // Model or Multiclass
+template <class M>  // Model, Multiclass or Extended
 VALUE convergence_diagnostics(const M& model, VALUE columns, int table_rows, int num_rows, VALUE rows, double rhat_threshold, double geweke_frac1,
                               double geweke_frac2, double geweke_z_threshold, int num_threads) {
   std::optional<Data> data;
@@ -1740,6 +1740,9 @@ void Init_bartmachine() {
         .define_method("random_intercepts", &extended_random_intercepts, value)
         .define_method("groups", &extended_groups, value)
         .define_method("trees", &extended_trees)
+        .define_method("convergence_diagnostics", &convergence_diagnostics<Extended>, value, given("columns"), Rice::Arg("table_rows"), Rice::Arg("num_rows"),
+                       given("rows"), Rice::Arg("rhat_threshold"), Rice::Arg("geweke_frac1"), Rice::Arg("geweke_frac2"), Rice::Arg("geweke_z_threshold"),
+                       Rice::Arg("num_threads"))
         .define_method("linear_part", &extended_linear_part, value)
         .define_method("cutpoints", &extended_cutpoints, value)
         .define_method("fit_results", &extended_fit_results, value)

@@ -237,6 +237,9 @@ class CoreExtended {
   aft_survival(...args) {
     return job(() => this.#model.aft_survival(...args));
   }
+  convergence_diagnostics(...args) {
+    return job(() => this.#model.convergence_diagnostics(...args));
+  }
   linear_part() {
     return unwrap(this.#model.linear_part());
   }

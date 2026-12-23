@@ -157,6 +157,35 @@ final class ExtendedModel
     }
 
     /**
+     * R's bart_machine_convergence_diagnostics() and its print(), as of a Model, with f(x) of the whole model: the linear part and the random intercepts are in
+     * it, unlike in that of trees(). It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for which the result
+     * log_response is 1. Without the training data f(x) is not checked.
+     *
+     * @param ?DataTable $training the data the model was fitted to with all their columns (a model does not keep them), to check f(x) at training rows; null not to
+     * @param int $numRows the number of evenly spaced training rows checked (R's num_rows)
+     * @param ?list<int> $rows the training rows to check instead, counted from 0
+     * @param int $maxRowsShown the most flagged rows that the text lists
+     */
+    public function bartMachineConvergenceDiagnostics(
+        ?DataTable $training = null,
+        int $numRows = 50,
+        ?array $rows = null,
+        float $rhatThreshold = 1.01,
+        float $gewekeFrac1 = 0.1,
+        float $gewekeFrac2 = 0.5,
+        float $gewekeZThreshold = 1.96,
+        int $maxRowsShown = 10,
+        int $numThreads = 1,
+    ): ConvergenceDiagnostics {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        return ConvergenceDiagnostics::of($training, $numRows, $rows, static fn (?CData $table, int $count, ?CData $at, CData $out): int =>
+            $ffi->bart_extended_convergence_diagnostics($model, $table, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold,
+                Native::threads($numThreads), $out),
+            static fn (CData $results, ?CData $buffer, CData $size): int => $ffi->bart_convergence_text($results, $maxRowsShown, $buffer, $size));
+    }
+
+    /**
      * R's get_linear_part(): what the model has of "beta" (draws x linear covariates, per unit of each), "random_intercepts" (draws x groups) and "tau_sq" (their
      * variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
      */

@@ -453,7 +453,7 @@ export function createApi(core, io) {
     });
 
   // The diagnostics of a model of either kind, as the core gives them
-  async function diagnose(coreModel, columns, x, options) {
+  async function diagnose(coreModel, tableOf, x, options) {
     const given = x !== null && x !== undefined;
     const { numRows, rows, rhatThreshold = 1.01, gewekeFrac1 = 0.1, gewekeFrac2 = 0.5, gewekeZThreshold = 1.96 } = options;
     let chosen = new Int32Array(0), count;
@@ -465,7 +465,7 @@ export function createApi(core, io) {
       if (!Number.isInteger(count) || count < 0) throw invalid("numRows must be a whole number, at least 0");
     }
     if (count > 0 && !given) throw invalid("checking f(x) needs the training data x (or numRows: 0)");
-    const [table, n] = given ? newTable(x, columns) : [null, 0];
+    const [table, n] = given ? tableOf(x) : [null, 0];
     if (chosen.some((r) => r < 0 || r >= n)) throw invalid(`the rows must be between 0 and ${n - 1}, the last row of the training data`);
     chosen = chosen.map((r) => r + 1); // the core numbers the rows from 1
     const thresholds = [rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold].map(Number);
@@ -678,7 +678,7 @@ export function createApi(core, io) {
     // R's bart_machine_convergence_diagnostics(), with R's defaults. x: the training data, needed to check f(x) at its rows (a model does not keep
     // them); numRows evenly spaced rows of them (50; 0 without x) or the rows numbered from 0 (as in the results; the text numbers them from 1, as R's)
     async bartMachineConvergenceDiagnostics(x = null, options = {}) {
-      return new ConvergenceDiagnostics(await diagnose(this.#alive(), this.columns, x, options));
+      return new ConvergenceDiagnostics(await diagnose(this.#alive(), (data) => newTable(data, this.columns), x, options));
     }
     // The leaf of every row of x in every tree, by its position in the tree (the node of extractRawNodeData, from 0 at the root): rows x numSamples x numTrees
     async leaves(x, options = {}) {
@@ -1162,7 +1162,7 @@ export function createApi(core, io) {
     }
     // The diagnostics of the number of leaves of every forest and of the probability of every class at rows of the training data, as BartMachine's
     async bartMachineConvergenceDiagnostics(x = null, options = {}) {
-      const entries = await diagnose(this.#alive(), this.columns, x, options);
+      const entries = await diagnose(this.#alive(), (data) => newTable(data, this.columns), x, options);
       return new ConvergenceDiagnostics(entries, (given, maxRowsShown) => this.#alive().convergence_text(given, maxRowsShown));
     }
     async #probabilities(x, options, withDraws) {
@@ -1353,6 +1353,10 @@ export function createApi(core, io) {
     // The trees as a model of their own, for what is asked about trees; its predictions leave the other parts out
     trees() {
       return new BartMachine(this.#alive().trees());
+    }
+    // R's bart_machine_convergence_diagnostics(), as BartMachine's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its trees()
+    async bartMachineConvergenceDiagnostics(x = null, options = {}) {
+      return new ConvergenceDiagnostics(await diagnose(this.#alive(), (data) => this.#table(data, {}), x, options));
     }
     getLinearPart() {
       return results(guardedCore(() => this.#alive().linear_part()));

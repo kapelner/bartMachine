@@ -120,6 +120,8 @@ async function extended(): Promise<void> {
   const model = await bart.bartMachineExtended(x, [1, 2, 3], { linearCovariates: ["a"], randomIntercepts: "g", yUpper: [1, 3, Infinity], heteroskedastic: true, seed: 1 });
   const sd: Float64Array | Matrix = (await model.predict(x, { keepDraws: true, confLevel: 0.9, verbose: true })).sd_mean;
   const noise: Matrix = await model.bartMachineGetSdPosterior(x);
+  const chains: string = String(await model.bartMachineConvergenceDiagnostics(x, { rows: [0, 2], numThreads: 1 }));
+  void chains;
   const survival = await model.bartMachineAftSurvival(x, [1, 2], { logScale: false, rmstHorizon: 2 });
   const logged = await bart.bartMachine(x, [1, 2, 3], { responseTransform: "log", seed: 1 });
   const isLog: boolean = logged.logResponse && (await bart.bartMachineCV(x, [1, 2, 3], { responseTransform: "log" })).model.logResponse;

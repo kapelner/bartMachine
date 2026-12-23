@@ -736,9 +736,6 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "ordinal"), "convergence_diagnostics")
-      if (!is.null(fit$additions$linear) || !is.null(fit$additions$group)) {   # the trees are not all of f(x)
-        stop("convergence_diagnostics does not take models with linear_covariates or random_intercepts")
-      }
       if (is.null(fit$num_chains) || fit$num_chains < 2) stop("this model has one chain: refit with num_chains = 4 to check convergence")
       if (wants_plot(a)) drawing(TRUE, quietly(plot_convergence_diagnostics(fit)), 1000, 750)
       d <- quietly(bart_machine_convergence_diagnostics(fit, verbose = FALSE))
