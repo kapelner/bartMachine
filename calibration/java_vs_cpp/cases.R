@@ -49,6 +49,10 @@ comparison_cases <- function(data_file = "bartMachine/data/benchmark_datasets.RD
 
   e <- new.env()
   load(data_file, envir = e)
+  if (is.null(e$pole)) {  # six data sets left the package in 2.3.0
+    source("datasets/benchmark_datasets_removed.R", local = TRUE)
+    list2env(benchmark_datasets_removed(), e)
+  }
   for (name in ls(e)) {
     Xy <- e[[name]]
     if (!is.data.frame(Xy)) next

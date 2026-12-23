@@ -20,3 +20,12 @@ Algorithms written from published sources (src/bart_math.cpp, src/bart_rng.cpp):
 - the normal quantile: Peter J. Acklam's rational approximation
 - gamma variates: G. Marsaglia and W. W. Tsang (2000), A simple method for generating gamma variables
 - truncated normal variates: C. P. Robert (1995), Simulation of truncated normal variables
+
+Data sets (data/), which the package's license does not cover; their sources, terms and changes are in ?automobile and ?benchmark_datasets:
+
+- automobile: J. Schlimmer (1985), UCI Machine Learning Repository, https://doi.org/10.24432/C5B01C, CC BY 4.0, modified
+- triazine: R. King, UCI Machine Learning Repository, https://doi.org/10.24432/C5TP54, CC BY 4.0, modified
+- wine.red, wine.white: P. Cortez, A. Cerdeira, F. Almeida, T. Matos and J. Reis (2009), UCI Machine Learning Repository,
+  https://doi.org/10.24432/C56S3T, CC BY 4.0, columns renamed, alcohol rounded
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
