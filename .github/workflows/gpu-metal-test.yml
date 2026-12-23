@@ -26,5 +26,5 @@ jobs:
     - name: Run the prediction kernel on the Apple GPU
       run: |
         "$RUNNER_TEMP/install/bin/acpp-info" -l
-        "$RUNNER_TEMP/install/bin/acpp" --acpp-targets=generic --acpp-pcuda -O3 -DNO_DOUBLE -x c++ gpu-test/forest.cu -o forest
+        "$RUNNER_TEMP/install/bin/acpp" --acpp-targets=generic --acpp-pcuda -O3 -DNO_DOUBLE gpu-test/forest.cpp -o forest
         ACPP_VISIBILITY_MASK=metal DYLD_LIBRARY_PATH="$RUNNER_TEMP/install/lib" ./forest 5000 100
