@@ -8,7 +8,7 @@ use FFI;
 use FFI\CData;
 
 /**
- * Named arrays of numbers, the results of a WrapperModel, copied from the engine once, in its order. The names are R's where R has them; every
+ * Named arrays of numbers, the results of a WrapperModel, of Model::extractRawNodeData() and of Bart::bartMachineCV(), copied from the engine once, in its order. The names are R's where R has them; every
  * name and its meaning is listed in bindings/c/bart.h at bart_wrapper_summary() and the functions after it.
  *
  * `$results['cate_mean']` is a list of floats for a vector and a Matrix for a matrix; values() gives the numbers of either as a list (column by
@@ -56,6 +56,32 @@ final class Results implements \ArrayAccess, \Countable, \IteratorAggregate
             }
         }
         return $copy;
+    }
+
+    /**
+     * @param callable(string): ?string $name
+     * @internal the arrays under other names, without those for which $name gives null
+     */
+    public function renamed(callable $name): self
+    {
+        $copy = clone $this;
+        $copy->arrays = [];
+        foreach ($this->arrays as $old => $array) {
+            $new = $name($old);
+            if ($new !== null) {
+                $copy->arrays[$new] = $array;
+            }
+        }
+        return $copy;
+    }
+
+    /**
+     * @return list<int>
+     * @internal the numbers of an array of whole numbers
+     */
+    public function integers(string $name): array
+    {
+        return array_map(intval(...), $this->values($name));
     }
 
     /** @return list<string> the names, in the engine's order */

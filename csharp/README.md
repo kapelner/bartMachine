@@ -10,32 +10,36 @@ using BartMachine;
 
 var x = new BartData { { "age", age }, { "income", income }, { "region", region } };
 var options = new BartOptions { NumChains = 4, Seed = 1 };
-using BartModel model = await BartModel.FitAsync(x, y, options, cancellationToken: token);
+using BartModel model = await Bart.BartMachineAsync(x, y, options, cancellationToken: token);
 double[] mean = model.Predict(newData);
-Intervals future = model.PredictionIntervals(newData, 0.95);
+Intervals future = model.CalcPredictionIntervals(newData, 0.95);
 Console.Write(model.Summary());   // R's summary(): the settings, the fit, the convergence
-model.Save("model.bart");
+model.BartMachineSave("model.bart");
 ```
+
+The functions and their arguments have R's names, with capitals instead of underscores: `Bart.BartMachine` is `bartMachine()`, `model.CalcCredibleIntervals`
+is `calc_credible_intervals()`, `Bart.VarSelectionByPermute` is `var_selection_by_permute()`.
 
 ## Causal effects, survival, competing risks, recurrent events, hurdle models
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
 `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `NamedArrays`, arrays by R's
-names; the files they save are read by R and every other package, and `Bart.Load` reads a file of any kind.
+names; the files they save are read by R and every other package, and `Bart.BartMachineLoad` reads a file of any kind.
 
 ```csharp
-using WrapperModel causal = WrapperModel.FitCausal(x, treatment, y, options);
-double[,] estimates = causal.Summary().Matrix("estimates");        // ATE, ATT, ATC by mean, sd, lower, upper
-double[] cate = causal.CausalEffects(newData).Vector("cate_mean");
-causal.Save("causal.bart");
-if (Bart.Load("causal.bart") is WrapperModel loaded)
+using WrapperModel causal = Bart.BartMachineCausal(x, treatment, y, options);
+double[,] estimates = causal.SummaryValues().Matrix("estimates");        // ATE, ATT, ATC by mean, sd, lower, upper
+double[] cate = causal.PredictCausal(newData).Vector("cate_mean");
+causal.BartMachineSave("causal.bart");
+if (Bart.BartMachineLoad("causal.bart") is WrapperModel loaded)
 {
     Console.WriteLine(loaded.Kind);                                 // Causal
 }
 ```
 
-A response of three or more classes makes a `MulticlassModel` (`Bart.Fit` or `MulticlassModel.Fit`), as in R's `bartMachine()`, whose file
-holds its class labels.
+A response of three or more classes makes a `MulticlassModel` (`Bart.BartMachineClasses` or `Bart.BartMachineMulticlass`), as in R's `bartMachine()`, whose file
+holds its class labels. It has R's other studies too: `PdPlot`, whose figure has a panel per
+class, `InvestigateVarImportance` by forest, and `MulticlassModel.CovImportanceTest`.
 
 - [The guide](docs/guide.md) (the article of the DocFX site): a worked regression, classification, missing values, variable selection,
   cross-validation, partial dependence, plots, saving models, the models built on the fits, threads and cancellation. Its code is run and its outputs are real.
@@ -44,12 +48,58 @@ holds its class labels.
 - The API documentation is the XML documentation of the assembly; `docfx docs/docfx.json` makes a site of it and the guide.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
+
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `NamedArrays`, and `Bart.BartMachineLoad` reads their files too.
+
+```csharp
+using ExtendedModel mixed = Bart.BartMachineExtended(x, y, options, new ExtendedOptions { LinearCovariates = ["age"], RandomIntercepts = "clinic" });
+double[] mean = mixed.Predict(newData).Vector("mean");
+using BcfModel bcf = Bart.BartMachineBcf(x, treatment, y, BcfModel.DefaultOptions with { Seed = 1 });   // R's defaults for causal forests: 200 trees
+double[,] effects = bcf.SummaryValues().Matrix("estimates");               // ATE, ATT, ATC by mean, sd, lower, upper
+```
+
+`Bart.BartMachineOrdinal` takes the labels in their order, and `BartMachineAftSurvival` gives the survival curves of a censored model.
+
+## Cross-validation as in R, and R's messages
+
+`Bart.BartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+
+```csharp
+var tries = new CvOptions { NumTreesCvs = [50, 200], KCvs = [2, 3, 5], KFolds = 5 };           // or Search = CvSearch.Bayesopt
+using CvFit<BartModel> tuned = Bart.BartMachineCV(x, y, options, tries, verbose: true);
+double[] errors = tuned.CvStats.Vector("oos_error");               // of the settings tried, best first
+double[] mean = tuned.Model.Predict(newData);
+```
+
+`Bart.KFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.VarSelectionByPermuteCv` is
+`var_selection_by_permute_cv()`. `verbose: true` prints R's messages and warnings; without it nothing is printed.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it. The checks of homoskedasticity and normality also make R's plot of the
+residuals, `Figure` of the result, unless `Plot` is false.
+
+```csharp
+AssumptionChecks checks = model.CheckAssumptionHomoskedasticity(x, new HomoskedasticityOptions { Seed = 1 });
+double p = checks["white"].PValue;                                   // and breusch_pagan, bart
+model.CheckAssumptionIndependence(new IndependenceOptions { Groups = clinic });   // or Order, Coordinates
+model.CheckAssumptionErrorNormality();
+Glance row = model.Glance();                                         // Rmse, RSquared, Rhat, ...
+IReadOnlyList<FeatureUse> use = model.Tidy();                        // how much the trees use every feature
+```
+
+`SummaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `Tidy` and `Augment`.
+`BartPredictForTestData(newData, newY)` gives the predictions of new data and their errors in one call.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as C#'s arrays do: rows (the `Rows` of `ConvergenceOptions`, and the `row`,
-`rows` and `chains_f` of `ConvergenceDiagnostics`), folds (the folds given to `Bart.CrossValidate` are 0 to k - 1), posterior draws, trees,
-nodes, daughters, features (`NodeTable`'s `tree`, `node`, `left`, `split_feature`; the leaves of `Leaves`) and points of a grid. The depth
-of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel.FitResults()`, `WrapperModel.Recurrent`) is the
+`rows` and `chains_f` of `BartMachineConvergenceDiagnostics`), folds (0 to k - 1), posterior draws, trees,
+nodes, daughters, features (`ExtractRawNodeData`'s `tree`, `node`, `left`, `split_feature`; the leaves of `Leaves`) and points of a grid. The depth
+of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel.FitResults()`, `WrapperModel.PredictRecurrent`) is the
 position in the grid of times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.Text`) keep R's row numbers, from 1.
 Event types are codes (1, 2, ...), not indexes.
 

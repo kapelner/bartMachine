@@ -1,5 +1,44 @@
 # What was run
 
+## R's names for the functions and their arguments, 2026-12-23
+
+Julia 1.13.5, against `libbart.so` compiled with g++ 15.2.0 and OpenMP by `dev/build.jl` from the engine of this tree (branch lang-parity, commit 34c6529), on Linux (WSL 2). Sections below
+this one use the names of their time.
+
+| Command | Result |
+|---|---|
+| `scripts/dev/run test-lang julia` (`Pkg.test` with two threads, then the recipes of `skills/bartmachine/references/recipes_julia.md`) | every test set passed; the 17 blocks of the recipes ran |
+| `makedocs` (`checkdocs = :exports`, `warnonly = false`) of the whole manual, with `vignette.md` | built; every example ran, and every number that the vignette compares with R's equals it. Warnings: two pages are over Documenter's size limit |
+
+New tests: `bart_predict_for_test_data` (its errors are those of `regression_errors` and `classification_errors`), `bart_machine_get_sd_posterior` against `bindings/reference/extended`, `pd_plot`
+with and without its figure (three classes against `bindings/reference/checks/multiclass.txt`), the four figures of `plot_convergence_diagnostics`, that the homoskedasticity plot shows the residuals that
+were tested, `predict` of each model built on the fits with a keyword of another kind, `propensity` as `false` and as scores, and that the old names are gone.
+
+Not run: other platforms and versions of Julia.
+
+## Messages, cross-validation, the searches, tree counts, split probabilities and multiclass diagnostics, 2026-12-22
+
+Julia 1.13.5, against `libbart.so` compiled with g++ 15.2.0 and OpenMP by `dev/build.jl` from `bindings/vendor.py`'s copy of the engine of this tree
+(branch lang-parity, on commit 207b577 with uncommitted changes in `bindings/`), on Linux (WSL 2):
+
+| Command | Result |
+|---|---|
+| `scripts/dev/run test-lang julia` (`Pkg.test` with two threads, then the recipes of `skills/bartmachine/references/recipes_julia.md`) | every test set passed; the 14 blocks of the recipes ran |
+| `makedocs` (`checkdocs = :exports`, `warnonly = false`) on a copy of the manual without `vignette.md` | built; the guide's examples ran; one warning (`reference.html` is 107 KiB). Afterwards one example of the guide was split in two so that the page shows what `verbose` prints; the manual was not built again |
+
+New tests, `test/studies.jl`, against `bindings/reference/studies` (what R gives), every number compared with `==` (`NaN` with `NaN`; the scaled weights to 1e-10) and every text exactly. The last
+test set checks that no line and no text of the reference was left out:
+
+- `cross_validate` (R's errors, folds, `best`; 1 and 3 threads; without `num_chains`), `fit_cv` with a grid, with more settings and shorter chains, and with
+  the three searches and their trials, the prediction of the chosen model, folds given, refusals, a progress function that stops it or throws;
+  `select_variables_cv`.
+- What `fit` and `fit_cv` print, for regression, two classes and more, and that they print nothing without `verbose`; the warnings about new data in every
+  function that predicts, also of the models built on the fits, and about too few permutations.
+- `split_counts` and `inclusion_proportions` by trees, `split_probabilities`, `split_concentrations`, `projection_weights` with `regression_kludge`,
+  `convergence_diagnostics` of the three kinds of multiclass model, refusals of loaded models.
+
+Not run: the vignette, whose page still computes the errors and the choice of the best setting itself; other platforms and versions of Julia.
+
 ## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
 
 Julia 1.13.5, against `libbart.so` compiled with g++ 15.2.0 and OpenMP (CMake, Release) from `bindings/vendor.py`'s copy of the engine of this tree at

@@ -891,11 +891,17 @@ true mean zero. Normality is assessed via:
 \begin{CodeInput}
 R> check_assumption_error_normality(bart_machine_cv)
 \end{CodeInput}
+\begin{CodeOutput}
+              test   statistic    p_value   n
+1     shapiro_wilk  0.98316047 0.04885482 160
+2 t_test_mean_zero -0.02000836 0.98406179 160
+\end{CodeOutput}
 \end{CodeChunk}
 %
-This draws the QQ-plot of the residuals in
-Figure~\ref{fig:bart_normality} and returns, invisibly, the Shapiro-Wilk
-test and the $t$-test of mean zero as a data frame. The Shapiro-Wilk test just rejects
+\noindent This draws the QQ-plot of the residuals in
+Figure~\ref{fig:bart_normality} and returns the Shapiro-Wilk
+test and the $t$-test of mean zero as a data frame. The mean of the residuals is not
+significantly different from zero ($p = 0.98$), and the Shapiro-Wilk test just rejects
 normality at the 5\% level ($p = 0.049$); the QQ-plot shows a mild
 departure, mostly in the lower tail. (The dashed line of the
 QQ-plot passes through the quartiles, as \proglang{R}'s \code{qqline}
@@ -913,35 +919,7 @@ does. \code{check\_bart\_error\_assumptions}, which drew this plot and the resid
 
 \subsubsection{Constant variance}\label{subsubsec:constant_variance}
 
-\code{check\_assumption\_homoskedasticity} plots the residuals against the fitted values (Figure~\ref{fig:bart_heteroskedasticity}): their
-spread should not change with the fitted values, and here it does not visibly.
-
-%R> fig("bart_heteroskedasticity_5", print(attr(check_assumption_homoskedasticity(auto_cv, tests = "white", plot = FALSE), "plot")), width = 5.4, height = 4)
-\begin{figure}[!htb]
-\centering
-\includegraphics[width=0.5\textwidth]{bart_heteroskedasticity_5.png}
-\caption{Residuals against fitted values of the cross-validated model: a spread that grows or shrinks along the fitted values would show
-non-constant variance.}
-\label{fig:bart_heteroskedasticity}
-\end{figure}
- A plot shows a fan plainly (Figure~\ref{fig:heteroskedastic_residuals} in
-Section~\ref{subsec:heteroskedastic}), but not every kind of non-constant variance. \code{check\_assumption\_homoskedasticity} tests constant variance
-in three ways, each looking for a different kind:
-%
-\begin{itemize}
-\item \code{"breusch\_pagan"}, Koenker's studentized form of the Breusch-Pagan test \citep{Koenker1981}: $nR^2$ of the least-squares
-regression of the squared residuals on the predictors, $\chi^2$ with as many degrees of freedom as predictors under constant variance. It
-sees variance that changes linearly with the predictors, and is robust to non-normal noise.
-\item \code{"white"}, the special form of White's test \citep{White1980}: the same with the fitted values and their squares in place of the
-predictors, $\chi^2_2$. It sees variance that follows the mean, as a fan does.
-\item \code{"bart"}, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-$R^2$, with the
-same model fitted to permuted squared residuals (\code{cov\_importance\_test} without covariates, Section~\ref{subsec:variable_effects}). It sees
-variance that depends on the predictors in any way, also on a predictor that is not in the mean, at the cost of \code{num\_permutations}
-short fits.
-\end{itemize}
-%
-\noindent On the automobile data none of them finds evidence against constant variance, in agreement with the plot (\code{df} is the
-number of predictors after the factors are made dummies):
+Whether the noise has the same variance everywhere is checked by:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -955,7 +933,37 @@ R> check_assumption_homoskedasticity(bart_machine_cv, seed = 1)
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent Section~\ref{subsec:heteroskedastic} shows all three rejecting on data whose noise grows with a predictor, and the model that
+\noindent This draws the residuals against the fitted values (Figure~\ref{fig:bart_heteroskedasticity}) and returns three tests of
+constant variance as a data frame (\code{df} is the number of predictors after the factors are made dummies). The spread of the residuals
+should not change with the fitted values, and here it does not visibly.
+
+%R> fig("bart_heteroskedasticity_5", print(attr(check_assumption_homoskedasticity(auto_cv, tests = "white", plot = FALSE), "plot")), width = 5.4, height = 4)
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.5\textwidth]{bart_heteroskedasticity_5.png}
+\caption{Residuals against fitted values of the cross-validated model: a spread that grows or shrinks along the fitted values would show
+non-constant variance.}
+\label{fig:bart_heteroskedasticity}
+\end{figure}
+
+A plot shows a fan plainly (Figure~\ref{fig:heteroskedastic_residuals} in
+Section~\ref{subsec:heteroskedastic}), but not every kind of non-constant variance. The three tests each look for a
+different kind:
+%
+\begin{itemize}
+\item \code{"breusch\_pagan"}, Koenker's studentized form of the Breusch-Pagan test \citep{Koenker1981}: $nR^2$ of the least-squares
+regression of the squared residuals on the predictors, $\chi^2$ with as many degrees of freedom as predictors under constant variance. It
+sees variance that changes linearly with the predictors, and is robust to non-normal noise.
+\item \code{"white"}, the special form of White's test \citep{White1980}: the same with the fitted values and their squares in place of the
+predictors, $\chi^2_2$. It sees variance that follows the mean, as a fan does.
+\item \code{"bart"}, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-$R^2$, with the
+same model fitted to permuted squared residuals (\code{cov\_importance\_test} without covariates, Section~\ref{subsec:variable_effects}). It sees
+variance that depends on the predictors in any way, also on a predictor that is not in the mean, at the cost of \code{num\_permutations}
+short fits.
+\end{itemize}
+%
+\noindent On the automobile data none of them finds evidence against constant variance: the three $p$-values above are all over 5\%, in
+agreement with the plot. Section~\ref{subsec:heteroskedastic} shows all three rejecting on data whose noise grows with a predictor, and the model that
 follows that noise.
 
 The tests use the model's in-sample residuals. We first expected out-of-fold residuals (\code{residuals = "out\_of\_fold"}, from models of
@@ -2619,6 +2627,58 @@ R> check_assumption_homoskedasticity(plain_flat, seed = 6)
 \end{CodeOutput}
 \end{CodeChunk}
 
+\paragraph{A model of the logarithm instead.}\label{subsubsec:log_response}
+
+For a positive, right-skewed response there is a second remedy: a model of $\log y$. If the effects and the noise are multiplicative,
+$y = \exp{f(\x) + \errorrv}$ with $\errorrv \sim \normnot{0}{\sigsq}$, the logarithm makes the noise constant and often the mean simpler, which
+the variance forest cannot do. Predictions have to be brought back to the scale of $y$. The exponential of the predicted $\log y$ estimates the
+conditional median of $y$; the conditional mean is $\exp{f(\x) + \sigsq / 2}$, averaged over the posterior draws. The ends of a prediction
+interval need only the exponential:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(8)
+R> y_mult <- exp(1 + 2 * X_train$x1 + X_train$x2 + rnorm(500, 0, 0.5))
+R> log_fit <- bartMachine(X_train, log(y_mult), seed = 8, num_chains = 1,
++    verbose = FALSE)
+R> f_draws <- bart_machine_get_posterior(log_fit,
++    X_test)$y_hat_posterior_samples
+R> sigsq_draws <- get_sigsqs(log_fit, verbose = FALSE)
+R> y_hat <- rowMeans(exp(sweep(f_draws, 2, sigsq_draws / 2, "+")))
+R> y_interval <- exp(calc_prediction_intervals(log_fit, X_test))
+\end{CodeInput}
+\end{CodeChunk}
+%
+\noindent Table~\ref{tab:log_or_heteroskedastic} compares the three models on two simulations in which the spread of $y$ grows with its mean.
+Where the effects are multiplicative, the model of $\log y$ had the smallest error in all 20 data sets. Where the mean is
+additive on the scale of $y$, it had a larger error than the heteroskedastic model in all 20.
+%
+\begin{table}[!htb]
+\centering
+\begin{tabular}{lrrr}
+\hline
+Model & RMSE of the mean & Coverage of $y$ & Width \\
+\hline
+\multicolumn{4}{l}{\emph{Multiplicative: $y = \exp{0.7 u(\x) + \errorrv}$, $\errorrv \sim \normnot{0}{0.5^2}$}} \\
+one $\sigsq$ & 0.561 (0.020) & 89.2 & 2.81 \\
+heteroskedastic & 0.538 (0.010) & 89.4 & 2.59 \\
+model of $\log y$ & 0.308 (0.009) & 89.3 & 2.45 \\
+\multicolumn{4}{l}{\emph{Additive: $y = g(\x) + \errorrv$, $\errorrv \sim \normnot{0}{(0.25\, g(\x))^2}$}} \\
+one $\sigsq$ & 1.248 (0.023) & 89.6 & 12.89 \\
+heteroskedastic & 1.156 (0.016) & 89.3 & 12.54 \\
+model of $\log y$ & 1.582 (0.025) & 90.2 & 13.84 \\
+\hline
+\end{tabular}
+\caption{A model of $\log y$ against heteroskedastic BART and one $\sigsq$: the RMSE of the estimated $E(y \mid \x)$ against the true one (standard error in parentheses), and the coverage (\%) and mean width of the 90\% prediction intervals, on the scale of $y$. $g$ is the Friedman function (Equation~\ref{eq:friedman}) of 10 uniform predictors and $u = (g - 14.4) / 4.9$. Means over 20 data sets with $n = 1{,}000$ and 1{,}000 test rows, default settings, one chain.}
+\label{tab:log_or_heteroskedastic}
+\end{table}
+
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one $\sigsq$ in all 40 data
+sets. Therefore try \code{heteroskedastic = TRUE} first, since it keeps the scale of $y$; for a positive, right-skewed response fit
+the model of $\log y$ too, and keep the one that predicts better out of sample, with both errors on the scale of $y$. For a response with zeros,
+Section~\ref{subsec:hurdle} has a model of its own (compared with a model of $\log(1 + y)$ in Table~\ref{tab:results_additions}). With a model
+of $\log y$, variable importance, interactions and covariate tests are about $\log y$.
+
 \subsection{Averaging Several Models}\label{subsec:bart_arrays}
 
 The Gibbs sampler can spend a long time near one mode of the posterior
@@ -3170,27 +3230,21 @@ misclassification_error             brier_score                log_loss
 %
 With \code{multiclass\_method = "probit\_independent"} the same split gives
 misclassification 0.040, Brier score 0.068 and log loss 0.161, and with
-\code{"probit"} 0.040, 0.058 and 0.131. In a first, reduced run of the package's comparison
-(\code{calibration/multiclass/}: 50 trees, 300 training rows, one replicate
-of five simulations with known class probabilities and two folds of six real
-datasets with 3 to 10 classes) the three methods had multiclass Brier scores
-within 0.01 of each other in the simulations, while on the real data one of
-the two probit methods had a lower Brier score than \code{"sequential"} in all
-six datasets (by 0.005 to 0.046), \code{"probit\_independent"} in four of them. Its fit also depends on the order of the
-classes: reversing the order changed the probabilities by 0.01 to 0.05 on
-average, as much as moving the reference class of \code{"probit"} (0.02 to
-0.05). \code{"sequential"} was the fastest (0.1 to 1.6 seconds),
-\code{"probit"} took 0.3 to 1.0 and \code{"probit\_independent"} 1.3 to 6
-(25 with 26 classes), most of it in the integrals of the class probabilities.
-The default is therefore \code{"probit\_independent"}, which treats all
+\code{"probit"} 0.040, 0.058 and 0.131. The calibration study compares the methods in five simulations and on seven real data sets
+with 3 to 26 classes (Table~\ref{tab:results_multiclass}). In the simulations they are practically equally accurate. On most of the real data one of
+the two probit methods is the best of the three; \code{"sequential"} is on
+\texttt{iris} and \texttt{wine\_red}, by little.
+The fit of \code{"sequential"} also depends on the order of the
+classes: in the study, reversing the order changed the probabilities on average about as much as moving the reference class of \code{"probit"} did, by 0.05 at most.
+\code{"sequential"} is the fastest and \code{"probit\_independent"} the slowest,
+as it has to integrate for the class probabilities; the difference matters most with many classes.
+The default is nevertheless \code{"probit\_independent"}, which treats all
 classes alike; \code{"sequential"} suits classes with a natural order (such as
 ordered categories) and large problems where time matters, and
-\code{"probit"} a few classes whose alternatives may be correlated. On these
-data \pkg{BART}'s \code{mbart2} (a multinomial logit) and \pkg{ranger} were
-better on some datasets (digit recognition and waveform, and glass, iris and
-vehicle), at 75 to 210 times the time of \code{"probit\_independent"} for
-\code{mbart2}. The full study runs monthly on CI
-(Section~\ref{sec:calibration}).
+\code{"probit"} a few classes whose alternatives may be correlated. On most of the real data sets the random forests of \pkg{ranger} were better than the default.
+In an earlier, reduced comparison (\code{calibration/multiclass/}) \pkg{BART}'s \code{mbart2} (a multinomial logit) was
+better on two of six data sets, but far slower. The full study runs monthly on CI
+(Section~\ref{subsubsec:results_classification}).
 
 The functions that tune, test and explain a model work for multiclass models
 too, all computed in the engine. \code{bartMachineCV} cross-validates a grid
@@ -3260,13 +3314,13 @@ $\lambda(\x) = e^{-f(\x)}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the
 trees' leaves are the logarithms of gamma-distributed factors of
 $\lambda$, so every step is a conjugate Gibbs or Metropolis step whose
 exactness is checked by enumeration (Section~\ref{sec:calibration}). The link
-matters mostly for the intervals: on data simulated with one link, the
+matters mostly for the intervals (Table~\ref{tab:results_ordinal}): on data simulated with one link, the
 95\% intervals of the class probabilities of the model with the other
-link covered 0.77 in the outermost level (0.89 to 0.90 over all levels),
-against 0.96 to 0.98 over all levels with the right link, while the
-log loss differed by about 1\% and the error of the probabilities by 13 to
-16\%; on cloglog data the cloglog link also had a lower log loss than
-\pkg{stochtree}'s cumulative cloglog model (1.161 against 1.182). \code{predict} returns the class probabilities, and
+link cover too little, most of all in the outermost levels, and the more so the more data there are, while
+they are conservative with the right link. The
+log loss barely differs, so it is a poor guide to the link; the error of the probabilities differs more, and increasingly with $n$.
+In a smaller, earlier run on cloglog data the cloglog link also had a lower log loss than
+\pkg{stochtree}'s cumulative cloglog model. \code{predict} returns the class probabilities, and
 \code{get\_cutpoints} the cutpoints:
 %
 \begin{CodeChunk}
@@ -3664,8 +3718,9 @@ A Bayesian model should be accurate and its intervals should cover at
 their stated rate. The \texttt{calibration} folder of the package's
 \texttt{git} repository holds a study that checks both and compares
 \pkg{bartMachine} with other packages. This section introduces those
-packages and the design of the study, and summarizes its most recent full run, of
-December 17, 2026, with version 2.1.0.
+packages and the design of the study, and reports its results for version 2.3.0,
+together with those of smaller studies of the sampler, the tests and the other
+models.
 
 \subsection{The Packages Compared}\label{subsec:other_packages}
 
@@ -3683,36 +3738,90 @@ implement the model of \citet{Chipman2010}:
 Packages that fit a different model, such as soft trees,
 are not part of the study. Linear regression and the random forests of
 \pkg{randomForest} \citep{Liaw2002} and \pkg{ranger} \citep{ranger} serve
-as references from outside BART.
+as references from outside BART. The models of Section~\ref{sec:wrappers} and
+the additions to the sampler are compared with the functions of \pkg{BART},
+\pkg{dbarts} and \pkg{stochtree} for the same models and, for causal effects,
+with \pkg{bartCause}, which builds on \pkg{dbarts}, and the causal forests of \pkg{grf}.
 
 \subsection{Design}\label{subsec:calibration_design}
 
 Every BART package used 200 trees and four chains of 250 burn-in
-iterations and 250 kept draws, and otherwise its default settings.
-(The exceptions: the grow-from-root start of
-\pkg{stochtree} and the sparse splitting prior of \pkg{flexBART} were
-turned off.) The data were:
+iterations and 250 kept draws. \pkg{bartMachine} was fit twice: at its other
+defaults, which is what a user gets, and with the model that the other packages
+fit (\code{sparse = FALSE, sample\_k = FALSE}). Only the second fit is
+compared with them, and their priors were set to those of \pkg{bartMachine} wherever an
+argument allows it, so that the comparison is of implementations. (Small
+differences remain, such as the candidate split values and the smallest
+leaf that \pkg{BART} allows.) The data were:
 %
 \begin{itemize}
-\item \textbf{Simulations} with a known $f$: the Friedman function (also with correlated predictors, many noise predictors, noise whose variance changes with a predictor, and heavy-tailed noise), and linear, step and sparse functions, for $n = 250$ and $n = 1{,}000$. There are versions for regression and for balanced and imbalanced classification. \pkg{bartMachine} was fit to 100 replicates of each setting and the other BART packages to the first 10 of them.
-\item \textbf{Real data}, by 10-fold cross-validation: 28 data sets of the repository, the 35 regression tasks of OpenML-CTR23 \citep{Fischer2023} and 57 binary classification tasks of PMLB \citep{Olson2017}. The other BART packages were run on the 28 repository data sets only, on some of them for fewer folds.
+\item \textbf{Simulations} with a known $f$: the Friedman function (also with correlated predictors, many noise predictors, noise whose variance changes with a predictor, and heavy-tailed noise), and linear, step and sparse functions, for $n = 250$ and $n = 1{,}000$. There are versions for regression and for balanced and imbalanced classification. \pkg{bartMachine} at its defaults was fit to 100 replicates of each setting, and the other BART packages and the matched \pkg{bartMachine} to the first 10 of them. The other models have simulations of their own (Section~\ref{subsubsec:results_models}).
+\item \textbf{Real data}, by 10-fold cross-validation: 28 data sets of the repository, the 35 regression tasks of OpenML-CTR23 \citep{Fischer2023} and 57 binary classification tasks of PMLB \citep{Olson2017}. The other BART packages were run on the 28 repository data sets only, on 16 of them for three or five of the ten folds.
 \end{itemize}
 
 \subsection{Results}\label{subsec:calibration_results}
 
-\textbf{Interval coverage.} In the 12 regression settings that satisfy
-the model's assumptions, the 95\% prediction intervals of
-\pkg{bartMachine} covered 94.3\% to 97.7\% of new responses. Its 95\%
-credible intervals for $f(\x)$ covered 95.2\% to 99.8\%, so they are
-conservative at these settings (but see the warning about one chain in
-Section~\ref{subsec:credible_and_prediction_intervals}).
-The intervals of the other BART packages behave the same way
-(Table~\ref{tab:packages}). On the
-real regression data the prediction intervals covered 89.7\% to 99.2\%, with medians of
-94.5\% on the repository data sets and 94.7\% on OpenML-CTR23. When the variance
-of the noise is not constant, a single $\sigsq$ cannot be right
-everywhere: at $n = 1{,}000$ the intervals covered 99.8\% where the noise
-was low and 84.9\% where it was high, although 93.5\% overall.
+Unless another source is named, the numbers of this section are from the runs of
+December 21, 2026 with a development version of 2.3.0 (commit \texttt{e29ded5}) on
+\proglang{GitHub}'s Linux machines with four cores. Two later changes matter for
+reading them. Binary classification models, and the models of
+Section~\ref{sec:wrappers} that are built on them, have since got a step that
+moves $k$ and the leaf values together, and binary classification keeps 1{,}500
+draws instead of 1{,}000. The posterior is the same, so we expect the errors and
+the coverage to stay as they are, but the convergence figures of these models are
+those of the older sampler. And \code{linearity\_test} has a new null
+distribution; Table~\ref{tab:results_tests} keeps the former test apart.
+
+In the tables, \qu{repository} is the 28 data sets of the package's repository, a number in
+parentheses is a standard error, and the coverage is that of 95\% intervals, in percent. The \qu{former
+defaults} are those of version 2.2.0 (\code{sparse = FALSE, sample\_k = FALSE}).
+
+\subsubsection{Regression}\label{subsubsec:results_regression}
+
+\textbf{Interval coverage.} Prediction intervals cover at their stated rate, in the simulations and on real data, and
+credible intervals are conservative (Table~\ref{tab:results_coverage}; but see the warning about one chain in
+Section~\ref{subsec:credible_and_prediction_intervals}). The coverage is an average over $\x$. When the variance of the noise is not
+constant, a single $\sigsq$ cannot be right everywhere: the intervals are too wide where the noise is low
+and too narrow where it is high, although the average looks fine.
+\code{heteroskedastic = TRUE} repairs this (Table~\ref{tab:results_additions}).
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\hline
+ & & \multicolumn{2}{c}{Prediction} & \multicolumn{2}{c}{Credible} & \multicolumn{3}{c}{Convergence} \\
+ & Sets & Median & Range & Median & Range & $\hat{R}$ & ESS & $\hat{R} \leq 1.1$ \\
+\hline
+\multicolumn{9}{l}{\textit{Regression, simulations}} \\
+assumptions hold, $n = 250$ & 6 & 94.8 & 94.5--97.9 & 98.7 & 97.2--99.8 & 1.04 & 92 & 14 \\
+assumptions hold, $n = 1{,}000$ & 6 & 95.1 & 94.5--95.7 & 98.9 & 98.5--99.6 & 1.16 & 20 & 0 \\
+heavy-tailed noise & 2 & 95.3 & 95.3--95.3 & 98.4 & 98.3--98.6 & 1.12 & 45 & 0 \\
+unequal variance, $n = 1{,}000$ & 1 & 93.1 &  & 98.5 &  & 1.16 & 20 & 0 \\
+\quad least noisy third & 1 & 99.9 &  &  &  &  &  &  \\
+\quad middle noisy third & 1 & 95.1 &  &  &  &  &  &  \\
+\quad most noisy third & 1 & 84.4 &  &  &  &  &  &  \\
+\multicolumn{9}{l}{\textit{Regression, real data}} \\
+repository & 21 & 94.5 & 91.4--99.0 &  &  & 1.06 & 59 & 21 \\
+OpenML-CTR23 & 35 & 94.7 & 89.3--99.3 &  &  & 1.23 & 14 & 6 \\
+\multicolumn{9}{l}{\textit{Two classes, simulations}} \\
+balanced & 16 &  &  & 97.9 & 95.2--99.8 & 1.03 & 191 & 1 \\
+about 7\% positives & 16 &  &  & 97.9 & 96.1--99.4 & 1.07 & 69 & 0 \\
+\multicolumn{9}{l}{\textit{Two classes, real data}} \\
+repository & 7 &  &  &  &  & 1.26 & 13 & 0 \\
+PMLB & 57 &  &  &  &  & 1.06 & 70 & 0 \\
+\hline
+\end{tabular}
+\caption{Coverage of the 95\% prediction intervals of $y$ and credible intervals of $f(\x)$ or $\cprob{Y = 1}{\x}$, in percent, and convergence, of \pkg{bartMachine} at its defaults with 200 trees. \qu{Sets} are settings of the simulations, with 100 data sets each, or real data sets, with 10 folds each; the median and the range are over them. The thirds are those of the test data by the size of the noise. $\hat{R}$ and ESS (effective draws of 1{,}000) are medians for $f(\x)$; the last column is the percentage of fits whose largest $\hat{R}$, over $f(\x)$, $\sigsq$ and the number of leaves, is at most 1.1. The standard error of the coverage in one setting is at most 0.4 points, and in one real data set at most 2.3.}
+\label{tab:results_coverage}
+\end{table}
+
+\textbf{Accuracy against other BART packages.} With the same model and matched priors the packages are
+close (Table~\ref{tab:packages}). In the simulations \pkg{flexBART} was slightly but consistently more accurate than
+\pkg{bartMachine}, and on the real data \pkg{bartMachine} was slightly more accurate than each of the others. The small \texttt{cpu} data set,
+whose predictors are heavy-tailed, stands apart: there only \pkg{BART} did worse than
+\pkg{bartMachine}. Split values from a grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}) are worth trying on such data.
 %
 \begin{table}[!htb]
 \centering
@@ -3722,73 +3831,487 @@ was low and 84.9\% where it was high, although 93.5\% overall.
 \hline
  & \pkg{bartMachine} & \pkg{BayesTree} & \pkg{BART} & \pkg{dbarts} & \pkg{stochtree} & \pkg{flexBART} \\
 \hline
-\multicolumn{7}{l}{\textit{Error of \pkg{bartMachine} divided by the package's (below 1: \pkg{bartMachine} is better)}} \\
-RMSE, 16 simulations &  & 1.00 & 1.00 & 1.01 & 1.05 & 1.03 \\
-RMSE, 21 real data sets &  & 0.99 & 0.98 & 0.99 & 0.99 & 0.99 \\
-\quad \pkg{bartMachine} better &  & 16 of 21 & 17 of 21 & 14 of 21 & 19 of 21 & 15 of 21 \\
-Brier score, 32 simulations &  & 1.00 & 1.00 & 1.00 & 1.00 & 0.99 \\
-Brier score, 7 real data sets &  & 1.00 & 0.99 & 1.00 & 1.15 & 0.91 \\
-\quad \pkg{bartMachine} better &  & 4 of 7 & 5 of 7 & 5 of 7 & 2 of 7 & 7 of 7 \\
+\multicolumn{7}{l}{\textit{RMSE of \pkg{bartMachine} divided by the package's (below 1: \pkg{bartMachine} is better)}} \\
+16 simulations &  & 1.00 & 1.01 & 1.00 & 1.01 & 1.03 \\
+\quad \pkg{bartMachine} better &  & 8 of 16 & 6 of 16 & 8 of 16 & 4 of 16 & 3 of 16 \\
+21 real data sets &  & 0.98 & 0.98 & 0.99 & 0.98 & 0.99 \\
+\quad \pkg{bartMachine} better &  & 15 of 21 & 19 of 21 & 14 of 21 & 15 of 21 & 15 of 21 \\
+\quad \texttt{cpu} data, $n = 209$ &  & 2.45 & 0.64 & 1.32 & 1.66 & 1.39 \\
 \multicolumn{7}{l}{\textit{Each package}} \\
-95\% credible interval coverage of $f$ & 98.4\% & 98.0\% & 97.4\% & 98.0\% & 97.5\% & 98.1\% \\
-95\% prediction interval coverage & 94.7\% & 95.1\% & 94.8\% & 95.1\% & 94.3\% & 95.3\% \\
-$\hat{R}$ of $\sigsq$, simulations & 1.22 & 1.17 & 1.18 & 1.17 & 1.25 & 1.20 \\
-Seconds per fit, $n = 1{,}000$ & 0.4 & 47.1 & 12.2 & 0.9 & 12.2 & 3.8 \\
+Coverage of $f$, credible & 98.4\% & 98.0\% & 97.6\% & 98.0\% & 98.0\% & 98.2\% \\
+Coverage of $y$, prediction & 94.7\% & 95.0\% & 94.8\% & 94.9\% & 95.0\% & 95.2\% \\
+$\hat{R}$ of $\sigsq$, simulations & 1.22 & 1.18 & 1.19 & 1.20 & 1.22 & 1.20 \\
+$\hat{R}$ of $f(\x)$, simulations & 1.20 & 1.19 & 1.23 & 1.20 & 1.26 & 1.23 \\
+Seconds per fit, $n = 1{,}000$ & 0.5 & 49.1 & 13.4 & 1.0 & 15.2 & 4.5 \\
+CPU seconds per fit, $n = 1{,}000$ & 1.5 & 49.1 & 13.4 & 3.6 & 57.8 & 4.4 \\
+Effective draws per CPU second & 8.2 & 0.3 & 0.9 & 3.7 & 0.2 & 2.5 \\
+Peak memory in MB, $n = 1{,}000$ & 41 & 77 & 59 & 102 & 281 & 82 \\
 \hline
 \end{tabular}
-\caption{\pkg{bartMachine} and five other BART packages with matched settings. The error ratios are medians over the settings or data sets. RMSE is against the true $f$ in the simulations and out-of-sample on the real data. Coverage and seconds are medians over the well-specified regression simulations, and $\hat{R}$ is the median over all regression simulations. The chains of \pkg{BayesTree} and \pkg{BART} were run one after another and so did not use several cores.}
+\caption{Regression: \pkg{bartMachine} and five other BART packages with the same model and matched settings (for \pkg{bartMachine}: \code{sparse = FALSE, sample\_k = FALSE}). The error ratios are medians over the settings or data sets, and for \texttt{cpu} the mean over five folds. RMSE is against the true $f$ in the simulations (10 data sets per setting) and out-of-sample on the real data (3 to 10 folds). Coverage, times, effective draws of $f(\x)$ and memory are medians over the well-specified regression simulations (the last four with $n = 1{,}000$), and $\hat{R}$ is the median over the fits of all regression simulations; the intervals are at 95\%. The chains of \pkg{BayesTree} and \pkg{BART} were run one after another, so compare their CPU seconds, which add up all threads.}
 \label{tab:packages}
 \end{table}
 
-\textbf{Accuracy against other BART packages.} Table~\ref{tab:packages}
-shows that the packages, which fit the same model, are close. In the
-simulations the RMSE of \pkg{bartMachine} was typically within 1\% of that of
-\pkg{BayesTree}, \pkg{BART} and \pkg{dbarts} and 3\% to 5\% higher than that of
-\pkg{flexBART} and \pkg{stochtree}. On the real data it was typically 1\% to 2\%
-lower than that of every other package. The larger differences were:
+\textbf{The defaults and other methods.} At its own defaults
+\pkg{bartMachine} is more accurate than Table~\ref{tab:packages} shows, because the sparse prior
+(Section~\ref{subsec:cov_prior}) ignores useless predictors: it beat the former defaults in every simulation, by most with 300
+predictors (Table~\ref{tab:results_accuracy}). (\pkg{BART} offers a sparse prior too; it was not run.) It
+beat random forests in every simulation and on most of the OpenML-CTR23 tasks, but was only level with \pkg{randomForest} on the
+repository data. It lost to \pkg{randomForest} by most on \texttt{forest\_fires}, whose response is skewed and about half zeros, and on
+\texttt{treemodel\_high\_p}, with as many predictors as records. Where $f$ is linear, least squares is far better and should be used.
+The built-in handling of missing values is about as good as mean imputation or better, and best where large responses made values more likely to
+be missing (Section~\ref{subsec:incorporating_missing_data}).
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\hline
+ & Data & Sets & Median & Smallest & Largest & Below 1 \\
+\hline
+\multicolumn{7}{l}{\textit{\pkg{bartMachine} at its defaults, divided by}} \\
+\pkg{randomForest} & simulations & 16 & 0.40 & 0.21 & 0.88 & 16 of 16 \\
+ & OpenML-CTR23 & 35 & 0.91 & 0.16 & 1.34 & 25 of 35 \\
+ & repository & 21 & 1.00 & 0.57 & 1.30 & 10 of 21 \\
+\pkg{ranger} & simulations & 16 & 0.40 & 0.13 & 0.88 & 16 of 16 \\
+ & OpenML-CTR23 & 35 & 0.88 & 0.10 & 1.41 & 25 of 35 \\
+ & repository & 21 & 0.97 & 0.25 & 1.09 & 14 of 21 \\
+least squares & simulations, nonlinear $f$ & 13 & 0.26 & 0.09 & 0.42 & 13 of 13 \\
+ & simulations, linear $f$ & 2 & 2.77 & 2.19 & 3.35 & 0 of 2 \\
+ & OpenML-CTR23 & 35 & 0.71 & 0.06 & 1.54 & 31 of 35 \\
+ & repository & 19 & 0.76 & 0.22 & 0.95 & 19 of 19 \\
+former defaults & simulations, 10 predictors & 14 & 0.90 & 0.80 & 0.93 & 14 of 14 \\
+ & simulations, 300 predictors & 2 & 0.47 & 0.38 & 0.55 & 2 of 2 \\
+former defaults, tuned & simulations & 16 & 0.98 & 0.38 & 1.25 & 10 of 16 \\
+\multicolumn{7}{l}{\textit{Former defaults tuned by \code{bartMachineCV}, divided by the same untuned}} \\
+ & simulations & 16 & 0.93 & 0.68 & 1.02 & 13 of 16 \\
+ & repository & 21 & 1.00 & 0.96 & 1.19 & 7 of 21 \\
+\multicolumn{7}{l}{\textit{Built-in handling of missing values, divided by mean imputation}} \\
+ & repository & 9 & 0.98 & 0.91 & 1.02 & 6 of 9 \\
+\hline
+\end{tabular}
+\caption{Regression: ratios of RMSEs (below 1: the first is better). The ratio of a simulated setting or a real data set is the mean over its data sets or folds; the table shows the median, the smallest and the largest of these ratios, and in how many settings or data sets it was below 1. Simulations: 100 data sets per setting against random forests and least squares, 10 against the former defaults.}
+\label{tab:results_accuracy}
+\end{table}
+
+\subsubsection{Classification}\label{subsubsec:results_classification}
+
+\textbf{Two classes.} The intervals of the probabilities are conservative in balanced and in imbalanced problems
+(Table~\ref{tab:results_coverage}). With the same model and matched settings the BART packages are as close as in regression
+(Table~\ref{tab:packages_classification}), although on the \texttt{ionosphere} data \pkg{bartMachine} had the highest Brier score of the six
+packages; it is the largest ratio of the repository data for each of them. At its defaults \pkg{bartMachine} beat the probability forest of \pkg{ranger} in
+every simulation and on most real data sets. On two PMLB tasks it was no better than predicting the share of
+each class. The new defaults helped on real data, except on \texttt{breastcancer}, and made little difference in the simulations.
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\hline
+ & Data & Sets & Median & Smallest & Largest & Below 1 \\
+\hline
+\multicolumn{7}{l}{\textit{\pkg{bartMachine} with the model of the other packages, divided by}} \\
+\pkg{BayesTree} & simulations & 32 & 1.00 & 1.00 & 1.00 & 15 of 32 \\
+ & repository & 7 & 1.00 & 0.98 & 1.11 & 4 of 7 \\
+\pkg{BART} & simulations & 32 & 1.00 & 1.00 & 1.01 & 14 of 32 \\
+ & repository & 7 & 1.00 & 0.96 & 1.08 & 5 of 7 \\
+\pkg{dbarts} & simulations & 32 & 1.00 & 1.00 & 1.00 & 20 of 32 \\
+ & repository & 7 & 0.99 & 0.98 & 1.11 & 6 of 7 \\
+\pkg{stochtree} & simulations & 32 & 1.00 & 0.98 & 1.00 & 16 of 32 \\
+ & repository & 7 & 0.97 & 0.95 & 1.09 & 4 of 7 \\
+\pkg{flexBART} & simulations & 32 & 1.00 & 0.99 & 1.01 & 19 of 32 \\
+ & repository & 7 & 0.99 & 0.97 & 1.09 & 4 of 7 \\
+\multicolumn{7}{l}{\textit{\pkg{bartMachine} at its defaults, divided by}} \\
+\pkg{ranger} & simulations, balanced & 16 & 0.94 & 0.75 & 0.99 & 16 of 16 \\
+ & simulations, imbalanced & 16 & 0.95 & 0.90 & 0.99 & 16 of 16 \\
+ & PMLB & 57 & 0.93 & 0.01 & 1.30 & 47 of 57 \\
+ & repository & 7 & 0.96 & 0.89 & 1.11 & 5 of 7 \\
+share of each class & PMLB & 57 & 0.46 & 0.00 & 1.03 & 55 of 57 \\
+ & repository & 7 & 0.26 & 0.11 & 0.71 & 7 of 7 \\
+former defaults & simulations, balanced & 16 & 0.99 & 0.94 & 1.00 & 16 of 16 \\
+ & simulations, imbalanced & 16 & 1.00 & 0.98 & 1.01 & 11 of 16 \\
+ & repository & 7 & 0.84 & 0.73 & 1.09 & 6 of 7 \\
+former defaults, tuned & simulations & 32 & 0.99 & 0.94 & 1.00 & 30 of 32 \\
+ & repository & 7 & 1.06 & 0.97 & 1.16 & 2 of 7 \\
+\multicolumn{7}{l}{\textit{Former defaults tuned by \code{bartMachineCV}, divided by the same untuned}} \\
+ & simulations & 32 & 1.00 & 0.97 & 1.03 & 4 of 32 \\
+ & repository & 7 & 0.79 & 0.63 & 1.00 & 6 of 7 \\
+\hline
+\end{tabular}
+\caption{Classification with two classes: ratios of Brier scores (below 1: the first is better), with the settings of Table~\ref{tab:packages}. The ratio of a simulated setting or a real data set is that of the mean scores over its data sets or folds; the table shows the median, the smallest and the largest of these ratios, and in how many settings or data sets it was below 1. Simulations: 100 data sets per setting against \pkg{ranger}, 10 otherwise.}
+\label{tab:packages_classification}
+\end{table}
+
+\textbf{More than two classes.} No method of Section~\ref{subsec:multiclass} is best everywhere, and random forests are often better
+on real data (Table~\ref{tab:results_multiclass}). In the simulations every method beat
+\pkg{ranger}, by little, and the intervals of the class probabilities were conservative. On the real
+data the default, \code{"probit\_independent"}, beat \pkg{ranger} only on \texttt{waveform} and \texttt{digit\_rec}, and lost by
+most on \texttt{glass}, \texttt{wine\_red} and the 26 letters. It is also the slowest method; \code{"sequential"} is the
+fastest. With \code{"sequential"}
+and the model of \code{BART::mbart}, the two packages had practically the same Brier scores.
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\hline
+ & & \multicolumn{4}{c}{Brier score} & \multicolumn{4}{c}{Seconds per fit} \\
+ & Classes & seq. & indep. & probit & \pkg{ranger} & seq. & indep. & probit & \pkg{ranger} \\
+\hline
+\multicolumn{10}{l}{\textit{Simulations, 100 data sets}} \\
+independent utilities & 3 & 0.557 & 0.559 & 0.557 & 0.564 & 0.6 & 2.3 & 0.8 & 0.1 \\
+correlated utilities & 3 & 0.437 & 0.442 & 0.440 & 0.453 & 0.6 & 2.7 & 0.9 & 0.1 \\
+ordered classes & 4 & 0.634 & 0.635 & 0.635 & 0.638 & 0.9 & 3.9 & 1.3 & 0.1 \\
+two rare classes & 6 & 0.746 & 0.747 & 0.743 & 0.748 & 1.5 & 6.1 & 2.4 & 0.2 \\
+many classes & 26 & 0.939 & 0.937 &  & 0.947 & 6.0 & 22.0 &  & 0.3 \\
+\multicolumn{10}{l}{\textit{Real data, 10-fold cross-validation}} \\
+\texttt{iris} & 3 & 0.065 & 0.071 & 0.069 & 0.060 & 0.3 & 0.6 & 0.3 & 0.0 \\
+\texttt{waveform} & 3 & 0.211 & 0.205 & 0.210 & 0.237 & 1.5 & 3.8 & 2.0 & 0.3 \\
+\texttt{vehicle} & 4 & 0.308 & 0.310 & 0.278 & 0.294 & 1.4 & 3.3 & 1.8 & 0.1 \\
+\texttt{glass} & 6 & 0.436 & 0.423 & 0.388 & 0.347 & 0.8 & 1.4 & 0.9 & 0.0 \\
+\texttt{wine\_red} & 6 & 0.504 & 0.507 & 0.506 & 0.434 & 2.6 & 6.2 & 3.9 & 0.2 \\
+\texttt{digit\_rec} & 10 & 0.088 & 0.085 &  & 0.121 & 4.9 & 11.9 &  & 0.3 \\
+\texttt{letterrecognition} & 26 & 0.477 & 0.424 &  & 0.330 & 11.2 & 27.7 &  & 0.2 \\
+\hline
+\end{tabular}
+\caption{Multiclass Brier score (the sum over the classes of the squared errors of the probabilities, averaged over the records) and seconds per fit with four chains, of \code{"sequential"} (seq.), \code{"probit\_independent"} (indep., the default) and \code{"probit"} at \pkg{bartMachine}'s defaults with 200 trees, and of \pkg{ranger}. \code{"probit"} was not run with ten or more classes. The simulations have $n = 500$, the real data at most 2{,}000 records. The standard error of a Brier score is at most 0.002 in the simulations and 0.025 on the real data. The 95\% credible intervals of the class probabilities covered 95.8\% to 99.4\% in the simulations.}
+\label{tab:results_multiclass}
+\end{table}
+
+\subsubsection{The other models}\label{subsubsec:results_models}
+
+Table~\ref{tab:results_models} compares the models of Sections~\ref{sec:extensions} and~\ref{sec:wrappers}
+with the truth of simulations and with a package that fits the same kind of model. Their credible intervals mostly cover too much rather than too little. With the
+same model, \pkg{bartMachine} was about as accurate as the other packages: clearly better for heavily censored
+responses and with the variance forest, and at most slightly worse elsewhere. The comparisons rest on 10 data sets each.
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrlrr@{}}
+\hline
+ & & \multicolumn{2}{c}{Defaults} & \multicolumn{2}{c}{Same model} & \multicolumn{3}{c}{Other package} \\
+Model & Estimated & RMSE & Cov. & RMSE & Cov. & & RMSE & Cov. \\
+\hline
+Causal, nonlinear & unit effects & 0.345 & 97.9 & 0.329 & 97.6 & \pkg{bartCause} & 0.342 & 96.1 \\
+Causal, targeted & unit effects & 0.365 & 98.6 & 0.395 & 96.9 & \pkg{bartCause} & 0.395 & 94.8 \\
+Causal, binary $y$ & unit effects & 0.092 & 94.7 & 0.101 & 96.2 & \pkg{bartCause} & 0.099 & 92.9 \\
+Causal forest & unit effects & 0.616 & 95.2 & 0.676 & 93.1 & \pkg{stochtree} & 0.715 & 87.2 \\
+Survival & survival curve & 0.096 & 98.3 & 0.097 & 99.0 & \pkg{BART} & 0.096 & 98.5 \\
+Competing risks & incidence, cause 1 & 0.101 & 99.1 & 0.104 & 99.0 & \pkg{BART} & 0.102 & 99.2 \\
+Recurrent events & intensity & 0.029 & 99.5 & 0.039 & 99.1 & \pkg{BART} & 0.037 & 98.9 \\
+Hurdle & mean of $y$ & 0.888 & 99.6 &  &  &  &  &  \\
+Censored, 61\% & $f(\x)$ & 0.269 & 99.3 & 0.279 & 99.2 & \pkg{BART} & 1.404 & 56.0 \\
+Censored, 14\% & $f(\x)$ & 0.194 & 99.4 & 0.184 & 99.6 & \pkg{BART} & 0.174 & 99.7 \\
+Random intercepts & $f(\x) + b_g$ & 0.565 & 98.3 & 0.653 & 98.2 & \pkg{dbarts} & 0.645 & 97.9 \\
+Linear part & $f(\x)$ & 0.204 & 99.4 &  &  &  &  &  \\
+Heteroskedastic & $f(\x)$ & 0.436 & 98.5 & 0.506 & 98.3 & \pkg{stochtree} & 0.563 & 94.8 \\
+Ordinal, probit & probabilities & 0.068 & 98.4 &  &  &  &  &  \\
+\hline
+\end{tabular}
+\caption{RMSE and coverage in percent of the 95\% credible intervals, against the truth of simulations with $n = 500$ (survival and competing risks 300; recurrent events 150 subjects). \qu{Defaults}: \pkg{bartMachine} with 200 trees and otherwise its defaults, 100 data sets. \qu{Same model}: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are \code{bartc} of \pkg{bartCause}; \code{surv.bart}, \code{crisk.bart}, \code{pbart} and \code{abart} of \pkg{BART}; \code{rbart\_vi} of \pkg{dbarts}; and \code{bcf} and \code{bart} of \pkg{stochtree}.}
+\label{tab:results_models}
+\end{table}
+
+\textbf{Causal effects.} The intervals of the average effect cover at about their stated rate over 100 data
+sets, although the estimates have a small bias (Table~\ref{tab:results_effects}). Under targeted selection, where treatment is more likely for units with a higher
+expected response, the causal forest of \pkg{grf}, which is not a BART model, was strongly biased and its interval nearly always missed. Coverage from 10 data sets says
+little more than that. The Bayesian causal forest (Section~\ref{subsec:bcf}) estimated the unit effects better than one forest with the treatment as a
+predictor, by most when the effect was the same for all units.
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\hline
+ & & & \multicolumn{3}{c}{Average effect} & \multicolumn{2}{c}{Unit effects} \\
+Simulation & Method & Sets & Bias & Cov. & Width & RMSE & Cov. \\
+\hline
+\multicolumn{8}{l}{\textit{\code{bart\_machine\_causal} and other packages, $n = 500$}} \\
+nonlinear & \pkg{bartMachine} & 100 & -0.033 (0.010) & 97 & 0.45 & 0.345 (0.006) & 97.9 \\
+ & \quad same model & 10 & -0.043 (0.035) & 90 & 0.47 & 0.329 (0.020) & 97.6 \\
+ & \pkg{bartCause} & 10 & -0.032 (0.036) & 90 & 0.44 & 0.342 (0.017) & 96.1 \\
+ & \pkg{grf} & 10 & -0.011 (0.041) & 90 & 0.45 & 0.420 (0.015) & 70.8 \\
+targeted selection & \pkg{bartMachine} & 100 & 0.039 (0.014) & 95 & 0.56 & 0.365 (0.007) & 98.6 \\
+ & \quad same model & 10 & 0.065 (0.045) & 90 & 0.55 & 0.395 (0.031) & 96.9 \\
+ & \pkg{bartCause} & 10 & -0.023 (0.044) & 100 & 0.55 & 0.395 (0.028) & 94.8 \\
+ & \pkg{grf} & 10 & 0.418 (0.049) & 10 & 0.51 & 0.555 (0.034) & 60.9 \\
+binary $y$ & \pkg{bartMachine} & 100 & -0.018 (0.004) & 96 & 0.17 & 0.092 (0.002) & 94.7 \\
+ & \quad same model & 10 & -0.054 (0.011) & 80 & 0.18 & 0.101 (0.004) & 96.2 \\
+ & \pkg{bartCause} & 10 & -0.048 (0.010) & 100 & 0.17 & 0.099 (0.004) & 92.9 \\
+ & \pkg{grf} & 10 & -0.040 (0.009) & 90 & 0.16 & 0.106 (0.004) & 76.2 \\
+\multicolumn{8}{l}{\textit{Bayesian causal forest and one forest with the treatment as a predictor}} \\
+same effect, $n = 500$ & causal forest & 100 & 0.003 (0.015) & 93 & 0.56 & 0.279 (0.009) & 99.2 \\
+ & one forest & 100 & 0.022 (0.014) & 99 & 0.57 & 0.412 (0.009) & 99.3 \\
+same effect, $n = 2{,}000$ & causal forest & 100 & 0.005 (0.006) & 97 & 0.26 & 0.110 (0.004) & 99.5 \\
+ & one forest & 100 & 0.010 (0.006) & 98 & 0.27 & 0.199 (0.005) & 99.2 \\
+varying effect, $n = 500$ & causal forest & 100 & 0.031 (0.015) & 96 & 0.60 & 0.616 (0.011) & 95.2 \\
+ & one forest & 100 & 0.056 (0.015) & 94 & 0.60 & 0.652 (0.010) & 96.8 \\
+varying effect, $n = 2{,}000$ & causal forest & 100 & 0.002 (0.006) & 98 & 0.26 & 0.308 (0.004) & 96.1 \\
+ & one forest & 100 & 0.009 (0.006) & 97 & 0.27 & 0.347 (0.004) & 97.4 \\
+\hline
+\end{tabular}
+\caption{Effects of a binary treatment: bias, coverage and mean width of the 95\% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column \qu{Sets}. The simulations of the two parts differ; those of the second have targeted selection. \qu{Same model}: \pkg{bartMachine} with the model of \pkg{bartCause}.}
+\label{tab:results_effects}
+\end{table}
+
+\textbf{Heteroskedastic BART.} The variance forest repairs the coverage where the noise is largest and improves the estimate of
+$f$ (Table~\ref{tab:results_additions}). There is a price where the
+noise is constant: with many predictors and few records the RMSE of $f$ was clearly higher than with one $\sigsq$. On the real \texttt{forestfires} data the intervals were much narrower
+but covered too little: a variance forest does not make a skewed response normal.
+
+\textbf{Censored responses.} Ignoring the censoring gives a large error and intervals of $f$ that miss it half of the time when most responses are
+censored. \code{abart} has a large error in that case too (Table~\ref{tab:results_models}). It was biased upward under heavy censoring in every
+use of it that we tried, while the two packages agree under light censoring.
+
+\textbf{Hurdle model.} It beat a plain model of $y$ in the simulation and on \texttt{forest\_fires}. But there a plain model of $\log(1 + y)$ did as well,
+with a lower absolute error and narrower intervals.
+
+\textbf{Random intercepts.} They improve a little on giving the group to the trees as a factor. The intercepts are well estimated, but their variance is
+not: it is overestimated, and its interval misses the truth much too often, also with more records. Do not read
+$\tau^2$ as an estimate of the between-group variance when there are few groups.
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\hline
+ & & & \multicolumn{3}{c}{Coverage} & Width \\
+Data & Model & RMSE & $f$ & $y$ & $y$, noisiest & $y$ \\
+\hline
+\multicolumn{7}{l}{\textit{Unequal variance}} \\
+simulation, $n = 500$ & one $\sigsq$ & 0.569 (0.005) & 98.2 & 92.6 & 80.6 & 4.5 \\
+ & variance forest & 0.436 (0.004) & 98.5 & 95.5 & 94.5 & 4.3 \\
+simulation, $n = 2{,}000$ & one $\sigsq$ & 0.418 (0.004) & 98.0 & 92.9 & 80.5 & 4.3 \\
+ & variance forest & 0.232 (0.001) & 98.4 & 96.0 & 95.4 & 3.9 \\
+\texttt{forestfires} & one $\sigsq$ & 65.7 (12.0) &  & 95.0 &  & 139.6 \\
+ & variance forest & 47.3 (14.6) &  & 91.3 &  & 76.3 \\
+\multicolumn{7}{l}{\textit{Equal variance, 300 predictors}} \\
+simulation, $n = 500$ & one $\sigsq$ & 0.815 (0.010) & 99.1 & 96.5 & 96.5 & 5.7 \\
+ & variance forest & 0.993 (0.011) & 98.5 & 96.9 & 96.9 & 6.4 \\
+simulation, $n = 2{,}000$ & one $\sigsq$ & 0.393 (0.002) & 98.9 & 95.6 & 95.6 & 4.3 \\
+ & variance forest & 0.399 (0.002) & 98.8 & 96.0 & 96.0 & 4.5 \\
+\multicolumn{7}{l}{\textit{Censored responses, $n = 500$}} \\
+61\% censored & ignored & 0.929 (0.006) & 51.7 & 97.9 &  & 4.3 \\
+ & modelled & 0.269 (0.004) & 99.3 & 94.9 &  & 2.2 \\
+14\% censored & ignored & 0.267 (0.004) & 97.9 & 98.3 &  & 2.7 \\
+ & modelled & 0.194 (0.003) & 99.4 & 94.9 &  & 2.1 \\
+\multicolumn{7}{l}{\textit{Many zeros}} \\
+simulation, $n = 500$ & plain model & 1.466 (0.029) & 98.3 & 94.6 &  & 17.4 \\
+ & hurdle model & 0.888 (0.014) & 99.6 & 97.3 &  & 13.4 \\
+\texttt{forest\_fires} & plain model & 60.3 (13.2) &  & 93.8 &  & 128.3 \\
+ & plain model of $\log(1 + y)$ & 45.8 (15.1) &  & 94.6 &  & 51.1 \\
+ & hurdle model & 46.5 (14.6) &  & 96.5 &  & 96.6 \\
+\multicolumn{7}{l}{\textit{20 groups}} \\
+$n = 500$ & group as a factor & 0.598 (0.004) & 98.0 & 94.5 &  & 4.5 \\
+ & random intercepts & 0.565 (0.004) & 98.3 & 94.4 &  & 4.4 \\
+$n = 2{,}000$ & group as a factor & 0.349 (0.002) & 98.5 & 95.2 &  & 4.2 \\
+ & random intercepts & 0.345 (0.002) & 98.5 & 95.0 &  & 4.2 \\
+\multicolumn{7}{l}{\textit{Variance of the 20 intercepts, true value 1: posterior mean in place of the RMSE, and coverage}} \\
+$\tau^2$, $n = 500$ & random intercepts & 1.59 (0.04) & 82.0 &  &  &  \\
+$\tau^2$, $n = 2{,}000$ & random intercepts & 1.60 (0.04) & 77.0 &  &  &  \\
+\hline
+\end{tabular}
+\caption{The additions of Section~\ref{sec:extensions} and the hurdle model against \pkg{bartMachine} without them, all at the defaults with 200 trees. RMSE is that of $f$ or the mean of $y$ in the simulations and of $y$ on the real data. Coverage is that of the 95\% credible intervals of $f$ and prediction intervals of $y$, also in the third of the data with the most noise, and the width is that of the prediction intervals (for censored responses on the logarithmic scale). 100 data sets each; 10 folds on the real data. The mean absolute errors on \texttt{forest\_fires} are 24.9, 13.0 and 19.1, in the order of the rows, and the correlation of the estimated with the true intercepts is 0.973 for $n = 500$ and 0.994 for $n = 2{,}000$.}
+\label{tab:results_additions}
+\end{table}
+
+\textbf{Ordinal responses.} The link matters for the intervals (Table~\ref{tab:results_ordinal}). With the link that generated the data they are conservative. With the
+other link they cover too little, worst in the outer levels, and more data make it worse. The log loss hardly tells the two links apart.
+%
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{llrrrrr}
+\hline
+ & & & \multicolumn{2}{c}{Coverage} & & \\
+Link of the data & Link used & RMSE & All levels & Worst outer & Log loss & Seconds \\
+\hline
+probit, $n = 500$ & probit & 0.068 (0.001) & 98.4 & 98.3 & 1.172 (0.002) & 0.5 \\
+ & cloglog & 0.077 (0.001) & 90.0 & 75.0 & 1.184 (0.002) & 1.3 \\
+probit, $n = 2{,}000$ & probit & 0.043 (0.000) & 99.2 & 99.1 & 1.147 (0.002) & 1.3 \\
+ & cloglog & 0.055 (0.000) & 85.6 & 68.6 & 1.164 (0.002) & 4.7 \\
+cloglog, $n = 500$ & cloglog & 0.067 (0.001) & 97.9 & 98.1 & 1.167 (0.002) & 1.3 \\
+ & probit & 0.075 (0.001) & 91.2 & 79.7 & 1.180 (0.002) & 0.5 \\
+cloglog, $n = 2{,}000$ & cloglog & 0.041 (0.000) & 99.2 & 99.1 & 1.144 (0.002) & 4.7 \\
+ & probit & 0.054 (0.000) & 86.1 & 73.6 & 1.159 (0.002) & 1.3 \\
+\hline
+\end{tabular}
+\caption{Ordinal responses with four levels: RMSE of the class probabilities, coverage of their 95\% credible intervals over all levels and in the worse covered of the two outer levels, log loss and seconds per fit, over 100 data sets.}
+\label{tab:results_ordinal}
+\end{table}
+
+\subsubsection{Does the sampler draw from the right posterior?}\label{subsubsec:results_exactness}
+
+It does wherever we could check it. Good coverage alone would not show this, so Table~\ref{tab:results_exactness} compares the draws with known answers, and the engines and versions with each other:
 %
 \begin{itemize}
-\item For a linear $f$, \pkg{stochtree} was more accurate: the RMSE of \pkg{bartMachine} was 17\% higher at $n = 250$ and 33\% higher at $n = 1{,}000$. With many noise predictors and $n = 250$ it was 15\% lower than that of \pkg{stochtree}.
-\item On the small \texttt{cpu} data set ($n = 209$), whose predictors are heavy-tailed, the packages differed most: averaged over the folds, the ratio of the RMSE of \pkg{bartMachine} to the package's was 2.4 for \pkg{dbarts}, 2.2 for \pkg{flexBART}, 1.9 for \pkg{BayesTree}, 1.0 for \pkg{BART} and 0.65 for \pkg{stochtree}. In a separate benchmark, \code{num\_cuts = 100} (Section~\ref{subsec:num_cuts}) lowered the RMSE of \pkg{bartMachine} on these data 1.6 times.
-\item On the real classification data \pkg{stochtree} had the lower Brier score on five of the seven data sets, while \pkg{bartMachine} had a lower one than \pkg{flexBART} on all seven.
+\item \textbf{Exact posteriors.} With six records all possible trees can be enumerated and the posterior computed exactly, by code that shares nothing with the engine. The configurations checked cover missing data, interaction constraints, the sparse prior, a sampled $k$, grids of cuts, every tree proposal, the linear part, random intercepts, censoring, the leaf updates of the second forests and both ordinal links. One of three runs with three trees exceeded our limit and a longer one did not, which we take for chance. The checks do find errors: a first version of \code{change\_any\_node} failed. Not checked in this way are the models with two forests as a whole.
+\item \textbf{Simulation-based calibration.} Data are simulated from the prior, and the rank of the true value among the posterior draws must be uniform. It is when the prior is fixed in advance. In practice \pkg{bartMachine} sets its priors from the data, and its default is now the sparse prior, so the prior it uses is not the one the data of the approximate check were simulated from; the posterior is then slightly overconfident. Longer chains, more chains and other starting trees did not remove a similar excess in an earlier study with the \proglang{Java} engine; fixing the prior did.
+\item \textbf{Versions.} The \proglang{C++} engine reproduced the \proglang{Java} engine's trees when given its random numbers, and with its own the results of the calibration study changed no more than by chance. The exact simulation-based calibration, run with the \proglang{Java} engine, therefore speaks for the model with the former defaults in the present one too. The main change since is that of the defaults in version 2.3.0 (Table~\ref{tab:results_accuracy}).
 \end{itemize}
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{0.19\textwidth}p{0.19\textwidth}p{0.2\textwidth}p{0.24\textwidth}l@{}}
+\hline
+Check & Compared & Size & Result & Engine \\
+\hline
+Exact posterior, one tree & frequencies of the trees & 36 configurations, 16 or more chains of 200{,}000 draws or more & all agree & 2.3.0 \\
+Exact posterior, two trees & trees and $\sigsq$ & twice 16 chains of 200{,}000 draws & agree; mean of $\sigsq$ 0.06076 exactly, 0.06085 and 0.06072 in the chains & 2.2.0 \\
+Exact posterior, three trees & trees and $\sigsq$ & three runs, the last of 32 chains of 400{,}000 draws & two of three within the limit; mean of $\sigsq$ in the last 0.05853, 0.05851 exactly & 2.2.0 \\
+Exact posterior, multinomial probit & trees, class probabilities, covariances & chains of 100{,}000 draws & largest $|z|$ 2.78 (independent utilities) and 2.24 (correlated) & 2.3.0 \\
+Simulation-based calibration, fixed prior & $f(\x)$ & 1{,}500 data sets & coverage 94.8\%; 19.9\% of the ranks in the outer fifth (20\% expected; standard error 0.2) & 1.4.5 \\
+ & $\sigsq$ & 1{,}500 data sets & coverage 94.5\% (standard error 0.6) & 1.4.5 \\
+The same, approximate & $f(\x)$ & 100 data sets & 23.1\% of the ranks in the outer fifth (standard error 0.8) & 2.3.0 \\
+Same random numbers & trees and all numbers & 32 models & same trees; largest relative difference $7 \times 10^{-15}$ & 1.4.5, 2.0.0 \\
+Same data & error, coverage, width, convergence & 3{,}309 comparisons & 3.8\% with $p < 0.05$, 0.7\% with $p < 0.01$ & 1.4.5, 2.0.0 \\
+\hline
+\end{tabular}
+\caption{Checks of the sampler, and of the engines against each other. \qu{Engine} is the version checked, or the two compared; 1.4.5 has the \proglang{Java} engine and 2.0.0 the first \proglang{C++} engine. The \qu{outer fifth} is the lowest and the highest tenth of the ranks.}
+\label{tab:results_exactness}
+\end{table}
 
-\textbf{Accuracy against random forests.} In all 16 regression
-simulations \pkg{bartMachine} had a lower RMSE than
-\pkg{randomForest}, with a median ratio of 0.50, and in all 32
-classification simulations a lower Brier score than \pkg{ranger}. On real
-data the methods are closer. \pkg{bartMachine} had a lower RMSE than
-\pkg{randomForest} on 25 of the 35 OpenML-CTR23 tasks (median ratio 0.92)
-and on 10 of the 21 repository regression data sets (median ratio 1.01),
-and a lower Brier score than \pkg{ranger} on 33 of the 57 PMLB tasks
-(median ratio 0.98).
+\subsubsection{Tests and tools for interpretation}\label{subsubsec:results_tests}
 
-\textbf{Tuning.} Choosing the hyperparameters with \code{bartMachineCV}
-lowered the RMSE in the simulations by a median of 7\%. On the real
-regression data it made no difference in the median. It lowered the Brier
-score on five of the seven real classification data sets, by a median of 27\%
-over the seven, mostly on the four that recognize one letter among 26. In the classification
-simulations it made no difference.
+\textbf{Covariate tests.} \code{cov\_importance\_test} keeps its level, and is much weaker for classification than for
+regression (Table~\ref{tab:results_tests}): it always found the predictors tested in regression, but with a
+binary response made from the same function it often missed the weak one and sometimes the strong one.
 
-\textbf{Convergence and speed.} No package mixes well at these chain
-lengths: the median $\hat{R}$ of $\sigsq$ was between 1.17 and 1.25, far
-above 1.01 (Section~\ref{subsec:chains}). (The values of the other packages are
-from the run of December 16, whose fits of these packages were the same.)
-\pkg{bartMachine} was the fastest package, ahead of \pkg{dbarts}.
+\textbf{Linearity test.} With its present null distribution (Section~\ref{subsubsec:linearity}) \code{linearity\_test} keeps its
+level. The monthly study in the table ran with the former
+one, permuted residuals, and is the reason for the change: that test rejected linear data too often when the noise had unequal
+variances, and had little power in small samples. The study's results for the present test are not in yet, so its power is not shown.
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\hline
+ & & \multicolumn{2}{c}{Regression} & \multicolumn{2}{c}{Two classes} \\
+ & Sets & $n = 250$ & $n = 500$ & $n = 250$ & $n = 500$ \\
+\hline
+\multicolumn{6}{l}{\textit{\code{cov\_importance\_test}, no effect: should be at most about 5\%}} \\
+all predictors, response without signal & 200 & 3.5 & 3.0 & 5.5 & 6.5 \\
+one useless predictor ($x_6$) & 200 & 3.5 & 4.5 & 5.0 & 3.5 \\
+\multicolumn{6}{l}{\textit{\code{cov\_importance\_test}, an effect: should be high}} \\
+all predictors & 50 & 100.0 & 100.0 & 100.0 & 100.0 \\
+a weak predictor ($x_5$) & 50 & 100.0 & 100.0 & 32.0 & 56.0 \\
+a strong predictor ($x_1$) & 50 & 100.0 & 100.0 & 74.0 & 86.0 \\
+\multicolumn{6}{l}{\textit{\code{linearity\_test}, present test (first column: $n = 100$), linear $f$: at most about 5\%}} \\
+equal variance & 1{,}000 & 4.6 &  &  &  \\
+\multicolumn{6}{l}{\textit{\code{linearity\_test}, \textbf{former} test (first column: $n = 100$), linear $f$: at most about 5\%}} \\
+equal variance & 200 & 0.0 & 4.5 &  &  \\
+equal variance, correlated predictors & 200 & 1.5 & 1.5 &  &  \\
+unequal variance & 200 & 1.0 & 10.5 &  &  \\
+\multicolumn{6}{l}{\textit{\code{linearity\_test}, \textbf{former} test (first column: $n = 100$), nonlinear part as large as the noise}} \\
+quadratic & 100 & 6.0 & 50.0 &  &  \\
+quadratic, correlated predictors & 100 & 5.0 & 57.0 &  &  \\
+interaction & 100 & 8.0 & 97.0 &  &  \\
+step & 100 & 34.0 & 100.0 &  &  \\
+Friedman's function & 100 & 34.0 & 100.0 &  &  \\
+\hline
+\end{tabular}
+\caption{Percentage of data sets in which the tests rejected at the 5\% level. \code{cov\_importance\_test}: Friedman's function with ten predictors, at the defaults. \code{linearity\_test}: at the defaults for the former test; for the present one two predictors, 20 trees and 39 null draws. The standard error is at most 1.8 points with 200 data sets (2.2 for unequal variance), 5.0 with 100 and 7.1 with 50, and 0.7 for the present linearity test.}
+\label{tab:results_tests}
+\end{table}
 
-\textbf{Comparison of versions.} In a separate study we ran the simulations
-(20 replicates) and all real data sets with versions 1.4.5 and 2.0.0 of
-\pkg{bartMachine} on the same data. The new engine did not change the
-results: of 3{,}309 comparisons of error, coverage, interval width and
-convergence, 3.8\% had $p < 0.05$ and 0.7\% $p < 0.01$, as expected by
-chance. Version 2.1.0 gives the same models and predictions as 2.0.0, except for
-data with factors combined with \code{missing\_indicators = TRUE} or with
-\code{interaction\_constraints}, where it corrects errors.
+\textbf{Variable selection.} All three rules keep their promises (Table~\ref{tab:results_tools}). The Local rule's is for each predictor, so
+with ten useless ones it often selects at least one. Section~\ref{subsec:variable_selection} discusses why the Global Max rule finds less.
 
-\textbf{Limitations.} The comparisons in the simulations rest on 10
-replicates per setting, so differences of a few percent should not be
-over-interpreted. The full tables are in \texttt{calibration/REPORT.md} in
-the repository, and the study is rerun every month.
+\textbf{Checks of the assumptions.} The error rates and power of the tests of constant variance and of
+independence are in Sections~\ref{subsubsec:constant_variance} and~\ref{subsubsec:independence}.
+
+\textbf{Other tools.} The bands and intervals of the tools cover the truth, and the rankings found the useful predictors and interactions in
+every data set. The error of \code{k\_fold\_cv} is pessimistic; one reason is that each fold's model sees only four fifths of the records.
+%
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{lrrr}
+\hline
+ & Sets & $n = 250$ & $n = 500$ \\
+\hline
+\multicolumn{4}{l}{\textit{\code{var\_selection\_by\_permute}, no useful predictor: should be at most about 5\%}} \\
+Local: share of the useless predictors selected & 100 & 3.7 & 4.5 \\
+Global Max: data sets with any selection & 100 & 4.0 & 3.0 \\
+Global SE: data sets with any selection & 100 & 4.0 & 2.0 \\
+Local: data sets with any selection (not bounded by 5\%) & 100 & 34.0 & 40.0 \\
+\multicolumn{4}{l}{\textit{The same, share of the five useful of 20 predictors found: should be high}} \\
+Local: Friedman's function, regression & 50 & 100.0 & 100.0 \\
+Global Max: Friedman's function, regression & 50 & 95.2 & 88.8 \\
+Local: Friedman's function, two classes & 50 & 78.0 & 88.8 \\
+Global Max: Friedman's function, two classes & 50 & 41.6 & 63.6 \\
+Local: small linear effects & 50 & 59.2 & 68.4 \\
+Global Max: small linear effects & 50 & 30.8 & 36.0 \\
+\multicolumn{4}{l}{\textit{Coverage of 95\% intervals}} \\
+\code{pd\_plot}, three predictors & 50 &  & 97.6--98.9 \\
+\code{bart\_machine\_hazard\_ratio}, at each time & 50 &  & 95.3 \\
+\code{bart\_machine\_aft\_survival}, survival curves & 50 &  & 98.9--99.1 \\
+\multicolumn{4}{l}{\textit{Data sets in which the useful ones are ranked first}} \\
+\code{interaction\_investigator}, two interactions & 50 &  & 100 \\
+\code{investigate\_var\_importance}, five of 20 & 50 &  & 100 \\
+\multicolumn{4}{l}{\textit{Error above that on new data}} \\
+\code{k\_fold\_cv} (second column: $n = 1{,}000$) & 50 & 11.2 & 8.9 \\
+\hline
+\end{tabular}
+\caption{Variable selection and the tools for interpretation, in percent, at \pkg{bartMachine}'s defaults (200 trees for the intervals). The standard error of the share of useful predictors found is at most 3.1 points.}
+\label{tab:results_tools}
+\end{table}
+
+\subsubsection{Tuning, convergence and speed}\label{subsubsec:results_speed}
+
+\textbf{Tuning.} The new defaults bring much of what tuning used to (Tables~\ref{tab:results_accuracy} and~\ref{tab:packages_classification}). The study tunes the former default model with
+\code{bartMachineCV}. That helped in the regression simulations and on the real classification data, but not on the real regression data or in the classification
+simulations. The new defaults, untuned, were better than the tuned former model in most simulations. The tuned model remained
+better where $f$ is linear and on most of the real classification data sets.
+What tuning adds to the new defaults was not studied.
+
+\textbf{Convergence.} No package mixes well at these chain lengths: $\hat{R}$ is far
+above 1.01 (Section~\ref{subsec:chains}) for each of them (Table~\ref{tab:packages}). With \pkg{bartMachine}'s defaults the effective draws of $f(\x)$ are few,
+fewer with more records, and few fits have every $\hat{R}$ below 1.1 (Table~\ref{tab:results_coverage}). The coverage in that table was reached with chains like these.
+
+\textbf{Speed.} \pkg{bartMachine} was the fastest package, used the least memory and gave the most effective draws per CPU second, ahead of \pkg{dbarts} (Table~\ref{tab:packages}).
+
+\subsubsection{The same results everywhere}\label{subsubsec:results_platforms}
+
+The same seed gives the same model, bit for bit, on every platform that we test. \proglang{GitHub} runs these checks regularly (the results are those of December 22, 2026):
+%
+\begin{itemize}
+\item \proglang{R}'s tests compare seeded fits with stored results by \code{identical}, with one and two threads. They passed on Linux, macOS and Windows, on Linux also with the development and previous versions of \proglang{R} and with an \proglang{R} built without long doubles.
+\item The packages of twelve other languages and the \proglang{C} interface reproduced the 60 predictions of a reference model in the last bit, on Linux, macOS and Windows (\proglang{Swift} and \proglang{Erlang}: not on Windows). \proglang{Stata} needs a license, so its plugin is tested there with a stand-in for \proglang{Stata}.
+\item The engine's own tests passed with two compilers, on an ARM processor, and under tools that detect memory errors, undefined behavior and data races.
+\end{itemize}
+%
+These checks found real errors during the development of 2.3.0. On Windows the package crashed at the first
+model with several threads, and results differed in the last digits because a function of the system's mathematical library rounds incorrectly. Both are corrected.
+
+\subsubsection{Comparison of versions}\label{subsubsec:results_versions}
+
+The change of engine did not change the results (last rows of Table~\ref{tab:results_exactness}). The change of the defaults in version 2.3.0 did, mostly
+for the better (Tables~\ref{tab:results_accuracy} and~\ref{tab:packages_classification}).
+
+\subsubsection{Limitations}\label{subsubsec:results_limitations}
+
+\begin{itemize}
+\item The comparisons with other packages in the simulations rest on 10 replicates per setting, so differences of a few percent should not be
+over-interpreted. The other packages were not run on OpenML-CTR23 and PMLB.
+\item Five of the eight simulated functions of the main study are the Friedman function in some form, and nearly all predictors are uniform. The simulations of Table~\ref{tab:results_models} have one or two designs per model.
+\item All fits of the main study have 200 trees and four chains; the default of \pkg{bartMachine} is 50 trees.
+\item The study stops with an error only when prediction intervals cover too little or a test rejects too often by more than chance allows for the number of settings. All runs used here passed, even the former linearity test with unequal variances: passing is weaker evidence than the numbers themselves.
+\end{itemize}
+%
+The full tables are in \texttt{calibration/REPORT.md} and \texttt{calibration/REPORT-extended.md} in
+the repository. The study is rerun every month.
 
 \section{Interoperability}\label{sec:interoperability}
 
@@ -4182,7 +4705,7 @@ of the other languages (Section~\ref{sec:languages}).
 or better on nearly all of 35 simulated and real data sets: the sparse Dirichlet prior
 (\code{sparse = TRUE}), and for classification the sampling of $k$
 (\code{sample\_k = TRUE}). The calibration study of Section~\ref{subsec:calibration_results} confirmed it
-(RMSE of $f$ 0.81 of the old defaults' on its simulated regression problems, Brier score 0.81 on its real
+(RMSE of $f$ 0.81 of the old defaults' on its simulated regression problems, Brier score 0.87 on its real
 classification data sets, prediction intervals as well calibrated), so they are the defaults since version 2.3.0. BART chains mix slowly (Section~\ref{subsec:chains}), so for version 2.2.0 we also tried proposals that move a
 split value a little \citep{Pratola2016} or draw it in proportion to its likelihood. They mixed better per iteration but not per second.
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
@@ -4239,8 +4762,8 @@ GPL-3). The results of the original article can be replicated via the
 scripts located in the \texttt{bart\_package\_paper} folder within the
 \texttt{git} repository. The output and figures of this vignette were
 produced with version 2.3.0 by the same code, with a \code{seed} for
-every model; the study of Section~\ref{sec:calibration} was run with version 2.1.0
-(its defaults: \code{sparse} off and $k$ fixed), and the comparison of the new defaults
+every model; the main study of Section~\ref{sec:calibration} was run with a
+development version of 2.3.0 (commit \texttt{e29ded5}), and the comparison of the new defaults
 in Section~\ref{sec:roadmap} with the engine of 2.2.0.
 
 \section*{Acknowledgments}

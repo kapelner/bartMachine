@@ -1,5 +1,50 @@
 # What was run
 
+## R's names, 2026-12-23
+
+`scripts/dev/run test-lang go` (a copy of the tree of branch `lang-parity`, Go 1.26.8, g++ 15 with OpenMP): **ok**, 36 s for the tests with the examples, and the program of
+`skills/bartmachine/references/recipes_go.md` ran to its end. The tests of the sections below ran with it, under the new names. New:
+
+- predictions for test data with their errors: a regression and both classes, of one class only, an unknown class, the errors of R's summary to 1e-12 (which are of the
+  sampler's own sums), and the three multiclass methods with `==`;
+- the draws of the noise's standard deviation (`sd_draws` of `bindings/reference/extended/heteroskedastic.txt`, `==`) and the refusal for the other models;
+- the plots of convergence, all and by name, of a regression, a classification and a loaded model; partial dependence with and without the figure;
+- the plot of the homoskedasticity check is that of the residuals tested, in sample and out of fold, against the fitted values and the response.
+
+`go vet .` and `go vet -tags vignette .`: clean, so the vignette's test compiles with the new names.
+
+Not run: the vignette, the build tag `bart_system`, `go test -race`. Known: `docs/vignette.md` and `vignette_test.go` have one block (the prediction from a CSV file) in
+different places and some different line numbers of R's vignette, since before this change.
+
+## Models with additions to the sampler, causal forests, the checks of the noise and R's summary as numbers, 2026-12-22
+
+`scripts/dev/test_lang.sh go` (a copy of the tree of branch `lang-parity`, Go 1.26.8, g++ 15 with OpenMP): **ok**, and the program of
+`skills/bartmachine/references/recipes_go.md` ran to its end, on 2026-12-23. New tests:
+
+- `extended_test.go`: every number of `bindings/reference/extended` with `==`, its files byte for byte and its texts: a linear part, random intercepts, censored,
+  interval and ordinal responses (both links), heteroskedastic noise, causal forests with estimated and given scores; refusals; stopping.
+- `checks_test.go`: `bindings/reference/checks`: the three checks of the assumptions (1 and 3 threads, in-sample and out-of-fold residuals), the numbers of
+  `summary()`, `glance`, `tidy`, `augment` of a causal model, and what a verbose fit of the extended models prints; with `==`, but the statistics and
+  p-values of R's own `shapiro.test()` and `t.test()` (1e-9); the texts include those of an interval response, the cloglog link and
+  the options with a message, and nothing is printed without verbose. Also the normality check of a regression with additions to the sampler (its residuals to 1e-12), the plots of
+  the normality and homoskedasticity checks (on, off, of out-of-fold residuals, against the response),
+  `tidy` of a causal forest that leaves flagged units out, and the importance, the partial dependence and the permutation test (1 and 2 threads) of the three
+  multiclass methods with their plots, of a fitted and of a loaded model.
+
+Not run again: the vignette, and the build tag `bart_system`.
+
+## Messages, cross-validation as in R, the searches, and what else came with them, 2026-12-22
+
+`scripts/dev/run test-lang go` (a copy of the tree, Go 1.26.8, g++ 15 with OpenMP): **ok**, the examples included, and then the program of
+`skills/bartmachine/references/recipes_go.md`, which ran to its end. `go vet -tags vignette .`: clean, so the vignette's test compiles; it was not run.
+
+- `tuning_test.go` compares every line of `bindings/reference/studies` with `==` (the scaled weights to 1e-10, the texts exactly): the errors of
+  `KFoldCv`, `BartMachineCV` on a grid and by the three searches, `BartMachineMulticlassCV`, `VarSelectionByPermuteCv` (with 2 threads for the classification, as its
+  result depends on the number of threads, in R too), the counts and shares by trees, the split probabilities and concentrations, the convergence of
+  the three multiclass methods; what `Options.Verbose` prints and warns, and that nothing is printed without it; refusals; stopping by the progress
+  function.
+- Not run: the build tag `bart_system`; of the models built on the fits, only the warning of a causal model.
+
 ## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
 
 Same machine and versions (Go 1.26.8, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOFLAGS=-p=1`, cgo with g++ 15.2.0 and OpenMP), against the engine of
@@ -14,22 +59,22 @@ this tree at commit a170e8b (branch v2.3.0), copied again by `python3 go/vendor_
 New tests:
 
 - `nodes_test.go`, every number compared with `==` (NaN with NaN), against `bindings/reference`:
-  - `TestConvergenceDiagnosticsAreThoseOfR`: `Model.ConvergenceDiagnostics` of both reference fits with R's defaults gives every result of
+  - `TestConvergenceDiagnosticsAreThoseOfR`: `Model.BartMachineConvergenceDiagnostics` of both reference fits with R's defaults gives every result of
     `convergence_fit_values.txt` and its `Text` (and `String`) the text of `convergence_fit.txt`, and `Converged` false; regression also the rows 5,
     1, 60, 22, 37 with other thresholds and `MaxRowsShown = 1`, and the fit of 3 chains, `Thin = 2`, `DispersedStarts` at 7 rows; `model.bart`
     loaded with `NumRows = 0`; refusals (a row beyond the data, `GewekeFrac1 = 0.6`, `RhatThreshold = 0.99`, f(x) without the training data) and
     `ErrClosed` after `Close`.
   - `TestNodesAndModelMatrixAreThoseOfR` against `nodes/{regression,classification}.txt` (the reference fits with `KeepLeafYAvg`): `OLSResiduals`,
-    `ModelMatrix` (names and numbers; with the model's options its first column is x1), `ProjectionWeights` at the first 9 rows and those rows among
-    the training rows' weights, `SameLeaf` summed over the training rows and for samples 1 and 2, `Leaves` against `SameLeaf` everywhere,
-    `NodeTable` of samples 0 and 39 (all 13 columns) and without the training data, a model from bytes (records, leaf values, no `y_avg`, the same
-    weights), refusals; regression also `PermuteColumnsWithStop(x2, 19, 0.2)` with 1 and 3 threads; `PermutationStopAfter` (NaN, 0, 0.05 of 99,
+    `DummifyData` (names and numbers; with the model's options its first column is x1), `GetProjectionWeights` at the first 9 rows and those rows among
+    the training rows' weights, `NodePredictionTrainingDataIndices` summed over the training rows and for samples 1 and 2, `Leaves` against `NodePredictionTrainingDataIndices` everywhere,
+    `ExtractRawNodeData` of samples 0 and 39 (all 13 columns) and without the training data, a model from bytes (records, leaf values, no `y_avg`, the same
+    weights), refusals; regression also `CovImportanceTest(x2, 19, 0.2)` with 1 and 3 threads; `PermutationStopAfter` (NaN, 0, 0.05 of 99,
     refusing 1.5).
   - `TestLinearityTestIsThatOfR`: `LinearityTest` of `end_time` of `wrappers/data.csv` with `stopAlpha = 0.2` against `nodes/linearity.txt`
     (residuals, fit, the 7 fits done, p-value) with 1 and 4 threads. The test now calls the engine's `bart_linearity_test` (sign flips of the
     residuals, not permutations), and the reference was regenerated with it.
-- `example_test.go`: three new examples of the guide, `ExampleModel_ConvergenceDiagnostics` (R's printed diagnostics), `ExampleLinearityTest` (the
-  early stop and the linearity test) and `ExampleModel_NodeTable` (node table, projection weights, model matrix).
+- `example_test.go`: three new examples of the guide, `ExampleModel_BartMachineConvergenceDiagnostics` (R's printed diagnostics), `ExampleLinearityTest` (the
+  early stop and the linearity test) and `ExampleModel_ExtractRawNodeData` (node table, projection weights, model matrix).
 
 Not run this time: `go test -race`, the vendoring check with a second module, the vignette test.
 
@@ -50,19 +95,19 @@ New and changed tests:
 - `reference_test.go`: `TestReference` has a `fitted` subtest (1 and 4 threads, the bytes of `model.bart`, `MarshalBinaryVersion(1)` equal to
   `model_v1.bart`) and a `loaded` one per reference model; `options.txt` is read as it is (now with `sparse` and `sample_k`).
 - `wrappers_test.go` (5 tests) against `bindings/reference/wrappers`: each of the five kinds fitted gives the bytes of `<kind>.bart` (causal,
-  competing risks and recurrent also with 4 threads, whose predictions equal the file too); each file read with `LoadAny` gives every number of
+  competing risks and recurrent also with 4 threads, whose predictions equal the file too); each file read with `BartMachineLoad` gives every number of
   `<kind>_predictions.txt` with `slices.Equal` (`strconv.ParseFloat` reads `inf`) and marshals to the same bytes; roles, columns, features,
   summary, fit results; every method after `Close` (`ErrClosed`); `model_v1.bart` of both reference models loaded and compared, written again as
-  version 2 and with `SaveVersion(path, 1)` as version 1; `LoadAny` of plain files; refusals (another kind's method, a missing value without
+  version 2 and with `SaveVersion(path, 1)` as version 1; `BartMachineLoad` of plain files; refusals (another kind's method, a missing value without
   `UseMissingData`, a bad coverage, `NumTrees = 0`, survival with code 2, competing risks without it, wrong lengths, a treatment that is not 0/1,
   added weights without `CovPriorVec`, the wrong columns, an event not in the model); stopping a fit by its progress function; options that reach
   the engine.
 - `multiclass_test.go` (3 tests) against `bindings/reference/multiclass`: each method fitted with 1 and 4 threads gives the bytes of
-  `<method>.bart` and the `fit.*` numbers (and `Errors` the same Brier score); `FitClasses` of three labels gives the default method's file; each
+  `<method>.bart` and the `fit.*` numbers (and `Errors` the same Brier score); `BartMachineClasses` of three labels gives the default method's file; each
   file loaded gives `probabilities.mean`, `probabilities.draws` and `credible_intervals` exactly, labels, class order, reference class, covariances
   (probit), and `ErrClosed` after `Close`; refusals and stopping.
 - `bartmachine_test.go`: the option test sets `SampleK = Bool(true)` and `Sparse` to the opposite of the default.
-- `example_test.go`: four new examples of the guide (`ExampleFitCausal`, `ExampleFitSurvival`, `ExampleFitHurdle`, `ExampleFitMulticlass`); the
+- `example_test.go`: four new examples of the guide (`ExampleBartMachineCausal`, `ExampleBartMachineSurvival`, `ExampleBartMachineHurdle`, `ExampleBartMachineMulticlass`); the
   older examples' output is now that of the 2.3.0 defaults, and their comments say what it shows (R-hat stays above 1.05 also with the longer run;
   with 39 permutations no rule chooses a feature).
 

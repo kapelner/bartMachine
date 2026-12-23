@@ -43,7 +43,7 @@ def method_options(method):
 
 
 def fit(method, num_threads=1, **extra):
-    return bartmachine.fit_multiclass(X, Y, method=method, num_threads=num_threads, **method_options(method), **COMMON, **extra)
+    return bartmachine.bart_machine_multiclass(X, Y, multiclass_method=method, num_threads=num_threads, **method_options(method), **COMMON, **extra)
 
 
 def expected(method):
@@ -71,12 +71,12 @@ def test_fitting_gives_the_bytes_and_the_fit_results_of_the_reference(method, tm
         results = model.fit_results()
         for name in ("p_hat_train", "counts", "misclassified", "brier", "log_loss"):
             assert results[name].ravel(order="F").tolist() == want[f"fit.{name}"], name
-    model.save(tmp_path / "m.bart")
+    model.bart_machine_save(tmp_path / "m.bart")
     assert (tmp_path / "m.bart").read_bytes() == (FOLDER / f"{method}.bart").read_bytes()
 
 
 def test_loading_gives_every_number_of_the_reference(method):
-    model = bartmachine.load(FOLDER / f"{method}.bart")
+    model = bartmachine.bart_machine_load(FOLDER / f"{method}.bart")
     assert isinstance(model, bartmachine.MulticlassModel)
     assert model.method == method and model.kind == f"multiclass_{method}"
     assert model.classes == sorted(set(Y))
@@ -84,8 +84,8 @@ def test_loading_gives_every_number_of_the_reference(method):
     want = expected(method)
     for threads in (1, 4):
         assert model.predict(first(), num_threads=threads).ravel(order="F").tolist() == want["probabilities.mean"]
-        assert model.posterior(first(), num_threads=threads).ravel(order="F").tolist() == want["probabilities.draws"]
-        assert model.credible_intervals(first(), conf_level=0.95, num_threads=threads).ravel(order="F").tolist() == want["credible_intervals"]
+        assert model.bart_machine_get_posterior(first(), num_threads=threads).ravel(order="F").tolist() == want["probabilities.draws"]
+        assert model.calc_credible_intervals(first(), conf_level=0.95, num_threads=threads).ravel(order="F").tolist() == want["credible_intervals"]
 
 
 def test_the_summary_is_rs(method):
@@ -96,7 +96,7 @@ def test_the_summary_is_rs(method):
     model = fit(method)
     assert masked(model.summary()) == masked((FOLDER / f"summary_{method}_fit.txt").read_text())
     assert str(model) == model.summary()
-    assert bartmachine.load(FOLDER / f"{method}.bart").summary() == (FOLDER / f"summary_{method}_loaded.txt").read_text()
+    assert bartmachine.bart_machine_load(FOLDER / f"{method}.bart").summary() == (FOLDER / f"summary_{method}_loaded.txt").read_text()
 
 
 def test_what_a_model_holds(method):
@@ -115,39 +115,45 @@ def test_what_a_model_holds(method):
     assert set(labels) <= set(model.classes)
     errors = model.errors(Y[:10], model.predict(first()))
     assert errors["counts"].shape == (3, 3) and errors["counts"].sum() == 10
+    known, results = model.bart_predict_for_test_data(X, Y), model.fit_results()
+    assert list(known) == ["y_hat", "p_hat", "counts", "misclassified", "brier", "log_loss"] and np.array_equal(known["p_hat"], model.predict(X))
+    assert known["y_hat"].tolist() == model.predict_class(X).tolist() and np.array_equal(known["counts"], results["counts"])
+    assert all(np.allclose(known[name], results[name], rtol=1e-12, atol=0) for name in ("misclassified", "brier", "log_loss"))
+    with pytest.raises(ValueError, match="levels the model was not trained on: nope"):
+        model.bart_predict_for_test_data(first(1), ["nope"])
     copy = pickle.loads(pickle.dumps(model))
     assert copy.to_bytes() == model.to_bytes() and copy.classes == model.classes
     assert "classes" in repr(model)
 
 
 def test_fit_makes_a_multiclass_model_for_three_classes():
-    model = bartmachine.fit(X, Y, num_threads=1, **COMMON)
+    model = bartmachine.bart_machine(X, Y, num_threads=1, **COMMON)
     assert isinstance(model, bartmachine.MulticlassModel) and model.method == "probit_independent"
     assert model.to_bytes() == (FOLDER / "probit_independent.bart").read_bytes()
-    numbers = bartmachine.fit(X, [{"hi": 3, "lo": 1, "mid": 2}[v] for v in Y], classification=True, num_threads=1, **{**COMMON, "num_samples": 20})
+    numbers = bartmachine.bart_machine(X, [{"hi": 3, "lo": 1, "mid": 2}[v] for v in Y], classification=True, num_threads=1, **{**COMMON, "num_samples": 20})
     assert numbers.classes == [1, 2, 3]
-    assert isinstance(bartmachine.fit(X, np.arange(len(Y), dtype=float), num_threads=1, num_samples=20, num_trees=5), bartmachine.BartMachine)
+    assert isinstance(bartmachine.bart_machine(X, np.arange(len(Y), dtype=float), num_threads=1, num_samples=20, num_trees=5), bartmachine.BartMachine)
 
 
 def test_refusals():
     with pytest.raises(ValueError, match="at least 3"):
-        bartmachine.fit_multiclass(X, ["a", "b"] * (len(Y) // 2))
+        bartmachine.bart_machine_multiclass(X, ["a", "b"] * (len(Y) // 2))
     with pytest.raises(ValueError, match="not a class"):
-        bartmachine.fit_multiclass(X, Y, method="sequential", class_order=["lo", "nope"])
+        bartmachine.bart_machine_multiclass(X, Y, multiclass_method="sequential", class_order=["lo", "nope"])
     with pytest.raises(ValueError, match="class_order is only"):
-        bartmachine.fit_multiclass(X, Y, class_order=["lo", "mid", "hi"], **COMMON, num_threads=1)
+        bartmachine.bart_machine_multiclass(X, Y, class_order=["lo", "mid", "hi"], **COMMON, num_threads=1)
     with pytest.raises(ValueError, match="method"):
-        bartmachine.fit_multiclass(X, Y, method="softmax")
+        bartmachine.bart_machine_multiclass(X, Y, multiclass_method="softmax")
     with pytest.raises(TypeError, match="three or more"):
-        bartmachine.fit(X, np.arange(len(Y), dtype=float), method="probit")
+        bartmachine.bart_machine(X, np.arange(len(Y), dtype=float), multiclass_method="probit")
     with pytest.raises(ValueError, match="missing"):
-        bartmachine.fit_multiclass(dict(X, x1=[np.nan] + X["x1"][1:]), Y, **COMMON, num_threads=1)
+        bartmachine.bart_machine_multiclass(dict(X, x1=[np.nan] + X["x1"][1:]), Y, **COMMON, num_threads=1)
     with pytest.raises(ValueError, match="multiclass"):
-        bartmachine.CausalModel.load(FOLDER / "probit.bart")
+        bartmachine.CausalModel.from_bytes((FOLDER / "probit.bart").read_bytes())
     with pytest.raises(ValueError):
-        bartmachine.MulticlassModel.load(REFERENCE / "regression" / "model.bart")
+        bartmachine.MulticlassModel.from_bytes((REFERENCE / "regression" / "model.bart").read_bytes())
     with pytest.raises(ValueError, match="labels"):
-        bartmachine.load(FOLDER / "probit.bart", classes=["a", "b"])
+        bartmachine.bart_machine_load(FOLDER / "probit.bart", classes=["a", "b"])
 
 
 def test_progress_and_stopping():

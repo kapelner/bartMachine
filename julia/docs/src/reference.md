@@ -5,19 +5,21 @@
 ```@docs
 BartMachine
 BartModel
+bart_machine
 fit
 default_options
 predict
-predict_classes
-summary_text
+predict_class
+summary
 num_rows
 replicates
-fit_array
-average_prediction
-posterior
-credible_intervals
-prediction_intervals
-partial_dependence
+bart_machine_arr
+predict_bart_machine_arr
+bart_machine_get_posterior
+bart_predict_for_test_data
+calc_credible_intervals
+calc_prediction_intervals
+pd_plot
 ```
 
 ## What is in a model
@@ -31,12 +33,14 @@ num_samples
 num_features
 feature_names
 training_columns
-sigsqs
-split_counts
-inclusion_proportions
+get_sigsqs
+get_var_counts_over_chain
+get_var_props_over_chain
+split_probabilities
+split_concentrations
 interaction_counts
 convergence
-convergence_diagnostics
+bart_machine_convergence_diagnostics
 ConvergenceDiagnostics
 tree_shapes
 num_iterations
@@ -52,48 +56,92 @@ engine_version
 
 ```@docs
 BartWrapperModel
-fit_causal
-fit_survival
-fit_competing_risks
-fit_recurrent
-fit_hurdle
+bart_machine_causal
+bart_machine_survival
+bart_machine_competing_risks
+bart_machine_recurrent
+bart_machine_hurdle
 default_wrapper_options
-model_summary
 fit_results
-causal_effects
-event_curves
-hazard_ratio
-recurrent_events
-hurdle_predictions
+bart_machine_hazard_ratio
 roles
 use_missing_data
 event_level
 kind
 kind_of
-load_model
+bart_machine_save
+bart_machine_load
+```
+
+## Models whose sampler does more than the trees
+
+```@docs
+BartExtendedModel
+bart_machine_extended
+bart_machine_ordinal
+extended_predictions
+bart_machine_get_sd_posterior
+class_probabilities
+get_linear_part
+get_cutpoints
+bart_machine_aft_survival
+tree_model
+linear_covariates
+random_intercepts
+is_censored
+is_heteroskedastic
+```
+
+## Bayesian causal forests
+
+```@docs
+BartBcfModel
+bart_machine_bcf
+bcf_effects
+default_bcf_options
+num_effect_trees
+estimated_propensity
 ```
 
 ## Three or more classes
 
 ```@docs
 BartMulticlassModel
+bart_machine_multiclass
 default_multiclass_options
 multiclass_method
 class_order
 reference_class
-class_probabilities
 classification_errors
 covariances
+```
+
+## The assumptions about the noise
+
+```@docs
+check_assumption_homoskedasticity
+check_assumption_independence
+check_assumption_error_normality
+```
+
+## The numbers of R's `summary()`, and the generics of broom
+
+```@docs
+summary_values
+tidy
+glance
+augment
+bart_machine_build_info
 ```
 
 ## The nodes of the trees
 
 ```@docs
-node_table
+extract_raw_node_data
 leaves
-same_leaf
-projection_weights
-model_matrix
+node_prediction_training_data_indices
+get_projection_weights
+dummify_data
 ```
 
 ## Sums and means as R computes them
@@ -107,14 +155,16 @@ regression_errors
 ## Many models
 
 ```@docs
-cross_validate
-permutation_test
+k_fold_cv
+bart_machine_cv
+cov_importance_test
 permutation_stop_after
 linearity_test
 ols_residuals
-select_variables
-replicate_inclusion
-replicate_interactions
+var_selection_by_permute
+var_selection_by_permute_cv
+investigate_var_importance
+interaction_investigator
 rmse_by_num_trees
 ```
 
@@ -137,14 +187,10 @@ shapiro_wilk
 plot_residuals_qq
 plot_residuals
 plot_y_vs_yhat
-plot_sigsqs
-plot_acceptance
-plot_tree_num_nodes
-plot_tree_depths
+plot_convergence_diagnostics
 plot_sigsq_histogram
 plot_var_importance
 plot_interactions
-plot_partial_dependence
 plot_rmse_by_num_trees
 plot_permutation_test
 plot_variable_selection

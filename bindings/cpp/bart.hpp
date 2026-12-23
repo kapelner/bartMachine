@@ -68,6 +68,36 @@ struct ConvergenceOptions {
   double rhat_threshold = 1.01, geweke_frac1 = 0.1, geweke_frac2 = 0.5, geweke_z_threshold = 1.96;
 };
 
+// The tests of the assumptions about the noise (R's check_assumption_homoskedasticity(), check_assumption_independence() and
+// check_assumption_error_normality()), in the order in which the results list them
+enum class AssumptionTest {
+  breusch_pagan = 0, white = 1, bart = 2,  // constant variance
+  ljung_box = 3, durbin_watson = 4, bart_order = 5, groups = 6, bart_groups = 7, morans_i = 8, bart_coordinates = 9,  // independence
+  shapiro_wilk = 10, t_test_mean_zero = 11  // normality, and a mean of zero
+};
+// R's name of a test ("breusch_pagan", ...), and of the structure a test of independence needs ("order", "groups" or "coordinates"; "" for the others)
+const char* assumption_test_name(AssumptionTest test);
+const char* assumption_test_structure(AssumptionTest test);
+
+struct HomoskedasticityOptions {
+  std::vector<AssumptionTest> tests;  // empty: all three
+  int num_folds = 0;                  // 0: in-sample residuals (R's residuals = "in_sample"); else those of so many folds ("out_of_fold", R's k_folds 5)
+  int num_permutations = 50, num_trees = 20;  // of the test "bart"
+  bool has_seed = false;              // of the folds and the test "bart"
+  std::int32_t seed = 0;
+};
+struct IndependenceOptions {
+  std::vector<double> order;        // one per training row, or empty: the rows are sorted by it, ties as they are
+  std::vector<std::int32_t> group;  // 0, ..., num_groups - 1 per training row, or empty; the numbers follow the sorted levels, as R's factor()
+  std::vector<double> coordinates;  // num_rows x num_coordinates, column-major, or empty
+  int num_coordinates = 0;
+  std::vector<AssumptionTest> tests;  // empty: every one that the structures given allow
+  int max_lag = 0;                    // 0: the smaller of 10 and a fifth of the number of rows
+  int k_neighbors = 8, num_permutations = 199, bart_permutations = 39, num_trees = 20;
+  bool has_seed = false;
+  std::int32_t seed = 0;
+};
+
 // A column of the data that a model was built with
 struct TrainingColumn {
   std::string name;
@@ -142,6 +172,14 @@ class BartModel {
   void acceptance_record(double* shares) const;
 
   void split_counts(int* counts) const;        // num_samples x num_features
+  // The same or, with count_trees, the number of trees that split on each feature: R's get_var_counts_over_chain(type = "trees")
+  void inclusion_counts(bool count_trees, int* counts) const;
+  // R's get_var_props_over_chain(): the share of every feature among the splits (count_trees: among the uses by trees) of all samples; num_features
+  std::vector<double> inclusion_shares(bool count_trees) const;
+  // With the sparse prior, in the program that built the model (else empty): the posterior means of the split probabilities (num_features; R's
+  // fit$split_probs), and the draws of the concentration of their Dirichlet distribution, (num_iterations + 1) x num_chains (R's fit$split_concentrations)
+  const std::vector<double>& split_probabilities() const;
+  const std::vector<double>& split_concentrations() const;
   void interaction_counts(int* counts) const;  // num_features x num_features, upper triangle
   // of sigma^2 or, for classification, of the number of leaves
   Convergence convergence() const;
@@ -149,7 +187,17 @@ class BartModel {
   // model's levels coded 1 and 0 (R's y_levels; none: "1" and "0"); prob_rule: R's prob_rule_class, for the confusion matrix. A model
   // fitted in this program keeps what R prints about its training data and build; a loaded one, as in R, does not.
   std::string summary(const std::string& version, const std::vector<std::string>& labels = {}, double prob_rule = 0.5) const;
+  // The numbers of the list that R's summary() returns, by its names (bart.h, bart_summary_values(), lists them); glance() takes its row from them
+  Results summary_values(double prob_rule = 0.5) const;
   int num_rows() const;  // of the training data; 0 for a loaded model
+
+  // The assumptions about the noise, of a regression fitted in this program, which knows its response and in-sample fit (bart.h lists the results).
+  // R's check_assumption_homoskedasticity(); training: the table the model was fitted to
+  Results check_homoskedasticity(const Table& training, const HomoskedasticityOptions& options, int num_threads, const ShareDone& progress = nullptr) const;
+  // R's check_assumption_independence()
+  Results check_independence(const IndependenceOptions& options, int num_threads, const ShareDone& progress = nullptr) const;
+  // R's check_assumption_error_normality(); as there, also of a model with additions to the sampler (ExtendedModel::trees()), whose residuals are those of the whole model
+  Results check_error_normality() const;
   // R's bart_machine_convergence_diagnostics(): R-hat, bulk and tail ESS and the Geweke z-scores of sigma^2 (regression), k (if sampled), the
   // number of leaves and f(x) at rows of the training data, with the flags, as named arrays (bart.h, bart_convergence_diagnostics(), lists
   // them). training: the training data (only their rows to check are used), needed when rows are to be checked; nullptr if none are.
@@ -167,8 +215,14 @@ class BartModel {
   void same_leaf(const Table& training, const Table* new_data, unsigned char* same) const;
   // R's get_projection_weights() (without regression_kludge): new_data num_rows x training num_rows
   void projection_weights(const Table& training, const Table* new_data, int num_threads, double* weights) const;
+  // The same with regression_kludge = TRUE: times the slope of the least-squares line of the predictions at new_data on the weights' averages of y,
+  // the response of the training data (regression only; NaN if these averages do not vary)
+  void scaled_projection_weights(const Table& training, const double* y, const Table* new_data, int num_threads, double* weights) const;
   // R's extract_raw_node_data(g = sample + 1) as a table (NodeTable); training may be null (no numbers of records, no posterior moments)
   NodeTable node_table(const Table* training, int sample) const;
+
+  // R's warning when new data have features that the training data did not (extra columns, or levels of a factor), which predictions ignore; "": none
+  std::string new_data_warning(const Table& data) const;
 
  private:
   friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built
@@ -232,6 +286,10 @@ std::vector<double> rmse_by_num_trees(const Table& data, const double* y, const 
 // count; with skip_nan, NaN entries left out (none left: NaN). R's averages bit for bit (the engine's, declared in bart_summaries.h).
 std::vector<double> reduce_matrix(const double* x, int n, int m, bool of_rows, bool mean, bool skip_nan);
 
+// The posterior mean, standard deviation and central interval of each row of an n x num_draws matrix of draws, as R's summaries of effects (tidy() of a
+// causal model at another conf_level): n x 4, the columns mean, sd, lower, upper
+std::vector<double> summarize_draws(const double* draws, int n, int num_draws, double conf_level);
+
 // R's in-sample errors of a model (summary(), the engine's regression_errors / classification_errors) bit for bit.
 // Regression: {L1, L2, rmse, pseudo R^2} of the predictions for y.
 std::vector<double> regression_error_values(const double* y, const double* prediction, int n);
@@ -254,6 +312,76 @@ struct SelectedVariables {
 };
 SelectedVariables select_variables(const Table& data, const double* y, const FitOptions& options, int num_replicates, int num_permutations,
                                    int num_trees, double alpha, int num_threads, const ShareDone& progress = nullptr);
+
+// ---- Added in 2.3.0: R's messages and warnings, cross-validation as in R, the search for hyperparameters ----
+
+// What bartMachine(verbose = TRUE) prints before the sampler starts, line for line. target_level: of classification, the name of the level coded 1;
+// integer_response: the response was given as whole numbers of the language's integer type.
+std::string fit_messages(const Table& data, const FitOptions& options, const std::string& target_level = "1", bool integer_response = false);
+// How this library was built (R's bart_machine_build_info()), a line "name=value" each: compiler, openmp (true or false), kernels (the vectorized version of the
+// inner loops in use on this processor), fast_math (always false: results would differ)
+std::string build_info();
+// R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
+std::string permutations_warning(int num_permutations, double alpha);
+
+// What cross-validation of a classification model minimizes (R's loss_function); regression always takes the RMSE
+enum class CvLoss { brier = 0, log = 1, misclassification = 2 };
+
+// R's k_fold_cv() at every point of a grid (P in all): the out-of-fold predictions and their errors. As there, a fold's model of a regression has one
+// chain unless options.num_chains says otherwise, and the folds follow from the seed. The results: folds (n; from 1), y_hat (n x P; for
+// classification, probabilities), the hyperparameters k, nu, q, alpha, num_trees (P each), and by point
+//   regression      L1_err, L2_err, rmse, PseudoRsq
+//   classification  confusion_matrix (3 x 3P, the points' matrices side by side: actual classes in rows, predicted in columns, the class coded 1 first,
+//                   and the shares of errors in the margins, rounded to 3 decimals as in R), misclassification_error (rounded likewise), brier_score, log_loss
+// and oos_error (P), the error that loss names, and best, the point (from 0) with the smallest (the first of ties; NaN if none is defined).
+Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                  CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress = nullptr);
+
+enum class CvSearch { grid = 0, random = 1, halving = 2, bayesopt = 3 };
+
+// The arguments of R's bartMachineCV() besides those of the model. An empty vector is R's default: num_trees 50 and 200; k 2, 3, 5 for regression and
+// 0.5, 1, 2 for classification, or only 2 if k is drawn; (nu, q) (3, 0.9), (3, 0.99), (10, 0.75) for regression; alpha and num_cuts those of the options.
+struct CvOptions {
+  std::vector<int> num_trees_cvs;
+  std::vector<double> k_cvs, nu_cvs, q_cvs, alpha_cvs;  // nu_cvs and q_cvs are pairs (nu_q_cvs), for regression only
+  std::vector<int> num_cuts_cvs;                        // 0: the values of the data
+  std::vector<int> folds;                               // 1, ..., num_folds for every row; empty: at random
+  int num_folds = 5;                                    // k_folds
+  CvSearch search = CvSearch::grid;                     // but for the grid, the values above are the ends of the ranges
+  int search_budget = 0;                                // the work, in settings; 0: the size of the grid
+  CvLoss loss = CvLoss::brier;
+  double prob_rule = 0.5;                               // for the misclassification loss
+  double cv_chain_share = 1;
+  bool share_models = true;
+};
+
+// The settings tried, in the order of their errors, the chosen one first (R's cv_stats): k, nu, q, num_trees, oos_error, percent_diff ("% diff with
+// lowest"), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains the error is from; 1 for a grid). folds (n). With a search
+// also its trials in their order (R's cv_trials): trial_k, trial_nu, trial_q, trial_alpha, trial_num_trees, trial_share, trial_oos_error, trial_round,
+// trial_num_cuts.
+struct CvModel;
+CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress = nullptr);
+struct CvModel {
+  BartModel model;   // of all rows with the chosen setting: R's bartMachineCV()
+  FitOptions options;  // the ones it was built with
+  Results stats;
+};
+// What bartMachineCV(verbose = TRUE) prints of the settings: before it tries them, and of the chosen one
+std::string cv_try_messages(const FitOptions& options, const CvOptions& cv);
+std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const Results& stats);
+
+// R's var_selection_by_permute_cv(): the rule of select_variables whose selected features predict best out of fold, and what it selects from all rows.
+// Results: folds (n), error_by_method (num_folds x 3: the squared errors or numbers misclassified of the local, global max and global SE rule),
+// best_method (0, 1 or 2), important_vars_cv (the features it selects, numbers from 0, in the order of their names; may be empty), and of the selection
+// on all rows inclusion (num_features) and chosen (num_features x 3, 1 or 0). The selecting models have the settings of R's: one chain for regression,
+// at most 250 iterations of burn-in, at least 100 samples, no sparse prior.
+struct SelectionCvOptions {
+  std::vector<int> folds;
+  int num_folds = 5, num_replicates = 5, num_permutations = 100, num_trees = 20, num_trees_final = 50;
+  double alpha = 0.05, prob_rule = 0.5;
+};
+Results select_variables_cv(const Table& data, const double* y, const FitOptions& options, const SelectionCvOptions& selection, int num_threads,
+                            const ShareDone& progress = nullptr);
 
 }  // namespace bart
 

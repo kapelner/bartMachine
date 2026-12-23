@@ -138,6 +138,7 @@ type Response struct {
 	y              []float64
 	classification bool
 	other, target  string
+	labels         []string // of a classification, also with err
 	err            error
 }
 
@@ -149,7 +150,7 @@ func Values(y []float64) Response { return Response{y: y} }
 func Classes(labels []string) Response {
 	different := slices.Compact(slices.Sorted(slices.Values(labels)))
 	if len(different) != 2 {
-		return Response{err: invalid("classification needs two classes, and the response has %d", len(different))}
+		return Response{labels: labels, err: invalid("classification needs two classes, and the response has %d", len(different))}
 	}
 	return classes(labels, different[0], different[1])
 }
@@ -163,7 +164,7 @@ func ClassesOf(labels []string, target string) Response {
 	case target == r.other:
 		return classes(labels, r.target, r.other)
 	}
-	return Response{err: invalid("no row has the class %q", target)}
+	return Response{labels: labels, err: invalid("no row has the class %q", target)}
 }
 
 func classes(labels []string, other, target string) Response {
@@ -173,5 +174,5 @@ func classes(labels []string, other, target string) Response {
 			y[i] = 1
 		}
 	}
-	return Response{y: y, classification: true, other: other, target: target}
+	return Response{y: y, classification: true, other: other, target: target, labels: labels}
 }

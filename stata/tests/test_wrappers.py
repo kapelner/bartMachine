@@ -23,7 +23,7 @@ def stata_options(path, extra_line=None):
         if note:
             if extra_line is None or extra_line not in note:
                 continue
-            words.append(f"timepoints({value})")
+            words.append(f"num_time_points({value})")
             continue
         name, kind = stata_name[python]
         if kind == "flag":
@@ -53,7 +53,7 @@ FITS = {
 
 
 def shown(stata, model):
-    """The summary that the ado files show after a fit or bartmachine_use, without the line breaks around it"""
+    """The summary that the ado files show after a fit or bart_machine_load, without the line breaks around it"""
     return stata.ok("summary", model=model, probrule="0.5").shown.strip("\n")
 
 
@@ -73,7 +73,7 @@ def test_a_fit_gives_the_bytes_of_the_reference_and_predict_its_numbers(stata, k
     options = stata_options(WRAPPERS / "options.txt", "survival" if kind in ("survival", "competing_risks") else None)
     result = stata.ok(command, indepvars="x1 x2 g", factorvars="g", options=options, m_results="__res", **roles)
     assert result.macros["kind"] == kind and int(result.macros["n"]) == 80
-    # what the output of the fit, and of bartmachine_use, ends with: R's print(model)
+    # what the output of the fit, and of bart_machine_load, ends with: R's print(model)
     assert shown(stata, "bartmachine") == (WRAPPERS / f"summary_{kind}_fit.txt").read_text(encoding="utf-8").rstrip("\n")
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     assert (tmp_path / "m.bart").read_bytes() == (WRAPPERS / f"{kind}.bart").read_bytes()
@@ -108,11 +108,11 @@ def test_the_estimates_of_a_causal_model_and_the_grid_of_a_survival_model(stata)
 def test_errors_of_the_models_built_on_the_fits(stata):
     stata.set_data(wrapper_data())
     common = dict(indepvars="x1 x2 g", factorvars="g", m_results="__res")
-    assert "bartmachine_competing_risks" in stata.call("survival", depvar="time", secondvar="cause", options="trees(5) nolog", **common).error
+    assert "bart_machine_competing_risks" in stata.call("survival", depvar="time", secondvar="cause", options="num_trees(5) nolog", **common).error
     assert stata.call("causal", depvar="y", secondvar="treatment", options="propensity(x1) nopropensity nolog", **common).rc == 198
-    assert stata.call("hurdle", depvar="y_hurdle", secondvar="", options="timepoints(4)", **common).rc == 198
-    assert stata.call("causal", depvar="y", secondvar="treatment", options="overlaprule(max) trees(5) nolog", **common).rc == 198
-    stata.ok("hurdle", depvar="y_hurdle", secondvar="", options="trees(5) samples(20) burnin(10) nolog", **common)
+    assert stata.call("hurdle", depvar="y_hurdle", secondvar="", options="num_time_points(4)", **common).rc == 198
+    assert stata.call("causal", depvar="y", secondvar="treatment", options="overlap_rule(max) num_trees(5) nolog", **common).rc == 198
+    stata.ok("hurdle", depvar="y_hurdle", secondvar="", options="num_trees(5) num_samples(20) num_burn_in(10) nolog", **common)
     assert stata.call("importance", model="bartmachine", options="").rc == 198  # a command of the plain models
     assert stata.call("predict", model="bartmachine", newvars="a", options="rmst").rc == 198
     assert stata.call("predict", model="bartmachine", newvars="a b", options="mean").rc == 103
@@ -139,12 +139,12 @@ def multiclass_notes():
 def test_three_classes_give_the_bytes_of_the_reference(stata, method, tmp_path):
     columns, labels, codes = multiclass_data()
     stata.set_data(columns, labels)
-    options = stata_options(MULTICLASS / "options.txt") + f" classification method({method})"
+    options = stata_options(MULTICLASS / "options.txt") + f" classification multiclass_method({method})"
     note = multiclass_notes().get(method)
     if note:
         name, _, value = note.partition(" ")
         numbers = " ".join(str(int(codes[label.strip()])) for label in value.split(","))
-        options += f" {name.replace('_', '')}({numbers})"
+        options += f" {name}({numbers})"
     result = stata.ok("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options=options)
     assert result.macros["num_classes"] == "3" and result.macros["method"] == method and result.macros["classes"] == "hi lo mid"
     mask = lambda text: re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)  # noqa: E731
@@ -158,7 +158,7 @@ def test_three_classes_give_the_bytes_of_the_reference(stata, method, tmp_path):
     stata.ok("predict", model="bartmachine", newvars="c", options="class")
     assert set(stata.column("c")[:10]) <= {1.0, 2.0, 3.0}
     assert stata.call("predict", model="bartmachine", newvars="p1x p2x", options="pr").rc == 102
-    # bartmachine_use gives the model back, with its classes
+    # bart_machine_load gives the model back, with its classes
     stata.ok("use", file=str(tmp_path / "m.bart"), options="name(again)", m_results="__res")
     assert stata.state.locals["bm_kind"] == "multiclass"
     assert shown(stata, "again") == (MULTICLASS / f"summary_{method}_loaded.txt").read_text(encoding="utf-8").rstrip("\n")

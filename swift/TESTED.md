@@ -1,6 +1,6 @@
 # What was tested
 
-Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing here was run on an Apple platform**: no macOS, iOS, Xcode.
+Last run: 2026-12-23 (the versions below are those of the runs of 2026-12-19; the engine is 2.3.0 now), on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing here was run on an Apple platform**: no macOS, iOS, Xcode.
 
 | | Version |
 |---|---|
@@ -9,6 +9,32 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing
 | Tests | XCTest of that toolchain |
 
 ## Run, and passed
+
+**R's names (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
+(branch `lang-parity`), `scripts/dev/run test-lang swift`: `swift test`, with the engine compiled by the package (one thread): **69 tests, 0 failures**.
+New: `pdPlot` with its figure, `bartPredictForTestData` of a regression, two classes and three (errors equal to those of R's summary of the training rows),
+`plotConvergenceDiagnostics` with its argument `plots`, also of a loaded model, `bartMachineGetSdPosterior` against `sd_draws`, the plot of
+`checkAssumptionHomoskedasticity` with the residuals that were tested, in-sample and out-of-fold. The 16 blocks of
+`skills/bartmachine/references/recipes_swift.md` ran. The code of the guide typechecks, but the guide and the vignette were not run again, and docc was not run.
+The paragraphs below name the functions as they were called on their days.
+
+**The parity round, second part (2026-12-22).** Against the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/test_lang.sh swift`: `swift test`, with the engine compiled by the package (one thread): all tests passed. New since the first part: `ExtendedTests`, every number of `bindings/reference/extended`
+with `==` and its files byte for byte (linear part, random intercepts, censored, interval, ordinal with both links, heteroskedastic, causal forests with
+estimated and given scores), and `ChecksTests`, `bindings/reference/checks`: the three checks of the assumptions (1 and 3 threads, in-sample and out-of-fold
+residuals), the numbers of `summary()`, `glance`, `tidy`, `augment` of a causal model, and the messages of the extended models; with `==`, but the
+statistics and p-values of R's own `shapiro.test()` and `t.test()` (1e-9). The recipes of `skills/bartmachine/references/recipes_swift.md` ran. The guide and the
+vignette were not run again.
+
+**The parity round (2026-12-22).** With the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/run test-lang swift`: `swift test`, with the engine compiled by the package (one thread): **55 tests, 0 failures**. New, `StudiesTests`: every number of
+`bindings/reference/studies` with `==` (`scaled_weights` to 1e-10) and every text of its `messages.txt`: `k_fold_cv()`, `bartMachineCV()` with a grid and
+the three searches, `var_selection_by_permute_cv()`, the counts and shares of trees, the split probabilities and concentrations, the multiclass
+cross-validation and convergence diagnostics; verbose on and off; refusals; stopping a `fitCv` through the progress function. The 14 blocks of
+`skills/bartmachine/references/recipes_swift.md` ran. The guide's 23 blocks ran with the
+machine's library (one more: `fitCv`), and its outputs are what they printed. `docc convert --warnings-as-errors` found no problem in what is new; it named
+two stale links to `permutationTest`, a parameter without documentation (all three corrected, docc not run again since) and a link in the summary of the
+vignette, which is left. The vignette was not run again.
 
 **The wiring round (2026-12-22).** With an engine vendored from HEAD (a170e8b) and built with CMake: `swift test`: **50 tests, 0 failures**. New,
 `NodesTests` and `ConvergenceTests`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them (with

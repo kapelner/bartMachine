@@ -1,0 +1,429 @@
+package io.github.kapelner.bartmachine;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * A model whose sampler does more than the trees, as R's {@code bartMachine()} with {@code linear_covariates}, {@code random_intercepts},
+ * {@code censored} or {@code y_upper}, {@code heteroskedastic}, or an ordered factor of three or more levels as the response: see
+ * {@link ExtendedOptions}. It can be used by several threads at once; {@link #close()} frees its memory, as for {@link BartModel}.
+ *
+ * <p>Results are {@link Results}, named arrays that are listed in {@code bindings/c/bart.h} at {@code bart_extended_predict()} and the functions after
+ * it. The model is saved as version 3 of the model file, which R reads.
+ */
+public final class ExtendedModel implements SavedModel {
+    private final ModelHandle handle;
+    private final ModelKind kind;
+    private final boolean classification;
+    private final boolean censored;
+    private final boolean heteroskedastic;
+    private final int numDraws;
+    private final List<String> labels;
+    private final List<String> linearCovariates;
+    private final String randomIntercepts;
+    private final List<String> groups;
+
+    /** Takes over the engine's model. */
+    private ExtendedModel(MemorySegment model) {
+        handle = new ModelHandle(model, Native.EXTENDED_FREE);
+        kind = ModelKind.of(Native.get(() -> (int) Native.EXTENDED_KIND.invokeExact(model)));
+        classification = Native.get(() -> (int) Native.EXTENDED_IS_CLASSIFICATION.invokeExact(model)) != 0;
+        censored = Native.get(() -> (int) Native.EXTENDED_IS_CENSORED.invokeExact(model)) != 0;
+        heteroskedastic = Native.get(() -> (int) Native.EXTENDED_IS_HETEROSKEDASTIC.invokeExact(model)) != 0;
+        numDraws = Native.get(() -> (int) Native.EXTENDED_NUM_SAMPLES.invokeExact(model));
+        labels = texts(Native.get(() -> (int) Native.EXTENDED_NUM_LABELS.invokeExact(model)),
+                i -> Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_LABEL.invokeExact(model, i))));
+        linearCovariates = texts(Native.get(() -> (int) Native.EXTENDED_NUM_LINEAR_COVARIATES.invokeExact(model)),
+                i -> Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_LINEAR_COVARIATE.invokeExact(model, i))));
+        randomIntercepts = Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_RANDOM_INTERCEPTS.invokeExact(model)));
+        groups = texts(Native.get(() -> (int) Native.EXTENDED_NUM_GROUPS.invokeExact(model)),
+                i -> Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_GROUP.invokeExact(model, i))));
+    }
+
+    static List<String> texts(int count, java.util.function.IntFunction<String> text) {
+        return java.util.stream.IntStream.range(0, count).mapToObj(text).toList();
+    }
+
+    /** {@link Bart#bartMachineExtended}. */
+    static ExtendedModel fit(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run) {
+        MemorySegment[] model = new MemorySegment[1];
+        Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment e = extendedOptions.forCall(response.isClassification() ? null : response.values(), data.rows(), arena);
+            MemorySegment names = MemorySegment.NULL;
+            if (response.isClassification()) {
+                names = labelNames(List.of(response.classLabels().positive(), response.classLabels().negative()), arena);
+            }
+            MemorySegment given = names;
+            printFitMessages(table, o, e, 0, response.isClassification() ? response.classLabels().positive() : null, run, arena);
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_EXTENDED.invokeExact(table, y, given, o, e, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+            model[0] = out.get(ADDRESS, 0);
+        });
+        return new ExtendedModel(model[0]);
+    }
+
+    /** {@link Bart#bartMachineOrdinal}. */
+    static ExtendedModel fitOrdinal(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            RunOptions run) {
+        if (response.length != data.rows()) {
+            throw new IllegalArgumentException("the response has " + response.length + " values, the data " + data.rows() + " rows");
+        }
+        int[] level = new int[response.length];
+        for (int i = 0; i < level.length; i++) {
+            level[i] = labels.indexOf(response[i]);
+            if (level[i] < 0) {
+                throw new IllegalArgumentException("\"" + response[i] + "\" is not one of the labels");
+            }
+        }
+        MemorySegment[] model = new MemorySegment[1];
+        data.use((table, arena) -> {
+            MemorySegment o = options.forCall(data, false, arena);
+            MemorySegment e = extendedOptions.forCall(null, data.rows(), arena);
+            MemorySegment codes = arena.allocateFrom(JAVA_INT, level);
+            MemorySegment names = labelNames(labels, arena);
+            printFitMessages(table, o, e, 1, null, run, arena);
+            Native.ProgressCall progress = Native.ProgressCall.of(run);
+            MemorySegment stub = Native.ProgressCall.stub(progress, arena);
+            MemorySegment out = arena.allocate(ADDRESS);
+            int count = labels.size();
+            Native.call(() -> (int) Native.FIT_ORDINAL.invokeExact(table, codes, names, count, o, e, run.numThreads(), stub, MemorySegment.NULL, out),
+                    progress);
+            model[0] = out.get(ADDRESS, 0);
+        });
+        return new ExtendedModel(model[0]);
+    }
+
+    private static void printFitMessages(MemorySegment table, MemorySegment options, MemorySegment extendedOptions, int ordinal, String target,
+            RunOptions run, Arena arena) {
+        if (run.verbose()) {
+            MemorySegment level = target == null ? MemorySegment.NULL : arena.allocateFrom(target);
+            Native.message((buffer, size) ->
+                    (int) Native.EXTENDED_FIT_MESSAGES.invokeExact(table, options, extendedOptions, ordinal, level, 0, buffer, size));
+        }
+    }
+
+    private static MemorySegment labelNames(List<String> labels, Arena arena) {
+        MemorySegment names = arena.allocate(ADDRESS, Math.max(1, labels.size()));
+        for (int i = 0; i < labels.size(); i++) {
+            names.setAtIndex(ADDRESS, i, arena.allocateFrom(labels.get(i)));
+        }
+        return names;
+    }
+
+    /**
+     * Reads a model from the bytes that {@link #toBytes()} gives.
+     *
+     * @param bytes the content of a model file
+     * @return the model
+     */
+    public static ExtendedModel fromBytes(byte[] bytes) {
+        return new ExtendedModel(ModelHandle.deserialize(bytes, Native.EXTENDED_DESERIALIZE));
+    }
+
+    /**
+     * Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.
+     *
+     * @param file the file
+     * @throws IOException if the file cannot be written
+     */
+    @Override
+    public void bartMachineSave(Path file) throws IOException {
+        Files.write(file, toBytes());
+    }
+
+    /**
+     * The content of the file that {@link #bartMachineSave(Path)} writes.
+     *
+     * @return the bytes
+     */
+    @Override
+    public byte[] toBytes() {
+        return handle.serialize(Native.EXTENDED_SERIALIZE);
+    }
+
+    /**
+     * Which kind of model it is, the first that applies of ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+     *
+     * @return the kind
+     */
+    @Override
+    public ModelKind kind() {
+        return kind;
+    }
+
+    /**
+     * Whether the model is one of two classes.
+     *
+     * @return false for regression and ordinal models
+     */
+    public boolean isClassification() {
+        return classification;
+    }
+
+    /**
+     * Whether responses were censored.
+     *
+     * @return yes or no
+     */
+    public boolean isCensored() {
+        return censored;
+    }
+
+    /**
+     * Whether the standard deviation of the noise depends on the predictors.
+     *
+     * @return yes or no
+     */
+    public boolean isHeteroskedastic() {
+        return heteroskedastic;
+    }
+
+    /**
+     * The number of posterior draws.
+     *
+     * @return the number of draws
+     */
+    public int numDraws() {
+        return numDraws;
+    }
+
+    /**
+     * The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first.
+     *
+     * @return the labels; none for regression
+     */
+    public List<String> labels() {
+        return labels;
+    }
+
+    /**
+     * The covariates that enter linearly.
+     *
+     * @return their names, in the order of the columns of {@code beta} of {@link #getLinearPart()}
+     */
+    public List<String> linearCovariates() {
+        return linearCovariates;
+    }
+
+    /**
+     * The column whose levels have random intercepts.
+     *
+     * @return its name, or null
+     */
+    public String randomIntercepts() {
+        return randomIntercepts;
+    }
+
+    /**
+     * The groups of the random intercepts.
+     *
+     * @return the levels, in the order of the columns of {@code random_intercepts} of {@link #getLinearPart()}
+     */
+    public List<String> groups() {
+        return groups;
+    }
+
+    /**
+     * Predictions at rows of data. A group that the training data did not have has the intercept 0 and the variance of the intercepts as further noise.
+     *
+     * @param data new data with every column of the training data
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param keepDraws whether to return the draws too
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return {@code mean} (the response, the probability of the positive class, or the latent mean of an ordinal model), {@code lower} and {@code upper}
+     *     (its credible interval); regression: {@code prediction_lower}, {@code prediction_upper} (the interval of a new response) and {@code sd_mean} (the
+     *     standard deviation of the noise); ordinal: {@code class_probs} (rows x labels) and {@code class} (the place of the most probable label in
+     *     {@link #labels()}, from 0). With {@code keepDraws} also {@code draws} (rows x draws), {@code sd_draws}, {@code class_draws} (rows x (draws *
+     *     labels), label after label)
+     */
+    public Results predict(DataTable data, double confLevel, boolean keepDraws, RunOptions run) {
+        handle.warnOfNewData(data, run, Native.EXTENDED_NEW_DATA_WARNING);
+        int keep = keepDraws ? 1 : 0;
+        return handle.results(data, (model, table, out, arena) ->
+                (int) Native.EXTENDED_PREDICT.invokeExact(model, table, confLevel, keep, run.numThreads(), out));
+    }
+
+    /**
+     * R's {@code bart_machine_get_sd_posterior()} of a heteroskedastic model: every posterior draw of the standard deviation of the noise at every row.
+     * R returns their mean over the draws as {@code sd_hat} too: {@link Matrix#rowMeans()}.
+     *
+     * @param data new data
+     * @return a row per row of the data and a column per draw
+     */
+    public Matrix bartMachineGetSdPosterior(DataTable data) {
+        return bartMachineGetSdPosterior(data, RunOptions.defaults());
+    }
+
+    /**
+     * {@link #bartMachineGetSdPosterior(DataTable)} with a number of threads.
+     *
+     * @param data new data
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return a row per row of the data and a column per draw
+     */
+    public Matrix bartMachineGetSdPosterior(DataTable data, RunOptions run) {
+        if (!heteroskedastic) {
+            throw new IllegalStateException("This model was not built with heteroskedastic(true).");
+        }
+        return predict(data, 0.95, true, run).matrix("sd_draws");
+    }
+
+    /**
+     * The most probable label of every row, of an ordinal model.
+     *
+     * @param data new data
+     * @param run the number of threads and whether R's warning about new columns and levels is printed
+     * @return a label per row
+     */
+    public String[] predictClass(DataTable data, RunOptions run) {
+        if (kind != ModelKind.ORDINAL) {
+            throw new IllegalStateException("only an ordinal model gives the most probable label; for two classes compare the mean of predict() with a cutoff");
+        }
+        return Arrays.stream(predict(data, 0.95, false, run).get("class")).mapToObj(c -> labels.get((int) c)).toArray(String[]::new);
+    }
+
+    /**
+     * R's {@code get_linear_part()}: what the model has of {@code beta} (draws x linear covariates, per unit of each), {@code random_intercepts} (draws x
+     * groups) and {@code tau_sq} (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
+     *
+     * @return the draws
+     */
+    public Results getLinearPart() {
+        return handle.results((model, out, arena) -> (int) Native.EXTENDED_LINEAR_PART.invokeExact(model, out));
+    }
+
+    /**
+     * R's {@code get_cutpoints()} of an ordinal model.
+     *
+     * @return a row per draw and a column per cutpoint, one less than labels
+     */
+    public Matrix getCutpoints() {
+        return handle.results((model, out, arena) -> (int) Native.EXTENDED_CUTPOINTS.invokeExact(model, out)).matrix("cutpoints");
+    }
+
+    /**
+     * R's {@code bart_machine_aft_survival()}: survival curves of a censored model of a time or of its logarithm (an accelerated failure time model).
+     *
+     * @param data new data
+     * @param times increasing times
+     * @param logScale whether the response is the logarithm of the time
+     * @param rmstHorizon the end of the restricted mean survival time, or NaN for the last of the times
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param keepDraws whether to return the draws of the median and of the restricted mean too
+     * @param run the number of threads and whether R's warning about new columns and levels is printed
+     * @return the names of {@link WrapperModel#predictSurvival}: {@code survival_mean} (times x rows), {@code median_estimate}, {@code rmst_mean}, ...
+     */
+    public Results bartMachineAftSurvival(DataTable data, double[] times, boolean logScale, double rmstHorizon, double confLevel, boolean keepDraws, RunOptions run) {
+        handle.warnOfNewData(data, run, Native.EXTENDED_NEW_DATA_WARNING);
+        int log = logScale ? 1 : 0;
+        int keep = keepDraws ? 1 : 0;
+        return handle.results(data, (model, table, out, arena) -> {
+            MemorySegment at = arena.allocateFrom(JAVA_DOUBLE, times.length == 0 ? new double[1] : times);
+            return (int) Native.EXTENDED_AFT_SURVIVAL.invokeExact(model, table, at, times.length, log, rmstHorizon, confLevel, keep, run.numThreads(), out);
+        });
+    }
+
+    /**
+     * What only fitting gives (none after loading): {@code in_sample_mean}; ordinal also {@code class_probs}, {@code class} (from 0) and
+     * {@code misclassification_error}.
+     *
+     * @return the results, empty for a model that was loaded
+     */
+    public Results fitResults() {
+        return handle.results((model, out, arena) -> (int) Native.EXTENDED_FIT_RESULTS.invokeExact(model, out));
+    }
+
+    /**
+     * The trees as a model of its own, for what is asked about trees: features, split counts and inclusion proportions, tree shapes, the draws of sigma^2,
+     * the record of the sampler. Its predictions leave the other parts of this model out.
+     *
+     * @return the model, to be closed on its own
+     */
+    public BartModel trees() {
+        ClassLabels names = classification ? new ClassLabels(labels.get(1), labels.get(0)) : null;
+        return handle.use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.EXTENDED_TREES.invokeExact(model, out));
+                return BartModel.of(out.get(ADDRESS, 0), names);
+            }
+        });
+    }
+
+    /**
+     * The text R's {@code summary()} and {@code print()} show for the model, line for line. {@link #toString()} stays one line.
+     *
+     * @return the text, ending in a newline
+     */
+    public String summary() {
+        return handle.use(model -> Native.text((buffer, size) -> (int) Native.EXTENDED_SUMMARY.invokeExact(model, buffer, size)));
+    }
+
+    /**
+     * The list that R's {@code summary()} returns, unrounded. An ordinal model has {@code misclassification_error}, but no {@code rhat}.
+     *
+     * @return the numbers behind {@link #summary()}
+     */
+    public SummaryValues summaryValues() {
+        String predType = kind == ModelKind.ORDINAL ? "ordinal" : classification ? "classification" : "regression";
+        return SummaryValues.of(predType, handle.results((model, out, arena) -> (int) Native.EXTENDED_SUMMARY_VALUES.invokeExact(model, out)));
+    }
+
+    /**
+     * R's {@code generics::glance()}: the size, fit and convergence of the model in one row. ({@code tidy()} is that of the {@link #trees()}.)
+     *
+     * @return the row
+     */
+    public Glance glance() {
+        return summaryValues().glance();
+    }
+
+    /**
+     * R's {@code check_assumption_error_normality()}, as {@link BartModel#checkAssumptionErrorNormality}. Only for a regression that was fitted in this program.
+     *
+     * @return the tests, the residuals and the figure
+     */
+    public AssumptionChecks checkAssumptionErrorNormality() {
+        return checkAssumptionErrorNormality(true);
+    }
+
+    /**
+     * {@link #checkAssumptionErrorNormality()} with or without the plot.
+     *
+     * @param plot whether the result has the figure
+     * @return the tests and the residuals
+     */
+    public AssumptionChecks checkAssumptionErrorNormality(boolean plot) {
+        try (BartModel trees = trees()) {
+            return trees.checkAssumptionErrorNormality(plot);
+        }
+    }
+
+    /** Frees the model's memory, after the calls that still use it. Closing it again does nothing. */
+    @Override
+    public void close() {
+        handle.close();
+    }
+
+    @Override
+    public String toString() {
+        List<String> parts = new ArrayList<>(List.of(kind.label()));
+        if (!linearCovariates.isEmpty()) {
+            parts.add("linear covariates " + linearCovariates);
+        }
+        if (randomIntercepts != null) {
+            parts.add("random intercepts of " + randomIntercepts);
+        }
+        return "ExtendedModel[" + String.join(", ", parts) + ", " + numDraws + " draws]";
+    }
+}

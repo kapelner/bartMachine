@@ -2,14 +2,14 @@
 # servers build the library for every platform and make the package bartmachine_jll of it.
 #
 # Run with BinaryBuilder 0.6.6 on 2026-12-22 for x86_64-linux-gnu-cxx11, aarch64-apple-darwin and x86_64-w64-mingw32-cxx11 (README.md). Before the
-# pull request: put the hash of the released commit in place of the one below, which is a commit of the development of 2.3.0.
+# pull request: put the hash of the released commit below (a commit of 2.3.0's development); ready_releases.sh julia makes a copy that has it.
 using BinaryBuilder, Pkg
 
 name = "bartmachine"
 version = v"2.3.0"
 
 sources = [
-    GitSource("https://github.com/kapelner/bartMachine.git", "a83b20b559fee5a2ea1e068f0d97de26e9fce769"),
+    GitSource("https://github.com/kapelner/bartMachine.git", "4ab55c48713d932d0f9cc18e8640c1d465d2a8f8"),
     # dqrng 0.4.1, from CRAN's mirror on GitHub (CRAN moves a tarball to Archive/ at the next version, so neither of its URLs lasts). Only
     # xoshiro.h is used, which its authors dedicated to the public domain; the rest of dqrng is under the AGPL and is not copied
     GitSource("https://github.com/cran/dqrng.git", "f0c4a6e47712250375610caa3df50d3215588884"),
@@ -30,7 +30,7 @@ cmake --build build --parallel ${nproc} --target bart
 rm -f build/libbart.dll.a   # MinGW's import library, which the glob below would install beside the DLL
 install -Dvm 755 build/libbart.${dlext}* -t ${libdir}
 install -Dvm 644 bartMachine/bindings/c/bart.h -t ${includedir}
-install_license bartMachine/LICENSE
+install_license bartMachine/LICENSE bartMachine/bindings/LICENSES   # the latter: with those of the code of others in the library
 """
 
 # the C++ standard library is linked, so there is a build for each of its two string ABIs

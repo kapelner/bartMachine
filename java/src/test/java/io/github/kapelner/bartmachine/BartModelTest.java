@@ -101,7 +101,7 @@ class BartModelTest {
                 base.toBuilder().varianceEstimate(BartOptions.VarianceEstimate.VARIANCE).build(), base.toBuilder().sigSqEst(9).build(),
                 base.toBuilder().seed(3).build(), base.toBuilder().covPriorVec(1, 1, 50).build(),
                 base.toBuilder().interactionConstraints(List.of(List.of("x1"), List.of("x2", "group"))).build())) {
-            try (BartModel other = BartModel.fit(regression.data, regression.response, changed, RUN)) {
+            try (BartModel other = Bart.bartMachine(regression.data, regression.response, changed, RUN)) {
                 assertFalse(Arrays.equals(before, other.toBytes()));
             }
         }
@@ -110,14 +110,14 @@ class BartModelTest {
     @Test
     void constraintsHold() {
         BartOptions o = regression.options.toBuilder().interactionConstraints(List.of(List.of("x1"), List.of("group", "x2"))).build();
-        try (BartModel m = BartModel.fit(regression.data, regression.response, o, RUN)) {
+        try (BartModel m = Bart.bartMachine(regression.data, regression.response, o, RUN)) {
             int[][] pairs = m.interactionCounts();
             for (int j = 1; j < 5; j++) {
                 assertEquals(0, pairs[0][j]);
             }
             assertTrue(pairs[1][2] + pairs[1][3] + pairs[1][4] > 0);
         }
-        assertMessage("no column \"x9\"", assertThrows(IllegalArgumentException.class, () -> BartModel.fit(regression.data, regression.response,
+        assertMessage("no column \"x9\"", assertThrows(IllegalArgumentException.class, () -> Bart.bartMachine(regression.data, regression.response,
                 SMALL.toBuilder().interactionConstraints(List.of(List.of("x9"))).build(), RUN)));
     }
 
@@ -127,9 +127,9 @@ class BartModelTest {
         assertEquals(100, model.numDraws());
         assertFalse(model.isClassification());
         assertNull(model.classLabels());
-        double[] share = model.inclusionProportions();
+        double[] share = model.getVarPropsOverChain();
         assertEquals(1, Arrays.stream(share).sum(), 1e-12);
-        int[][] counts = model.splitCounts();
+        int[][] counts = model.getVarCountsOverChain();
         long first = 0;
         long total = 0;
         for (int[] draw : counts) {
@@ -143,13 +143,13 @@ class BartModelTest {
         Convergence c = model.convergence();
         assertTrue(c.rhat() > 0.9 && c.essBulk() > 0 && c.essTail() > 0, c.toString());
         assertTrue(classifier.convergence().essBulk() > 0);
-        assertMessage("no sigma^2", assertThrows(IllegalArgumentException.class, () -> classifier.sigsqs()));
+        assertMessage("no sigma^2", assertThrows(IllegalArgumentException.class, () -> classifier.getSigsqs()));
         assertEquals("BartModel[regression, 10 trees, 100 draws, 5 features]", model.toString());
     }
 
     @Test
     void intervalsAndDraws() {
-        Matrix draws = model.posterior(regression.data);
+        Matrix draws = model.bartMachineGetPosterior(regression.data);
         assertEquals(60, draws.rows());
         assertEquals(100, draws.columns());
         assertArrayEquals(model.predict(regression.data), draws.rowMeans(), 1e-12);
@@ -157,9 +157,9 @@ class BartModelTest {
         assertEquals(draws.get(3, 7), draws.column(7)[3]);
         assertEquals(draws.get(3, 7), draws.toArray()[3 + 60 * 7]);
         assertThrows(IndexOutOfBoundsException.class, () -> draws.get(60, 0));
-        Intervals narrow = model.credibleIntervals(regression.data, 0.95);
-        Intervals wide = model.predictionIntervals(regression.data, 0.95);
-        Intervals simulated = model.predictionIntervals(regression.data, 0.95, 2000, 1);
+        Intervals narrow = model.calcCredibleIntervals(regression.data, 0.95);
+        Intervals wide = model.calcPredictionIntervals(regression.data, 0.95);
+        Intervals simulated = model.calcPredictionIntervals(regression.data, 0.95, 2000, 1);
         double[] mean = model.predict(regression.data);
         for (int i = 0; i < 60; i++) {
             assertTrue(narrow.lower()[i] < mean[i] && mean[i] < narrow.upper()[i]);
@@ -169,14 +169,16 @@ class BartModelTest {
             assertEquals(wide.lower()[i], simulated.lower()[i], 0.5);
             assertEquals(wide.upper()[i], simulated.upper()[i], 0.5);
         }
-        assertMessage("conf_level", assertThrows(IllegalArgumentException.class, () -> model.credibleIntervals(regression.data, 2)));
-        assertThrows(IllegalArgumentException.class, () -> classifier.predictionIntervals(classification.data, 0.95));
+        assertMessage("conf_level", assertThrows(IllegalArgumentException.class, () -> model.calcCredibleIntervals(regression.data, 2)));
+        assertThrows(IllegalArgumentException.class, () -> classifier.calcPredictionIntervals(classification.data, 0.95));
     }
 
     @Test
     void partialDependence() {
         double[] values = {0.1, 0.5, 0.9};
-        Matrix pd = model.partialDependence(regression.data, "x1", values);
+        PartialDependence plotted = model.pdPlot(regression.data, "x1", values);
+        assertArrayEquals(values, plotted.values());
+        Matrix pd = plotted.averages();
         assertEquals(3, pd.rows());
         assertEquals(100, pd.columns());
         double[] x2 = regression.numbersOf("x2");
@@ -189,8 +191,8 @@ class BartModelTest {
         }
         assertArrayEquals(average, pd.rowMeans(), 1e-10);
         assertMessage("no feature \"group\"",
-                assertThrows(IllegalArgumentException.class, () -> model.partialDependence(regression.data, "group", values)));
-        assertThrows(IllegalArgumentException.class, () -> model.partialDependence(regression.data, "x1", new double[0]));
+                assertThrows(IllegalArgumentException.class, () -> model.pdPlot(regression.data, "group", values)));
+        assertThrows(IllegalArgumentException.class, () -> model.pdPlot(regression.data, "x1", new double[0]));
     }
 
     @Test
@@ -230,7 +232,7 @@ class BartModelTest {
     void classes() throws IOException {
         assertEquals(new ClassLabels("0", "1"), classifier.classLabels());
         double[] p = classifier.predict(classification.data);
-        String[] classes = classifier.classify(classification.data, 0.5);
+        String[] classes = classifier.predictClass(classification.data, 0.5);
         for (int i = 0; i < p.length; i++) {
             assertEquals(p[i] > 0.5 ? "1" : "0", classes[i]);
         }
@@ -252,14 +254,14 @@ class BartModelTest {
         assertMessage("two classes, not 1", assertThrows(IllegalArgumentException.class, () -> Response.classes(new int[] {1, 1})));
         assertMessage("not a class", assertThrows(IllegalArgumentException.class, () -> Response.classes(text, "maybe")));
         assertThrows(NullPointerException.class, () -> Response.classes(new String[] {"a", null, "b"}));
-        assertThrows(IllegalStateException.class, () -> model.classify(regression.data, 0.5));
+        assertThrows(IllegalStateException.class, () -> model.predictClass(regression.data, 0.5));
 
         // a file does not hold the names, and says so
         try (BartModel loaded = BartModel.fromBytes(classifier.toBytes())) {
             assertNull(loaded.classLabels());
-            assertMessage("withClassLabels", assertThrows(IllegalStateException.class, () -> loaded.classify(classification.data, 0.5)));
+            assertMessage("withClassLabels", assertThrows(IllegalStateException.class, () -> loaded.predictClass(classification.data, 0.5)));
             try (BartModel named = loaded.withClassLabels(classifier.classLabels())) {
-                assertArrayEquals(classes, named.classify(classification.data, 0.5));
+                assertArrayEquals(classes, named.predictClass(classification.data, 0.5));
             }
             assertArrayEquals(p, loaded.predict(classification.data));
         }
@@ -271,7 +273,7 @@ class BartModelTest {
         String emoji = "\ud83d\ude00";
         DataTable t = DataTable.builder().factor("f\u00fc", new String[] {emoji, "\uff5e", "z", "Z", "\u00e4", null, "10", "9"})
                 .numbers("x", Arrays.asList(1, 2.5, null, 4, 5, 6, 7, 8)).build();
-        try (BartModel m = BartModel.fit(t, Response.numeric(new double[] {1, 2, 3, 4, 5, 6, 7, 8}), SMALL.toBuilder().useMissingData(true).build(), RUN)) {
+        try (BartModel m = Bart.bartMachine(t, Response.numeric(new double[] {1, 2, 3, 4, 5, 6, 7, 8}), SMALL.toBuilder().useMissingData(true).build(), RUN)) {
             assertEquals(List.of("10", "9", "Z", "z", "\u00e4", "\uff5e", emoji), m.trainingColumns().get(0).levels());
             assertEquals("f\u00fc_" + emoji, m.featureNames().get(6 + (m.featureNames().get(0).equals("x") ? 1 : 0)));
         }
@@ -284,7 +286,7 @@ class BartModelTest {
         assertEquals(5, grid.at(2, SMALL).k());
         assertEquals(5, grid.at(2, SMALL).numTrees());
         assertEquals(50, grid.at(2, SMALL).numBurnIn());
-        CrossValidation cv = Bart.crossValidate(regression.data, regression.response, SMALL, grid, 4, RUN);
+        CrossValidation cv = Bart.kFoldCv(regression.data, regression.response, SMALL, grid, 4, RUN);
         assertEquals(60, cv.predictions().rows());
         assertEquals(4, cv.predictions().columns());
         assertEquals(Arrays.stream(cv.errors()).min().getAsDouble(), cv.errors()[cv.best()]);
@@ -293,25 +295,25 @@ class BartModelTest {
             sum += Math.pow(cv.predictions().get(i, 1) - regression.response.values()[i], 2);
         }
         assertEquals(Math.sqrt(sum / 60), cv.errors()[1], 1e-12);
-        CrossValidation again = Bart.crossValidate(regression.data, regression.response, SMALL, grid, 4, RunOptions.threads(1));
+        CrossValidation again = Bart.kFoldCv(regression.data, regression.response, SMALL, grid, 4, RunOptions.threads(1));
         assertArrayEquals(cv.predictions().toArray(), again.predictions().toArray());
 
         int[] folds = new int[60];
         for (int i = 0; i < 60; i++) {
             folds[i] = i % 3; // folds from 0
         }
-        CrossValidation given = Bart.crossValidate(classification.data, classification.response, classification.options,
+        CrossValidation given = Bart.kFoldCv(classification.data, classification.response, classification.options,
                 Grid.builder().q(0.9).nu(3).alpha(0.9, 0.95).build(), folds, RUN);
         assertTrue(given.errors()[0] < 0.5 && given.errors()[1] < 0.5);
         assertThrows(IllegalArgumentException.class,
-                () -> Bart.crossValidate(regression.data, regression.response, SMALL, grid, new int[] {1, 2}, RUN));
+                () -> Bart.kFoldCv(regression.data, regression.response, SMALL, grid, new int[] {1, 2}, RUN));
         int[] fromOne = new int[60];
         for (int i = 0; i < 60; i++) {
             fromOne[i] = -1 + i % 3; // -1 is no fold
         }
         assertThrows(IllegalArgumentException.class,
-                () -> Bart.crossValidate(regression.data, regression.response, SMALL, grid, fromOne, RUN));
-        assertThrows(IllegalArgumentException.class, () -> Bart.crossValidate(regression.data, regression.response, SMALL, grid, 1, RUN));
+                () -> Bart.kFoldCv(regression.data, regression.response, SMALL, grid, fromOne, RUN));
+        assertThrows(IllegalArgumentException.class, () -> Bart.kFoldCv(regression.data, regression.response, SMALL, grid, 1, RUN));
     }
 
     @Test
@@ -321,8 +323,8 @@ class BartModelTest {
         Grid two = Grid.concat(Grid.builder().nu(3).q(0.9).numTrees(5).build(), Grid.builder().nu(3).q(0.99).numTrees(5).build());
         assertEquals(2, two.size());
         assertEquals(0.99, two.at(1, SMALL).q());
-        CrossValidation a = Bart.crossValidate(regression.data, regression.response, SMALL, one, 4, RUN);
-        CrossValidation b = Bart.crossValidate(regression.data, regression.response, SMALL, two, 4, RUN);
+        CrossValidation a = Bart.kFoldCv(regression.data, regression.response, SMALL, one, 4, RUN);
+        CrossValidation b = Bart.kFoldCv(regression.data, regression.response, SMALL, two, 4, RUN);
         assertArrayEquals(a.predictions().toArray(), b.predictions().toArray());
         // pairs that no product of values has
         Grid pairs = Grid.concat(Grid.builder().nu(3).q(0.9).build(), Grid.builder().nu(10).q(0.75).build());
@@ -340,16 +342,16 @@ class BartModelTest {
 
     @Test
     void permutationTest() {
-        PermutationTest useful = Bart.permutationTest(regression.data, regression.response, SMALL, List.of("x1", "x2"), 19, RUN);
+        PermutationTest useful = Bart.covImportanceTest(regression.data, regression.response, SMALL, List.of("x1", "x2"), 19, RUN);
         assertEquals(1.0 / 20, useful.pValue(), 1e-12);
         assertEquals(19, useful.permutedFits().length);
         assertTrue(useful.fit() > 0.8);
         assertTrue(Arrays.stream(useful.permutedFits()).allMatch(f -> f < useful.fit()));
-        PermutationTest all = Bart.permutationTest(regression.data, regression.response, SMALL, List.of(), 4, RUN);
+        PermutationTest all = Bart.covImportanceTest(regression.data, regression.response, SMALL, List.of(), 4, RUN);
         assertEquals(0.2, all.pValue(), 1e-12);
         assertThrows(IllegalArgumentException.class,
-                () -> Bart.permutationTest(regression.data, regression.response, SMALL, List.of("x9"), 4, RUN));
-        assertThrows(IllegalArgumentException.class, () -> Bart.permutationTest(regression.data, regression.response, SMALL, List.of(), 0, RUN));
+                () -> Bart.covImportanceTest(regression.data, regression.response, SMALL, List.of("x9"), 4, RUN));
+        assertThrows(IllegalArgumentException.class, () -> Bart.covImportanceTest(regression.data, regression.response, SMALL, List.of(), 0, RUN));
     }
 
     @Test
@@ -364,34 +366,34 @@ class BartModelTest {
         // the procedure, not the prior, is tested: with the sparse prior (the default since 2.3.0) the inclusion proportions follow the prior's
         // concentration, so the test of the C interface turns it off too
         BartOptions plain = SMALL.toBuilder().sparse(false).build();
-        VariableSelection s = Bart.selectVariables(data, Response.numeric(y), plain, settings, RUN);
+        VariableSelection s = Bart.varSelectionByPermute(data, Response.numeric(y), plain, settings, RUN);
         assertEquals(List.of("noise", "signal"), s.featureNames());
         assertEquals(1, Arrays.stream(s.inclusion()).sum(), 1e-12);
         assertTrue(s.inclusion()[1] > s.inclusion()[0]);
         assertEquals(List.of("signal"), s.local(), s.toString());
         assertTrue(s.local().containsAll(s.globalMax()) && s.featureNames().containsAll(s.globalSe()));
-        VariableSelection again = Bart.selectVariables(data, Response.numeric(y), plain, settings, RUN);
+        VariableSelection again = Bart.varSelectionByPermute(data, Response.numeric(y), plain, settings, RUN);
         assertArrayEquals(s.inclusion(), again.inclusion());
         assertEquals(model.featureNames(),
-                Bart.selectVariables(regression.data, regression.response, SMALL, new SelectionOptions(1, 2, 5, 0.05), RUN).featureNames());
+                Bart.varSelectionByPermute(regression.data, regression.response, SMALL, new SelectionOptions(1, 2, 5, 0.05), RUN).featureNames());
         assertThrows(IllegalArgumentException.class,
-                () -> Bart.selectVariables(regression.data, regression.response, SMALL, new SelectionOptions(2, 19, 10, 2), RUN));
+                () -> Bart.varSelectionByPermute(regression.data, regression.response, SMALL, new SelectionOptions(2, 19, 10, 2), RUN));
     }
 
     @Test
     void wrongArguments() {
         assertMessage("num_trees",
-                assertThrows(IllegalArgumentException.class, () -> BartModel.fit(regression.data, regression.response, SMALL.toBuilder().numTrees(0).build())));
+                assertThrows(IllegalArgumentException.class, () -> Bart.bartMachine(regression.data, regression.response, SMALL.toBuilder().numTrees(0).build())));
         assertMessage("use_missing_data",
-                assertThrows(IllegalArgumentException.class, () -> BartModel.fit(classification.data, classification.response, SMALL)));
+                assertThrows(IllegalArgumentException.class, () -> Bart.bartMachine(classification.data, classification.response, SMALL)));
         assertMessage("without use_missing_data", assertThrows(IllegalArgumentException.class, () -> model.predict(classification.data)));
         assertMessage("3 values, the data 60 rows", assertThrows(IllegalArgumentException.class,
-                () -> BartModel.fit(regression.data, Response.numeric(new double[] {1, 2, 3}), SMALL)));
+                () -> Bart.bartMachine(regression.data, Response.numeric(new double[] {1, 2, 3}), SMALL)));
         assertMessage("missing or infinite", assertThrows(IllegalArgumentException.class,
-                () -> BartModel.fit(DataTable.ofRows(new double[][] {{1}, {2}}), Response.numeric(new double[] {1, Double.NaN}), SMALL)));
+                () -> Bart.bartMachine(DataTable.ofRows(new double[][] {{1}, {2}}), Response.numeric(new double[] {1, Double.NaN}), SMALL)));
         assertMessage("2 weights", assertThrows(IllegalArgumentException.class,
-                () -> BartModel.fit(regression.data, regression.response, SMALL.toBuilder().covPriorVec(1, 2).build())));
-        assertMessage("has no levels", assertThrows(IllegalArgumentException.class, () -> BartModel.fit(
+                () -> Bart.bartMachine(regression.data, regression.response, SMALL.toBuilder().covPriorVec(1, 2).build())));
+        assertMessage("has no levels", assertThrows(IllegalArgumentException.class, () -> Bart.bartMachine(
                 DataTable.builder().factor("f", new String[] {null, null}).build(), Response.numeric(new double[] {1, 2}), SMALL)));
         assertThrows(IllegalArgumentException.class, () -> RunOptions.threads(0));
         assertThrows(IllegalArgumentException.class, () -> model.predict(regression.data, 0));
@@ -408,30 +410,30 @@ class BartModelTest {
         byte[] bytes = model.toBytes();
         assertThrows(IllegalArgumentException.class, () -> BartModel.fromBytes(Arrays.copyOf(bytes, bytes.length - 1)));
         assertMessage("not a file of a bartMachine model", assertThrows(IllegalArgumentException.class, () -> BartModel.fromBytes(new byte[0])));
-        assertThrows(IOException.class, () -> BartModel.load(directory.resolve("none.bart")));
-        assertThrows(IOException.class, () -> model.save(directory.resolve("none").resolve("model.bart")));
+        assertThrows(IOException.class, () -> Bart.bartMachineLoad(directory.resolve("none.bart")));
+        assertThrows(IOException.class, () -> model.bartMachineSave(directory.resolve("none").resolve("model.bart")));
     }
 
     @Test
     void progressIsToldAndStops() {
         List<Double> shares = Collections.synchronizedList(new ArrayList<>());
         Thread caller = Thread.currentThread();
-        BartModel.fit(regression.data, regression.response, SMALL, RUN.withProgress(share -> {
+        Bart.bartMachine(regression.data, regression.response, SMALL, RUN.withProgress(share -> {
             assertSame(caller, Thread.currentThread());
             return shares.add(share);
         })).close();
         assertFalse(shares.isEmpty());
         assertTrue(shares.stream().allMatch(s -> s >= 0 && s <= 1));
         assertThrows(BartInterruptedException.class,
-                () -> BartModel.fit(regression.data, regression.response, longFit(), RUN.withProgress(share -> false)));
+                () -> Bart.bartMachine(regression.data, regression.response, longFit(), RUN.withProgress(share -> false)));
         // an exception does not end the JVM but comes out
         IllegalStateException mine = new IllegalStateException("mine");
-        assertSame(mine, assertThrows(IllegalStateException.class, () -> BartModel.fit(regression.data, regression.response, longFit(), RUN.withProgress(share -> {
+        assertSame(mine, assertThrows(IllegalStateException.class, () -> Bart.bartMachine(regression.data, regression.response, longFit(), RUN.withProgress(share -> {
             throw mine;
         }))));
         // the engine can be used from a progress function
-        BartModel.fit(regression.data, regression.response, SMALL, RUN.withProgress(share -> model.predict(regression.data).length == 60)).close();
-        assertThrows(BartInterruptedException.class, () -> Bart.crossValidate(regression.data, regression.response, SMALL,
+        Bart.bartMachine(regression.data, regression.response, SMALL, RUN.withProgress(share -> model.predict(regression.data).length == 60)).close();
+        assertThrows(BartInterruptedException.class, () -> Bart.kFoldCv(regression.data, regression.response, SMALL,
                 Grid.builder().k(1, 2, 3).build(), 5, RUN.withProgress(share -> false)));
     }
 
@@ -439,7 +441,7 @@ class BartModelTest {
     void interruptingTheThreadStopsAnyCall() throws Exception {
         Throwable[] thrown = new Throwable[2];
         Thread thread = new Thread(() -> {
-            thrown[0] = assertThrows(BartInterruptedException.class, () -> BartModel.fit(regression.data, regression.response, longFit(), RUN));
+            thrown[0] = assertThrows(BartInterruptedException.class, () -> Bart.bartMachine(regression.data, regression.response, longFit(), RUN));
             assertTrue(Thread.currentThread().isInterrupted());
             thrown[1] = assertThrows(BartInterruptedException.class, () -> model.predict(regression.data));
             Thread.interrupted();
@@ -456,7 +458,7 @@ class BartModelTest {
         assertTrue(thrown[0] != null && thrown[1] != null);
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
-        Future<BartModel> future = pool.submit(() -> BartModel.fit(regression.data, regression.response, longFit(), RUN));
+        Future<BartModel> future = pool.submit(() -> Bart.bartMachine(regression.data, regression.response, longFit(), RUN));
         Thread.sleep(200);
         assertTrue(future.cancel(true));
         pool.shutdown();
@@ -478,7 +480,7 @@ class BartModelTest {
         m.close();
         assertMessage("closed", assertThrows(IllegalStateException.class, () -> m.predict(regression.data)));
         assertThrows(IllegalStateException.class, m::toBytes);
-        assertThrows(IllegalStateException.class, m::sigsqs);
+        assertThrows(IllegalStateException.class, m::getSigsqs);
         assertEquals(100, m.numDraws());
     }
 
@@ -519,7 +521,7 @@ class BartModelTest {
         BartOptions o = SMALL.toBuilder().numTrees(50).numSamples(1000).numBurnIn(10).build();
         byte[] bytes;
         int copies;
-        try (BartModel m = BartModel.fit(DataTable.builder().numbers("x", x).build(), Response.numeric(x), o, RUN)) {
+        try (BartModel m = Bart.bartMachine(DataTable.builder().numbers("x", x).build(), Response.numeric(x), o, RUN)) {
             bytes = m.toBytes();
             copies = (int) (5_000_000_000L / m.toBytes(1).length); // a file of version 1 is about as large as the model in memory; version 2 is a third
         }

@@ -1,7 +1,7 @@
 package io.github.kapelner.bartmachine;
 
 /**
- * The settings of {@link BartModel#convergenceDiagnostics(DataTable, ConvergenceOptions, int)}, R's arguments of
+ * The settings of {@link BartModel#bartMachineConvergenceDiagnostics(DataTable, ConvergenceOptions, int)}, R's arguments of
  * {@code bart_machine_convergence_diagnostics()} and of its {@code print()}.
  *
  * @param numRows the number of evenly spaced training rows at which f(x) is checked (R's {@code num_rows}); 0 not to check f(x)

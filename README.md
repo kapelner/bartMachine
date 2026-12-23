@@ -79,9 +79,9 @@ The same model in four languages:
 
 ```python
 import bartmachine                                            # Python
-model = bartmachine.fit(X, y, seed=1, num_chains=4)
-model.prediction_intervals(X_new, conf_level=0.9)
-model.save("model.bart")
+model = bartmachine.bart_machine(X, y, seed=1, num_chains=4)
+model.calc_prediction_intervals(X_new, conf_level=0.9)
+model.bart_machine_save("model.bart")
 ```
 
 ```r
@@ -92,13 +92,14 @@ calc_prediction_intervals(model, X_new, conf_level = 0.9)
 
 ```julia
 using BartMachine                                             # Julia
-model = fit(BartModel, X, y; seed = 1, num_chains = 4)       # the same seed: the same model, bit for bit
-prediction_intervals(model, X_new; conf_level = 0.9)
+model = bart_machine(X, y; seed = 1, num_chains = 4)          # the same seed: the same model, bit for bit
+calc_prediction_intervals(model, X_new; conf_level = 0.9)
 ```
 
 ```go
-model, err := bartmachine.Load("model.bart")                  // Go
-intervals, err := model.PredictionIntervals(ctx, newData, 0.9)
+loaded, err := bartmachine.BartMachineLoad("model.bart")      // Go
+model := loaded.(*bartmachine.Model)
+intervals, err := model.CalcPredictionIntervals(ctx, newData, 0.9, 0)
 ```
 
 

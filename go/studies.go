@@ -50,73 +50,13 @@ type GridPoint struct {
 
 // Folds says which rows are left out together in a cross-validation.
 type Folds struct {
-	// Num folds of random rows, the same for the same seed
-	Num int
-	// Of is the fold of every row, 0, 1, ..., from 0 as Go indexes, instead of random ones
-	Of []int32
+	// KFolds folds of random rows, the same for the same seed (R's k_folds)
+	KFolds int
+	// FoldsVec is the fold of every row, 0, 1, ..., from 0 as Go indexes, instead of random ones (R's folds_vec)
+	FoldsVec []int32
 }
 
-// CrossValidate returns out-of-fold predictions: a row per row of x and a column per point of the grid. An empty grid is the model of opts only.
-func CrossValidate(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds) (*Matrix[float64], error) {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
-	if len(grid) == 0 {
-		grid = []GridPoint{{}}
-	}
-	if folds.Of != nil && len(folds.Of) != x.numRows {
-		return nil, invalid("there must be one fold per row")
-	}
-	var fold []int32 // C numbers the folds from 1
-	if folds.Of != nil {
-		fold = make([]int32, len(folds.Of))
-		for i, f := range folds.Of {
-			if f < 0 || f == math.MaxInt32 {
-				return nil, invalid("a fold must be from 0 to the number of folds - 1")
-			}
-			fold[i] = f + 1
-			folds.Num = max(folds.Num, int(fold[i]))
-		}
-	}
-	var out *Matrix[float64]
-	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
-		numFolds, err := int32Of("the number of folds", folds.Num)
-		if err != nil {
-			return err
-		}
-		or := func(value, otherwise float64) float64 {
-			if value == 0 {
-				return otherwise
-			}
-			return value
-		}
-		n := len(grid)
-		k, q, nu, alpha, numTrees := make([]float64, n), make([]float64, n), make([]float64, n), make([]float64, n), make([]int32, n)
-		for i, g := range grid {
-			k[i], q[i], nu[i], alpha[i] = or(g.K, opts.K), or(g.Q, opts.Q), or(g.Nu, opts.Nu), or(g.Alpha, opts.Alpha)
-			trees := g.NumTrees
-			if trees == 0 {
-				trees = opts.NumTrees
-			}
-			t, err := int32Of("NumTrees", trees)
-			if err != nil {
-				return err
-			}
-			numTrees[i] = int32(t)
-		}
-		c := &C.bart_grid{num_points: C.int32_t(n), k: s.numbers(k), q: s.numbers(q), nu: s.numbers(nu), alpha: s.numbers(alpha), num_trees: s.integers(numTrees)}
-		out = newMatrix[float64](x.numRows, n)
-		return s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_cross_validate(p.table, p.y, p.options, c, s.integers(fold), numFolds, p.numThreads, progress, user, s.numbers(out.Data))
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// A PermutationTest is the result of PermuteColumns.
+// A PermutationTest is the result of CovImportanceTest, or of CovImportanceTestMulticlass, whose fits are multiclass Brier scores.
 type PermutationTest struct {
 	// Fit of the model to its training data: the pseudo R^2, or the share of rows misclassified at the probability 1/2
 	Fit float64
@@ -126,41 +66,7 @@ type PermutationTest struct {
 	PValue float64
 }
 
-// PermuteColumns tests whether columns of x help to explain the response: their rows are permuted together, and the model fitted again, numPermutations
-// times. With no columns, the test is of all of them, by permuting the response.
-func PermuteColumns(ctx context.Context, x *Table, y Response, opts *Options, columns []string, numPermutations int) (*PermutationTest, error) {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
-	if numPermutations < 1 {
-		return nil, invalid("there must be at least one permutation")
-	}
-	test := new(PermutationTest)
-	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
-		positions, err := x.positions(columns)
-		if err != nil {
-			return err
-		}
-		permutations, err := int32Of("numPermutations", numPermutations)
-		if err != nil {
-			return err
-		}
-		test.PermutedFits = make([]float64, numPermutations)
-		result := make([]float64, 2)
-		err = s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_permutation_test(p.table, p.y, p.options, s.integers(positions), C.int32_t(len(positions)), permutations, p.numThreads,
-				progress, user, s.numbers(result[:1]), s.numbers(test.PermutedFits), s.numbers(result[1:]))
-		})
-		test.Fit, test.PValue = result[0], result[1]
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return test, nil
-}
-
-// Selection says how SelectVariables works. Start from DefaultSelection.
+// Selection says how VarSelectionByPermute works. Start from DefaultSelection.
 type Selection struct {
 	// NumReplicates models of the data give the average shares of the splits.
 	NumReplicates int
@@ -177,7 +83,7 @@ func DefaultSelection() Selection {
 	return Selection{NumReplicates: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
 }
 
-// SelectedVariables is the result of SelectVariables.
+// SelectedVariables is the result of VarSelectionByPermute.
 type SelectedVariables struct {
 	// Features are the names of the features, and Inclusion their average shares of the splits.
 	Features  []string
@@ -192,7 +98,7 @@ type SelectedVariables struct {
 	chosen                        *Matrix[int32]
 }
 
-// SelectVariables finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014).
+// VarSelectionByPermute finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014).
 //
 // The models always have uniform split probabilities, so opts.Sparse is ignored: the sparse prior piles the splits of every model, null ones
 // included, onto a few features, which raises the cutoffs until hardly anything is selected.
@@ -204,7 +110,7 @@ type SelectedVariables struct {
 // 40-65%, where the local rule found 60-90%. The error rates kept to selection.Alpha in every setting. This is a property of the procedures, not of
 // their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any false selection, which
 // costs power for weak effects, so the local rule is the one to use when weak effects matter.
-func SelectVariables(ctx context.Context, x *Table, y Response, opts *Options, selection Selection) (*SelectedVariables, error) {
+func VarSelectionByPermute(ctx context.Context, x *Table, y Response, opts *Options, selection Selection) (*SelectedVariables, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -224,6 +130,11 @@ func SelectVariables(ctx context.Context, x *Table, y Response, opts *Options, s
 		var sizes [3]C.int32_t
 		for i, size := range []int{selection.NumReplicates, selection.NumPermutations, selection.NumTrees} {
 			if sizes[i], err = int32Of("a number of the Selection", size); err != nil {
+				return err
+			}
+		}
+		if opts.Verbose {
+			if err := s.warn(permutationsWarning(sizes[1], selection.Alpha)); err != nil {
 				return err
 			}
 		}
@@ -298,17 +209,28 @@ func (r *ReplicateInclusion) MeanSD() (mean, sd []float64) {
 	return mean, sd
 }
 
-// InclusionOfReplicates returns the share of every feature among the splits (countTrees: among the trees that use it) in numReplicates models of the data,
-// as R's investigate_var_importance().
-func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates int, countTrees bool) (*ReplicateInclusion, error) {
+func withTrees(opts *Options, numTrees int) *Options {
+	o := *opts
+	o.NumTrees = numTrees
+	return &o
+}
+
+// InvestigateVarImportance returns the share of every feature among the splits (with CountTrees: among the uses by the trees) in numReplicates models of the data
+// with numTrees trees each, which take the place of opts.NumTrees, as R's investigate_var_importance(), whose defaults are 5 and 20.
+func InvestigateVarImportance(ctx context.Context, x *Table, y Response, opts *Options, numReplicates, numTrees int, countType CountType) (*ReplicateInclusion, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
 	if numReplicates < 1 {
 		return nil, invalid("there must be at least one model")
 	}
+	trees, err := countType.flag()
+	if err != nil {
+		return nil, err
+	}
+	opts = withTrees(opts, numTrees)
 	out := new(ReplicateInclusion)
-	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
+	err = problem(ctx, x, y, opts, func(s *session, p *data) error {
 		var err error
 		if out.Features, err = s.namesOfFeatures(p); err != nil {
 			return err
@@ -319,7 +241,7 @@ func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Opti
 		}
 		out.Shares = newMatrix[float64](numReplicates, len(out.Features))
 		return s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_replicate_inclusion(p.table, p.y, p.options, models, flag(countTrees), p.numThreads, progress, user, s.numbers(out.Shares.Data))
+			return C.bart_replicate_inclusion(p.table, p.y, p.options, models, trees, p.numThreads, progress, user, s.numbers(out.Shares.Data))
 		})
 	})
 	if err != nil {
@@ -336,14 +258,16 @@ type ReplicateInteractions struct {
 	Mean, SD      *Matrix[float64]
 }
 
-// InteractionsOfReplicates counts the interactions of pairs of features over numReplicates models of the data, as R's interaction_investigator().
-func InteractionsOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates int) (*ReplicateInteractions, error) {
+// InteractionInvestigator counts the interactions of pairs of features over numReplicates models of the data with numTrees trees each, which take the place
+// of opts.NumTrees, as R's interaction_investigator(), whose defaults are 5 and 20.
+func InteractionInvestigator(ctx context.Context, x *Table, y Response, opts *Options, numReplicates, numTrees int) (*ReplicateInteractions, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
 	if numReplicates < 1 {
 		return nil, invalid("there must be at least one model")
 	}
+	opts = withTrees(opts, numTrees)
 	out := &ReplicateInteractions{NumReplicates: numReplicates}
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
 		var err error
@@ -374,20 +298,20 @@ type RMSEByNumTrees struct {
 	RMSE *Matrix[float64]
 }
 
-// RMSEOfNumTrees returns the RMSE of models with each of treeCounts trees (regression): on the training data if holdoutShare is 0, else on that share of the
-// rows, held out at random, as R's rmse_by_num_trees().
-func RMSEOfNumTrees(ctx context.Context, x *Table, y Response, opts *Options, treeCounts []int, numReplicates int, holdoutShare float64) (*RMSEByNumTrees, error) {
+// RmseByNumTrees returns the RMSE of models with each of numTrees trees (regression): on the training data if holdoutShare is 0, else on that share of the
+// rows, held out at random, as R's rmse_by_num_trees(), whose defaults are 5, 10, 20, 30, 40, 50, 100, 150 and 200 trees, 4 replicates and the share 0.3.
+func RmseByNumTrees(ctx context.Context, x *Table, y Response, opts *Options, numTrees []int, numReplicates int, holdoutShare float64) (*RMSEByNumTrees, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
-	if numReplicates < 1 || len(treeCounts) == 0 {
+	if numReplicates < 1 || len(numTrees) == 0 {
 		return nil, invalid("there must be a number of trees and a replicate")
 	}
-	out := &RMSEByNumTrees{TreeCounts: treeCounts, InSample: holdoutShare == 0}
+	out := &RMSEByNumTrees{TreeCounts: numTrees, InSample: holdoutShare == 0}
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
-		sizes := make([]int32, len(treeCounts))
-		for i, trees := range treeCounts {
-			size, err := int32Of("treeCounts", trees)
+		sizes := make([]int32, len(numTrees))
+		for i, trees := range numTrees {
+			size, err := int32Of("numTrees", trees)
 			if err != nil {
 				return err
 			}

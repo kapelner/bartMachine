@@ -26,17 +26,23 @@
 // generator, whose response depends on x1 and x2 together, on x3 in a curve and on the region, and not on x4.
 //
 //   - A regression with intervals, and whether the sampler has converged: the package example; R's convergence diagnostics:
-//     [Model.ConvergenceDiagnostics].
+//     [Model.BartMachineConvergenceDiagnostics].
 //   - Classification: [ClassesOf].
 //   - Missing values: Options (MissingValues).
-//   - Which variables matter, and tests of them: [PermuteColumns], [SelectVariables]; the early stop and the linearity test: [LinearityTest].
-//   - The trees and their nodes, and the model matrix: [Model.NodeTable].
-//   - Cross-validation over a grid: [CrossValidate].
-//   - Partial dependence: [Model.PartialDependence].
-//   - Saving, and sharing models with other languages: [Model.Save].
-//   - Stopping and progress: Fit (Context), Options (Progress).
-//   - Causal effects, survival, competing risks, recurrent events and hurdle models: [FitCausal], [FitSurvival], [FitHurdle].
-//   - Three or more classes: [FitMulticlass].
+//   - Which variables matter, and tests of them: [CovImportanceTest], [VarSelectionByPermute]; the early stop and the linearity test: [LinearityTest].
+//   - The trees and their nodes, and the model matrix: [Model.ExtractRawNodeData].
+//   - Cross-validation over a grid: [KFoldCv]; tuning by it, on a grid or by a search: [BartMachineCV], [BartMachineMulticlassCV].
+//   - R's messages and warnings: Options (Verbose), [FitMessages].
+//   - The assumptions about the noise: [Model.CheckAssumptionHomoskedasticity], [Model.CheckAssumptionIndependence], [Model.CheckAssumptionErrorNormality].
+//   - A model as numbers: [Model.SummaryValues], [Model.Glance], [Model.Tidy]; the effects of a causal model: [WrapperModel.Tidy], [WrapperModel.Augment].
+//   - Partial dependence: [Model.PdPlot].
+//   - Saving, and sharing models with other languages: [Model.BartMachineSave].
+//   - Stopping and progress: BartMachine (Context), Options (Progress).
+//   - Causal effects, survival, competing risks, recurrent events and hurdle models: [BartMachineCausal], [BartMachineSurvival], [BartMachineHurdle].
+//   - A linear part, random intercepts, censored and ordinal responses, unequal noise: [BartMachineExtended], [BartMachineOrdinal].
+//   - Bayesian causal forests: [BartMachineBcf].
+//   - Three or more classes: [BartMachineMulticlass]; what the features do: [MulticlassModel.PdPlot], [MulticlassModel.InvestigateVarImportance],
+//     [CovImportanceTestMulticlass].
 //
 // # The vignette
 //
@@ -67,36 +73,36 @@
 //
 // # Saving
 //
-// [Model.Save] writes the engine's own format, which the packages for all languages read (R: bart_machine_import()). The file does not hold the
-// training data, the names of the two classes of a classification model (give them to [Model.SetClasses] after [Load]), nor the record of the
-// sampler, which PlotSigSqs and PlotAcceptance need. A Model is also an encoding.BinaryMarshaler.
+// [Model.BartMachineSave] writes the engine's own format, which the packages for all languages read (R: bart_machine_import()). The file does not hold the
+// training data, the names of the two classes of a classification model (give them to [Model.SetClasses] after [BartMachineLoad]), nor the record of the
+// sampler, which PlotConvergenceDiagnostics needs. A Model is also an encoding.BinaryMarshaler.
 //
-// [Model.Save] writes version 2 of the model file (compact trees); [Model.SaveVersion] with version 1 writes the layout of bartMachine 2.2, for
-// programs that read only that. [Load] reads both. [LoadAny] reads a model file of any kind, as [KindOfFile] tells it, and returns a *Model or a
+// [Model.BartMachineSave] writes version 2 of the model file (compact trees); [Model.SaveVersion] with version 1 writes the layout of bartMachine 2.2, for
+// programs that read only that. [BartMachineLoad] reads both; it reads a model file of any kind, as [KindOfFile] tells it, and returns a *Model or a
 // *WrapperModel.
 //
 // # Indexing
 //
 // Every index the package takes or returns counts from 0, as Go does: samples, trees, nodes (0 is the root), features, leaves, the folds of
-// [Folds], the rows and chains of [Model.ConvergenceDiagnostics], and record_time of the person-time records of [WrapperModel.FitResults] and
-// [WrapperModel.Recurrent] (the position in the grid of times). The depth of a node is a count, 0 at the root. R's printed text of the
+// [Folds], the rows and chains of [Model.BartMachineConvergenceDiagnostics], and record_time of the person-time records of [WrapperModel.FitResults] and
+// [WrapperModel.PredictRecurrent] (the position in the grid of times). The depth of a node is a count, 0 at the root. R's printed text of the
 // convergence diagnostics numbers rows from 1, as R does.
 //
 // # Models built on the fits
 //
 // The models of R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and
-// bart_machine_hurdle() are [FitCausal], [FitSurvival], [FitCompetingRisks], [FitRecurrent] and [FitHurdle]. Each takes the covariates as a
+// bart_machine_hurdle() are [BartMachineCausal], [BartMachineSurvival], [BartMachineCompetingRisks], [BartMachineRecurrent] and [BartMachineHurdle]. Each takes the covariates as a
 // [Table], its responses, the [Options] of every forest it builds and [WrapperOptions] for what is its own, and gives a [WrapperModel]. Its
-// results are [Results]: named arrays, column-major, with their dimensions, by R's names (Summary for what R's print() and $estimates show,
-// FitResults for what only fitting gives, CausalEffects, EventCurves, HazardRatio, Recurrent and Hurdle for predictions). A WrapperModel is saved as
+// results are [Results]: named arrays, column-major, with their dimensions, by R's names (SummaryValues for what R's print() and $estimates show,
+// FitResults for what only fitting gives, PredictCausal, PredictSurvival, BartMachineHazardRatio, PredictRecurrent and PredictHurdle for predictions). A WrapperModel is saved as
 // version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads.
 //
 // # Three or more classes
 //
-// [FitClasses] makes a classification [Model] of two class labels and a [MulticlassModel] of more, as R's bartMachine() does; [FitMulticlass]
+// [BartMachineClasses] makes a classification [Model] of two class labels and a [MulticlassModel] of more, as R's bartMachine() does; [BartMachineMulticlass]
 // takes [MulticlassOptions]: the method (the multinomial probit with independent utilities by default, as in R; with correlated utilities; or
 // sequential binary models) and its settings. Probabilities, their draws and intervals, the in-sample errors and, for the probit, the covariances
-// come from the engine. The file (version 3) holds the class labels, so a loaded model has them; [LoadAny] gives a *MulticlassModel for it.
+// come from the engine. The file (version 3) holds the class labels, so a loaded model has them; [BartMachineLoad] gives a *MulticlassModel for it.
 //
 // # Plots
 //

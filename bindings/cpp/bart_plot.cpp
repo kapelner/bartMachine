@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <numeric>
 #include <sstream>
 
@@ -1199,106 +1200,116 @@ std::vector<std::uint8_t> png_of(const std::uint8_t* rgba, int width, int height
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
 namespace {
-double poly(const double* c, int n, double x) {
-  double r = c[0];
-  if (n > 1) {
-    double p = x * c[n - 1];
-    for (int j = n - 2; j > 0; j--) {
-      p = (p + c[j]) * x;
-    }
-    r += p;
+// c[0] + c[1] x + c[2] x^2 + ...
+double polynomial(std::initializer_list<double> c, double x) {
+  double sum = 0, power = 1;
+  for (double coefficient : c) {
+    sum += coefficient * power;
+    power *= x;
   }
-  return r;
+  return sum;
+}
+
+// The weights of the n sorted numbers in the numerator of W: Royston's (1992) approximation to the normalized best linear unbiased weights.
+// They add up to 0, and their squares to 1.
+std::vector<double> shapiro_wilk_weights(int n) {
+  std::vector<double> a(n, 0.0);
+  if (n == 3) {
+    a[2] = std::sqrt(0.5);
+    a[0] = -a[2];
+    return a;
+  }
+  // Blom's approximation to the expected normal order statistics
+  double sum_of_squares = 0;
+  for (int i = 0; i < n; i++) {
+    a[i] = normal_quantile_exact((i + 0.625) / (n + 0.25));
+    sum_of_squares += a[i] * a[i];
+  }
+  // the outermost one or two on each side: the normalized statistic with a correction, a polynomial in 1 / sqrt(n)
+  const double u = 1 / std::sqrt(static_cast<double>(n)), length = std::sqrt(sum_of_squares);
+  std::vector<double> corrected = {a[n - 1] / length + polynomial({0, 0.221157, -0.147981, -2.071190, 4.434685, -2.706056}, u)};
+  if (n > 5) {
+    corrected.push_back(a[n - 2] / length + polynomial({0, 0.042981, -0.293762, -1.752461, 5.682633, -3.582633}, u));
+  }
+  // the others: the statistics, scaled to bring the sum of squares to 1
+  const int num_corrected = static_cast<int>(corrected.size());
+  double squares_to_fill = 1, squares_inside = 0;
+  for (double weight : corrected) {
+    squares_to_fill -= 2 * weight * weight;
+  }
+  for (int i = num_corrected; i < n - num_corrected; i++) {
+    squares_inside += a[i] * a[i];
+  }
+  const double scale = std::sqrt(squares_to_fill / squares_inside);
+  for (int i = num_corrected; i < n - num_corrected; i++) {
+    a[i] *= scale;
+  }
+  for (int i = 0; i < num_corrected; i++) {
+    a[n - 1 - i] = corrected[i];
+    a[i] = -corrected[i];
+  }
+  return a;
+}
+
+// The p-value of W for n numbers, from 1 - W: exact for n = 3, else from a transformation of W that is close to normal (Royston 1992, 1995)
+double shapiro_wilk_p_value(double one_minus_w, int n) {
+  if (n == 3) {
+    // (6 / pi) (asin(sqrt(W)) - asin(sqrt(3 / 4))), as asin(sqrt(W)) = pi / 2 - asin(sqrt(1 - W)) and asin(sqrt(3 / 4)) = pi / 3
+    const double pi = 3.14159265358979323846;
+    return std::max(0.0, 1 - 6 / pi * std::asin(std::sqrt(one_minus_w)));
+  }
+  const double log_rest = std::log(one_minus_w);  // -infinity for W = 1, whose p-value is 1
+  double g, mean, sd;
+  if (n <= 11) {
+    const double bound = polynomial({-2.273, 0.459}, n);
+    if (log_rest >= bound) {  // the end of the transformation's range; the smallest possible W stays inside it
+      return 0;
+    }
+    g = -std::log(bound - log_rest);
+    mean = polynomial({0.5440, -0.39978, 0.025054, -0.0006714}, n);
+    sd = std::exp(polynomial({1.3822, -0.77857, 0.062767, -0.0020322}, n));
+  } else {
+    const double log_n = std::log(static_cast<double>(n));
+    g = log_rest;
+    mean = polynomial({-1.5861, -0.31082, -0.083751, 0.0038915}, log_n);
+    sd = std::exp(polynomial({-0.4803, -0.082676, 0.0030302}, log_n));
+  }
+  return normal_cdf_unclamped((mean - g) / sd);  // the upper tail
 }
 }  // namespace
 
 ShapiroWilk shapiro_wilk(std::vector<double> x) {
   x.erase(std::remove_if(x.begin(), x.end(), [](double v) { return !std::isfinite(v); }), x.end());
-  const int n = static_cast<int>(x.size());
-  require(n >= 3 && n <= 5000, "the Shapiro-Wilk test needs 3 to 5000 numbers");
+  require(x.size() >= 3 && x.size() <= 5000, "the Shapiro-Wilk test needs 3 to 5000 numbers");
   std::sort(x.begin(), x.end());
-  require(x[n - 1] - x[0] > 1e-19 * std::max(1.0, std::abs(x[0])), "the numbers are all the same");
-  // the coefficients (Royston 1995, algorithm AS R94, as R's swilk.c), a[1], ..., a[n / 2] for the largest numbers
-  const int half = n / 2;
-  std::vector<double> a(half + 1, 0);
-  if (n == 3) {
-    a[1] = std::sqrt(0.5);
-  } else {
-    static const double c1[] = {0, 0.221157, -0.147981, -2.07119, 4.434685, -2.706056};
-    static const double c2[] = {0, 0.042981, -0.293762, -1.752461, 5.682633, -3.582633};
-    double summ2 = 0;
-    for (int i = 1; i <= half; i++) {
-      a[i] = normal_quantile_exact((i - 0.375) / (n + 0.25));
-      summ2 += a[i] * a[i];
-    }
-    summ2 *= 2;
-    const double ssumm2 = std::sqrt(summ2), rsn = 1 / std::sqrt(static_cast<double>(n));
-    const double a1 = poly(c1, 6, rsn) - a[1] / ssumm2;
-    int i1;
-    double fac;
-    if (n > 5) {
-      i1 = 3;
-      const double a2 = -a[2] / ssumm2 + poly(c2, 6, rsn);
-      fac = std::sqrt((summ2 - 2 * a[1] * a[1] - 2 * a[2] * a[2]) / (1 - 2 * a1 * a1 - 2 * a2 * a2));
-      a[2] = a2;
-    } else {
-      i1 = 2;
-      fac = std::sqrt((summ2 - 2 * a[1] * a[1]) / (1 - 2 * a1 * a1));
-    }
-    a[1] = a1;
-    for (int i = i1; i <= half; i++) {
-      a[i] /= -fac;
-    }
+  const int n = static_cast<int>(x.size());
+  const double smallest = x.front(), half_range = x.back() / 2 - smallest / 2;  // halves: the range itself may overflow
+  require(half_range > 0.5e-19 * std::max(1.0, std::fabs(smallest)), "the numbers are all the same");
+  // W does not depend on location and scale: the numbers moved to [0, 1], then to mean 0
+  double mean = 0;
+  for (double& v : x) {
+    v = (v / 2 - smallest / 2) / half_range;
+    mean += v / n;
   }
-  // W, as the squared correlation of the numbers with the antisymmetric coefficients
-  const double range = x[n - 1] - x[0];
-  std::vector<double> coef(n, 0);
-  for (int i = 1; i <= half; i++) {
-    coef[n - i] = a[i];
-    coef[i - 1] = -a[i];
-  }
-  double sa = 0, sx = 0;
+  const std::vector<double> a = shapiro_wilk_weights(n);
+  double along = 0, total = 0;
   for (int i = 0; i < n; i++) {
-    sa += coef[i];
-    sx += x[i] / range;
+    x[i] -= mean;
+    along += a[i] * x[i];
+    total += x[i] * x[i];
   }
-  sa /= n;
-  sx /= n;
-  double ssa = 0, ssx = 0, sax = 0;
+  // a has length 1, so W = along^2 / total is the share of the numbers' squared length in the direction of a, and 1 - W that of what
+  // remains when this part is taken away. As a sum of squares it keeps its digits when W is near 1, where 1 - W would lose them.
+  double rest = 0;
   for (int i = 0; i < n; i++) {
-    const double u = coef[i] - sa, v = x[i] / range - sx;
-    ssa += u * u;
-    ssx += v * v;
-    sax += u * v;
+    const double r = x[i] - along * a[i];
+    rest += r * r;
   }
-  const double ssassx = std::sqrt(ssa * ssx);
-  const double w1 = (ssassx - sax) * (ssassx + sax) / (ssa * ssx);
-  ShapiroWilk out;
-  out.w = 1 - w1;
-  if (n == 3) {
-    out.p_value = std::max(0.0, 1.90985931710274 * (std::asin(std::sqrt(out.w)) - 1.04719755119660));
-    return out;
-  }
-  double y = std::log(w1), m, s;
-  const double an = n;
-  if (n <= 11) {
-    static const double g[] = {-2.273, 0.459}, c3[] = {0.544, -0.39978, 0.025054, -6.714e-4}, c4[] = {1.3822, -0.77857, 0.062767, -0.0020322};
-    const double gamma = poly(g, 2, an);
-    if (y >= gamma) {
-      out.p_value = 1e-99;
-      return out;
-    }
-    y = -std::log(gamma - y);
-    m = poly(c3, 4, an);
-    s = std::exp(poly(c4, 4, an));
-  } else {
-    static const double c5[] = {-1.5861, -0.31082, -0.083751, 0.0038915}, c6[] = {-0.4803, -0.082676, 0.0030302};
-    const double xx = std::log(an);
-    m = poly(c5, 4, xx);
-    s = std::exp(poly(c6, 3, xx));
-  }
-  out.p_value = 0.5 * std::erfc((y - m) / s / std::sqrt(2.0));  // upper tail
-  return out;
+  const double one_minus_w = std::min(1.0, rest / total);
+  ShapiroWilk result;
+  result.w = 1 - one_minus_w;
+  result.p_value = shapiro_wilk_p_value(one_minus_w, n);
+  return result;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -1569,6 +1580,63 @@ Figure partial_dependence(const std::vector<double>& values, const std::vector<d
   p.layers.push_back(points(values, avg, BLACK));
   p.y_min = r.lo;
   p.y_max = r.hi;
+  return {{p}};
+}
+
+Figure multiclass_partial_dependence(const std::vector<double>& values, const std::vector<double>& averages, int num_samples,
+                                     const std::vector<std::string>& class_labels, double conf_level, const std::string& feature) {
+  const std::size_t nv = values.size(), K = class_labels.size();
+  require(nv >= 1 && num_samples >= 1 && K >= 1 && averages.size() == nv * num_samples * K, "averages must be values.size() x num_samples x classes");
+  const std::size_t of_class = nv * static_cast<std::size_t>(num_samples);
+  Figure out;
+  Range r;
+  for (std::size_t k = 0; k < K; k++) {
+    Panel p = partial_dependence(values, std::vector<double>(averages.begin() + k * of_class, averages.begin() + (k + 1) * of_class), num_samples, conf_level,
+                                 feature, false).panels[0];
+    // R's look: black, without the lines at the ends of the band
+    p.layers = {p.layers[0], line(values, p.layers[3].y, BLACK), p.layers[4]};
+    p.minimal = true;
+    p.title = class_labels[k];
+    p.y_label = "Partial Effect (class probability)";
+    if (k + 1 < K) {
+      p.x_label.clear();
+    }
+    r.add(p.layers[0].y);
+    r.add(p.layers[0].y_end);
+    out.panels.push_back(std::move(p));
+  }
+  for (Panel& p : out.panels) {  // the panels share their axes, as facet_wrap()'s
+    p.y_min = r.lo;
+    p.y_max = r.hi;
+  }
+  return out;
+}
+
+Figure multiclass_var_importance(const std::vector<std::string>& features, const std::vector<double>& mean, int num_plot) {
+  require(mean.size() == features.size() && !features.empty(), "there must be a mean for every feature");
+  return bars_with_errors(features, mean, std::vector<double>(mean.size(), NaN), 1, num_plot, "Inclusion Proportion (average over the forests)");
+}
+
+Figure multiclass_permutation_test(const PermutationTest& test, const std::string& title) {
+  const std::vector<double>& null = test.permuted_fits;
+  require(!null.empty(), "there are no permutations");
+  Range r;
+  r.add(null);
+  require(r.ok(), "the permuted fits are not numbers");
+  const int num_bins = std::min(50, std::max(10, static_cast<int>(std::nearbyint(null.size() / 4.0))));
+  double width = (r.hi - r.lo) / (num_bins - 1);  // geom_histogram(bins = ): bins centered at multiples of the width
+  if (!(width > 0)) {
+    width = std::max(std::abs(r.lo), 1.0) / 1000;
+  }
+  Panel p;
+  p.minimal = true;
+  p.title = title + "\nNull Samples of Multiclass Brier Scores";
+  p.x_label = "permutation samples\n pval = " + rounded(test.p_value, 3);
+  p.y_label = "count";
+  p.layers.push_back(histogram(null, width, 0, GRAY70, WHITE, 0.2));
+  p.layers.push_back(vlines({test.fit}, BLUE, 1));
+  p.x_min = std::min(r.lo, test.fit) - width;
+  p.x_max = std::max(r.hi, test.fit) + width;
   return {{p}};
 }
 

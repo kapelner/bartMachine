@@ -25,8 +25,8 @@ settings(Method) ->
                         [_] ->
                             case {Method, Line} of
                                 {sequential, <<"sequential: class_order ", Rest/binary>>} ->
-                                    O#{method => sequential, class_order => binary:split(Rest, <<", ">>, [global])};
-                                {probit, <<"probit: reference_class ", Rest/binary>>} -> O#{method => probit, reference_class => Rest};
+                                    O#{multiclass_method => sequential, class_order => binary:split(Rest, <<", ">>, [global])};
+                                {probit, <<"probit: reference_class ", Rest/binary>>} -> O#{multiclass_method => probit, reference_class => Rest};
                                 _ -> O
                             end
                     end
@@ -50,7 +50,7 @@ fitted_test_() ->
         [begin
              Want = expected(Method),
              [begin
-                  {ok, M} = bartmachine:fit_multiclass(X, Y, (settings(Method))#{num_threads => Threads}),
+                  {ok, M} = bartmachine:bart_machine_multiclass(X, Y, (settings(Method))#{num_threads => Threads}),
                   ?assert(bartmachine:to_binary(M) =:= {ok, bytes(Method)}),
                   Mask = fun(Text) -> re:replace(Text, "built in [0-9.]+ (secs|mins)", "built in TIME", [{return, binary}]) end,
                   {ok, Printed} = file:read_file(file(["summary_" ++ atom_to_list(Method) ++ "_fit.txt"])),
@@ -63,8 +63,8 @@ fitted_test_() ->
                   ?assert(Brier =:= maps:get(<<"fit.brier">>, Want))
               end || Threads <- [1, 4]]
          end || Method <- methods()],
-        %% fit/3 makes a multiclass model of three classes, with the default method
-        {ok, Plain} = bartmachine:fit(X, Y, settings(probit_independent)),
+        %% bart_machine/3 makes a multiclass model of three classes, with the default method
+        {ok, Plain} = bartmachine:bart_machine(X, Y, settings(probit_independent)),
         ?assertEqual(multiclass_probit_independent, bartmachine:kind(Plain)),
         ?assert(bartmachine:to_binary(Plain) =:= {ok, bytes(probit_independent)})
     end}.
@@ -77,15 +77,16 @@ loaded_test_() ->
              Want = expected(Method),
              Kind = list_to_atom("multiclass_" ++ atom_to_list(Method)),
              ?assertEqual({ok, Kind}, bartmachine:kind_of(bytes(Method))),
-             {ok, M} = bartmachine:load_any(file([atom_to_list(Method) ++ ".bart"])),
+             {ok, M} = bartmachine:bart_machine_load(file([atom_to_list(Method) ++ ".bart"])),
              ?assertEqual(Kind, bartmachine:kind(M)),
-             {ok, #{mean := Mean, draws := Draws}} = bartmachine:class_probabilities(M, First, #{}),
+             {ok, Mean} = bartmachine:predict(M, First),
+             {ok, Draws} = bartmachine:bart_machine_get_posterior(M, First),
              ?assert(flat(Mean) =:= maps:get(<<"probabilities.mean">>, Want)),
              %% back to rows x draws x classes, the row fastest
              ?assertEqual({10, 100, 3}, {length(Draws), length(hd(Draws)), length(hd(hd(Draws)))}),
              Flat = [lists:nth(K, lists:nth(S, lists:nth(I, Draws))) || K <- [1, 2, 3], S <- lists:seq(1, 100), I <- lists:seq(1, 10)],
              ?assert(Flat =:= maps:get(<<"probabilities.draws">>, Want)),
-             {ok, Intervals} = bartmachine:class_credible_intervals(M, First, #{}),
+             {ok, Intervals} = bartmachine:calc_credible_intervals(M, First, #{}),
              FlatI = lists:append([lists:append([[L || {L, _} <- Col], [U || {_, U} <- Col]]) || Col <- transpose(Intervals)]),
              ?assert(FlatI =:= maps:get(<<"credible_intervals">>, Want)),
              {ok, Info} = bartmachine:multiclass_info(M),
@@ -93,7 +94,7 @@ loaded_test_() ->
                method := Method} = Info,
              ?assertEqual({ok, #{}}, bartmachine:multiclass_fit_results(M)),
              ?assertEqual(file:read_file(file(["summary_" ++ atom_to_list(Method) ++ "_loaded.txt"])), bartmachine:summary(M)),
-             {ok, Classes} = bartmachine:predict_multiclass(M, First),
+             {ok, Classes} = bartmachine:predict_class(M, First),
              ?assertEqual(10, length(Classes)),
              ?assert(bartmachine:to_binary(M) =:= {ok, bytes(Method)}),
              case Method of
@@ -113,20 +114,20 @@ refusals_test_() ->
         X = rows(D, length(Y)),
         O = settings(none),
         Invalid = fun(R) -> ?assertMatch({error, {invalid, _}}, R) end,
-        Invalid(bartmachine:fit_multiclass(X, lists:sublist(Y, 10), O)),
-        Invalid(bartmachine:fit_multiclass(X, Y, O#{reference_class => <<"nope">>})),
-        Invalid(bartmachine:fit_multiclass(X, Y, O#{method => other})),
-        Invalid(bartmachine:fit_multiclass(X, Y, O#{num_trees => 0})),
-        Invalid(bartmachine:fit_multiclass(X, Y, O#{no_such_option => 1})),
-        Invalid(bartmachine:fit_multiclass(lists:keyreplace(x1, 1, X, {x1, [nan | tl(element(2, hd(X)))]}), Y, O)),
+        Invalid(bartmachine:bart_machine_multiclass(X, lists:sublist(Y, 10), O)),
+        Invalid(bartmachine:bart_machine_multiclass(X, Y, O#{reference_class => <<"nope">>})),
+        Invalid(bartmachine:bart_machine_multiclass(X, Y, O#{multiclass_method => other})),
+        Invalid(bartmachine:bart_machine_multiclass(X, Y, O#{num_trees => 0})),
+        Invalid(bartmachine:bart_machine_multiclass(X, Y, O#{no_such_option => 1})),
+        Invalid(bartmachine:bart_machine_multiclass(lists:keyreplace(x1, 1, X, {x1, [nan | tl(element(2, hd(X)))]}), Y, O)),
         Two = [case V of <<"hi">> -> <<"hi">>; _ -> <<"other">> end || V <- Y],
-        {ok, M2} = bartmachine:fit(X, Two, O),
+        {ok, M2} = bartmachine:bart_machine(X, Two, O),
         ?assertEqual(classification, bartmachine:kind(M2)),
-        {ok, Loaded} = bartmachine:from_binary_any(bytes(sequential)),
-        Invalid(bartmachine:class_probabilities(Loaded, [{x1, [0.5]}], #{})),
+        {ok, Loaded} = bartmachine:from_binary(bytes(sequential)),
+        Invalid(bartmachine:predict(Loaded, [{x1, [0.5]}], #{})),
         Invalid(bartmachine:multiclass_covariances(Loaded)),
         Flag = bartmachine:new_stop(),
         bartmachine:stop(Flag),
-        ?assertEqual({error, interrupted}, bartmachine:fit_multiclass(X, Y, O#{stop => Flag})),
-        #{method := probit_independent} = bartmachine:default_multiclass_options()
+        ?assertEqual({error, interrupted}, bartmachine:bart_machine_multiclass(X, Y, O#{stop => Flag})),
+        #{multiclass_method := probit_independent} = bartmachine:default_multiclass_options()
     end}.

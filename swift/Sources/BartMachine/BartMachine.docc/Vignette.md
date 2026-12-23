@@ -664,7 +664,7 @@ itself and 19 new ones with its settings). `Bart.variableImportance` builds thos
 confidence intervals:
 
 ```swift
-let replicates = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numReplicates: 19, run: run)
+let replicates = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numReplicates: 19, numTrees: cvOptions.numTrees, run: run)
 let shares = [try bartMachineCv.inclusionProportions()] + (0..<19).map { replicates.inclusion.row($0) }
 let importance = VariableImportance(featureNames: replicates.featureNames, inclusion: Matrix(rows: shares))
 try Report.save(try Plots.variableImportance(importance), "variable_importance.png", 1000, 500)
@@ -679,7 +679,7 @@ model's own counts are by splits), so the average below is over five new models 
 0.074, city_mpg 0.067, length 0.061):
 
 ```swift
-let byTrees = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, countTrees: true, run: run)
+let byTrees = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, numTrees: cvOptions.numTrees, countTrees: true, run: run)
 let meanByTrees = byTrees.mean
 print(meanByTrees.indices.sorted { meanByTrees[$0] > meanByTrees[$1] }.prefix(5)
     .map { "\(byTrees.featureNames[$0]) \(Report.round(meanByTrees[$0], 3))" }.joined(separator: "  "))
@@ -1016,7 +1016,7 @@ let interTrain = try Frame.read(data.appendingPathComponent("friedman_interactio
 let xIt = try interTrain.without("y").table()
 let yIt = interTrain.numbers("y")
 let bartMachineIt = try BartModel.fit(xIt, .numeric(yIt), options: options, run: run)
-let others = try Bart.interactions(xIt, .numeric(yIt), options: options, numReplicates: 24, run: run)
+let others = try Bart.interactions(xIt, .numeric(yIt), options: options, numReplicates: 24, numTrees: options.numTrees, run: run)
 let own = try bartMachineIt.interactionCounts()
 var mean: [[Double]] = [], sd: [[Double]] = []
 for i in own.indices {

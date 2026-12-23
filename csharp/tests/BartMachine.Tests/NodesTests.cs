@@ -37,19 +37,19 @@ public class NodesTests
         var r = new Reference(name);
         var reference = NumbersOf(Path.Combine(Reference.Root(), "nodes", name + ".txt"));
         Same(reference, "ols_residuals", Bart.OlsResiduals(r.Data, r.Response.Values));
-        Same(reference, "model_matrix", ColumnMajor(Bart.ModelMatrix(r.Data)));
+        Same(reference, "model_matrix", ColumnMajor(Bart.DummifyData(r.Data)));
         BartOptions options = r.Options with { KeepLeafYAvg = true };
         Assert.True(options.KeepLeafYAvg);
         int n = r.Data.Rows;
-        using BartModel model = BartModel.Fit(r.Data, r.Response, options, 1);
+        using BartModel model = Bart.BartMachine(r.Data, r.Response, options, 1);
         int g = model.NumDraws, m = model.NumTrees;
         var first = new BartData
         {
             { "x1", r.Column("data.csv", "x1")[..K] }, { "x2", r.Column("data.csv", "x2")[..K] }, { "group", r.Factor("group")[..K] },
         };
-        double[,] weights = model.ProjectionWeights(r.Data, first, 1);
+        double[,] weights = model.GetProjectionWeights(r.Data, newData: first, numThreads: 1);
         Same(reference, "projection_weights", ColumnMajor(weights));
-        double[,] all = model.ProjectionWeights(r.Data, null, 3);
+        double[,] all = model.GetProjectionWeights(r.Data, numThreads: 3);
         for (int i = 0; i < n; i++)
         {
             for (int s = 0; s < K; s++)
@@ -57,7 +57,7 @@ public class NodesTests
                 Assert.Equal(weights[s, i], all[s, i]);
             }
         }
-        bool[,,,] same = model.SameLeaf(r.Data, first);
+        bool[,,,] same = model.NodePredictionTrainingDataIndices(r.Data, first);
         double[] counts = new double[K * g * m], firstTwo = new double[K * 2 * m * n];
         int[,,] leaf = model.Leaves(r.Data), leafStar = model.Leaves(first);
         for (int i = 0; i < n; i++)
@@ -83,31 +83,31 @@ public class NodesTests
         Same(reference, "same_leaf_samples_1_2", firstTwo);
         foreach (int sample in new[] { 0, 39 })
         {
-            NamedArrays nodes = model.NodeTable(r.Data, sample);
+            NamedArrays nodes = model.ExtractRawNodeData(r.Data, sample);
             Assert.Equal(13, nodes.Count);
             foreach (string column in nodes.Keys)
             {
                 Same(reference, $"nodes_{sample + 1}.{column}", nodes.Vector(column));
             }
-            NamedArrays without = model.NodeTable(null, sample);
+            NamedArrays without = model.ExtractRawNodeData(null, sample);
             Assert.All(without.Vector("num_records"), v => Assert.True(double.IsNaN(v)));
             Assert.Equal(nodes.Vector("leaf_value"), without.Vector("leaf_value"));
         }
-        Assert.Throws<ArgumentException>(() => model.NodeTable(first, 0));
-        Assert.Throws<ArgumentException>(() => model.NodeTable(r.Data, g));
+        Assert.Throws<ArgumentException>(() => model.ExtractRawNodeData(first, 0));
+        Assert.Throws<ArgumentException>(() => model.ExtractRawNodeData(r.Data, g));
         using (BartModel loaded = BartModel.FromBytes(model.ToBytes()))
         {
-            NamedArrays nodes = loaded.NodeTable(r.Data, 39);
+            NamedArrays nodes = loaded.ExtractRawNodeData(r.Data, 39);
             Same(reference, "nodes_40.num_records", nodes.Vector("num_records"));
             Assert.All(nodes.Vector("y_avg"), v => Assert.True(double.IsNaN(v)));
-            Same(reference, "projection_weights", ColumnMajor(loaded.ProjectionWeights(r.Data, first, 2)));
+            Same(reference, "projection_weights", ColumnMajor(loaded.GetProjectionWeights(r.Data, newData: first, numThreads: 2)));
         }
         if (reference.ContainsKey("permutation.fit"))
         {
             Same(reference, "permutation.stop_after", [Bart.PermutationStopAfter(0.2, 19)]);
             foreach (int threads in new[] { 1, 3 })
             {
-                PermutationTestResult test = Bart.PermutationTest(r.Data, r.Response, options, ["x2"], 19, threads, stopAlpha: 0.2);
+                PermutationTestResult test = Bart.CovImportanceTest(r.Data, r.Response, options, ["x2"], 19, threads, stopAlpha: 0.2);
                 Same(reference, "permutation.fit", [test.Fit]);
                 Same(reference, "permutation.permuted_fits", test.PermutedFits);
                 Same(reference, "permutation.p_value", [test.PValue]);

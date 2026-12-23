@@ -1,6 +1,6 @@
 //! The reference models of bindings/reference, which every language reproduces exactly
 
-use bartmachine::{Model, Options, Response, Table};
+use bartmachine::{CountType, Model, Options, Response, Table};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -72,7 +72,7 @@ impl Reference {
         }
     }
     fn fit(&self, num_threads: usize) -> Model {
-        self.options(num_threads).fit(&self.table(), self.response()).unwrap()
+        self.options(num_threads).bart_machine(&self.table(), self.response()).unwrap()
     }
     /// R's print() of the fit (1 thread) and of the file, with the build time masked
     fn test_summary(&self) {
@@ -95,7 +95,7 @@ impl Reference {
         if self.name == "classification" {
             assert_eq!(mask(&fitted.summary_with(Some(["0", "1"]), 0.7).unwrap()), expected("summary_fit_prob_rule_0.7.txt"));
         }
-        let loaded = Model::load(folder(self.name).join("model.bart")).unwrap();
+        let loaded = Model::try_from(bartmachine::bart_machine_load(folder(self.name).join("model.bart")).unwrap()).unwrap();
         assert_eq!(loaded.num_rows(), 0);
         assert_eq!(mask(&loaded.summary().unwrap()), expected("summary_loaded.txt"));
     }
@@ -104,10 +104,10 @@ impl Reference {
         let table = self.table();
         let expected = numbers(&read(self.name, "array_predictions.csv")[0].1);
         for num_threads in [1, 4] {
-            let arr = self.options(num_threads).fit_array(&table, self.response(), 3).unwrap();
+            let arr = self.options(num_threads).bart_machine_arr(&table, self.response(), 3).unwrap();
             assert_eq!(arr.len(), 3);
             assert!(arr[0].to_bytes().unwrap() == fs::read(folder(self.name).join("model.bart")).unwrap());
-            let average = bartmachine::average_prediction(&arr.iter().collect::<Vec<_>>(), &table).unwrap();
+            let average = bartmachine::predict_bart_machine_arr(&arr.iter().collect::<Vec<_>>(), &table).unwrap();
             assert!(average == expected, "the average of the array differs from R's");
             let replicates = self.options(num_threads).replicates(&table, self.response(), 2).unwrap();
             assert!(replicates.iter().zip(&arr[1..]).all(|(a, b)| a.to_bytes().unwrap() == b.to_bytes().unwrap()));
@@ -119,9 +119,9 @@ impl Reference {
         let table = self.table();
         let expected = read(self.name, "predictions.csv");
         let mut found = vec![model.predict(&table).unwrap()];
-        let mut intervals = vec![model.credible_intervals(&table, 0.95).unwrap()];
+        let mut intervals = vec![model.calc_credible_intervals(&table, 0.95).unwrap()];
         if !model.is_classification() {
-            intervals.push(model.prediction_intervals(&table, 0.95).unwrap());
+            intervals.push(model.calc_prediction_intervals(&table, 0.95, None).unwrap());
         }
         for i in intervals {
             found.push(i.iter().map(|i| i.lower).collect());
@@ -131,11 +131,11 @@ impl Reference {
         for (found, (name, expected)) in found.iter().zip(&expected) {
             assert_eq!(found, &numbers(expected), "{name}");
         }
-        let posterior = model.posterior(&table).unwrap();
+        let posterior = model.bart_machine_get_posterior(&table).unwrap();
         assert_eq!((posterior.num_rows(), posterior.num_columns()), (60, 100));
         assert_eq!(posterior.row(0).copied().collect::<Vec<_>>(), numbers(&read(self.name, "posterior_row1.csv")[0].1));
 
-        let counts = model.split_counts().unwrap();
+        let counts = model.get_var_counts_over_chain(CountType::Splits).unwrap();
         let expected = read(self.name, "split_counts.csv");
         assert_eq!(model.feature_names(), expected.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>());
         for (j, (name, expected)) in expected.iter().enumerate() {
@@ -143,9 +143,9 @@ impl Reference {
             assert_eq!(counts.column(j), expected, "{name}");
         }
         if model.is_classification() {
-            assert!(model.sigsqs().is_err());
+            assert!(model.get_sigsqs().is_err());
         } else {
-            assert_eq!(model.sigsqs().unwrap(), numbers(&read(self.name, "sigsqs.csv")[0].1));
+            assert_eq!(model.get_sigsqs().unwrap(), numbers(&read(self.name, "sigsqs.csv")[0].1));
         }
     }
     /// Fitting gives the models of the files, with 1 and 4 threads
@@ -164,11 +164,11 @@ impl Reference {
     fn test_loaded(&self) {
         let bytes = fs::read(folder(self.name).join("model.bart")).unwrap();
         // a file of 2.2 loads and predicts the same, and saves as version 2
-        let old = Model::load(folder(self.name).join("model_v1.bart")).unwrap();
+        let old = Model::try_from(bartmachine::bart_machine_load(folder(self.name).join("model_v1.bart")).unwrap()).unwrap();
         self.check(&old);
         assert!(old.to_bytes().unwrap() == bytes && old.to_bytes_version(2).unwrap() == bytes);
         assert!(old.to_bytes_version(7).is_err());
-        let loaded = Model::load(folder(self.name).join("model.bart")).unwrap();
+        let loaded = Model::try_from(bartmachine::bart_machine_load(folder(self.name).join("model.bart")).unwrap()).unwrap();
         self.check(&loaded);
         assert!(loaded.to_bytes().unwrap() == bytes);
         assert!(loaded.to_bytes_version(1).unwrap() == fs::read(folder(self.name).join("model_v1.bart")).unwrap());

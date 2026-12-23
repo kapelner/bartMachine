@@ -1,0 +1,55 @@
+# The light R check for the version branches: R CMD check with the full test suite (NOT_CRAN=true) on R release of Linux, macOS and Windows, without
+# the vignettes (so without LaTeX). R-CMD-check.yaml, with CRAN's platforms and flavors, runs on master, on pull requests to it, weekly and by hand:
+# start it by hand before a release (gh workflow run R-CMD-check.yaml --ref <branch>).
+name: R-tests
+
+on:
+  push:
+    branches: ['v[0-9]*']
+    paths:
+      - 'bartMachine/**'
+      - '!bartMachine/vignettes/**'
+      - '!bartMachine/pkgdown/**'
+      - '.github/workflows/R-tests.yml'
+
+permissions:
+  contents: read
+
+# A newer push cancels the older run of the branch
+concurrency:
+  group: R-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} (release)
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      NOT_CRAN: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: bartMachine
+          upload-snapshots: true
+          args: 'c("--no-manual", "--ignore-vignettes")'
+          build_args: 'c("--no-manual", "--no-build-vignettes")'
+          error-on: '"warning"'

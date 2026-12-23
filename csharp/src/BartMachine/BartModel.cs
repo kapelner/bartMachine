@@ -63,51 +63,73 @@ public sealed unsafe class BartModel : ISavedModel
     /// <summary>Takes over a model that the engine built.</summary>
     internal static BartModel Of(nint handle, ClassLabels? labels) => new(handle, labels);
 
-    /// <summary>Builds a model.</summary>
-    /// <param name="data">The predictors.</param>
-    /// <param name="response">What to predict, one value per row: an array of numbers, or <see cref="Response.Classes(IEnumerable{string}, string?)"/>.</param>
-    /// <param name="options">The settings; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>The model.</returns>
-    public static BartModel Fit(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default)
+    /// <summary><see cref="Bart.BartMachine"/>.</summary>
+    internal static BartModel Fit(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(response);
         if (response.ManyClasses != null)
         {
-            throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use MulticlassModel.Fit() or Bart.Fit()");
+            throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use Bart.BartMachineMulticlass() or Bart.BartMachineClasses()");
         }
         nint handle = 0;
-        Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
+        Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) =>
         {
-            nint result;
-            int status = Native.bart_fit(table, y, o, Bart.Threads(numThreads), run.Progress, user, &result);
-            handle = result;
-            return status;
-        }));
+            Native.Message(verbose, (buffer, size) => Native.bart_fit_messages(table, o, response.Labels?.Positive, 0, buffer, size));
+            run.Make(user =>
+            {
+                nint result;
+                int status = Native.bart_fit(table, y, o, Bart.Threads(numThreads), run.Progress, user, &result);
+                handle = result;
+                return status;
+            });
+        });
         return new BartModel(handle, response.Labels);
     }
 
-    /// <summary>Builds a model on a thread of its own.</summary>
-    /// <param name="data">The predictors.</param>
-    /// <param name="response">What to predict, one value per row.</param>
-    /// <param name="options">The settings; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>The model.</returns>
-    public static Task<BartModel> FitAsync(BartData data, Response response, BartOptions? options = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
-        Task.Factory.StartNew(() => Fit(data, response, options, numThreads, progress, cancellationToken), cancellationToken,
-            TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+    /// <summary><see cref="Bart.BartMachineCV"/>.</summary>
+    internal static CvFit<BartModel> FitCv(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.ManyClasses != null)
+        {
+            throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use Bart.BartMachineMulticlassCV() or Bart.BartMachineClassesCV()");
+        }
+        nint handle = 0, stats = 0;
+        CvFit<BartModel>? result = null;
+        Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
+        {
+            Native.Message(verbose, (buffer, size) => Native.bart_cv_messages(o, cv, 0, buffer, size));
+            run.Make(user =>
+            {
+                nint m = 0, s = 0;
+                int status = Native.bart_fit_cv(table, y, o, cv, Bart.Threads(numThreads), run.Progress, user, &m, &s);
+                (handle, stats) = (m, s);
+                return status;
+            });
+            BartModel? model = null;
+            NamedArrays found = NamedArrays.After(stats, () =>
+            {
+                model = new BartModel(handle, response.Labels);
+                Native.Message(verbose, (buffer, size) => Native.bart_cv_messages(o, cv, stats, buffer, size));
+            });
+            result = CvFit<BartModel>.Of(model!, found);
+            if (verbose) // R's order: the settings, the chosen one, the messages of its model
+            {
+                (options ?? new BartOptions()).WithBest(result.CvStats, response.Labels == null).ForCall(data, response.Labels != null, best =>
+                    Native.Message(true, (buffer, size) => Native.bart_fit_messages(table, best, response.Labels?.Positive, 0, buffer, size)));
+            }
+        }));
+        return result!;
+    }
 
-    /// <summary>Reads a model that this or any other package of bartMachine's engine saved.</summary>
-    /// <param name="path">The file.</param>
-    /// <param name="labels">The names of the classes of a classification model, which the file does not hold.</param>
-    /// <returns>The model.</returns>
-    public static BartModel Load(string path, ClassLabels? labels = null) => FromBytes(File.ReadAllBytes(path), labels);
+    /// <summary><see cref="Bart.BartMachineAsync"/>.</summary>
+    internal static Task<BartModel> FitAsync(BartData data, Response response, BartOptions? options = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        Task.Factory.StartNew(() => Fit(data, response, options, numThreads, progress, cancellationToken, verbose), cancellationToken,
+            TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
     /// <summary>Reads a model from the bytes that <see cref="ToBytes()"/> gives.</summary>
     /// <param name="bytes">The content of a file of a model.</param>
@@ -135,18 +157,18 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary>
     /// Saves the model in a file that the packages for all languages read: version 2 of the model file. It does not hold the training data, nor the names of the classes of a classification
-    /// model: keep <see cref="Labels"/> yourself and give them to <see cref="Load"/>.
+    /// model: keep <see cref="Labels"/> yourself and give them to <see cref="Bart.BartMachineLoad"/>.
     /// </summary>
     /// <param name="path">The file.</param>
-    public void Save(string path) => File.WriteAllBytes(path, ToBytes());
+    public void BartMachineSave(string path) => File.WriteAllBytes(path, ToBytes());
 
     /// <summary>Saves the model in a given version of the model file: 2 (the default, compact trees) or 1 (the layout of bartMachine 2.2, for programs that
     /// read only that). Every version of the engine reads both.</summary>
     /// <param name="path">The file.</param>
     /// <param name="version">1 or 2.</param>
-    public void Save(string path, int version) => File.WriteAllBytes(path, ToBytes(version));
+    public void BartMachineSave(string path, int version) => File.WriteAllBytes(path, ToBytes(version));
 
-    /// <summary>The content of the file that <see cref="Save(string)"/> writes.</summary>
+    /// <summary>The content of the file that <see cref="BartMachineSave(string)"/> writes.</summary>
     /// <returns>The bytes.</returns>
     public byte[] ToBytes()
     {
@@ -160,7 +182,7 @@ public sealed unsafe class BartModel : ISavedModel
         return bytes;
     }
 
-    /// <summary>The content of the file that <see cref="Save(string, int)"/> writes.</summary>
+    /// <summary>The content of the file that <see cref="BartMachineSave(string, int)"/> writes.</summary>
     /// <param name="version">1 or 2.</param>
     /// <returns>The bytes.</returns>
     public byte[] ToBytes(int version)
@@ -177,9 +199,14 @@ public sealed unsafe class BartModel : ISavedModel
 
     private delegate int Call(Native.TableHandle table, double* result);
 
-    private double[] Results(BartData data, long perRow, CancellationToken cancellationToken, Call call)
+    private double[] Results(BartData data, long perRow, bool verbose, CancellationToken cancellationToken, Call call)
     {
         ArgumentNullException.ThrowIfNull(data);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        if (verbose)
+        {
+            data.Use(table => Native.Warning(true, (buffer, size) => Native.bart_new_data_warning(model, table, buffer, size)));
+        }
         return ResultsOf(data, data.Rows * perRow, cancellationToken, call);
     }
 
@@ -202,34 +229,92 @@ public sealed unsafe class BartModel : ISavedModel
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>A value per row.</returns>
-    public double[] Predict(BartData data, int numThreads = 0, CancellationToken cancellationToken = default) =>
-        Results(data, 1, cancellationToken, (table, to) => Native.bart_predict(model, table, Bart.Threads(numThreads), to));
+    public double[] Predict(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false) =>
+        Results(data, 1, verbose, cancellationToken, (table, to) => Native.bart_predict(model, table, Bart.Threads(numThreads), to));
 
-    /// <summary>The class of every row: the positive one if its probability is above <paramref name="probRule"/>.</summary>
+    /// <summary>The class of every row: the positive one if its probability is above <paramref name="probRuleClass"/>.</summary>
     /// <param name="data">New data.</param>
-    /// <param name="probRule">Between 0 and 1 (R's <c>prob_rule_class</c>).</param>
+    /// <param name="probRuleClass">Between 0 and 1 (R's <c>prob_rule_class</c>).</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The name of a class per row.</returns>
-    public string[] Classify(BartData data, double probRule = 0.5, int numThreads = 0, CancellationToken cancellationToken = default)
+    public string[] PredictClass(BartData data, double probRuleClass = 0.5, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        ClassLabels labels = RequireLabels();
+        return ClassesOf(Predict(data, numThreads, cancellationToken, verbose), labels, probRuleClass);
+    }
+
+    private ClassLabels RequireLabels()
     {
         if (!IsClassification)
         {
             throw new InvalidOperationException("a regression model has no classes");
         }
-        ClassLabels labels = Labels ?? throw new InvalidOperationException("the file of a model does not hold the names of its classes: give them to Load()");
-        return Array.ConvertAll(Predict(data, numThreads, cancellationToken), p => p > probRule ? labels.Positive : labels.Negative);
+        return Labels ?? throw new InvalidOperationException("the file of a model does not hold the names of its classes: give them to Bart.BartMachineLoad()");
+    }
+
+    private static string[] ClassesOf(double[] p, ClassLabels labels, double probRuleClass) =>
+        Array.ConvertAll(p, v => v > probRuleClass ? labels.Positive : labels.Negative);
+
+    /// <summary>R's bart_predict_for_test_data() of a regression: the predictions of new data and their errors.</summary>
+    /// <param name="newData">New data.</param>
+    /// <param name="newY">Their response.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <returns><see cref="TestPredictions.YHat"/> and <see cref="TestPredictions.RegressionErrors"/>.</returns>
+    public TestPredictions BartPredictForTestData(BartData newData, IReadOnlyList<double> newY, int numThreads = 0, CancellationToken cancellationToken = default,
+        bool verbose = false)
+    {
+        if (IsClassification)
+        {
+            throw new ArgumentException("the response of a classification model is a list of labels", nameof(newY));
+        }
+        double[] yHat = Predict(newData, numThreads, cancellationToken, verbose);
+        RegressionErrors errors = Bart.RegressionErrors(newY, yHat);
+        return new TestPredictions(yHat, null, null, newY.Zip(yHat, (y, p) => y - p).ToArray(), errors, null);
+    }
+
+    /// <summary>R's bart_predict_for_test_data() of a classification: the predictions of new data and their errors.</summary>
+    /// <param name="newData">New data.</param>
+    /// <param name="newY">Their classes, by the names of <see cref="Labels"/>.</param>
+    /// <param name="probRuleClass">The positive class is predicted where its probability is above this.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <returns><see cref="TestPredictions.YHatLabels"/>, <see cref="TestPredictions.PHat"/> and <see cref="TestPredictions.ClassificationErrors"/>.</returns>
+    public TestPredictions BartPredictForTestData(BartData newData, IReadOnlyList<string> newY, double probRuleClass = 0.5, int numThreads = 0,
+        CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        ClassLabels labels = RequireLabels();
+        CheckClasses(newY, [labels.Positive, labels.Negative]);
+        double[] pHat = Predict(newData, numThreads, cancellationToken, verbose);
+        return new TestPredictions(null, ClassesOf(pHat, labels, probRuleClass), pHat, null, null,
+            Bart.ClassificationErrors(newY.Select(label => label == labels.Positive ? 1.0 : 0.0).ToArray(), pHat, probRuleClass));
+    }
+
+    internal static void CheckClasses(IReadOnlyList<string> newY, IReadOnlyList<string> classes)
+    {
+        ArgumentNullException.ThrowIfNull(newY);
+        string[] others = newY.Where(label => !classes.Contains(label)).Distinct().ToArray();
+        if (others.Length > 0)
+        {
+            throw new ArgumentException($"new_y has levels the model was not trained on: {string.Join(", ", others)}. Drop those rows.", nameof(newY));
+        }
     }
 
     /// <summary>Every posterior draw at every row.</summary>
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>An element per row of the data (first index) and draw (second index).</returns>
-    public double[,] Posterior(BartData data, int numThreads = 0, CancellationToken cancellationToken = default)
+    public double[,] BartMachineGetPosterior(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
     {
-        double[] results = Results(data, NumDraws, cancellationToken, (table, to) => Native.bart_posterior(model, table, Bart.Threads(numThreads), to));
+        double[] results = Results(data, NumDraws, verbose, cancellationToken, (table, to) => Native.bart_posterior(model, table, Bart.Threads(numThreads), to));
         return Bart.Matrix(data.Rows, NumDraws, results);
     }
 
@@ -238,9 +323,10 @@ public sealed unsafe class BartModel : ISavedModel
     /// <param name="confLevel">The probability of each interval.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>An interval per row.</returns>
-    public Intervals CredibleIntervals(BartData data, double confLevel = 0.95, int numThreads = 0, CancellationToken cancellationToken = default) =>
-        Ends(Results(data, 2, cancellationToken, (table, to) => Native.bart_credible_intervals(model, table, confLevel, Bart.Threads(numThreads), to)));
+    public Intervals CalcCredibleIntervals(BartData data, double confLevel = 0.95, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false) =>
+        Ends(Results(data, 2, verbose, cancellationToken, (table, to) => Native.bart_credible_intervals(model, table, confLevel, Bart.Threads(numThreads), to)));
 
     /// <summary>Central intervals for a new response, with its noise. Regression only.</summary>
     /// <param name="data">New data.</param>
@@ -249,31 +335,39 @@ public sealed unsafe class BartModel : ISavedModel
     /// quantiles are taken.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>An interval per row.</returns>
-    public Intervals PredictionIntervals(BartData data, double confLevel = 0.95, int numDrawsPerRow = 0, int numThreads = 0,
-        CancellationToken cancellationToken = default) =>
-        Ends(Results(data, 2, cancellationToken,
+    public Intervals CalcPredictionIntervals(BartData data, double confLevel = 0.95, int numDrawsPerRow = 0, int numThreads = 0,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        Ends(Results(data, 2, verbose, cancellationToken,
             (table, to) => Native.bart_prediction_intervals(model, table, confLevel, numDrawsPerRow, Bart.Threads(numThreads), to)));
 
     private static Intervals Ends(double[] ends) => new(ends[..(ends.Length / 2)], ends[(ends.Length / 2)..]);
 
-    /// <summary>
-    /// Partial dependence: the average prediction over the rows of the data when a feature has each of the values in all rows. For classification it is on the
-    /// probit scale. The average over the draws is the usual curve.
-    /// </summary>
+    /// <summary>R's pd_plot(): the partial dependence of the response on a feature, the average prediction over the rows of the data when the feature
+    /// has each of the values in all rows. For classification it is on the probit scale.</summary>
     /// <param name="data">The data to average over, such as the training data.</param>
-    /// <param name="feature">One of <see cref="FeatureNames"/>.</param>
-    /// <param name="values">The values.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="j">One of <see cref="FeatureNames"/>.</param>
+    /// <param name="values">The values of the feature.</param>
+    /// <param name="confLevel">The probability of the credible band in the figure.</param>
+    /// <param name="plot">Whether the result has the figure.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>An element per value (first index) and draw (second index).</returns>
-    public double[,] PartialDependence(BartData data, string feature, IReadOnlyList<double> values, int numThreads = 0,
+    /// <returns>The averages and the figure.</returns>
+    public PartialDependence PdPlot(BartData data, string j, IReadOnlyList<double> values, double confLevel = 0.95, bool plot = true, int numThreads = 0,
         CancellationToken cancellationToken = default)
     {
-        int at = FeatureNames.ToList().IndexOf(feature);
+        double[,] averages = Averages(data, j, values, numThreads, cancellationToken);
+        double[] given = values.ToArray();
+        return new PartialDependence(given, averages, plot ? Plots.PartialDependence(given, averages, j, IsClassification, confLevel) : null);
+    }
+
+    private double[,] Averages(BartData data, string j, IReadOnlyList<double> values, int numThreads, CancellationToken cancellationToken)
+    {
+        int at = FeatureNames.ToList().IndexOf(j);
         if (at < 0)
         {
-            throw new ArgumentException($"the model has no feature \"{feature}\"; it has {string.Join(", ", FeatureNames)}", nameof(feature));
+            throw new ArgumentException($"the model has no feature \"{j}\"; it has {string.Join(", ", FeatureNames)}", nameof(j));
         }
         double[] given = values.ToArray();
         double[] results = ResultsOf(data, (long)given.Length * NumDraws, cancellationToken, (table, to) =>
@@ -288,7 +382,7 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary>The draws of the error variance. Regression only.</summary>
     /// <returns>A value per draw.</returns>
-    public double[] Sigsqs()
+    public double[] GetSigsqs()
     {
         double[] results = new double[NumDraws];
         fixed (double* to = results)
@@ -298,35 +392,51 @@ public sealed unsafe class BartModel : ISavedModel
         return results;
     }
 
-    /// <summary>The number of splits on every feature in every draw.</summary>
+    /// <summary>The number of splits on every feature in every draw, or the number of trees that split on it (R's get_var_counts_over_chain()).</summary>
+    /// <param name="type">Whether to count the splits on a feature or the trees that split on it.</param>
     /// <returns>A count per draw (first index) and feature (second index).</returns>
-    public int[,] SplitCounts()
+    public int[,] GetVarCountsOverChain(CountType type = CountType.Splits)
     {
         int[] results = new int[Bart.CheckedSize((long)NumDraws * FeatureNames.Count)];
         fixed (int* to = results)
         {
-            Native.Check(Native.bart_split_counts(model, to));
+            Native.Check(Native.bart_inclusion_counts(model, (int)type, to));
         }
         return Bart.Matrix(NumDraws, FeatureNames.Count, results);
     }
 
-    /// <summary>The share of every feature among all splits: a measure of how much the model uses it.</summary>
+    /// <summary>The share of every feature among all splits: a measure of how much the model uses it (R's get_var_props_over_chain()).</summary>
+    /// <param name="type">Whether to count the splits on a feature or the trees that split on it.</param>
     /// <returns>A share per feature.</returns>
-    public double[] InclusionProportions()
+    public double[] GetVarPropsOverChain(CountType type = CountType.Splits)
     {
-        int[,] counts = SplitCounts();
-        double total = counts.Cast<int>().Sum(c => (double)c);
-        double[] share = new double[FeatureNames.Count];
-        for (int j = 0; j < share.Length; j++)
+        double[] results = new double[FeatureNames.Count];
+        fixed (double* to = results)
         {
-            for (int g = 0; g < NumDraws; g++)
-            {
-                share[j] += counts[g, j];
-            }
-            share[j] /= total;
+            Native.Check(Native.bart_inclusion_shares(model, (int)type, to));
         }
-        return share;
+        return results;
     }
+
+    /// <summary>The posterior means of the split probabilities of the sparse prior (R's split_probs).</summary>
+    /// <returns>A probability per feature.</returns>
+    /// <exception cref="ArgumentException">If the model has none: it was built without <see cref="BartOptions.Sparse"/>, or loaded from a file, which does not
+    /// keep them.</exception>
+    public double[] SplitProbabilities()
+    {
+        double[] results = new double[FeatureNames.Count];
+        fixed (double* to = results)
+        {
+            Native.Check(Native.bart_split_probabilities(model, to));
+        }
+        return results;
+    }
+
+    /// <summary>The concentration of the Dirichlet distribution of the split probabilities after every iteration of every chain, the burn-in included (R's
+    /// split_concentrations).</summary>
+    /// <returns>An element per iteration, from the start at 0 (first index), and chain (second index).</returns>
+    /// <exception cref="ArgumentException">If the model has none, as for <see cref="SplitProbabilities"/>.</exception>
+    public double[,] SplitConcentrations() => Record(to => Native.bart_split_concentrations(model, to));
 
     /// <summary>How many trees split on one feature below a split on another, over all draws.</summary>
     /// <returns>A count for features i &lt;= j at [i, j]; 0 below the diagonal.</returns>
@@ -358,54 +468,17 @@ public sealed unsafe class BartModel : ISavedModel
     /// <param name="options">The rows, thresholds and Geweke fractions; null for R's defaults.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <returns>The diagnostics and R's text.</returns>
-    public ConvergenceDiagnostics ConvergenceDiagnostics(BartData? training = null, ConvergenceOptions? options = null, int numThreads = 0)
+    public ConvergenceDiagnostics BartMachineConvergenceDiagnostics(BartData? training = null, ConvergenceOptions? options = null, int numThreads = 0)
     {
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
-        ConvergenceOptions o = options ?? new ConvergenceOptions();
-        int[] rows = o.Rows?.Select(i => i + 1).ToArray() ?? [0]; // rows from 0 here, from 1 in the engine (as R's)
-        int numRows = training == null ? 0 : o.Rows?.Count ?? o.NumRows;
         int threads = Bart.Threads(numThreads);
-        ConvergenceDiagnostics? result = null;
-        void Run(nint table)
-        {
-            nint results = 0;
-            fixed (int* r = rows)
-            {
-                Native.Check(Native.bart_convergence_diagnostics(model, table, numRows, o.Rows == null ? null : r, o.RhatThreshold, o.GewekeFrac1,
-                    o.GewekeFrac2, o.GewekeZThreshold, threads, &results));
-            }
-            string text;
-            try
-            {
-                nuint size = 0;
-                Native.Check(Native.bart_convergence_text(results, o.MaxRowsShown, null, &size));
-                byte[] bytes = new byte[size];
-                fixed (byte* to = &MemoryMarshal.GetArrayDataReference(bytes))
-                {
-                    Native.Check(Native.bart_convergence_text(results, o.MaxRowsShown, to, &size));
-                }
-                text = System.Text.Encoding.UTF8.GetString(bytes, 0, bytes.Length - 1);
-            }
-            catch
-            {
-                Native.bart_results_free(results);
-                throw;
-            }
-            result = new ConvergenceDiagnostics(new NamedArrays(results).Shifted(-1, "row", "rows", "chains_f"), text);
-        }
-        if (training == null)
-        {
-            Run(0);
-        }
-        else
-        {
-            training.Use(table => Run(table.DangerousGetHandle()));
-        }
-        return result!;
+        return BartMachine.ConvergenceDiagnostics.Of(training, options ?? new ConvergenceOptions(), (o, table, numRows, rows, results) =>
+            Native.bart_convergence_diagnostics(model, table, numRows, rows, o.RhatThreshold, o.GewekeFrac1, o.GewekeFrac2, o.GewekeZThreshold, threads, results),
+            (o, results, buffer, size) => Native.bart_convergence_text(results, o.MaxRowsShown, buffer, size));
     }
 
     /// <summary>The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the "node" column of
-    /// <see cref="NodeTable"/>), from 0 for the root.</summary>
+    /// <see cref="ExtractRawNodeData"/>), from 0 for the root.</summary>
     /// <param name="data">Rows with the model's columns.</param>
     /// <returns>The leaf of row i, draw g and tree m at [i, g, m].</returns>
     public int[,,] Leaves(BartData data)
@@ -440,7 +513,7 @@ public sealed unsafe class BartModel : ISavedModel
     /// <param name="training">The data the model was fitted to.</param>
     /// <param name="newData">Other rows with the model's columns, or null for the training rows.</param>
     /// <returns>For row s of the new data, draw g, tree m and training row i, at [s, g, m, i], whether they share the leaf.</returns>
-    public bool[,,,] SameLeaf(BartData training, BartData? newData = null)
+    public bool[,,,] NodePredictionTrainingDataIndices(BartData training, BartData? newData = null)
     {
         ArgumentNullException.ThrowIfNull(training);
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
@@ -483,16 +556,43 @@ public sealed unsafe class BartModel : ISavedModel
     }
 
     /// <summary>R's <c>get_projection_weights()</c>: for each row of new data, the weight of each training row in its prediction, averaged over the
-    /// draws (the sum over the trees of 1 / (number of trees x the training rows in the leaf) for the training rows in the leaf).</summary>
+    /// draws (the sum over the trees of 1 / (number of trees x the training rows in the leaf) for the training rows in the leaf). With the response, R's
+    /// <c>regression_kludge = TRUE</c>: the weights times the slope of the least-squares line of the predictions at the new data on the averages of the response
+    /// with these weights (regression only).</summary>
     /// <param name="training">The data the model was fitted to.</param>
+    /// <param name="y">Their response, to scale the weights by; null not to.</param>
     /// <param name="newData">Other rows with the model's columns, or null for the training rows.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <returns>A row per row of the new data and a column per training row.</returns>
-    public double[,] ProjectionWeights(BartData training, BartData? newData = null, int numThreads = 0)
+    public double[,] GetProjectionWeights(BartData training, IReadOnlyList<double>? y = null, BartData? newData = null, int numThreads = 0)
+    {
+        ArgumentNullException.ThrowIfNull(training);
+        int threads = Bart.Threads(numThreads);
+        if (y == null)
+        {
+            return Weights(training, newData, (table, other, to) => Native.bart_projection_weights(model, table, other, threads, to));
+        }
+        if (y.Count != training.Rows)
+        {
+            throw new ArgumentException($"y has {y.Count} values, the training data {training.Rows} rows", nameof(y));
+        }
+        double[] response = y.ToArray();
+        return Weights(training, newData, (table, other, to) =>
+        {
+            fixed (double* v = response)
+            {
+                return Native.bart_scaled_projection_weights(model, table, v, other, threads, to);
+            }
+        });
+    }
+
+    private delegate int WeightsCall(Native.TableHandle training, nint newData, double* result);
+
+    private double[,] Weights(BartData training, BartData? newData, WeightsCall call)
     {
         ArgumentNullException.ThrowIfNull(training);
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
-        int n = training.Rows, nStar = newData?.Rows ?? n, threads = Bart.Threads(numThreads);
+        int n = training.Rows, nStar = newData?.Rows ?? n;
         double[] flat = new double[Bart.CheckedSize((long)nStar * n)];
         training.Use(table =>
         {
@@ -500,7 +600,7 @@ public sealed unsafe class BartModel : ISavedModel
             {
                 fixed (double* to = flat)
                 {
-                    Native.Check(Native.bart_projection_weights(model, table, other, threads, to));
+                    Native.Check(call(table, other, to));
                 }
             }
             if (newData == null)
@@ -522,16 +622,16 @@ public sealed unsafe class BartModel : ISavedModel
     /// "posterior_mean" and "posterior_variance" of a leaf value (they need the training data, the mean also y_avg; NaN for a loaded model).
     /// Trees, nodes, daughters and features are numbered from 0, as every index of this package; "depth" counts from 0 at the root.</summary>
     /// <param name="training">The data the model was fitted to, or null (no numbers of records, no posterior moments).</param>
-    /// <param name="draw">The posterior draw, from 0.</param>
+    /// <param name="g">The posterior draw, from 0 (R counts its <c>g</c> from 1).</param>
     /// <returns>The table.</returns>
-    public NamedArrays NodeTable(BartData? training, int draw)
+    public NamedArrays ExtractRawNodeData(BartData? training, int g)
     {
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
         NamedArrays? result = null;
         void Run(nint table)
         {
             nint results = 0;
-            Native.Check(Native.bart_node_table(model, table, draw, &results));
+            Native.Check(Native.bart_node_table(model, table, g, &results));
             result = new NamedArrays(results);
         }
         if (training == null)
@@ -551,19 +651,155 @@ public sealed unsafe class BartModel : ISavedModel
     /// matrix). A model that was loaded does not keep its training data, so its text says so, as in R. <see cref="ToString"/> stays one line.
     /// </summary>
     /// <param name="labels">The names of the classes; null: those of <see cref="Labels"/>, else "1" and "0". Ignored for regression.</param>
-    /// <param name="probRule">The probability above which the confusion matrix predicts the positive class (R's <c>prob_rule_class</c>).</param>
+    /// <param name="probRuleClass">The probability above which the confusion matrix predicts the positive class (R's <c>prob_rule_class</c>).</param>
     /// <returns>The text, ending in a newline.</returns>
-    public string Summary(ClassLabels? labels = null, double probRule = 0.5)
+    public string Summary(ClassLabels? labels = null, double probRuleClass = 0.5)
     {
         ClassLabels? names = IsClassification ? labels ?? Labels : null;
-        nuint size = 0;
-        Native.Check(Native.bart_summary(model, names?.Positive, names?.Negative, probRule, null, &size));
-        byte[] text = new byte[size];
-        fixed (byte* to = &MemoryMarshal.GetArrayDataReference(text))
+        return Native.TextOf((buffer, size) => Native.bart_summary(model, names?.Positive, names?.Negative, probRuleClass, buffer, size));
+    }
+
+    /// <summary>The list that R's <c>summary()</c> returns, unrounded.</summary>
+    /// <param name="probRuleClass">Classification: the probability above which the positive class is predicted.</param>
+    /// <returns>The numbers behind <see cref="Summary"/>.</returns>
+    public SummaryValues SummaryValues(double probRuleClass = 0.5) =>
+        BartMachine.SummaryValues.Of(IsClassification ? "classification" : "regression", Take(result => Native.bart_summary_values(model, probRuleClass, result)));
+
+    /// <summary>R's <c>generics::glance()</c>: the size, fit and convergence of the model in one row.</summary>
+    /// <returns>The row.</returns>
+    public Glance Glance() => SummaryValues().Glance();
+
+    /// <summary>R's <c>generics::tidy()</c>: how much the trees use every feature, the most used first.</summary>
+    /// <param name="type">Whether to count the splits on a feature or the trees that split on it.</param>
+    /// <returns>A row per feature.</returns>
+    public IReadOnlyList<FeatureUse> Tidy(CountType type = CountType.Splits)
+    {
+        double[] shares = GetVarPropsOverChain(type);
+        int[,] counts = GetVarCountsOverChain(type);
+        return FeatureNames.Select((name, j) => new FeatureUse(name, shares[j], Enumerable.Range(0, NumDraws).Sum(g => (long)counts[g, j])))
+            .OrderByDescending(f => f.InclusionProportion).ToArray(); // stable: ties in the order of the features
+    }
+
+    private delegate int ResultsCall(nint* results);
+
+    private static NamedArrays Take(ResultsCall call)
+    {
+        nint results = 0;
+        Native.Check(call(&results));
+        return new NamedArrays(results);
+    }
+
+    /// <summary>R's <c>check_assumption_homoskedasticity()</c>: tests whether the noise has the same variance everywhere. "breusch_pagan" sees a variance that
+    /// changes linearly with the predictors, "white" one that changes with the mean, and "bart", a permutation test of a BART model of the squared residuals, one
+    /// that depends on the predictors in any way. The result has R's plot, the residuals against the fitted values. If a test rejects,
+    /// <see cref="ExtendedOptions.Heteroskedastic"/> may give better intervals. Only for a regression that was fitted in this program.</summary>
+    /// <param name="training">The data the model was fitted to.</param>
+    /// <param name="options">The tests and their settings; null for R's defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <returns>The tests and the residuals.</returns>
+    public AssumptionChecks CheckAssumptionHomoskedasticity(BartData training, HomoskedasticityOptions? options = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(training);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        HomoskedasticityOptions o = options ?? new HomoskedasticityOptions();
+        if (o.HeteroPlot is not ("yhats" or "ys"))
         {
-            Native.Check(Native.bart_summary(model, names?.Positive, names?.Negative, probRule, to, &size));
+            throw new ArgumentException($"HeteroPlot must be \"yhats\" or \"ys\", not \"{o.HeteroPlot}\"");
         }
-        return System.Text.Encoding.UTF8.GetString(text, 0, text.Length - 1);
+        if (o.Residuals is not ("in_sample" or "out_of_fold"))
+        {
+            throw new ArgumentException($"Residuals must be \"in_sample\" or \"out_of_fold\", not \"{o.Residuals}\"");
+        }
+        if (o.KFolds < 2)
+        {
+            throw new ArgumentException("KFolds must be at least 2");
+        }
+        int folds = o.Residuals == "out_of_fold" ? o.KFolds : 0;
+        int[]? tests = AssumptionChecks.Codes(o.Tests);
+        nint results = 0;
+        training.Use(table =>
+        {
+            var run = new Native.Run(progress, cancellationToken);
+            run.Make(user =>
+            {
+                nint r = 0;
+                int seed = o.Seed ?? 0;
+                fixed (int* t = tests)
+                {
+                    int status = Native.bart_check_homoskedasticity(model, table, t, tests?.Length ?? 0, folds, o.NumPermutations, o.NumTrees,
+                        o.Seed == null ? null : &seed, Bart.Threads(numThreads), run.Progress, user, &r);
+                    results = r;
+                    return status;
+                }
+            });
+        });
+        AssumptionChecks checks = AssumptionChecks.Of(new NamedArrays(results));
+        if (!o.Plot)
+        {
+            return checks;
+        }
+        bool fitted = o.HeteroPlot == "yhats"; // the response is the sum of the fitted values and the residuals
+        double[] x = fitted ? checks.Fitted! : checks.Fitted!.Zip(checks.Residuals, (a, b) => a + b).ToArray();
+        return checks with { Figure = Plots.ResidualsVs(x, checks.Residuals, fitted) };
+    }
+
+    /// <summary>R's <c>check_assumption_independence()</c>: tests whether the noise of different rows is independent, along an order of the rows, groups of them
+    /// or their places. If a test rejects: for groups, fit with <see cref="ExtendedOptions.RandomIntercepts"/>; for an order or places, add them to the predictors.
+    /// Only for a regression that was fitted in this program.</summary>
+    /// <param name="options">The structures, the tests and their settings.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <returns>The tests and the residuals.</returns>
+    public AssumptionChecks CheckAssumptionIndependence(IndependenceOptions options, int numThreads = 0, IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        int n = NumRows; // 0 for a loaded model, which the engine refuses with its reason
+        void SameRows(string what, int? length)
+        {
+            if (n > 0 && length is int given && given != n)
+            {
+                throw new ArgumentException($"{what} must have a value per training row, {n}, not {given}");
+            }
+        }
+        SameRows("Order", options.Order?.Count);
+        SameRows("Groups", options.Groups?.Count);
+        SameRows("Coordinates", options.Coordinates?.GetLength(0));
+        int[]? tests = AssumptionChecks.Codes(options.Tests);
+        double[]? order = options.Order?.ToArray(), coordinates = options.FlatCoordinates();
+        int[]? groups = options.GroupCodes();
+        nint results = 0;
+        var run = new Native.Run(progress, cancellationToken);
+        run.Make(user =>
+        {
+            nint r = 0;
+            int seed = options.Seed ?? 0;
+            fixed (int* t = tests, g = groups)
+            fixed (double* o = order, at = coordinates)
+            {
+                int status = Native.bart_check_independence(model, o, g, at, options.Coordinates?.GetLength(1) ?? 0, t, tests?.Length ?? 0, options.MaxLag,
+                    options.KNeighbors, options.NumPermutations, options.BartPermutations, options.NumTrees, options.Seed == null ? null : &seed,
+                    Bart.Threads(numThreads), run.Progress, user, &r);
+                results = r;
+                return status;
+            }
+        });
+        return AssumptionChecks.Of(new NamedArrays(results));
+    }
+
+    /// <summary>R's <c>check_assumption_error_normality()</c>: the Shapiro-Wilk test of the residuals and the t-test of their mean being zero, with R's plot, the
+    /// normal QQ plot of the residuals. Only for a regression that was fitted in this program.</summary>
+    /// <param name="plot">Whether the result has the figure.</param>
+    /// <returns>The tests, the residuals and the figure.</returns>
+    public AssumptionChecks CheckAssumptionErrorNormality(bool plot = true)
+    {
+        AssumptionChecks checks = AssumptionChecks.Of(Take(result => Native.bart_check_error_normality(model, result)));
+        return plot ? checks with { Figure = Plots.ResidualsQq(checks.Residuals) } : checks;
     }
 
     /// <summary>The number of rows of the training data of a model of <c>Fit</c>; 0 for a model that was loaded.</summary>
@@ -589,7 +825,7 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary>
     /// The number of iterations of each chain, the burn-in included, or 0 if the model does not have the record of its sampler: it has it only in the program
-    /// that built it, not after <see cref="Load"/>.
+    /// that built it, not after <see cref="Bart.BartMachineLoad"/>.
     /// </summary>
     public int NumIterations => Native.bart_num_iterations(model);
 
@@ -601,19 +837,21 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary>sigma^2 after every iteration of every chain, the burn-in included. Regression only, and only with the record of the sampler.</summary>
     /// <returns>An element per iteration, from the start at 0 (first index), and chain (second index).</returns>
-    public double[,] SigsqRecord() => Record(true);
+    public double[,] SigsqRecord() => Record(to => Native.bart_sigsq_record(model, to));
 
     /// <summary>The share of the trees whose proposal was accepted in every iteration of every chain. Only with the record of the sampler.</summary>
     /// <returns>An element per iteration, from the start at 0, where it is 0 (first index), and chain (second index).</returns>
-    public double[,] AcceptanceRecord() => Record(false);
+    public double[,] AcceptanceRecord() => Record(to => Native.bart_acceptance_record(model, to));
 
-    private double[,] Record(bool sigsq)
+    private delegate int RecordCall(double* result);
+
+    private double[,] Record(RecordCall call)
     {
         int rows = NumIterations + 1, columns = NumChains;
         double[] results = new double[Bart.CheckedSize((long)rows * columns)];
         fixed (double* to = results)
         {
-            Native.Check(sigsq ? Native.bart_sigsq_record(model, to) : Native.bart_acceptance_record(model, to));
+            Native.Check(call(to));
         }
         return Bart.Matrix(rows, columns, results);
     }

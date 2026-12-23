@@ -10,6 +10,29 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**R's names (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
+(branch `lang-parity` at 34c6529 with uncommitted changes), `scripts/dev/run test-lang php`: `vendor/bin/phpunit` with PHP 8.5.4: **116 tests, 7662 assertions**.
+New: `pdPlot()` with its figure, `bartPredictForTestData()` of a regression, two classes and three (errors equal to those of R's summary of the training
+rows), `plotConvergenceDiagnostics()` with its argument `$plots`, also of a loaded model, `bartMachineGetSdPosterior()` against `sd_draws`, the plot of
+`checkAssumptionHomoskedasticity()` with the residuals that were tested, in-sample and out-of-fold, and R's messages of a verbose fit with many options
+(`mixed_options`). The 16 blocks of `skills/bartmachine/references/recipes_php.md` ran. The guide and the vignette were not run again. The paragraphs below
+name the functions as they were called on their days.
+
+**The parity round, second part (2026-12-22).** Against the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/test_lang.sh php`: `vendor/bin/phpunit` with PHP 8.5.4: all tests passed. New since the first part: `ExtendedTest`, every number of `bindings/reference/extended`
+with `==` and its files byte for byte (linear part, random intercepts, censored, interval, ordinal with both links, heteroskedastic, causal forests with
+estimated and given scores), and `ChecksTest`, `bindings/reference/checks`: the three checks of the assumptions (1 and 3 threads, in-sample and out-of-fold
+residuals), the numbers of `summary()`, `glance`, `tidy`, `augment` of a causal model, and the messages of the extended models; with `==`, but the
+statistics and p-values of R's own `shapiro.test()` and `t.test()` (1e-9). The recipes of `skills/bartmachine/references/recipes_php.md` ran. The guide and the
+vignette were not run again.
+
+**The parity round (2026-12-22).** With the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/run test-lang php`: `vendor/bin/phpunit` with PHP 8.5.4: **93 tests, 4801 assertions**. New, `StudiesTest`: every number of
+`bindings/reference/studies` with `==` (`scaled_weights` to 1e-10) and every text of its `messages.txt`: `k_fold_cv()`, `bartMachineCV()` with a grid and
+the three searches, `var_selection_by_permute_cv()`, the counts and shares of trees, the split probabilities and concentrations, the multiclass
+cross-validation and convergence diagnostics; verbose on and off; refusals; stopping a `fitCv` through the progress function. The 14 blocks of
+`skills/bartmachine/references/recipes_php.md` ran. The guide's 23 blocks ran (one more: `fitCv`), and its outputs are what they printed. The vignette was not run again.
+
 **The wiring round (2026-12-22).** With an engine vendored from HEAD (a170e8b) and built with CMake: `vendor/bin/phpunit`: **86 tests, 3517
 assertions**. New, `NodesTest` and `ConvergenceTest`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them
 (with `keep_leaf_y_avg`) give every number of `nodes/<kind>.txt` with `==` (OLS residuals, the model matrix, projection weights at the first 9 rows,

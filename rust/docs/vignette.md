@@ -179,7 +179,7 @@ is otherwise whatever the machine allows:
 
 <!-- helper -->
 ```rust
-use bartmachine::{plot, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
+use bartmachine::{bart_machine_load, plot, CountType, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
 use std::path::Path;
 ```
 
@@ -305,7 +305,7 @@ and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn
 important *a priori*. A default model:
 
 ```rust
-let bart_machine = options.clone().seed(1).num_threads(4).fit(&x, &y)?;
+let bart_machine = options.clone().seed(1).num_threads(4).bart_machine(&x, &y)?;
 ```
 
 The model is for regression because `y` is numbers. [`Model::summary`] gives R's summary of a model (what R prints for `bart_machine`), line for line.
@@ -353,14 +353,14 @@ above 1.01 suggest that the chains have not converged to the same distribution (
 of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
 relies on the normality of the noise, such as prediction intervals.
 
-Out-of-sample statistics show how much a model overfits. [`Options::cross_validate`] gives the out-of-fold predictions of $k$-fold cross-validation;
+Out-of-sample statistics show how much a model overfits. [`Options::k_fold_cv`] gives the out-of-fold predictions of $k$-fold cross-validation;
 R's `k_fold_cv` adds the errors, which [`regression_errors`] computes as R does. The folds are drawn from the seed, as in R. For regression, the
 models of the folds have one chain each, as in R:
 
 <!-- helper -->
 ```rust
 fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
-    let y_hat = options.cross_validate(x, y, &Grid::new(), &Folds::Random(k_folds))?;
+    let y_hat = options.k_fold_cv(x, y, &Grid::new(), &Folds::KFolds(k_folds))?;
     let e = bartmachine::regression_errors(y, y_hat.column(0))?; // as R's k_fold_cv computes them
     Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(e.l1), r7(e.l2), r7(e.rmse), r7(e.pseudo_rsq)))
 }
@@ -393,7 +393,7 @@ In R's figure the error falls quickly up to about $m = 50$ and only slowly after
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. [`Options::cross_validate`] takes the grid
+default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. [`Options::k_fold_cv`] takes the grid
 as a list of its points ([`Grid::from_points`]); the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the
 first point. The models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds,
 whose draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
@@ -417,11 +417,11 @@ fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmac
             }
         }
     }
-    let cv = options.clone().num_chains(1).cross_validate(x, y, &Grid::from_points(grid.clone()), &Folds::Random(5))?;
+    let cv = options.clone().num_chains(1).k_fold_cv(x, y, &Grid::from_points(grid.clone()), &Folds::KFolds(5))?;
     let oos_error: Vec<f64> = (0..grid.len()).map(|g| bartmachine::regression_errors(y, cv.column(g)).map(|e| e.rmse)).collect::<bartmachine::Result<_>>()?;
     let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
     let o = options.clone().num_chains(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
-    let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).fit(x, y)?;
+    let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).bart_machine(x, y)?;
     Ok(Cv { model, best, grid, oos_error })
 }
 ```
@@ -552,10 +552,11 @@ draw:
 
 ```rust
 let model = &bart_machine_cv.model;
-std::fs::write("sigsqs.png", model.plot_sigsqs()?.png(800, 600, 1.0)?)?;
-std::fs::write("acceptance.png", model.plot_acceptance()?.png(800, 600, 1.0)?)?;
-std::fs::write("tree_num_nodes.png", model.plot_tree_num_nodes()?.png(800, 600, 1.0)?)?;
-std::fs::write("tree_depths.png", model.plot_tree_depths()?.png(800, 600, 1.0)?)?;
+let plots = model.plot_convergence_diagnostics(&[])?;
+std::fs::write("sigsqs.png", plots.sigsqs.unwrap().png(800, 600, 1.0)?)?;
+std::fs::write("acceptance.png", plots.mh_acceptance.unwrap().png(800, 600, 1.0)?)?;
+std::fs::write("tree_num_nodes.png", plots.num_nodes.unwrap().png(800, 600, 1.0)?)?;
+std::fs::write("tree_depths.png", plots.tree_depths.unwrap().png(800, 600, 1.0)?)?;
 ```
 
 ![sigma^2 by iteration](vignette/sigsqs.png) ![Acceptance by iteration](vignette/acceptance.png) ![Average number of
@@ -577,7 +578,7 @@ gives the rank-normalized split $\hat{R}$ and the bulk and tail effective sample
 ```rust
 let friedman = read_csv(&data.join("friedman_chains.csv"));
 let (x_fr, y_fr) = (friedman.without(&["y"]).table()?, friedman.numbers("y"));
-let bart_machine_fr = options.clone().num_chains(4).dispersed_starts(true).seed(1).fit(&x_fr, &y_fr)?;
+let bart_machine_fr = options.clone().num_chains(4).dispersed_starts(true).seed(1).bart_machine(&x_fr, &y_fr)?;
 let c = bart_machine_fr.convergence()?;
 println!("sigsq  R-hat {:.3}  ESS bulk {:.0}  ESS tail {:.0}", c.rhat, c.ess_bulk, c.ess_tail);
 ```
@@ -586,13 +587,13 @@ sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
 <!-- R: 1146 -->
 
-[`Model::convergence_diagnostics`], R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each
+[`Model::bart_machine_convergence_diagnostics`], R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each
 iteration and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep), and
 for each quantity the largest Geweke $|z|$ over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the
 mean of its last 50%, and so works even with a single chain. Its text is R's `print()` of them:
 
 ```rust
-let diagnostics_fr = bart_machine_fr.convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
+let diagnostics_fr = bart_machine_fr.bart_machine_convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
 print!("{diagnostics_fr}");
 ```
 <!-- R: 1146 -->
@@ -602,7 +603,7 @@ above 1.01 at the default chain lengths. A longer burn-in and longer chains are 
 descent in the first chain:
 
 ```rust
-std::fs::write("sigsqs_friedman.png", bart_machine_fr.plot_sigsqs()?.png(800, 600, 1.0)?)?;
+std::fs::write("sigsqs_friedman.png", bart_machine_fr.plot_convergence_diagnostics(&["sigsqs"])?.sigsqs.unwrap().png(800, 600, 1.0)?)?;
 ```
 
 ![sigma^2 by iteration, four chains from dispersed starts](vignette/sigsqs_friedman.png)
@@ -612,7 +613,7 @@ that the same number of draws covers a longer stretch of the chain. The sampling
 trees and the prediction time do not change:
 
 ```rust
-let bart_machine_thin = options.clone().num_chains(4).dispersed_starts(true).thin(20).seed(1).fit(&x_fr, &y_fr)?;
+let bart_machine_thin = options.clone().num_chains(4).dispersed_starts(true).thin(20).seed(1).bart_machine(&x_fr, &y_fr)?;
 let c = bart_machine_thin.convergence()?;
 println!("sigsq  rhat {:.2}  ess_bulk {:.2}  ess_tail {:.2}", c.rhat, c.ess_bulk, c.ess_tail);
 ```
@@ -621,10 +622,10 @@ sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
 ```
 <!-- R: 1260 -->
 
-The first two rows of its [`Model::convergence_diagnostics`], as R's vignette shows them:
+The first two rows of its [`Model::bart_machine_convergence_diagnostics`], as R's vignette shows them:
 
 ```rust
-let diagnostics_thin = bart_machine_thin.convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
+let diagnostics_thin = bart_machine_thin.bart_machine_convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
 let thin_values = |name: &str| diagnostics_thin.results().get(name).map(|a| a.values.clone()).ok_or("no such diagnostic");
 let (rhat, ess_bulk, ess_tail) = (thin_values("rhat")?, thin_values("ess_bulk")?, thin_values("ess_tail")?);
 println!("  rhat ess_bulk ess_tail");
@@ -673,7 +674,7 @@ fn ends(intervals: &[Interval], digits: usize) -> String {
 
 ```rust
 let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table()?;
-println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 2));
+println!("{}", ends(&bart_machine_cv.model.calc_credible_intervals(&row_100, 0.95)?, 2));
 ```
 ```text
 8.75 8.99
@@ -681,14 +682,14 @@ println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 
 <!-- R: 1310 -->
 
 ```rust
-println!("{}", ends(&bart_machine_cv.model.prediction_intervals(&row_100, 0.95)?, 2));
+println!("{}", ends(&bart_machine_cv.model.calc_prediction_intervals(&row_100, 0.95, None)?, 2));
 ```
 ```text
 8.66 9.07
 ```
 <!-- R: 1318 -->
 
-The prediction interval is wider, as it has the noise too. [`Model::posterior`] returns the draws themselves, a row per row of the data and a column
+The prediction interval is wider, as it has the noise too. [`Model::bart_machine_get_posterior`] returns the draws themselves, a row per row of the data and a column
 per draw, from which any posterior summary can be computed.
 
 How often do the intervals contain their target? When $f$ is known this can be checked: a credible interval should be compared with the true
@@ -698,7 +699,7 @@ $f(\mathbf{x})$, a prediction interval with responses that were not used to buil
 ```rust
 let test = read_csv(&data.join("friedman_intervals_test.csv"));
 let (x_test, f_test, y_test) = (test.without(&["y", "f"]).table()?, test.numbers("f"), test.numbers("y"));
-let ci = bart_machine_fr.credible_intervals(&x_test, 0.95)?;
+let ci = bart_machine_fr.calc_credible_intervals(&x_test, 0.95)?;
 let covered = |intervals: &[Interval], v: &[f64]| intervals.iter().zip(v).filter(|(i, &v)| i.lower <= v && v <= i.upper).count() as f64 / 10000.0;
 println!("{}", covered(&ci, &f_test));
 ```
@@ -708,7 +709,7 @@ println!("{}", covered(&ci, &f_test));
 <!-- R: 1356 -->
 
 ```rust
-let pred = bart_machine_fr.prediction_intervals(&x_test, 0.95)?;
+let pred = bart_machine_fr.calc_prediction_intervals(&x_test, 0.95, None)?;
 println!("{}", covered(&pred, &y_test));
 ```
 ```text
@@ -722,9 +723,9 @@ interval, a red cross one outside:
 
 ```rust
 let y_hat_test = bart_machine_fr.predict(&x_test)?;
-let credible = plot::y_vs_yhat(&f_test[..500], &y_hat_test[..500], Some((&ci[..500], plot::Intervals::Credible)), 0.95, false)?;
+let credible = plot::plot_y_vs_yhat(&f_test[..500], &y_hat_test[..500], Some((&ci[..500], plot::Intervals::Credible)), 0.95, false)?;
 std::fs::write("y_vs_yhat_credible.png", credible.png(800, 600, 1.0)?)?;
-let prediction = plot::y_vs_yhat(&y_test[..500], &y_hat_test[..500], Some((&pred[..500], plot::Intervals::Prediction)), 0.95, false)?;
+let prediction = plot::plot_y_vs_yhat(&y_test[..500], &y_hat_test[..500], Some((&pred[..500], plot::Intervals::Prediction)), 0.95, false)?;
 std::fs::write("y_vs_yhat_prediction.png", prediction.png(800, 600, 1.0)?)?;
 ```
 
@@ -744,12 +745,12 @@ depend on them.
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
-trees each and the other settings of the cross-validated model). [`Options::replicate_inclusion`] builds those models, and `plot::var_importance`
+trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and `plot::var_importance`
 draws the averages with 95% confidence intervals:
 
 ```rust
 let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
-let inclusion = replicate_options.replicate_inclusion(&x, &y, 20, false)?;
+let inclusion = replicate_options.investigate_var_importance(&x, &y, 20, 20, CountType::Splits)?;
 std::fs::write("var_importance.png", plot::var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
 ```
 
@@ -760,7 +761,7 @@ predictor, the trees that use it in at least one splitting rule, a predictor tha
 once:
 
 ```rust
-let by_trees = replicate_options.replicate_inclusion(&x, &y, 5, true)?;
+let by_trees = replicate_options.investigate_var_importance(&x, &y, 5, 20, CountType::Trees)?;
 let mean = by_trees.mean();
 let mut top: Vec<usize> = (0..mean.len()).collect();
 top.sort_by(|&a, &b| mean[b].total_cmp(&mean[a]));
@@ -774,7 +775,7 @@ horsepower curb_weight width city_mpg length
 ```
 <!-- R: 1490 -->
 
-[`Model::split_counts`] gives the number of splits on each feature in each posterior draw, and [`Model::inclusion_proportions`] their shares.
+[`Model::get_var_counts_over_chain`] gives the number of splits on each feature in each posterior draw, and [`Model::get_var_props_over_chain`] their shares.
 
 ## Tests
 
@@ -793,7 +794,7 @@ permuted instead. The models of the null samples have the settings of the model,
 
 ```rust
 let test_options = cv_options.clone().num_chains(4);
-let cov_test = |columns: &[&str]| test_options.permutation_test(&x, &y, columns, 100);
+let cov_test = |columns: &[&str]| test_options.cov_importance_test(&x, &y, columns, 100, None);
 let width = cov_test(&["width"])?;
 let body_style = cov_test(&["body_style"])?;
 let top_10 =
@@ -836,7 +837,7 @@ for (test, name, title) in titled {
 ![All covariates](vignette/cov_test_omnibus.png)
 
 R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more (the sequential $p$ value of Besag and Clifford
-1991); without an effect this saves most of the time. So can [`Options::permutation_test_with_stop`]. The tests above build all the null models, as
+1991); without an effect this saves most of the time. So can [`Options::cov_importance_test`]. The tests above build all the null models, as
 R's vignette does.
 
 ### Is a linear model enough?
@@ -880,8 +881,7 @@ fn quantile(values: &[f64], p: f64) -> f64 {
 fn pd_plot(model: &Model, x: &Table, values_of: &[f64], feature: &str) -> bartmachine::Result<Vec<u8>> {
     let levels = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
     let values: Vec<f64> = levels.iter().map(|&p| quantile(values_of, p)).collect();
-    let averages = model.partial_dependence(x, feature, &values)?;
-    plot::partial_dependence(&values, &averages, 0.95, feature, model.is_classification())?.png(800, 600, 1.0)
+    model.pd_plot(x, feature, &values, 0.95, true)?.figure.unwrap().png(800, 600, 1.0)
 }
 ```
 
@@ -911,7 +911,7 @@ indicators of the missing values are added to the predictors. A model of all 201
 ```rust
 let x_all = automobile.without(&["log_price"]).table()?;
 let y_all = automobile.numbers("log_price");
-let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_threads(4).fit(&x_all, &y_all)?;
+let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_threads(4).bart_machine(&x_all, &y_all)?;
 println!("{}", bart_machine_missing.summary()?);
 ```
 ```text
@@ -954,9 +954,9 @@ Missing values in new data are handled the same way, and they widen the credible
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
 ```rust
-let bart_machine = options.clone().use_missing_data(true).seed(1).num_chains(4).fit(&x_all, &y_all)?;
+let bart_machine = options.clone().use_missing_data(true).seed(1).num_chains(4).bart_machine(&x_all, &y_all)?;
 let mut x_star = automobile.rows(&[19]).without(&["log_price"]);
-println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2));
+println!("{}", ends(&bart_machine.calc_credible_intervals(&x_star.table()?, 0.95)?, 2));
 ```
 ```text
 8.62 8.9
@@ -969,7 +969,7 @@ for (name, column) in x_star.names.iter().zip(x_star.columns.iter_mut()) {
         *column = Column::Numbers(vec![f64::NAN]);
     }
 }
-println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2));
+println!("{}", ends(&bart_machine.calc_credible_intervals(&x_star.table()?, 0.95)?, 2));
 ```
 ```text
 8.61 9.31
@@ -990,7 +990,7 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 
 ```rust
 let selection = Selection { num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
-let vs = options.clone().use_missing_data(true).seed(1).num_chains(1).select_variables(&x_all, &y_all, selection)?;
+let vs = options.clone().use_missing_data(true).seed(1).num_chains(1).var_selection_by_permute(&x_all, &y_all, selection)?;
 let by_inclusion = |rule: &[bool]| {
     let mut chosen: Vec<usize> = (0..rule.len()).filter(|&j| rule[j]).collect();
     chosen.sort_by(|&a, &b| vs.inclusion[b].total_cmp(&vs.inclusion[a]));
@@ -1054,8 +1054,8 @@ let train = read_csv(&data.join("friedman_informed_train.csv"));
 let test = read_csv(&data.join("friedman_informed_test.csv"));
 let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
 let (x_test, y_test) = (test.without(&["y"]).table()?, test.numbers("y"));
-let bart_machine = options.clone().sparse(false).seed(1).num_chains(4).fit(&x, &y)?;
-let bart_machine_informed = options.clone().cov_prior_vec(prior).sparse(false).seed(1).num_chains(4).fit(&x, &y)?;
+let bart_machine = options.clone().sparse(false).seed(1).num_chains(4).bart_machine(&x, &y)?;
+let bart_machine_informed = options.clone().cov_prior_vec(prior).sparse(false).seed(1).num_chains(4).bart_machine(&x, &y)?;
 println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
 println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
 ```
@@ -1071,7 +1071,7 @@ the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from
 their prior means:
 
 ```rust
-let bart_machine_sparse = options.clone().sparse(true).seed(1).num_chains(4).fit(&x, &y)?;
+let bart_machine_sparse = options.clone().sparse(true).seed(1).num_chains(4).bart_machine(&x, &y)?;
 println!("{}", r7(rmse(&bart_machine_sparse.predict(&x_test)?, &y_test)));
 ```
 ```text
@@ -1094,8 +1094,8 @@ which interactions the model uses. On the Friedman function with 10 covariates (
 ```rust
 let train = read_csv(&data.join("friedman_interactions_train.csv"));
 let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
-let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
-let interactions = options.clone().seed(1).num_chains(4).num_trees(20).replicate_interactions(&x, &y, 25)?;
+let bart_machine = options.clone().seed(1).num_chains(4).bart_machine(&x, &y)?;
+let interactions = options.clone().seed(1).num_chains(4).num_trees(20).interaction_investigator(&x, &y, 25, 20)?;
 std::fs::write("interactions.png", plot::interactions(&interactions, 10)?.png(1200, 600, 1.0)?)?;
 ```
 
@@ -1115,7 +1115,7 @@ observations:
 let test = read_csv(&data.join("friedman_interactions_test.csv"));
 let (x_test, y_test) = (test.without(&["y"]).table()?, test.numbers("y"));
 let groups = [&["X1", "X2"][..], &["X3"], &["X4"], &["X5"]];
-let bart_machine_constrained = options.clone().interaction_constraints(groups).seed(1).num_chains(4).fit(&x, &y)?;
+let bart_machine_constrained = options.clone().interaction_constraints(groups).seed(1).num_chains(4).bart_machine(&x, &y)?;
 println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
 println!("{}", r7(rmse(&bart_machine_constrained.predict(&x_test)?, &y_test)));
 ```
@@ -1139,8 +1139,8 @@ let heavy_train = read_csv(&data.join("heavy_tailed_train.csv"));
 let heavy_test = read_csv(&data.join("heavy_tailed_test.csv"));
 let (x_heavy, y_heavy) = (heavy_train.without(&["y"]).table()?, heavy_train.numbers("y"));
 let (x_heavy_test, y_heavy_test) = (heavy_test.without(&["y"]).table()?, heavy_test.numbers("y"));
-let bart_machine_default = options.clone().seed(2).num_chains(4).fit(&x_heavy, &y_heavy)?;
-let bart_machine_grid = options.clone().num_cuts(100).seed(2).num_chains(4).fit(&x_heavy, &y_heavy)?;
+let bart_machine_default = options.clone().seed(2).num_chains(4).bart_machine(&x_heavy, &y_heavy)?;
+let bart_machine_grid = options.clone().num_cuts(100).seed(2).num_chains(4).bart_machine(&x_heavy, &y_heavy)?;
 println!("{}", r7(rmse(&bart_machine_default.predict(&x_heavy_test)?, &y_heavy_test)));
 println!("{}", r7(rmse(&bart_machine_grid.predict(&x_heavy_test)?, &y_heavy_test)));
 ```
@@ -1164,12 +1164,12 @@ of R's vignette). The crate does not wrap them yet, so they are left out here; s
 The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
 several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
 model's seed, and `predict_bartMachineArr` averages the predictions of the 10. [`Options::replicates`] builds R's 9 models with the options of the
-model, and [`average_prediction`] averages the predictions as R does ([`Options::fit_array`] builds all 10 at once):
+model, and [`predict_bart_machine_arr`] averages the predictions as R does ([`Options::bart_machine_arr`] builds all 10 at once):
 
 ```rust
 let replicates = options.clone().seed(1).num_chains(4).replicates(&x, &y, 9)?;
 let arr: Vec<&Model> = std::iter::once(&bart_machine).chain(&replicates).collect();
-let y_hat_arr = bartmachine::average_prediction(&arr, &x_test)?;
+let y_hat_arr = bartmachine::predict_bart_machine_arr(&arr, &x_test)?;
 println!("{}", r7(rmse(&y_hat_arr, &y_test)));
 ```
 ```text
@@ -1185,17 +1185,17 @@ This section saves a model and reads it back, also in another language, and gets
 
 ## Model persistence across sessions and languages
 
-A model is written to a file ([`Model::save`]), or turned into bytes ([`Model::to_bytes`]), in the engine's own format, which the packages for every
+A model is written to a file ([`Model::bart_machine_save`]), or turned into bytes ([`Model::to_bytes`]), in the engine's own format, which the packages for every
 language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not
 in the file, nor the names of the two classes of a classification model (give them with [`Model::with_classes`] after loading).
 
 ```rust
-let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+let bart_machine = options.clone().seed(1).num_chains(4).bart_machine(&x, &y)?;
 let demo = std::env::temp_dir().join("bart_demo.bart");
-bart_machine.save(&demo)?;
+bart_machine.bart_machine_save(&demo)?;
 let first_four = train.rows(&[0, 1, 2, 3]).without(&["y"]).table()?;
 println!("{}", r7(std::fs::metadata(&demo)?.len() as f64 / 1e6));
-println!("{}", Model::load(&demo)?.predict(&first_four)? == bart_machine.predict(&first_four)?);
+println!("{}", Model::try_from(bart_machine_load(&demo)?)?.predict(&first_four)? == bart_machine.predict(&first_four)?);
 ```
 ```text
 1.29143
@@ -1206,7 +1206,7 @@ true
 In a new program:
 
 ```rust
-let bart_machine = Model::load(&demo)?;
+let bart_machine = Model::try_from(bart_machine_load(&demo)?)?;
 let first_four = train.rows(&[0, 1, 2, 3]).without(&["y"]).table()?;
 println!("{}", r_vector(&bart_machine.predict(&first_four)?));
 ```
@@ -1215,9 +1215,11 @@ println!("{}", r_vector(&bart_machine.predict(&first_four)?));
 ```
 <!-- R: 2593 -->
 
-The functions that need the training data, such as `cross_validate` and `permutation_test`, take it as an argument, so they work with a model that was
+
+
+The functions that need the training data, such as `k_fold_cv` and `cov_importance_test`, take it as an argument, so they work with a model that was
 loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the
-record of its sampler (the burn-in and the acceptance of the proposals), which `plot_sigsqs` and `plot_acceptance` need.
+record of its sampler (the burn-in and the acceptance of the proposals), which `plot_convergence_diagnostics` needs.
 
 ## Reproducibility
 
@@ -1225,16 +1227,16 @@ The `seed` makes a model reproducible. Each chain has its own stream of the xosh
 from the seed, so that with `num_chains` a seeded model is the same for any number of threads, and on every platform:
 
 ```rust
-let bm4 = options.clone().num_chains(4).seed(1).num_threads(4).fit(&x, &y)?;
-let bm1 = options.clone().num_chains(4).seed(1).num_threads(1).fit(&x, &y)?;
+let bm4 = options.clone().num_chains(4).seed(1).num_threads(4).bart_machine(&x, &y)?;
+let bm1 = options.clone().num_chains(4).seed(1).num_threads(1).bart_machine(&x, &y)?;
 println!("{}", bm4.predict(&x)? == bm1.predict(&x)?);
 ```
 ```text
 true
 ```
 
-The seed also decides every random step of the functions that use it: the folds of `cross_validate`, the permutations of `permutation_test` and
-`select_variables`, and the models of `replicate_inclusion` and `replicate_interactions`. Calling one of them twice gives the same result; to see how
+The seed also decides every random step of the functions that use it: the folds of `k_fold_cv`, the permutations of `cov_importance_test` and
+`var_selection_by_permute`, and the models of `investigate_var_importance` and `interaction_investigator`. Calling one of them twice gives the same result; to see how
 much a result varies, use another seed. Without a seed, models differ from run to run.
 
 # Features for classification
@@ -1290,11 +1292,11 @@ for k in [2.0] {
         grid.push(GridPoint { k: Some(k), num_trees: Some(num_trees), ..GridPoint::default() });
     }
 }
-let cv = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::from_points(grid.clone()), &Folds::Random(5))?;
+let cv = options.clone().seed(1).num_chains(4).k_fold_cv(&x, y.clone(), &Grid::from_points(grid.clone()), &Folds::KFolds(5))?;
 let oos_error: Vec<f64> = (0..grid.len()).map(|g| brier(cv.column(g))).collect();
 let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
 let (k, m) = (best.k.unwrap(), best.num_trees.unwrap());
-let model = options.clone().k(k).num_trees(m).seed(1).num_threads(4).fit(&x, y.clone())?;
+let model = options.clone().k(k).num_trees(m).seed(1).num_threads(4).bart_machine(&x, y.clone())?;
 println!("bartMachine CV win: k: {k} m: {m}");
 ```
 ```text
@@ -1350,7 +1352,7 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels:
 
 ```rust
-let default_model = options.clone().seed(1).num_threads(4).fit(&x, y.clone())?;
+let default_model = options.clone().seed(1).num_threads(4).bart_machine(&x, y.clone())?;
 println!("{}", default_model.summary_with(default_model.classes(), 0.7)?);
 ```
 ```text
@@ -1396,7 +1398,7 @@ fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
 ```
 
 ```rust
-let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
+let oos = options.clone().seed(1).num_chains(4).k_fold_cv(&x, y.clone(), &Grid::new(), &Folds::KFolds(10))?;
 let oos = oos.column(0);
 let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them
 println!("{}\n", confusion_matrix(oos, &labels, 0.5));
@@ -1426,7 +1428,7 @@ println!("{}", p.join(" "));
 <!-- R: 2945 -->
 
 ```rust
-println!("{:?}", model.predict_classes(&first_two, 0.5)?);
+println!("{:?}", model.predict_class(&first_two, 0.5)?);
 ```
 ```text
 ["Yes", "No"]
@@ -1436,7 +1438,7 @@ In the permutation tests of *Does a variable matter?*, the share of misclassifie
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
 ```rust
-let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).permutation_test(&x, y.clone(), &["age"], 100)?;
+let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).cov_importance_test(&x, y.clone(), &["age"], 100, None)?;
 println!("p_val =  {}", r7(age.p_value));
 let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
 std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
@@ -1461,7 +1463,7 @@ std::fs::write("pd_glu.png", pd_plot(&model, &x, &pima.numbers("glu"), "glu")?)?
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
 ```rust
-println!("{}", ends(&model.credible_intervals(&first_two, 0.95)?, 3));
+println!("{}", ends(&model.calc_credible_intervals(&first_two, 0.95)?, 3));
 ```
 ```text
 0.106 0.697
@@ -1469,12 +1471,12 @@ println!("{}", ends(&model.credible_intervals(&first_two, 0.95)?, 3));
 ```
 <!-- R: 3022 -->
 
-[`Model::posterior`] returns the draws of the probabilities.
+[`Model::bart_machine_get_posterior`] returns the draws of the probabilities.
 
 ## More than two classes
 
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the crate has multiclass
-classification ([`Options::fit_multiclass`], [`Options::fit_classes`]), but this example is left out.
+classification ([`Options::bart_machine_multiclass`], [`Options::bart_machine_classes`]), but this example is left out.
 
 ## Ordinal responses
 
@@ -1524,8 +1526,8 @@ propensity score is far from those of the other group are flagged (the rule "sd"
 let causal_data = read_csv(&data.join("causal.csv"));
 let x = causal_data.without(&["z", "y"]).table()?;
 let wrapper = bartmachine::WrapperOptions::new();
-let causal = options.clone().seed(1).num_chains(4).fit_causal(&x, &causal_data.numbers("z"), &causal_data.numbers("y"), &wrapper)?;
-let summary = causal.summary()?;
+let causal = options.clone().seed(1).num_chains(4).bart_machine_causal(&x, &causal_data.numbers("z"), &causal_data.numbers("y"), &wrapper)?;
+let summary = causal.summary_values()?;
 let estimates = summary["estimates"].to_matrix();
 let n = summary["num_units"].values[0];
 let treated = summary["num_treated"].values[0];
@@ -1577,7 +1579,7 @@ println!(
 ```
 <!-- R: 3286 -->
 
-[`WrapperModel::causal_effects`] gives the individual effects at new rows, and [`WrapperModel::fit_results`] those at the training rows (`cate_mean`,
+[`WrapperModel::predict_causal`] gives the individual effects at new rows, and [`WrapperModel::fit_results`] those at the training rows (`cate_mean`,
 `cate_lower`, ...).
 
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
@@ -1627,9 +1629,9 @@ fn lung(data: &Path) -> Frame {
 let lung_data = lung(&data);
 let x = lung_data.without(&["time", "status"]).table()?;
 let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
-let surv = options.clone().seed(1).num_chains(4).fit_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
+let surv = options.clone().seed(1).num_chains(4).bart_machine_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
 let new = Table::new().numbers("age", vec![62.0, 62.0])?.numbers("sex", vec![1.0, 2.0])?.numbers("ph.ecog", vec![1.0, 1.0])?;
-let curves = surv.event_curves(&new, Some(365.0), 0.95)?;
+let curves = surv.predict_survival(&new, Some(365.0), 0.95)?;
 let times = &curves["times"].values;
 let k = times.len();
 let survival = &curves["survival_mean"].values; // a column per new row
@@ -1694,7 +1696,7 @@ let with_sex = |sex: f64| -> bartmachine::Result<Table<'static>> {
     let n = lung_data.num_rows();
     Table::new().numbers("age", lung_data.numbers("age"))?.numbers("sex", vec![sex; n])?.numbers("ph.ecog", lung_data.numbers("ph.ecog"))
 };
-let hr = surv.hazard_ratio(&with_sex(2.0)?, &with_sex(1.0)?, 1, 0.95)?;
+let hr = surv.bart_machine_hazard_ratio(&with_sex(2.0)?, &with_sex(1.0)?, 1, 0.95)?;
 let last = |name: &str| r7(*hr[name].values.last().unwrap());
 println!("{} average {} {} {} {}", k + 1, last("mean"), last("median"), last("lower"), last("upper"));
 ```
@@ -1723,9 +1725,9 @@ each cause follows. 400 subjects with two causes whose hazards grow with $x_1$ a
 let risks_data = read_csv(&data.join("competing_risks.csv"));
 let x = risks_data.without(&["time", "cause"]).table()?;
 let cause: Vec<i32> = risks_data.numbers("cause").iter().map(|&c| c as i32).collect();
-let risks = options.clone().seed(1).num_chains(4).fit_competing_risks(&x, &risks_data.numbers("time"), &cause, &wrapper.clone().num_time_points(15))?;
+let risks = options.clone().seed(1).num_chains(4).bart_machine_competing_risks(&x, &risks_data.numbers("time"), &cause, &wrapper.clone().num_time_points(15))?;
 let new = Table::new().numbers("x1", vec![0.9, 0.1])?.numbers("x2", vec![0.1, 0.9])?;
-let pred = risks.event_curves(&new, None, 0.95)?;
+let pred = risks.predict_survival(&new, None, 0.95)?;
 let (times, k) = (&pred["times"].values, pred["times"].values.len());
 let incidence = &pred["incidence_mean"].values; // a column per new row, cause after cause
 for c in 0..2 {
@@ -1774,8 +1776,8 @@ for (s, t) in events.numbers("subject").iter().zip(events.numbers("time")) {
 }
 let x = subjects.without(&["end_time"]).table()?;
 let end_time = subjects.numbers("end_time");
-let recurrent = options.clone().seed(1).num_chains(4).fit_recurrent(&x, &event_times, &end_time, &wrapper)?;
-let expected = recurrent.recurrent(&x, &event_times, &end_time, 0.95)?;
+let recurrent = options.clone().seed(1).num_chains(4).bart_machine_recurrent(&x, &event_times, &end_time, &wrapper)?;
+let expected = recurrent.predict_recurrent(&x, &event_times, &end_time, 0.95)?;
 let first = |name: &str| column(&expected[name].values[..3], 3, false);
 let observed: Vec<String> = event_times[..3].iter().map(|h| h.len().to_string()).collect();
 println!(
@@ -1813,8 +1815,8 @@ $1 - p(\mathbf{x})$ and log-normal otherwise.
 ```rust
 let hurdle_data = read_csv(&data.join("hurdle.csv"));
 let x = hurdle_data.without(&["y"]).table()?;
-let hurdle = options.clone().seed(1).num_chains(4).fit_hurdle(&x, &hurdle_data.numbers("y"), &wrapper)?;
-let p = hurdle.hurdle(&Table::new().numbers("x1", vec![0.1, 0.9])?.numbers("x2", vec![0.5, 0.5])?, 0.95, None, false)?;
+let hurdle = options.clone().seed(1).num_chains(4).bart_machine_hurdle(&x, &hurdle_data.numbers("y"), &wrapper)?;
+let p = hurdle.predict_hurdle(&Table::new().numbers("x1", vec![0.1, 0.9])?.numbers("x2", vec![0.5, 0.5])?, 0.95, None, false)?;
 let names = ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
 let headers = ["y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
 let columns: Vec<(&str, Vec<String>)> = headers.iter().zip(names).map(|(h, n)| (*h, column(&p[n].values, 3, false))).collect();
@@ -1851,8 +1853,8 @@ let constrained = options
     .interaction_constraints([&["x1", "x2", "propensity_score"][..], &["treatment"]])
     .seed(1)
     .num_chains(4)
-    .fit_causal(&x, &options_data.numbers("z"), &options_data.numbers("y"), &wrapper)?;
-let summary = constrained.summary()?;
+    .bart_machine_causal(&x, &options_data.numbers("z"), &options_data.numbers("y"), &wrapper)?;
+let summary = constrained.summary_values()?;
 let estimates = summary["estimates"].to_matrix();
 let (n, treated) = (summary["num_units"].values[0], summary["num_treated"].values[0]);
 println!(

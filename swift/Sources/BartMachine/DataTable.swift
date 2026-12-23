@@ -214,7 +214,7 @@ public struct Response: Sendable {
         Response(values: values, classLabels: nil)
     }
 
-    /// Classes. Two make a classification model; three or more a ``MulticlassModel`` (``Bart/fit(_:_:options:run:)`` makes either, as R's
+    /// Classes. Two make a classification model; three or more a ``MulticlassModel`` (``Bart/bartMachineClasses(_:_:options:run:)`` makes either, as R's
     /// `bartMachine()` does), with the classes sorted by the bytes of their UTF-8 text.
     /// - Parameters:
     ///   - values: one per row of the data, with two or more different values
@@ -298,7 +298,7 @@ public struct Matrix: Sendable, Equatable {
     }
 
     /// The average of every column, as R's summaries compute it. With `skippingNaN`, as R's `colMeans(x, na.rm = TRUE)` in bartMachine's
-    /// summaries, such as of the errors of ``Bart/rmseByNumTrees(_:_:options:treeCounts:numReplicates:inSample:holdoutShare:run:)``; a column of NaN
+    /// summaries, such as of the errors of ``Bart/rmseByNumTrees(_:_:options:numTrees:numReplicates:inSample:holdoutShare:run:)``; a column of NaN
     /// only then gives NaN.
     public func columnMeans(skippingNaN: Bool = false) -> [Double] {
         reduce(values, rowCount, columnCount, ofRows: false, mean: true, skipNaN: skippingNaN)

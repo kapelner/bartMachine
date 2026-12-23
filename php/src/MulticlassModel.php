@@ -60,7 +60,7 @@ final class MulticlassModel
             $features[] = (string) $ffi->bart_multiclass_feature_name($model, $j);
         }
         $this->featureNames = $features;
-        $columns = [];
+        $covariates = [];
         for ($j = 0, $p = $ffi->bart_multiclass_num_columns($model); $j < $p; $j++) {
             $levels = [];
             for ($l = 0, $k = $ffi->bart_multiclass_column_num_levels($model, $j); $l < $k; $l++) {
@@ -71,26 +71,23 @@ final class MulticlassModel
         $this->trainingColumns = $columns;
     }
 
+    /** @internal takes over a model that the engine built */
+    public static function of(CData $model): self
+    {
+        return new self($model);
+    }
+
     /**
-     * Builds a model.
-     *
-     * @param Response|array<string|int|bool> $response Response::classes() of three or more classes, or the class of every row
-     * @param ?Options $options the settings of the fits; null: the defaults
-     * @param ?MulticlassOptions $multiclassOptions the method and its settings; null: the defaults
-     * @param ?callable(float): mixed $progress as for Model::fit()
+     * @param Response|array<string|int|bool> $response
+     * @param callable(FFI, CData, CData, CData, int, CData, CData): void $call gets the library, the table, the codes and the labels of the classes, their
+     *     number, and the addresses of the two structs of options
+     * @internal
      */
-    public static function fit(
-        DataTable $data,
-        Response|array $response,
-        ?Options $options = null,
-        ?MulticlassOptions $multiclassOptions = null,
-        int $numThreads = 1,
-        ?callable $progress = null,
-        ?float $timeLimit = null,
-    ): self {
+    public static function build(DataTable $data, Response|array $response, ?Options $options, ?MulticlassOptions $multiclassOptions, callable $call): void
+    {
         $response = $response instanceof Response ? $response : Response::classes($response);
         if (!$response->isMulticlass()) {
-            throw new \InvalidArgumentException('a multiclass model needs three or more classes; use Model::fit() for two');
+            throw new \InvalidArgumentException('a multiclass model needs three or more classes; use Bart::bartMachine() for two');
         }
         if (count($response->values) !== $data->rows) {
             throw new \InvalidArgumentException('the response has ' . count($response->values) . " values, the data {$data->rows} rows");
@@ -101,22 +98,8 @@ final class MulticlassModel
         [$labels, $texts] = DataTable::texts($classes);
         [$o, $keep] = ($options ?? new Options())->forCall($data, false);
         [$m, $keepToo] = ($multiclassOptions ?? new MulticlassOptions())->forCall($classes);
-        $out = $ffi->new('bart_multiclass*');
-        $data->use(static fn (CData $table) => Native::run(static fn (?CData $callback): int =>
-            $ffi->bart_fit_multiclass($table, $y, $labels, count($classes), FFI::addr($o), FFI::addr($m), Native::threads($numThreads), $callback, null,
-                FFI::addr($out)), $progress, $timeLimit));
+        $data->use(static fn (CData $table) => $call($ffi, $table, $y, $labels, count($classes), FFI::addr($o), FFI::addr($m)));
         unset($keep, $keepToo, $texts);
-        return new self($out);
-    }
-
-    /** Reads a multiclass model that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved. */
-    public static function load(string $file): self
-    {
-        $bytes = @file_get_contents($file);
-        if ($bytes === false) {
-            throw new BartException("cannot read the file $file");
-        }
-        return self::fromBytes($bytes);
     }
 
     /** Reads a model from the bytes that toBytes() gives. */
@@ -133,14 +116,14 @@ final class MulticlassModel
     }
 
     /** Saves the model (version 3 of the model file, with the class labels), which the packages of every language and R read. */
-    public function save(string $file): void
+    public function bartMachineSave(string $file): void
     {
         if (@file_put_contents($file, $this->toBytes()) === false) {
             throw new BartException("cannot write the file $file");
         }
     }
 
-    /** The content of the file that save() writes. */
+    /** The content of the file that bartMachineSave() writes. */
     public function toBytes(): string
     {
         $model = $this->handle();
@@ -168,9 +151,14 @@ final class MulticlassModel
         $loaded->model = null;
     }
 
-    /** The posterior mean probability of every class at every row: a row per row of the data and a column per class (classLabels). */
-    public function probabilities(DataTable $data, int $numThreads = 1, ?float $timeLimit = null): Matrix
+    /**
+     * The posterior mean probability of every class at every row: a row per row of the data and a column per class (classLabels).
+     *
+     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about columns and levels that the training data did not have
+     */
+    public function predict(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): Matrix
     {
+        $this->warn($data, $verbose);
         $model = $this->handle();
         $k = count($this->classLabels);
         $size = Native::size($data->rows, $k);
@@ -183,10 +171,12 @@ final class MulticlassModel
     /**
      * Every posterior draw of the probabilities of every class.
      *
+     * @param bool $verbose as for predict()
      * @return array<string, Matrix> by class: a row per row of the data and a column per draw
      */
-    public function probabilityDraws(DataTable $data, int $numThreads = 1, ?float $timeLimit = null): array
+    public function bartMachineGetPosterior(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): array
     {
+        $this->warn($data, $verbose);
         $model = $this->handle();
         $block = Native::size($data->rows, $this->numDraws);
         $size = Native::size($block, count($this->classLabels));
@@ -202,12 +192,111 @@ final class MulticlassModel
     }
 
     /**
+     * Partial dependence of the class probabilities on a feature (R's pd_plot()): the averages over the rows of the data when the feature has each of the values,
+     * and a figure of a panel per class.
+     *
+     * @param DataTable $data the data to average over, such as the training data
+     * @param string|int $j the feature: one of $featureNames, or its place among them, from 0
+     * @param list<int|float> $values the values of the feature (R's levs are quantiles of it)
+     * @param float $confLevel the probability of the credible band of the figure
+     * @param bool $plot whether the result has the figure
+     */
+    public function pdPlot(DataTable $data, string|int $j, array $values, float $confLevel = 0.95, bool $plot = true, int $numThreads = 1,
+        ?float $timeLimit = null): MulticlassPartialDependence
+    {
+        $at = Model::featureAt($this->featureNames, $j);
+        $values = array_map(floatval(...), array_values($values));
+        $model = $this->handle();
+        $v = Native::doubles($values);
+        $block = Native::size(count($values), $this->numDraws);
+        $size = Native::size($block, count($this->classLabels));
+        $out = $this->ffi->new('double[' . max(1, $size) . ']');
+        $data->use(fn (CData $table) => Native::run(fn (): int =>
+            $this->ffi->bart_multiclass_partial_dependence($model, $table, $at, $v, count($values), Native::threads($numThreads), $out), null, $timeLimit, false));
+        $bytes = FFI::string($out, 8 * $size);
+        $averages = [];
+        foreach ($this->classLabels as $k => $label) {
+            $averages[$label] = new Matrix(count($values), $this->numDraws, substr($bytes, 8 * $block * $k, 8 * $block));
+        }
+        return new MulticlassPartialDependence($values, $averages,
+            $plot ? Plots::multiclassPartialDependence($values, $averages, $this->featureNames[$at], $confLevel) : null);
+    }
+
+    /**
+     * R's bart_predict_for_test_data() for three or more classes: the predictions of rows whose class is known, and their errors, those of errors().
+     *
+     * @param list<string|int|bool> $newY the class of every row
+     * @param bool $verbose as for predict()
+     */
+    public function bartPredictForTestData(DataTable $newData, array $newY, int $numThreads = 1, ?float $timeLimit = null,
+        bool $verbose = false): MulticlassTestPredictions
+    {
+        if (count($newY) !== $newData->rows) {
+            throw new \InvalidArgumentException('newY has ' . count($newY) . " values, the data {$newData->rows} rows");
+        }
+        $names = Response::knownNames($newY, $this->classLabels);
+        $pHat = $this->predict($newData, $numThreads, $timeLimit, $verbose);
+        return new MulticlassTestPredictions($this->mostProbable($pHat), $pHat, self::errors($names, $pHat, $this->classLabels));
+    }
+
+    /**
+     * How much every forest of the model uses each feature (R's investigate_var_importance() of a multiclass model, which fits no other models). A loaded model
+     * has it too.
+     *
+     * @param CountType $type what to count: the splits on a feature or the trees that split on it
+     */
+    public function investigateVarImportance(CountType $type = CountType::Splits): MulticlassImportance
+    {
+        $out = $this->ffi->new('bart_results*');
+        Native::check($this->ffi->bart_multiclass_inclusion($this->handle(), (int) ($type === CountType::Trees), FFI::addr($out)));
+        $r = new Results($out);
+        $suffix = $this->method === 'sequential' ? ' vs later' : '';
+        $forests = array_map(fn (int $k): string => $this->classLabels[$k] . $suffix, $r->integers('forest_class'));
+        return new MulticlassImportance($this->featureNames, $forests, $r->matrix('by_forest'), $r->values('mean'));
+    }
+
+    /**
+     * R's cov_importance_test() for three or more classes: compares the in-sample multiclass Brier score of the model of the data with those of models of
+     * permuted data. R has no early stop here.
+     *
+     * @param Response $response of three or more classes
+     * @param list<string> $covariates the columns whose rows are permuted together; empty to permute the response instead
+     * @param ?callable(float): mixed $progress as for Bart::bartMachine()
+     * @return PermutationTest the scores and the p-value; the smaller a score, the better the fit
+     */
+    public static function covImportanceTest(
+        DataTable $data,
+        Response $response,
+        ?Options $options = null,
+        ?MulticlassOptions $multiclassOptions = null,
+        array $covariates = [],
+        int $numPermutations = 100,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+    ): PermutationTest {
+        $ffi = Library::ffi();
+        $at = Native::ints(array_map($data->indexOf(...), array_values($covariates)));
+        [$fit, $p] = [$ffi->new('double'), $ffi->new('double')];
+        $permuted = $ffi->new('double[' . max(1, $numPermutations) . ']');
+        self::build($data, $response, $options, $multiclassOptions, static function (FFI $ffi, CData $table, CData $y, CData $labels, int $numClasses, CData $o,
+            CData $m) use ($at, $covariates, $numPermutations, $numThreads, $fit, $permuted, $p, $progress, $timeLimit): void {
+            Native::run(static fn (?CData $callback): int => $ffi->bart_multiclass_permutation_test($table, $y, $labels, $numClasses, $o, $m, $at, count($covariates),
+                $numPermutations, Native::threads($numThreads), $callback, null, FFI::addr($fit), $permuted, FFI::addr($p)), $progress, $timeLimit);
+        });
+        return new PermutationTest($fit->cdata, Native::readDoubles($permuted, $numPermutations), $p->cdata);
+    }
+
+    /**
      * Central intervals of the probability of every class.
      *
+     * @param bool $verbose as for predict()
      * @return array<string, Intervals> by class
      */
-    public function credibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null): array
+    public function calcCredibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null,
+        bool $verbose = false): array
     {
+        $this->warn($data, $verbose);
         $model = $this->handle();
         $n = $data->rows;
         $size = Native::size(2 * $n, count($this->classLabels));
@@ -225,11 +314,17 @@ final class MulticlassModel
     /**
      * The most probable class of every row.
      *
+     * @param bool $verbose as for predict()
      * @return list<string>
      */
-    public function classify(DataTable $data, int $numThreads = 1, ?float $timeLimit = null): array
+    public function predictClass(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): array
     {
-        $p = $this->probabilities($data, $numThreads, $timeLimit);
+        return $this->mostProbable($this->predict($data, $numThreads, $timeLimit, $verbose));
+    }
+
+    /** @return list<string> */
+    private function mostProbable(Matrix $p): array
+    {
         $out = [];
         for ($i = 0; $i < $p->rows; $i++) {
             $row = $p->row($i);
@@ -248,11 +343,57 @@ final class MulticlassModel
     public function summary(): string
     {
         $model = $this->handle();
-        $size = $this->ffi->new('size_t');
-        Native::check($this->ffi->bart_multiclass_summary($model, null, FFI::addr($size)));
-        $buffer = $this->ffi->new('char[' . max(1, $size->cdata) . ']');
-        Native::check($this->ffi->bart_multiclass_summary($model, $buffer, FFI::addr($size)));
-        return FFI::string($buffer, $size->cdata - 1);
+        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_multiclass_summary($model, $buffer, $size));
+    }
+
+    /**
+     * The list that R's summary() returns, the numbers behind summary(): n, num_trees, num_burn_in, num_samples, time_to_build and, unless the model was
+     * loaded, confusion_matrix ((K + 1) x (K + 1)).
+     */
+    public function summaryValues(): SummaryValues
+    {
+        $out = $this->ffi->new('bart_results*');
+        Native::check($this->ffi->bart_multiclass_summary_values($this->handle(), FFI::addr($out)));
+        return new SummaryValues(Bart::engineVersion(), 'multiclass', null, $this->classLabels, $this->method, new Results($out));
+    }
+
+    /**
+     * R's bart_machine_convergence_diagnostics() of a multiclass model and its print(): the number of leaves of every forest and the probability of every
+     * class at the rows. The results are those of a Model and class, the place of the class of each quantity in $classLabels, from 0 (for the leaves,
+     * that of the forest). Only for a model that this script built: a file has no record of the chains.
+     *
+     * @param ?DataTable $training the data the model was fitted to, to check the probabilities at training rows; null not to
+     * @param int $numRows the number of evenly spaced training rows checked (R's num_rows)
+     * @param ?list<int> $rows the training rows to check instead, counted from 0
+     * @param int $maxRowsShown the most flagged rows that the text lists
+     */
+    public function bartMachineConvergenceDiagnostics(
+        ?DataTable $training = null,
+        int $numRows = 50,
+        ?array $rows = null,
+        float $rhatThreshold = 1.01,
+        float $gewekeFrac1 = 0.1,
+        float $gewekeFrac2 = 0.5,
+        float $gewekeZThreshold = 1.96,
+        int $maxRowsShown = 10,
+        int $numThreads = 1,
+    ): ConvergenceDiagnostics {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        return ConvergenceDiagnostics::of($training, $numRows, $rows, static fn (?CData $table, int $count, ?CData $at, CData $out): int =>
+            $ffi->bart_multiclass_convergence_diagnostics($model, $table, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold,
+                Native::threads($numThreads), $out),
+            static fn (CData $results, ?CData $buffer, CData $size): int =>
+                $ffi->bart_multiclass_convergence_text($model, $results, $maxRowsShown, $buffer, $size));
+    }
+
+    private function warn(DataTable $data, bool $verbose): void
+    {
+        $model = $this->handle();
+        if ($verbose) {
+            $data->use(fn (CData $table) => Native::warning(true, fn (?CData $buffer, CData $size): int =>
+                $this->ffi->bart_multiclass_new_data_warning($model, $table, $buffer, $size)));
+        }
     }
 
     /**
@@ -290,7 +431,7 @@ final class MulticlassModel
      * The errors of probabilities for the classes: counts (K x K, actual by predicted), misclassified, brier, log_loss.
      *
      * @param array<string|int|bool> $y the class of every row
-     * @param Matrix $probabilities a row per row and a column per class, as probabilities() gives
+     * @param Matrix $probabilities a row per row and a column per class, as predict() gives
      * @param list<string> $classLabels the classes of the columns
      */
     public static function errors(array $y, Matrix $probabilities, array $classLabels): Results

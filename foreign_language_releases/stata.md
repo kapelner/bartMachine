@@ -24,7 +24,7 @@ commit, with a clean `git status`.
 
 2. Try the release: start `release-stata.yml` by hand on the release commit (`gh workflow run release-stata.yml --ref <branch>`). It builds the plugin for
    the four platforms, runs `stata/tests` with each, and publishes nothing. Download its artifact `stata-net`, the folder users will install from,
-   and install it in a Stata: `net install bartmachine, from("<that folder>") replace`, `bartmachine, setup`, `do bartmachine_example.do`.
+   and install it in a Stata: `net install bartmachine, from("<that folder>") replace`, `bart_machine_build_info`, `do bartmachine_example.do`.
 3. Tag and push. The prefix `stata-` keeps the tag apart from the R package's `v...` tags.
 
    ```sh
@@ -35,7 +35,7 @@ commit, with a clean `git status`.
 
    The workflow runs again and, as it was started by a tag, puts the folder on the branch `stata-net` (one commit, the latest release only) and, as a
    zip, on a GitHub release.
-4. In a Stata: `net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace`, then `bartmachine, setup`.
+4. In a Stata: `net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace`, then `bart_machine_build_info`.
 5. First release only: register on Statalist (see "Accounts").
 6. Announce the beta on Statalist and in the repository's README, with the install commands of "The commands users get" (see "Announcing the
    beta").
@@ -63,7 +63,7 @@ commit, with a clean `git status`.
 
 ## Explanations
 
-Notes for the maintainer. Package: `stata/` in kapelner/bartMachine: `bartmachine.ado` and postestimation commands, `.sthlp` help files,
+Notes for the maintainer. Package: `stata/` in kapelner/bartMachine: `bart_machine.ado` and postestimation commands, `.sthlp` help files,
 `stata.toc` and `bartmachine.pkg`. The engine is in a plugin, `stata/plugin/` (Stata 14.1 or later).
 
 The project has one Stata, StataNow 19.5 on Linux, where all tests pass. The release has two parts:
@@ -140,7 +140,7 @@ d bartmachine. Bayesian additive regression trees (BART). Version 2.3.0-beta
 d BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports: https://github.com/kapelner/bartMachine/issues
 d Requires Stata 14.1 or later
 d Distribution-Date: 20261218
-f bartmachine.ado
+f bart_machine.ado
 f bartmachine.sthlp
 f bartmachine_p.ado
 f bartmachine_example.do
@@ -161,7 +161,7 @@ In Stata:
 ```stata
 net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace
 net get bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/")
-bartmachine, setup
+bart_machine_build_info
 ```
 
 `net install pkgname [, all replace force from(directory_or_url)]` and `net get` are from
@@ -233,9 +233,9 @@ and the name check that the [SSC submission page](http://repec.org/bocode/s/sscs
 must fail or find only your own file:
 
 ```stata
-which bartmachine
+which bart_machine
 which bartmachine.class
-ssc type bartmachine.ado
+ssc type bart_machine.ado
 ```
 
 Fix what the runs show, release the fixes as further betas (Part 1), and repeat until the tests pass on Windows and Linux. Then drop "beta":

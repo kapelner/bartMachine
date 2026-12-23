@@ -1,6 +1,16 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-22.
+Nothing here is called tested that was not run. Last run: 2026-12-23.
+
+## R's names for the functions and their arguments (2026-12-23)
+
+Ruby 4.0.0, Rice 4.12.0, g++ 15 with OpenMP, on Linux (WSL 2), the engine of this tree (branch lang-parity, commit 34c6529). Sections below this one use the names of their time.
+
+- `scripts/dev/run test-lang ruby`: compiled; **150 runs, 54427 assertions, 0 failures, 0 errors, 1 skip**; the 17 blocks of `skills/bartmachine/references/recipes_ruby.md` ran.
+- New tests: `bart_predict_for_test_data` (its errors are those of `regression_errors`, `classification_errors` and `errors`), `bart_machine_get_sd_posterior` against `bindings/reference/extended`,
+  `pd_plot` with and without its figure, `type:` of the importance, that the homoskedasticity plot shows the residuals that were tested, and that the old names are gone.
+- `bundle exec ruby -Ilib guide/build.rb`: the guide ran from start to end; `guide/guide.md` and its images are of that run.
+- Not run: the vignette (`guide/vignette.src.md`), whose code still has the old names: it is generated from `bindings/vignette`.
 
 ## Run
 
@@ -109,6 +119,18 @@ re-vendored from the tree of commit a170e8b and `ruby/tmp` deleted for a clean b
     of a permutation test (1 and 3 threads) and the linearity test (1 and 4 threads) with R's fits, permuted fits and p-values; the refusals.
   - `test_model.rb`: `keep_leaf_y_avg` added to the options that do not change the model.
 - `ruby -Ilib guide/build.rb`: the guide ran from start to end (with the new blocks of `convergence_diagnostics` and `linearity_test`).
+
+## Messages, cross-validation as in R, the searches, and what else came with them (2026-12-22)
+
+`scripts/dev/run test-lang ruby` (a copy of the tree, Ruby 4.0.0, minitest 6.1.0, g++ 15 with OpenMP): **ok, 117 runs, 0 failures, 0 errors, 1 skip**
+(the gem matrix is not installed there), and then the program of `skills/bartmachine/references/recipes_ruby.md`, which ran to its end.
+
+- `test/test_studies.rb` compares every line of `bindings/reference/studies` with `==` (the scaled weights to 1e-10, the texts exactly): the errors
+  of `cross_validate`, `fit_cv` on a grid and by the three searches, for three classes too, `select_variables_cv` (with 2 threads for the
+  classification, as its result depends on the number of threads, in R too), the counts and shares by trees, the split probabilities and
+  concentrations, the convergence of the three multiclass methods; what `verbose:` prints and warns, and that nothing is printed without it;
+  refusals; stopping by the progress function.
+- Not run: `rake guide`, `rake vignette`, `yard`; of the models built on the fits, only the warning of a causal model.
 
 ## Not run
 

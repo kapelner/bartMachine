@@ -1,7 +1,7 @@
 function [columns, engine, call] = wrapperProblem(X, arguments, own, added)
 % What the fits of the models built on the existing fits and of multiclass models share: the covariates, the options of the engine (with
 % num_threads and progress, as the MEX file takes them) and the function's own options. own: a struct with their names and defaults ([]: the engine's).
-callDefaults = struct('NumThreads', [], 'Progress', []);
+callDefaults = struct('NumThreads', [], 'Progress', [], 'Verbose', false);
 names = fieldnames(own);
 for i = 1:numel(names)
     callDefaults.(names{i}) = own.(names{i});

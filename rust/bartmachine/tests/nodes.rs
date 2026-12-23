@@ -1,7 +1,7 @@
 //! The functions of 2.3.0 for convergence diagnostics, the linearity test, the early stop of permutation tests, the nodes and the model matrix,
 //! against bindings/reference (what R gives: make_convergence_reference.R, make_nodes_reference.R), number for number with `==`
 
-use bartmachine::{model_matrix, ols_residuals, permutation_stop_after, ConvergenceOptions, Model, Options, Response, Table};
+use bartmachine::{dummify_data, ols_residuals, permutation_stop_after, ConvergenceOptions, Model, Options, Response, Table};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -91,7 +91,7 @@ impl Reference {
         }
     }
     fn fit(&self, options: Options) -> Model {
-        options.fit(&self.table(60), self.response()).unwrap()
+        options.bart_machine(&self.table(60), self.response()).unwrap()
     }
 }
 
@@ -124,30 +124,30 @@ fn convergence_diagnostics_are_those_of_r() {
         let r = Reference::new(kind);
         let training = r.table(60);
         let model = r.fit(r.options());
-        let d = model.convergence_diagnostics(Some(&training), &ConvergenceOptions::new()).unwrap();
+        let d = model.bart_machine_convergence_diagnostics(Some(&training), &ConvergenceOptions::new()).unwrap();
         same_diagnostics(kind, "convergence_fit", &d, 10);
         assert_eq!(d.converged(), Some(false));
         if kind == "regression" {
             // R's rows 5, 1, 60, 22, 37, from 0
             let rows = ConvergenceOptions::new().rows([4, 0, 59, 21, 36]).rhat_threshold(1.05).geweke_frac1(0.2).geweke_frac2(0.4).geweke_z_threshold(1.0);
-            let d = model.convergence_diagnostics(Some(&training), &rows).unwrap();
+            let d = model.bart_machine_convergence_diagnostics(Some(&training), &rows).unwrap();
             same_diagnostics(kind, "convergence_rows", &d, 1);
             // the base: the first f(x) entry is row 4 (R's 5), the rows checked include row 0 (R's 1), the chains used for f(x) start at 0
             let (quantity, row) = (&d.results()["quantity"].values, &d.results()["row"].values);
             let first = quantity.iter().position(|&q| q == 3.0).unwrap();
             assert!(row[first] == 4.0 && row[0].is_nan() && d.results()["rows"].values.contains(&0.0) && d.results()["chains_f"].values[0] == 0.0);
             let uneven = r.fit(r.options().num_chains(3).thin(2).dispersed_starts(true));
-            let d = uneven.convergence_diagnostics(Some(&training), &ConvergenceOptions::new().num_rows(7)).unwrap();
+            let d = uneven.bart_machine_convergence_diagnostics(Some(&training), &ConvergenceOptions::new().num_rows(7)).unwrap();
             same_diagnostics(kind, "convergence_uneven", &d, 10);
         }
         // refusals: a row beyond the data (60 rows: 0 to 59), f(x) without the training data, thresholds out of range
-        assert!(model.convergence_diagnostics(Some(&training), &ConvergenceOptions::new().rows([60])).is_err());
-        assert!(model.convergence_diagnostics(None, &ConvergenceOptions::new()).is_err());
-        assert!(model.convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0).geweke_frac1(0.6)).is_err());
-        assert!(model.convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0).rhat_threshold(0.99)).is_err());
+        assert!(model.bart_machine_convergence_diagnostics(Some(&training), &ConvergenceOptions::new().rows([60])).is_err());
+        assert!(model.bart_machine_convergence_diagnostics(None, &ConvergenceOptions::new()).is_err());
+        assert!(model.bart_machine_convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0).geweke_frac1(0.6)).is_err());
+        assert!(model.bart_machine_convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0).rhat_threshold(0.99)).is_err());
 
-        let loaded = Model::load(folder(kind).join("model.bart")).unwrap();
-        let d = loaded.convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0)).unwrap();
+        let loaded = Model::try_from(bartmachine::bart_machine_load(folder(kind).join("model.bart")).unwrap()).unwrap();
+        let d = loaded.bart_machine_convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0)).unwrap();
         same_diagnostics(kind, "convergence_loaded", &d, 10);
     }
 }
@@ -163,27 +163,27 @@ fn check_nodes(kind: &'static str) {
     let y = r.y();
 
     same("ols_residuals", &ols_residuals(&training, &y).unwrap(), &expected["ols_residuals"]);
-    let (names, matrix) = model_matrix(&training, None).unwrap();
+    let (names, matrix) = dummify_data(&training, None).unwrap();
     assert_eq!(names, ["x1", "x2", "group_blue", "group_green", "group_red"]);
     same("model_matrix", matrix.as_slice(), &expected["model_matrix"]);
 
     let mut options = r.options();
     options.keep_leaf_y_avg = true;
-    let (names_with, with_options) = model_matrix(&training, Some(&options)).unwrap();
+    let (names_with, with_options) = dummify_data(&training, Some(&options)).unwrap();
     assert_eq!(names_with.len(), with_options.num_columns());
     same("model matrix with the options: x1", with_options.column(0), &numbers(&r.data["x1"]));
 
     let model = r.fit(options.clone());
     let (g, m, n) = (model.num_samples(), model.num_trees(), 60);
-    let weights = model.projection_weights(&training, Some(&first_k)).unwrap();
+    let weights = model.get_projection_weights(&training, None, Some(&first_k)).unwrap();
     assert_eq!((weights.num_rows(), weights.num_columns()), (K, n));
     same("projection_weights", weights.as_slice(), &expected["projection_weights"]);
-    let all_weights = model.projection_weights(&training, None).unwrap();
+    let all_weights = model.get_projection_weights(&training, None, None).unwrap();
     for i in 0..n {
         same("projection_weights of the training rows", &all_weights.column(i)[..K], weights.column(i));
     }
 
-    let same_leaf = model.same_leaf(&training, Some(&first_k)).unwrap();
+    let same_leaf = model.node_prediction_training_data_indices(&training, Some(&first_k)).unwrap();
     assert_eq!(same_leaf.len(), K * g * m * n);
     let mut counts = vec![0.0; K * g * m];
     let mut first_two = vec![0.0; K * 2 * m * n];
@@ -216,7 +216,7 @@ fn check_nodes(kind: &'static str) {
     }
 
     for sample in [0, 39] {
-        let nodes = model.node_table(Some(&training), sample).unwrap();
+        let nodes = model.extract_raw_node_data(Some(&training), sample).unwrap();
         assert_eq!(nodes.len(), 13);
         // the base: the first tree is 0, its root node 0 at depth 0 (as the reference, from 0 like Rust)
         assert_eq!((nodes["tree"].values[0], nodes["node"].values[0], nodes["depth"].values[0]), (0.0, 0.0, 0.0));
@@ -224,32 +224,32 @@ fn check_nodes(kind: &'static str) {
             let name = format!("nodes_{}.{}", sample + 1, column.name);
             same(&name, &column.values, &expected[&name]);
         }
-        let without = model.node_table(None, sample).unwrap();
+        let without = model.extract_raw_node_data(None, sample).unwrap();
         assert!(without["num_records"].values.iter().chain(&without["posterior_variance"].values).all(|v| v.is_nan()));
         same("leaf_value without the training data", &without["leaf_value"].values, &nodes["leaf_value"].values);
     }
-    assert!(model.node_table(Some(&first_k), 0).is_err());
-    assert!(model.node_table(Some(&training), g).is_err());
-    assert!(model.projection_weights(&first_k, None).is_err());
+    assert!(model.extract_raw_node_data(Some(&first_k), 0).is_err());
+    assert!(model.extract_raw_node_data(Some(&training), g).is_err());
+    assert!(model.get_projection_weights(&first_k, None, None).is_err());
 
     // a loaded model has the trees, without y_avg and the record of sigma^2 and k
     let loaded = Model::from_bytes(&model.to_bytes().unwrap()).unwrap();
-    let nodes = loaded.node_table(Some(&training), 39).unwrap();
+    let nodes = loaded.extract_raw_node_data(Some(&training), 39).unwrap();
     same("nodes_40.num_records", &nodes["num_records"].values, &expected["nodes_40.num_records"]);
     same("nodes_40.leaf_value", &nodes["leaf_value"].values, &expected["nodes_40.leaf_value"]);
     assert!(nodes["y_avg"].values.iter().chain(&nodes["posterior_variance"].values).all(|v| v.is_nan()));
-    same("projection_weights", loaded.projection_weights(&training, Some(&first_k)).unwrap().as_slice(), &expected["projection_weights"]);
+    same("projection_weights", loaded.get_projection_weights(&training, None, Some(&first_k)).unwrap().as_slice(), &expected["projection_weights"]);
 
     // cov_importance_test(covariates = "x2", num_permutations = 19, stop_alpha = 0.2)
     if let Some(stop_after) = expected.get("permutation.stop_after") {
         assert_eq!(permutation_stop_after(0.2, 19).unwrap() as f64, stop_after[0]);
         for threads in [1, 3] {
-            let test = options.clone().num_threads(threads).permutation_test_with_stop(&training, r.response(), &["x2"], 19, 0.2).unwrap();
+            let test = options.clone().num_threads(threads).cov_importance_test(&training, r.response(), &["x2"], 19, Some(0.2)).unwrap();
             same("permutation.fit", &[test.fit], &expected["permutation.fit"]);
             same("permutation.permuted_fits", &test.permuted_fits, &expected["permutation.permuted_fits"]);
             same("permutation.p_value", &[test.p_value], &expected["permutation.p_value"]);
         }
-        let all = options.permutation_test(&training, r.response(), &["x2"], 19).unwrap();
+        let all = options.cov_importance_test(&training, r.response(), &["x2"], 19, None).unwrap();
         assert_eq!(all.permuted_fits.len(), 19);
         assert_eq!(all.permuted_fits[..expected["permutation.permuted_fits"].len()], expected["permutation.permuted_fits"][..]);
     }

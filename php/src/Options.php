@@ -57,7 +57,7 @@ final class Options
     /** Whether indicators of missing values become features as well. Needs useMissingData. */
     public readonly bool $missingIndicators;
     /** Whether the kept trees also hold the average response of the training rows in every leaf, for y_avg and the posterior moments of
-     * Model::nodeTable(). It changes no draw, and the model file never holds them. */
+     * Model::extractRawNodeData(). It changes no draw, and the model file never holds them. */
     public readonly bool $keepLeafYAvg;
     /** From what the rough estimate of the error variance is computed. Regression only. */
     public readonly VarianceEstimate $varianceEstimate;
@@ -144,6 +144,35 @@ final class Options
             $all[$name] = $value ?? $all[$name];
         }
         return new self(...$all);
+    }
+
+    /**
+     * The settings of a bart_options, without its pointers.
+     *
+     * @internal
+     */
+    public static function of(CData $o): self
+    {
+        return new self(numTrees: $o->num_trees, numBurnIn: $o->num_burn_in, numSamples: $o->num_samples, numChains: $o->num_chains, thin: $o->thin,
+            seed: $o->has_seed !== 0 ? $o->seed : null, alpha: $o->alpha, beta: $o->beta, k: $o->k, q: $o->q, nu: $o->nu,
+            mhProbSteps: [$o->mh_prob_steps[0], $o->mh_prob_steps[1], $o->mh_prob_steps[2]], numCuts: $o->num_cuts, dispersedStarts: $o->dispersed_starts !== 0,
+            changeAnyNode: $o->change_any_node !== 0, sampleK: $o->sample_k < 0 ? null : $o->sample_k !== 0, sparse: $o->sparse !== 0,
+            numWarmStart: $o->num_warm_start, factorOrders: $o->factor_orders, useMissingData: $o->use_missing_data !== 0,
+            missingIndicators: $o->missing_indicators !== 0, varianceEstimate: VarianceEstimate::from($o->s_sq_y),
+            sigSqEst: is_nan($o->sig_sq_est) ? null : $o->sig_sq_est, keepLeafYAvg: $o->keep_leaf_y_avg !== 0);
+    }
+
+    /**
+     * These settings with the best ones of a cross-validation (the first of its table).
+     *
+     * @internal
+     */
+    public function withBest(Results $stats, bool $regression): self
+    {
+        $first = static fn (string $name): float => $stats->values($name)[0];
+        $best = $this->with(numTrees: (int) $first('num_trees'), k: $first('k'), alpha: $first('alpha'),
+            numCuts: is_nan($first('num_cuts')) ? 0 : (int) $first('num_cuts'));
+        return $regression ? $best->with(nu: $first('nu'), q: $first('q')) : $best;
     }
 
     private static function defaults(): CData

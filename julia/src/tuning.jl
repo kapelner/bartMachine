@@ -1,0 +1,182 @@
+# The search for hyperparameters and the selection of variables by cross-validation: R's bartMachineCV() and var_selection_by_permute_cv()
+
+# bart_cv_options of bart.h. The test compares its size with the library's.
+struct CCvOptions
+    size::Csize_t
+    num_trees_cvs::Ptr{Int32}
+    num_num_trees_cvs::Int32
+    k_cvs::Ptr{Cdouble}
+    num_k_cvs::Int32
+    nu_cvs::Ptr{Cdouble}
+    q_cvs::Ptr{Cdouble}
+    num_nu_q_cvs::Int32
+    alpha_cvs::Ptr{Cdouble}
+    num_alpha_cvs::Int32
+    num_cuts_cvs::Ptr{Int32}
+    num_num_cuts_cvs::Int32
+    folds::Ptr{Int32}
+    num_folds::Int32
+    search::Int32
+    search_budget::Int32
+    loss::Int32
+    prob_rule::Cdouble
+    cv_chain_share::Cdouble
+    share_models::Int32
+end
+
+function c_cv_defaults()
+    o = Ref{CCvOptions}()
+    ccall(sym(:bart_cv_options_default), Cvoid, (Ref{CCvOptions}, Csize_t), o, sizeof(CCvOptions))
+    return o[]
+end
+
+const SEARCHES = (grid = 0, random = 1, halving = 2, bayesopt = 3)  # BART_SEARCH_...
+
+"Calls `f(cv_options)` with the options of C. What is `nothing` has the engine's default."
+function with_cv_options(f, num_rows; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget,
+        cv_chain_share, share_models)
+    d = c_cv_defaults()
+    list(name, values) = values === nothing ? () : isempty(values) ? throw(ArgumentError("$name is empty")) : values
+    trees = Int32[int32(:num_trees_cvs, t) for t in list(:num_trees_cvs, num_trees_cvs)]
+    k, alpha = Float64[v for v in list(:k_cvs, k_cvs)], Float64[v for v in list(:alpha_cvs, alpha_cvs)]
+    pairs = list(:nu_q_cvs, nu_q_cvs)
+    all(p -> length(p) == 2, pairs) || throw(ArgumentError("nu_q_cvs must be pairs of nu and q, such as [(3, 0.9), (10, 0.75)]"))
+    nu, q = Float64[first(p) for p in pairs], Float64[last(p) for p in pairs]
+    cuts = Int32[c === nothing ? Int32(0) : int32(:num_cuts_cvs, c) for c in list(:num_cuts_cvs, num_cuts_cvs)]
+    fold, count = folds_of(folds_vec, something(k_folds, d.num_folds), num_rows)
+    GC.@preserve trees k alpha nu q cuts fold begin
+        f(Ref(CCvOptions(
+            d.size, address(trees), length(trees), address(k), length(k), address(nu), address(q), length(nu), address(alpha), length(alpha),
+            address(cuts), length(cuts), address(fold), count, code_of(:search, SEARCHES, search),
+            search_budget === nothing ? d.search_budget : int32(:search_budget, search_budget), code_of(:loss_function, LOSSES, loss_function),
+            something(prob_rule_class, d.prob_rule), something(cv_chain_share, d.cv_chain_share), something(share_models, d.share_models != 0),
+        )))
+    end
+end
+
+"""
+    bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function = :brier, prob_rule_class, search = :grid, search_budget,
+           cv_chain_share, share_models, target, progress, stop, verbose = false, options...)
+
+R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one. What is not given has R's default.
+
+| | |
+|---|---|
+| `num_trees_cvs` | the numbers of trees to try: `[50, 200]` |
+| `k_cvs` | the values of `k`: `[2, 3, 5]` for regression, `[0.5, 1, 2]` for classification, or only 2 if `k` is sampled |
+| `nu_q_cvs` | pairs of `nu` and `q` (regression): `[(3, 0.9), (3, 0.99), (10, 0.75)]` |
+| `alpha_cvs`, `num_cuts_cvs` | the values of `alpha` and `num_cuts` (0 or `nothing`: splits at the values of the data): those of the options |
+| `k_folds`, `folds_vec` | the number of random folds (5), or the fold of every row, 1, 2, ... |
+| `loss_function`, `prob_rule_class` | what is minimized for classification: `:brier`, `:log` or `:misclassification` (with the cut-off `prob_rule_class`); for regression it is the RMSE |
+| `search`, `search_budget` | `:grid` tries every combination; `:random`, `:halving` and `:bayesopt` search between the smallest and the largest of the values, with the work of `search_budget` settings (the size of the grid) |
+| `cv_chain_share` | the share of the burn-in and the samples that the models of the folds have (1) |
+| `share_models` | whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`) |
+
+The other keywords are those of [`bart_machine`](@ref); `verbose` prints R's lines about the settings tried, the one chosen and the model
+built with it. A response of more than two
+classes gives a [`BartMulticlassModel`](@ref), from a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only, and `options` may then name those of
+[`default_multiclass_options`](@ref).
+
+Returns `(; model, cv_stats, folds, cv_trials)`: the model, like any other; the settings tried as a table (a named tuple of columns), in the order of
+their errors, the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest), `alpha`, `num_cuts` (`NaN`: the values of the
+data) and `share` (of the length of the chains that the error is from); the fold of every row; and the trials of a search in their order, a table
+too (`nothing` for a grid). The `cv_stats` of a multiclass model are `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
+`oos_error` and `percent_diff`.
+"""
+function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothing, alpha_cvs = nothing, num_cuts_cvs = nothing, k_folds = nothing,
+        folds_vec = nothing, loss_function::Symbol = :brier, prob_rule_class = nothing, search::Symbol = :grid, search_budget = nothing, cv_chain_share = nothing,
+        share_models = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
+    cv = (; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share, share_models)
+    is_multiclass(y, target) && return fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
+    o = merged(options)
+    whole_numbers = nonmissingtype(eltype(y)) <: Integer
+    data, response = problem(X, y, target)
+    out, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
+    with_problem(data, response, o) do table, y, c, threads
+        with_cv_options(data.num_rows; cv...) do c_cv
+            messages(r) = verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_cv_messages), Int32,
+                (Ref{COptions}, Ref{CCvOptions}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), c, c_cv, r, buffer, size)))
+            messages(C_NULL)
+            engine(; progress, stop) do progress, user
+                ccall(sym(:bart_fit_cv), Int32,
+                    (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CCvOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
+                    table, y, c, c_cv, threads, progress, user, out, stats)
+            end
+            result = cv_result(BartModel(out[], response.classes, threads), first(results_after(messages, stats[])))
+            if verbose  # then what R prints of the model that is built with the chosen setting
+                cuts = result.cv_stats.num_cuts[1]
+                best = merge(o, (; num_trees = Int(result.cv_stats.num_trees[1]), num_cuts = isnan(cuts) ? 0 : Int(cuts)))
+                with_options(best, data, response.classes !== nothing) do chosen, _
+                    show_message(fit_messages(table, chosen, response.classes, whole_numbers))
+                end
+            end
+            result
+        end
+    end
+end
+
+function fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
+    out, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
+    with_multiclass_problem(X, y, options) do table, codes, names, c, cm, threads
+        with_cv_options(length(codes); cv...) do c_cv
+            messages(r) = verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_multiclass_cv_messages), Int32,
+                (Ref{COptions}, Ref{CMulticlassOptions}, Ref{CCvOptions}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), c, cm, c_cv, r, buffer, size)))
+            messages(C_NULL)
+            engine(; progress, stop) do progress, user
+                ccall(sym(:bart_fit_multiclass_cv), Int32,
+                    (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CMulticlassOptions}, Ref{CCvOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid},
+                     Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
+                    table, codes, names, length(names), c, cm, c_cv, threads, progress, user, out, stats)
+            end
+            result = cv_result(BartMulticlassModel(out[], threads), first(results_after(messages, stats[])))
+            verbose && show_message(multiclass_fit_messages(length(names), cm))
+            result
+        end
+    end
+end
+
+# What bart_machine_cv() returns, of the engine's results: the trials of a search have names that start with trial_
+function cv_result(model, r::NamedTuple)
+    trial = filter(name -> startswith(String(name), "trial_"), keys(r))
+    cv_stats = NamedTuple{filter(name -> name !== :folds && !(name in trial), keys(r))}(r)
+    cv_trials = isempty(trial) ? nothing : NamedTuple{map(name -> Symbol(chopprefix(String(name), "trial_")), trial)}(map(name -> r[name], trial))
+    return (; model, cv_stats, folds = Int.(r.folds), cv_trials)
+end
+
+"""
+    var_selection_by_permute_cv(X, y; k_folds = 5, folds_vec = nothing, num_replicates = 5, num_permutations = 100, num_trees = 20,
+                        alpha = 0.05, num_trees_final = 50, prob_rule_class = 0.5, target, progress, stop, verbose = false, options = (;), more...)
+
+R's `var_selection_by_permute_cv()`: which of the three rules of [`var_selection_by_permute`](@ref) chooses the features that predict best out of fold, and
+what that rule chooses from all rows. In every fold the features that each rule selects make a model of `num_trees_final` trees, whose predictions of the
+rows left out are compared. As in R, for classification the models that select have a chain per thread, so the result depends on `num_threads`, also with
+`seed` and `num_chains`. The other arguments are those of [`var_selection_by_permute`](@ref) and, for the folds, of [`bart_machine_cv`](@ref).
+
+Returns `(; best_method, important_vars_cv, error_by_method, folds, features, inclusion, chosen)`: the rule (`:local`, `:global_max` or `:global_se`),
+the names of the features that it selects (possibly none), the squared errors or numbers of rows misclassified (a row per fold and a column per rule, in
+that order), the fold of every row; and from all rows the names of the features, their average shares and the choices as a matrix with a column per rule.
+"""
+function var_selection_by_permute_cv(X, y; k_folds::Integer = 5, folds_vec = nothing, num_replicates::Integer = 5, num_permutations::Integer = 100,
+        num_trees::Integer = 20, alpha::Real = 0.05, num_trees_final::Integer = 50, prob_rule_class::Real = 0.5, target = nothing,
+        progress = nothing, stop = nothing, verbose::Bool = false, options::NamedTuple = (;), more...)
+    o = merged((; options..., more...))
+    verbose && warn_permutations(num_permutations, alpha)
+    data, response = problem(X, y, target)
+    fold, count = folds_of(folds_vec, k_folds, data.num_rows)
+    features, out = String[], Ref{Ptr{Cvoid}}(C_NULL)
+    GC.@preserve fold with_problem(data, response, o) do table, y, c, threads
+        features = names_of_features(table, c)
+        engine(; progress, stop) do progress, user
+            ccall(sym(:bart_select_variables_cv), Int32,
+                (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Int32}, Int32, Int32, Int32, Int32, Float64, Int32, Float64, Int32, Ptr{Cvoid}, Ptr{Cvoid},
+                 Ref{Ptr{Cvoid}}),
+                table, y, c, address(fold), count, int32(:num_replicates, num_replicates), int32(:num_permutations, num_permutations),
+                int32(:num_trees, num_trees), alpha, int32(:num_trees_final, num_trees_final), prob_rule_class, threads,
+                progress, user, out)
+        end
+    end
+    r = take_results(out[])
+    # the engine numbers the rules and the features from 0
+    return (; best_method = (:local, :global_max, :global_se)[Int(r.best_method[1]) + 1], important_vars_cv = features[Int.(r.important_vars_cv) .+ 1],
+        r.error_by_method, folds = Int.(r.folds), features, r.inclusion, r.chosen)
+end

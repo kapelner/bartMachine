@@ -82,9 +82,10 @@ checks, so they match the current version:
 
 Python, Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift and Stata have packages that run the same engine: for
 the same data, options and seed they give R's numbers bit for bit, and they read and write the same model file.
-[bindings/LANGUAGES.md](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md) lists how to install each, what
-each can and cannot do yet compared with R (ordinal models, the sampler additions and Bayesian causal forests are
-R only), and each one's names for R's functions and arguments. Check it before promising a feature in another language.
+[bindings/LANGUAGES.md](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md) lists how to install each, the
+few things only R has, and where each function lives. R's functions have R's names in every language, in its case style: `calc_credible_intervals` is
+`calcCredibleIntervals` in JavaScript, MATLAB, Java, PHP and Swift, `CalcCredibleIntervals` in C# and Go; `bartMachine` is `bart_machine` where words are joined by `_`.
+`summary` is the text that R prints, `summary_values` the numbers. The arguments have R's names too.
 
 Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/run test-lang LANG`):
 
@@ -93,8 +94,18 @@ Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/
 | Python (`bartmachine`) | [references/recipes_python.md](references/recipes_python.md) |
 | Julia (`BartMachine`) | [references/recipes_julia.md](references/recipes_julia.md) |
 | JavaScript (`bartmachine`, Node and browsers) | [references/recipes_javascript.md](references/recipes_javascript.md) |
+| MATLAB and Octave (`bartmachine`) | [references/recipes_matlab.md](references/recipes_matlab.md) |
+| Java (`io.github.kapelner.bartmachine`) | [references/recipes_java.md](references/recipes_java.md) |
+| C# (`BartMachine`) | [references/recipes_csharp.md](references/recipes_csharp.md) |
+| Ruby (`bartmachine`) | [references/recipes_ruby.md](references/recipes_ruby.md) |
+| Rust (`bartmachine`) | [references/recipes_rust.md](references/recipes_rust.md) |
+| Go (`bartmachine`) | [references/recipes_go.md](references/recipes_go.md) |
+| PHP (`BartMachine`) | [references/recipes_php.md](references/recipes_php.md) |
+| Swift (`BartMachine`) | [references/recipes_swift.md](references/recipes_swift.md) |
+| Erlang (`bartmachine`) | [references/recipes_erlang.md](references/recipes_erlang.md) |
+| Stata (`bartmachine`; run only where Stata is installed) | [references/recipes_stata.md](references/recipes_stata.md) |
 
-For the other languages, translate the R recipes with the name map of LANGUAGES.md, and read the package's own guide.
+For a task without a recipe in your language, translate the R recipe with the name map of LANGUAGES.md, and read the package's own guide.
 
 ## Minimal example
 

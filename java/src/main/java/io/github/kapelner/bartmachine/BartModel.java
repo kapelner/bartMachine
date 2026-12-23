@@ -16,9 +16,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 /**
  * A fitted model: draws from the posterior distribution of a sum of trees. It can be used by several threads at once.
@@ -111,33 +113,19 @@ public final class BartModel implements SavedModel {
         this.columns = List.copyOf(found);
     }
 
-    /**
-     * Builds a model with one thread per processor.
-     *
-     * @param data the predictors
-     * @param response what to predict, one value per row
-     * @param options the settings
-     * @return the model
-     */
-    public static BartModel fit(DataTable data, Response response, BartOptions options) {
+    /** {@link Bart#bartMachine}. */
+    static BartModel fit(DataTable data, Response response, BartOptions options) {
         return fit(data, response, options, RunOptions.defaults());
     }
 
-    /**
-     * Builds a model.
-     *
-     * @param data the predictors
-     * @param response what to predict, one value per row
-     * @param options the settings
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static BartModel fit(DataTable data, Response response, BartOptions options, RunOptions run) {
+    /** {@link Bart#bartMachine}. */
+    static BartModel fit(DataTable data, Response response, BartOptions options, RunOptions run) {
         if (response.isMulticlass()) {
-            throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use MulticlassModel.fit() or Bart.fit()");
+            throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlass() or Bart.bartMachineClasses()");
         }
         MemorySegment[] model = new MemorySegment[1];
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            printFitMessages(table, o, response, run, arena);
             MemorySegment out = arena.allocate(ADDRESS);
             Native.call(() -> (int) Native.FIT.invokeExact(table, y, o, run.numThreads(), stub, MemorySegment.NULL, out), progress);
             model[0] = out.get(ADDRESS, 0);
@@ -145,23 +133,53 @@ public final class BartModel implements SavedModel {
         return new BartModel(model[0], response.classLabels());
     }
 
+    /** {@link Bart#bartMachineCV}. */
+    static CvFit<BartModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        if (response.isMulticlass()) {
+            throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()");
+        }
+        List<CvFit<BartModel>> result = new ArrayList<>();
+        Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment cv = cvOptions.forCall(data.rows(), arena);
+            if (run.verbose()) {
+                Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, MemorySegment.NULL, buffer, size));
+            }
+            MemorySegment out = arena.allocate(ADDRESS);
+            MemorySegment stats = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_CV.invokeExact(table, y, o, cv, run.numThreads(), stub, MemorySegment.NULL, out, stats), progress);
+            MemorySegment found = stats.get(ADDRESS, 0);
+            BartModel model;
+            Results copied;
+            try {
+                model = new BartModel(out.get(ADDRESS, 0), response.classLabels());
+                if (run.verbose()) {
+                    Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, found, buffer, size));
+                }
+            } finally {
+                copied = Results.take(found);
+            }
+            CvFit<BartModel> fit = CvFit.of(model, copied);
+            if (run.verbose()) { // R's order: the settings, the chosen one, the messages of its model
+                BartOptions.setBest(o, fit.cvStats(), !response.isClassification());
+                printFitMessages(table, o, response, run, arena);
+            }
+            result.add(fit);
+        });
+        return result.get(0);
+    }
+
+    private static void printFitMessages(MemorySegment table, MemorySegment options, Response response, RunOptions run, Arena arena) {
+        if (run.verbose()) {
+            MemorySegment target = response.isClassification() ? arena.allocateFrom(response.classLabels().positive()) : MemorySegment.NULL;
+            Native.message((buffer, size) -> (int) Native.FIT_MESSAGES.invokeExact(table, options, target, 0, buffer, size));
+        }
+    }
+
     /**
      * Takes over models that the engine built.
      */
     static BartModel of(MemorySegment model, ClassLabels labels) {
         return new BartModel(model, labels);
-    }
-
-    /**
-     * Reads a model that this or any other package of bartMachine's engine saved. The file does not hold the names of the classes; see
-     * {@link #withClassLabels}.
-     *
-     * @param file the file
-     * @return the model
-     * @throws IOException if the file cannot be read
-     */
-    public static BartModel load(Path file) throws IOException {
-        return fromBytes(Files.readAllBytes(file));
     }
 
     /**
@@ -193,7 +211,7 @@ public final class BartModel implements SavedModel {
      * @throws IOException if the file cannot be written
      */
     @Override
-    public void save(Path file) throws IOException {
+    public void bartMachineSave(Path file) throws IOException {
         Files.write(file, toBytes());
     }
 
@@ -205,12 +223,12 @@ public final class BartModel implements SavedModel {
      * @param version 1 or 2
      * @throws IOException if the file cannot be written
      */
-    public void save(Path file, int version) throws IOException {
+    public void bartMachineSave(Path file, int version) throws IOException {
         Files.write(file, toBytes(version));
     }
 
     /**
-     * The content of the file that {@link #save(Path)} writes.
+     * The content of the file that {@link #bartMachineSave(Path)} writes.
      *
      * @return the bytes
      */
@@ -220,7 +238,7 @@ public final class BartModel implements SavedModel {
     }
 
     /**
-     * The content of the file that {@link #save(Path, int)} writes.
+     * The content of the file that {@link #bartMachineSave(Path, int)} writes.
      *
      * @param version 1 or 2
      * @return the bytes
@@ -348,25 +366,127 @@ public final class BartModel implements SavedModel {
     }
 
     /**
-     * The class of every row: the positive one if its probability is above {@code probRule}.
+     * The posterior mean at every row.
      *
      * @param data new data
-     * @param probRule between 0 and 1, such as 0.5 (R's {@code prob_rule_class})
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return a value per row
+     */
+    public double[] predict(DataTable data, RunOptions run) {
+        warnOfNewData(data, run);
+        return predict(data, run.numThreads());
+    }
+
+    private void warnOfNewData(DataTable data, RunOptions run) {
+        if (run.verbose()) {
+            use(model -> {
+                data.use((table, arena) ->
+                        Native.warning((buffer, size) -> (int) Native.NEW_DATA_WARNING.invokeExact(model, table, buffer, size)));
+                return null;
+            });
+        }
+    }
+
+    /**
+     * The class of every row: the positive one if its probability is above {@code probRuleClass}.
+     *
+     * @param data new data
+     * @param probRuleClass between 0 and 1, such as 0.5 (R's {@code prob_rule_class})
      * @return the name of a class per row
      */
-    public String[] classify(DataTable data, double probRule) {
+    public String[] predictClass(DataTable data, double probRuleClass) {
+        return predictClass(data, probRuleClass, RunOptions.defaults());
+    }
+
+    /**
+     * The class of every row: the positive one if its probability is above {@code probRuleClass}.
+     *
+     * @param data new data
+     * @param probRuleClass between 0 and 1, such as 0.5 (R's {@code prob_rule_class})
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the name of a class per row
+     */
+    public String[] predictClass(DataTable data, double probRuleClass, RunOptions run) {
+        requireLabels();
+        return classesOf(predict(data, run), probRuleClass);
+    }
+
+    private void requireLabels() {
         if (!classification) {
             throw new IllegalStateException("a regression model has no classes");
         }
         if (labels == null) {
             throw new IllegalStateException("a model that was loaded does not know the names of its classes: see withClassLabels()");
         }
-        double[] p = predict(data);
-        String[] out = new String[p.length];
-        for (int i = 0; i < p.length; i++) {
-            out[i] = p[i] > probRule ? labels.positive() : labels.negative();
+    }
+
+    private String[] classesOf(double[] p, double probRuleClass) {
+        return Arrays.stream(p).mapToObj(v -> v > probRuleClass ? labels.positive() : labels.negative()).toArray(String[]::new);
+    }
+
+    /**
+     * R's {@code bart_predict_for_test_data()} of a regression: the predictions of new data and their errors.
+     *
+     * @param newData new data
+     * @param newY their response
+     * @return {@code yHat} and {@code regressionErrors}
+     */
+    public TestPredictions bartPredictForTestData(DataTable newData, double[] newY) {
+        return bartPredictForTestData(newData, newY, RunOptions.defaults());
+    }
+
+    /**
+     * R's {@code bart_predict_for_test_data()} of a regression: the predictions of new data and their errors.
+     *
+     * @param newData new data
+     * @param newY their response
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return {@code yHat} and {@code regressionErrors}
+     */
+    public TestPredictions bartPredictForTestData(DataTable newData, double[] newY, RunOptions run) {
+        if (classification) {
+            throw new IllegalArgumentException("the response of a classification model is an array of labels");
         }
-        return out;
+        double[] yHat = predict(newData, run);
+        RegressionErrors errors = Bart.regressionErrors(newY, yHat);
+        double[] e = IntStream.range(0, yHat.length).mapToDouble(i -> newY[i] - yHat[i]).toArray();
+        return new TestPredictions(yHat, null, null, e, errors, null);
+    }
+
+    /**
+     * R's {@code bart_predict_for_test_data()} of a classification: the predictions of new data and their errors, with the positive class predicted where its
+     * probability is above 0.5.
+     *
+     * @param newData new data
+     * @param newY their classes
+     * @return {@code yHatLabels}, {@code pHat} and {@code classificationErrors}
+     */
+    public TestPredictions bartPredictForTestData(DataTable newData, String[] newY) {
+        return bartPredictForTestData(newData, newY, 0.5, RunOptions.defaults());
+    }
+
+    /**
+     * R's {@code bart_predict_for_test_data()} of a classification: the predictions of new data and their errors.
+     *
+     * @param newData new data
+     * @param newY their classes, by the names of {@link #classLabels()}
+     * @param probRuleClass the positive class is predicted where its probability is above this, such as 0.5
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return {@code yHatLabels}, {@code pHat} and {@code classificationErrors}
+     */
+    public TestPredictions bartPredictForTestData(DataTable newData, String[] newY, double probRuleClass, RunOptions run) {
+        requireLabels();
+        checkClasses(newY, List.of(labels.positive(), labels.negative()));
+        double[] pHat = predict(newData, run);
+        double[] y = Arrays.stream(newY).mapToDouble(label -> label.equals(labels.positive()) ? 1 : 0).toArray();
+        return new TestPredictions(null, classesOf(pHat, probRuleClass), pHat, null, null, Bart.classificationErrors(y, pHat, probRuleClass));
+    }
+
+    static void checkClasses(String[] newY, List<String> classes) {
+        List<String> others = Arrays.stream(newY).map(String::valueOf).filter(label -> !classes.contains(label)).distinct().toList();
+        if (!others.isEmpty()) {
+            throw new IllegalArgumentException("new_y has levels the model was not trained on: " + String.join(", ", others) + ". Drop those rows.");
+        }
     }
 
     /**
@@ -375,8 +495,8 @@ public final class BartModel implements SavedModel {
      * @param data new data
      * @return a row per row of the data and a column per draw
      */
-    public Matrix posterior(DataTable data) {
-        return posterior(data, RunOptions.defaults().numThreads());
+    public Matrix bartMachineGetPosterior(DataTable data) {
+        return bartMachineGetPosterior(data, RunOptions.defaults().numThreads());
     }
 
     /**
@@ -386,21 +506,33 @@ public final class BartModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return a row per row of the data and a column per draw
      */
-    public Matrix posterior(DataTable data, int numThreads) {
+    public Matrix bartMachineGetPosterior(DataTable data, int numThreads) {
         double[] out = results(data, numDraws, (model, table, arena, to) ->
                 (int) Native.POSTERIOR.invokeExact(model, table, threads(numThreads), to));
         return new Matrix(data.rows(), numDraws, out);
     }
 
     /**
+     * Every posterior draw at every row.
+     *
+     * @param data new data
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return a row per row of the data and a column per draw
+     */
+    public Matrix bartMachineGetPosterior(DataTable data, RunOptions run) {
+        warnOfNewData(data, run);
+        return bartMachineGetPosterior(data, run.numThreads());
+    }
+
+    /**
      * Central intervals for the expected response (or the probability), which say how well the model knows it.
      *
      * @param data new data
      * @param confLevel the probability of each interval, such as 0.95
      * @return an interval per row
      */
-    public Intervals credibleIntervals(DataTable data, double confLevel) {
-        return credibleIntervals(data, confLevel, RunOptions.defaults().numThreads());
+    public Intervals calcCredibleIntervals(DataTable data, double confLevel) {
+        return calcCredibleIntervals(data, confLevel, RunOptions.defaults().numThreads());
     }
 
     /**
@@ -411,9 +543,22 @@ public final class BartModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return an interval per row
      */
-    public Intervals credibleIntervals(DataTable data, double confLevel, int numThreads) {
+    public Intervals calcCredibleIntervals(DataTable data, double confLevel, int numThreads) {
         return intervals(data, (model, table, arena, out) ->
                 (int) Native.CREDIBLE_INTERVALS.invokeExact(model, table, confLevel, threads(numThreads), out));
+    }
+
+    /**
+     * Central intervals for the expected response (or the probability), which say how well the model knows it.
+     *
+     * @param data new data
+     * @param confLevel the probability of each interval, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return an interval per row
+     */
+    public Intervals calcCredibleIntervals(DataTable data, double confLevel, RunOptions run) {
+        warnOfNewData(data, run);
+        return calcCredibleIntervals(data, confLevel, run.numThreads());
     }
 
     /**
@@ -423,8 +568,8 @@ public final class BartModel implements SavedModel {
      * @param confLevel the probability of each interval, such as 0.95
      * @return an interval per row
      */
-    public Intervals predictionIntervals(DataTable data, double confLevel) {
-        return predictionIntervals(data, confLevel, 0, RunOptions.defaults().numThreads());
+    public Intervals calcPredictionIntervals(DataTable data, double confLevel) {
+        return calcPredictionIntervals(data, confLevel, 0, RunOptions.defaults().numThreads());
     }
 
     /**
@@ -436,37 +581,59 @@ public final class BartModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return an interval per row
      */
-    public Intervals predictionIntervals(DataTable data, double confLevel, int numDrawsPerRow, int numThreads) {
+    public Intervals calcPredictionIntervals(DataTable data, double confLevel, int numDrawsPerRow, int numThreads) {
         return intervals(data, (model, table, arena, out) ->
                 (int) Native.PREDICTION_INTERVALS.invokeExact(model, table, confLevel, numDrawsPerRow, threads(numThreads), out));
     }
 
     /**
-     * Partial dependence: the average prediction over the rows of the data when a feature has each of the values in all rows. For classification it is on
-     * the probit scale.
+     * Central intervals for a new response, with its noise. Regression only.
      *
-     * @param data the data to average over, such as the training data
-     * @param feature one of {@link #featureNames()}
-     * @param values the values
-     * @return a row per value and a column per posterior draw; {@link Matrix#rowMeans()} is the usual curve
+     * @param data new data
+     * @param confLevel the probability of each interval, such as 0.95
+     * @param numDrawsPerRow 0 for exact quantiles, else the number of simulated responses per row whose quantiles are taken
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return an interval per row
      */
-    public Matrix partialDependence(DataTable data, String feature, double[] values) {
-        return partialDependence(data, feature, values, RunOptions.defaults().numThreads());
+    public Intervals calcPredictionIntervals(DataTable data, double confLevel, int numDrawsPerRow, RunOptions run) {
+        warnOfNewData(data, run);
+        return calcPredictionIntervals(data, confLevel, numDrawsPerRow, run.numThreads());
     }
 
     /**
-     * Partial dependence; see {@link #partialDependence(DataTable, String, double[])}.
+     * R's {@code pd_plot()}: the partial dependence of the response on a feature, with its 95% credible band in the figure.
      *
      * @param data the data to average over, such as the training data
-     * @param feature one of {@link #featureNames()}
-     * @param values the values
-     * @param numThreads the most threads the engine uses
-     * @return a row per value and a column per posterior draw
+     * @param j one of {@link #featureNames()}
+     * @param values the values of the feature
+     * @return the averages and the figure
      */
-    public Matrix partialDependence(DataTable data, String feature, double[] values, int numThreads) {
-        int at = features.indexOf(feature);
+    public PartialDependence pdPlot(DataTable data, String j, double[] values) {
+        return pdPlot(data, j, values, 0.95, true, RunOptions.defaults().numThreads());
+    }
+
+    /**
+     * R's {@code pd_plot()}: the partial dependence of the response on a feature, the average prediction over the rows of the data when the feature has each
+     * of the values in all rows. For classification it is on the probit scale.
+     *
+     * @param data the data to average over, such as the training data
+     * @param j one of {@link #featureNames()}
+     * @param values the values of the feature
+     * @param confLevel the probability of the credible band in the figure, such as 0.95
+     * @param plot whether the result has the figure
+     * @param numThreads the most threads the engine uses
+     * @return the averages and, with {@code plot}, the figure (else null)
+     */
+    public PartialDependence pdPlot(DataTable data, String j, double[] values, double confLevel, boolean plot, int numThreads) {
+        Matrix averages = averages(data, j, values, numThreads);
+        return new PartialDependence(values.clone(), averages, plot ? Plots.partialDependence(values, averages, confLevel, j, classification) : null);
+    }
+
+    /** A row per value and a column per posterior draw. */
+    private Matrix averages(DataTable data, String j, double[] values, int numThreads) {
+        int at = features.indexOf(j);
         if (at < 0) {
-            throw new IllegalArgumentException("the model has no feature \"" + feature + "\"; it has " + features);
+            throw new IllegalArgumentException("the model has no feature \"" + j + "\"; it has " + features);
         }
         double[] out = resultsOf(data, checkedSize(values.length, numDraws), (model, table, arena, to) ->
                 (int) Native.PARTIAL_DEPENDENCE.invokeExact(model, table, at, arena.allocateFrom(JAVA_DOUBLE, values), values.length,
@@ -479,14 +646,8 @@ public final class BartModel implements SavedModel {
      *
      * @return a value per draw
      */
-    public double[] sigsqs() {
-        return use(model -> {
-            try (Arena arena = Arena.ofConfined()) {
-                MemorySegment out = arena.allocate(JAVA_DOUBLE, numDraws);
-                Native.call(() -> (int) Native.SIGSQS.invokeExact(model, out));
-                return out.toArray(JAVA_DOUBLE);
-            }
-        });
+    public double[] getSigsqs() {
+        return numbers(numDraws, (model, out) -> (int) Native.SIGSQS.invokeExact(model, out));
     }
 
     /**
@@ -494,8 +655,18 @@ public final class BartModel implements SavedModel {
      *
      * @return {@code counts[draw][feature]}
      */
-    public int[][] splitCounts() {
+    public int[][] getVarCountsOverChain() {
         return counts(numDraws, features.size(), (model, out) -> (int) Native.SPLIT_COUNTS.invokeExact(model, out));
+    }
+
+    /**
+     * The number of splits on every feature in every draw, or the number of trees that split on it (R's {@code get_var_counts_over_chain()}).
+     *
+     * @param type whether to count the splits on a feature or the trees that split on it (R's {@code type})
+     * @return {@code counts[draw][feature]}
+     */
+    public int[][] getVarCountsOverChain(CountType type) {
+        return counts(numDraws, features.size(), (model, out) -> (int) Native.INCLUSION_COUNTS.invokeExact(model, type.ordinal(), out));
     }
 
     /**
@@ -503,19 +674,39 @@ public final class BartModel implements SavedModel {
      *
      * @return a share per feature
      */
-    public double[] inclusionProportions() {
-        double[] share = new double[features.size()];
-        double total = 0;
-        for (int[] draw : splitCounts()) {
-            for (int j = 0; j < share.length; j++) {
-                share[j] += draw[j];
-                total += draw[j];
-            }
-        }
-        for (int j = 0; j < share.length; j++) {
-            share[j] /= total;
-        }
-        return share;
+    public double[] getVarPropsOverChain() {
+        return getVarPropsOverChain(CountType.SPLITS);
+    }
+
+    /**
+     * The share of every feature in the sum of the counts of {@link #getVarCountsOverChain(CountType)} (R's {@code get_var_props_over_chain()}).
+     *
+     * @param type whether to count the splits on a feature or the trees that split on it (R's {@code type})
+     * @return a share per feature
+     */
+    public double[] getVarPropsOverChain(CountType type) {
+        return numbers(features.size(), (model, out) -> (int) Native.INCLUSION_SHARES.invokeExact(model, type.ordinal(), out));
+    }
+
+    /**
+     * The posterior means of the split probabilities of the sparse prior (R's {@code split_probs}).
+     *
+     * @return a probability per feature
+     * @throws IllegalArgumentException if the model has none: it was built with {@code sparse(false)}, or loaded from a file, which does not keep them
+     */
+    public double[] splitProbabilities() {
+        return numbers(features.size(), (model, out) -> (int) Native.SPLIT_PROBABILITIES.invokeExact(model, out));
+    }
+
+    /**
+     * The concentration of the Dirichlet distribution of the split probabilities after every iteration of every chain, the burn-in included (R's
+     * {@code split_concentrations}).
+     *
+     * @return a row per iteration, from the start (row 0), and a column per chain
+     * @throws IllegalArgumentException if the model has none, as for {@link #splitProbabilities}
+     */
+    public Matrix splitConcentrations() {
+        return record((model, out) -> (int) Native.SPLIT_CONCENTRATIONS.invokeExact(model, out));
     }
 
     /**
@@ -544,7 +735,7 @@ public final class BartModel implements SavedModel {
 
     /**
      * The text R's {@code summary()} and {@code print()} show for the model, line for line: the settings, the size of the training data, how long
-     * the build took, sigma^2 or the convergence of the chains and, for a model of {@link Bart#fit}, how well it fits its training data (for
+     * the build took, sigma^2 or the convergence of the chains and, for a model of {@link Bart#bartMachineClasses}, how well it fits its training data (for
      * classification the confusion matrix at probability 0.5). A model that was loaded does not keep its training data, so its text says so, as in R.
      * {@link #toString()} stays one line.
      *
@@ -559,26 +750,26 @@ public final class BartModel implements SavedModel {
      * class (R's {@code prob_rule_class}).
      *
      * @param labels the names of the classes, or null: those the model knows, else "1" and "0"; ignored for regression
-     * @param probRule the cut-off probability, in (0, 1)
+     * @param probRuleClass the cut-off probability, in (0, 1)
      * @return the text, ending in a newline
      */
-    public String summary(ClassLabels labels, double probRule) {
+    public String summary(ClassLabels labels, double probRuleClass) {
         ClassLabels names = labels != null ? labels : this.labels;
         return use(model -> {
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment one = names == null || !classification ? MemorySegment.NULL : arena.allocateFrom(names.positive());
                 MemorySegment zero = names == null || !classification ? MemorySegment.NULL : arena.allocateFrom(names.negative());
                 MemorySegment size = arena.allocate(JAVA_LONG);
-                Native.call(() -> (int) Native.SUMMARY.invokeExact(model, one, zero, probRule, MemorySegment.NULL, size));
+                Native.call(() -> (int) Native.SUMMARY.invokeExact(model, one, zero, probRuleClass, MemorySegment.NULL, size));
                 MemorySegment buffer = arena.allocate(checkedSize(size.get(JAVA_LONG, 0), 1));
-                Native.call(() -> (int) Native.SUMMARY.invokeExact(model, one, zero, probRule, buffer, size));
+                Native.call(() -> (int) Native.SUMMARY.invokeExact(model, one, zero, probRuleClass, buffer, size));
                 return new String(buffer.asSlice(0, size.get(JAVA_LONG, 0) - 1).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
             }
         });
     }
 
     /**
-     * The number of rows of the training data, for a model of {@link Bart#fit}; 0 for a model that was loaded.
+     * The number of rows of the training data, for a model of {@link Bart#bartMachineClasses}; 0 for a model that was loaded.
      *
      * @return the number of rows
      */
@@ -592,8 +783,8 @@ public final class BartModel implements SavedModel {
      *
      * @return the diagnostics and R's text
      */
-    public ConvergenceDiagnostics convergenceDiagnostics() {
-        return convergenceDiagnostics(null, new ConvergenceOptions(0, null, 1.01, 0.1, 0.5, 1.96, 10), 1);
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics() {
+        return bartMachineConvergenceDiagnostics(null, new ConvergenceOptions(0, null, 1.01, 0.1, 0.5, 1.96, 10), 1);
     }
 
     /**
@@ -602,8 +793,8 @@ public final class BartModel implements SavedModel {
      * @param training the data the model was fitted to (a model does not keep them)
      * @return the diagnostics and R's text
      */
-    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training) {
-        return convergenceDiagnostics(training, ConvergenceOptions.defaults(), RunOptions.defaults().numThreads());
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics(DataTable training) {
+        return bartMachineConvergenceDiagnostics(training, ConvergenceOptions.defaults(), RunOptions.defaults().numThreads());
     }
 
     /**
@@ -614,43 +805,17 @@ public final class BartModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return the diagnostics and R's text
      */
-    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training, ConvergenceOptions options, int numThreads) {
-        Objects.requireNonNull(options);
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics(DataTable training, ConvergenceOptions options, int numThreads) {
         int threads = threads(numThreads);
-        return use(model -> {
-            ConvergenceDiagnostics[] result = new ConvergenceDiagnostics[1];
-            DataTable.Use run = (table, arena) -> {
-                // rows from 0 here, from 1 in the engine (as R's)
-                MemorySegment rows = options.rows() == null ? MemorySegment.NULL
-                        : arena.allocateFrom(JAVA_INT, Arrays.stream(options.rows()).map(i -> i + 1).toArray());
-                int numRows = options.rows() == null ? options.numRows() : options.rows().length;
-                MemorySegment out = arena.allocate(ADDRESS);
-                Native.call(() -> (int) Native.CONVERGENCE_DIAGNOSTICS.invokeExact(model, table, numRows, rows, options.rhatThreshold(),
-                        options.gewekeFrac1(), options.gewekeFrac2(), options.gewekeZThreshold(), threads, out));
-                MemorySegment results = out.get(ADDRESS, 0);
-                String text;
-                try {
-                    text = Native.text((buffer, size) -> (int) Native.CONVERGENCE_TEXT.invokeExact(results, options.maxRowsShown(), buffer, size));
-                } catch (RuntimeException e) {
-                    Results.take(results);
-                    throw e;
-                }
-                result[0] = new ConvergenceDiagnostics(Results.take(results).shifted(-1, "row", "rows", "chains_f"), text);
-            };
-            if (training == null) {
-                try (Arena arena = Arena.ofConfined()) {
-                    run.run(MemorySegment.NULL, arena);
-                }
-            } else {
-                training.use(run);
-            }
-            return result[0];
-        });
+        return use(model -> ConvergenceDiagnostics.of(training, options, (table, numRows, rows, out) ->
+                (int) Native.CONVERGENCE_DIAGNOSTICS.invokeExact(model, table, numRows, rows, options.rhatThreshold(), options.gewekeFrac1(),
+                        options.gewekeFrac2(), options.gewekeZThreshold(), threads, out), (results, buffer, size) ->
+                (int) Native.CONVERGENCE_TEXT.invokeExact(results, options.maxRowsShown(), buffer, size)));
     }
 
     /**
      * The leaf that every row reaches in every tree of every posterior draw, by its position in the tree (the {@code node} column of
-     * {@link #nodeTable}), from 0 for the root.
+     * {@link #extractRawNodeData}), from 0 for the root.
      *
      * @param data rows with the model's columns
      * @return {@code rows x numDraws x numTrees} numbers, the leaf of row i, draw g and tree m at {@code i + rows * (g + numDraws * m)}
@@ -677,7 +842,7 @@ public final class BartModel implements SavedModel {
      * @return {@code nStar x numDraws x numTrees x n} flags (1 or 0), that of row s of the new data, draw g, tree m and training row i at
      *         {@code s + nStar * (g + numDraws * (m + numTrees * i))}
      */
-    public byte[] sameLeaf(DataTable training, DataTable newData) {
+    public byte[] nodePredictionTrainingDataIndices(DataTable training, DataTable newData) {
         int nStar = newData == null ? training.rows() : newData.rows();
         int size = checkedSize((long) nStar * numDraws * numTrees, training.rows());
         return use(model -> {
@@ -704,18 +869,43 @@ public final class BartModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return a row per row of the new data and a column per training row
      */
-    public Matrix projectionWeights(DataTable training, DataTable newData, int numThreads) {
+    public Matrix getProjectionWeights(DataTable training, DataTable newData, int numThreads) {
+        return getProjectionWeights(training, null, newData, numThreads);
+    }
+
+    /**
+     * R's {@code get_projection_weights()}, with {@code regression_kludge = TRUE} if the response is given: the weights are then multiplied by the slope of
+     * the least-squares line of the predictions at the new data on the averages of the response with these weights (regression only).
+     *
+     * @param training the data the model was fitted to
+     * @param y their response to scale the weights by, or null not to
+     * @param newData other rows with the model's columns, or null for the training rows
+     * @param numThreads the most threads the engine uses
+     * @return a row per row of the new data and a column per training row
+     */
+    public Matrix getProjectionWeights(DataTable training, double[] y, DataTable newData, int numThreads) {
+        if (y != null && y.length != training.rows()) {
+            throw new IllegalArgumentException("y has " + y.length + " values, the training data " + training.rows() + " rows");
+        }
         int threads = threads(numThreads);
         int nStar = newData == null ? training.rows() : newData.rows();
         int size = checkedSize(nStar, training.rows());
         return use(model -> {
             double[][] result = new double[1][];
             training.use((table, arena) -> {
+                MemorySegment response = y == null ? null : arena.allocateFrom(JAVA_DOUBLE, y);
                 MemorySegment out = arena.allocate(JAVA_DOUBLE, Math.max(1, size));
+                DataTable.Use weigh = (other, inner) -> {
+                    if (response == null) {
+                        Native.call(() -> (int) Native.PROJECTION_WEIGHTS.invokeExact(model, table, other, threads, out));
+                    } else {
+                        Native.call(() -> (int) Native.SCALED_PROJECTION_WEIGHTS.invokeExact(model, table, response, other, threads, out));
+                    }
+                };
                 if (newData == null) {
-                    Native.call(() -> (int) Native.PROJECTION_WEIGHTS.invokeExact(model, table, MemorySegment.NULL, threads, out));
+                    weigh.run(MemorySegment.NULL, arena);
                 } else {
-                    newData.use((other, inner) -> Native.call(() -> (int) Native.PROJECTION_WEIGHTS.invokeExact(model, table, other, threads, out)));
+                    newData.use(weigh);
                 }
                 result[0] = out.asSlice(0, (long) size * Double.BYTES).toArray(JAVA_DOUBLE);
             });
@@ -733,15 +923,15 @@ public final class BartModel implements SavedModel {
      * index of this package; {@code depth} counts from 0 at the root.
      *
      * @param training the data the model was fitted to, or null (no numbers of records, no posterior moments)
-     * @param draw the posterior draw, from 0
+     * @param g the posterior draw, from 0 (R counts its {@code g} from 1)
      * @return the table
      */
-    public Results nodeTable(DataTable training, int draw) {
+    public Results extractRawNodeData(DataTable training, int g) {
         return use(model -> {
             Results[] result = new Results[1];
             DataTable.Use run = (table, arena) -> {
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.call(() -> (int) Native.NODE_TABLE.invokeExact(model, table, draw, out));
+                Native.call(() -> (int) Native.NODE_TABLE.invokeExact(model, table, g, out));
                 result[0] = Results.take(out.get(ADDRESS, 0));
             };
             if (training == null) {
@@ -752,6 +942,163 @@ public final class BartModel implements SavedModel {
                 training.use(run);
             }
             return result[0];
+        });
+    }
+
+    /**
+     * R's {@code check_assumption_homoskedasticity()}: tests whether the noise has the same variance everywhere. {@code breusch_pagan} sees a variance
+     * that changes linearly with the predictors, {@code white} one that changes with the mean, and {@code bart}, a permutation test of a BART model of
+     * the squared residuals, one that depends on the predictors in any way. The result has R's plot, the residuals against the
+     * fitted values, unless {@link HomoskedasticityOptions#withPlot} turns it off. If a test rejects, {@link ExtendedOptions.Builder#heteroskedastic} may give better intervals.
+     *
+     * <p>Only for a regression that was fitted in this program, not for one that was loaded.
+     *
+     * @param training the data the model was fitted to
+     * @param options the tests and their settings
+     * @param run the number of threads and the progress function
+     * @return the tests and the residuals
+     */
+    public AssumptionChecks checkAssumptionHomoskedasticity(DataTable training, HomoskedasticityOptions options, RunOptions run) {
+        int folds = options.residuals().equals("out_of_fold") ? options.kFolds() : 0;
+        AssumptionChecks checks = use(model -> {
+            AssumptionChecks[] result = new AssumptionChecks[1];
+            training.use((table, arena) -> {
+                MemorySegment tests = AssumptionChecks.codes(options.tests(), arena);
+                MemorySegment seed = AssumptionChecks.seed(options.seed(), arena);
+                Native.ProgressCall progress = Native.ProgressCall.of(run);
+                MemorySegment stub = Native.ProgressCall.stub(progress, arena);
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.CHECK_HOMOSKEDASTICITY.invokeExact(model, table, tests, options.tests().size(), folds,
+                        options.numPermutations(), options.numTrees(), seed, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+                result[0] = AssumptionChecks.of(Results.take(out.get(ADDRESS, 0)));
+            });
+            return result[0];
+        });
+        return options.plot() ? checks.withResidualPlot(options.heteroPlot().equals("yhats")) : checks;
+    }
+
+    /**
+     * R's {@code check_assumption_independence()}: tests whether the noise of different rows is independent, along an order of the rows, groups of them or
+     * their places. If a test rejects: for groups, fit with {@link ExtendedOptions.Builder#randomIntercepts}; for an order or places, add them to the
+     * predictors.
+     *
+     * <p>Only for a regression that was fitted in this program, not for one that was loaded.
+     *
+     * @param options the structures, the tests and their settings
+     * @param run the number of threads and the progress function
+     * @return the tests and the residuals
+     */
+    public AssumptionChecks checkAssumptionIndependence(IndependenceOptions options, RunOptions run) {
+        return use(model -> {
+            int n = numRows();
+            sameRows("the order", options.order == null ? n : options.order.length, n);
+            sameRows("the groups", options.groups == null ? n : options.groups.length, n);
+            sameRows("the coordinates", options.coordinates == null ? n : options.coordinates.rows(), n);
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment order = options.order == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, options.order);
+                MemorySegment groups = options.groups == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, options.groups);
+                MemorySegment at = options.coordinates == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, options.coordinates.toArray());
+                int numCoordinates = options.coordinates == null ? 0 : options.coordinates.columns();
+                MemorySegment tests = AssumptionChecks.codes(options.tests, arena);
+                MemorySegment seed = AssumptionChecks.seed(options.seed, arena);
+                Native.ProgressCall progress = Native.ProgressCall.of(run);
+                MemorySegment stub = Native.ProgressCall.stub(progress, arena);
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.CHECK_INDEPENDENCE.invokeExact(model, order, groups, at, numCoordinates, tests, options.tests.size(),
+                        options.maxLag, options.kNeighbors, options.numPermutations, options.bartPermutations, options.numTrees, seed, run.numThreads(),
+                        stub, MemorySegment.NULL, out), progress);
+                return AssumptionChecks.of(Results.take(out.get(ADDRESS, 0)));
+            }
+        });
+    }
+
+    /** n is 0 for a loaded model, which the engine refuses with its reason. */
+    private static void sameRows(String what, int length, int n) {
+        if (n > 0 && length != n) {
+            throw new IllegalArgumentException(what + " must have a value per training row, " + n + ", not " + length);
+        }
+    }
+
+    /**
+     * R's {@code check_assumption_error_normality()}: the Shapiro-Wilk test of the residuals and the t-test of their mean being zero, with R's
+     * plot, the normal QQ plot of the residuals. Only for a regression that was fitted in this program.
+     *
+     * @return the tests, the residuals and the figure
+     */
+    public AssumptionChecks checkAssumptionErrorNormality() {
+        return checkAssumptionErrorNormality(true);
+    }
+
+    /**
+     * {@link #checkAssumptionErrorNormality()} with or without the plot.
+     *
+     * @param plot whether the result has the figure
+     * @return the tests and the residuals
+     */
+    public AssumptionChecks checkAssumptionErrorNormality(boolean plot) {
+        AssumptionChecks checks = AssumptionChecks.of(results((model, out) -> (int) Native.CHECK_ERROR_NORMALITY.invokeExact(model, out)));
+        return plot ? checks.with(Plots.residualsQq(checks.residuals())) : checks;
+    }
+
+    /**
+     * The list that R's {@code summary()} returns, unrounded, for a class rule at probability 0.5.
+     *
+     * @return the numbers behind {@link #summary()}
+     */
+    public SummaryValues summaryValues() {
+        return summaryValues(0.5);
+    }
+
+    /**
+     * The list that R's {@code summary()} returns, unrounded.
+     *
+     * @param probRuleClass classification: the probability above which the positive class is predicted
+     * @return the numbers behind {@link #summary(ClassLabels, double)}
+     */
+    public SummaryValues summaryValues(double probRuleClass) {
+        return SummaryValues.of(classification ? "classification" : "regression",
+                results((model, out) -> (int) Native.SUMMARY_VALUES.invokeExact(model, probRuleClass, out)));
+    }
+
+    /**
+     * R's {@code generics::glance()}: the size, fit and convergence of the model in one row.
+     *
+     * @return the row
+     */
+    public Glance glance() {
+        return summaryValues().glance();
+    }
+
+    /**
+     * R's {@code generics::tidy()} by the splits: how much the trees use every feature, the most used first.
+     *
+     * @return a row per feature
+     */
+    public List<FeatureUse> tidy() {
+        return tidy(CountType.SPLITS);
+    }
+
+    /**
+     * R's {@code generics::tidy()}: how much the trees use every feature, the most used first.
+     *
+     * @param type whether to count the splits on a feature or the trees that split on it (R's {@code type})
+     * @return a row per feature
+     */
+    public List<FeatureUse> tidy(CountType type) {
+        double[] shares = getVarPropsOverChain(type);
+        int[][] counts = getVarCountsOverChain(type);
+        return IntStream.range(0, shares.length)
+                .mapToObj(j -> new FeatureUse(features.get(j), shares[j], Arrays.stream(counts).mapToLong(draw -> draw[j]).sum()))
+                .sorted(Comparator.comparingDouble(FeatureUse::inclusionProportion).reversed()).toList(); // stable: ties in the features' order
+    }
+
+    private Results results(CountCall call) {
+        return use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> call.run(model, out));
+                return Results.take(out.get(ADDRESS, 0));
+            }
         });
     }
 
@@ -775,7 +1122,7 @@ public final class BartModel implements SavedModel {
 
     /**
      * The number of iterations of each chain, the burn-in included, if the model has the record of its sampler: a model has it only in the program
-     * that built it, not after {@link #load}.
+     * that built it, not after {@link Bart#bartMachineLoad}.
      *
      * @return the number of iterations, or 0 without the record
      */
@@ -822,12 +1169,15 @@ public final class BartModel implements SavedModel {
     private Matrix record(CountCall call) {
         int rows = numIterations() + 1;
         int columns = numChains();
-        int size = checkedSize(rows, columns);
+        return new Matrix(rows, columns, numbers(checkedSize(rows, columns), call));
+    }
+
+    private double[] numbers(int size, CountCall call) {
         return use(model -> {
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
                 Native.call(() -> call.run(model, out));
-                return new Matrix(rows, columns, out.toArray(JAVA_DOUBLE));
+                return out.toArray(JAVA_DOUBLE);
             }
         });
     }

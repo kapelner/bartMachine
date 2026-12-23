@@ -13,40 +13,41 @@ OPTIONS = {name: value for name, value in SMALL.items() if name != "num_trees"}
 
 @pytest.fixture(scope="module")
 def model(data):
-    return bartmachine.fit(*data, **SMALL)
+    return bartmachine.bart_machine(*data, **SMALL)
 
 
 @pytest.fixture(scope="module")
 def classifier(data):
     X, y = data
-    return bartmachine.fit(X, y > y.mean(), **SMALL)
+    return bartmachine.bart_machine(X, y > y.mean(), **SMALL)
 
 
 @pytest.fixture(scope="module")
 def figures(data, model, classifier):
     """Every figure, by name, with its number of panels"""
     X, y = data
-    importance = bartmachine.var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)
-    pairs = bartmachine.interactions(X, y, num_replicates=3, num_trees=5, **OPTIONS)
+    importance = bartmachine.investigate_var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)
+    pairs = bartmachine.interaction_investigator(X, y, num_replicates=3, num_trees=5, **OPTIONS)
     rmses = bartmachine.rmse_by_num_trees(X, y, [2, 5, 10], num_replicates=2, **OPTIONS)
-    test = bartmachine.permutation_test(X, y, "x1", num_permutations=9, **SMALL)
-    chosen = bartmachine.select_variables(X, y, num_replicates=2, num_permutations=20, num_trees=5, num_threads=THREADS,
+    test = bartmachine.cov_importance_test(X, y, "x1", num_permutations=9, **SMALL)
+    chosen = bartmachine.var_selection_by_permute(X, y, num_replicates=2, num_permutations=20, num_trees=5, num_threads=THREADS,
                                           options={"num_burn_in": 20, "num_samples": 40, "num_chains": 2, "seed": 3})
     return {
-        "error assumptions": (plots.error_assumptions(model, X, y), 2),
-        "error assumptions against y": (plots.error_assumptions(model, X, y, against="response"), 2),
-        "convergence": (plots.convergence_diagnostics(model), 4),
-        "convergence of a classification": (plots.convergence_diagnostics(classifier), 3),
-        "one convergence plot": (plots.convergence_diagnostics(model, ["tree_depths"]), 1),
-        "y against its fit": (plots.y_vs_yhat(model, X, y), 1),
-        "credible intervals": (plots.y_vs_yhat(model, X, y, intervals="credible"), 1),
-        "prediction intervals": (plots.y_vs_yhat(model, X, y, intervals="prediction", conf_level=0.9, in_sample=False), 1),
+        "normality of the errors": (model.check_assumption_error_normality().figure, 1),
+        "variance of the errors": (model.check_assumption_homoskedasticity(X, tests="white").figure, 1),
+        "variance of the errors against y": (model.check_assumption_homoskedasticity(X, tests="white", hetero_plot="ys").figure, 1),
+        "convergence": (plots.plot_convergence_diagnostics(model), 4),
+        "convergence of a classification": (plots.plot_convergence_diagnostics(classifier), 3),
+        "one convergence plot": (plots.plot_convergence_diagnostics(model, ["tree_depths"]), 1),
+        "y against its fit": (plots.plot_y_vs_yhat(model, X, y), 1),
+        "credible intervals": (plots.plot_y_vs_yhat(model, X, y, intervals="credible"), 1),
+        "prediction intervals": (plots.plot_y_vs_yhat(model, X, y, intervals="prediction", conf_level=0.9, in_sample=False), 1),
         "sigma^2": (plots.sigsqs_histogram(model), 1),
         "sigma": (plots.sigsqs_histogram(model, sigma=True, conf_level=0.5), 1),
-        "partial dependence": (plots.partial_dependence(model, X, "x1", np.unique(np.quantile(X[:, 0], plots.PD_QUANTILES))), 1),
-        "partial dependence of a classification": (plots.partial_dependence(classifier, X, 0, [0.2, 0.5, 0.8]), 1),
+        "partial dependence": (model.pd_plot(X, "x1", np.unique(np.quantile(X[:, 0], plots.PD_QUANTILES))).figure, 1),
+        "partial dependence of a classification": (classifier.pd_plot(X, 0, [0.2, 0.5, 0.8]).figure, 1),
         "importance": (importance.figure(), 1),
-        "interactions": (pairs.figure(num_plot=3), 1),
+        "interactions": (pairs.figure(num_var_plot=3), 1),
         "rmse by number of trees": (rmses.figure(), 1),
         "permutation test": (test.figure(), 1),
         "variable selection": (chosen.figure(), 2),
@@ -66,19 +67,19 @@ def test_engine_reduce_is_plain_double_arithmetic_in_index_order(data):
     assert _core.reduce(np.array([[0.1, 0.2, 0.3], [1.0, 2.0, 3.0]]).T, False, False, False).tolist() == [0.1 + 0.2 + 0.3, 6.0]  # any layout
     assert _core.reduce([1e16, 1.0, -1e16, 1.0], False, False, False).tolist() == [1.0]  # not compensated, not pairwise
     X, y = data
-    importance = bartmachine.var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)
+    importance = bartmachine.investigate_var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)
     assert list(importance.mean.values()) == _core.reduce(importance.proportions, False, True, False).tolist()
 
 
 def test_results_behind_the_plots(data, model):
     X, y = data
-    importance = bartmachine.var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)
+    importance = bartmachine.investigate_var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)
     assert importance.features == ["x1", "x2", "x3"] and importance.proportions.shape == (3, 3)
     np.testing.assert_allclose(importance.proportions.sum(axis=1), 1)
     assert max(importance.mean, key=importance.mean.get) == "x1" and all(s >= 0 for s in importance.sd.values())
-    by_trees = bartmachine.var_importance(X, y, num_replicates=3, num_trees=5, count_trees=True, **OPTIONS)
+    by_trees = bartmachine.investigate_var_importance(X, y, num_replicates=3, num_trees=5, type="trees", **OPTIONS)
     assert not np.array_equal(by_trees.proportions, importance.proportions)
-    pairs = bartmachine.interactions(X, y, num_replicates=3, num_trees=5, **OPTIONS)
+    pairs = bartmachine.interaction_investigator(X, y, num_replicates=3, num_trees=5, **OPTIONS)
     assert pairs.mean.shape == pairs.sd.shape == (3, 3) and np.isnan(pairs.mean[2, 0]) and pairs.mean[0, 0] >= 0
     rmses = bartmachine.rmse_by_num_trees(X, y, [2, 10], num_replicates=2, **OPTIONS)
     assert rmses.rmses.shape == (2, 2) and rmses.rmses[:, 1].mean() < rmses.rmses[:, 0].mean()
@@ -90,16 +91,16 @@ def test_results_behind_the_plots(data, model):
     record = model.sigsq_record()
     assert record.shape == (41, 2)
     # the draw that is kept with the trees of an iteration is the one they were drawn with: that of the iteration before
-    assert np.array_equal(record[20:40, 0], model.sigsqs[:20]) and np.array_equal(record[20:40, 1], model.sigsqs[20:])
+    assert np.array_equal(record[20:40, 0], model.get_sigsqs()[:20]) and np.array_equal(record[20:40, 1], model.get_sigsqs()[20:])
     acceptance = model.acceptance_record()
     assert acceptance.shape == (41, 2) and (acceptance[0] == 0).all() and 0 <= acceptance.min() <= acceptance.max() <= 1
     with pytest.raises(ValueError, match="at least 2"):
-        bartmachine.var_importance(X, y, num_replicates=1)
+        bartmachine.investigate_var_importance(X, y, num_replicates=1)
 
 
 def test_selection_cutoffs(data):
     X, y = data
-    chosen = bartmachine.select_variables(X, y, num_replicates=2, num_permutations=20, num_trees=5, num_threads=THREADS,
+    chosen = bartmachine.var_selection_by_permute(X, y, num_replicates=2, num_permutations=20, num_trees=5, num_threads=THREADS,
                                           options={"num_burn_in": 20, "num_samples": 40, "num_chains": 2, "seed": 3})
     share = chosen.inclusion_proportions
     assert set(chosen.local) == {f for f in share if share[f] > chosen.local_cutoffs[f]}
@@ -179,19 +180,36 @@ def test_methods_draw_with_matplotlib(data, model):
 
     X, y = data
     drawn = [
-        model.plot_error_assumptions(X, y),
         model.plot_convergence_diagnostics(),
         model.plot_y_vs_yhat(X, y, intervals="credible"),
         model.plot_sigsqs_histogram(),
-        model.plot_partial_dependence(X, "x1", [0.2, 0.8]),
-        bartmachine.permutation_test(X, y, num_permutations=5, **SMALL).plot(),
-        bartmachine.var_importance(X, y, num_replicates=2, num_trees=5, **OPTIONS).plot(),
-        bartmachine.interactions(X, y, num_replicates=2, num_trees=5, **OPTIONS).plot(),
+        bartmachine.cov_importance_test(X, y, num_permutations=5, **SMALL).plot(),
+        bartmachine.investigate_var_importance(X, y, num_replicates=2, num_trees=5, **OPTIONS).plot(),
+        bartmachine.interaction_investigator(X, y, num_replicates=2, num_trees=5, **OPTIONS).plot(),
         bartmachine.rmse_by_num_trees(X, y, [2, 5], num_replicates=2, **OPTIONS).plot(),
     ]
-    assert [len(figure.get_axes()) for figure in drawn] == [2, 4, 1, 1, 1, 1, 1, 1, 1]
+    assert [len(figure.get_axes()) for figure in drawn] == [4, 1, 1, 1, 1, 1, 1]
     for figure in drawn:
         plt.close(figure)
+
+
+def test_pd_plot_gives_the_values_and_draws(data, model, monkeypatch):
+    plt = pytest.importorskip("matplotlib.pyplot")
+    X, _ = data
+    plt.close("all")
+    got = model.pd_plot(X, "x1", [0.2, 0.8], conf_level=0.9)
+    assert len(plt.get_fignums()) == 1 and got.values.tolist() == [0.2, 0.8] and got.averages.shape == (2, 40)
+    assert got.figure.description[0]["panels"][0]["layers"] and got.figure.png(300, 200)
+    figure, ax = plt.subplots()
+    model.pd_plot(X, 0, [0.2, 0.8], ax=ax)
+    assert len(plt.get_fignums()) == 2 and ax.lines
+    plt.close("all")
+    without = model.pd_plot(X, "x1", [0.2, 0.8], plot=False)
+    assert without.figure is None and not plt.get_fignums() and np.array_equal(without.averages, got.averages)
+    monkeypatch.setitem(__import__("sys").modules, "matplotlib.pyplot", None)  # as if it were not installed
+    with pytest.warns(UserWarning, match="matplotlib is not installed") as said:
+        assert model.pd_plot(X, "x1", [0.2, 0.8]).figure.png(300, 200)
+    assert said[0].filename == __file__
 
 
 def test_what_cannot_be_plotted(data, model, classifier):
@@ -199,16 +217,14 @@ def test_what_cannot_be_plotted(data, model, classifier):
     loaded = bartmachine.from_bytes(model.to_bytes())
     assert loaded.num_iterations == 0 and loaded.sigsq_record().size == 0 and loaded.acceptance_record().size == 0
     with pytest.raises(ValueError):
-        plots.convergence_diagnostics(loaded)
+        plots.plot_convergence_diagnostics(loaded)
     assert plots.sigsqs_histogram(loaded).png(100, 100)  # the draws are in the file
-    for call in (lambda: plots.error_assumptions(classifier, X, y), lambda: plots.y_vs_yhat(classifier, X, y), lambda: plots.sigsqs_histogram(classifier)):
+    for call in (classifier.check_assumption_error_normality, lambda: plots.plot_y_vs_yhat(classifier, X, y), lambda: plots.sigsqs_histogram(classifier)):
         with pytest.raises(ValueError, match="regression"):
             call()
     with pytest.raises(ValueError, match="no plot"):
-        plots.convergence_diagnostics(model, ["trees"])
+        plots.plot_convergence_diagnostics(model, ["trees"])
     with pytest.raises(ValueError, match="no sigma"):
-        plots.convergence_diagnostics(classifier, ["sigsqs"])
+        plots.plot_convergence_diagnostics(classifier, ["sigsqs"])
     with pytest.raises(ValueError, match="intervals must be"):
-        plots.y_vs_yhat(model, X, y, intervals="both")
-    with pytest.raises(ValueError, match="against"):
-        plots.error_assumptions(model, X, y, against="x")
+        plots.plot_y_vs_yhat(model, X, y, intervals="both")

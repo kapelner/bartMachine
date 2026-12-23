@@ -33,8 +33,20 @@ class CoreModel {
   sigsqs() {
     return this.#model.sigsqs();
   }
-  split_counts() {
-    return this.#model.split_counts();
+  inclusion_counts(countTrees) {
+    return this.#model.inclusion_counts(countTrees);
+  }
+  inclusion_shares(countTrees) {
+    return this.#model.inclusion_shares(countTrees);
+  }
+  split_probabilities() {
+    return this.#model.split_probabilities();
+  }
+  split_concentrations() {
+    return this.#model.split_concentrations();
+  }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
   }
   interaction_counts() {
     return this.#model.interaction_counts();
@@ -68,6 +80,18 @@ class CoreModel {
   }
   num_rows() {
     return this.#model.num_rows();
+  }
+  summary_values(probRule) {
+    return unwrap(this.#model.summary_values(probRule));
+  }
+  check_homoskedasticity(...args) {
+    return job(() => this.#model.check_homoskedasticity(...args));
+  }
+  check_independence(...args) {
+    return job(() => this.#model.check_independence(...args));
+  }
+  check_error_normality() {
+    return unwrap(this.#model.check_error_normality());
   }
   convergence_diagnostics(...args) {
     return job(() => this.#model.convergence_diagnostics(...args));
@@ -113,6 +137,9 @@ class CoreWrapper {
   fit_results() {
     return this.#model.fit_results();
   }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
+  }
   causal_effects(...args) {
     return job(() => this.#model.causal_effects(...args));
   }
@@ -148,11 +175,29 @@ class CoreMulticlass {
   fit_results() {
     return this.#model.fit_results();
   }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
+  }
   summary() {
     return unwrap(this.#model.summary());
   }
+  summary_values() {
+    return this.#model.summary_values();
+  }
   covariances() {
     return this.#model.covariances();
+  }
+  inclusion(countTrees) {
+    return unwrap(this.#model.inclusion(countTrees));
+  }
+  partial_dependence(...args) {
+    return job(() => this.#model.partial_dependence(...args));
+  }
+  convergence_diagnostics(...args) {
+    return job(() => this.#model.convergence_diagnostics(...args));
+  }
+  convergence_text(results, maxRowsShown) {
+    return unwrap(this.#model.convergence_text(results, maxRowsShown));
   }
   probabilities(...args) {
     return job(() => this.#model.probabilities(...args));
@@ -162,7 +207,85 @@ class CoreMulticlass {
   }
 }
 
-const fitted = (done) => ({ promise: done.promise.then((model) => new CoreWrapper(model)), stop() {} });
+// A model whose sampler does more than the trees
+class CoreExtended {
+  #model;
+  constructor(model) {
+    this.#model = model;
+  }
+  free() {
+    this.#model.delete();
+  }
+  info() {
+    return this.#model.info();
+  }
+  serialize() {
+    return this.#model.serialize();
+  }
+  trees() {
+    return new CoreModel(this.#model.trees());
+  }
+  predict(...args) {
+    return job(() => this.#model.predict(...args));
+  }
+  aft_survival(...args) {
+    return job(() => this.#model.aft_survival(...args));
+  }
+  linear_part() {
+    return unwrap(this.#model.linear_part());
+  }
+  cutpoints() {
+    return unwrap(this.#model.cutpoints());
+  }
+  fit_results() {
+    return this.#model.fit_results();
+  }
+  summary() {
+    return unwrap(this.#model.summary());
+  }
+  summary_values() {
+    return this.#model.summary_values();
+  }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
+  }
+}
+
+// A Bayesian causal forest
+class CoreBcf {
+  #model;
+  constructor(model) {
+    this.#model = model;
+  }
+  free() {
+    this.#model.delete();
+  }
+  info() {
+    return this.#model.info();
+  }
+  serialize() {
+    return this.#model.serialize();
+  }
+  summary() {
+    return this.#model.summary();
+  }
+  fit_results() {
+    return this.#model.fit_results();
+  }
+  effects(...args) {
+    return job(() => this.#model.effects(...args));
+  }
+  summary_text() {
+    return unwrap(this.#model.summary_text());
+  }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
+  }
+}
+
+// [model, results, text] of a fit by cross-validation, with the model in its class here
+const chosen = (done, Model) => ({ promise: done.promise.then(([model, ...more]) => [new Model(model), ...more]), stop() {} });
+const fitted = (done, Model = CoreWrapper) => ({ promise: done.promise.then((model) => new Model(model)), stop() {} });
 
 // A figure of the module, whose methods give { value } or { error }
 class CoreFigure {
@@ -196,8 +319,17 @@ export function createWasmApi(module, io) {
       const done = job(() => module.replicates(...args));
       return { promise: done.promise.then((models) => Array.from(models, (model) => new CoreModel(model))), stop() {} };
     },
-    cross_validate: (...args) => job(() => module.cross_validate(...args)),
+    k_fold_cv: (...args) => job(() => module.k_fold_cv(...args)),
+    fit_cv: (...args) => chosen(job(() => module.fit_cv(...args)), CoreModel),
+    fit_multiclass_cv: (...args) => chosen(job(() => module.fit_multiclass_cv(...args)), CoreMulticlass),
+    select_variables_cv: (...args) => job(() => module.select_variables_cv(...args)),
+    fit_messages: (...args) => unwrap(module.fit_messages(...args)),
+    cv_try_messages: (...args) => unwrap(module.cv_try_messages(...args)),
+    multiclass_fit_messages: (...args) => unwrap(module.multiclass_fit_messages(...args)),
+    multiclass_cv_try_messages: (...args) => unwrap(module.multiclass_cv_try_messages(...args)),
+    permutations_warning: (...args) => unwrap(module.permutations_warning(...args)),
     permutation_test: (...args) => job(() => module.permutation_test(...args)),
+    multiclass_permutation_test: (...args) => job(() => module.multiclass_permutation_test(...args)),
     linearity_test: (...args) => job(() => module.linearity_test(...args)),
     select_variables: (...args) => job(() => module.select_variables(...args)),
     replicate_inclusion: (...args) => job(() => module.replicate_inclusion(...args)),
@@ -221,8 +353,18 @@ export function createWasmApi(module, io) {
       return { promise: done.promise.then((model) => new CoreMulticlass(model)), stop() {} };
     },
     deserialize_multiclass: (bytes) => new CoreMulticlass(unwrap(module.deserialize_multiclass(bytes))),
+    fit_extended: (...args) => fitted(job(() => module.fit_extended(...args)), CoreExtended),
+    fit_ordinal: (...args) => fitted(job(() => module.fit_ordinal(...args)), CoreExtended),
+    deserialize_extended: (bytes) => new CoreExtended(unwrap(module.deserialize_extended(bytes))),
+    fit_bcf: (...args) => fitted(job(() => module.fit_bcf(...args)), CoreBcf),
+    deserialize_bcf: (bytes) => new CoreBcf(unwrap(module.deserialize_bcf(bytes))),
     multiclass_errors: (...args) => unwrap(module.multiclass_errors(...args)),
     convergence_text: (results, maxRowsShown) => unwrap(module.convergence_text(results, maxRowsShown)),
+    extended_fit_messages: (...args) => unwrap(module.extended_fit_messages(...args)),
+    bcf_fit_messages: (options, bcf) => unwrap(module.bcf_fit_messages(options, bcf)),
+    assumption_tests: () => module.assumption_tests(),
+    summarize_draws: (...args) => unwrap(module.summarize_draws(...args)),
+    build_info: () => module.build_info(),
     ols_residuals: (table, y) => unwrap(module.ols_residuals(table, y)),
     model_matrix: (...args) => unwrap(module.model_matrix(...args)),
     permutation_stop_after: (stopAlpha, numPermutations) => unwrap(module.permutation_stop_after(stopAlpha, numPermutations)),

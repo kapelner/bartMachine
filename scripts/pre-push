@@ -9,6 +9,7 @@ python3 scripts/check_core_no_rcpp.py
 python3 scripts/check_cpp_safety.py
 python3 scripts/check_thread_determinism.py
 python3 scripts/check_interrupts.py
+python3 scripts/check_parity.py
 python3 scripts/test_checks.py
 scripts/check_unity_build_safety.sh
 work="$(mktemp -d)"

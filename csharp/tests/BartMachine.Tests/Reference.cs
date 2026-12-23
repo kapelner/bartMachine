@@ -44,7 +44,7 @@ public sealed class Reference
         Response = classification ? Response.Classes(Csv("data.csv")["y"]) : Response.Numeric(Column("data.csv", "y"));
     }
 
-    public BartModel Fit(int numThreads) => BartModel.Fit(Data, Response, Options, numThreads);
+    public BartModel Fit(int numThreads) => Bart.BartMachine(Data, Response, Options, numThreads);
 
     public string?[] Factor(string name) => Csv("data.csv")[name].Select(v => v.Length == 0 ? null : v).ToArray();
 

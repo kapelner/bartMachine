@@ -6,6 +6,7 @@ package bartmachine
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -106,15 +107,15 @@ func fitWrapperReference(t *testing.T, d *wrapperData, kind string, threads int)
 	var err error
 	switch kind {
 	case "causal":
-		m, err = FitCausal(background, x, floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w)
+		m, err = BartMachineCausal(background, x, floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w)
 	case "survival":
-		m, err = FitSurvival(background, x, time, codesOf(t, d.columns["event"]), opts, events)
+		m, err = BartMachineSurvival(background, x, time, codesOf(t, d.columns["event"]), opts, events)
 	case "competing_risks":
-		m, err = FitCompetingRisks(background, x, time, codesOf(t, d.columns["cause"]), opts, events)
+		m, err = BartMachineCompetingRisks(background, x, time, codesOf(t, d.columns["cause"]), opts, events)
 	case "recurrent":
-		m, err = FitRecurrent(background, x, d.histories, floats(t, d.columns["end_time"]), opts, w)
+		m, err = BartMachineRecurrent(background, x, d.histories, floats(t, d.columns["end_time"]), opts, w)
 	case "hurdle":
-		m, err = FitHurdle(background, x, floats(t, d.columns["y_hurdle"]), opts, nil)
+		m, err = BartMachineHurdle(background, x, floats(t, d.columns["y_hurdle"]), opts, nil)
 	}
 	if err != nil {
 		t.Fatalf("%s: %v", kind, err)
@@ -138,14 +139,14 @@ func wrapperPredictions(t *testing.T, d *wrapperData, kind string, m *WrapperMod
 	var parts []part
 	switch kind {
 	case "causal":
-		parts = append(parts, part{"effects", must(m.CausalEffects(background, first, nil, 0.95))(t)})
+		parts = append(parts, part{"effects", must(m.PredictCausal(background, first, nil, 0.95))(t)})
 	case "survival", "competing_risks":
-		parts = append(parts, part{"curves", must(m.EventCurves(background, first, math.NaN(), 0.95))(t)})
-		parts = append(parts, part{"hazard_ratio", must(m.HazardRatio(background, first, d.table(t, 10, 20), 1, 0.95))(t)})
+		parts = append(parts, part{"curves", must(m.PredictSurvival(background, first, math.NaN(), 0.95))(t)})
+		parts = append(parts, part{"hazard_ratio", must(m.BartMachineHazardRatio(background, first, d.table(t, 10, 20), 1, 0.95))(t)})
 	case "recurrent":
-		parts = append(parts, part{"recurrent", must(m.Recurrent(background, first, d.histories[:10], floats(t, d.columns["end_time"][:10]), 0.95))(t)})
+		parts = append(parts, part{"recurrent", must(m.PredictRecurrent(background, first, d.histories[:10], floats(t, d.columns["end_time"][:10]), 0.95))(t)})
 	case "hurdle":
-		parts = append(parts, part{"hurdle", must(m.Hurdle(background, first, 0.95, nil, false))(t)})
+		parts = append(parts, part{"hurdle", must(m.PredictHurdle(background, first, 0.95, nil, false))(t)})
 	}
 	var out []line
 	for _, p := range parts {
@@ -204,7 +205,7 @@ func TestWrapperFitsGiveTheReferenceBytes(t *testing.T) {
 			if !bytes.Equal(must(m.MarshalBinary())(t), want) {
 				t.Errorf("%s with %d threads: the bytes of the saved model differ", kind, n)
 			}
-			if text := must(m.SummaryText())(t); text != string(referenceFile(t, "wrappers", "summary_"+kind+"_fit.txt")) {
+			if text := must(m.Summary())(t); text != string(referenceFile(t, "wrappers", "summary_"+kind+"_fit.txt")) {
 				t.Errorf("%s: the printed summary is not R's:\n%s", kind, text)
 			}
 			fitted := must(m.FitResults())(t)
@@ -231,10 +232,10 @@ func TestWrapperFilesPredictTheReference(t *testing.T) {
 		if k := must(KindOfFile(path))(t); k.String() != kind {
 			t.Errorf("KindOfFile: %v", k)
 		}
-		any := must(LoadAny(path))(t)
+		any := must(BartMachineLoad(path))(t)
 		m, ok := any.(*WrapperModel)
 		if !ok {
-			t.Fatalf("%s: LoadAny gave %T", kind, any)
+			t.Fatalf("%s: BartMachineLoad gave %T", kind, any)
 		}
 		sameLines(t, kind, wrapperPredictions(t, d, kind, m), expectedWrapperPredictions(t, kind))
 		if !bytes.Equal(must(m.MarshalBinary())(t), referenceFile(t, "wrappers", kind+".bart")) {
@@ -260,7 +261,7 @@ func TestWrapperFilesPredictTheReference(t *testing.T) {
 		if !slices.Equal(m.FeatureNames(), []string{"x1", "x2", "g_a", "g_b", "g_c"}) || m.NumSamples() != 100 || m.UseMissingData() {
 			t.Errorf("%s: features %v", kind, m.FeatureNames())
 		}
-		summary := must(m.Summary())(t)
+		summary := must(m.SummaryValues())(t)
 		if summary.Get("conf_level") == nil {
 			t.Errorf("%s: summary %v", kind, summary.Names())
 		}
@@ -269,15 +270,15 @@ func TestWrapperFilesPredictTheReference(t *testing.T) {
 				t.Errorf("estimates %v", e.Dims)
 			}
 		}
-		if text := must(m.SummaryText())(t); text != string(referenceFile(t, "wrappers", "summary_"+kind+"_loaded.txt")) {
+		if text := must(m.Summary())(t); text != string(referenceFile(t, "wrappers", "summary_"+kind+"_loaded.txt")) {
 			t.Errorf("%s: the printed summary of the loaded model is not R's:\n%s", kind, text)
 		}
 		// using a model after it is closed
 		m.Close()
-		if _, err := m.SummaryText(); !errors.Is(err, ErrClosed) {
+		if _, err := m.Summary(); !errors.Is(err, ErrClosed) {
 			t.Errorf("after Close: %v", err)
 		}
-		if _, err := m.Summary(); !errors.Is(err, ErrClosed) {
+		if _, err := m.SummaryValues(); !errors.Is(err, ErrClosed) {
 			t.Errorf("after Close: %v", err)
 		}
 		if m.Kind() != 0 || m.Roles() != nil {
@@ -287,11 +288,11 @@ func TestWrapperFilesPredictTheReference(t *testing.T) {
 	}
 }
 
-func TestLoadedVersionsAndLoadAny(t *testing.T) {
+func TestLoadedVersionsAndBartMachineLoad(t *testing.T) {
 	for _, name := range []string{"regression", "classification"} {
 		v1 := referenceFile(t, name, "model_v1.bart")
 		v2 := referenceFile(t, name, "model.bart")
-		old := must(Load(filepath.Join("..", "bindings", "reference", name, "model_v1.bart")))(t)
+		old := must(loadAs[*Model](filepath.Join("..", "bindings", "reference", name, "model_v1.bart")))(t)
 		checkReference(t, name, old)
 		if !bytes.Equal(must(old.MarshalBinary())(t), v2) || !bytes.Equal(must(old.MarshalBinaryVersion(2))(t), v2) {
 			t.Errorf("%s: version 1 does not save as version 2", name)
@@ -311,11 +312,18 @@ func TestLoadedVersionsAndLoadAny(t *testing.T) {
 			t.Errorf("UnmarshalAny: %T %v", any, any.Kind())
 		}
 	}
-	if _, err := LoadWrapper(filepath.Join("..", "bindings", "reference", "regression", "model.bart")); err == nil {
-		t.Error("LoadWrapper read a regression model")
+	// BartMachineLoad gives every kind the type of its own; the types refuse the files of the others
+	for path, want := range map[string]string{"regression/model.bart": "*bartmachine.Model", "classification/model.bart": "*bartmachine.Model",
+		"multiclass/probit.bart": "*bartmachine.MulticlassModel", "wrappers/hurdle.bart": "*bartmachine.WrapperModel", "wrappers/survival.bart": "*bartmachine.WrapperModel"} {
+		if m := must(BartMachineLoad(filepath.Join("..", "bindings", "reference", filepath.FromSlash(path))))(t); fmt.Sprintf("%T", m) != want {
+			t.Errorf("%s: %T", path, m)
+		}
 	}
-	if _, err := Load(filepath.Join("..", "bindings", "reference", "wrappers", "hurdle.bart")); err == nil {
-		t.Error("Load read a hurdle model")
+	if err := new(WrapperModel).UnmarshalBinary(referenceFile(t, "regression", "model.bart")); err == nil {
+		t.Error("a WrapperModel read a regression model")
+	}
+	if err := new(Model).UnmarshalBinary(referenceFile(t, "wrappers", "hurdle.bart")); err == nil {
+		t.Error("a Model read a hurdle model")
 	}
 	if _, err := KindOf([]byte("something else")); err == nil {
 		t.Error("KindOf of nothing")
@@ -329,8 +337,8 @@ func TestWrapperRefusals(t *testing.T) {
 	first := d.table(t, 0, 10)
 	time := floats(t, d.columns["time"])
 	yh := floats(t, d.columns["y_hurdle"])
-	hurdle := must(LoadWrapper(filepath.Join("..", "bindings", "reference", "wrappers", "hurdle.bart")))(t)
-	survival := must(LoadWrapper(filepath.Join("..", "bindings", "reference", "wrappers", "survival.bart")))(t)
+	hurdle := must(loadAs[*WrapperModel](filepath.Join("..", "bindings", "reference", "wrappers", "hurdle.bart")))(t)
+	survival := must(loadAs[*WrapperModel](filepath.Join("..", "bindings", "reference", "wrappers", "survival.bart")))(t)
 	isInvalid := func(what string, err error) {
 		t.Helper()
 		var e *Error
@@ -338,46 +346,46 @@ func TestWrapperRefusals(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	_, err := hurdle.EventCurves(background, first, math.NaN(), 0.95)
+	_, err := hurdle.PredictSurvival(background, first, math.NaN(), 0.95)
 	isInvalid("event curves of a hurdle model", err)
-	_, err = survival.Hurdle(background, first, 0.95, nil, false)
+	_, err = survival.PredictHurdle(background, first, 0.95, nil, false)
 	isInvalid("hurdle of a survival model", err)
-	_, err = survival.CausalEffects(background, first, nil, 0.95)
+	_, err = survival.PredictCausal(background, first, nil, 0.95)
 	isInvalid("effects of a survival model", err)
 	x1 := floats(t, d.columns["x1"])
 	x1[3] = math.NaN()
 	missing := NewTable().Numbers("x1", x1).Numbers("x2", floats(t, d.columns["x2"])).Factor("g", d.columns["g"])
-	_, err = FitHurdle(background, missing, yh, opts, nil)
+	_, err = BartMachineHurdle(background, missing, yh, opts, nil)
 	isInvalid("a missing value", err)
 	w := DefaultWrapperOptions()
 	w.ConfLevel = 1.5
-	_, err = FitHurdle(background, x, yh, opts, w)
+	_, err = BartMachineHurdle(background, x, yh, opts, w)
 	isInvalid("coverage 1.5", err)
 	bad := *opts
 	bad.NumTrees = 0
-	_, err = FitHurdle(background, x, yh, &bad, nil)
+	_, err = BartMachineHurdle(background, x, yh, &bad, nil)
 	isInvalid("no trees", err)
-	_, err = FitSurvival(background, x, time, codesOf(t, d.columns["cause"]), opts, nil)
+	_, err = BartMachineSurvival(background, x, time, codesOf(t, d.columns["cause"]), opts, nil)
 	isInvalid("survival with two causes", err)
-	_, err = FitCompetingRisks(background, x, time, codesOf(t, d.columns["event"]), opts, nil)
+	_, err = BartMachineCompetingRisks(background, x, time, codesOf(t, d.columns["event"]), opts, nil)
 	isInvalid("competing risks with one cause", err)
-	_, err = FitHurdle(background, x, yh[:10], opts, nil)
+	_, err = BartMachineHurdle(background, x, yh[:10], opts, nil)
 	isInvalid("a short response", err)
-	_, err = FitCausal(background, x, floats(t, d.columns["y"]), floats(t, d.columns["y"]), opts, nil)
+	_, err = BartMachineCausal(background, x, floats(t, d.columns["y"]), floats(t, d.columns["y"]), opts, nil)
 	isInvalid("a treatment that is not 0/1", err)
 	w = DefaultWrapperOptions()
 	w.AddedWeights = []float64{1}
-	_, err = FitHurdle(background, x, yh, opts, w)
+	_, err = BartMachineHurdle(background, x, yh, opts, w)
 	isInvalid("added weights without CovPriorVec", err)
-	_, err = hurdle.Hurdle(background, NewTable().Numbers("x1", []float64{0.5}), 0.95, nil, false)
+	_, err = hurdle.PredictHurdle(background, NewTable().Numbers("x1", []float64{0.5}), 0.95, nil, false)
 	isInvalid("the wrong columns", err)
-	_, err = survival.HazardRatio(background, first, first, 2, 0.95)
+	_, err = survival.BartMachineHazardRatio(background, first, first, 2, 0.95)
 	isInvalid("an event that is not in the model", err)
 	// stopping a fit
 	stopping := *opts
 	stop := errors.New("stop")
 	stopping.Progress = func(float64) error { return stop }
-	if _, err := FitHurdle(background, x, yh, &stopping, nil); !errors.Is(err, stop) {
+	if _, err := BartMachineHurdle(background, x, yh, &stopping, nil); !errors.Is(err, stop) {
 		t.Errorf("stopped: %v", err)
 	}
 }
@@ -387,10 +395,10 @@ func TestWrapperOptionsReachTheEngine(t *testing.T) {
 	opts, _ := wrapperOptions(t, 1)
 	x := d.table(t, 0, d.n())
 	yh := floats(t, d.columns["y_hurdle"])
-	usual := must(FitHurdle(background, x, yh, opts, nil))(t)
+	usual := must(BartMachineHurdle(background, x, yh, opts, nil))(t)
 	w := DefaultWrapperOptions()
 	w.LogTransform = false
-	raw := must(FitHurdle(background, x, yh, opts, w))(t)
+	raw := must(BartMachineHurdle(background, x, yh, opts, w))(t)
 	if bytes.Equal(must(usual.MarshalBinary())(t), must(raw.MarshalBinary())(t)) {
 		t.Error("LogTransform changes nothing")
 	}
@@ -399,24 +407,24 @@ func TestWrapperOptionsReachTheEngine(t *testing.T) {
 	weighted.InteractionConstraints = [][]string{{"x1", "time"}, {"x2", "g"}}
 	w = DefaultWrapperOptions()
 	w.AddedWeights, w.NumTimePoints = []float64{3}, 5
-	survival := must(FitSurvival(background, x, floats(t, d.columns["time"]), codesOf(t, d.columns["event"]), &weighted, w))(t)
-	if n := len(must(survival.Summary())(t).Values("times")); n != 5 {
+	survival := must(BartMachineSurvival(background, x, floats(t, d.columns["time"]), codesOf(t, d.columns["event"]), &weighted, w))(t)
+	if n := len(must(survival.SummaryValues())(t).Values("times")); n != 5 {
 		t.Errorf("%d times", n)
 	}
 	w = DefaultWrapperOptions()
 	w.Propensity, w.OverlapRule, w.ExcludeFlagged = PropensityNone, OverlapChisq, true
-	causal := must(FitCausal(background, x, floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w))(t)
+	causal := must(BartMachineCausal(background, x, floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w))(t)
 	if len(causal.Roles()) != 1 {
 		t.Errorf("roles %v", causal.Roles())
 	}
 	calls := 0
 	counting := *opts
 	counting.Progress = func(float64) error { calls++; return nil }
-	must(FitHurdle(background, x, yh, &counting, nil))(t)
+	must(BartMachineHurdle(background, x, yh, &counting, nil))(t)
 	if calls == 0 {
 		t.Error("no progress")
 	}
-	draws := must(usual.Hurdle(background, d.table(t, 0, 5), 0.9, Seed(3), true))(t)
+	draws := must(usual.PredictHurdle(background, d.table(t, 0, 5), 0.9, Seed(3), true))(t)
 	if !slices.Equal(draws.Get("predictive_draws").Dims, []int{5, 100}) {
 		t.Errorf("draws %v", draws.Get("predictive_draws").Dims)
 	}

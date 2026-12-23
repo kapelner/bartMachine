@@ -20,20 +20,20 @@ export function suite(name, bart, { threaded }) {
     const expected = ref.predictions;
     assert.equal(model.classification, ref.classification);
     same(await model.predict(ref.x, { numThreads }), expected.mean);
-    const credible = await model.credibleIntervals(ref.x, { numThreads });
+    const credible = await model.calcCredibleIntervals(ref.x, { numThreads });
     same(credible.column(0), expected.credible_lower);
     same(credible.column(1), expected.credible_upper);
     if (ref.classification) {
-      await rejects(model.predictionIntervals(ref.x), /prediction intervals are not possible/);
+      await rejects(model.calcPredictionIntervals(ref.x), /prediction intervals are not possible/);
     } else {
-      const future = await model.predictionIntervals(ref.x, { numThreads });
+      const future = await model.calcPredictionIntervals(ref.x, { numThreads });
       same(future.column(0), expected.prediction_lower);
       same(future.column(1), expected.prediction_upper);
     }
-    same(model.sigsqs(), ref.sigsqs);
-    assert.deepEqual((await model.posterior(ref.x, { numThreads })).row(0), ref.posteriorRow1);
+    same(model.getSigsqs(), ref.sigsqs);
+    assert.deepEqual((await model.bartMachineGetPosterior(ref.x, { numThreads })).row(0), ref.posteriorRow1);
     assert.deepEqual([...model.features], Object.keys(ref.splitCounts));
-    const counts = model.splitCounts();
+    const counts = model.getVarCountsOverChain();
     model.features.forEach((feature, j) => same(counts.column(j), ref.splitCounts[feature]));
   }
 
@@ -42,30 +42,30 @@ export function suite(name, bart, { threaded }) {
       const ref = reference(kind);
       for (const numThreads of [1, 4]) {
         test(`${kind} is reproduced with ${numThreads} threads`, async () => {
-          const model = await bart.fit(ref.x, ref.y, { ...ref.options, numThreads });
+          const model = await bart.bartMachine(ref.x, ref.y, { ...ref.options, numThreads });
           await check(model, ref, numThreads);
           assert.ok(Buffer.from(model.toBytes()).equals(ref.bytes), "saving gives the bytes of model.bart");
         });
       }
       // the fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit
       test(`an array of ${kind} models reproduces R's`, async () => {
-        const models = await bart.fitArray(ref.x, ref.y, 3, { ...ref.options, numThreads: 2 });
+        const models = await bart.bartMachineArr(ref.x, ref.y, 3, { ...ref.options, numThreads: 2 });
         assert.equal(models.length, 3);
         assert.ok(Buffer.from(models[0].toBytes()).equals(ref.bytes));
         assert.ok(!Buffer.from(models[1].toBytes()).equals(Buffer.from(models[2].toBytes())));
-        same(await bart.averagePrediction(models, ref.x), ref.arrayPredictions);
+        same(await bart.predictBartMachineArr(models, ref.x), ref.arrayPredictions);
       });
       // summary of the reference fit (1 thread) and of model.bart loaded: R's print(model), line for line, the build time masked
       test(`the summary of ${kind} is R's`, async () => {
         const mask = (text) => text.replace(/built in [0-9.]+ (secs|mins)/g, "built in TIME");
         const file = (name) => mask(readFileSync(ref.path.replace("model.bart", name), "utf8"));
         const labels = ref.classification ? ["1", "0"] : null;
-        const model = await bart.fit(ref.x, ref.y, { ...ref.options, numThreads: 1 });
+        const model = await bart.bartMachine(ref.x, ref.y, { ...ref.options, numThreads: 1 });
         assert.equal(model.numRows, ref.y.length);
         assert.equal(mask(model.summary({ labels })), file("summary_fit.txt"));
         if (ref.classification) {
           assert.equal(model.summary(), model.summary({ labels: ["1", "0"] }));
-          assert.equal(mask(model.summary({ labels, probRule: 0.7 })), file("summary_fit_prob_rule_0.7.txt"));
+          assert.equal(mask(model.summary({ labels, probRuleClass: 0.7 })), file("summary_fit_prob_rule_0.7.txt"));
         }
         const loaded = bart.fromBytes(new Uint8Array(ref.bytes));
         assert.equal(loaded.numRows, 0);
@@ -79,6 +79,20 @@ export function suite(name, bart, { threaded }) {
         assert.deepEqual([model.numTrees, model.numSamples], [10, 100]);
         assert.deepEqual(model.columns.map((c) => [c.name, c.levels]), [["x1", null], ["x2", null], ["group", ["blue", "green", "red"]]]);
       });
+      test(`predictions for test data of ${kind}`, async () => {
+        const model = bart.fromBytes(new Uint8Array(ref.bytes)), { mean } = ref.predictions;
+        if (!ref.classification) {
+          const got = await model.bartPredictForTestData(ref.x, ref.y);
+          assert.deepEqual(got, { yHat: Float64Array.from(mean), ...bart.regressionErrors(ref.y, mean), e: Float64Array.from(ref.y, (v, i) => v - mean[i]) });
+          return;
+        }
+        for (const probRuleClass of [0.5, 0.7]) {
+          const got = await model.bartPredictForTestData(ref.x, ref.y.map(Number), { probRuleClass });
+          const errors = bart.classificationErrors(ref.y.map(Number), mean, { probRuleClass });
+          assert.deepEqual(got, { yHat: mean.map((p) => (p > probRuleClass ? 1 : 0)), pHat: Float64Array.from(mean), ...errors });
+        }
+        await rejects(model.bartPredictForTestData(ref.x, ref.y.map(() => "maybe")), /levels the model was not trained on: maybe\. Drop those rows/);
+      });
       test(`the version 1 file of ${kind} loads`, async () => {
         const v1 = readFileSync(ref.path.replace("model.bart", "model_v1.bart"));
         const model = bart.fromBytes(new Uint8Array(v1));
@@ -89,7 +103,7 @@ export function suite(name, bart, { threaded }) {
       });
       test(`${kind} from records is the same model`, async () => {
         const records = ref.y.map((_, i) => ({ x1: ref.x.x1[i], x2: ref.x.x2[i], group: ref.x.group[i] }));
-        const model = await bart.fit(records, Float64Array.from(ref.y), { ...ref.options, numThreads: 1 });
+        const model = await bart.bartMachine(records, Float64Array.from(ref.y), { ...ref.options, numThreads: 1 });
         assert.ok(Buffer.from(model.toBytes()).equals(ref.bytes));
         same(await model.predict(new Map([["group", ref.x.group], ["x2", Float64Array.from(ref.x.x2)], ["x1", ref.x.x1]])), ref.predictions.mean);
       });
@@ -99,7 +113,7 @@ export function suite(name, bart, { threaded }) {
   describe(`${name}: models`, () => {
     let model, bytes;
     test("a fit", async () => {
-      model = await bart.fit(X, Y, SMALL);
+      model = await bart.bartMachine(X, Y, SMALL);
       bytes = Buffer.from(model.toBytes());
     });
 
@@ -110,22 +124,22 @@ export function suite(name, bart, { threaded }) {
       assert.deepEqual(version.split(".").slice(0, 2), bart.engineVersion().split(".").slice(0, 2));
       const defaults = bart.defaultOptions();
       assert.deepEqual([defaults.numTrees, defaults.mhProbSteps, defaults.seed, defaults.sparse, defaults.sSqY], [50, [2.5, 2.5, 4], null, true, "mse"]);
-      assert.ok(Buffer.from((await bart.fit(X, Y, { ...defaults, ...SMALL })).toBytes()).equals(bytes));
+      assert.ok(Buffer.from((await bart.bartMachine(X, Y, { ...defaults, ...SMALL })).toBytes()).equals(bytes));
     });
 
     test("results have the documented shapes", async () => {
       assert.deepEqual([...model.features], ["x1", "x2", "x3"]);
-      const draws = await model.posterior(X);
+      const draws = await model.bartMachineGetPosterior(X);
       assert.deepEqual([draws.rows, draws.columns], [80, 40]);
       const mean = await model.predict(X);
       assert.ok(Math.abs(draws.row(3).reduce((a, b) => a + b) / 40 - mean[3]) < 1e-9);
-      const credible = await model.credibleIntervals(X, { confLevel: 0.5 }), future = await model.predictionIntervals(X, { confLevel: 0.5 });
+      const credible = await model.calcCredibleIntervals(X, { confLevel: 0.5 }), future = await model.calcPredictionIntervals(X, { confLevel: 0.5 });
       const width = (ends) => ends.column(1).reduce((a, b) => a + b) - ends.column(0).reduce((a, b) => a + b);
       assert.ok(width(future) > width(credible) && credible.column(0).every((low, i) => low <= credible.get(i, 1)));
-      const simulated = await model.predictionIntervals(X, { confLevel: 0.5, numDrawsPerRow: 50 });
+      const simulated = await model.calcPredictionIntervals(X, { confLevel: 0.5, numDrawsPerRow: 50 });
       assert.notDeepEqual(simulated.data, future.data);
-      assert.equal(model.sigsqs().length, 40);
-      const shares = model.inclusionProportions();
+      assert.equal(model.getSigsqs().length, 40);
+      const shares = model.getVarPropsOverChain();
       assert.ok(Math.abs(Object.values(shares).reduce((a, b) => a + b) - 1) < 1e-12 && shares.x1 > shares.x2 && shares.x1 > shares.x3);
       const counts = model.interactionCounts();
       assert.deepEqual([counts.rows, counts.columns, counts.get(2, 0), counts.toArrays().length], [3, 3, 0, 3]);
@@ -135,14 +149,17 @@ export function suite(name, bart, { threaded }) {
     });
 
     test("partial dependence", async () => {
-      const draws = await model.partialDependence(X, "x1", [0.1, 0.9]);
+      const { averages: draws, values, figure } = await model.pdPlot(X, "x1", [0.1, 0.9], { confLevel: 0.9 });
+      assert.deepEqual([Array.from(values), figure.description[0].panels.length], [[0.1, 0.9], 1]);
       assert.deepEqual([draws.rows, draws.columns], [2, 40]);
       const sum = (row) => row.reduce((a, b) => a + b);
       assert.ok(sum(draws.row(1)) > sum(draws.row(0)) + 40);
       const columnMajor = Float64Array.from({ length: 240 }, (_, i) => X[i % 80][Math.floor(i / 80)]);
-      assert.deepEqual((await model.partialDependence(new bart.Matrix(columnMajor, 80, 3), 0, Float64Array.of(0.1, 0.9))).data, draws.data);
-      for (const wrong of ["x9", 3, -1, 0.5]) await rejects(model.partialDependence(X, wrong, [1]), /there is no feature/);
-      await rejects(model.partialDependence(X, 0, []), /no value/);
+      assert.deepEqual((await model.pdPlot(new bart.Matrix(columnMajor, 80, 3), 0, Float64Array.of(0.1, 0.9))).averages.data, draws.data);
+      const without = await model.pdPlot(X, "x1", [0.1, 0.9], { plot: false });
+      assert.deepEqual([without.figure, without.averages.data], [null, draws.data]);
+      for (const wrong of ["x9", 3, -1, 0.5]) await rejects(model.pdPlot(X, wrong, [1]), /there is no feature/);
+      await rejects(model.pdPlot(X, 0, []), /no value/);
     });
 
     test("every option is used", async () => {
@@ -152,15 +169,15 @@ export function suite(name, bart, { threaded }) {
         interactionConstraints: [["x1"], [1, 2]],
       };
       for (const [option, value] of Object.entries(changes)) {
-        assert.ok(!Buffer.from((await bart.fit(X, Y, { ...SMALL, [option]: value })).toBytes()).equals(bytes), option);
+        assert.ok(!Buffer.from((await bart.bartMachine(X, Y, { ...SMALL, [option]: value })).toBytes()).equals(bytes), option);
       }
       const missing = X.map((row, i) => (i % 5 === 0 ? [row[0], null, row[2]] : row));
-      assert.deepEqual([...(await bart.fit(missing, Y, { ...SMALL, useMissingData: true, missingIndicators: true })).features], ["x1", "x2", "x3", "M_x2"]);
+      assert.deepEqual([...(await bart.bartMachine(missing, Y, { ...SMALL, useMissingData: true, missingIndicators: true })).features], ["x1", "x2", "x3", "M_x2"]);
       const levels = { x: X.map((row) => row[0]), f: X.map((_, i) => `level ${i % 7}`) };
-      assert.deepEqual([...(await bart.fit(levels, Y, { ...SMALL, factorOrders: 3 })).features], ["x", "f_order_1", "f_order_2", "f_order_3"]);
+      assert.deepEqual([...(await bart.bartMachine(levels, Y, { ...SMALL, factorOrders: 3 })).features], ["x", "f_order_1", "f_order_2", "f_order_3"]);
       assert.deepEqual(Object.keys(bart.defaultOptions()).sort(), [...Object.keys(changes), "useMissingData", "missingIndicators", "factorOrders", "keepLeafYAvg"].sort());
-      // keepLeafYAvg keeps the averages of the leaves in memory only (for nodeTable): the model's bytes are the same
-      assert.ok(Buffer.from((await bart.fit(X, Y, { ...SMALL, keepLeafYAvg: true })).toBytes()).equals(bytes));
+      // keepLeafYAvg keeps the averages of the leaves in memory only (for extractRawNodeData): the model's bytes are the same
+      assert.ok(Buffer.from((await bart.bartMachine(X, Y, { ...SMALL, keepLeafYAvg: true })).toBytes()).equals(bytes));
     });
 
     test("missing values and levels of new data", async () => {
@@ -179,112 +196,112 @@ export function suite(name, bart, { threaded }) {
 
     test("levels are sorted by their bytes and not as JavaScript sorts", async () => {
       const f = X.map((_, i) => ["\u{1F600}", "\uFF5A", "a", "Z"][i % 4]); // an emoji is after U+FF5A in UTF-8 and before it in UTF-16
-      const sorted = await bart.fit({ f, ok: X.map((_, i) => i % 2 === 0) }, Y, SMALL);
+      const sorted = await bart.bartMachine({ f, ok: X.map((_, i) => i % 2 === 0) }, Y, SMALL);
       assert.deepEqual(sorted.columns.map((c) => c.levels), [["Z", "a", "\uFF5A", "\u{1F600}"], null]);
     });
 
     test("classes", async () => {
       const middle = Y.reduce((a, b) => a + b) / Y.length;
       const labels = Y.map((v) => (v > middle ? "yes" : "no"));
-      const classifier = await bart.fit(X, labels, SMALL);
+      const classifier = await bart.bartMachine(X, labels, SMALL);
       assert.deepEqual([...classifier.classes], ["no", "yes"]);
       const predicted = await classifier.predictClass(X);
       assert.ok(predicted.filter((label, i) => label === labels[i]).length > 64);
-      assert.deepEqual([...(await bart.fit(X, labels, { ...SMALL, positiveClass: "no" })).classes], ["yes", "no"]);
-      assert.deepEqual([...(await bart.fit(X, Y.map((v) => v > middle), SMALL)).classes], [false, true]);
-      const numbers = await bart.fit(X, Y.map((v) => (v > middle ? 10 : 9)), { ...SMALL, classification: true });
+      assert.deepEqual([...(await bart.bartMachine(X, labels, { ...SMALL, positiveClass: "no" })).classes], ["yes", "no"]);
+      assert.deepEqual([...(await bart.bartMachine(X, Y.map((v) => v > middle), SMALL)).classes], [false, true]);
+      const numbers = await bart.bartMachine(X, Y.map((v) => (v > middle ? 10 : 9)), { ...SMALL, classification: true });
       assert.deepEqual([...numbers.classes], [9, 10]);
       assert.ok(Buffer.from(numbers.toBytes()).equals(Buffer.from(classifier.toBytes())));
       const loaded = bart.fromBytes(classifier.toBytes());
       assert.equal(loaded.classes, null);
       await rejects(loaded.predictClass(X), /without the labels/);
       assert.deepEqual(await bart.fromBytes(classifier.toBytes(), { classes: ["no", "yes"] }).predictClass(X), predicted);
-      await rejects(bart.fit(X, Y.map(() => "a")), /two classes, and has 1/);
-      await rejects(bart.fit(X, labels, { positiveClass: "maybe" }), /positiveClass/);
+      await rejects(bart.bartMachine(X, Y.map(() => "a")), /two classes, and has 1/);
+      await rejects(bart.bartMachine(X, labels, { positiveClass: "maybe" }), /positiveClass/);
       assert.throws(() => bart.fromBytes(model.toBytes(), { classes: ["a", "b"] }), /no classes/);
     });
 
     test("files", async () => {
       const path = join(mkdtempSync(join(tmpdir(), "bartmachine-")), "model.bart");
       if (!threaded) {
-        await assert.rejects(model.save(path), /no files/);
+        await assert.rejects(model.bartMachineSave(path), /no files/);
         return;
       }
-      await model.save(path);
+      await model.bartMachineSave(path);
       assert.ok(readFileSync(path).equals(bytes));
-      same(await (await bart.load(path)).predict(X), Array.from(await model.predict(X)));
-      await assert.rejects(bart.load("there is no such file"), { code: "ENOENT" });
+      same(await (await bart.bartMachineLoad(path)).predict(X), Array.from(await model.predict(X)));
+      await assert.rejects(bart.bartMachineLoad("there is no such file"), { code: "ENOENT" });
     });
 
     test("cross-validation", async () => {
       const folds = X.map((_, i) => i % 4); // from 0
-      const cv = await bart.crossValidate(X, Y, { k: [1, 2, 3], numTrees: [5, 10] }, { ...SMALL, numFolds: 4, folds });
+      const cv = await bart.kFoldCv(X, Y, { k: [1, 2, 3], numTrees: [5, 10] }, { ...SMALL, kFolds: 4, foldsVec: folds });
       assert.deepEqual([cv.points.length, cv.points[1], cv.predictions.rows, cv.predictions.columns], [6, { k: 1, numTrees: 10 }, 80, 6]);
-      const one = await bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 4, folds, numThreads: 1 });
+      const one = await bart.kFoldCv(X, Y, {}, { ...SMALL, kFolds: 4, foldsVec: folds, numThreads: 1 });
       assert.deepEqual(one.points, [{}]);
       assert.deepEqual(one.predictions.column(0), cv.predictions.column(3)); // k = 2 and 10 trees are the options
-      await rejects(bart.crossValidate(X, Y, { thin: [1] }), /cannot be in the grid/);
-      await rejects(bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 3, folds }), /fold must be/); // 3 is not a fold
-      await rejects(bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 4, folds: folds.map((f) => f + 1) }), /fold must be/);
+      await rejects(bart.kFoldCv(X, Y, { thin: [1] }), /cannot be in the grid/);
+      await rejects(bart.kFoldCv(X, Y, {}, { ...SMALL, kFolds: 3, foldsVec: folds }), /fold must be/); // 3 is not a fold
+      await rejects(bart.kFoldCv(X, Y, {}, { ...SMALL, kFolds: 4, foldsVec: folds.map((f) => f + 1) }), /fold must be/);
       // a list of points is the same as the product grid that has them, in any order
-      const listed = await bart.crossValidate(X, Y, [{ numTrees: 10, k: 1 }, { k: 3, numTrees: 5 }], { ...SMALL, numFolds: 4, folds, numThreads: 1 });
+      const listed = await bart.kFoldCv(X, Y, [{ numTrees: 10, k: 1 }, { k: 3, numTrees: 5 }], { ...SMALL, kFolds: 4, foldsVec: folds, numThreads: 1 });
       assert.deepEqual(listed.points, [{ numTrees: 10, k: 1 }, { k: 3, numTrees: 5 }]);
       assert.deepEqual(listed.predictions.column(0), cv.predictions.column(1));
       assert.deepEqual(listed.predictions.column(1), cv.predictions.column(4));
       // nu and q in pairs, as R's nu_q_cvs: the pairs alone, not their product
-      const pairs = await bart.crossValidate(X, Y, [{ nu: 3, q: 0.9 }, { nu: 10, q: 0.75 }], { ...SMALL, numFolds: 4, folds, numThreads: 1 });
+      const pairs = await bart.kFoldCv(X, Y, [{ nu: 3, q: 0.9 }, { nu: 10, q: 0.75 }], { ...SMALL, kFolds: 4, foldsVec: folds, numThreads: 1 });
       assert.equal(pairs.predictions.columns, 2);
-      await rejects(bart.crossValidate(X, Y, []), /no points/);
-      await rejects(bart.crossValidate(X, Y, [{ k: 1 }, { nu: 3 }]), /same names/);
-      await rejects(bart.crossValidate(X, Y, [{ thin: 1 }]), /cannot be in the grid/);
+      await rejects(bart.kFoldCv(X, Y, []), /no points/);
+      await rejects(bart.kFoldCv(X, Y, [{ k: 1 }, { nu: 3 }]), /same names/);
+      await rejects(bart.kFoldCv(X, Y, [{ thin: 1 }]), /cannot be in the grid/);
     });
 
     test("permutation test", async () => {
-      const result = await bart.permutationTest(X, Y, { ...SMALL, columns: "x1", numPermutations: 19 });
+      const result = await bart.covImportanceTest(X, Y, { ...SMALL, covariates: "x1", numPermutations: 19 });
       assert.deepEqual([result.pValue, result.permutedFits.length], [0.05, 19]);
       assert.ok(result.fit > Math.max(...result.permutedFits));
-      assert.ok((await bart.permutationTest(X, Y, { ...SMALL, columns: ["x2", 2], numPermutations: 9 })).pValue > 0.1);
-      assert.equal((await bart.permutationTest(X, Y, { ...SMALL, numPermutations: 9 })).pValue, 0.1);
-      await rejects(bart.permutationTest(X, Y, { columns: "x7" }), /there is no column/);
+      assert.ok((await bart.covImportanceTest(X, Y, { ...SMALL, covariates: ["x2", 2], numPermutations: 9 })).pValue > 0.1);
+      assert.equal((await bart.covImportanceTest(X, Y, { ...SMALL, numPermutations: 9 })).pValue, 0.1);
+      await rejects(bart.covImportanceTest(X, Y, { covariates: "x7" }), /there is no column/);
       // stopAlpha (R's stop_alpha): the test of x2, which does not matter, stops once 2 permuted models fit at least as well
-      const early = await bart.permutationTest(X, Y, { ...SMALL, columns: "x2", numPermutations: 19, stopAlpha: 0.1 });
+      const early = await bart.covImportanceTest(X, Y, { ...SMALL, covariates: "x2", numPermutations: 19, stopAlpha: 0.1 });
       assert.ok(early.permutedFits.length < 19 && early.pValue > 0.1);
     });
 
     test("variable selection", async () => {
       const { numTrees, numThreads, ...options } = SMALL;
-      const chosen = await bart.selectVariables(X, Y, { numReplicates: 3, numPermutations: 30, numTrees, numThreads, model: options });
+      const chosen = await bart.varSelectionByPermute(X, Y, { numReplicates: 3, numPermutations: 30, numTrees, numThreads, model: options });
       assert.deepEqual(Object.keys(chosen.inclusionProportions), ["x1", "x2", "x3"]);
       for (const rule of [chosen.local, chosen.globalMax, chosen.globalSe]) assert.ok(rule.includes("x1"));
-      await assert.rejects(bart.selectVariables(X, Y, { seed: 1 }), /go into "model"/);
+      await assert.rejects(bart.varSelectionByPermute(X, Y, { seed: 1 }), /go into "model"/);
     });
 
     test("errors", async () => {
       const cases = [
-        [() => bart.fit(X, Y, { numTrees: 0 }), /num_trees must be at least 1/],
-        [() => bart.fit(X, Y, { numTrees: 2.5 }), /num_trees must be an integer/],
-        [() => bart.fit(X, Y, { seed: 2 ** 40 }), /seed must be an integer/],
-        [() => bart.fit(X, Y, { factorOrders: -1 }), /factor_orders/],
-        [() => bart.fit(X, Y, { sSqY: "ols" }), /s_sq_y/],
-        [() => bart.fit(X, Y.slice(1)), /80 rows and the response 79/],
-        [() => bart.fit({ a: [1, 2], b: [1] }, [1, 2]), /different lengths/],
-        [() => bart.fit([[1, 2], [1]], [1, 2]), /same length/],
-        [() => bart.fit(X, [null, ...Y.slice(1)]), /response has missing/],
-        [() => bart.fit(X, [NaN, ...Y.slice(1)]), /response has missing or infinite/],
-        [() => bart.fit([[null, 1, 2], ...X.slice(1)], Y), /set use_missing_data/],
+        [() => bart.bartMachine(X, Y, { numTrees: 0 }), /num_trees must be at least 1/],
+        [() => bart.bartMachine(X, Y, { numTrees: 2.5 }), /num_trees must be an integer/],
+        [() => bart.bartMachine(X, Y, { seed: 2 ** 40 }), /seed must be an integer/],
+        [() => bart.bartMachine(X, Y, { factorOrders: -1 }), /factor_orders/],
+        [() => bart.bartMachine(X, Y, { sSqY: "ols" }), /s_sq_y/],
+        [() => bart.bartMachine(X, Y.slice(1)), /80 rows and the response 79/],
+        [() => bart.bartMachine({ a: [1, 2], b: [1] }, [1, 2]), /different lengths/],
+        [() => bart.bartMachine([[1, 2], [1]], [1, 2]), /same length/],
+        [() => bart.bartMachine(X, [null, ...Y.slice(1)]), /response has missing/],
+        [() => bart.bartMachine(X, [NaN, ...Y.slice(1)]), /response has missing or infinite/],
+        [() => bart.bartMachine([[null, 1, 2], ...X.slice(1)], Y), /set use_missing_data/],
         [() => model.predict([[1, null, 2]]), /without use_missing_data/],
         [() => model.predict([[1, 2]]), /2 columns and the model was built with 3/],
         [() => model.predict({ x1: [1], x3: [1] }), /no column "x2"/],
         [() => model.predict({ x1: [1], x2: ["a"], x3: [1] }), /must not be a factor/],
         [() => model.predict([]), /data are empty/],
-        [() => model.credibleIntervals(X, { confLevel: 95 }), /conf_level/],
+        [() => model.calcCredibleIntervals(X, { confLevel: 95 }), /conf_level/],
       ];
       for (const [call, pattern] of cases) await rejects(call(), pattern);
-      await assert.rejects(bart.fit(X, Y, { trees: 1 }), TypeError);
-      await assert.rejects(bart.fit(X, Y, { num_trees: 1 }), /there is no option num_trees/);
-      await assert.rejects(bart.fit(X, Y, { numTrees: "many" }), /numTrees must be a number/);
-      await assert.rejects(bart.fit({ a: [1, "b"] }, [1, 2]), /only numbers/);
-      await assert.rejects(bart.fit(5, [1, 2]), TypeError);
+      await assert.rejects(bart.bartMachine(X, Y, { trees: 1 }), TypeError);
+      await assert.rejects(bart.bartMachine(X, Y, { num_trees: 1 }), /there is no option num_trees/);
+      await assert.rejects(bart.bartMachine(X, Y, { numTrees: "many" }), /numTrees must be a number/);
+      await assert.rejects(bart.bartMachine({ a: [1, "b"] }, [1, 2]), /only numbers/);
+      await assert.rejects(bart.bartMachine(5, [1, 2]), TypeError);
       assert.throws(() => bart.fromBytes(new TextEncoder().encode("something else")), (e) => e instanceof bart.BartError && e.code === "INVALID" && /not a file/.test(e.message));
       assert.throws(() => bart.fromBytes(model.toBytes().subarray(0, bytes.length - 9)), /damaged/);
       assert.throws(() => bart.fromBytes("text"), TypeError);
@@ -297,7 +314,7 @@ export function suite(name, bart, { threaded }) {
       copy.free();
       same(await running, Array.from(await model.predict(X)));
       assert.throws(() => copy.toBytes(), (e) => e instanceof bart.BartError && /the model was freed/.test(e.message));
-      assert.throws(() => copy.sigsqs(), /the model was freed/);
+      assert.throws(() => copy.getSigsqs(), /the model was freed/);
       await rejects(copy.predict(X), /the model was freed/);
       assert.equal(copy.numTrees, 10); // what was read before stays
     });
@@ -306,20 +323,20 @@ export function suite(name, bart, { threaded }) {
 
     test("the progress function reports and stops a fit", async () => {
       const shares = [];
-      await bart.fit(X, Y, { ...SMALL, numSamples: 20000, onProgress: (share) => void shares.push(share) });
+      await bart.bartMachine(X, Y, { ...SMALL, numSamples: 20000, onProgress: (share) => void shares.push(share) });
       assert.ok(shares.length > 0 && shares.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= shares[i - 1])));
-      await rejects(bart.fit(X, Y, { ...LONG, onProgress: () => false }), /stopped/, "INTERRUPTED");
+      await rejects(bart.bartMachine(X, Y, { ...LONG, onProgress: () => false }), /stopped/, "INTERRUPTED");
       const broken = () => {
         throw new RangeError("of the user");
       };
-      await assert.rejects(bart.fit(X, Y, { ...LONG, onProgress: broken }), (e) => e instanceof RangeError && e.message === "of the user");
+      await assert.rejects(bart.bartMachine(X, Y, { ...LONG, onProgress: broken }), (e) => e instanceof RangeError && e.message === "of the user");
     });
 
     test("an AbortSignal stops a fit", async () => {
-      await assert.rejects(bart.fit(X, Y, { ...LONG, signal: AbortSignal.abort() }), { name: "AbortError" });
+      await assert.rejects(bart.bartMachine(X, Y, { ...LONG, signal: AbortSignal.abort() }), { name: "AbortError" });
       if (threaded) {
         const start = performance.now();
-        await assert.rejects(bart.fit(X, Y, { ...LONG, signal: AbortSignal.timeout(300) }), { name: "TimeoutError" });
+        await assert.rejects(bart.bartMachine(X, Y, { ...LONG, signal: AbortSignal.timeout(300) }), { name: "TimeoutError" });
         assert.ok(performance.now() - start < 5000);
         const controller = new AbortController();
         const many = Array.from({ length: 200 }, () => X).flat();
@@ -330,7 +347,7 @@ export function suite(name, bart, { threaded }) {
       } else {
         // with one thread the signal is seen when the engine reports: here it is raised by the progress function
         const controller = new AbortController();
-        await assert.rejects(bart.fit(X, Y, { ...LONG, signal: controller.signal, onProgress: () => controller.abort() }), { name: "AbortError" });
+        await assert.rejects(bart.bartMachine(X, Y, { ...LONG, signal: controller.signal, onProgress: () => controller.abort() }), { name: "AbortError" });
       }
       assert.equal((await model.predict(X)).length, 80);
     });
@@ -339,7 +356,7 @@ export function suite(name, bart, { threaded }) {
       test("JavaScript goes on during a fit, and fits run side by side", async () => {
         let ticks = 0;
         const timer = setInterval(() => ticks++, 5);
-        const models = await Promise.all([1, 2, 3].map(() => bart.fit(X, Y, { ...SMALL, numSamples: 20000, numThreads: 1 })));
+        const models = await Promise.all([1, 2, 3].map(() => bart.bartMachine(X, Y, { ...SMALL, numSamples: 20000, numThreads: 1 })));
         clearInterval(timer);
         assert.ok(ticks > 0);
         assert.ok(Buffer.from(models[0].toBytes()).equals(Buffer.from(models[2].toBytes())));

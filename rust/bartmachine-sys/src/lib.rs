@@ -36,7 +36,7 @@ macro_rules! opaque {
         }
     )*};
 }
-opaque!(bart_table bart_model bart_stop bart_figure bart_wrapper bart_results bart_multiclass);
+opaque!(bart_table bart_model bart_stop bart_figure bart_wrapper bart_results bart_multiclass bart_extended bart_bcf);
 
 /// Always start from [`bart_options_default`].
 #[repr(C)]
@@ -100,6 +100,27 @@ pub const BART_KIND_MULTICLASS_SEQUENTIAL: i32 = 20;
 pub const BART_KIND_MULTICLASS_PROBIT_INDEPENDENT: i32 = 21;
 pub const BART_KIND_MULTICLASS_PROBIT: i32 = 22;
 
+pub const BART_KIND_LINEAR_PART: i32 = 30;
+pub const BART_KIND_RANDOM_INTERCEPTS: i32 = 31;
+pub const BART_KIND_ORDINAL: i32 = 32;
+pub const BART_KIND_HETEROSKEDASTIC: i32 = 33;
+pub const BART_KIND_BCF: i32 = 34;
+pub const BART_KIND_CENSORED: i32 = 35;
+
+/// the tests of the assumptions about the noise
+pub const BART_TEST_BREUSCH_PAGAN: i32 = 0;
+pub const BART_TEST_WHITE: i32 = 1;
+pub const BART_TEST_BART: i32 = 2;
+pub const BART_TEST_LJUNG_BOX: i32 = 3;
+pub const BART_TEST_DURBIN_WATSON: i32 = 4;
+pub const BART_TEST_BART_ORDER: i32 = 5;
+pub const BART_TEST_GROUPS: i32 = 6;
+pub const BART_TEST_BART_GROUPS: i32 = 7;
+pub const BART_TEST_MORANS_I: i32 = 8;
+pub const BART_TEST_BART_COORDINATES: i32 = 9;
+pub const BART_TEST_SHAPIRO_WILK: i32 = 10;
+pub const BART_TEST_T_TEST_MEAN_ZERO: i32 = 11;
+
 /// for `bart_multiclass_options::method`
 pub const BART_MULTICLASS_SEQUENTIAL: i32 = 0;
 pub const BART_MULTICLASS_PROBIT_INDEPENDENT: i32 = 1;
@@ -142,6 +163,74 @@ pub struct bart_wrapper_options {
     pub event_level: *const c_char,
     pub num_time_points: i32,
     pub log_transform: i32,
+}
+
+/// for the losses of cross-validation: `bart_k_fold_cv` and `bart_cv_options::loss`
+pub const BART_LOSS_BRIER: i32 = 0;
+pub const BART_LOSS_LOG: i32 = 1;
+pub const BART_LOSS_MISCLASSIFICATION: i32 = 2;
+
+/// for `bart_cv_options::search`
+pub const BART_SEARCH_GRID: i32 = 0;
+pub const BART_SEARCH_RANDOM: i32 = 1;
+pub const BART_SEARCH_HALVING: i32 = 2;
+pub const BART_SEARCH_BAYESOPT: i32 = 3;
+
+/// The arguments of R's `bartMachineCV()` besides those of the model. Always start from [`bart_cv_options_default`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct bart_cv_options {
+    pub size: usize,
+    pub num_trees_cvs: *const i32,
+    pub num_num_trees_cvs: i32,
+    pub k_cvs: *const c_double,
+    pub num_k_cvs: i32,
+    pub nu_cvs: *const c_double,
+    pub q_cvs: *const c_double,
+    pub num_nu_q_cvs: i32,
+    pub alpha_cvs: *const c_double,
+    pub num_alpha_cvs: i32,
+    pub num_cuts_cvs: *const i32,
+    pub num_num_cuts_cvs: i32,
+    pub folds: *const i32,
+    pub num_folds: i32,
+    pub search: i32,
+    pub search_budget: i32,
+    pub loss: i32,
+    pub prob_rule: c_double,
+    pub cv_chain_share: c_double,
+    pub share_models: i32,
+}
+
+/// The parts of a model of `bart_fit_extended()` besides its trees. Always start from [`bart_extended_options_default`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct bart_extended_options {
+    pub size: usize,
+    pub linear_covariates: *const *const c_char,
+    pub num_linear_covariates: i32,
+    pub random_intercepts: *const c_char,
+    pub y_upper: *const c_double,
+    pub heteroskedastic: i32,
+    pub num_variance_trees: i32,
+    pub ordinal_link: i32,
+    pub prob_rule: c_double,
+}
+
+/// The options of a Bayesian causal forest besides those of mu. Always start from [`bart_bcf_options_default`], which sets both.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct bart_bcf_options {
+    pub size: usize,
+    pub num_effect_trees: i32,
+    pub effect_alpha: c_double,
+    pub effect_beta: c_double,
+    pub effect_k: c_double,
+    pub propensity_scores: *const c_double,
+    pub overlap_chisq: i32,
+    pub overlap_cut: c_double,
+    pub exclude_flagged: i32,
+    pub conf_level: c_double,
 }
 
 /// Return 0 to go on. It must not unwind.
@@ -679,4 +768,348 @@ extern "C" {
     pub fn bart_multiclass_fit_results(model: *const bart_multiclass, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_multiclass_errors(y: *const i32, prob: *const c_double, num_rows: i32, num_classes: i32, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_multiclass_covariances(model: *const bart_multiclass, out: *mut c_double) -> bart_status;
+
+    pub fn bart_fit_messages(
+        data: *const bart_table,
+        options: *const bart_options,
+        target_level: *const c_char,
+        integer_response: i32,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_permutations_warning(num_permutations: i32, alpha: c_double, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_new_data_warning(model: *const bart_model, data: *const bart_table, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_wrapper_new_data_warning(
+        model: *const bart_wrapper,
+        covariates: *const bart_table,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_multiclass_new_data_warning(
+        model: *const bart_multiclass,
+        data: *const bart_table,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_multiclass_fit_messages(
+        num_classes: i32,
+        multiclass_options: *const bart_multiclass_options,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_k_fold_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        grid: *const bart_grid,
+        fold: *const i32,
+        num_folds: i32,
+        loss: i32,
+        prob_rule: c_double,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_cv_options_default(options: *mut bart_cv_options, size: usize);
+    pub fn bart_fit_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_model,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_cv_messages(
+        options: *const bart_options,
+        cv_options: *const bart_cv_options,
+        stats: *const bart_results,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_fit_multiclass_cv(
+        data: *const bart_table,
+        y: *const i32,
+        class_labels: *const *const c_char,
+        num_classes: i32,
+        options: *const bart_options,
+        multiclass_options: *const bart_multiclass_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_multiclass,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_multiclass_cv_messages(
+        options: *const bart_options,
+        multiclass_options: *const bart_multiclass_options,
+        cv_options: *const bart_cv_options,
+        stats: *const bart_results,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_select_variables_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        fold: *const i32,
+        num_folds: i32,
+        num_replicates: i32,
+        num_permutations: i32,
+        num_trees: i32,
+        alpha: c_double,
+        num_trees_final: i32,
+        prob_rule: c_double,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_inclusion_counts(model: *const bart_model, count_trees: i32, out: *mut i32) -> bart_status;
+    pub fn bart_inclusion_shares(model: *const bart_model, count_trees: i32, out: *mut c_double) -> bart_status;
+    pub fn bart_split_probabilities(model: *const bart_model, out: *mut c_double) -> bart_status;
+    pub fn bart_split_concentrations(model: *const bart_model, out: *mut c_double) -> bart_status;
+    pub fn bart_scaled_projection_weights(
+        model: *const bart_model,
+        training: *const bart_table,
+        y: *const c_double,
+        new_data: *const bart_table,
+        num_threads: i32,
+        out: *mut c_double,
+    ) -> bart_status;
+    pub fn bart_multiclass_convergence_diagnostics(
+        model: *const bart_multiclass,
+        training: *const bart_table,
+        num_rows: i32,
+        rows: *const i32,
+        rhat_threshold: c_double,
+        geweke_frac1: c_double,
+        geweke_frac2: c_double,
+        geweke_z_threshold: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_multiclass_convergence_text(
+        model: *const bart_multiclass,
+        diagnostics: *const bart_results,
+        max_rows_shown: i32,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+
+    pub fn bart_extended_options_default(options: *mut bart_extended_options, size: usize);
+    pub fn bart_fit_extended(
+        data: *const bart_table,
+        y: *const c_double,
+        labels: *const *const c_char,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_extended,
+    ) -> bart_status;
+    pub fn bart_fit_ordinal(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_extended,
+    ) -> bart_status;
+    pub fn bart_extended_free(model: *mut bart_extended);
+    pub fn bart_extended_save(model: *const bart_extended, path: *const c_char) -> bart_status;
+    pub fn bart_extended_load(path: *const c_char, out: *mut *mut bart_extended) -> bart_status;
+    pub fn bart_extended_serialize(model: *const bart_extended, buffer: *mut c_uchar, size: *mut usize) -> bart_status;
+    pub fn bart_extended_deserialize(buffer: *const c_uchar, size: usize, out: *mut *mut bart_extended) -> bart_status;
+    pub fn bart_extended_kind(model: *const bart_extended) -> i32;
+    pub fn bart_extended_is_classification(model: *const bart_extended) -> i32;
+    pub fn bart_extended_is_censored(model: *const bart_extended) -> i32;
+    pub fn bart_extended_is_heteroskedastic(model: *const bart_extended) -> i32;
+    pub fn bart_extended_num_samples(model: *const bart_extended) -> i32;
+    pub fn bart_extended_num_labels(model: *const bart_extended) -> i32;
+    pub fn bart_extended_label(model: *const bart_extended, i: i32) -> *const c_char;
+    pub fn bart_extended_num_linear_covariates(model: *const bart_extended) -> i32;
+    pub fn bart_extended_linear_covariate(model: *const bart_extended, i: i32) -> *const c_char;
+    pub fn bart_extended_random_intercepts(model: *const bart_extended) -> *const c_char;
+    pub fn bart_extended_num_groups(model: *const bart_extended) -> i32;
+    pub fn bart_extended_group(model: *const bart_extended, i: i32) -> *const c_char;
+    pub fn bart_extended_trees(model: *const bart_extended, out: *mut *mut bart_model) -> bart_status;
+    pub fn bart_extended_predict(
+        model: *const bart_extended,
+        data: *const bart_table,
+        conf_level: c_double,
+        keep_draws: i32,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_extended_linear_part(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_extended_cutpoints(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_extended_aft_survival(
+        model: *const bart_extended,
+        data: *const bart_table,
+        times: *const c_double,
+        num_times: i32,
+        log_scale: i32,
+        horizon: c_double,
+        conf_level: c_double,
+        keep_draws: i32,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_extended_fit_results(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_extended_summary(model: *const bart_extended, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_extended_new_data_warning(model: *const bart_extended, data: *const bart_table, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_bcf_options_default(options: *mut bart_options, options_size: usize, bcf_options: *mut bart_bcf_options, bcf_options_size: usize);
+    pub fn bart_fit_bcf(
+        covariates: *const bart_table,
+        treatment: *const c_double,
+        y: *const c_double,
+        options: *const bart_options,
+        bcf_options: *const bart_bcf_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_bcf,
+    ) -> bart_status;
+    pub fn bart_bcf_free(model: *mut bart_bcf);
+    pub fn bart_bcf_save(model: *const bart_bcf, path: *const c_char) -> bart_status;
+    pub fn bart_bcf_load(path: *const c_char, out: *mut *mut bart_bcf) -> bart_status;
+    pub fn bart_bcf_serialize(model: *const bart_bcf, buffer: *mut c_uchar, size: *mut usize) -> bart_status;
+    pub fn bart_bcf_deserialize(buffer: *const c_uchar, size: usize, out: *mut *mut bart_bcf) -> bart_status;
+    pub fn bart_bcf_num_samples(model: *const bart_bcf) -> i32;
+    pub fn bart_bcf_num_trees(model: *const bart_bcf) -> i32;
+    pub fn bart_bcf_num_effect_trees(model: *const bart_bcf) -> i32;
+    pub fn bart_bcf_estimated_propensity(model: *const bart_bcf) -> i32;
+    pub fn bart_bcf_num_columns(model: *const bart_bcf) -> i32;
+    pub fn bart_bcf_column_name(model: *const bart_bcf, column: i32) -> *const c_char;
+    pub fn bart_bcf_column_num_levels(model: *const bart_bcf, column: i32) -> i32;
+    pub fn bart_bcf_column_level(model: *const bart_bcf, column: i32, level: i32) -> *const c_char;
+    pub fn bart_bcf_results(model: *const bart_bcf, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_bcf_fit_results(model: *const bart_bcf, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_bcf_effects(
+        model: *const bart_bcf,
+        covariates: *const bart_table,
+        propensity_scores: *const c_double,
+        conf_level: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_bcf_summary_text(model: *const bart_bcf, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_bcf_new_data_warning(model: *const bart_bcf, covariates: *const bart_table, buffer: *mut c_char, size: *mut usize) -> bart_status;
+
+    pub fn bart_summary_values(model: *const bart_model, prob_rule: c_double, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_extended_summary_values(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_multiclass_summary_values(model: *const bart_multiclass, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_summarize_draws(draws: *const c_double, n: i32, num_draws: i32, conf_level: c_double, out: *mut c_double) -> bart_status;
+    pub fn bart_extended_fit_messages(
+        data: *const bart_table,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        ordinal: i32,
+        target_level: *const c_char,
+        integer_response: i32,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_bcf_fit_messages(bcf_options: *const bart_bcf_options, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_build_info(buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_assumption_test_name(test: i32) -> *const c_char;
+    pub fn bart_assumption_test_structure(test: i32) -> *const c_char;
+    pub fn bart_check_homoskedasticity(
+        model: *const bart_model,
+        training: *const bart_table,
+        tests: *const i32,
+        num_tests: i32,
+        num_folds: i32,
+        num_permutations: i32,
+        num_trees: i32,
+        seed: *const i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_independence(
+        model: *const bart_model,
+        order: *const c_double,
+        group: *const i32,
+        coordinates: *const c_double,
+        num_coordinates: i32,
+        tests: *const i32,
+        num_tests: i32,
+        max_lag: i32,
+        k_neighbors: i32,
+        num_permutations: i32,
+        bart_permutations: i32,
+        num_trees: i32,
+        seed: *const i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_error_normality(model: *const bart_model, out: *mut *mut bart_results) -> bart_status;
+
+    pub fn bart_multiclass_partial_dependence(
+        model: *const bart_multiclass,
+        data: *const bart_table,
+        feature: i32,
+        values: *const c_double,
+        num_values: i32,
+        num_threads: i32,
+        out: *mut c_double,
+    ) -> bart_status;
+    pub fn bart_multiclass_inclusion(model: *const bart_multiclass, count_trees: i32, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_multiclass_permutation_test(
+        data: *const bart_table,
+        y: *const i32,
+        class_labels: *const *const c_char,
+        num_classes: i32,
+        options: *const bart_options,
+        multiclass_options: *const bart_multiclass_options,
+        columns: *const i32,
+        num_columns: i32,
+        num_permutations: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        fit: *mut c_double,
+        permuted_fits: *mut c_double,
+        p_value: *mut c_double,
+    ) -> bart_status;
+    pub fn bart_plot_multiclass_partial_dependence(
+        values: *const c_double,
+        num_values: i32,
+        averages: *const c_double,
+        num_samples: i32,
+        class_labels: *const *const c_char,
+        num_classes: i32,
+        conf_level: c_double,
+        feature: *const c_char,
+        out: *mut *mut bart_figure,
+    ) -> bart_status;
+    pub fn bart_plot_multiclass_var_importance(
+        features: *const *const c_char,
+        mean: *const c_double,
+        num_features: i32,
+        num_plot: i32,
+        out: *mut *mut bart_figure,
+    ) -> bart_status;
+    pub fn bart_plot_multiclass_permutation_test(
+        fit: c_double,
+        permuted_fits: *const c_double,
+        num_permutations: i32,
+        p_value: c_double,
+        title: *const c_char,
+        out: *mut *mut bart_figure,
+    ) -> bart_status;
 }

@@ -8,7 +8,7 @@ use FFI;
 use FFI\CData;
 
 /**
- * The settings of a MulticlassModel besides those of its fits (Options): `new MulticlassOptions(method: 'sequential')`. What is not given (null)
+ * The settings of a MulticlassModel besides those of its fits (Options): `new MulticlassOptions(multiclassMethod: 'sequential')`. What is not given (null)
  * has the engine's default, which the properties then show. The engine checks them when a model is built.
  */
 final class MulticlassOptions
@@ -17,7 +17,7 @@ final class MulticlassOptions
 
     /** "probit_independent" (the multinomial probit with independent utilities, R's default), "sequential" (K - 1 binary probit models) or
      * "probit" (correlated utilities) */
-    public readonly string $method;
+    public readonly string $multiclassMethod;
     /** @var ?list<string> sequential: the classes in the order of the binary models (all of them, or all but the last); null: sorted */
     public readonly ?array $classOrder;
     /** Probit: the class whose utility is 0; null: the last */
@@ -33,7 +33,7 @@ final class MulticlassOptions
 
     /** @param ?list<string> $classOrder */
     public function __construct(
-        ?string $method = null,
+        ?string $multiclassMethod = null,
         ?array $classOrder = null,
         ?string $referenceClass = null,
         ?float $gammaVariance = null,
@@ -42,10 +42,10 @@ final class MulticlassOptions
         ?int $numMc = null,
     ) {
         $d = self::defaults();
-        if ($method !== null && !in_array($method, self::METHODS, true)) {
-            throw new \InvalidArgumentException('method must be "sequential", "probit_independent" or "probit"');
+        if ($multiclassMethod !== null && !in_array($multiclassMethod, self::METHODS, true)) {
+            throw new \InvalidArgumentException('multiclassMethod must be "sequential", "probit_independent" or "probit"');
         }
-        $this->method = $method ?? self::METHODS[$d->method];
+        $this->multiclassMethod = $multiclassMethod ?? self::METHODS[$d->method];
         $this->classOrder = $classOrder === null ? null : array_values(array_map(strval(...), $classOrder));
         $this->referenceClass = $referenceClass;
         $this->gammaVariance = $gammaVariance ?? $d->gamma_variance;
@@ -78,7 +78,7 @@ final class MulticlassOptions
             $at = array_search($label, $classes, true);
             return $at === false ? throw new \InvalidArgumentException("\"$label\" is not a class of the response") : $at;
         };
-        $m->method = array_search($this->method, self::METHODS, true);
+        $m->method = array_search($this->multiclassMethod, self::METHODS, true);
         if ($this->classOrder !== null) {
             $keep[] = $order = Native::ints(array_map($code, $this->classOrder));
             $m->class_order = $ffi->cast('const int32_t*', FFI::addr($order));

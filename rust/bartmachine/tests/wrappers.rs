@@ -87,11 +87,11 @@ fn fit(d: &Data, kind: &str, num_threads: usize) -> WrapperModel {
     let x = d.table(0, d.n());
     let time = numbers(d.column("time"));
     match kind {
-        "causal" => o.fit_causal(&x, &numbers(d.column("treatment")), &numbers(d.column("y")), &w),
-        "survival" => o.fit_survival(&x, &time, &codes(d.column("event")), &w.num_time_points(time_points)),
-        "competing_risks" => o.fit_competing_risks(&x, &time, &codes(d.column("cause")), &w.num_time_points(time_points)),
-        "recurrent" => o.fit_recurrent(&x, &d.histories, &numbers(d.column("end_time")), &w),
-        "hurdle" => o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w),
+        "causal" => o.bart_machine_causal(&x, &numbers(d.column("treatment")), &numbers(d.column("y")), &w),
+        "survival" => o.bart_machine_survival(&x, &time, &codes(d.column("event")), &w.num_time_points(time_points)),
+        "competing_risks" => o.bart_machine_competing_risks(&x, &time, &codes(d.column("cause")), &w.num_time_points(time_points)),
+        "recurrent" => o.bart_machine_recurrent(&x, &d.histories, &numbers(d.column("end_time")), &w),
+        "hurdle" => o.bart_machine_hurdle(&x, &numbers(d.column("y_hurdle")), &w),
         _ => unreachable!(),
     }
     .unwrap_or_else(|e| panic!("{kind}: {e}"))
@@ -102,16 +102,16 @@ fn predictions(d: &Data, kind: &str, model: &WrapperModel) -> Vec<(String, Vec<f
     let first = d.table(0, 10);
     let mut out: Vec<(&str, Results)> = Vec::new();
     match kind {
-        "causal" => out.push(("effects", model.causal_effects(&first, None, 0.95).unwrap())),
+        "causal" => out.push(("effects", model.predict_causal(&first, None, 0.95).unwrap())),
         "survival" | "competing_risks" => {
-            out.push(("curves", model.event_curves(&first, None, 0.95).unwrap()));
-            out.push(("hazard_ratio", model.hazard_ratio(&first, &d.table(10, 20), 1, 0.95).unwrap()));
+            out.push(("curves", model.predict_survival(&first, None, 0.95).unwrap()));
+            out.push(("hazard_ratio", model.bart_machine_hazard_ratio(&first, &d.table(10, 20), 1, 0.95).unwrap()));
         }
         "recurrent" => {
             let end = numbers(&d.column("end_time")[..10]);
-            out.push(("recurrent", model.recurrent(&first, &d.histories[..10], &end, 0.95).unwrap()));
+            out.push(("recurrent", model.predict_recurrent(&first, &d.histories[..10], &end, 0.95).unwrap()));
         }
-        "hurdle" => out.push(("hurdle", model.hurdle(&first, 0.95, None, false).unwrap())),
+        "hurdle" => out.push(("hurdle", model.predict_hurdle(&first, 0.95, None, false).unwrap())),
         _ => unreachable!(),
     }
     out.iter().flat_map(|(what, r)| r.iter().map(move |a| (format!("{what}.{}", a.name), a.values.clone()))).collect()
@@ -141,7 +141,7 @@ fn fitted_models_have_the_bytes_of_the_reference() {
         let model = fit(&d, kind, 1);
         assert_eq!(model.kind().name(), kind);
         assert!(model.to_bytes().unwrap() == bytes, "{kind}: the bytes of the saved model differ");
-        assert_eq!(model.summary_text().unwrap(), fs::read_to_string(folder().join(format!("summary_{kind}_fit.txt"))).unwrap());
+        assert_eq!(model.summary().unwrap(), fs::read_to_string(folder().join(format!("summary_{kind}_fit.txt"))).unwrap());
         // what only fitting gives, at the training rows
         let fitted = model.fit_results().unwrap();
         assert_eq!(fitted.is_empty(), kind == "hurdle", "{kind}");
@@ -152,7 +152,7 @@ fn fitted_models_have_the_bytes_of_the_reference() {
             assert_eq!(fitted["record_time"].values[0], 0.0, "{kind}");
         }
         let path = std::env::temp_dir().join(format!("bartmachine-rust-{kind}-{}.bart", std::process::id()));
-        model.save(&path).unwrap();
+        model.bart_machine_save(&path).unwrap();
         assert!(fs::read(&path).unwrap() == bytes);
         fs::remove_file(&path).unwrap();
     }
@@ -175,7 +175,7 @@ fn loaded_models_predict_every_number_of_the_reference() {
     for kind in KINDS {
         let path = folder().join(format!("{kind}.bart"));
         assert_eq!(Kind::of_file(&path).unwrap().name(), kind);
-        let AnyModel::Wrapper(model) = bartmachine::load(&path).unwrap() else { panic!("{kind} loaded as a plain model") };
+        let AnyModel::Wrapper(model) = bartmachine::bart_machine_load(&path).unwrap() else { panic!("{kind} loaded as a plain model") };
         assert_eq!(model.kind().name(), kind);
         assert!(model.fit_results().unwrap().is_empty());
         let found = predictions(&d, kind, &model);
@@ -203,8 +203,8 @@ fn loaded_models_predict_every_number_of_the_reference() {
         };
         assert_eq!(roles, expected_roles, "{kind}");
         assert!(model.roles().iter().all(|r| r.num_trees == 10));
-        assert_eq!(model.summary_text().unwrap(), fs::read_to_string(folder().join(format!("summary_{kind}_loaded.txt"))).unwrap());
-        let summary = model.summary().unwrap();
+        assert_eq!(model.summary().unwrap(), fs::read_to_string(folder().join(format!("summary_{kind}_loaded.txt"))).unwrap());
+        let summary = model.summary_values().unwrap();
         assert!(summary.get("conf_level").is_some(), "{kind}: {:?}", summary.names().collect::<Vec<_>>());
         if kind == "causal" {
             assert_eq!(summary["estimates"].dims, [3, 4]);
@@ -216,14 +216,14 @@ fn loaded_models_predict_every_number_of_the_reference() {
 #[test]
 fn plain_models_load_through_the_same_function() {
     let path = folder().join("../regression/model.bart");
-    let model = bartmachine::load(&path).unwrap();
+    let model = bartmachine::bart_machine_load(&path).unwrap();
     assert_eq!(model.kind(), Kind::Regression);
     assert!(matches!(model, AnyModel::Plain(_)));
-    assert!(matches!(bartmachine::load(folder().join("../classification/model_v1.bart")).unwrap().kind(), Kind::Classification));
+    assert!(matches!(bartmachine::bart_machine_load(folder().join("../classification/model_v1.bart")).unwrap().kind(), Kind::Classification));
     // each kind's own loader refuses the others
     let message = |e: Error| e.to_string();
-    assert!(!message(WrapperModel::load(&path).unwrap_err()).is_empty());
-    assert!(bartmachine::Model::load(folder().join("hurdle.bart")).is_err());
+    assert!(!message(WrapperModel::try_from(bartmachine::bart_machine_load(&path).unwrap()).unwrap_err()).is_empty());
+    assert!(message(bartmachine::Model::try_from(bartmachine::bart_machine_load(folder().join("hurdle.bart")).unwrap()).unwrap_err()).contains("hurdle"));
     assert!(Kind::of_bytes(b"something else").is_err());
 }
 
@@ -235,31 +235,31 @@ fn refusals() {
     let x = d.table(0, d.n());
     let first = d.table(0, 10);
     let time = numbers(d.column("time"));
-    let hurdle = WrapperModel::load(folder().join("hurdle.bart")).unwrap();
-    let survival = WrapperModel::load(folder().join("survival.bart")).unwrap();
+    let hurdle = WrapperModel::try_from(bartmachine::bart_machine_load(folder().join("hurdle.bart")).unwrap()).unwrap();
+    let survival = WrapperModel::try_from(bartmachine::bart_machine_load(folder().join("survival.bart")).unwrap()).unwrap();
     // a function of another kind
-    assert!(matches!(hurdle.event_curves(&first, None, 0.95), Err(Error::Invalid(_))));
-    assert!(matches!(survival.hurdle(&first, 0.95, None, false), Err(Error::Invalid(_))));
-    assert!(matches!(survival.causal_effects(&first, None, 0.95), Err(Error::Invalid(_))));
+    assert!(matches!(hurdle.predict_survival(&first, None, 0.95), Err(Error::Invalid(_))));
+    assert!(matches!(survival.predict_hurdle(&first, 0.95, None, false), Err(Error::Invalid(_))));
+    assert!(matches!(survival.predict_causal(&first, None, 0.95), Err(Error::Invalid(_))));
     // a missing value without use_missing_data
     let mut x1 = numbers(d.column("x1"));
     x1[3] = f64::NAN;
     let with_missing = Table::new().numbers("x1", x1).and_then(|t| t.numbers("x2", numbers(d.column("x2")))).and_then(|t| t.factor("g", d.column("g"))).unwrap();
-    assert!(matches!(o.fit_hurdle(&with_missing, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_hurdle(&with_missing, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
     // bad options and data
-    assert!(matches!(o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().conf_level(1.5)), Err(Error::Invalid(_))));
-    assert!(matches!(o.clone().num_trees(0).fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
-    assert!(matches!(o.fit_survival(&x, &time, &codes(d.column("cause")), &w), Err(Error::Invalid(_))));
-    assert!(matches!(o.fit_competing_risks(&x, &time, &codes(d.column("event")), &w), Err(Error::Invalid(_))));
-    assert!(matches!(o.fit_hurdle(&x, &time[..10], &w), Err(Error::Invalid(_))));
-    assert!(matches!(o.fit_causal(&x, &numbers(d.column("y")), &numbers(d.column("y")), &w), Err(Error::Invalid(_))));
-    assert!(matches!(o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().added_weights([1.0])), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().conf_level(1.5)), Err(Error::Invalid(_))));
+    assert!(matches!(o.clone().num_trees(0).bart_machine_hurdle(&x, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_survival(&x, &time, &codes(d.column("cause")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_competing_risks(&x, &time, &codes(d.column("event")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_hurdle(&x, &time[..10], &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_causal(&x, &numbers(d.column("y")), &numbers(d.column("y")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.bart_machine_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().added_weights([1.0])), Err(Error::Invalid(_))));
     // the wrong columns at prediction
     let wrong = Table::new().numbers("x1", vec![0.5]).unwrap();
-    assert!(matches!(hurdle.hurdle(&wrong, 0.95, None, false), Err(Error::Invalid(_))));
-    assert!(matches!(survival.hazard_ratio(&first, &first, 2, 0.95), Err(Error::Invalid(_))));
+    assert!(matches!(hurdle.predict_hurdle(&wrong, 0.95, None, false), Err(Error::Invalid(_))));
+    assert!(matches!(survival.bart_machine_hazard_ratio(&first, &first, 2, 0.95), Err(Error::Invalid(_))));
     // stopping a fit
-    let stopped = o.progress(|_| std::ops::ControlFlow::Break(())).fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w);
+    let stopped = o.progress(|_| std::ops::ControlFlow::Break(())).bart_machine_hurdle(&x, &numbers(d.column("y_hurdle")), &w);
     assert!(matches!(stopped, Err(Error::Interrupted)));
 }
 
@@ -269,19 +269,19 @@ fn options_reach_the_engine() {
     let (o, _) = options(1);
     let x = d.table(0, d.n());
     let y = numbers(d.column("y_hurdle"));
-    let usual = o.fit_hurdle(&x, &y, &WrapperOptions::new()).unwrap();
-    let raw = o.fit_hurdle(&x, &y, &WrapperOptions::new().log_transform(false)).unwrap();
+    let usual = o.bart_machine_hurdle(&x, &y, &WrapperOptions::new()).unwrap();
+    let raw = o.bart_machine_hurdle(&x, &y, &WrapperOptions::new().log_transform(false)).unwrap();
     assert!(usual.to_bytes().unwrap() != raw.to_bytes().unwrap());
     // the weights of the columns a model adds, and an interaction group that names one
     let survival = o
         .clone()
         .cov_prior_vec([1.0, 1.0, 2.0])
         .interaction_constraints([&["x1", "time"][..], &["x2", "g"]])
-        .fit_survival(&x, &numbers(d.column("time")), &codes(d.column("event")), &WrapperOptions::new().added_weights([3.0]).num_time_points(5))
+        .bart_machine_survival(&x, &numbers(d.column("time")), &codes(d.column("event")), &WrapperOptions::new().added_weights([3.0]).num_time_points(5))
         .unwrap();
-    assert_eq!(survival.summary().unwrap()["times"].values.len(), 5);
+    assert_eq!(survival.summary_values().unwrap()["times"].values.len(), 5);
     let causal = o
-        .fit_causal(
+        .bart_machine_causal(
             &x,
             &numbers(d.column("treatment")),
             &numbers(d.column("y")),
@@ -294,9 +294,9 @@ fn options_reach_the_engine() {
         progress_calls.set(progress_calls.get() + 1);
         std::ops::ControlFlow::Continue(())
     })
-    .fit_hurdle(&x, &y, &WrapperOptions::new())
+    .bart_machine_hurdle(&x, &y, &WrapperOptions::new())
     .unwrap();
     assert!(progress_calls.get() > 0);
-    let draws = usual.hurdle(&d.table(0, 5), 0.9, Some(3), true).unwrap();
+    let draws = usual.predict_hurdle(&d.table(0, 5), 0.9, Some(3), true).unwrap();
     assert_eq!(draws["predictive_draws"].dims, [5, 100]);
 }

@@ -1,6 +1,6 @@
 function [columns, numbers, engine, call, classes] = problem(X, y, arguments, ownDefaults)
 % What the functions that build models share: the data, the response and the options as the MEX file takes them
-callDefaults = struct('Classification', [], 'PositiveClass', [], 'NumThreads', [], 'Progress', []);
+callDefaults = struct('Classification', [], 'PositiveClass', [], 'NumThreads', [], 'Progress', [], 'Verbose', false);
 names = fieldnames(ownDefaults);
 for i = 1:numel(names)
     callDefaults.(names{i}) = ownDefaults.(names{i});

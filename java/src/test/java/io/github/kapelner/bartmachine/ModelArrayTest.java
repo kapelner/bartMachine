@@ -20,9 +20,9 @@ class ModelArrayTest {
         List<BartModel> models = new ArrayList<>(List.of(r.fit(numThreads)));
         models.addAll(Bart.replicates(r.data, r.response, r.options, 2, RunOptions.threads(numThreads)));
         assertEquals(3, models.size());
-        assertArrayEquals(expected, Bart.averagePrediction(models, r.data, numThreads));
-        List<BartModel> array = Bart.modelArray(r.data, r.response, r.options, 3, RunOptions.threads(numThreads));
-        assertArrayEquals(expected, Bart.averagePrediction(array, r.data, numThreads));
+        assertArrayEquals(expected, Bart.predictBartMachineArr(models, r.data, numThreads));
+        List<BartModel> array = Bart.bartMachineArr(r.data, r.response, r.options, 3, RunOptions.threads(numThreads));
+        assertArrayEquals(expected, Bart.predictBartMachineArr(array, r.data, numThreads));
         assertArrayEquals(models.get(2).toBytes(), array.get(2).toBytes());
         models.forEach(BartModel::close);
         array.forEach(BartModel::close);

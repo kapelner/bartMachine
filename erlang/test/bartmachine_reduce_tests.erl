@@ -23,14 +23,14 @@ averages_test_() ->
         X = [{x, [I / 60 || I <- Is]}, {z, [((I * 7) rem 11) / 11 || I <- Is]}],
         Y = [3 * I / 60 + ((I * 7) rem 11) / 11 || I <- Is],
         {ok, #{shares := Shares, mean := Mean}} =
-            bartmachine:replicate_inclusion(X, Y, #{num_replicates => 3, num_trees => 10, num_burn_in => 20, num_samples => 50, num_chains => 1,
+            bartmachine:investigate_var_importance(X, Y, #{num_replicates => 3, num_trees => 10, num_burn_in => 20, num_samples => 50, num_chains => 1,
                                                     seed => 1, num_threads => 1}),
         ?assert({ok, Mean} =:= bartmachine:reduce(Shares, #{})),
         %% keep_leaf_y_avg changes no draw, and the file never holds the averages
         Small = #{num_trees => 10, num_burn_in => 20, num_samples => 50, num_chains => 1, seed => 1, num_threads => 1},
         ?assertEqual(false, maps:get(keep_leaf_y_avg, bartmachine:default_options())),
-        {ok, Usual} = bartmachine:fit(X, Y, Small),
-        {ok, Kept} = bartmachine:fit(X, Y, Small#{keep_leaf_y_avg => true}),
+        {ok, Usual} = bartmachine:bart_machine(X, Y, Small),
+        {ok, Kept} = bartmachine:bart_machine(X, Y, Small#{keep_leaf_y_avg => true}),
         ?assert(bartmachine:to_binary(Usual) =:= bartmachine:to_binary(Kept))
     end}.
 
@@ -60,16 +60,16 @@ average_prediction_test_() ->
         X = [{x, [I / 60 || I <- Is]}, {z, [((I * 7) rem 11) / 11 || I <- Is]}],
         Y = [3 * I / 60 + ((I * 7) rem 11) / 11 || I <- Is],
         Small = #{num_trees => 10, num_burn_in => 20, num_samples => 50, num_chains => 1, num_threads => 1},
-        {ok, A} = bartmachine:fit(X, Y, Small#{seed => 1}),
-        {ok, B} = bartmachine:fit(X, Y, Small#{seed => 2}),
+        {ok, A} = bartmachine:bart_machine(X, Y, Small#{seed => 1}),
+        {ok, B} = bartmachine:bart_machine(X, Y, Small#{seed => 2}),
         {ok, PA} = bartmachine:predict(A, X),
         {ok, PB} = bartmachine:predict(B, X),
-        ?assert(bartmachine:average_prediction([A, A], X) =:= {ok, PA}),
-        ?assert(bartmachine:average_prediction([A, B], X) =:= {ok, [(0.0 + P + Q) / 2 || {P, Q} <- lists:zip(PA, PB)]}),
+        ?assert(bartmachine:predict_bart_machine_arr([A, A], X) =:= {ok, PA}),
+        ?assert(bartmachine:predict_bart_machine_arr([A, B], X) =:= {ok, [(0.0 + P + Q) / 2 || {P, Q} <- lists:zip(PA, PB)]}),
         %% mismatched models: other columns, or a classification beside a regression; and no models
-        {ok, Other} = bartmachine:fit([hd(X)], Y, Small#{seed => 1}),
-        ?assertMatch({error, {invalid, _}}, bartmachine:average_prediction([A, Other], X)),
-        {ok, Classifier} = bartmachine:fit(X, [case V > 2 of true -> high; false -> low end || V <- Y], Small#{seed => 1}),
-        ?assertMatch({error, {invalid, _}}, bartmachine:average_prediction([A, Classifier], X)),
-        ?assertMatch({error, {invalid, _}}, bartmachine:average_prediction([], X))
+        {ok, Other} = bartmachine:bart_machine([hd(X)], Y, Small#{seed => 1}),
+        ?assertMatch({error, {invalid, _}}, bartmachine:predict_bart_machine_arr([A, Other], X)),
+        {ok, Classifier} = bartmachine:bart_machine(X, [case V > 2 of true -> high; false -> low end || V <- Y], Small#{seed => 1}),
+        ?assertMatch({error, {invalid, _}}, bartmachine:predict_bart_machine_arr([A, Classifier], X)),
+        ?assertMatch({error, {invalid, _}}, bartmachine:predict_bart_machine_arr([], X))
     end}.

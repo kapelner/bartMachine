@@ -6,13 +6,15 @@ namespace Kapelner\BartMachine\Tests;
 
 use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\ClosedModelException;
+use Kapelner\BartMachine\CountType;
 use Kapelner\BartMachine\DataTable;
 use Kapelner\BartMachine\Matrix;
 use Kapelner\BartMachine\Model;
-use Kapelner\BartMachine\ModelKind;
 use Kapelner\BartMachine\MulticlassModel;
 use Kapelner\BartMachine\MulticlassOptions;
 use Kapelner\BartMachine\Options;
+use Kapelner\BartMachine\PermutationTest;
+use Kapelner\BartMachine\Plots;
 use Kapelner\BartMachine\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -60,6 +62,12 @@ final class MulticlassTest extends TestCase
         self::$options = new Options(...$settings);
     }
 
+    /** The three classes, by method */
+    public static function fitted(string $method): MulticlassModel
+    {
+        return Bart::bartMachineMulticlass(self::table(0, count(self::$data['y'])), Response::classes(self::$data['y']), self::$options, self::multiclassOptions($method), 2);
+    }
+
     private static function table(int $from, int $to): DataTable
     {
         $numbers = static fn (string $name): array => array_map(floatval(...), array_slice(self::$data[$name], $from, $to - $from));
@@ -70,9 +78,9 @@ final class MulticlassTest extends TestCase
     private static function multiclassOptions(string $method): MulticlassOptions
     {
         return match ($method) {
-            'sequential' => new MulticlassOptions(method: 'sequential', classOrder: ['lo', 'mid', 'hi']),
-            'probit' => new MulticlassOptions(method: 'probit', referenceClass: 'lo'),
-            default => new MulticlassOptions(method: $method),
+            'sequential' => new MulticlassOptions(multiclassMethod: 'sequential', classOrder: ['lo', 'mid', 'hi']),
+            'probit' => new MulticlassOptions(multiclassMethod: 'probit', referenceClass: 'lo'),
+            default => new MulticlassOptions(multiclassMethod: $method),
         };
     }
 
@@ -101,7 +109,7 @@ final class MulticlassTest extends TestCase
     public function testAFitIsTheReference(string $method, int $numThreads): void
     {
         $calls = 0;
-        $model = MulticlassModel::fit(self::table(0, count(self::$data['y'])), self::$data['y'], self::$options, self::multiclassOptions($method),
+        $model = Bart::bartMachineMulticlass(self::table(0, count(self::$data['y'])), self::$data['y'], self::$options, self::multiclassOptions($method),
             $numThreads, function () use (&$calls): bool {
                 $calls++;
                 return true;
@@ -131,25 +139,25 @@ final class MulticlassTest extends TestCase
     {
         $file = self::$dir . "/$method.bart";
         self::assertSame("multiclass_$method", Bart::kindOf(file_get_contents($file))->label());
-        $model = Bart::load($file);
+        $model = Bart::bartMachineLoad($file);
         self::assertInstanceOf(MulticlassModel::class, $model);
         self::assertSame($method, $model->method);
         self::assertSame(['hi', 'lo', 'mid'], $model->classLabels);
         $expected = self::expected($method);
         $first = self::table(0, 10);
         foreach ([1, 4] as $threads) {
-            $mean = $model->probabilities($first, $threads);
+            $mean = $model->predict($first, $threads);
             self::assertSame([10, 3], [$mean->rows, $mean->columns]);
             self::assertSame($expected['probabilities.mean'], array_merge($mean->column(0), $mean->column(1), $mean->column(2)));
             $draws = [];
-            foreach ($model->probabilityDraws($first, $threads) as $matrix) {
+            foreach ($model->bartMachineGetPosterior($first, $threads) as $matrix) {
                 for ($s = 0; $s < $matrix->columns; $s++) {
                     array_push($draws, ...$matrix->column($s));
                 }
             }
             self::assertSame($expected['probabilities.draws'], $draws);
             $intervals = [];
-            foreach ($model->credibleIntervals($first, 0.95, $threads) as $i) {
+            foreach ($model->calcCredibleIntervals($first, 0.95, $threads) as $i) {
                 array_push($intervals, ...$i->lower, ...$i->upper);
             }
             self::assertSame($expected['credible_intervals'], $intervals);
@@ -170,24 +178,72 @@ final class MulticlassTest extends TestCase
         } else {
             self::assertNull($model->referenceClass);
         }
-        self::assertCount(10, $model->classify($first));
+        self::assertCount(10, $model->predictClass($first));
         self::assertTrue(unserialize(serialize($model))->toBytes() === $model->toBytes());
+    }
+
+    /** pd_plot(), investigate_var_importance() and cov_importance_test() of a multiclass model, against bindings/reference/checks/multiclass.txt */
+    public function testTheStudiesAreRs(): void
+    {
+        $want = NodesTest::numbersOf(dirname(self::$dir) . '/checks/multiclass.txt');
+        $data = self::table(0, count(self::$data['y']));
+        $y = self::$data['y'];
+        foreach (['sequential' => ['lo vs later', 'mid vs later'], 'probit_independent' => ['hi', 'lo', 'mid'], 'probit' => ['hi', 'mid']] as $method => $forests) {
+            $values = $want["pd_$method.values"];
+            $model = self::fitted($method);
+            foreach ([1 => $model, 3 => MulticlassModel::fromBytes($model->toBytes())] as $threads => $m) {
+                $pd = $m->pdPlot($data, 'x1', $values, 0.9, numThreads: $threads);
+                PlotsTest::check($pd->figure, 'mid');
+                self::assertSame($values, $pd->values);
+                $averages = $pd->averages;
+                self::assertSame(['hi', 'lo', 'mid'], array_keys($averages));
+                NodesTest::same($want, "pd_$method.draws", array_values(unpack('d*', implode('', array_map(static fn (Matrix $a): string => $a->bytes(), $averages)))));
+                foreach (["importance_$method" => CountType::Splits, "importance_trees_$method" => CountType::Trees] as $name => $type) {
+                    $importance = $m->investigateVarImportance($type);
+                    $order = array_map(intval(...), $want["$name.term"]);
+                    self::assertCount(count($importance->featureNames), $order);
+                    NodesTest::same($want, "$name.mean", array_map(static fn (int $j): float => $importance->mean[$j], $order));
+                    NodesTest::same($want, "$name.by_forest", array_merge(...array_map($importance->byForest->column(...), $order)));
+                    self::assertSame($forests, $importance->forests);
+                    PlotsTest::check(Plots::variableImportance($importance, 2), $importance->featureNames[$order[0]]);
+                }
+            }
+            self::assertNull($model->pdPlot($data, 'x1', $values, plot: false)->figure);
+            $tested = $model->bartPredictForTestData($data, $y, 2);
+            self::assertSame($model->predictClass($data), $tested->yHat);
+            self::assertSame($model->predict($data)->bytes(), $tested->pHat->bytes());
+            $inSample = $model->fitResults(); // the same rows
+            foreach (['counts', 'misclassified', 'brier', 'log_loss'] as $error) {
+                self::assertEqualsWithDelta($inSample->values($error), $tested->errors->values($error), 1e-12, $error);
+            }
+            StudiesTest::refused('newY has 1 values', static fn () => $model->bartPredictForTestData($data, ['hi']));
+            StudiesTest::refused('new_y has levels the model was not trained on: x', static fn () => $model->bartPredictForTestData($data, array_fill(0, count($y), 'x')));
+            StudiesTest::refused('no feature', static fn () => $model->pdPlot($data, 'x9', $values));
+            StudiesTest::refused('a row of averages', static fn () => Plots::multiclassPartialDependence([1.0], $pd->averages, 'x1'));
+            $sameTest = static function (string $name, PermutationTest $got) use ($want): void {
+                NodesTest::same($want, "$name.fit", [$got->fit]);
+                NodesTest::same($want, "$name.permuted_fits", $got->permutedFits);
+                NodesTest::same($want, "$name.p_value", [$got->pValue]);
+            };
+            $one = MulticlassModel::covImportanceTest($data, Response::classes($y), self::$options, self::multiclassOptions($method), ['g'], 7, 2);
+            $sameTest("test_g_$method", $one);
+            $sameTest("test_all_$method", MulticlassModel::covImportanceTest($data, Response::classes($y), self::$options, self::multiclassOptions($method), [], 7));
+            if ($method === 'probit_independent') { // the default method
+                $sameTest("test_g_$method", Bart::covImportanceTest($data, Response::classes($y), self::$options, ['g'], 7, 2));
+                StudiesTest::refused('early stop', static fn () => Bart::covImportanceTest($data, Response::classes($y), self::$options, ['g'], 7, 2, stopAlpha: 0.05));
+            }
+            PlotsTest::check(Plots::multiclassPermutationTest($one, 'a test of g'), 'a test of g');
+        }
     }
 
     public function testPlainFitsOfMoreClassesAreMulticlass(): void
     {
         $n = count(self::$data['y']);
-        $model = Bart::fit(self::table(0, $n), Response::classes(self::$data['y']), self::$options);
+        $model = Bart::bartMachine(self::table(0, $n), Response::classes(self::$data['y']), self::$options);
         self::assertInstanceOf(MulticlassModel::class, $model);
-        self::assertSame('probit_independent', (new MulticlassOptions())->method);
+        self::assertSame('probit_independent', (new MulticlassOptions())->multiclassMethod);
         self::assertTrue(file_get_contents(self::$dir . '/probit_independent.bart') === $model->toBytes());
-        self::assertInstanceOf(Model::class, Bart::fit(self::table(0, $n), array_map(floatval(...), self::$data['x1']), self::$options));
-        try {
-            Model::fit(self::table(0, $n), Response::classes(self::$data['y']), self::$options);
-            self::fail('a plain model of three classes');
-        } catch (\InvalidArgumentException $e) {
-            self::assertStringContainsString('MulticlassModel', $e->getMessage());
-        }
+        self::assertInstanceOf(Model::class, Bart::bartMachine(self::table(0, $n), array_map(floatval(...), self::$data['x1']), self::$options));
     }
 
     public function testRefusals(): void
@@ -201,18 +257,18 @@ final class MulticlassTest extends TestCase
                 self::assertTrue(true);
             }
         };
-        $refused(fn () => MulticlassModel::fit(self::table(0, $n), array_slice(self::$data['y'], 0, 10), self::$options));
-        $refused(fn () => MulticlassModel::fit(self::table(0, $n), array_map(static fn ($v) => $v === 'hi' ? 'a' : 'b', self::$data['y']), self::$options));
-        $refused(fn () => MulticlassModel::fit(self::table(0, $n), self::$data['y'], self::$options, new MulticlassOptions(referenceClass: 'none')));
-        $refused(fn () => new MulticlassOptions(method: 'logit'));
-        $refused(fn () => MulticlassModel::fit(self::table(0, $n), self::$data['y'], self::$options->with(numTrees: 0)));
+        $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), array_slice(self::$data['y'], 0, 10), self::$options));
+        $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), array_map(static fn ($v) => $v === 'hi' ? 'a' : 'b', self::$data['y']), self::$options));
+        $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), self::$data['y'], self::$options, new MulticlassOptions(referenceClass: 'none')));
+        $refused(fn () => new MulticlassOptions(multiclassMethod: 'logit'));
+        $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), self::$data['y'], self::$options->with(numTrees: 0)));
         $refused(fn () => MulticlassModel::fromBytes(file_get_contents(dirname(self::$dir) . '/regression/model.bart')));
         $refused(fn () => Model::fromBytes(file_get_contents(self::$dir . '/probit.bart')));
-        $refused(fn () => MulticlassModel::load(self::$dir . '/sequential.bart')->covariances());
+        $refused(fn () => Bart::bartMachineLoad(self::$dir . '/sequential.bart')->covariances());
         $refused(fn () => Response::classes(self::$data['y'], 'hi'));
-        $model = MulticlassModel::load(self::$dir . '/sequential.bart');
+        $model = Bart::bartMachineLoad(self::$dir . '/sequential.bart');
         $model->close();
         $this->expectException(ClosedModelException::class);
-        $model->probabilities(self::table(0, 10));
+        $model->predict(self::table(0, 10));
     }
 }

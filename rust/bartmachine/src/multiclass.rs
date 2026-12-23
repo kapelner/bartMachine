@@ -1,17 +1,19 @@
 //! Multiclass classification (bartMachine 2.3.0): a response of three or more classes, as R's `bartMachine()` with a factor of more than two
 //! levels
 
-use crate::engine::{all_threads, check, int, text, with_progress, RawTable};
+use crate::engine::{all_threads, check, int, say, text, warn, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
-use crate::model::{bytes_of, text_of};
+use crate::model::{bytes_of, some_text, text_of};
 use crate::options::RawOptions;
 use crate::wrappers::{Kind, NamedArray, Results};
-use crate::{AnyModel, Matrix, Options, Run, Table, TrainingColumn};
+use crate::plot::Figure;
+use crate::{AnyModel, CountType, Matrix, Options, PermutationTest, Run, Table, TrainingColumn};
 use bartmachine_sys as ffi;
 use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::path::Path;
 use std::ptr::NonNull;
+use std::sync::Arc;
 
 /// How a multiclass model is built
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +48,7 @@ impl MulticlassMethod {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct MulticlassOptions {
-    pub method: MulticlassMethod,
+    pub multiclass_method: MulticlassMethod,
     /// Sequential: the classes in the order of the binary models (all of them, or all but the last); `None`: their sorted order
     pub class_order: Option<Vec<String>>,
     /// Probit: the class whose utility is 0; `None`: the last
@@ -71,7 +73,7 @@ impl Default for MulticlassOptions {
     fn default() -> Self {
         let m = raw_default();
         MulticlassOptions {
-            method: MulticlassMethod::from_code(m.method),
+            multiclass_method: MulticlassMethod::from_code(m.method),
             class_order: None,
             reference_class: None,
             gamma_variance: m.gamma_variance,
@@ -88,8 +90,8 @@ impl MulticlassOptions {
         MulticlassOptions::default()
     }
     #[must_use]
-    pub fn method(mut self, method: MulticlassMethod) -> Self {
-        self.method = method;
+    pub fn multiclass_method(mut self, method: MulticlassMethod) -> Self {
+        self.multiclass_method = method;
         self
     }
     #[must_use]
@@ -131,42 +133,48 @@ fn coded<S: AsRef<str>>(labels: &[S]) -> (Vec<String>, Vec<i32>) {
     (classes, codes)
 }
 
-fn code_of(classes: &[String], label: &str) -> Result<i32> {
-    match classes.iter().position(|c| c == label) {
-        Some(k) => Ok(k as i32),
-        None => invalid(format!("there is no class \"{label}\"")),
-    }
+/// The classes of a response as C takes them
+pub(crate) struct RawClasses {
+    pub classes: Vec<String>,
+    pub codes: Vec<i32>,
+    _names: Vec<CString>,
+    pointers: Vec<*const std::ffi::c_char>,
 }
 
-impl Options {
-    /// A model of a response of three or more classes (any labels; their codes follow the order of their bytes)
-    pub fn fit_multiclass<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
-        self.run().fit_multiclass(data, labels, multiclass)
-    }
-
-    /// A model of class labels, as R's `bartMachine()` makes one: a classification [`Model`](crate::Model) for two classes, a
-    /// [`MulticlassModel`] with the default [`MulticlassOptions`] for more
-    pub fn fit_classes<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S]) -> Result<AnyModel> {
-        let different: BTreeSet<&str> = labels.iter().map(AsRef::as_ref).collect();
-        if different.len() > 2 {
-            return Ok(AnyModel::Multiclass(self.fit_multiclass(data, labels, &MulticlassOptions::new())?));
-        }
-        Ok(AnyModel::Plain(self.fit(data, crate::Response::classes(labels)?)?))
-    }
-}
-
-impl Run<'_> {
-    pub fn fit_multiclass<S: AsRef<str>>(&mut self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
+impl RawClasses {
+    pub fn new<S: AsRef<str>>(data: &Table<'_>, labels: &[S]) -> Result<Self> {
         if labels.len() != data.num_rows() {
             return invalid(format!("the response has {} rows and the data have {}", labels.len(), data.num_rows()));
         }
         let (classes, codes) = coded(labels);
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, false)?;
+        let names = classes
+            .iter()
+            .map(|c| CString::new(c.as_str()).map_err(|_| Error::Invalid(format!("the class {c:?} has a zero byte"))))
+            .collect::<Result<Vec<_>>>()?;
+        let pointers = names.iter().map(|n| n.as_ptr()).collect();
+        int("the number of classes", classes.len())?;
+        Ok(RawClasses { classes, codes, _names: names, pointers })
+    }
+    pub fn names(&self) -> *const *const std::ffi::c_char {
+        self.pointers.as_ptr()
+    }
+    pub fn count(&self) -> i32 {
+        self.classes.len() as i32 // new() has checked that it fits
+    }
+}
+
+/// The options of C with the order they point to
+pub(crate) struct RawMulticlassOptions {
+    pub options: ffi::bart_multiclass_options,
+    _order: Vec<i32>,
+}
+
+impl RawMulticlassOptions {
+    pub fn new(multiclass: &MulticlassOptions, classes: &[String]) -> Result<Self> {
         let mut m = raw_default();
-        m.method = multiclass.method.code();
+        m.method = multiclass.multiclass_method.code();
         let order = match &multiclass.class_order {
-            Some(order) => order.iter().map(|c| code_of(&classes, c)).collect::<Result<Vec<i32>>>()?,
+            Some(order) => order.iter().map(|c| code_of(classes, c)).collect::<Result<Vec<i32>>>()?,
             None => Vec::new(),
         };
         if multiclass.class_order.is_some() {
@@ -175,7 +183,7 @@ impl Run<'_> {
             m.num_class_order = int("the length of class_order", order.len())?;
         }
         if let Some(reference) = &multiclass.reference_class {
-            m.reference_class = code_of(&classes, reference)?;
+            m.reference_class = code_of(classes, reference)?;
         }
         m.gamma_variance = multiclass.gamma_variance;
         if let Some(v) = multiclass.phi_df {
@@ -185,35 +193,175 @@ impl Run<'_> {
             m.phi_scale = v;
         }
         m.num_mc = int("num_mc", multiclass.num_mc)?;
-        let names = classes
-            .iter()
-            .map(|c| CString::new(c.as_str()).map_err(|_| Error::Invalid(format!("the class {c:?} has a zero byte"))))
-            .collect::<Result<Vec<_>>>()?;
-        let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
-        let k = int("the number of classes", classes.len())?;
+        Ok(RawMulticlassOptions { options: m, _order: order })
+    }
+}
+
+fn code_of(classes: &[String], label: &str) -> Result<i32> {
+    match classes.iter().position(|c| c == label) {
+        Some(k) => Ok(k as i32),
+        None => invalid(format!("there is no class \"{label}\"")),
+    }
+}
+
+impl Options {
+    /// A model of a response of three or more classes (any labels; their codes follow the order of their bytes)
+    pub fn bart_machine_multiclass<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
+        self.run().bart_machine_multiclass(data, labels, multiclass)
+    }
+
+    /// A model of class labels, as R's `bartMachine()` makes one: a classification [`Model`](crate::Model) for two classes, a
+    /// [`MulticlassModel`] with the default [`MulticlassOptions`] for more
+    pub fn bart_machine_classes<S: AsRef<str>>(&self, data: &Table<'_>, labels: &[S]) -> Result<AnyModel> {
+        let different: BTreeSet<&str> = labels.iter().map(AsRef::as_ref).collect();
+        if different.len() > 2 {
+            return Ok(AnyModel::Multiclass(self.bart_machine_multiclass(data, labels, &MulticlassOptions::new())?));
+        }
+        Ok(AnyModel::Plain(self.bart_machine(data, crate::Response::classes(labels)?)?))
+    }
+
+    /// [`cov_importance_test`](Options::cov_importance_test) for a response of three or more classes (R's `cov_importance_test()` of a multiclass model): the fits
+    /// are in-sample multiclass Brier scores, so the smaller the better. R has no early stop here. The sequential method reports its progress only at the end.
+    pub fn cov_importance_test_multiclass<S: AsRef<str>>(
+        &self,
+        data: &Table<'_>,
+        labels: &[S],
+        multiclass: &MulticlassOptions,
+        covariates: &[&str],
+        num_permutations: usize,
+    ) -> Result<PermutationTest> {
+        self.run().cov_importance_test_multiclass(data, labels, multiclass, covariates, num_permutations)
+    }
+}
+
+impl Run<'_> {
+    pub fn bart_machine_multiclass<S: AsRef<str>>(&mut self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
+        let classes = RawClasses::new(data, labels)?;
+        let table = RawTable::new(data)?;
+        let o = RawOptions::new(self.options, data, false)?;
+        let m = RawMulticlassOptions::new(multiclass, &classes.classes)?;
+        if self.options.verbose {
+            say(&text_of(|buffer, size| unsafe { ffi::bart_multiclass_fit_messages(classes.count(), &m.options, buffer, size) })?);
+        }
         let mut model = std::ptr::null_mut();
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_fit_multiclass(table.as_ptr(), codes.as_ptr(), pointers.as_ptr(), k, &o.options, &m, o.num_threads, progress, user, &mut model)
+            ffi::bart_fit_multiclass(
+                table.as_ptr(),
+                classes.codes.as_ptr(),
+                classes.names(),
+                classes.count(),
+                &o.options,
+                &m.options,
+                o.num_threads,
+                progress,
+                user,
+                &mut model,
+            )
         })?;
-        MulticlassModel::from_raw(model, self.options.num_threads)
+        let mut model = MulticlassModel::from_raw(model, self.options.num_threads)?;
+        model.set_verbose(self.options.verbose);
+        Ok(model)
+    }
+
+    pub fn cov_importance_test_multiclass<S: AsRef<str>>(
+        &mut self,
+        data: &Table<'_>,
+        labels: &[S],
+        multiclass: &MulticlassOptions,
+        covariates: &[&str],
+        num_permutations: usize,
+    ) -> Result<PermutationTest> {
+        let classes = RawClasses::new(data, labels)?;
+        let table = RawTable::new(data)?;
+        let o = RawOptions::new(self.options, data, false)?;
+        let m = RawMulticlassOptions::new(multiclass, &classes.classes)?;
+        let columns = covariates.iter().map(|name| data.position(name)).collect::<Result<Vec<i32>>>()?;
+        let n = int("num_permutations", num_permutations)?;
+        let mut test = PermutationTest { fit: 0.0, permuted_fits: vec![0.0; num_permutations], p_value: 0.0 };
+        with_progress(&mut self.progress, |progress, user| unsafe {
+            ffi::bart_multiclass_permutation_test(
+                table.as_ptr(),
+                classes.codes.as_ptr(),
+                classes.names(),
+                classes.count(),
+                &o.options,
+                &m.options,
+                columns.as_ptr(),
+                columns.len() as i32,
+                n,
+                o.num_threads,
+                progress,
+                user,
+                &mut test.fit,
+                test.permuted_fits.as_mut_ptr(),
+                &mut test.p_value,
+            )
+        })?;
+        Ok(test)
+    }
+}
+
+/// What [`MulticlassModel::pd_plot`] gives
+#[derive(Debug)]
+pub struct MulticlassPartialDependence {
+    /// Those that the feature was set to
+    pub values: Vec<f64>,
+    /// The average probabilities over the rows: dimensions values x draws x classes, the value fastest
+    pub averages: NamedArray,
+    /// R's plot of them, a panel per class, if it was asked for
+    pub figure: Option<Figure>,
+}
+
+/// The predictions for data whose classes are known, and their errors: what [`MulticlassModel::bart_predict_for_test_data`] gives
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MulticlassTestPredictions {
+    /// The predicted classes
+    pub y_hat: Vec<String>,
+    /// Their probabilities: a row per row of the data, a column per class
+    pub p_hat: Matrix<f64>,
+    /// Those that [`MulticlassModel::errors`] gives: `counts`, `misclassified`, `brier`, `log_loss`
+    pub errors: Results,
+}
+
+/// How much the forests of a multiclass model use every feature, of [`MulticlassModel::investigate_var_importance`]
+#[derive(Debug, Clone, PartialEq)]
+pub struct MulticlassImportance {
+    /// In the order of [`MulticlassModel::feature_names`]
+    pub features: Vec<String>,
+    /// The average share of every feature over the forests, by which R sorts them
+    pub mean: Vec<f64>,
+    /// The class of every forest; of the sequential method followed by " vs later"
+    pub forests: Vec<String>,
+    /// The share of every feature: a row per forest, a column per feature
+    pub by_forest: Matrix<f64>,
+}
+
+/// The engine's model, which the diagnostics of a [`MulticlassModel`] also keep, as their text needs it
+pub(crate) struct RawMulticlass(NonNull<ffi::bart_multiclass>);
+
+// SAFETY: as for Model
+unsafe impl Send for RawMulticlass {}
+unsafe impl Sync for RawMulticlass {}
+
+impl Drop for RawMulticlass {
+    fn drop(&mut self) {
+        unsafe { ffi::bart_multiclass_free(self.0.as_ptr()) }
+    }
+}
+
+impl RawMulticlass {
+    pub fn as_ptr(&self) -> *const ffi::bart_multiclass {
+        self.0.as_ptr()
     }
 }
 
 /// A multiclass model. The file holds its class labels, so a loaded model has them. Several threads can use it at once; it is freed when it is
 /// dropped.
 pub struct MulticlassModel {
-    pointer: NonNull<ffi::bart_multiclass>,
+    pointer: Arc<RawMulticlass>,
     num_threads: usize,
-}
-
-// SAFETY: as for Model
-unsafe impl Send for MulticlassModel {}
-unsafe impl Sync for MulticlassModel {}
-
-impl Drop for MulticlassModel {
-    fn drop(&mut self) {
-        unsafe { ffi::bart_multiclass_free(self.pointer.as_ptr()) }
-    }
+    verbose: bool,
 }
 
 impl std::fmt::Debug for MulticlassModel {
@@ -223,22 +371,22 @@ impl std::fmt::Debug for MulticlassModel {
 }
 
 impl MulticlassModel {
-    fn from_raw(pointer: *mut ffi::bart_multiclass, num_threads: usize) -> Result<Self> {
+    pub(crate) fn from_raw(pointer: *mut ffi::bart_multiclass, num_threads: usize) -> Result<Self> {
         match NonNull::new(pointer) {
-            Some(pointer) => Ok(MulticlassModel { pointer, num_threads }),
+            Some(pointer) => Ok(MulticlassModel { pointer: Arc::new(RawMulticlass(pointer)), num_threads, verbose: false }),
             None => Err(Error::Failed("the engine gave no model".into())),
         }
     }
-    fn raw(&self) -> *const ffi::bart_multiclass {
+    pub(crate) fn raw(&self) -> *const ffi::bart_multiclass {
         self.pointer.as_ptr()
+    }
+    pub(crate) fn shared(&self) -> Arc<RawMulticlass> {
+        self.pointer.clone()
     }
 
     /// Writes the model (version 3 of the model file, with the class labels), which R's `bart_machine_load()` reads too
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+    pub fn bart_machine_save(&self, path: impl AsRef<Path>) -> Result<()> {
         Ok(std::fs::write(path, self.to_bytes()?)?)
-    }
-    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        MulticlassModel::from_bytes(&std::fs::read(path)?)
     }
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         bytes_of(|buffer, size| unsafe { ffi::bart_multiclass_serialize(self.raw(), buffer, size) })
@@ -308,10 +456,31 @@ impl MulticlassModel {
     pub fn set_num_threads(&mut self, num_threads: usize) {
         self.num_threads = num_threads;
     }
+    /// Whether predictions warn on the standard error, as R does, of features of new data that the training data did not have, which are ignored
+    /// ([`new_data_warning`](MulticlassModel::new_data_warning)): first as in the options, off for a loaded model
+    pub fn verbose(&self) -> bool {
+        self.verbose
+    }
+    pub fn set_verbose(&mut self, verbose: bool) {
+        self.verbose = verbose;
+    }
+    /// R's warning about features of new data that the training data did not have (columns, or levels of a factor), which predictions ignore; `None`:
+    /// there are none
+    pub fn new_data_warning(&self, data: &Table<'_>) -> Result<Option<String>> {
+        let table = RawTable::new(data)?;
+        some_text(|buffer, size| unsafe { ffi::bart_multiclass_new_data_warning(self.raw(), table.as_ptr(), buffer, size) })
+    }
+    fn warn_of(&self, data: &Table<'_>) -> Result<()> {
+        if self.verbose {
+            warn(self.new_data_warning(data)?);
+        }
+        Ok(())
+    }
 
     /// The posterior mean of every class probability: a row per row of `data`, a column per class (in the order of
     /// [`class_labels`](MulticlassModel::class_labels))
-    pub fn probabilities(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
+    pub fn predict(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
+        self.warn_of(data)?;
         let t = RawTable::new(data)?;
         let (n, k) = (data.num_rows(), self.num_classes());
         let mut mean = vec![0.0; n * k];
@@ -319,7 +488,8 @@ impl MulticlassModel {
         Ok(Matrix::from_columns(n, k, mean))
     }
     /// Every posterior draw of the class probabilities: dimensions rows x draws x classes, the row fastest
-    pub fn probability_draws(&self, data: &Table<'_>) -> Result<NamedArray> {
+    pub fn bart_machine_get_posterior(&self, data: &Table<'_>) -> Result<NamedArray> {
+        self.warn_of(data)?;
         let t = RawTable::new(data)?;
         let (n, s, k) = (data.num_rows(), self.num_samples(), self.num_classes());
         let mut draws = vec![0.0; n * s * k];
@@ -327,7 +497,8 @@ impl MulticlassModel {
         Ok(NamedArray { name: "draws".into(), dims: vec![n, s, k], values: draws })
     }
     /// The central intervals of every class probability: dimensions rows x 2 (lower, upper) x classes
-    pub fn credible_intervals(&self, data: &Table<'_>, conf_level: f64) -> Result<NamedArray> {
+    pub fn calc_credible_intervals(&self, data: &Table<'_>, conf_level: f64) -> Result<NamedArray> {
+        self.warn_of(data)?;
         let t = RawTable::new(data)?;
         let (n, k) = (data.num_rows(), self.num_classes());
         let mut out = vec![0.0; n * 2 * k];
@@ -335,22 +506,70 @@ impl MulticlassModel {
         Ok(NamedArray { name: "credible_intervals".into(), dims: vec![n, 2, k], values: out })
     }
     /// The class of every row with the largest probability
-    pub fn predict_classes(&self, data: &Table<'_>) -> Result<Vec<String>> {
-        let p = self.probabilities(data)?;
+    pub fn predict_class(&self, data: &Table<'_>) -> Result<Vec<String>> {
+        Ok(self.most_probable(&self.predict(data)?))
+    }
+    fn most_probable(&self, p: &Matrix<f64>) -> Vec<String> {
         let labels = self.class_labels();
-        Ok((0..p.num_rows())
+        (0..p.num_rows())
             .map(|i| {
                 let row: Vec<f64> = p.row(i).copied().collect();
                 let best = (0..row.len()).fold(0, |b, k| if row[k] > row[b] { k } else { b });
                 labels[best].clone()
             })
-            .collect())
+            .collect()
+    }
+    /// R's `bart_predict_for_test_data()`: predicts at the rows of `new_data`, compares with their classes `new_y` and gives both
+    pub fn bart_predict_for_test_data<S: AsRef<str>>(&self, new_data: &Table<'_>, new_y: &[S]) -> Result<MulticlassTestPredictions> {
+        if new_y.len() != new_data.num_rows() {
+            return invalid(format!("new_y has {} rows and the data have {}", new_y.len(), new_data.num_rows()));
+        }
+        let p_hat = self.predict(new_data)?;
+        let errors = self.errors(new_y, &p_hat)?;
+        Ok(MulticlassTestPredictions { y_hat: self.most_probable(&p_hat), p_hat, errors })
     }
     /// R's `summary()` (and `print()`) of the model, line for line: the method, the order of the classes or the reference class and the mean
     /// covariance of the utilities, the size of the training data, the build and the in-sample confusion matrix. A loaded model, as in R, has no
     /// in-sample information.
     pub fn summary(&self) -> Result<String> {
         text_of(|buffer, size| unsafe { ffi::bart_multiclass_summary(self.raw(), buffer, size) })
+    }
+    /// R's `pd_plot()`: the averages over the rows of `data` of the class probabilities when the feature `j` (one of
+    /// [`feature_names`](MulticlassModel::feature_names)) has each of `values`. `plot` also draws them, with credible intervals of the probability `conf_level`,
+    /// as R does.
+    pub fn pd_plot(&self, data: &Table<'_>, j: &str, values: &[f64], conf_level: f64, plot: bool) -> Result<MulticlassPartialDependence> {
+        let averages = self.partial_dependence(data, j, values)?;
+        let figure = match plot {
+            true => Some(crate::plot::multiclass_partial_dependence(values, &averages, &self.class_labels(), conf_level, j)?),
+            false => None,
+        };
+        Ok(MulticlassPartialDependence { values: values.to_vec(), averages, figure })
+    }
+    fn partial_dependence(&self, data: &Table<'_>, feature: &str, values: &[f64]) -> Result<NamedArray> {
+        let Some(j) = self.feature_names().iter().position(|name| name == feature) else {
+            return invalid(format!("the model has no feature \"{feature}\""));
+        };
+        let t = RawTable::new(data)?;
+        let dims = vec![values.len(), self.num_samples(), self.num_classes()];
+        let mut out = vec![0.0; dims.iter().product()];
+        let (n, threads) = (int("the number of values", values.len())?, int("num_threads", self.num_threads)?);
+        check(unsafe { ffi::bart_multiclass_partial_dependence(self.raw(), t.as_ptr(), j as i32, values.as_ptr(), n, threads, out.as_mut_ptr()) })?;
+        Ok(NamedArray { name: "partial_dependence".into(), dims, values: out })
+    }
+    /// The share of every feature among the splits of every forest, or with [`CountType::Trees`] among the uses by its trees (R's `investigate_var_importance()` of a
+    /// multiclass model, which fits no other models). A loaded model has it too.
+    pub fn investigate_var_importance(&self, count_type: CountType) -> Result<MulticlassImportance> {
+        let mut out = std::ptr::null_mut();
+        check(unsafe { ffi::bart_multiclass_inclusion(self.raw(), count_type.flag(), &mut out) })?;
+        let r = Results::take_raw(out);
+        let labels = self.class_labels();
+        let later = if self.method() == MulticlassMethod::Sequential { " vs later" } else { "" };
+        Ok(MulticlassImportance {
+            features: self.feature_names(),
+            mean: r["mean"].values.clone(),
+            forests: r["forest_class"].values.iter().map(|&k| format!("{}{later}", labels[k as usize])).collect(),
+            by_forest: r["by_forest"].to_matrix(),
+        })
     }
     /// What fitting gives (none after loading): `p_hat_train`, `counts`, `misclassified`, `brier`, `log_loss`, the numbers of leaves and, for the
     /// probit, `sigma22`

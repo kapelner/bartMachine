@@ -32,8 +32,8 @@ def test_the_same_model_as_fit(regression, classification):
         assert estimator.model_.to_bytes() == ref.bytes
         p = estimator.predict(X) if kind is BartRegressor else estimator.predict_proba(X)[:, 1]
         assert p.tolist() == ref.predictions["mean"]
-        assert estimator.credible_intervals(X)[:, 0].tolist() == ref.predictions["credible_lower"]
-        assert estimator.posterior(X)[0].tolist() == ref.posterior_row1
+        assert estimator.calc_credible_intervals(X)[:, 0].tolist() == ref.predictions["credible_lower"]
+        assert estimator.bart_machine_get_posterior(X)[0].tolist() == ref.posterior_row1
         assert estimator.feature_importances_.shape == (3,) and estimator.feature_importances_.sum() == pytest.approx(1)
         assert list(estimator.feature_names_in_) == ["x1", "x2", "group"]
         assert pickle.loads(pickle.dumps(estimator)).model_.to_bytes() == ref.bytes
@@ -50,7 +50,7 @@ def test_in_tools_of_scikit_learn(data):
     labels = np.where(y > y.mean(), "yes", "no")
     classifier = clone(BartClassifier(**SMALL)).fit(X, labels)
     assert classifier.classes_.tolist() == ["no", "yes"] and classifier.score(X, labels) > 0.85
-    assert BartRegressor(**SMALL).fit(X, y).prediction_intervals(X, conf_level=0.9).shape == (len(X), 2)
+    assert BartRegressor(**SMALL).fit(X, y).calc_prediction_intervals(X, conf_level=0.9).shape == (len(X), 2)
     assert bartmachine.default_options().keys() - {"seed", "keep_leaf_y_avg"} == BartRegressor().get_params().keys() - {"random_state", "n_jobs"}
 
 

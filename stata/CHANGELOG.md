@@ -7,54 +7,82 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 
 - **A native package.** The engine is in a plugin of Stata (one per platform, which `net install` chooses), so the package no longer needs Python, the
   Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
-  outlive `clear all` and `discard`; the Break key ends every call; `bartmachine_use` finds the values of a response with value labels of three or
-  more classes, which `bartmachine_save` now writes beside the model. `bartmachine, setup` returns `r(engine_version)`, and no longer `r(python)`.
-- New commands: `bartmachine_convergence` (R's `bart_machine_convergence_diagnostics()` and its print(), line for line; `r(diagnostics)`),
-  `bartmachine_linearity` (R's `linearity_test()` of the fitted regression), `bartmachine_nodes, sample(#)` (R's `extract_raw_node_data()`,
-  `r(nodes)`) and `bartmachine_weights` (R's `get_projection_weights()`, `r(weights)`); `bartmachine_permtest, stopalpha(#)` (R's early
-  stop); the option `keepleafyavg` of `bartmachine`.
-- `bartmachine_linearity` draws its null by sign flips of the leverage-scaled OLS residuals, re-projected on the design, as R's
+  outlive `clear all` and `discard`; the Break key ends every call; `bart_machine_load` finds the values of a response with value labels of three or
+  more classes, which `bart_machine_save` now writes beside the model. `bart_machine_build_info` returns `r(engine_version)`, and no longer `r(python)`.
+- `bart_machine` takes `linear_covariates()`, `random_intercepts()`, `censored()` or `y_upper()`, `heteroskedastic` with `num_variance_trees()`, and `ordinal` with `ordinal_link()`:
+  R's `bartMachine()` with a linear part, random intercepts, a censored response, unequal variances or an ordered factor. `predict` gives their predictions, with `sd`,
+  `sddraws` and `outcome()`; `get_linear_part` and `get_cutpoints` write their draws.
+- `bart_machine_bcf`: Bayesian causal forests (R's `bart_machine_bcf()`); `bartmachine_draws, effects`.
+- `bart_machine_recurrent`: recurrent events (R's `bart_machine_recurrent()`), with `bartmachine_records`.
+- `bartmachine_curves`: survival curves, cumulative incidences, medians and restricted means, after survival and competing risks;
+  `bart_machine_aft_survival` (R's function of this name) after a censored model. `predict` after competing risks: `incidence(#)` with `cause(#)`; `credible` with `survival(#)` or `incidence(#)`.
+- `check_assumption error_normality`, `homoskedasticity` and `independence`: R's `check_assumption_*()`, `r(tests)`; the first two draw R's plots of the
+  residuals that were tested (`noplot`, `hetero_plot()`). `bartmachine_summary`: the numbers of R's
+  `summary()` and `glance()` as `r()` results, and `r(tidy)`, R's `tidy()`, also after `bart_machine_causal`, which has `generate(stub)`, R's `augment()`.
+  `bart_machine_build_info` also returns how the engine was compiled. `verbose` of the models with more than trees and of `bart_machine_bcf` prints R's lines.
+- `predict` after three or more classes: `credible` and `draws` of the probability of `outcome(#)`; after causal models and forests `draws`; after hurdle models `draws`,
+  `predictivedraws` and `seed(#)`; after a regression `prediction num_draws_per_row(#)`. `bart_predict_for_test_data depvar p1 p2 p3, classification` for three or more classes.
+  `bartmachine_draws, effects` also after `bart_machine_causal`; `bartmachine_summary` also after `bart_machine_bcf`; `plot_y_vs_yhat` for the regressions with more than trees.
+- `pd_plot`, `investigate_var_importance` and `cov_importance_test`, with their graphs, after three or more classes (R's `pd_plot()`, `investigate_var_importance()` and
+  `cov_importance_test()` of such models).
+- `get_projection_weights`, `extract_raw_node_data` and `node_prediction_training_data, same` write their results to a CSV file with `using`, for more than the 800 rows or columns of a matrix.
+- `bart_machine_hazard_ratio, over(varname)`: the hazard ratio of two sets of observations, after survival and competing risks (R's `bart_machine_hazard_ratio()`).
+- `predict ..., new_propensity(varname)` after `bart_machine_causal` with given scores.
+- `bart_machine_cv` (R's `bartMachineCV()`): the model whose hyperparameters cross-validate best, over a grid or with `search(random|halving|bayesopt)`,
+  with `e(cv_stats)` and `e(cv_trials)`; for three or more classes too. `var_selection_by_permute_cv` (R's `var_selection_by_permute_cv()`).
+- `k_fold_cv` is R's `k_fold_cv()` at every point: also `r(errors)`, `r(confusion)`, `prob_rule_class()` and `genfolds()`. **Changed:** the default loss of a
+  classification is `brier`, as R's (was `misclassification`), so `r(best_loss)` and possibly `r(best)` differ, and
+  `loss_function(misclassification)` is rounded to 3 decimals, as R's; the predictions do not change.
+- `verbose` (off by default): R's messages before a fit, and its warnings about new levels in `predict` and about too few permutations.
+- `node_prediction_training_data` (R's `node_prediction_training_data_indices()`) and `dummify_data` (R's `dummify_data()`).
+- `get_var_props_over_chain, type(trees) splitprobs` of the fitted model; `get_var_counts_over_chain, type(trees)`; `bartmachine_draws, concentrations`;
+  `get_projection_weights, regression_kludge`; `bart_machine_convergence` after a model of three or more classes.
+- New commands: `bart_machine_convergence` (R's `bart_machine_convergence_diagnostics()` and its print(), line for line; `r(diagnostics)`),
+  `linearity_test` (R's `linearity_test()` of the fitted regression), `extract_raw_node_data, g(#)` (R's `extract_raw_node_data()`,
+  `r(nodes)`) and `get_projection_weights` (R's `get_projection_weights()`, `r(weights)`); `cov_importance_test, stop_alpha(#)` (R's early
+  stop); the option `keep_leaf_y_avg` of `bart_machine`.
+- `linearity_test` draws its null by sign flips of the leverage-scaled OLS residuals, re-projected on the design, as R's
   `linearity_test()` now does (`bart_linearity_test()`), not by permuting the residuals, so it keeps its level under heteroskedastic noise.
-- Option names follow R's 2.1.0 scheme where Stata has its own: `predict ..., class probrule(#)` (was `threshold(#)`, now as in `bartmachine`
-  and `bartmachine_errors`), and `bartmachine_rmse, treecounts(numlist)` with `r(treecounts)` (was `sizes()`, `r(sizes)`) and `holdoutshare(#)` (was `holdout(#)`), R's `holdout_share`. The confidence
-  level stays Stata's `level(#)`, in percent.
-- The output of `bartmachine` (a fit, or its replay `bartmachine [, probrule(#)]`, and `bartmachine_use`) ends with R's `summary()` of the
+- The commands have the names of R's functions and the options those of R's arguments: `bart_machine`, `k_fold_cv`, `num_trees()`, `k_folds()`, `prob_rule_class()`,
+  `type(splits|trees)`. The confidence level is Stata's `level(#)`, in percent.
+- The output of `bart_machine` (a fit, or its replay `bart_machine [, prob_rule_class(#)]`, and `bart_machine_load`) ends with R's `summary()` of the
   model, line for line, from the engine (the classes named by their value labels). The vignette shows it for R's summaries.
-- The output for three or more classes and that of `bartmachine_causal`, `bartmachine_survival`, `bartmachine_competing_risks`,
-  `bartmachine_hurdle` and `bartmachine_use` of their models end with R's `print()` of the model too.
-- `bartmachine ..., array(#)`: R's `bartMachineArr(fit, R = #)`, the fit and the engine's replicates, bit for bit, kept as name, name_2, ...
-  (`e(arr)`); `predict newvar, average(`e(arr)')` is R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
+- The output for three or more classes and that of `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`,
+  `bart_machine_hurdle` and `bart_machine_load` of their models end with R's `print()` of the model too.
+- `bart_machine_arr #`: R's `bartMachineArr(fit, R = #)`, the fit and the engine's replicates, bit for bit, kept as name, name_2, ...
+  (`r(arr)`); `predict newvar, average(`r(arr)')` is R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `predict newvar, average(names)`: the average of the posterior means of several models in memory, by the engine (R's `predict()` of a
   `bartMachineArr`).
-- `bartmachine_errors depvar prediction [, classification positive(#) probrule(#)]`: the errors as R computes them, by the engine, in r()
+- `bart_predict_for_test_data depvar [, generate(newvar)]`: the predictions of the model for these observations and their errors, as R's function of this name;
+  `bart_predict_for_test_data depvar prediction [, classification positive(#) prob_rule_class(#)]`: the errors as R computes them, by the engine, in r()
   with R's names (`r(L1_err)`, `r(L2_err)`, `r(rmse)`, `r(PseudoRsq)`; `r(misclassification_error)`, `r(brier_score)`, `r(log_loss)`,
-  `r(counts)`). The losses of `bartmachine_cv` are the engine's too, and the vignette uses the command in place of `summarize`.
+  `r(counts)`). The losses of `k_fold_cv` are the engine's too, and the vignette uses the command in place of `summarize`.
 - `e(sigsq_mean)`: the average of the draws of sigma^2 by the engine's reduction, with the bits of R's summary (the vignette shows it in place
-  of `summarize` of the draws); the mean shares of `bartmachine_importance` are the engine's too.
-- `interactionconstraints()` of the models built on the fits may name the columns that a model adds (`treatment`, `propensity_score`, `time`);
-  `e(num_treated)`; `predict ..., rmst horizon(#)` (and with `credible`) for the restricted mean survival time up to a horizon.
+  of `summarize` of the draws); the mean shares of `investigate_var_importance` are the engine's too.
+- `interaction_constraints()` of the models built on the fits may name the columns that a model adds (`treatment`, `propensity_score`, `time`);
+  `e(num_treated)`; `predict ..., rmst rmst_horizon(#)` (and with `credible`) for the restricted mean survival time up to a horizon.
 
-- Three or more classes: `bartmachine` with `classification` and a response of three or more values fits a multiclass model (as R's
-  `bartMachine()`), with `method()`, `classorder()` and `referenceclass()`; the value labels of the response, where it has them, are the classes.
+- Three or more classes: `bart_machine` with `classification` and a response of three or more values fits a multiclass model (as R's
+  `bartMachine()`), with `multiclass_method()`, `class_order()` and `reference_class()`; the value labels of the response, where it has them, are the classes.
   `predict` makes a variable per class (`pr`) or the most probable class (`class`). e(num_classes), e(classes), e(method).
-- `bartmachine_causal`, `bartmachine_survival`, `bartmachine_competing_risks` and `bartmachine_hurdle`, the models built on the fits of
-  bartMachine 2.3.0, with `predict`, `bartmachine_save`, `bartmachine_use` and `bartmachine_drop`. R's recurrent-event model is not offered.
+- `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks` and `bart_machine_hurdle`, the models built on the fits of
+  bartMachine 2.3.0, with `predict`, `bart_machine_save`, `bart_machine_load` and `bartmachine_drop`.
 - `predict` takes as many new variables as a multiclass model has classes; the labels of new variables come back in one macro.
-- `sparse` is on by default (engine 2.3.0; `nosparse` turns it off); `samplek` and `nosamplek` set sample_k to 1 and 0 (by default the engine
+- `sparse` is on by default (engine 2.3.0; `nosparse` turns it off); `sample_k` and `nosample_k` set sample_k to 1 and 0 (by default the engine
   draws it for classification only).
 
 A beta from GitHub only: **run in StataNow 19.5 MP on Linux**, where its test suite passes; not yet tried in Stata 14 to 18, on Windows or on
 macOS (see `TESTED.md`). Reports of what fails and what works are welcome at https://github.com/kapelner/bartMachine/issues.
 
-- `bartmachine`: regression and classification with every option of the engine, factors from `i.` terms and string variables, missing values
-  with `usemissing`.
+- `bart_machine`: regression and classification with every option of the engine, factors from `i.` terms and string variables, missing values
+  with `use_missing_data`.
 - `predict`: posterior means and probabilities, classes, credible and prediction intervals, posterior draws.
-- `bartmachine_importance`, `bartmachine_interactions`, `bartmachine_pd`, `bartmachine_select`, `bartmachine_permtest`, `bartmachine_cv`,
-  `bartmachine_rmse`.
-- `bartmachine_graph`: the ten figures of the R package as Stata graphs.
-- `bartmachine_save` and `bartmachine_use`: model files that every language of bartMachine reads; `bartmachine_draws`; `bartmachine_drop`.
+- `investigate_var_importance`, `interaction_investigator`, `pd_plot`, `var_selection_by_permute`, `cov_importance_test`, `k_fold_cv`,
+  `rmse_by_num_trees`.
+- `plot_convergence_diagnostics`, `plot_y_vs_yhat`, `pd_plot`, `check_assumption` and `bartmachine_graph`: the figures of the R package as Stata graphs.
+- `bart_machine_save` and `bart_machine_load`: model files that every language of bartMachine reads; `get_sigsqs`, `get_var_counts_over_chain`; `bartmachine_drop`.
 - Help files for every command and `bartmachine_example.do`.
 - The vignette of R's package in Stata: `bartmachine_vignette.do` and `help bartmachine_vignette`, with the outputs of its commands, and the theory in `bartmachine_vignette_theory.md`. `stata/tests/vignette_run.py` runs it and compares its
   numbers with R's.
-- `bartmachine_cv`: `nuqgrid()`, pairs of nu and q as R's `nu_q_cvs`, and `loss(brier|log|misclassification)` for classifications; the losses
+- `k_fold_cv`: `nu_q_cvs()`, pairs of nu and q as R's `nu_q_cvs`, and `loss_function(brier|log|misclassification)` for classifications; the losses
   are shown with 7 significant digits.

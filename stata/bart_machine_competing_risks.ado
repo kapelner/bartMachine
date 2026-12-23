@@ -1,0 +1,90 @@
+*! version 2.3.0-beta  22dec2026  bartMachine for Stata: competing risks
+*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
+*! Please report what fails: https://github.com/kapelner/bartMachine/issues
+program define bart_machine_competing_risks, eclass
+    version 14
+    * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
+    syntax anything(name=spec id="varlist") [if] [in] [, *]
+    gettoken depvar rest : spec
+    unab depvar : `depvar', max(1)
+    confirm numeric variable `depvar'
+    gettoken secondvar rest : rest
+    unab secondvar : `secondvar', max(1)
+    confirm numeric variable `secondvar'
+    * The covariates: a variable or i.variable (a factor); string variables are factors
+    local indepvars
+    local factorvars
+    while `"`rest'"' != "" {
+        gettoken term rest : rest
+        local isfactor 0
+        if substr(`"`term'"', 1, 2) == "i." {
+            local term = substr(`"`term'"', 3, .)
+            local isfactor 1
+        }
+        unab vars : `term'
+        foreach v of local vars {
+            capture confirm string variable `v'
+            if `isfactor' | !_rc {
+                local factorvars `factorvars' `v'
+            }
+            local indepvars `indepvars' `v'
+        }
+    }
+    local indepvars : list uniq indepvars
+    local factorvars : list uniq factorvars
+    marksample touse, novarlist
+    markout `touse' `depvar' `secondvar'
+
+    local bm_depvar `depvar'
+    local bm_secondvar `secondvar'
+    local bm_indepvars `indepvars'
+    local bm_factorvars `factorvars'
+    local bm_touse `touse'
+    local bm_options `"`options'"'
+    local bm_clevel = c(level)
+    tempname bm_m_results
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_load
+    plugin call _bartmachine_plugin, begin competing_risks
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
+    }
+
+    ereturn post, esample(`touse') obs(`bm_n')
+    ereturn scalar num_trees = `bm_num_trees'
+    ereturn scalar num_samples = `bm_num_samples'
+    ereturn scalar level = `bm_level'
+    ereturn scalar usemissing = `bm_usemissing'
+    ereturn scalar num_flagged = `bm_num_flagged'
+    ereturn scalar num_treated = `bm_num_treated'
+    ereturn matrix times = `bm_m_results'
+    ereturn local kind "`bm_kind'"
+    ereturn local roles "`bm_roles'"
+    ereturn local engine_version "`bm_engine'"
+    ereturn local factorvars "`bm_factorvars_out'"
+    ereturn local indepvars "`bm_indepvars_out'"
+    ereturn local secondvar "`bm_secondvar_out'"
+    ereturn local depvar "`bm_depvar_out'"
+    ereturn local model_name "`bm_name'"
+    ereturn local title "BART: competing risks"
+    ereturn local predict "bartmachine_p"
+    ereturn local cmdline `"bart_machine_competing_risks `0'"'
+    ereturn local cmd "bart_machine_competing_risks"
+    display ""
+    display as text "BART: competing risks (`bm_kind')" _col(58) "Number of obs = " as result %8.0f e(N)
+    display as text "Forests: " as result "`bm_roles'" as text "   trees = " as result e(num_trees) as text "   draws = " as result e(num_samples)
+    display as text "Model " as result "`bm_name'" as text " is in memory; see {help bart_machine_competing_risks} for predict."
+    * what print() of R shows of the model, from the engine
+    local bm_model `bm_name'
+    local bm_probrule 0.5
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_load
+    plugin call _bartmachine_plugin, begin summary
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
+    }
+end

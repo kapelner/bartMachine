@@ -17,8 +17,10 @@ def read_csv(path, convert=float):
 
 
 def column(var, touse=None):
-    values = sfi.Data.get(var=var, selectvar=touse if touse else -1, missingval=None)
-    return [v[0] if isinstance(v, list) else v for v in values]
+    """The variable in all observations (or those of touse), None where it is missing. (selectvar=-1 would leave out the missing ones.)"""
+    values = sfi.Data.get(var=var, selectvar=touse)
+    values = [v[0] if isinstance(v, list) else v for v in values]
+    return [None if not isinstance(v, str) and v >= sfi.Missing.getValue() else v for v in values]
 
 
 def check(condition, message):
@@ -64,7 +66,7 @@ def engine_options():
     return json.loads(sfi.Macro.getLocal("bm_description"))["engine_options"]
 
 
-def stata_options(kind, extra_line=None):
+def stata_options(kind, extra_line=None, without=()):
     """options.txt of the reference as a user of Stata types them, into the local macro bm_test_options"""
     stata_name = {python: (name, how) for name, (python, how) in engine_options().items()}
     words = []
@@ -73,13 +75,15 @@ def stata_options(kind, extra_line=None):
             continue
         assignment, _, note = line.partition(" ")
         python, value = assignment.split("=")
+        if python in without:
+            continue
         if python == "classification":
             if value == "1":
                 words.append("classification")
             continue
         if note:
             if extra_line and extra_line in note:
-                words.append(f"timepoints({value})")
+                words.append(f"num_time_points({value})")
             continue
         name, how = stata_name[python]
         if how == "flag":
@@ -90,7 +94,7 @@ def stata_options(kind, extra_line=None):
 
 
 def masked(text):
-    return re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)
+    return re.sub(r"built in (?:[0-9.e-]+|<time>) (secs|mins)", "built in TIME", text)
 
 
 def summary_in_log(log, reference):
@@ -146,7 +150,7 @@ def _same(got, want):
     return len(got) == len(want) and all(a == b or (a is None and b != b) for a, b in zip(got, want))
 
 
-def matrix_equals(matrix, path, name, column=None, by_columns=False):
+def matrix_equals(matrix, path, name, column=None, by_columns=False, tolerance=0):
     """A column of a Stata matrix (by its column name), or the whole matrix read column by column, equals a result of a values file exactly
     (Stata's missing = NaN)"""
     values = [[None if v >= sfi.Missing.getValue() else v for v in row] for row in sfi.Matrix.get(matrix)]
@@ -155,7 +159,77 @@ def matrix_equals(matrix, path, name, column=None, by_columns=False):
         got = [row[j] for row in values]
     else:
         got = [values[i][j] for j in range(len(values[0])) for i in range(len(values))] if by_columns else [v for row in values for v in row]
-    check(_same(got, reference_values(path)[name]), f"{matrix}{'' if column is None else ' ' + column} equals {path}:{name} exactly")
+    want = reference_values(path)[name]
+    if tolerance:
+        check(len(got) == len(want) and all(abs(a - b) <= tolerance * abs(b) for a, b in zip(got, want)), f"{matrix} equals {path}:{name} to {tolerance}")
+        return
+    check(_same(got, want), f"{matrix}{'' if column is None else ' ' + column} equals {path}:{name} exactly")
+
+
+def equal_to_values(variables, path, name, first=None):
+    """The variables, one after the other (each in its first `first` observations), equal a result of a values file exactly"""
+    got = [v for var in ([variables] if isinstance(variables, str) else variables) for v in column(var)[:first]]
+    check(_same(got, reference_values(path)[name]), f"{variables} equals {path}:{name} exactly")
+
+
+def cv_equals(kind, name):
+    """e(cv_stats), e(cv_trials), the variable fold and the predictions of the chosen model at the first 9 observations equal the results `name` of
+    studies/<kind>.txt"""
+    path = f"studies/{kind}.txt"
+    want = reference_values(path)
+    for matrix, prefix in (("e(cv_stats)", ""), ("e(cv_trials)", "trial_")):
+        if prefix and name in ("cv", "cv_more"):
+            continue
+        for column_name in sfi.Matrix.getColNames(matrix):
+            if f"{name}.{prefix}{column_name}" in want:
+                matrix_equals(matrix, path, f"{name}.{prefix}{column_name}", column=column_name)
+    equal_to_values("fold", path, f"{name}.folds")
+    sfi.SFIToolkit.stata("predict __cv_p")
+    equal_to_values("__cv_p", path, f"{name}.prediction", first=9)
+    sfi.SFIToolkit.stata("drop __cv_p")
+
+
+def same_leaf_equals(kind, sample, tree):
+    """r(same_leaf) of that sample (1 or 2) and tree at the first 9 observations equals R's node_prediction_training_data_indices()"""
+    want = reference_values(f"nodes/{kind}.txt")["same_leaf_samples_1_2"]  # 9 rows x 2 samples x trees x training rows
+    got = sfi.Matrix.get("r(same_leaf)")
+    trees = int(sfi.Scalar.getValue("r(num_trees)"))
+    right = all(got[i][j] == want[i + 9 * (sample - 1 + 2 * (tree - 1 + trees * j))] for i in range(9) for j in range(len(got[0])))
+    check(right and len(want) == 18 * trees * len(got[0]), f"r(same_leaf) of sample {sample} and tree {tree} is R's")
+
+
+def message(folder, name):
+    """The lines of the text `name` of <folder>/messages.txt, the time of a build masked"""
+    out, inside = [], False
+    for line in (REFERENCE / folder / "messages.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("== "):
+            inside = line == f"== {name}"
+        elif inside:
+            out.append(masked(line.rstrip()))
+    while out and folder != "studies" and not out[-1]:  # an empty line before the next name
+        out.pop()
+    return out
+
+
+def lines_in_log(log, name, folder="studies"):
+    """The text `name` of <folder>/messages.txt is in the log, line for line (the time of a build masked)"""
+    want = message(folder, name)
+    shown = [masked(line.rstrip()) for line in Path(log).read_text(encoding="utf-8").splitlines()]
+    found = any(shown[i:i + len(want)] == want for i in range(len(shown)))
+    check(bool(want) and found, f"{log} has the text {name} of {folder}/messages.txt")
+
+
+def has_md5(file, folder, name):
+    """The MD5 sum of the file is the text `name` of <folder>/messages.txt"""
+    import hashlib
+
+    check([hashlib.md5(Path(file).read_bytes()).hexdigest()] == message(folder, name), f"{file} has the MD5 sum {name} of {folder}/messages.txt")
+
+
+def csv_equals(file, columns, path, name):
+    """The columns of a CSV file, one after the other, equal a result of a values file exactly"""
+    got = read_csv(file)
+    check(_same([v for c in columns.split() for v in got[c]], reference_values(path)[name]), f"{file}: {columns} equals {path}:{name} exactly")
 
 
 def scalar_equals(scalar, path, name):

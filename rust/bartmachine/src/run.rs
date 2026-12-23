@@ -1,7 +1,8 @@
-use crate::engine::{check, int, with_progress, ProgressFunction, RawTable};
+use crate::engine::{check, int, say, with_progress, ProgressFunction, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::options::RawOptions;
-use crate::{Matrix, Model, Options, Response, Table};
+use crate::tuning::warn_of_permutations;
+use crate::{CountType, Matrix, Model, Options, Response, Table};
 use bartmachine_sys as ffi;
 use std::ops::ControlFlow;
 
@@ -9,10 +10,10 @@ use std::ops::ControlFlow;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Folds {
-    /// So many folds of random rows, the same for the same seed
-    Random(usize),
-    /// The fold of every row, from 0 as Rust indexes: 0, 1, ..., the largest
-    Given(Vec<i32>),
+    /// R's `k_folds`: so many folds of random rows, the same for the same seed
+    KFolds(usize),
+    /// R's `folds_vec`: the fold of every row, from 0 as Rust indexes: 0, 1, ..., the largest
+    FoldsVec(Vec<i32>),
 }
 
 /// Settings to try in a cross-validation. Each point of the grid is a model.
@@ -147,7 +148,7 @@ impl SelectedVariables {
     }
 }
 
-/// How variables are selected; see [`Options::select_variables`].
+/// How variables are selected; see [`Options::var_selection_by_permute`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Selection {
     /// Models of the data whose shares of splits are averaged
@@ -185,7 +186,7 @@ impl Options {
     /// let table = Table::new().numbers("x", &x)?;
     /// let stopped = Options::new()
     ///     .progress(|share| if share < 0.5 { ControlFlow::Continue(()) } else { ControlFlow::Break(()) })
-    ///     .fit(&table, &x);
+    ///     .bart_machine(&table, &x);
     /// assert!(matches!(stopped, Err(Error::Interrupted)));
     /// # Ok::<(), Error>(())
     /// ```
@@ -199,49 +200,48 @@ impl Options {
     }
 
     /// Fits a model: for regression if the response is numbers, for classification if it is a [`Response`] made from classes.
-    pub fn fit<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Model> {
-        self.run().fit(data, response)
+    pub fn bart_machine<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Model> {
+        self.run().bart_machine(data, response)
     }
 
-    /// `num_models` more models of the data with these options, with other trees: with the model of [`Options::fit`] first, they are R's
-    /// `bartMachineArr(model, R = num_models + 1)`, bit for bit, as their seeds follow from the seed of the options. See [`Options::fit_array`].
+    /// `num_models` more models of the data with these options, with other trees: with the model of [`Options::bart_machine`] first, they are R's
+    /// `bartMachineArr(model, R = num_models + 1)`, bit for bit, as their seeds follow from the seed of the options. See [`Options::bart_machine_arr`].
     pub fn replicates<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
         self.run().replicates(data, response, num_models)
     }
 
-    /// R's `bartMachineArr(model, R = num_models)`: the model of [`Options::fit`] and `num_models - 1` [replicates](Options::replicates), whose
-    /// predictions [`average_prediction`](crate::average_prediction) averages as R's `predict()` does. R's default is 10 models.
+    /// R's `bartMachineArr(model, R = num_models)`: the model of [`Options::bart_machine`] and `num_models - 1` [replicates](Options::replicates), whose
+    /// predictions [`predict_bart_machine_arr`](crate::predict_bart_machine_arr) averages as R's `predict()` does. R's default is 10 models.
     ///
     /// ```
-    /// use bartmachine::{average_prediction, Options, Table};
+    /// use bartmachine::{predict_bart_machine_arr, Options, Table};
     /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
     /// let table = Table::new().numbers("x", &x)?;
     /// let options = Options::new().num_trees(10).num_samples(100).num_chains(1).num_threads(1).seed(1);
-    /// let arr = options.fit_array(&table, &x, 3)?;
-    /// assert!(arr[0].to_bytes()? == options.fit(&table, &x)?.to_bytes()?);
-    /// let y_hat = average_prediction(&arr.iter().collect::<Vec<_>>(), &table)?;
+    /// let arr = options.bart_machine_arr(&table, &x, 3)?;
+    /// assert!(arr[0].to_bytes()? == options.bart_machine(&table, &x)?.to_bytes()?);
+    /// let y_hat = predict_bart_machine_arr(&arr.iter().collect::<Vec<_>>(), &table)?;
     /// # assert_eq!(y_hat.len(), 50);
     /// # Ok::<(), bartmachine::Error>(())
     /// ```
-    pub fn fit_array<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
-        self.run().fit_array(data, response, num_models)
+    pub fn bart_machine_arr<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
+        self.run().bart_machine_arr(data, response, num_models)
     }
 
-    /// Out-of-fold predictions of the models of a grid: a row per row of the data and a column for each of [`Grid::points`]
-    pub fn cross_validate<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<Matrix<f64>> {
-        self.run().cross_validate(data, response, grid, folds)
-    }
-
-    /// Tests whether `columns` help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations`
-    /// times. With no columns, the test is of all of them, by permuting the response.
-    pub fn permutation_test<'y>(
+    /// R's `cov_importance_test()`: tests whether the `covariates`, columns of the data, help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations`
+    /// times. With no covariates, the test is of all of them, by permuting the response.
+    ///
+    /// `stop_alpha` is R's, `None` for no early stop: the test stops as soon as its p-value must be above `stop_alpha` (the sequential p-value of Besag and
+    /// Clifford 1991), so `permuted_fits` holds the permutations done, and the p-value is (b + 1) / (permutations done + 1).
+    pub fn cov_importance_test<'y>(
         &self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
-        columns: &[&str],
+        covariates: &[&str],
         num_permutations: usize,
+        stop_alpha: Option<f64>,
     ) -> Result<PermutationTest> {
-        self.run().permutation_test(data, response, columns, num_permutations)
+        self.run().cov_importance_test(data, response, covariates, num_permutations, stop_alpha)
     }
 
     /// Selects features that the trees use more often than in models of permuted responses (Bleich et al. 2014).
@@ -256,13 +256,16 @@ impl Options {
     /// classification 40-65%, where the local rule found 60-90%. The error rates kept to `selection.alpha` in every setting. This is a property of
     /// the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against
     /// any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
-    pub fn select_variables<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, selection: Selection) -> Result<SelectedVariables> {
-        self.run().select_variables(data, response, selection)
+    pub fn var_selection_by_permute<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, selection: Selection) -> Result<SelectedVariables> {
+        self.run().var_selection_by_permute(data, response, selection)
     }
 }
 
 pub(crate) fn checked<'y>(data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Response<'y>> {
     let response = response.into();
+    if response.labels.is_some() {
+        return invalid("Response::test_classes is for bart_predict_for_test_data only: use Response::classes");
+    }
     if response.y.len() != data.num_rows() {
         return invalid(format!("the response has {} rows and the data have {}", response.y.len(), data.num_rows()));
     }
@@ -270,15 +273,20 @@ pub(crate) fn checked<'y>(data: &Table<'_>, response: impl Into<Response<'y>>) -
 }
 
 impl Run<'_> {
-    pub fn fit<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Model> {
+    pub fn bart_machine<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Model> {
         let response = checked(data, response)?;
+        if self.options.verbose {
+            say(&self.options.fit_messages(data, response.clone())?);
+        }
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
         let mut model = std::ptr::null_mut();
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_fit(table.as_ptr(), response.y.as_ptr(), &o.options, o.num_threads, progress, user, &mut model)
         })?;
-        Model::from_raw(model, response.classes, self.options.num_threads)
+        let mut model = Model::from_raw(model, response.classes, self.options.num_threads)?;
+        model.set_verbose(self.options.verbose);
+        Ok(model)
     }
 
     pub fn replicates<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
@@ -294,114 +302,34 @@ impl Run<'_> {
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_replicates(table.as_ptr(), response.y.as_ptr(), &o.options, count, o.num_threads, progress, user, out.as_mut_ptr())
         })?;
-        out.into_iter().map(|pointer| Model::from_raw(pointer, response.classes.clone(), self.options.num_threads)).collect()
+        let mut models = out
+            .into_iter()
+            .map(|pointer| Model::from_raw(pointer, response.classes.clone(), self.options.num_threads))
+            .collect::<Result<Vec<Model>>>()?;
+        models.iter_mut().for_each(|m| m.set_verbose(self.options.verbose));
+        Ok(models)
     }
 
-    pub fn fit_array<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
+    pub fn bart_machine_arr<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
         let response = checked(data, response)?;
         if num_models == 0 {
             return invalid("there must be at least one model");
         }
-        let mut models = vec![self.fit(data, response.clone())?];
+        let mut models = vec![self.bart_machine(data, response.clone())?];
         if num_models > 1 {
             models.extend(self.replicates(data, response, num_models - 1)?);
         }
         Ok(models)
     }
 
-    pub fn cross_validate<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<Matrix<f64>> {
-        let response = checked(data, response)?;
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let points = grid.points();
-        let sets = |p: &GridPoint| (p.k.is_some(), p.q.is_some(), p.nu.is_some(), p.alpha.is_some(), p.num_trees.is_some());
-        if points.iter().any(|p| sets(p) != sets(&points[0])) {
-            return invalid("every point of a grid must set the same settings");
-        }
-        let column = |value: fn(&GridPoint) -> Option<f64>| points.iter().map(value).collect::<Option<Vec<f64>>>();
-        let (k, q, nu, alpha) = (column(|p| p.k), column(|p| p.q), column(|p| p.nu), column(|p| p.alpha));
-        let num_trees = points.iter().filter_map(|p| p.num_trees).map(|t| int("num_trees", t)).collect::<Result<Vec<i32>>>()?;
-        let pointer = |values: &Option<Vec<f64>>| values.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
-        let raw = ffi::bart_grid {
-            num_points: int("the number of points of the grid", points.len())?,
-            k: pointer(&k),
-            q: pointer(&q),
-            nu: pointer(&nu),
-            alpha: pointer(&alpha),
-            num_trees: if num_trees.is_empty() { std::ptr::null() } else { num_trees.as_ptr() },
-        };
-        // C numbers the folds from 1
-        let given = match folds {
-            Folds::Random(_) => Vec::new(),
-            Folds::Given(fold) if fold.len() == data.num_rows() => {
-                if fold.iter().any(|&f| f < 0 || f == i32::MAX) {
-                    return invalid("a fold must be from 0 to the number of folds - 1");
-                }
-                fold.iter().map(|&f| f + 1).collect()
-            }
-            Folds::Given(_) => return invalid("there must be one fold per row"),
-        };
-        let (fold, num_folds) = match folds {
-            Folds::Random(n) => (std::ptr::null(), int("the number of folds", *n)?),
-            Folds::Given(_) => (given.as_ptr(), given.iter().copied().max().unwrap_or(0)),
-        };
-        let mut out = vec![0.0; data.num_rows() * points.len()];
-        with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_cross_validate(
-                table.as_ptr(),
-                response.y.as_ptr(),
-                &o.options,
-                &raw,
-                fold,
-                num_folds,
-                o.num_threads,
-                progress,
-                user,
-                out.as_mut_ptr(),
-            )
-        })?;
-        Ok(Matrix::from_columns(data.num_rows(), points.len(), out))
-    }
-
-    pub fn permutation_test<'y>(
-        &mut self,
-        data: &Table<'_>,
-        response: impl Into<Response<'y>>,
-        columns: &[&str],
-        num_permutations: usize,
-    ) -> Result<PermutationTest> {
-        let response = checked(data, response)?;
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let columns = columns.iter().map(|name| data.position(name)).collect::<Result<Vec<i32>>>()?;
-        let mut test = PermutationTest { fit: 0.0, permuted_fits: vec![0.0; num_permutations], p_value: 0.0 };
-        let n = int("num_permutations", num_permutations)?;
-        with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_permutation_test(
-                table.as_ptr(),
-                response.y.as_ptr(),
-                &o.options,
-                columns.as_ptr(),
-                columns.len() as i32,
-                n,
-                o.num_threads,
-                progress,
-                user,
-                &mut test.fit,
-                test.permuted_fits.as_mut_ptr(),
-                &mut test.p_value,
-            )
-        })?;
-        Ok(test)
-    }
-
-    pub fn select_variables<'y>(
+    pub fn var_selection_by_permute<'y>(
         &mut self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
         selection: Selection,
     ) -> Result<SelectedVariables> {
         let response = checked(data, response)?;
+        warn_of_permutations(self.options, selection.num_permutations, selection.alpha)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
         let mut p = 0;
@@ -452,7 +380,7 @@ pub(crate) fn names_of_features(table: &RawTable<'_>, o: &RawOptions<'_>) -> Res
     Ok(names[..size].split(|&b| b == 0).filter(|name| !name.is_empty()).map(|name| String::from_utf8_lossy(name).into_owned()).collect())
 }
 
-/// The shares of the splits in several models of the same data, made by [`Options::replicate_inclusion`]
+/// The shares of the splits in several models of the same data, made by [`Options::investigate_var_importance`]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicateInclusion {
     pub features: Vec<String>,
@@ -474,7 +402,7 @@ impl ReplicateInclusion {
     }
 }
 
-/// How often pairs of features interact in several models of the same data, made by [`Options::replicate_interactions`]. Only elements (i, j) with
+/// How often pairs of features interact in several models of the same data, made by [`Options::interaction_investigator`]. Only elements (i, j) with
 /// i <= j are counted; the others are NaN.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicateInteractions {
@@ -495,47 +423,50 @@ pub struct RmseByNumTrees {
 }
 
 impl Options {
-    /// The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_replicates` models of the data, as R's
-    /// `investigate_var_importance()`
-    pub fn replicate_inclusion<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, count_trees: bool) -> Result<ReplicateInclusion> {
-        self.run().replicate_inclusion(data, response, num_replicates, count_trees)
+    /// The share of every feature among the splits (with [`CountType::Trees`]: among the uses by the trees) in `num_replicates` models of the data with `num_trees` trees
+    /// each, which take the place of those of the options, as R's `investigate_var_importance()`, whose defaults are 5 and 20
+    pub fn investigate_var_importance<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize, count_type: CountType) -> Result<ReplicateInclusion> {
+        self.run().investigate_var_importance(data, response, num_replicates, num_trees, count_type)
     }
-    /// How often pairs of features interact, over `num_replicates` models of the data, as R's `interaction_investigator()`
-    pub fn replicate_interactions<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize) -> Result<ReplicateInteractions> {
-        self.run().replicate_interactions(data, response, num_replicates)
+    /// How often pairs of features interact, over `num_replicates` models of the data with `num_trees` trees each, which take the place of those of the options,
+    /// as R's `interaction_investigator()`, whose defaults are 5 and 20
+    pub fn interaction_investigator<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize) -> Result<ReplicateInteractions> {
+        self.run().interaction_investigator(data, response, num_replicates, num_trees)
     }
-    /// The RMSE of models with each of `tree_counts` trees (regression): on the training data (`holdout_share` is `None`), or on that share of the rows,
-    /// held out at random, as R's `rmse_by_num_trees()`
+    /// The RMSE of models with each of `num_trees` trees (regression): on the training data (`holdout_share` is `None`), or on that share of the rows,
+    /// held out at random, as R's `rmse_by_num_trees()`, whose defaults are 5, 10, 20, 30, 40, 50, 100, 150 and 200 trees, 4 replicates and the share 0.3
     pub fn rmse_by_num_trees<'y>(
         &self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
-        tree_counts: &[usize],
+        num_trees: &[usize],
         num_replicates: usize,
         holdout_share: Option<f64>,
     ) -> Result<RmseByNumTrees> {
-        self.run().rmse_by_num_trees(data, response, tree_counts, num_replicates, holdout_share)
+        self.run().rmse_by_num_trees(data, response, num_trees, num_replicates, holdout_share)
     }
 }
 
 impl Run<'_> {
-    pub fn replicate_inclusion<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, count_trees: bool) -> Result<ReplicateInclusion> {
+    pub fn investigate_var_importance<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize, count_type: CountType) -> Result<ReplicateInclusion> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
+        let options = self.options.clone().num_trees(num_trees);
+        let o = RawOptions::new(&options, data, response.classes.is_some())?;
         let features = names_of_features(&table, &o)?;
         let replicates = int("num_replicates", num_replicates)?;
         let mut out = vec![0.0; num_replicates * features.len()];
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_replicate_inclusion(table.as_ptr(), response.y.as_ptr(), &o.options, replicates, count_trees.into(), o.num_threads, progress, user, out.as_mut_ptr())
+            ffi::bart_replicate_inclusion(table.as_ptr(), response.y.as_ptr(), &o.options, replicates, count_type.flag(), o.num_threads, progress, user, out.as_mut_ptr())
         })?;
         Ok(ReplicateInclusion { shares: Matrix::from_columns(num_replicates, features.len(), out), features })
     }
 
-    pub fn replicate_interactions<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize) -> Result<ReplicateInteractions> {
+    pub fn interaction_investigator<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize) -> Result<ReplicateInteractions> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
+        let options = self.options.clone().num_trees(num_trees);
+        let o = RawOptions::new(&options, data, response.classes.is_some())?;
         let features = names_of_features(&table, &o)?;
         let (replicates, p) = (int("num_replicates", num_replicates)?, features.len());
         let (mut mean, mut sd) = (vec![0.0; p * p], vec![0.0; p * p]);
@@ -549,14 +480,14 @@ impl Run<'_> {
         &mut self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
-        tree_counts: &[usize],
+        num_trees: &[usize],
         num_replicates: usize,
         holdout_share: Option<f64>,
     ) -> Result<RmseByNumTrees> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let sizes = tree_counts.iter().map(|&t| int("tree_counts", t)).collect::<Result<Vec<i32>>>()?;
+        let sizes = num_trees.iter().map(|&t| int("num_trees", t)).collect::<Result<Vec<i32>>>()?;
         let replicates = int("num_replicates", num_replicates)?;
         if replicates < 1 || sizes.is_empty() {
             return invalid("there must be a number of trees and a replicate");
@@ -578,6 +509,6 @@ impl Run<'_> {
                 out.as_mut_ptr(),
             )
         })?;
-        Ok(RmseByNumTrees { tree_counts: tree_counts.to_vec(), in_sample: holdout_share.is_none(), rmse: Matrix::from_columns(num_replicates, sizes.len(), out) })
+        Ok(RmseByNumTrees { tree_counts: num_trees.to_vec(), in_sample: holdout_share.is_none(), rmse: Matrix::from_columns(num_replicates, sizes.len(), out) })
     }
 }

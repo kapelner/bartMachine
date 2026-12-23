@@ -35,6 +35,22 @@ pub(crate) fn c_text(s: &str) -> Result<CString> {
     CString::new(s).map_err(|_| Error::Invalid(format!("the name {s:?} has a zero byte")))
 }
 
+/// Prints a text of the engine, whole lines, for [`Options::verbose`](crate::Options#structfield.verbose)
+pub(crate) fn say(text: &str) {
+    if text.ends_with('\n') {
+        print!("{text}");
+    } else {
+        println!("{text}");
+    }
+}
+
+/// Writes a warning of the engine, if there is one, to the standard error
+pub(crate) fn warn(text: Option<String>) {
+    if let Some(text) = text {
+        eprintln!("{}", text.trim_end_matches('\n'));
+    }
+}
+
 pub(crate) fn int(name: &str, value: usize) -> Result<i32> {
     i32::try_from(value).map_err(|_| Error::Invalid(format!("{name} is too large")))
 }
@@ -144,7 +160,7 @@ thread_local! {
 ///     in_thread.request();
 /// });
 /// let options = Options::new().num_samples(1_000_000).num_threads(1);
-/// let result = stop.run(|| options.fit(&table, &x));
+/// let result = stop.run(|| options.bart_machine(&table, &x));
 /// assert!(matches!(result, Err(Error::Interrupted)));
 /// # Ok::<(), Error>(())
 /// ```

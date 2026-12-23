@@ -71,9 +71,9 @@ class MulticlassTest {
 
     static MulticlassOptions optionsOf(String method) {
         return switch (method) {
-            case "sequential" -> MulticlassOptions.builder().method(MulticlassOptions.Method.SEQUENTIAL).classOrder(List.of("lo", "mid", "hi")).build();
-            case "probit" -> MulticlassOptions.builder().method(MulticlassOptions.Method.PROBIT).referenceClass("lo").build();
-            default -> MulticlassOptions.builder().method(MulticlassOptions.Method.PROBIT_INDEPENDENT).build();
+            case "sequential" -> MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.SEQUENTIAL).classOrder(List.of("lo", "mid", "hi")).build();
+            case "probit" -> MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.PROBIT).referenceClass("lo").build();
+            default -> MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.PROBIT_INDEPENDENT).build();
         };
     }
 
@@ -90,7 +90,7 @@ class MulticlassTest {
     @CsvSource({"sequential,1", "sequential,4", "probit_independent,1", "probit_independent,4", "probit,1", "probit,4"})
     void aFitIsTheReference(String method, int numThreads) throws IOException {
         AtomicInteger calls = new AtomicInteger();
-        try (MulticlassModel model = MulticlassModel.fit(table(0, rows()), Response.classes(y()), options, optionsOf(method),
+        try (MulticlassModel model = Bart.bartMachineMulticlass(table(0, rows()), Response.classes(y()), options, optionsOf(method),
                 RunOptions.threads(numThreads).withProgress(share -> calls.incrementAndGet() > 0))) {
             assertTrue(calls.get() > 0);
             assertArrayEquals(Files.readAllBytes(DIRECTORY.resolve(method + ".bart")), model.toBytes());
@@ -104,6 +104,16 @@ class MulticlassTest {
             Results errors = MulticlassModel.errors(y(), fit.matrix("p_hat_train"), model.classLabels());
             assertArrayEquals(expected.get("fit.brier"), errors.get("brier"));
             assertArrayEquals(expected.get("fit.counts"), errors.get("counts"));
+            MulticlassTestPredictions test = model.bartPredictForTestData(table(0, rows()), y(), RunOptions.threads(numThreads));
+            assertArrayEquals(expected.get("fit.counts"), test.errors().get("counts"));
+            assertArrayEquals(expected.get("fit.misclassified"), test.errors().get("misclassified"));
+            assertEquals(expected.get("fit.brier")[0], test.errors().scalar("brier"), 1e-12);
+            assertArrayEquals(expected.get("fit.p_hat_train"), test.pHat().toArray(), 1e-12);
+            assertArrayEquals(model.predictClass(table(0, rows()), numThreads), test.yHat());
+            String[] other = y();
+            other[3] = "zebra";
+            assertTrue(assertThrows(IllegalArgumentException.class, () -> model.bartPredictForTestData(table(0, rows()), other)).getMessage()
+                    .contains("new_y has levels the model was not trained on: zebra"));
         }
     }
 
@@ -112,21 +122,21 @@ class MulticlassTest {
     void theFileOfTheReferenceGivesEveryNumber(String method) throws IOException {
         Path file = DIRECTORY.resolve(method + ".bart");
         assertEquals("multiclass_" + method, Bart.kindOf(Files.readAllBytes(file)).label());
-        try (SavedModel saved = Bart.load(file)) {
+        try (SavedModel saved = Bart.bartMachineLoad(file)) {
             MulticlassModel model = assertInstanceOf(MulticlassModel.class, saved);
             assertEquals(method, model.method().name().toLowerCase(java.util.Locale.ROOT));
             assertEquals(List.of("hi", "lo", "mid"), model.classLabels());
             Map<String, double[]> expected = expected(method);
             DataTable first = table(0, 10);
             for (int threads : new int[] {1, 4}) {
-                assertArrayEquals(expected.get("probabilities.mean"), model.probabilities(first, threads).toArray());
+                assertArrayEquals(expected.get("probabilities.mean"), model.predict(first, threads).toArray());
                 List<Double> draws = new ArrayList<>();
-                for (Matrix m : model.probabilityDraws(first, threads).values()) {
+                for (Matrix m : model.bartMachineGetPosterior(first, threads).values()) {
                     Arrays.stream(m.toArray()).forEach(draws::add);
                 }
                 assertArrayEquals(expected.get("probabilities.draws"), draws.stream().mapToDouble(Double::doubleValue).toArray());
                 List<Double> ends = new ArrayList<>();
-                for (Intervals i : model.credibleIntervals(first, 0.95, threads).values()) {
+                for (Intervals i : model.calcCredibleIntervals(first, 0.95, threads).values()) {
                     Arrays.stream(i.lower()).forEach(ends::add);
                     Arrays.stream(i.upper()).forEach(ends::add);
                 }
@@ -150,44 +160,44 @@ class MulticlassTest {
                 assertNull(model.referenceClass());
                 assertThrows(IllegalStateException.class, model::covariances);
             }
-            assertEquals(10, model.classify(first, 1).length);
+            assertEquals(10, model.predictClass(first, 1).length);
             assertTrue(model.toString().contains(method));
         }
     }
 
     @Test
     void plainFitsOfMoreClassesAreMulticlass() throws IOException {
-        assertEquals(MulticlassOptions.Method.PROBIT_INDEPENDENT, MulticlassOptions.defaults().method());
-        try (SavedModel model = Bart.fit(table(0, rows()), Response.classes(y()), options, RunOptions.threads(1))) {
+        assertEquals(MulticlassOptions.Method.PROBIT_INDEPENDENT, MulticlassOptions.defaults().multiclassMethod());
+        try (SavedModel model = Bart.bartMachineClasses(table(0, rows()), Response.classes(y()), options, RunOptions.threads(1))) {
             assertInstanceOf(MulticlassModel.class, model);
             assertArrayEquals(Files.readAllBytes(DIRECTORY.resolve("probit_independent.bart")), model.toBytes());
         }
         assertEquals(List.of("hi", "lo", "mid"), Response.classes(y()).classes());
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> BartModel.fit(table(0, rows()), Response.classes(y()), options,
-                RunOptions.threads(1))).getMessage().contains("MulticlassModel"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> Bart.bartMachine(table(0, rows()), Response.classes(y()), options,
+                RunOptions.threads(1))).getMessage().contains("Bart.bartMachineMulticlass()"));
     }
 
     @Test
     void refusals() throws IOException {
         int n = rows();
         String[] two = Arrays.stream(y()).map(v -> v.equals("hi") ? "a" : "b").toArray(String[]::new);
-        assertThrows(IllegalArgumentException.class, () -> MulticlassModel.fit(table(0, n), Response.classes(two), options,
+        assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineMulticlass(table(0, n), Response.classes(two), options,
                 MulticlassOptions.defaults(), RunOptions.threads(1)));
-        assertThrows(IllegalArgumentException.class, () -> MulticlassModel.fit(table(0, 10), Response.classes(y()), options,
+        assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineMulticlass(table(0, 10), Response.classes(y()), options,
                 MulticlassOptions.defaults(), RunOptions.threads(1)));
-        assertThrows(IllegalArgumentException.class, () -> MulticlassModel.fit(table(0, n), Response.classes(y()), options,
+        assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineMulticlass(table(0, n), Response.classes(y()), options,
                 MulticlassOptions.builder().referenceClass("none").build(), RunOptions.threads(1)));
-        assertThrows(IllegalArgumentException.class, () -> MulticlassModel.fit(table(0, n), Response.classes(y()), options.toBuilder().numTrees(0)
+        assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineMulticlass(table(0, n), Response.classes(y()), options.toBuilder().numTrees(0)
                 .build(), MulticlassOptions.defaults(), RunOptions.threads(1)));
-        assertThrows(BartInterruptedException.class, () -> MulticlassModel.fit(table(0, n), Response.classes(y()), options,
+        assertThrows(BartInterruptedException.class, () -> Bart.bartMachineMulticlass(table(0, n), Response.classes(y()), options,
                 MulticlassOptions.defaults(), RunOptions.threads(1).withProgress(share -> false)));
         assertThrows(IllegalArgumentException.class, () -> Response.classes(y(), "hi"));
         byte[] regression = Files.readAllBytes(Reference.DIRECTORY.resolve("regression/model.bart"));
         assertThrows(IllegalArgumentException.class, () -> MulticlassModel.fromBytes(regression));
         assertThrows(IllegalArgumentException.class, () -> BartModel.fromBytes(Files.readAllBytes(DIRECTORY.resolve("probit.bart"))));
-        MulticlassModel model = MulticlassModel.load(DIRECTORY.resolve("sequential.bart"));
+        MulticlassModel model = (MulticlassModel) Bart.bartMachineLoad(DIRECTORY.resolve("sequential.bart"));
         model.close();
-        assertThrows(IllegalStateException.class, () -> model.probabilities(table(0, 10), 1));
+        assertThrows(IllegalStateException.class, () -> model.predict(table(0, 10), 1));
         assertThrows(IllegalStateException.class, model::summary);
     }
 }

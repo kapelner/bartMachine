@@ -1,0 +1,35 @@
+summary.n 60
+summary.p 9
+summary.num_trees 10
+summary.num_burn_in 50
+summary.num_samples 100
+summary.num_chains 2
+summary.num_cores 2
+summary.thin 1
+summary.use_missing_data 1
+summary.k 1.1943038678443165 0.35699108318129602 2.203783108921487
+summary.rhat 1.2453520966261298
+summary.confusion_matrix 40 0 0 0 20 0 0 0 0
+summary.misclassification_error 0
+summary_loaded.n nan
+summary_loaded.p 9
+summary_loaded.num_trees 10
+summary_loaded.num_burn_in nan
+summary_loaded.num_samples 100
+summary_loaded.num_chains 2
+summary_loaded.thin 1
+summary_loaded.use_missing_data 1
+summary_loaded.rhat 1.2453520966261298
+tidy.term 1 0 3 4 5 8 6 2 7
+tidy.inclusion_proportion 0.42350332594235035 0.33481152993348118 0.095343680709534362 0.059866962305986697 0.04878048780487805 0.021433850702143386 0.010347376201034738 0.0059127864005912786 0
+tidy.count 573 453 129 81 66 29 14 8 0
+tidy_trees.term 1 0 3 4 5 8 6 2 7
+tidy_trees.inclusion_proportion 0.37891268533772654 0.3525535420098847 0.10543657331136738 0.066721581548599668 0.054365733113673806 0.023887973640856673 0.011532125205930808 0.0065897858319604614 0
+tidy_trees.count 460 428 128 81 66 29 14 8 0
+glance.nobs 60
+glance.num_predictors 9
+glance.num_trees 10
+glance.num_samples 100
+glance.num_chains 2
+glance.rhat 1.2453520966261298
+glance.misclassification_error 0

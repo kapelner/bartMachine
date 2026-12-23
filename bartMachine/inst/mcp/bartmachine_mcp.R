@@ -617,7 +617,7 @@ TOOLS <- list(
       need_kind(fit, "regression", "error_assumptions")
       normality <- quietly(check_assumption_error_normality(fit, plot = FALSE))   # refuses models without their training data
       if (wants_plot(a)) {
-        residual_plot <- utils::getFromNamespace("residual_plot", "bartMachine")(fit, "yhats")
+        residual_plot <- utils::getFromNamespace("residual_plot", "bartMachine")(fit$y, fit$y_hat, "yhats")
         drawing(TRUE, quietly(print_stacked(attr(normality, "plot"), residual_plot)), 700, 900)
       }
       es <- fit$residuals

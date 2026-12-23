@@ -32,24 +32,24 @@ function fit_wrapper_reference(d, histories, kind; num_threads = 1)
     options, time_points = wrapper_settings()
     X = covariates(d, 1:length(d["x1"]))
     time = numbers(d["time"])
-    kind == "causal" && return fit_causal(X, numbers(d["treatment"]), numbers(d["y"]); num_threads, options...)
-    kind == "survival" && return fit_survival(X, time, parse.(Int, d["event"]); num_threads, num_time_points = time_points, options...)
-    kind == "competing_risks" && return fit_competing_risks(X, time, parse.(Int, d["cause"]); num_threads, num_time_points = time_points, options...)
-    kind == "recurrent" && return fit_recurrent(X, histories, numbers(d["end_time"]); num_threads, options...)
-    return fit_hurdle(X, numbers(d["y_hurdle"]); num_threads, options...)
+    kind == "causal" && return bart_machine_causal(X, numbers(d["treatment"]), numbers(d["y"]); num_threads, options...)
+    kind == "survival" && return bart_machine_survival(X, time, parse.(Int, d["event"]); num_threads, num_time_points = time_points, options...)
+    kind == "competing_risks" && return bart_machine_competing_risks(X, time, parse.(Int, d["cause"]); num_threads, num_time_points = time_points, options...)
+    kind == "recurrent" && return bart_machine_recurrent(X, histories, numbers(d["end_time"]); num_threads, options...)
+    return bart_machine_hurdle(X, numbers(d["y_hurdle"]); num_threads, options...)
 end
 
 # what <kind>_predictions.txt holds, computed with the model
 function wrapper_predictions(d, histories, kind, model)
     first = covariates(d, 1:10)
     parts = if kind == "causal"
-        ["effects" => causal_effects(model, first)]
+        ["effects" => predict(model, first)]
     elseif kind in ("survival", "competing_risks")
-        ["curves" => event_curves(model, first), "hazard_ratio" => hazard_ratio(model, first, covariates(d, 11:20))]
+        ["curves" => predict(model, first), "hazard_ratio" => bart_machine_hazard_ratio(model, first, covariates(d, 11:20))]
     elseif kind == "recurrent"
-        ["recurrent" => recurrent_events(model, first, histories[1:10], numbers(d["end_time"][1:10]))]
+        ["recurrent" => predict(model, first, histories[1:10], numbers(d["end_time"][1:10]))]
     else
-        ["hurdle" => hurdle_predictions(model, first)]
+        ["hurdle" => predict(model, first)]
     end
     return [("$what.$name", vec(collect(values))) for (what, r) in parts for (name, values) in pairs(r)]
 end
@@ -71,7 +71,7 @@ end
         @test BartMachine.kind(model) === Symbol(kind)
         @test bytes(model) == want
         text = read(joinpath(WRAPPERS, "summary_$(kind)_fit.txt"), String)  # R's print(), line for line
-        @test summary_text(model) == text
+        @test summary(model) == text
         @test sprint(show, MIME("text/plain"), model) == rstrip(text, '\n')
         @test isempty(fit_results(model)) == (kind == "hurdle")
         kind == "causal" && @test size(fit_results(model).cate_draws) == (80, 100)
@@ -90,7 +90,7 @@ end
     @testset "loaded $kind predicts every number of the reference" for kind in WRAPPER_KINDS
         path = joinpath(WRAPPERS, "$kind.bart")
         @test kind_of(path) === Symbol(kind)
-        model = load_model(path)
+        model = bart_machine_load(path)
         @test model isa BartWrapperModel
         got, want = wrapper_predictions(d, histories, kind, model), expected_predictions(kind)
         @test first.(got) == first.(want)
@@ -103,18 +103,18 @@ end
         @test training_columns(model) == ["x1" => String[], "x2" => String[], "g" => ["a", "b", "c"]]
         @test feature_names(model) == ["x1", "x2", "g_a", "g_b", "g_c"]
         @test num_samples(model) == 100 && !use_missing_data(model) && event_level(model) === nothing
-        s = model_summary(model)
+        s = summary_values(model)
         @test haskey(s, :conf_level)
-        @test summary_text(model) == read(joinpath(WRAPPERS, "summary_$(kind)_loaded.txt"), String)
+        @test summary(model) == read(joinpath(WRAPPERS, "summary_$(kind)_loaded.txt"), String)
         kind == "causal" && @test size(s.estimates) == (3, 4)
         @test occursin(kind, sprint(show, model))
         close(model)
-        @test_throws ArgumentError model_summary(model)
-        @test_throws ArgumentError summary_text(model)
+        @test_throws ArgumentError summary_values(model)
+        @test_throws ArgumentError summary(model)
         @test sprint(show, model) == "BartWrapperModel (closed)"
         close(model)
     end
-    @testset "version 1 and 2 of the model file, and load_model of every kind" begin
+    @testset "version 1 and 2 of the model file, and bart_machine_load of every kind" begin
         for name in ("regression", "classification")
             v1, v2 = read(joinpath(REFERENCE, name, "model_v1.bart")), read(joinpath(REFERENCE, name, "model.bart"))
             old = read(joinpath(REFERENCE, name, "model_v1.bart"), BartModel)
@@ -124,7 +124,7 @@ end
             @test bytes(old) == v2 && bytes(old; version = 2) == v2 && bytes(old; version = 1) == v1
             @test bytes(fit_reference(name, 1); version = 1) == v1
             @test_throws ArgumentError bytes(old; version = 7)
-            m = load_model(v1)
+            m = bart_machine_load(v1)
             @test m isa BartModel && kind(m) === Symbol(name) && kind_of(v2) === Symbol(name)
         end
         @test_throws ArgumentError read(joinpath(REFERENCE, "regression", "model.bart"), BartWrapperModel)
@@ -135,44 +135,53 @@ end
         options, _ = wrapper_settings()
         X, first = covariates(d, 1:80), covariates(d, 1:10)
         time, yh = numbers(d["time"]), numbers(d["y_hurdle"])
-        hurdle = load_model(joinpath(WRAPPERS, "hurdle.bart"))
-        survival = load_model(joinpath(WRAPPERS, "survival.bart"))
-        @test_throws ArgumentError event_curves(hurdle, first)
-        @test_throws ArgumentError hurdle_predictions(survival, first)
-        @test_throws ArgumentError causal_effects(survival, first)
+        hurdle = bart_machine_load(joinpath(WRAPPERS, "hurdle.bart"))
+        survival = bart_machine_load(joinpath(WRAPPERS, "survival.bart"))
+        # a keyword or a history that is not of the kind
+        @test occursin("rmst_horizon", message(() -> predict(hurdle, first; rmst_horizon = 1)))
+        @test occursin("keep_draws", message(() -> predict(survival, first; keep_draws = true)))
+        @test occursin("new_propensity", message(() -> predict(survival, first; new_propensity = fill(0.5, 10))))
+        @test_throws ArgumentError predict(survival, first, histories[1:10], numbers(d["end_time"][1:10]))
+        recurrent = bart_machine_load(joinpath(WRAPPERS, "recurrent.bart"))
+        @test occursin("event_times", message(() -> predict(recurrent, first)))
         x1 = copy(X.x1)
         x1[4] = NaN
-        @test_throws ArgumentError fit_hurdle((; X..., x1), yh; options...)
-        @test_throws ArgumentError fit_hurdle(X, yh; conf_level = 1.5, options...)
-        @test_throws ArgumentError fit_hurdle(X, yh; options..., num_trees = 0)
-        @test_throws ArgumentError fit_hurdle(X, yh; no_such_option = 1, options...)
-        @test_throws ArgumentError fit_survival(X, time, parse.(Int, d["cause"]); options...)
-        @test_throws ArgumentError fit_competing_risks(X, time, parse.(Int, d["event"]); options...)
-        @test_throws ArgumentError fit_hurdle(X, yh[1:10]; options...)
-        @test_throws ArgumentError fit_causal(X, numbers(d["y"]), numbers(d["y"]); options...)
-        @test_throws ArgumentError fit_hurdle(X, yh; added_weights = [1.0], options...)
-        @test_throws ArgumentError fit_causal(X, numbers(d["treatment"]), numbers(d["y"]); propensity = :maybe, options...)
-        @test_throws ArgumentError hurdle_predictions(hurdle, (x1 = [0.5],))
-        @test_throws ArgumentError hazard_ratio(survival, first, first; event = 2)
-        @test_throws InterruptException fit_hurdle(X, yh; progress = _ -> false, options...)
+        @test_throws ArgumentError bart_machine_hurdle((; X..., x1), yh; options...)
+        @test_throws ArgumentError bart_machine_hurdle(X, yh; conf_level = 1.5, options...)
+        @test_throws ArgumentError bart_machine_hurdle(X, yh; options..., num_trees = 0)
+        @test_throws ArgumentError bart_machine_hurdle(X, yh; no_such_option = 1, options...)
+        @test_throws ArgumentError bart_machine_survival(X, time, parse.(Int, d["cause"]); options...)
+        @test_throws ArgumentError bart_machine_competing_risks(X, time, parse.(Int, d["event"]); options...)
+        @test_throws ArgumentError bart_machine_hurdle(X, yh[1:10]; options...)
+        @test_throws ArgumentError bart_machine_causal(X, numbers(d["y"]), numbers(d["y"]); options...)
+        @test_throws ArgumentError bart_machine_hurdle(X, yh; added_weights = [1.0], options...)
+        @test_throws ArgumentError bart_machine_causal(X, numbers(d["treatment"]), numbers(d["y"]); propensity = :maybe, options...)
+        @test_throws ArgumentError predict(hurdle, (x1 = [0.5],))
+        @test_throws ArgumentError bart_machine_hazard_ratio(survival, first, first; event = 2)
+        @test_throws InterruptException bart_machine_hurdle(X, yh; progress = _ -> false, options...)
     end
     @testset "options reach the engine" begin
         options, _ = wrapper_settings()
         X = covariates(d, 1:80)
         yh = numbers(d["y_hurdle"])
-        usual = fit_hurdle(X, yh; options...)
-        @test bytes(usual) != bytes(fit_hurdle(X, yh; log_transform = false, options...))
-        survival = fit_survival(X, numbers(d["time"]), parse.(Int, d["event"]); cov_prior_vec = [1, 1, 2], added_weights = [3.0],
+        usual = bart_machine_hurdle(X, yh; options...)
+        @test bytes(usual) != bytes(bart_machine_hurdle(X, yh; log_transform = false, options...))
+        survival = bart_machine_survival(X, numbers(d["time"]), parse.(Int, d["event"]); cov_prior_vec = [1, 1, 2], added_weights = [3.0],
             interaction_constraints = [["x1", "time"], ["x2", "g"]], num_time_points = 5, options...)
-        @test length(model_summary(survival).times) == 5
-        causal = fit_causal(X, numbers(d["treatment"]) .== 1, numbers(d["y"]); propensity = :none, overlap_rule = :chisq, exclude_flagged = true,
+        @test length(summary_values(survival).times) == 5
+        causal = bart_machine_causal(X, numbers(d["treatment"]) .== 1, numbers(d["y"]); propensity = false, overlap_rule = :chisq, exclude_flagged = true,
             options...)
         @test length(roles(causal)) == 1
+        scores = 0.3 .+ 0.4 .* X.x1
+        given = bart_machine_causal(X, numbers(d["treatment"]), numbers(d["y"]); propensity = scores, options...)
+        @test vec(fit_results(given).propensity) == scores && length(roles(given)) == 1
+        @test size(predict(given, covariates(d, 1:5); new_propensity = scores[1:5]).cate_draws) == (5, 100)
+        @test_throws ArgumentError predict(given, covariates(d, 1:5))
         calls = Ref(0)
-        fit_hurdle(X, yh; progress = _ -> (calls[] += 1; true), options...)
+        bart_machine_hurdle(X, yh; progress = _ -> (calls[] += 1; true), options...)
         @test calls[] > 0
-        @test size(hurdle_predictions(usual, covariates(d, 1:5); conf_level = 0.9, seed = 3, keep_draws = true).predictive_draws) == (5, 100)
-        @test keys(default_wrapper_options()) == (:conf_level, :added_weights, :binary, :propensity, :propensity_scores, :overlap_rule, :overlap_cut,
+        @test size(predict(usual, covariates(d, 1:5); conf_level = 0.9, seed = 3, keep_draws = true).predictive_draws) == (5, 100)
+        @test keys(default_wrapper_options()) == (:conf_level, :added_weights, :binary, :propensity, :overlap_rule, :overlap_cut,
             :exclude_flagged, :event_level, :num_time_points, :log_transform)
         # a library that is asked for more bytes than it has tells its own size
         buffer = zeros(UInt8, 1024)

@@ -215,9 +215,11 @@ test_that("Ctrl+C stops every long call soon, and the session goes on", {
   out <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), shQuote(script), stdout = TRUE, stderr = FALSE, timeout = 200))
   calls <- strsplit(grep("|", out, fixed = TRUE, value = TRUE), "|", fixed = TRUE)
   expect_length(calls, 14)
+  # seconds, of which 1 before the signal; loaded machines are slow, and covr compiles the engine without optimization
+  limit <- if (identical(Sys.getenv("R_COVR"), "true")) 15 else 4
   for (call in calls) {
     expect_identical(call[2], "interrupted", info = call[1])
-    expect_lt(as.numeric(call[3]), 4) # of which 1 before the signal; loaded machines are slow
+    expect_lt(as.numeric(call[3]), limit, label = paste("seconds until", call[1], "stopped"))
   }
   expect_match(out[length(out)], "still works: 200")
   if (nzchar(Sys.getenv("BART_SHOW_INTERRUPTS"))) print(out)

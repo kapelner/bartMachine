@@ -140,11 +140,11 @@ class WrapperTest {
         int n = rows();
         DataTable x = table(0, n);
         return switch (kind) {
-            case "causal" -> WrapperModel.fitCausal(x, numbers("treatment", 0, n), numbers("y", 0, n), options, w, run);
-            case "survival" -> WrapperModel.fitSurvival(x, numbers("time", 0, n), codes("event"), options, w, run);
-            case "competing_risks" -> WrapperModel.fitCompetingRisks(x, numbers("time", 0, n), codes("cause"), options, w, run);
-            case "recurrent" -> WrapperModel.fitRecurrent(x, histories, numbers("end_time", 0, n), options, w, run);
-            case "hurdle" -> WrapperModel.fitHurdle(x, numbers("y_hurdle", 0, n), options, w, run);
+            case "causal" -> Bart.bartMachineCausal(x, numbers("treatment", 0, n), numbers("y", 0, n), options, w, run);
+            case "survival" -> Bart.bartMachineSurvival(x, numbers("time", 0, n), codes("event"), options, w, run);
+            case "competing_risks" -> Bart.bartMachineCompetingRisks(x, numbers("time", 0, n), codes("cause"), options, w, run);
+            case "recurrent" -> Bart.bartMachineRecurrent(x, histories, numbers("end_time", 0, n), options, w, run);
+            case "hurdle" -> Bart.bartMachineHurdle(x, numbers("y_hurdle", 0, n), options, w, run);
             default -> throw new AssertionError(kind);
         };
     }
@@ -154,14 +154,14 @@ class WrapperTest {
         DataTable first = table(0, 10);
         Map<String, Results> out = new LinkedHashMap<>();
         switch (model.kind()) {
-            case CAUSAL -> out.put("effects", model.causalEffects(first, null, 0.95, numThreads));
+            case CAUSAL -> out.put("effects", model.predictCausal(first, null, 0.95, numThreads));
             case SURVIVAL, COMPETING_RISKS -> {
-                out.put("curves", model.eventCurves(first, Double.NaN, 0.95, numThreads));
-                out.put("hazard_ratio", model.hazardRatio(first, table(10, 20), 1, 0.95, numThreads));
+                out.put("curves", model.predictSurvival(first, Double.NaN, 0.95, numThreads));
+                out.put("hazard_ratio", model.bartMachineHazardRatio(first, table(10, 20), 1, 0.95, numThreads));
             }
             case RECURRENT -> out.put("recurrent",
-                    model.recurrent(first, Arrays.copyOf(histories, 10), numbers("end_time", 0, 10), 0.95, numThreads));
-            case HURDLE -> out.put("hurdle", model.hurdle(first, 0.95, null, false, numThreads));
+                    model.predictRecurrent(first, Arrays.copyOf(histories, 10), numbers("end_time", 0, 10), 0.95, numThreads));
+            case HURDLE -> out.put("hurdle", model.predictHurdle(first, 0.95, null, false, numThreads));
             default -> throw new AssertionError(model.kind());
         }
         return out;
@@ -195,9 +195,9 @@ class WrapperTest {
             byte[] expected = Files.readAllBytes(DIRECTORY.resolve(kind + ".bart"));
             assertArrayEquals(expected, model.toBytes());
             Path file = directory.resolve("mod\u00e8le.bart");
-            model.save(file);
+            model.bartMachineSave(file);
             assertArrayEquals(expected, Files.readAllBytes(file));
-            assertEquals(Files.readString(DIRECTORY.resolve("summary_" + kind + "_fit.txt")), model.summaryText());
+            assertEquals(Files.readString(DIRECTORY.resolve("summary_" + kind + "_fit.txt")), model.summary());
             Results fitted = model.fitResults();
             assertEquals(kind.equals("hurdle"), fitted.names().isEmpty());
             if (kind.equals("causal")) {
@@ -215,14 +215,14 @@ class WrapperTest {
     void theFileOfTheReferenceGivesEveryNumber(String kind) throws IOException {
         Path file = DIRECTORY.resolve(kind + ".bart");
         assertEquals(kind, Bart.kindOf(Files.readAllBytes(file)).label());
-        try (SavedModel saved = Bart.load(file)) {
+        try (SavedModel saved = Bart.bartMachineLoad(file)) {
             WrapperModel model = assertInstanceOf(WrapperModel.class, saved);
             checkPredictions(kind, model, 1);
             checkPredictions(kind, model, 4);
             assertArrayEquals(Files.readAllBytes(file), model.toBytes());
             assertTrue(model.fitResults().names().isEmpty());
-            assertEquals(Files.readString(DIRECTORY.resolve("summary_" + kind + "_loaded.txt")), model.summaryText());
-            Results summary = model.summary();
+            assertEquals(Files.readString(DIRECTORY.resolve("summary_" + kind + "_loaded.txt")), model.summary());
+            Results summary = model.summaryValues();
             assertEquals(0.95, summary.scalar("conf_level"));
             assertEquals(List.of(new TrainingColumn("x1", List.of()), new TrainingColumn("x2", List.of()), new TrainingColumn("g", levels)),
                     model.trainingColumns());
@@ -237,8 +237,8 @@ class WrapperTest {
 
     @Test
     void theSummaryOfACausalModel() throws IOException {
-        try (WrapperModel model = WrapperModel.load(DIRECTORY.resolve("causal.bart"))) {
-            Results summary = model.summary();
+        try (WrapperModel model = (WrapperModel) Bart.bartMachineLoad(DIRECTORY.resolve("causal.bart"))) {
+            Results summary = model.summaryValues();
             assertEquals(List.of("outcome", "propensity"), model.roles());
             Matrix estimates = summary.matrix("estimates");
             assertEquals(3, estimates.rows());
@@ -253,20 +253,20 @@ class WrapperTest {
     @Test
     void refusals() throws IOException {
         int n = rows();
-        try (WrapperModel causal = WrapperModel.load(DIRECTORY.resolve("causal.bart"))) {
+        try (WrapperModel causal = (WrapperModel) Bart.bartMachineLoad(DIRECTORY.resolve("causal.bart"))) {
             // a function of another kind
-            assertThrows(IllegalArgumentException.class, () -> causal.hurdle(table(0, 10), 0.95, null, false, 1));
-            assertThrows(IllegalArgumentException.class, () -> causal.eventCurves(table(0, 10), Double.NaN, 0.95, 1));
+            assertThrows(IllegalArgumentException.class, () -> causal.predictHurdle(table(0, 10), 0.95, null, false, 1));
+            assertThrows(IllegalArgumentException.class, () -> causal.predictSurvival(table(0, 10), Double.NaN, 0.95, 1));
             // new data without a training column
             DataTable without = DataTable.builder().numbers("x1", numbers("x1", 0, 10)).numbers("x2", numbers("x2", 0, 10)).build();
-            assertThrows(IllegalArgumentException.class, () -> causal.causalEffects(without, null, 0.95, 1));
+            assertThrows(IllegalArgumentException.class, () -> causal.predictCausal(without, null, 0.95, 1));
             causal.close();
             assertThrows(IllegalStateException.class, causal::summary);
-            assertThrows(IllegalStateException.class, causal::summaryText);
+            assertThrows(IllegalStateException.class, causal::summary);
             causal.close();
         }
-        try (WrapperModel survival = WrapperModel.load(DIRECTORY.resolve("survival.bart"))) {
-            assertThrows(IllegalArgumentException.class, () -> survival.hazardRatio(table(0, 10), table(10, 20), 3, 0.95, 1));
+        try (WrapperModel survival = (WrapperModel) Bart.bartMachineLoad(DIRECTORY.resolve("survival.bart"))) {
+            assertThrows(IllegalArgumentException.class, () -> survival.bartMachineHazardRatio(table(0, 10), table(10, 20), 3, 0.95, 1));
         }
         // a file of another kind
         byte[] regression = Files.readAllBytes(Reference.DIRECTORY.resolve("regression/model.bart"));
@@ -280,7 +280,7 @@ class WrapperTest {
         x1[3] = Double.NaN;
         DataTable missing = DataTable.builder().numbers("x1", x1).numbers("x2", numbers("x2", 0, n)).factor("g", data.get("g"), levels).build();
         assertThrows(IllegalArgumentException.class,
-                () -> WrapperModel.fitHurdle(missing, numbers("y_hurdle", 0, n), options, WrapperOptions.defaults(), RunOptions.threads(1)));
+                () -> Bart.bartMachineHurdle(missing, numbers("y_hurdle", 0, n), options, WrapperOptions.defaults(), RunOptions.threads(1)));
         // bad options
         assertThrows(IllegalArgumentException.class, () -> fit("survival", options, WrapperOptions.builder().numTimePoints(1).build(),
                 RunOptions.threads(1)));
@@ -289,11 +289,11 @@ class WrapperTest {
         assertThrows(IllegalArgumentException.class, () -> fit("hurdle", options.toBuilder().numTrees(0).build(), WrapperOptions.defaults(),
                 RunOptions.threads(1)));
         // event codes, as R checks them
-        assertThrows(IllegalArgumentException.class, () -> WrapperModel.fitSurvival(table(0, n), numbers("time", 0, n), codes("cause"), options,
+        assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineSurvival(table(0, n), numbers("time", 0, n), codes("cause"), options,
                 WrapperOptions.defaults(), RunOptions.threads(1)));
-        assertThrows(IllegalArgumentException.class, () -> WrapperModel.fitCompetingRisks(table(0, n), numbers("time", 0, n), codes("event"),
+        assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineCompetingRisks(table(0, n), numbers("time", 0, n), codes("event"),
                 options, WrapperOptions.defaults(), RunOptions.threads(1)));
-        assertThrows(IllegalArgumentException.class, () -> WrapperModel.fitHurdle(table(0, n), numbers("y_hurdle", 0, 10), options,
+        assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineHurdle(table(0, n), numbers("y_hurdle", 0, 10), options,
                 WrapperOptions.defaults(), RunOptions.threads(1)));
     }
 
@@ -320,7 +320,7 @@ class WrapperTest {
             try (WrapperModel model = fit("causal", options, w, RunOptions.threads(1))) {
                 assertFalse(Arrays.equals(reference, model.toBytes()));
                 if (w.confLevel() == 0.9) {
-                    assertEquals(0.9, model.summary().scalar("conf_level"));
+                    assertEquals(0.9, model.summaryValues().scalar("conf_level"));
                 }
             }
         }
@@ -331,7 +331,7 @@ class WrapperTest {
         }
         try (WrapperModel model = fit("causal", options, WrapperOptions.builder().propensityScores(scores).build(), RunOptions.threads(1))) {
             assertEquals(List.of("outcome"), model.roles());
-            assertEquals(10, model.causalEffects(table(0, 10), Arrays.copyOf(scores, 10), 0.95, 1).get("cate_mean").length);
+            assertEquals(10, model.predictCausal(table(0, 10), Arrays.copyOf(scores, 10), 0.95, 1).get("cate_mean").length);
         }
         // the interaction groups may name the columns that a model adds
         try (WrapperModel model = fit("causal", options.toBuilder().interactionConstraints(List.of(List.of("x1", "treatment"), List.of("x2", "g")))
@@ -340,19 +340,19 @@ class WrapperTest {
         }
         // binary response with its level, and the hurdle model without the log
         double[] binary = Arrays.stream(numbers("y", 0, n)).map(v -> v > 1 ? 1 : 0).toArray();
-        try (WrapperModel model = WrapperModel.fitCausal(table(0, n), numbers("treatment", 0, n), binary, options,
+        try (WrapperModel model = Bart.bartMachineCausal(table(0, n), numbers("treatment", 0, n), binary, options,
                 WrapperOptions.builder().binary(true).eventLevel("high").build(), RunOptions.threads(1))) {
             assertEquals("high", model.eventLevel());
         }
         try (WrapperModel plain = fit("hurdle", options, WrapperOptions.defaults(), RunOptions.threads(1));
                 WrapperModel model = fit("hurdle", options, WrapperOptions.builder().logTransform(false).build(), RunOptions.threads(1))) {
             assertFalse(Arrays.equals(plain.toBytes(), model.toBytes()));
-            Results draws = model.hurdle(table(0, 10), 0.9, 3, true, 1);
+            Results draws = model.predictHurdle(table(0, 10), 0.9, 3, true, 1);
             assertArrayEquals(new long[] {10, 100}, draws.array("predictive_draws").dims());
-            assertArrayEquals(draws.get("predictive_draws"), model.hurdle(table(0, 10), 0.9, 3, true, 4).get("predictive_draws"));
+            assertArrayEquals(draws.get("predictive_draws"), model.predictHurdle(table(0, 10), 0.9, 3, true, 4).get("predictive_draws"));
         }
         try (WrapperModel model = fit("survival", options, WrapperOptions.builder().numTimePoints(5).build(), RunOptions.threads(1))) {
-            assertEquals(5, model.summary().get("times").length);
+            assertEquals(5, model.summaryValues().get("times").length);
         }
     }
 }

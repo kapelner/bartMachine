@@ -1,5 +1,57 @@
 # What was run
 
+## R's names, 2026-12-23
+
+After the functions and options took R's names, `scripts/dev/run test-lang erlang` (a copy of the tree of branch `lang-parity` at 34c6529 with uncommitted changes,
+Erlang/OTP, rebar3, g++ 15.2.0 with OpenMP): **all 87 tests passed**, and the 16 blocks of `skills/bartmachine/references/recipes_erlang.md` ran. New in the tests:
+
+- `predict/3`, `predict_class/3`, `bart_machine_get_posterior/3`, `calc_credible_intervals/3`, `summary_values/1` and `bart_machine_load/1` of every kind of model that has them;
+- `pd_plot/4,5` with its figure, `plot_convergence_diagnostics/1,2` (also of a model from a file, with the option `plots`), `bart_predict_for_test_data/3,4` (errors equal to
+  those of R's summary of the training rows), `bart_machine_get_sd_posterior/2` against `sd_draws`;
+- the plot of `check_assumption_homoskedasticity/3` with the residuals that were tested, in-sample and out-of-fold; what a verbose fit of `bart_machine_extended/3` prints of a
+  response of integers.
+
+Not run: the vignette, `rebar3 ex_doc`, the hex steps, the Elixir calls. The sections below name the functions as they were called on their days.
+
+## Models with additions to the sampler, causal forests, the checks of the noise and R's summary as numbers, 2026-12-22
+
+`scripts/dev/test_lang.sh erlang` (a copy of the tree of branch `lang-parity`, Erlang/OTP 27, rebar3, g++ 15.2.0 with OpenMP): **ok**, and the program of
+`skills/bartmachine/references/recipes_erlang.md` ran to its end. New tests:
+
+- `bartmachine_extended_tests`: every number of `bindings/reference/extended` with `==`, its files byte for byte and its texts: a linear part, random intercepts, censored,
+  interval and ordinal responses (both links), heteroskedastic noise, causal forests with estimated and given scores; refusals; stopping.
+- `bartmachine_checks_tests`: `bindings/reference/checks`: the three checks of the assumptions (1 and 3 threads, in-sample and out-of-fold residuals), the numbers of
+  `summary()`, `glance`, `tidy`, `augment` of a causal model, and what a verbose fit of the extended models prints; with `==`, but the statistics and
+  p-values of R's own `shapiro.test()` and `t.test()` (1e-9); the texts include those of an interval response, the cloglog link and
+  the options with a message, and nothing is printed without verbose. Also the normality check of a regression with additions to the sampler (its residuals to 1e-12), the plots of
+  the normality and homoskedasticity checks (on, off, of out-of-fold residuals, against the response),
+  `tidy` of a causal forest that leaves flagged units out, and the importance, the partial dependence and the permutation test (1 and 2 threads) of the three
+  multiclass methods with their plots, of a fitted and of a loaded model.
+
+Not run again: the vignette; `rebar3 ex_doc` and the hex steps.
+
+## Messages, cross-validation, the searches, tree counts, split probabilities and multiclass diagnostics, 2026-12-22
+
+Erlang/OTP 27, rebar3, g++ 15.2.0 with OpenMP, on Linux (WSL 2), against the engine of this tree (branch lang-parity, on commit 207b577 with uncommitted
+changes in `bindings/`), copied by `bindings/vendor.py`:
+
+| Command | Result |
+|---|---|
+| `scripts/dev/run test-lang erlang` (`rebar3 compile`, `rebar3 eunit`, then the recipes of `skills/bartmachine/references/recipes_erlang.md` with `file:eval/1`) | all 55 tests passed; the 14 blocks of the recipes ran |
+
+New tests, `bartmachine_studies_tests`, against `bindings/reference/studies` (what R gives), every number compared with `==` (`nan` with `nan`; the scaled weights to 1e-10) and every text exactly:
+
+- `cross_validate/3` (R's errors, folds, `best`; 1 and 3 threads; without `num_chains`), `fit_cv/3` with a grid, with more settings and shorter chains, and
+  with the three searches and their trials, the prediction of the chosen model, folds given, refusals, a raised flag, and a fit that the receiver of
+  its progress messages stops; `select_variables_cv/3`.
+- What `fit/3` and `fit_cv/3` print, for regression, two classes and more, and that they print nothing without `verbose`; the warnings of `logger` about new
+  data in every function that predicts, also of the models built on the fits, and about too few permutations.
+- `split_counts/2` and `inclusion_proportions/2` by trees, `split_probabilities/1`, `split_concentrations/1`, `projection_weights/4` with `regression_kludge`,
+  `convergence_diagnostics/3` of the three kinds of multiclass model, refusals of loaded models.
+- `bartmachine_guide_tests` runs the guide's new code.
+
+Not run: `rebar3 ex_doc` and the hex steps, the Elixir calls of the recipes' introduction, other platforms and versions of OTP.
+
 ## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
 
 Same machine and versions (Erlang/OTP 27, rebar3 3.26.0, g++ 15.2.0 with OpenMP), against the engine of this tree at commit a170e8b (branch

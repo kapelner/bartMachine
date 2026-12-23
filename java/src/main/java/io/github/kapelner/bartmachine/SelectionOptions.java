@@ -1,7 +1,7 @@
 package io.github.kapelner.bartmachine;
 
 /**
- * The settings of {@link Bart#selectVariables}.
+ * The settings of {@link Bart#varSelectionByPermute}.
  *
  * @param numReplicates the number of models whose shares of splits are averaged
  * @param numPermutations the number of models of a permuted response; nothing can be chosen if 1 / (numPermutations + 1) is larger than alpha

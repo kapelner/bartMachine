@@ -17,11 +17,12 @@ import host  # noqa: E402
 REFERENCE = Path(os.environ.get("BARTMACHINE_REFERENCE", STATA.parent / "bindings" / "reference"))
 # BARTMACHINE_THREADS: what scripts/dev/compute_slot.sh allows on a shared machine
 THREADS = int(os.environ.get("BARTMACHINE_THREADS", 2))
-SMALL = f"trees(10) burnin(20) samples(40) chains(2) seed(3) threads({THREADS}) nolog"
+SMALL = f"num_trees(10) num_burn_in(20) num_samples(40) num_chains(2) seed(3) threads({THREADS}) nolog"
 TOUSE = "__touse"
 # The temporary names that the ado files make for matrices (tempname), by the local macro that holds them
 MATRICES = ("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_diagnostics", "m_nodes", "m_weights", "m_results",
-            "m_counts")
+            "m_counts", "m_cv_stats", "m_cv_trials", "m_errors", "m_confusion", "m_leaves", "m_same",
+            "m_survival", "m_incidence", "m_rmst", "m_tests", "m_tidy", "m_k")
 
 
 class Stata:
@@ -65,13 +66,24 @@ class Stata:
         return self.state.column(name)
 
     def draw(self, kind, options="", model="bartmachine"):
-        """bartmachine_graph: computes the figure, empties the dataset as `preserve` and `drop _all` do, lets the plugin fill it, and returns the
+        """A command that draws (plot_convergence, plot_y_vs_yhat, else a kind of bartmachine_graph): computes the figure, empties the dataset as `preserve` and `drop _all` do, lets the plugin fill it, and returns the
         new dataset and the commands; then the dataset is put back as `restore` does."""
-        result = self.call("graph", kind=kind, options=options, model=model, clevel="95")
-        if result.rc:
-            return result
-        result.data, result.commands = host.graph_data(int(result.macros["num_commands"]))
+        given = {} if kind.startswith("plot_") else {"kind": kind}
+        return self._drawn(self.call(kind if kind.startswith("plot_") else "graph", options=options, model=model, clevel="95", **given))
+
+    def draw_pd(self, feature, options="", model="bartmachine"):
+        """pd_plot: the numbers, and its plot as `draw` gives one (no commands without a plot)"""
+        return self._drawn(self.call("pd", feature=feature, options=options, model=model, clevel="95"))
+
+    def _drawn(self, result):
+        if result.rc == 0:
+            count = int(result.macros["num_commands"])
+            result.data, result.commands = host.graph_data(count) if count else (None, [])
         return result
+
+    def draw_check(self, kind, options="", model="bartmachine"):
+        """check_assumption: the tests, and its plot as `draw` gives one (no commands without a plot)"""
+        return self._drawn(self.call("check", kind=kind, options=options, model=model))
 
 
 @pytest.fixture

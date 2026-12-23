@@ -11,9 +11,14 @@ final class Response
      * @param list<float> $values
      * @param ?array{string, string} $labels the other class and the one whose probability is predicted
      * @param ?list<string> $classes of three or more classes, all of them in sorted order; the values are their codes from 0
+     * @param bool $integers whether the numbers of regression were all given as int, of which R warns
      */
-    private function __construct(public readonly array $values, public readonly ?array $labels, public readonly ?array $classes = null)
-    {
+    private function __construct(
+        public readonly array $values,
+        public readonly ?array $labels,
+        public readonly ?array $classes = null,
+        public readonly bool $integers = false,
+    ) {
     }
 
     /**
@@ -24,18 +29,20 @@ final class Response
     public static function numeric(array $values): self
     {
         $out = [];
+        $integers = $values !== [];
         foreach ($values as $v) {
+            $integers = $integers && is_int($v);
             if (!is_int($v) && !is_float($v)) {
                 throw new \InvalidArgumentException('the response must be numbers, got ' . get_debug_type($v));
             }
             $out[] = (float) $v;
         }
-        return new self($out, null);
+        return new self($out, null, null, $integers);
     }
 
     /**
      * Classes: texts, whole numbers or booleans ("false" and "true"). Two classes make a classification model; three or more a MulticlassModel
-     * (Bart::fit() makes either), as in R's bartMachine().
+     * (Bart::bartMachine() makes either), as in R's bartMachine().
      *
      * @param array<string|int|bool> $values one per row of the data, with two or more different values
      * @param string|int|bool|null $positive the class whose probability is predicted; null: the second one in sorted order, texts by their
@@ -72,6 +79,24 @@ final class Response
         }
         $zero = $found[0] === $one ? $found[1] : $found[0];
         return new self(array_map(static fn (string $v): float => $v === $one ? 1.0 : 0.0, $names), [$zero, $one]);
+    }
+
+    /**
+     * The names of the classes of new rows, all of which the model must know.
+     *
+     * @param array<string|int|bool|float> $newY
+     * @param list<string> $classes
+     * @return list<string>
+     * @internal
+     */
+    public static function knownNames(array $newY, array $classes): array
+    {
+        $names = array_map(static fn (mixed $v): string => is_bool($v) ? ($v ? 'true' : 'false') : (string) $v, array_values($newY));
+        $unknown = array_diff(array_unique($names), $classes);
+        if ($unknown !== []) {
+            throw new \InvalidArgumentException('new_y has levels the model was not trained on: ' . implode(', ', $unknown) . '. Drop those rows.');
+        }
+        return $names;
     }
 
     public function isClassification(): bool

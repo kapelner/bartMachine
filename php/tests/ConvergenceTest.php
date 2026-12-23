@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine\Tests;
 
+use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\ConvergenceDiagnostics;
-use Kapelner\BartMachine\Model;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -42,15 +42,15 @@ final class ConvergenceTest extends TestCase
     {
         $r = new Reference($kind);
         $model = $r->fit(1);
-        self::check($r, 'fit', $model->convergenceDiagnostics($r->data, numThreads: 2));
+        self::check($r, 'fit', $model->bartMachineConvergenceDiagnostics($r->data, numThreads: 2));
         if ($kind === 'regression') {
-            self::check($r, 'rows', $model->convergenceDiagnostics($r->data, rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2,
+            self::check($r, 'rows', $model->bartMachineConvergenceDiagnostics($r->data, rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2,
                 gewekeFrac2: 0.4, gewekeZThreshold: 1.0, maxRowsShown: 1));
-            $three = Model::fit($r->data, $r->response, $r->options->with(numChains: 3, thin: 2, dispersedStarts: true), 2);
-            self::check($r, 'uneven', $three->convergenceDiagnostics($r->data, numRows: 7));
+            $three = Bart::bartMachine($r->data, $r->response, $r->options->with(numChains: 3, thin: 2, dispersedStarts: true), 2);
+            self::check($r, 'uneven', $three->bartMachineConvergenceDiagnostics($r->data, numRows: 7));
         }
-        self::check($r, 'loaded', Model::load("{$r->directory}/model.bart")->convergenceDiagnostics());
-        $first = $model->convergenceDiagnostics($r->data, rows: [0, 59]);
+        self::check($r, 'loaded', Bart::bartMachineLoad("{$r->directory}/model.bart")->bartMachineConvergenceDiagnostics());
+        $first = $model->bartMachineConvergenceDiagnostics($r->data, rows: [0, 59]);
         $at = array_search(3.0, $first->values->values('quantity'), true);
         self::assertSame(0.0, $first->values->values('row')[$at]); // rows count from 0: the first training row is row 0
         self::assertSame(59.0, $first->values->values('row')[$at + 1]);
@@ -58,7 +58,7 @@ final class ConvergenceTest extends TestCase
         self::assertSame(0.0, min($first->values->values('chains_f')));
         foreach ([[60], [-1]] as $rows) {
             try {
-                $model->convergenceDiagnostics($r->data, rows: $rows);
+                $model->bartMachineConvergenceDiagnostics($r->data, rows: $rows);
                 self::fail('row ' . $rows[0] . ' was accepted');
             } catch (\InvalidArgumentException) {
                 self::addToAssertionCount(1);

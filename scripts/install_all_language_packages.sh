@@ -228,7 +228,7 @@ erlang_() {  # rebar3 compile builds the NIF from c_src/engine
     timed erlang install bashrc_line "export ERL_LIBS=$REPO/erlang/_build/default/lib"
     ERL_LIBS=$REPO/erlang/_build/default/lib erl -noshell -eval '
         {ok, _} = application:ensure_all_started(bartmachine),
-        {ok, M} = bartmachine:load("'"$REF"'/model.bart"),
+        {ok, M} = bartmachine:bart_machine_load("'"$REF"'/model.bart"),
         {ok, P} = bartmachine:predict(M, [{x1, [0.1191]}, {x2, [0.8868]}, {group, [<<"red">>]}]),
         io:format("row 1: ~p (want [5.582916751677976])~n", [P]),
         halt(case P of [5.582916751677976] -> 0; _ -> 1 end).'

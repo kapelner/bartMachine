@@ -1,6 +1,6 @@
 //! Every function at least once, and what must be an error
 
-use bartmachine::{engine_version, Error, Folds, Grid, Matrix, Model, Options, Response, Selection, Stop, Table, VarianceEstimate};
+use bartmachine::{classification_errors, engine_version, regression_errors, CountType, Error, Folds, Grid, Matrix, Model, Options, Response, Selection, Stop, Table, VarianceEstimate};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
@@ -56,35 +56,72 @@ fn defaults_come_from_the_engine() {
 fn a_model_and_what_is_in_it() {
     let (d, options) = (Data::new(), small());
     let table = d.table();
-    let model = options.fit(&table, &d.y).unwrap();
+    let model = options.bart_machine(&table, &d.y).unwrap();
     assert_eq!((model.num_trees(), model.num_samples(), model.num_features(), model.is_classification()), (10, 60, 5, false));
     assert_eq!(model.feature_names(), ["x1", "x2", "group_a", "group_b", "group_c"]);
     let mean = model.predict(&table).unwrap();
     let rmse = (mean.iter().zip(&d.y).map(|(m, y)| (m - y).powi(2)).sum::<f64>() / N as f64).sqrt();
     assert!(rmse < 0.5, "{rmse}");
-    let draws = model.posterior(&table).unwrap();
+    let draws = model.bart_machine_get_posterior(&table).unwrap();
     assert!((draws.row(7).sum::<f64>() / 60.0 - mean[7]).abs() < 1e-9 && draws[(7, 3)] == draws.column(3)[7]);
-    for (i, m) in model.credible_intervals(&table, 0.9).unwrap().iter().zip(&mean) {
+    for (i, m) in model.calc_credible_intervals(&table, 0.9).unwrap().iter().zip(&mean) {
         assert!(i.lower <= *m && *m <= i.upper);
     }
-    let exact = model.prediction_intervals(&table, 0.9).unwrap();
-    let simulated = model.simulated_prediction_intervals(&table, 0.9, 5000).unwrap();
+    let exact = model.calc_prediction_intervals(&table, 0.9, None).unwrap();
+    let simulated = model.calc_prediction_intervals(&table, 0.9, Some(5000)).unwrap();
     assert!(exact.iter().zip(&simulated).all(|(a, b)| a != b && (a.lower - b.lower).abs() < 0.3 && (a.upper - b.upper).abs() < 0.3));
-    assert!(message(model.simulated_prediction_intervals(&table, 0.9, 0)).contains("positive"));
+    assert!(message(model.calc_prediction_intervals(&table, 0.9, Some(0))).contains("positive"));
 
-    let shares = model.inclusion_proportions().unwrap();
+    let shares = model.get_var_props_over_chain(CountType::Splits).unwrap();
     assert!((shares.iter().map(|s| s.1).sum::<f64>() - 1.0).abs() < 1e-12 && shares[0].0 == "x1" && shares[0].1 > shares[1].1);
     let pairs = model.interaction_counts().unwrap();
     assert!((pairs.num_rows(), pairs.num_columns()) == (5, 5) && pairs[(1, 0)] == 0 && pairs.as_slice().iter().sum::<i32>() > 0);
     let c = model.convergence().unwrap();
     assert!(c.rhat > 0.9 && c.ess_bulk > 0.0 && c.ess_tail > 0.0);
-    let dependence = model.partial_dependence(&table, "x1", &[0.1, 0.9]).unwrap();
+    let dependence = model.pd_plot(&table, "x1", &[0.1, 0.9], 0.9, false).unwrap().averages;
     assert_eq!((dependence.num_rows(), dependence.num_columns()), (2, 60));
     let average = |i| dependence.row(i).sum::<f64>() / 60.0;
     let difference = average(1) - average(0);
     assert!((3.0..5.0).contains(&difference), "{difference}");
-    assert!(message(model.partial_dependence(&table, "x3", &[0.1])).contains("x3"));
-    assert!(message(model.partial_dependence(&table, "x1", &[])).contains("values"));
+    assert!(message(model.pd_plot(&table, "x3", &[0.1], 0.95, true)).contains("x3"));
+    assert!(message(model.pd_plot(&table, "x1", &[], 0.95, true)).contains("values"));
+}
+
+#[test]
+fn predictions_for_test_data_come_with_their_errors() {
+    let d = Data::new();
+    let table = d.table();
+    let model = small().bart_machine(&table, &d.y).unwrap();
+    let p = model.bart_predict_for_test_data(&table, &d.y, 0.5).unwrap();
+    let y_hat = p.y_hat.unwrap();
+    assert_eq!(y_hat, model.predict(&table).unwrap());
+    assert_eq!(p.regression_errors, Some(regression_errors(&d.y, &y_hat).unwrap()));
+    assert_eq!(p.e.unwrap()[3], d.y[3] - y_hat[3]);
+    assert!(p.y_hat_labels.is_none() && p.p_hat.is_none() && p.classification_errors.is_none());
+    let labels: Vec<&str> = d.y.iter().map(|&y| if y > 4.0 { "high" } else { "low" }).collect();
+    assert!(message(model.bart_predict_for_test_data(&table, Response::test_classes(&labels), 0.5)).contains("regression"));
+    assert!(message(model.bart_predict_for_test_data(&table, &d.y[1..], 0.5)).contains("new_y"));
+
+    let model = small().bart_machine(&table, Response::target_class(&labels, "high").unwrap()).unwrap();
+    let y: Vec<f64> = labels.iter().map(|&l| f64::from(l == "high")).collect();
+    for prob_rule_class in [0.5, 0.3] {
+        // the class whose probability is predicted is the model's, not that of the response
+        for new_y in [Response::test_classes(&labels), Response::classes(&labels).unwrap(), Response::target_class(&labels, "high").unwrap()] {
+            let p = model.bart_predict_for_test_data(&table, new_y, prob_rule_class).unwrap();
+            let p_hat = p.p_hat.unwrap();
+            assert_eq!(p_hat, model.predict(&table).unwrap());
+            assert_eq!(p.y_hat_labels.unwrap(), model.predict_class(&table, prob_rule_class).unwrap());
+            assert_eq!(p.classification_errors, Some(classification_errors(&y, &p_hat, prob_rule_class).unwrap()));
+            assert!(p.y_hat.is_none() && p.e.is_none() && p.regression_errors.is_none());
+        }
+    }
+    // the rows may be of one class only, but not of an unknown one
+    let same = vec!["high"; N];
+    let counts = model.bart_predict_for_test_data(&table, Response::test_classes(&same), 0.5).unwrap().classification_errors.unwrap().counts;
+    assert_eq!(counts[1], [0, 0]);
+    assert!(message(model.bart_predict_for_test_data(&table, Response::test_classes(&vec!["medium"; N]), 0.5)).contains("medium"));
+    assert!(message(model.bart_predict_for_test_data(&table, &d.y, 0.5)).contains("classification"));
+    assert!(message(small().bart_machine(&table, Response::test_classes(&labels))).contains("bart_predict_for_test_data"));
 }
 
 #[test]
@@ -92,10 +129,10 @@ fn every_option_reaches_the_engine() {
     let d = Data::new();
     let table = d.table();
     let base = small();
-    let usual = base.fit(&table, &d.y).unwrap().to_bytes().unwrap();
-    assert!(base.fit(&table, &d.y).unwrap().to_bytes().unwrap() == usual, "the same seed must give the same model");
+    let usual = base.bart_machine(&table, &d.y).unwrap().to_bytes().unwrap();
+    assert!(base.bart_machine(&table, &d.y).unwrap().to_bytes().unwrap() == usual, "the same seed must give the same model");
     let other = |name: &str, o: Options| {
-        let bytes = o.fit(&table, &d.y).unwrap_or_else(|e| panic!("{name}: {e}")).to_bytes().unwrap();
+        let bytes = o.bart_machine(&table, &d.y).unwrap_or_else(|e| panic!("{name}: {e}")).to_bytes().unwrap();
         assert!(bytes != usual, "{name} changes nothing");
     };
     let b = || base.clone();
@@ -125,16 +162,16 @@ fn every_option_reaches_the_engine() {
     other("interaction_constraints", b().interaction_constraints([&["x1"][..], &["x2", "group"]]));
     // keep_leaf_y_avg changes no draw, and the file never holds the averages
     assert!(!Options::new().keep_leaf_y_avg);
-    assert!(base.clone().keep_leaf_y_avg(true).fit(&table, &d.y).unwrap().to_bytes().unwrap() == usual, "keep_leaf_y_avg changed the model");
+    assert!(base.clone().keep_leaf_y_avg(true).bart_machine(&table, &d.y).unwrap().to_bytes().unwrap() == usual, "keep_leaf_y_avg changed the model");
 
     let mut holes = d.x1.clone();
     holes[0] = f64::NAN;
     let table = Table::new().numbers("x1", &holes).unwrap();
-    let features = |o: Options| o.fit(&table, &d.y).unwrap().feature_names();
+    let features = |o: Options| o.bart_machine(&table, &d.y).unwrap().feature_names();
     assert_eq!(features(b().use_missing_data(true)), ["x1"]);
     assert_eq!(features(b().use_missing_data(true).missing_indicators(true)), ["x1", "M_x1"]);
 
-    let constrained = base.clone().interaction_constraints([&["x1"][..], &["x2", "group"]]).fit(&d.table(), &d.y).unwrap();
+    let constrained = base.clone().interaction_constraints([&["x1"][..], &["x2", "group"]]).bart_machine(&d.table(), &d.y).unwrap();
     let pairs = constrained.interaction_counts().unwrap();
     assert!((1..5).all(|j| pairs[(0, j)] == 0));
 }
@@ -144,34 +181,34 @@ fn classes() {
     let (d, options) = (Data::new(), small());
     let table = d.table();
     let labels = d.labels();
-    let model = options.fit(&table, Response::classes(&labels).unwrap()).unwrap();
+    let model = options.bart_machine(&table, Response::classes(&labels).unwrap()).unwrap();
     assert!(model.is_classification());
     assert_eq!(model.classes(), Some(["high", "low"]));
     let p = model.predict(&table).unwrap();
     assert!(p.iter().all(|p| (0.0..=1.0).contains(p)));
-    let right = model.predict_classes(&table, 0.5).unwrap().iter().zip(&labels).filter(|(a, b)| a == b).count();
+    let right = model.predict_class(&table, 0.5).unwrap().iter().zip(&labels).filter(|(a, b)| a == b).count();
     assert!(right > 100, "{right}");
     // the other class asked for: the same data with the response turned round
-    let high = options.fit(&table, Response::target_class(&labels, "high").unwrap()).unwrap();
+    let high = options.bart_machine(&table, Response::target_class(&labels, "high").unwrap()).unwrap();
     assert_eq!(high.classes(), Some(["low", "high"]));
     let q = high.predict(&table).unwrap();
     assert!((0..N).filter(|&i| (p[i] > 0.5) != (q[i] > 0.5)).count() > 100);
 
-    assert!(message(model.sigsqs()).contains("sigma"));
-    assert!(message(model.prediction_intervals(&table, 0.9)).contains("classification"));
+    assert!(message(model.get_sigsqs()).contains("sigma"));
+    assert!(message(model.calc_prediction_intervals(&table, 0.9, None)).contains("classification"));
     assert!(model.convergence().unwrap().rhat > 0.9);
     // a file does not hold the names
     let loaded = Model::from_bytes(&model.to_bytes().unwrap()).unwrap();
     assert!(loaded.classes().is_none());
-    assert!(message(loaded.predict_classes(&table, 0.5)).contains("with_classes"));
+    assert!(message(loaded.predict_class(&table, 0.5)).contains("with_classes"));
     let loaded = loaded.with_classes(["high", "low"]).unwrap();
-    assert_eq!(loaded.predict_classes(&table, 0.5).unwrap(), model.predict_classes(&table, 0.5).unwrap());
+    assert_eq!(loaded.predict_class(&table, 0.5).unwrap(), model.predict_class(&table, 0.5).unwrap());
 
     assert!(message(Response::classes(&["a", "a"])).contains("two classes"));
     assert!(message(Response::classes(&["a", "b", "c"])).contains("has 3"));
     assert!(message(Response::target_class(&["a", "b"], "z")).contains("\"z\""));
-    let regression = options.fit(&table, &d.y).unwrap();
-    assert!(message(regression.predict_classes(&table, 0.5)).contains("no classes"));
+    let regression = options.bart_machine(&table, &d.y).unwrap();
+    assert!(message(regression.predict_class(&table, 0.5)).contains("no classes"));
     assert!(message(regression.with_classes(["a", "b"])).contains("no classes"));
 }
 
@@ -179,15 +216,15 @@ fn classes() {
 fn files_and_bytes() {
     let d = Data::new();
     let table = d.table();
-    let mut model = small().fit(&table, &d.y).unwrap();
+    let mut model = small().bart_machine(&table, &d.y).unwrap();
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("a model with a \u{e9}.bart");
-    model.save(&path).unwrap();
-    let loaded = Model::load(&path).unwrap();
+    model.bart_machine_save(&path).unwrap();
+    let loaded = Model::try_from(bartmachine::bart_machine_load(&path).unwrap()).unwrap();
     assert_eq!(loaded.predict(&table).unwrap(), model.predict(&table).unwrap());
     model.set_num_threads(1);
-    assert_eq!(loaded.posterior(&table).unwrap(), model.posterior(&table).unwrap());
+    assert_eq!(loaded.bart_machine_get_posterior(&table).unwrap(), model.bart_machine_get_posterior(&table).unwrap());
     std::fs::remove_file(&path).unwrap();
-    assert!(matches!(Model::load(&path), Err(Error::Io(_))));
+    assert!(matches!(bartmachine::bart_machine_load(&path), Err(Error::Io(_))));
     let bytes = model.to_bytes().unwrap();
     assert!(message(Model::from_bytes(&bytes[..bytes.len() - 1])).contains("cut short"));
     assert!(message(Model::from_bytes(b"something else")).contains("not a file"));
@@ -197,7 +234,7 @@ fn files_and_bytes() {
 #[test]
 fn new_data() {
     let d = Data::new();
-    let model = small().fit(&d.table(), &d.y).unwrap();
+    let model = small().bart_machine(&d.table(), &d.y).unwrap();
     let mean = model.predict(&d.table()).unwrap();
     // another order, and a column more
     let other = Table::new().factor("group", &d.group).unwrap().numbers("z", &d.y).unwrap().numbers("x2", &d.x2).unwrap().numbers("x1", &d.x1).unwrap();
@@ -215,9 +252,9 @@ fn missing_and_unseen_levels() {
     let d = Data::new();
     let group: Vec<Option<&str>> = d.group.iter().enumerate().map(|(i, g)| (i % 7 != 0).then_some(*g)).collect();
     let table = Table::new().numbers("x1", &d.x1).unwrap().factor_with_missing("group", &group).unwrap();
-    assert!(message(small().fit(&table, &d.y)).contains("use_missing_data"));
+    assert!(message(small().bart_machine(&table, &d.y)).contains("use_missing_data"));
     for indicators in [false, true] {
-        let model = small().use_missing_data(true).missing_indicators(indicators).fit(&table, &d.y).unwrap();
+        let model = small().use_missing_data(true).missing_indicators(indicators).bart_machine(&table, &d.y).unwrap();
         // rows 0 to 4 have x1 = 0.1, ..., 0.5 and the group `first`, then come all levels that the table lists
         let at = |first: Option<&str>, levels: &[&str], codes: Vec<i32>| {
             let x1: Vec<f64> = (1..=codes.len()).map(|i| i as f64 / 10.0).collect();
@@ -226,7 +263,7 @@ fn missing_and_unseen_levels() {
                 None => table.factor_codes("group", codes, levels).unwrap(),
                 Some(level) => table.factor("group", &[level; 5]).unwrap(),
             };
-            model.posterior(&table).unwrap()
+            model.bart_machine_get_posterior(&table).unwrap()
         };
         // a missing level predicts the same, whatever levels the new data list, or none
         let missing = at(None, &["a", "b", "c"], vec![-1; 5]);
@@ -236,7 +273,7 @@ fn missing_and_unseen_levels() {
         let nothing: [Option<&str>; 5] = [None; 5];
         let x1 = [0.1, 0.2, 0.3, 0.4, 0.5];
         let from_values = Table::new().numbers("x1", &x1).unwrap().factor_with_missing("group", &nothing).unwrap();
-        assert_eq!(model.posterior(&from_values).unwrap(), missing);
+        assert_eq!(model.bart_machine_get_posterior(&from_values).unwrap(), missing);
         // an unseen level is not a missing value, and all unseen levels are alike
         let unseen = at(Some("z"), &[], vec![0; 5]);
         assert_ne!(unseen, missing);
@@ -250,37 +287,37 @@ fn many_models() {
     let (d, options) = (Data::new(), small());
     let table = d.table();
     let grid = Grid::new().k([2.0, 5.0]).num_trees([5, 10]).q([0.9]).nu([3.0]).alpha([0.95]);
-    let out = options.cross_validate(&table, &d.y, &grid, &Folds::Random(4)).unwrap();
+    let out = options.k_fold_cv(&table, &d.y, &grid, &Folds::KFolds(4)).unwrap();
     assert_eq!((out.num_rows(), out.num_columns()), (N, 4));
     assert_ne!(out.column(0), out.column(1));
-    let folds = Folds::Given((0..N).map(|i| (i % 4) as i32).collect()); // folds 0 to 3, from 0 as Rust indexes
-    let one = options.cross_validate(&table, &d.y, &Grid::new(), &folds).unwrap();
+    let folds = Folds::FoldsVec((0..N).map(|i| (i % 4) as i32).collect()); // folds 0 to 3, from 0 as Rust indexes
+    let one = options.k_fold_cv(&table, &d.y, &Grid::new(), &folds).unwrap();
     // the grid's third point is (5, 5 trees): the same as setting the options
-    let set = options.clone().k(5.0).num_trees(5).cross_validate(&table, &d.y, &Grid::new(), &folds).unwrap();
-    let in_grid = options.cross_validate(&table, &d.y, &Grid::new().k([2.0, 5.0]).num_trees([5, 10]), &folds).unwrap();
+    let set = options.clone().k(5.0).num_trees(5).k_fold_cv(&table, &d.y, &Grid::new(), &folds).unwrap();
+    let in_grid = options.k_fold_cv(&table, &d.y, &Grid::new().k([2.0, 5.0]).num_trees([5, 10]), &folds).unwrap();
     assert_eq!(in_grid.column(2), set.column(0));
     assert_eq!(in_grid.column(1), one.column(0));
     let classes = Response::classes(&d.labels()).unwrap();
-    let p = options.cross_validate(&table, classes.clone(), &Grid::new(), &folds).unwrap();
+    let p = options.k_fold_cv(&table, classes.clone(), &Grid::new(), &folds).unwrap();
     assert!(p.as_slice().iter().all(|p| (0.0..=1.0).contains(p)));
-    assert!(message(options.cross_validate(&table, &d.y, &grid, &Folds::Random(1))).contains("num_folds"));
-    assert!(message(options.cross_validate(&table, &d.y, &grid, &Folds::Given(vec![0, 1]))).contains("fold"));
-    let below = Folds::Given((0..N).map(|i| (i % 4) as i32 - 1).collect());
-    assert!(message(options.cross_validate(&table, &d.y, &grid, &below)).contains("from 0"));
+    assert!(message(options.k_fold_cv(&table, &d.y, &grid, &Folds::KFolds(1))).contains("num_folds"));
+    assert!(message(options.k_fold_cv(&table, &d.y, &grid, &Folds::FoldsVec(vec![0, 1]))).contains("fold"));
+    let below = Folds::FoldsVec((0..N).map(|i| (i % 4) as i32 - 1).collect());
+    assert!(message(options.k_fold_cv(&table, &d.y, &grid, &below)).contains("from 0"));
 
-    let test = options.permutation_test(&table, &d.y, &["x1"], 19).unwrap();
+    let test = options.cov_importance_test(&table, &d.y, &["x1"], 19, None).unwrap();
     assert!((test.p_value - 0.05).abs() < 1e-12 && test.fit > 0.9 && test.permuted_fits.len() == 19, "{test:?}");
-    let all = options.permutation_test(&table, classes, &[], 19).unwrap();
+    let all = options.cov_importance_test(&table, classes, &[], 19, None).unwrap();
     assert!((all.p_value - 0.05).abs() < 1e-12 && all.fit < 0.2, "{all:?}");
-    assert!(message(options.permutation_test(&table, &d.y, &["x9"], 19)).contains("x9"));
+    assert!(message(options.cov_importance_test(&table, &d.y, &["x9"], 19, None)).contains("x9"));
 
     let selection = Selection { num_replicates: 2, num_permutations: 19, num_trees: 10, alpha: 0.05 };
-    let selected = options.select_variables(&table, &d.y, selection).unwrap();
+    let selected = options.var_selection_by_permute(&table, &d.y, selection).unwrap();
     assert_eq!(selected.features, ["x1", "x2", "group_a", "group_b", "group_c"]);
     assert!((selected.inclusion.iter().sum::<f64>() - 1.0).abs() < 1e-9);
     assert!(selected.names(&selected.local).contains(&"x1") && !selected.names(&selected.global_max).contains(&"x2"), "{selected:?}");
-    let orders = options.clone().factor_orders(3).select_variables(&table, &d.y, selection).unwrap();
-    assert_eq!(orders.features, options.clone().factor_orders(3).fit(&table, &d.y).unwrap().feature_names());
+    let orders = options.clone().factor_orders(3).var_selection_by_permute(&table, &d.y, selection).unwrap();
+    assert_eq!(orders.features, options.clone().factor_orders(3).bart_machine(&table, &d.y).unwrap().feature_names());
 }
 
 #[test]
@@ -295,19 +332,19 @@ fn wrong_arguments() {
         (small().num_trees(usize::MAX), "num_trees is too large"),
         (small().sig_sq_est(f64::NAN), "sig_sq_est"),
     ] {
-        let m = message(o.fit(&table, &d.y));
+        let m = message(o.bart_machine(&table, &d.y));
         assert!(m.contains(name), "{m}");
     }
-    assert!(message(small().fit(&table, &d.y[1..])).contains("119 rows"));
+    assert!(message(small().bart_machine(&table, &d.y[1..])).contains("119 rows"));
     let mut y = d.y.clone();
     y[3] = f64::NAN;
-    assert!(message(small().fit(&table, &y)).contains("missing"));
-    assert!(message(small().fit(&Table::new(), &[0.0; 0])).contains("rows"));
+    assert!(message(small().bart_machine(&table, &y)).contains("missing"));
+    assert!(message(small().bart_machine(&Table::new(), &[0.0; 0])).contains("rows"));
     assert!(message(d.table().numbers("x1", &d.x1)).contains("two columns"));
     assert!(message(d.table().numbers("x3", vec![1.0])).contains("1 rows"));
     assert!(message(Table::new().factor_codes("g", vec![0, 3], &["a", "b"])).contains("beyond"));
     assert!(message(Table::new().factor_codes("g", vec![0, 1], &["a", "a"])).contains("twice"));
-    assert!(message(small().fit(&Table::new().numbers("a\0b", &d.x1).unwrap(), &d.y)).contains("zero byte"));
+    assert!(message(small().bart_machine(&Table::new().numbers("a\0b", &d.x1).unwrap(), &d.y)).contains("zero byte"));
     assert!(Error::Interrupted.to_string().contains("interrupted"));
 }
 
@@ -321,34 +358,34 @@ fn progress_stops_and_panics() {
             shares.push(share);
             ControlFlow::Continue(())
         })
-        .fit(&table, &d.y)
+        .bart_machine(&table, &d.y)
         .unwrap();
     assert!(!shares.is_empty() && shares.iter().all(|s| (0.0..=1.0).contains(s)));
-    assert!(with.to_bytes().unwrap() == options.fit(&table, &d.y).unwrap().to_bytes().unwrap());
+    assert!(with.to_bytes().unwrap() == options.bart_machine(&table, &d.y).unwrap().to_bytes().unwrap());
 
-    let stopped = options.progress(|_| ControlFlow::Break(())).fit(&table, &d.y);
+    let stopped = options.progress(|_| ControlFlow::Break(())).bart_machine(&table, &d.y);
     assert!(matches!(stopped, Err(Error::Interrupted)));
     let mut calls = 0;
     let mut run = options.progress(|_| {
         calls += 1;
         ControlFlow::Break(())
     });
-    assert!(matches!(run.cross_validate(&table, &d.y, &Grid::new(), &Folds::Random(3)), Err(Error::Interrupted)));
-    assert!(matches!(run.permutation_test(&table, &d.y, &[], 5), Err(Error::Interrupted)));
-    assert!(matches!(run.select_variables(&table, &d.y, Selection::default()), Err(Error::Interrupted)));
+    assert!(matches!(run.k_fold_cv(&table, &d.y, &Grid::new(), &Folds::KFolds(3)), Err(Error::Interrupted)));
+    assert!(matches!(run.cov_importance_test(&table, &d.y, &[], 5, None), Err(Error::Interrupted)));
+    assert!(matches!(run.var_selection_by_permute(&table, &d.y, Selection::default()), Err(Error::Interrupted)));
     drop(run);
     assert_eq!(calls, 3);
 
-    let panicked = std::panic::catch_unwind(|| options.progress(|_| panic!("in the progress function")).fit(&d.table(), &d.y));
+    let panicked = std::panic::catch_unwind(|| options.progress(|_| panic!("in the progress function")).bart_machine(&d.table(), &d.y));
     assert_eq!(panicked.unwrap_err().downcast_ref::<&str>(), Some(&"in the progress function"));
-    assert!(options.fit(&table, &d.y).is_ok(), "the engine works after a panic");
+    assert!(options.bart_machine(&table, &d.y).is_ok(), "the engine works after a panic");
 }
 
 #[test]
 fn stopping_from_another_thread() {
     let d = Data::new();
     let table = d.table();
-    let model = small().fit(&table, &d.y).unwrap();
+    let model = small().bart_machine(&table, &d.y).unwrap();
     let stop = Stop::new();
     let start = Instant::now();
     std::thread::scope(|s| {
@@ -357,7 +394,7 @@ fn stopping_from_another_thread() {
             stop.request();
         });
         let long = small().num_samples(1_000_000);
-        assert!(matches!(stop.run(|| long.fit(&table, &d.y)), Err(Error::Interrupted)));
+        assert!(matches!(stop.run(|| long.bart_machine(&table, &d.y)), Err(Error::Interrupted)));
     });
     assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
     // the flag stays raised, also for predictions, but only inside of run()
@@ -379,7 +416,7 @@ fn threads_share_a_model() {
     is_send_and_sync::<(Model, Table, Options, Stop, Error)>();
     let d = Data::new();
     let table = d.table();
-    let model = small().fit(&table, &d.y).unwrap();
+    let model = small().bart_machine(&table, &d.y).unwrap();
     let expected = model.predict(&table).unwrap();
     std::thread::scope(|s| {
         for t in 0..4 {
@@ -389,8 +426,8 @@ fn threads_share_a_model() {
                     assert_eq!(&model.predict(table).unwrap(), expected);
                     // each thread reads its own error
                     let name = format!("no such column {t}");
-                    assert!(message(small().interaction_constraints([[&name]]).fit(table, expected)).contains(&name));
-                    assert!(message(small().num_trees(0).fit(table, expected)).contains("num_trees"));
+                    assert!(message(small().interaction_constraints([[&name]]).bart_machine(table, expected)).contains(&name));
+                    assert!(message(small().num_trees(0).bart_machine(table, expected)).contains("num_trees"));
                 }
             });
         }
@@ -425,10 +462,10 @@ fn arrays() {
     let by_columns = Array2::from_shape_vec((N, 2).f(), columns).unwrap();
     let by_rows = Array2::from_shape_fn((N, 2), |(i, j)| by_columns[(i, j)]);
     let table = Table::new().numbers("x1", &d.x1).unwrap().numbers("x2", &d.x2).unwrap();
-    let expected = small().fit(&table, &d.y).unwrap().to_bytes().unwrap();
+    let expected = small().bart_machine(&table, &d.y).unwrap().to_bytes().unwrap();
     for array in [&by_columns, &by_rows] {
         let table = Table::from_array(&names, array).unwrap();
-        assert!(small().fit(&table, &d.y).unwrap().to_bytes().unwrap() == expected);
+        assert!(small().bart_machine(&table, &d.y).unwrap().to_bytes().unwrap() == expected);
     }
     assert!(Table::from_array(&["a"], &by_rows).is_err());
 }

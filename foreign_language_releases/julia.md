@@ -8,8 +8,8 @@ Part of [Releasing bartMachine for other languages](README.md), whose rules appl
 foreign_language_releases/ready_releases.sh --check julia
 ```
 
-The script builds nothing for Julia: the General registry takes `BartMachine` from the repository, and Yggdrasil builds `bartmachine_jll`. With
-`--check` it runs `Pkg.test()` in `julia/`. Until step 4 below that tests against the stand-in for the JLL in `julia/dev/`, which uses the library
+The script compiles nothing for Julia: the General registry takes `BartMachine` from the repository, and Yggdrasil builds `bartmachine_jll`. It
+leaves the recipe for Yggdrasil in `temp_install/julia/out/build_tarballs.jl`, with the hash of the commit that is checked out. With `--check` it runs `Pkg.test()` in `julia/`. Until step 4 below that tests against the stand-in for the JLL in `julia/dev/`, which uses the library
 in `julia/dev/lib/`; the script does not rebuild it, so run `julia julia/dev/build.jl` first for the tests to use the release commit's engine.
 The steps start directly.
 
@@ -18,10 +18,11 @@ The steps start directly.
 Two things are released, in this order: the binaries (`bartmachine_jll`, made by BinaryBuilder on Yggdrasil's servers) and then the package
 (`BartMachine`, in `julia/`), which depends on them.
 
-1. Put the hash of the released commit (pushed to GitHub) in `julia/yggdrasil/build_tarballs.jl` in place of the zeros, set `version` there to
-   the engine's version, and check the SHA-256 of the dqrng tarball if its version changed.
+1. Check out the released commit, pushed to GitHub, with a clean `git status`, and run `foreign_language_releases/ready_releases.sh julia`: it
+   writes the recipe with that commit's hash to `temp_install/julia/out/build_tarballs.jl`, and stops if `version` in
+   `julia/yggdrasil/build_tarballs.jl` is not the engine's. (The file in the repository keeps an older hash: a commit cannot hold its own.)
 2. Optional: try the recipe on your own Linux machine ("Trying the recipe locally" below).
-3. Fork <https://github.com/JuliaPackaging/Yggdrasil>, copy the recipe to `B/bartmachine/build_tarballs.jl` on a fresh branch (not the fork's
+3. Fork <https://github.com/JuliaPackaging/Yggdrasil>, copy the recipe of step 1 to `B/bartmachine/build_tarballs.jl` on a fresh branch (not the fork's
    default branch), and open a pull request titled `[bartmachine] New recipe, v2.3.0` (the engine's version, as `version` in the recipe; for
    later engine versions, a pull request that changes version and commit hash). Answer the reviewers until it is merged; `bartmachine_jll` is
    then registered in General by itself.

@@ -7,7 +7,7 @@ module BartMachine
 
   # A plot of this package: one of the figures of the R package, or several side by side. Ruby has no graphics of its own, so the engine draws them.
   #
-  #     figure = BartMachine::Plots.y_vs_yhat(model, x, y, intervals: :credible)
+  #     figure = BartMachine::Plots.plot_y_vs_yhat(model, x, y, intervals: :credible)
   #     figure.save("fit.png")
   #     figure.image            # a ChunkyPNG::Image if that gem is loaded, else a BartMachine::Image
   class Figure
@@ -85,27 +85,14 @@ module BartMachine
     end
   end
 
-  # The plots of the R package that show a model: each function gives a {Figure}. Those of the results of {BartMachine.var_importance},
-  # {BartMachine.interactions}, {BartMachine.rmse_by_num_trees}, {BartMachine.permutation_test} and {BartMachine.select_variables} are their `figure`.
+  # The plots of the R package that show a model: each function gives a {Figure}. Those of the results of {BartMachine.investigate_var_importance},
+  # {BartMachine.interaction_investigator}, {BartMachine.rmse_by_num_trees}, {BartMachine.cov_importance_test} and {BartMachine.var_selection_by_permute} are their `figure`, and that of the partial
+  # dependence is of {Model#pd_plot}.
   module Plots
-    # The quantiles at which R's pd_plot evaluates a feature
+    # The quantiles of a feature at which R's pd_plot evaluates it, for {Model#pd_plot}
     PD_QUANTILES = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95].freeze
 
     module_function
-
-    # Checks of the errors of a regression (R: check_assumption_error_normality and check_assumption_homoskedasticity): the normal QQ plot of the residuals at x, y, with the p-value of the
-    # Shapiro-Wilk test of normality, and the residuals against the fitted values, or with `against: :response` against y.
-    # @return [Figure]
-    def error_assumptions(model, x, y, against: :fitted, num_threads: nil)
-      regression!(model, "the check of the errors")
-      raise ArgumentError, "against must be :fitted or :response" unless %i[fitted response].include?(against.to_sym)
-
-      fitted = model.predict(x, num_threads: num_threads)
-      actual = y.to_a.map(&:to_f)
-      residuals = actual.zip(fitted).map { |a, f| a - f }.pack("d*")
-      at = against.to_sym == :fitted ? fitted : actual
-      Figure.new([Core.figure_residuals_qq(residuals), Core.figure_residuals_vs(at.pack("d*"), residuals, against.to_sym == :fitted)])
-    end
 
     CONVERGENCE = { sigsqs: :figure_sigsq_trace, mh_acceptance: :figure_acceptance, num_nodes: :figure_tree_num_nodes, tree_depths: :figure_tree_depths }.freeze
     private_constant :CONVERGENCE
@@ -114,7 +101,7 @@ module BartMachine
     # the numbers of nodes and the depths of the trees. A model that was loaded from a file has no record of its sampler: fit it again.
     # @param plots [Array<Symbol>] any of :sigsqs, :mh_acceptance, :num_nodes and :tree_depths
     # @return [Figure]
-    def convergence_diagnostics(model, plots = CONVERGENCE.keys)
+    def plot_convergence_diagnostics(model, plots = CONVERGENCE.keys)
       wanted = plots.map(&:to_sym)
       unknown = wanted - CONVERGENCE.keys
       raise ArgumentError, "there is no plot #{unknown.first}: they are #{CONVERGENCE.keys.join(", ")}" unless unknown.empty?
@@ -128,16 +115,20 @@ module BartMachine
     # The fitted against the actual values of a regression (R: plot_y_vs_yhat), with `intervals: :credible` or `:prediction` and whether each covers the
     # actual value. in_sample: whether x, y are the training data, for the title.
     # @return [Figure]
-    def y_vs_yhat(model, x, y, intervals: nil, conf_level: 0.95, in_sample: true, num_threads: nil)
+    def plot_y_vs_yhat(model, x, y, intervals: nil, conf_level: 0.95, in_sample: true, num_threads: nil)
       regression!(model, "the plot of y against its fit")
+      raise ArgumentError, "the plot of y against its fit is for regression models" if model.is_a?(ExtendedModel) && model.ordinal?
+
       kind = { nil => 0, credible: 1, prediction: 2 }.fetch(intervals&.to_sym) { raise ArgumentError, "intervals must be nil, :credible or :prediction" }
-      ends =
-        case kind
-        when 1 then model.credible_intervals(x, conf_level: conf_level, num_threads: num_threads)
-        when 2 then model.prediction_intervals(x, conf_level: conf_level, num_threads: num_threads)
-        else []
-        end
-      fitted = model.predict(x, num_threads: num_threads)
+      call = { conf_level: conf_level, num_threads: num_threads }
+      if model.is_a?(ExtendedModel) # its predictions hold everything
+        r = model.predict(x, **call)
+        fitted = r["mean"]
+        ends = [[], %w[lower upper], %w[prediction_lower prediction_upper]][kind].map { |name| r[name] }.transpose
+      else
+        fitted = model.predict(x, num_threads: num_threads)
+        ends = [-> { [] }, -> { model.calc_credible_intervals(x, **call) }, -> { model.calc_prediction_intervals(x, **call) }][kind].call
+      end
       Figure.new([Core.figure_y_vs_yhat(y.to_a.map(&:to_f).pack("d*"), fitted.pack("d*"), ends.map(&:first).pack("d*"), ends.map(&:last).pack("d*"), kind,
                                         conf_level.to_f, in_sample)])
     end
@@ -147,16 +138,6 @@ module BartMachine
     def sigsqs_histogram(model, conf_level: 0.95, sigma: false)
       regression!(model, "the histogram of sigma^2")
       Figure.new([Core.figure_sigsq_histogram(model.core, conf_level.to_f, sigma)])
-    end
-
-    # The partial dependence of the prediction on a feature (R: pd_plot): its average over the rows of x at each of the values, with a credible interval.
-    # R takes the quantiles {PD_QUANTILES} of the feature.
-    # @return [Figure]
-    def partial_dependence(model, x, feature, values, conf_level: 0.95, num_threads: nil)
-      draws = model.partial_dependence(x, feature, values, num_threads: num_threads)
-      name = feature.is_a?(Integer) ? model.features[feature] : feature.to_s
-      Figure.new([Core.figure_partial_dependence(values.map(&:to_f).pack("d*"), draws.transpose.flatten.pack("d*"), model.num_samples, conf_level.to_f,
-                                                 name.encode("UTF-8"), model.classification?)])
     end
 
     def regression!(model, what)

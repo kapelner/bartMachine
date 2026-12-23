@@ -125,7 +125,7 @@ the tags hold the libraries.
 ### What reviewers check
 
 Nobody reviews. Packagist requires a valid `composer.json` with a lowercase `vendor/name` and a description, both present, and refuses
-names that look like spam. What people judge on the page: the README, the license (`MIT`), `require` (`php >=8.1`, `ext-ffi`), and whether it
+names that look like spam. What people judge on the page: the README, the license (`MIT`, and those of the headers in `engine/`), `require` (`php >=8.1`, `ext-ffi`), and whether it
 installs. Say plainly on top of the README that FFI must be enabled and that web servers need preloading, or the first issue will be that.
 
 ### Announcing

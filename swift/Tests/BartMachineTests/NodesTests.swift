@@ -30,23 +30,23 @@ final class NodesTests: XCTestCase {
             let reference = try numbersOf(Reference.root.appendingPathComponent("nodes/\(name).txt"))
             let y = Reference.numbers(r.raw["y"]!)
             assertSame(reference, "ols_residuals", try Bart.olsResiduals(r.data, y))
-            assertSame(reference, "model_matrix", try Bart.modelMatrix(r.data).values)
+            assertSame(reference, "model_matrix", try Bart.dummifyData(r.data).values)
             var options = r.options
             options.keepLeafYAvg = true
             let n = r.data.rowCount
-            let model = try BartModel.fit(r.data, r.response, options: options, run: RunOptions(threads: 1))
+            let model = try Bart.bartMachine(r.data, r.response, options: options, run: RunOptions(threads: 1))
             let g = model.numDraws, m = model.numTrees
             var first = DataTable()
             try first.append("x1", numbers: Array(Reference.numbers(r.raw["x1"]!).prefix(k)))
             try first.append("x2", numbers: Array(Reference.numbers(r.raw["x2"]!).prefix(k)))
             try first.append("group", factor: r.raw["group"]!.prefix(k).map { $0.isEmpty ? nil : $0 })
-            let weights = try model.projectionWeights(training: r.data, newData: first, threads: 1)
+            let weights = try model.getProjectionWeights(training: r.data, newData: first, threads: 1)
             assertSame(reference, "projection_weights", weights.values)
-            let all = try model.projectionWeights(training: r.data, threads: 3)
+            let all = try model.getProjectionWeights(training: r.data, threads: 3)
             for i in 0..<n {
                 for s in 0..<k { XCTAssertEqual(weights[s, i], all[s, i]) }
             }
-            let same = try model.sameLeaf(training: r.data, newData: first)
+            let same = try model.nodePredictionTrainingDataIndices(training: r.data, newData: first)
             var counts = [Double](repeating: 0, count: k * g * m), firstTwo = [Double](repeating: 0, count: k * 2 * m * n)
             let leaf = try model.leaves(r.data), leafStar = try model.leaves(first)
             XCTAssertGreaterThanOrEqual(leaf.min() ?? -1, 0, "a leaf below 0, the root")
@@ -67,24 +67,24 @@ final class NodesTests: XCTestCase {
             assertSame(reference, "same_leaf_counts", counts)
             assertSame(reference, "same_leaf_samples_1_2", firstTwo)
             for sample in [0, 39] {
-                let nodes = try model.nodeTable(training: r.data, draw: sample)
+                let nodes = try model.extractRawNodeData(training: r.data, g: sample)
                 XCTAssertEqual(nodes.count, 13)
                 // the base: the first tree is 0, its root node 0 at depth 0 (as the reference, from 0 like Swift)
                 XCTAssertEqual([try nodes.vector("tree")[0], try nodes.vector("node")[0], try nodes.vector("depth")[0]], [0, 0, 0])
                 for column in nodes.arrays { assertSame(reference, "nodes_\(sample + 1).\(column.name)", column.values) }
-                let without = try model.nodeTable(training: nil, draw: sample)
+                let without = try model.extractRawNodeData(training: nil, g: sample)
                 XCTAssertTrue(try without.vector("num_records").allSatisfy(\.isNaN))
                 XCTAssertEqual(try nodes.vector("leaf_value").map(\.bitPattern), try without.vector("leaf_value").map(\.bitPattern))
             }
-            XCTAssertThrowsError(try model.nodeTable(training: first, draw: 0))
-            XCTAssertThrowsError(try model.nodeTable(training: r.data, draw: g))
+            XCTAssertThrowsError(try model.extractRawNodeData(training: first, g: 0))
+            XCTAssertThrowsError(try model.extractRawNodeData(training: r.data, g: g))
             let loaded = try BartModel(serialized: try model.serialized())
-            assertSame(reference, "nodes_40.num_records", try loaded.nodeTable(training: r.data, draw: 39).vector("num_records"))
-            assertSame(reference, "projection_weights", try loaded.projectionWeights(training: r.data, newData: first, threads: 2).values)
+            assertSame(reference, "nodes_40.num_records", try loaded.extractRawNodeData(training: r.data, g: 39).vector("num_records"))
+            assertSame(reference, "projection_weights", try loaded.getProjectionWeights(training: r.data, newData: first, threads: 2).values)
             if reference["permutation.fit"] != nil {
                 assertSame(reference, "permutation.stop_after", [Double(try Bart.permutationStopAfter(0.2, numPermutations: 19))])
                 for threads in [1, 3] {
-                    let test = try Bart.permutationTest(r.data, r.response, options: options, columns: ["x2"], numPermutations: 19, stopAlpha: 0.2,
+                    let test = try Bart.covImportanceTest(r.data, r.response, options: options, covariates: ["x2"], numPermutations: 19, stopAlpha: 0.2,
                                                         run: RunOptions(threads: threads))
                     assertSame(reference, "permutation.fit", [test.fit])
                     assertSame(reference, "permutation.permuted_fits", test.permutedFits)
@@ -140,10 +140,10 @@ final class ConvergenceTests: XCTestCase {
         for kind in ["regression", "classification"] {
             let r = try Reference(kind)
             let model = try r.fit(threads: 1)
-            try check(r, "fit", try model.convergenceDiagnostics(training: r.data, threads: 2))
+            try check(r, "fit", try model.bartMachineConvergenceDiagnostics(training: r.data, threads: 2))
             if kind == "regression" {
                 // R's rows 5, 1, 60, 22, 37, from 0
-                let rows = try model.convergenceDiagnostics(training: r.data, rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2,
+                let rows = try model.bartMachineConvergenceDiagnostics(training: r.data, rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2,
                                                             gewekeFrac2: 0.4, gewekeZThreshold: 1, maxRowsShown: 1, threads: 1)
                 try check(r, "rows", rows)
                 // the base: the first f(x) entry is row 4 (R's 5), the rows checked include row 0 (R's 1), the chains used for f(x) start at 0
@@ -157,14 +157,14 @@ final class ConvergenceTests: XCTestCase {
                 uneven.numChains = 3
                 uneven.thin = 2
                 uneven.dispersedStarts = true
-                let three = try BartModel.fit(r.data, r.response, options: uneven, run: RunOptions(threads: 2))
-                try check(r, "uneven", try three.convergenceDiagnostics(training: r.data, numRows: 7, threads: 1))
+                let three = try Bart.bartMachine(r.data, r.response, options: uneven, run: RunOptions(threads: 2))
+                try check(r, "uneven", try three.bartMachineConvergenceDiagnostics(training: r.data, numRows: 7, threads: 1))
             }
             // a row beyond the data (60 rows: 0 to 59) or before it
-            XCTAssertThrowsError(try model.convergenceDiagnostics(training: r.data, rows: [60], threads: 1))
-            XCTAssertThrowsError(try model.convergenceDiagnostics(training: r.data, rows: [-1], threads: 1))
+            XCTAssertThrowsError(try model.bartMachineConvergenceDiagnostics(training: r.data, rows: [60], threads: 1))
+            XCTAssertThrowsError(try model.bartMachineConvergenceDiagnostics(training: r.data, rows: [-1], threads: 1))
             let loaded = try BartModel(contentsOf: r.directory.appendingPathComponent("model.bart"))
-            try check(r, "loaded", try loaded.convergenceDiagnostics())
+            try check(r, "loaded", try loaded.bartMachineConvergenceDiagnostics())
         }
     }
 }

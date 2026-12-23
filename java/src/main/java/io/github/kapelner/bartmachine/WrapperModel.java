@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -22,9 +23,9 @@ import java.util.function.Function;
  * {@code bart_machine_recurrent()} and {@code bart_machine_hurdle()}: one class for the five {@linkplain ModelKind kinds}, whose methods for another
  * kind throw {@link IllegalArgumentException} with the engine's message. It can be used by several threads at once.
  *
- * <p>Results are {@link Results}: named arrays, with R's names. {@link #summary()} is what R's {@code print()} and {@code $estimates} show,
+ * <p>Results are {@link Results}: named arrays, with R's names. {@link #summaryValues()} is what R's {@code print()} and {@code $estimates} show,
  * {@link #fitResults()} what only fitting gives (none after loading). The model is saved as version 3 of the model file, which R's
- * {@code bart_machine_load()} reads, and {@link Bart#load(Path)} reads any file. {@link #close()} frees its memory, as for {@link BartModel}.
+ * {@code bart_machine_load()} reads, and {@link Bart#bartMachineLoad(Path)} reads any file. {@link #close()} frees its memory, as for {@link BartModel}.
  */
 public final class WrapperModel implements SavedModel {
     private static final Cleaner CLEANER = Cleaner.create();
@@ -145,19 +146,8 @@ public final class WrapperModel implements SavedModel {
         return new WrapperModel(model[0]);
     }
 
-    /**
-     * Causal effects of a binary treatment on a response (R's {@code bart_machine_causal()}): BART models of the outcome and, by default, of the
-     * propensity score; the conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
-     *
-     * @param covariates the covariates
-     * @param treatment 0 or 1 per row
-     * @param y the response
-     * @param options the settings of the fits; classification is not one of them
-     * @param wrapperOptions the settings of the model
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static WrapperModel fitCausal(DataTable covariates, double[] treatment, double[] y, BartOptions options, WrapperOptions wrapperOptions,
+    /** {@link Bart#bartMachineCausal}. */
+    static WrapperModel fitCausal(DataTable covariates, double[] treatment, double[] y, BartOptions options, WrapperOptions wrapperOptions,
             RunOptions run) {
         if (treatment.length != y.length) {
             throw new IllegalArgumentException("the treatment has " + treatment.length + " values, the response " + y.length);
@@ -168,46 +158,26 @@ public final class WrapperModel implements SavedModel {
                         run.numThreads(), stub, MemorySegment.NULL, out));
     }
 
-    /**
-     * Survival (R's {@code bart_machine_survival()}): a discrete-time BART model of the hazard on a grid of times.
-     *
-     * @param covariates the covariates
-     * @param time the positive time of every row
-     * @param event 1 for an event, 0 for censoring, per row
-     * @param options the settings of the fit; classification is not one of them
-     * @param wrapperOptions the settings of the model, such as the number of points of the grid
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static WrapperModel fitSurvival(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
+    /** {@link Bart#bartMachineSurvival}. */
+    static WrapperModel fitSurvival(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
             RunOptions run) {
         for (int e : event) {
             if (e != 0 && e != 1) {
-                throw new IllegalArgumentException("the events of survival are 0 (censored) or 1; use fitCompetingRisks() for more types");
+                throw new IllegalArgumentException("the events of survival are 0 (censored) or 1; use bartMachineCompetingRisks() for more types");
             }
         }
         return fitEvents(covariates, time, event, options, wrapperOptions, run);
     }
 
-    /**
-     * Competing risks (R's {@code bart_machine_competing_risks()}): a discrete-time BART model of the cause-specific hazards on a grid of times.
-     *
-     * @param covariates the covariates
-     * @param time the positive time of every row
-     * @param event the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
-     * @param options the settings of the fits; classification is not one of them
-     * @param wrapperOptions the settings of the model, such as the number of points of the grid
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static WrapperModel fitCompetingRisks(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
+    /** {@link Bart#bartMachineCompetingRisks}. */
+    static WrapperModel fitCompetingRisks(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
             RunOptions run) {
         int max = 0;
         for (int e : event) {
             max = Math.max(max, e);
         }
         if (max < 2) {
-            throw new IllegalArgumentException("competing risks need at least two types of event (codes 1, 2, ...); use fitSurvival() for one");
+            throw new IllegalArgumentException("competing risks need at least two types of event (codes 1, 2, ...); use bartMachineSurvival() for one");
         }
         return fitEvents(covariates, time, event, options, wrapperOptions, run);
     }
@@ -222,18 +192,8 @@ public final class WrapperModel implements SavedModel {
                         run.numThreads(), stub, MemorySegment.NULL, out));
     }
 
-    /**
-     * Recurrent events (R's {@code bart_machine_recurrent()}): a BART model of the intensity of events given the history of each subject.
-     *
-     * @param covariates the covariates, a row per subject
-     * @param eventTimes the times of the events of every subject, increasing and not after its end time; an empty array for none
-     * @param endTime the end of the observation of every subject
-     * @param options the settings of the fit; classification is not one of them
-     * @param wrapperOptions the settings of the model, such as the number of points of the grid
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static WrapperModel fitRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options,
+    /** {@link Bart#bartMachineRecurrent}. */
+    static WrapperModel fitRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options,
             WrapperOptions wrapperOptions, RunOptions run) {
         if (eventTimes.length != endTime.length) {
             throw new IllegalArgumentException("there are " + eventTimes.length + " histories and " + endTime.length + " end times");
@@ -243,18 +203,8 @@ public final class WrapperModel implements SavedModel {
                         flat(eventTimes, arena), arena.allocateFrom(JAVA_DOUBLE, endTime), o, w, run.numThreads(), stub, MemorySegment.NULL, out));
     }
 
-    /**
-     * A hurdle model (R's {@code bart_machine_hurdle()}) of a response that is zero or positive: a BART model of whether it is zero and one of
-     * its positive values.
-     *
-     * @param covariates the covariates
-     * @param y the response, not negative, with zeros and at least 5 positive values
-     * @param options the settings of the fits; classification is not one of them
-     * @param wrapperOptions the settings of the model
-     * @param run the number of threads and the progress function
-     * @return the model
-     */
-    public static WrapperModel fitHurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+    /** {@link Bart#bartMachineHurdle}. */
+    static WrapperModel fitHurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
         return fit(covariates, y.length, options, wrapperOptions, run, List.of(), (table, o, w, stub, out, arena) ->
                 (int) Native.FIT_HURDLE.invokeExact(table, arena.allocateFrom(JAVA_DOUBLE, y), o, w, run.numThreads(), stub, MemorySegment.NULL,
                         out));
@@ -286,18 +236,6 @@ public final class WrapperModel implements SavedModel {
     }
 
     /**
-     * Reads a model built on the fits that this or any other package of bartMachine's engine saved, or R's {@code bart_machine_save()}.
-     * {@link Bart#load(Path)} reads any kind.
-     *
-     * @param file the file
-     * @return the model
-     * @throws IOException if the file cannot be read
-     */
-    public static WrapperModel load(Path file) throws IOException {
-        return fromBytes(Files.readAllBytes(file));
-    }
-
-    /**
      * Reads a model from the bytes that {@link #toBytes()} gives.
      *
      * @param bytes the content of a file of a model
@@ -321,12 +259,12 @@ public final class WrapperModel implements SavedModel {
      * @throws IOException if the file cannot be written
      */
     @Override
-    public void save(Path file) throws IOException {
+    public void bartMachineSave(Path file) throws IOException {
         Files.write(file, toBytes());
     }
 
     /**
-     * The content of the file that {@link #save(Path)} writes.
+     * The content of the file that {@link #bartMachineSave(Path)} writes.
      *
      * @return the bytes
      */
@@ -428,17 +366,17 @@ public final class WrapperModel implements SavedModel {
      *
      * @return the results
      */
-    public Results summary() {
+    public Results summaryValues() {
         return results((model, out, arena) -> (int) Native.WRAPPER_SUMMARY.invokeExact(model, out));
     }
 
     /**
-     * The text R's {@code print()} shows for the model (and {@code summary()} for a causal one), line for line. {@link #summary()} gives the numbers
+     * The text R's {@code print()} shows for the model (and {@code summaryValues()} for a causal one), line for line. {@link #summaryValues()} gives the numbers
      * and {@link #toString()} one line.
      *
      * @return the text, ending in a newline
      */
-    public String summaryText() {
+    public String summary() {
         return use(model -> Native.text((buffer, size) -> (int) Native.WRAPPER_SUMMARY_TEXT.invokeExact(model, buffer, size)));
     }
 
@@ -455,21 +393,65 @@ public final class WrapperModel implements SavedModel {
     }
 
     /**
+     * R's {@code tidy()} of a causal model: the average effects ATE, ATT and ATC with their credible intervals.
+     *
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @return the three effects
+     */
+    public List<AverageEffect> tidy(double confLevel) {
+        requireCausal();
+        return AverageEffect.of(summaryValues(), confLevel);
+    }
+
+    /**
+     * R's {@code augment()} of a causal model: the columns that it adds to the covariates, a value per training row, by R's names without the dot:
+     * {@code treatment}, {@code fitted} (the mean under the treatment that the unit had), {@code mu_0}, {@code mu_1}, {@code cate}, {@code cate_sd},
+     * {@code cate_lower}, {@code cate_upper}, {@code flagged} (1 without overlap). Only for a model that was fitted in this program.
+     *
+     * @param treatment the treatment that the model was fitted to, which it does not keep
+     * @return the columns
+     */
+    public Map<String, double[]> augment(double[] treatment) {
+        requireCausal();
+        return AverageEffect.augment(fitResults(), treatment);
+    }
+
+    private void requireCausal() {
+        if (kind() != ModelKind.CAUSAL) {
+            throw new IllegalArgumentException("only a causal model has average effects; this one is of kind " + kind().label());
+        }
+    }
+
+    /**
      * Causal effects at new rows: {@code cate_draws} (rows x draws), {@code cate_mean}, {@code cate_sd}, {@code cate_lower}, {@code cate_upper},
      * {@code mu_0}, {@code mu_1}, {@code sd_0}, {@code sd_1}.
      *
      * @param covariates new rows
-     * @param propensityScores their propensity scores if the model was given scores, else null
+     * @param newPropensity their propensity scores if the model was given scores, else null
      * @param confLevel the probability of the intervals, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results causalEffects(DataTable covariates, double[] propensityScores, double confLevel, int numThreads) {
+    public Results predictCausal(DataTable covariates, double[] newPropensity, double confLevel, int numThreads) {
         int threads = threads(numThreads);
         return results(covariates, (model, table, out, arena) -> {
-            MemorySegment scores = propensityScores == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, propensityScores);
+            MemorySegment scores = newPropensity == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, newPropensity);
             return (int) Native.WRAPPER_CAUSAL_EFFECTS.invokeExact(model, table, scores, confLevel, threads, out);
         });
+    }
+
+    /**
+     * {@link #predictCausal(DataTable, double[], double, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param newPropensity their propensity scores if the model was given scores, else null
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results predictCausal(DataTable covariates, double[] newPropensity, double confLevel, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return predictCausal(covariates, newPropensity, confLevel, run.numThreads());
     }
 
     /**
@@ -478,37 +460,67 @@ public final class WrapperModel implements SavedModel {
      * {@code survival_mean} (times x rows), ..., {@code rmst_mean}, ... (names in {@code bart.h}).
      *
      * @param covariates new rows
-     * @param horizon the end of the RMST, or NaN for the last time of the grid
+     * @param rmstHorizon the end of the RMST, or NaN for the last time of the grid
      * @param confLevel the probability of the intervals, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results eventCurves(DataTable covariates, double horizon, double confLevel, int numThreads) {
+    public Results predictSurvival(DataTable covariates, double rmstHorizon, double confLevel, int numThreads) {
         return results(covariates, (model, table, out, arena) ->
-                (int) Native.WRAPPER_EVENT_CURVES.invokeExact(model, table, horizon, confLevel, threads(numThreads), out));
+                (int) Native.WRAPPER_EVENT_CURVES.invokeExact(model, table, rmstHorizon, confLevel, threads(numThreads), out));
+    }
+
+    /**
+     * {@link #predictSurvival(DataTable, double, double, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param rmstHorizon the end of the RMST, or NaN for the last time of the grid
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results predictSurvival(DataTable covariates, double rmstHorizon, double confLevel, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return predictSurvival(covariates, rmstHorizon, confLevel, run.numThreads());
     }
 
     /**
      * Survival and competing risks: the ratio of the average hazards of an event over two sets of rows at every time of the grid, and of their sums
      * (last): {@code mean}, {@code median}, {@code lower}, {@code upper} (R's {@code bart_machine_hazard_ratio()}).
      *
-     * @param rows1 the rows of the numerator
-     * @param rows0 the rows of the denominator
+     * @param newData1 the rows of the numerator
+     * @param newData0 the rows of the denominator
      * @param event the type of event, from 1
      * @param confLevel the probability of the intervals, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results hazardRatio(DataTable rows1, DataTable rows0, int event, double confLevel, int numThreads) {
+    public Results bartMachineHazardRatio(DataTable newData1, DataTable newData0, int event, double confLevel, int numThreads) {
         return use(model -> {
             Results[] result = new Results[1];
-            rows1.use((first, arena1) -> rows0.use((second, arena) -> {
+            newData1.use((first, arena1) -> newData0.use((second, arena) -> {
                 MemorySegment out = arena.allocate(ADDRESS);
                 Native.call(() -> (int) Native.WRAPPER_HAZARD_RATIO.invokeExact(model, first, second, event, confLevel, threads(numThreads), out));
                 result[0] = Results.take(out.get(ADDRESS, 0));
             }));
             return result[0];
         });
+    }
+
+    /**
+     * {@link #bartMachineHazardRatio(DataTable, DataTable, int, double, int)}, with R's warning if asked for.
+     *
+     * @param newData1 the rows of the numerator
+     * @param newData0 the rows of the denominator
+     * @param event the type of event, from 1
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results bartMachineHazardRatio(DataTable newData1, DataTable newData0, int event, double confLevel, RunOptions run) {
+        warnOfNewData(newData1, run);
+        warnOfNewData(newData0, run);
+        return bartMachineHazardRatio(newData1, newData0, event, confLevel, run.numThreads());
     }
 
     /**
@@ -524,12 +536,27 @@ public final class WrapperModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results recurrent(DataTable covariates, double[][] eventTimes, double[] endTime, double confLevel, int numThreads) {
+    public Results predictRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, double confLevel, int numThreads) {
         if (eventTimes.length != covariates.rows() || endTime.length != covariates.rows()) {
             throw new IllegalArgumentException("there must be a history and an end time per row of the covariates");
         }
         return results(covariates, (model, table, out, arena) -> (int) Native.WRAPPER_RECURRENT.invokeExact(model, table, offsets(eventTimes, arena),
                 flat(eventTimes, arena), arena.allocateFrom(JAVA_DOUBLE, endTime), confLevel, threads(numThreads), out)).shifted(-1, "record_time");
+    }
+
+    /**
+     * {@link #predictRecurrent(DataTable, double[][], double[], double, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param eventTimes the times of the events of every subject, as for fitting
+     * @param endTime the end of the observation of every subject
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results predictRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, double confLevel, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return predictRecurrent(covariates, eventTimes, endTime, confLevel, run.numThreads());
     }
 
     /**
@@ -544,13 +571,28 @@ public final class WrapperModel implements SavedModel {
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results hurdle(DataTable covariates, double confLevel, Integer seed, boolean keepDraws, int numThreads) {
+    public Results predictHurdle(DataTable covariates, double confLevel, Integer seed, boolean keepDraws, int numThreads) {
         int threads = threads(numThreads);
         int keep = keepDraws ? 1 : 0;
         return results(covariates, (model, table, out, arena) -> {
             MemorySegment given = seed == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, seed);
             return (int) Native.WRAPPER_HURDLE.invokeExact(model, table, confLevel, given, keep, threads, out);
         });
+    }
+
+    /**
+     * {@link #predictHurdle(DataTable, double, Integer, boolean, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param seed the seed of the predictive draws, or null for the model's
+     * @param keepDraws whether to return the draws
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results predictHurdle(DataTable covariates, double confLevel, Integer seed, boolean keepDraws, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return predictHurdle(covariates, confLevel, seed, keepDraws, run.numThreads());
     }
 
     /** Frees the model's memory, after the calls that still use it. Closing it again does nothing. */
@@ -604,6 +646,16 @@ public final class WrapperModel implements SavedModel {
             });
             return result[0];
         });
+    }
+
+    private void warnOfNewData(DataTable covariates, RunOptions run) {
+        if (run.verbose()) {
+            use(model -> {
+                covariates.use((table, arena) ->
+                        Native.warning((buffer, size) -> (int) Native.WRAPPER_NEW_DATA_WARNING.invokeExact(model, table, buffer, size)));
+                return null;
+            });
+        }
     }
 
     private static int threads(int numThreads) {

@@ -206,7 +206,7 @@ end
 """
     plot_y_vs_yhat(y, y_hat; intervals = nothing, kind = :credible, conf_level = 0.95, in_sample = true)
 
-Fitted against actual values, as R's `plot_y_vs_yhat()`. `intervals` is what [`credible_intervals`](@ref) or [`prediction_intervals`](@ref) returned
+Fitted against actual values, as R's `plot_y_vs_yhat()`. `intervals` is what [`calc_credible_intervals`](@ref) or [`calc_prediction_intervals`](@ref) returned
 (then `kind = :prediction`) with this `conf_level`. `in_sample` says in the title whether the rows are those of the training data.
 """
 function plot_y_vs_yhat(y, y_hat; intervals = nothing, kind::Symbol = :credible, conf_level::Real = 0.95, in_sample::Bool = true)
@@ -225,14 +225,24 @@ end
 of_model(name::Symbol, model::BartModel) =
     GC.@preserve model Figure(out -> ccall(sym(name), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), handle(model), out))
 
-"sigma^2 by iteration, with the burn-in (regression), as in R's `plot_convergence_diagnostics()`. Not for a model from a file, which has no record of the sampler."
-plot_sigsqs(model::BartModel) = of_model(:bart_plot_sigsqs, model)
-"The share of the trees whose proposal was accepted, by iteration and chain. Not for a model from a file."
-plot_acceptance(model::BartModel) = of_model(:bart_plot_acceptance, model)
-"The numbers of nodes of the trees by draw."
-plot_tree_num_nodes(model::BartModel) = of_model(:bart_plot_tree_num_nodes, model)
-"The depths of the trees by draw."
-plot_tree_depths(model::BartModel) = of_model(:bart_plot_tree_depths, model)
+const CONVERGENCE_PLOTS = (sigsqs = :bart_plot_sigsqs, mh_acceptance = :bart_plot_acceptance, num_nodes = :bart_plot_tree_num_nodes, tree_depths = :bart_plot_tree_depths)
+
+"""
+    plot_convergence_diagnostics(model; plots = [:sigsqs, :mh_acceptance, :num_nodes, :tree_depths])
+
+R's `plot_convergence_diagnostics()`, as `(; sigsqs, mh_acceptance, num_nodes, tree_depths)`, a [`Figure`](@ref) each: sigma^2 by iteration, with the burn-in
+(`nothing` for a classification, which has none), the share of the trees whose proposal was accepted, by iteration and chain, and the numbers of nodes and
+the depths of the trees by draw. `plots`: which to make; the others are `nothing`. A model from a file has no record of its sampler, which the first two
+need: an `ArgumentError` unless `plots` leaves them out.
+"""
+function plot_convergence_diagnostics(model::BartModel; plots = keys(CONVERGENCE_PLOTS))
+    wanted = plots isa Union{Symbol, AbstractString} ? [Symbol(plots)] : Symbol.(collect(plots))
+    for name in wanted
+        haskey(CONVERGENCE_PLOTS, name) || throw(ArgumentError("there is no plot $name: they are $(join(keys(CONVERGENCE_PLOTS), ", "))"))
+    end
+    make(name) = name in wanted && !(name === :sigsqs && is_classification(model)) ? of_model(CONVERGENCE_PLOTS[name], model) : nothing
+    return map(make, NamedTuple{keys(CONVERGENCE_PLOTS)}(keys(CONVERGENCE_PLOTS)))
+end
 
 """
     plot_sigsq_histogram(model; conf_level = 0.95, sigma = false)
@@ -244,43 +254,57 @@ plot_sigsq_histogram(model::BartModel; conf_level::Real = 0.95, sigma::Bool = fa
 end
 
 """
-    plot_var_importance(inclusion; num_plot = length(inclusion.features))
+    plot_var_importance(inclusion; num_var_plot = length(inclusion.features))
 
-The mean shares of the splits of the `num_plot` most used features, with error bars if there are several models. `inclusion` is the result of
-[`replicate_inclusion`](@ref). As R's `investigate_var_importance()`.
+The mean shares of the splits of the `num_var_plot` most used features, with error bars if there are several models. `inclusion` is the result of
+[`investigate_var_importance`](@ref) of data or of a model of three or more classes. As R's `investigate_var_importance()`.
 """
-function plot_var_importance(inclusion; num_plot::Integer = length(inclusion.features))
+function plot_var_importance(inclusion; num_var_plot::Integer = length(inclusion.features))
+    if haskey(inclusion, :by_forest)  # of a multiclass model
+        names, means = String.(inclusion.features), doubles(inclusion.mean)
+        return Figure() do out
+            ccall(sym(:bart_plot_multiclass_var_importance), Int32, (Ptr{Cstring}, Ptr{Float64}, Int32, Int32, Ref{Ptr{Cvoid}}),
+                names, means, length(names), num_var_plot, out)
+        end
+    end
     features, mean, sd = String.(inclusion.features), doubles(inclusion.mean), doubles(inclusion.sd)
     return Figure() do out
         ccall(sym(:bart_plot_var_importance), Int32, (Ptr{Cstring}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
-            features, mean, sd, length(features), size(inclusion.shares, 1), num_plot, out)
+            features, mean, sd, length(features), size(inclusion.shares, 1), num_var_plot, out)
     end
 end
 
 """
-    plot_interactions(interactions; num_plot = 20)
+    plot_interactions(interactions; num_var_plot = 20)
 
-The `num_plot` pairs of features that interact most. `interactions` is the result of [`replicate_interactions`](@ref). As R's `interaction_investigator()`.
+The `num_var_plot` pairs of features that interact most. `interactions` is the result of [`interaction_investigator`](@ref). As R's `interaction_investigator()`.
 """
-function plot_interactions(interactions; num_plot::Integer = 20)
+function plot_interactions(interactions; num_var_plot::Integer = 20)
     features, mean, sd = String.(interactions.features), doubles(interactions.mean), doubles(interactions.sd)
     return Figure() do out
         ccall(sym(:bart_plot_interactions), Int32, (Ptr{Cstring}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
-            features, mean, sd, length(features), interactions.num_replicates, num_plot, out)
+            features, mean, sd, length(features), interactions.num_replicates, num_var_plot, out)
     end
 end
 
-"""
-    plot_partial_dependence(values, averages, feature; conf_level = 0.95, classification = false)
-
-Partial dependence, as R's `pd_plot()`: `averages` is what [`partial_dependence`](@ref) returned for `feature` at `values`.
-"""
-function plot_partial_dependence(values, averages::AbstractMatrix, feature; conf_level::Real = 0.95, classification::Bool = false)
+# The figure of pd_plot(), of its averages
+function partial_dependence_figure(values, averages::AbstractMatrix, feature; conf_level::Real = 0.95, classification::Bool = false)
     values, draws = doubles(values), convert(Matrix{Float64}, averages)
     length(values) == size(draws, 1) || throw(ArgumentError("there must be a row of averages per value"))
     return Figure() do out
         ccall(sym(:bart_plot_partial_dependence), Int32, (Ptr{Float64}, Int32, Ptr{Float64}, Int32, Float64, Cstring, Int32, Ref{Ptr{Cvoid}}),
             values, length(values), draws, size(draws, 2), conf_level, String(feature), classification, out)
+    end
+end
+
+# The same for three or more classes, a panel per class
+function partial_dependence_figure(values, averages::AbstractArray{<:Real, 3}, feature; classes, conf_level::Real = 0.95)
+    values, draws, labels = doubles(values), convert(Array{Float64, 3}, averages), String.(classes)
+    size(draws, 1) == length(values) && size(draws, 3) == length(labels) || throw(ArgumentError("averages must be values × draws × classes"))
+    return Figure() do out
+        ccall(sym(:bart_plot_multiclass_partial_dependence), Int32,
+            (Ptr{Float64}, Int32, Ptr{Float64}, Int32, Ptr{Cstring}, Int32, Float64, Cstring, Ref{Ptr{Cvoid}}),
+            values, length(values), draws, size(draws, 2), labels, length(labels), conf_level, String(feature), out)
     end
 end
 
@@ -301,11 +325,22 @@ end
 """
     plot_permutation_test(test; num_rows, classification = false, title = "bartMachine omnibus test for covariate importance")
 
-The fits of the permuted models and that of the model itself: `test` is what [`permutation_test`](@ref) returned for data with `num_rows` rows. As
-the plot of R's `cov_importance_test()`.
+The fits of the permuted models and that of the model itself: `test` is what [`cov_importance_test`](@ref) returned for data with `num_rows` rows. As
+the plot of R's `cov_importance_test()`. The result for three or more classes needs no `num_rows`, and its title names the columns by default.
 """
-function plot_permutation_test(test; num_rows::Integer, classification::Bool = false, title = "bartMachine omnibus test for covariate importance")
+function plot_permutation_test(test; num_rows::Union{Integer, Nothing} = nothing, classification::Bool = false, title = nothing)
     fits = doubles(test.permuted_fits)
+    if haskey(test, :multiclass)
+        about = isempty(test.columns) ? "bartMachine omnibus test for covariate importance" :
+            "bartMachine test for importance of covariate(s): " * join(test.columns, ", ")
+        of_classes = String(something(title, about * " (multiclass)"))
+        return Figure() do out
+            ccall(sym(:bart_plot_multiclass_permutation_test), Int32, (Float64, Ptr{Float64}, Int32, Float64, Cstring, Ref{Ptr{Cvoid}}),
+                test.fit, fits, length(fits), test.p_value, of_classes, out)
+        end
+    end
+    num_rows === nothing && throw(ArgumentError("num_rows, the number of rows of the data, is needed"))
+    title = something(title, "bartMachine omnibus test for covariate importance")
     return Figure() do out
         ccall(sym(:bart_plot_permutation_test), Int32, (Float64, Ptr{Float64}, Int32, Float64, Int32, Int32, Cstring, Ref{Ptr{Cvoid}}),
             test.fit, fits, length(fits), test.p_value, classification, num_rows, String(title), out)
@@ -313,12 +348,12 @@ function plot_permutation_test(test; num_rows::Integer, classification::Bool = f
 end
 
 """
-    plot_variable_selection(selected; num_plot = length(selected.features))
+    plot_variable_selection(selected; num_var_plot = length(selected.features))
 
-The local and the global procedures of a variable selection, in two panels, for the `num_plot` most used features: `selected` is what
-[`select_variables`](@ref) returned. As the plot of R's `var_selection_by_permute()`.
+The local and the global procedures of a variable selection, in two panels, for the `num_var_plot` most used features: `selected` is what
+[`var_selection_by_permute`](@ref) returned. As the plot of R's `var_selection_by_permute()`.
 """
-function plot_variable_selection(selected; num_plot::Integer = length(selected.features))
+function plot_variable_selection(selected; num_var_plot::Integer = length(selected.features))
     features, inclusion, chosen = String.(selected.features), doubles(selected.inclusion), convert(Matrix{Int32}, selected.chosen)
     local_cutoffs, global_se_cutoffs = doubles(selected.local_cutoffs), doubles(selected.global_se_cutoffs)
     size(chosen) == (length(features), 3) && length(inclusion) == length(local_cutoffs) == length(global_se_cutoffs) == length(features) ||
@@ -326,6 +361,6 @@ function plot_variable_selection(selected; num_plot::Integer = length(selected.f
     return Figure() do out
         ccall(sym(:bart_plot_variable_selection), Int32,
             (Ptr{Cstring}, Int32, Ptr{Float64}, Ptr{Int32}, Ptr{Float64}, Float64, Ptr{Float64}, Int32, Ref{Ptr{Cvoid}}),
-            features, length(features), inclusion, chosen, local_cutoffs, selected.global_max_cutoff, global_se_cutoffs, num_plot, out)
+            features, length(features), inclusion, chosen, local_cutoffs, selected.global_max_cutoff, global_se_cutoffs, num_var_plot, out)
     end
 end

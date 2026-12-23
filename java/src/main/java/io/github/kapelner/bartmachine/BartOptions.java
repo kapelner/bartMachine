@@ -62,6 +62,28 @@ public final class BartOptions {
         return new Builder(values, null, List.of());
     }
 
+    /** The defaults of a causal forest. */
+    static BartOptions ofBcf() {
+        MemorySegment values = Arena.ofAuto().allocate(Native.OPTIONS);
+        try (Arena arena = Arena.ofConfined()) {
+            BcfOptions.defaults(values, arena.allocate(Native.BCF_OPTIONS));
+        }
+        return new Builder(values, null, List.of()).build();
+    }
+
+    /** Puts the best setting of a cross-validation (the first of its table) into a bart_options. */
+    static void setBest(MemorySegment o, Results stats, boolean regression) {
+        o.set(JAVA_INT, at("num_trees"), (int) stats.get("num_trees")[0]);
+        o.set(JAVA_DOUBLE, at("k"), stats.get("k")[0]);
+        o.set(JAVA_DOUBLE, at("alpha"), stats.get("alpha")[0]);
+        double cuts = stats.get("num_cuts")[0];
+        o.set(JAVA_INT, at("num_cuts"), Double.isNaN(cuts) ? 0 : (int) cuts);
+        if (regression) {
+            o.set(JAVA_DOUBLE, at("nu"), stats.get("nu")[0]);
+            o.set(JAVA_DOUBLE, at("q"), stats.get("q")[0]);
+        }
+    }
+
     /**
      * Starts from these settings.
      *
@@ -295,7 +317,7 @@ public final class BartOptions {
     }
 
     /**
-     * Whether the kept trees also hold the average response of the training rows in every leaf, for {@link BartModel#nodeTable}'s {@code y_avg}
+     * Whether the kept trees also hold the average response of the training rows in every leaf, for {@link BartModel#extractRawNodeData}'s {@code y_avg}
      * and posterior moments. It changes no draw, and the model file never holds them.
      *
      * @return yes or no
@@ -573,7 +595,7 @@ public final class BartOptions {
         }
 
         /**
-         * Whether the kept trees also hold the average response of the training rows in every leaf ({@link BartModel#nodeTable}). It changes no
+         * Whether the kept trees also hold the average response of the training rows in every leaf ({@link BartModel#extractRawNodeData}). It changes no
          * draw; off by default.
          *
          * @param keepLeafYAvg yes or no

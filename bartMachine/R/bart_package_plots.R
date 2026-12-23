@@ -7,10 +7,19 @@
 #' their normal quantile plot: the Shapiro-Wilk test of normality (on up to 5000 evenly spaced residuals, as \proglang{R}'s
 #' \code{shapiro.test} allows) and the one-sample \eqn{t}-test of mean zero that \code{\link{summary.bartMachine}} prints.
 #'
+#' @details
+#' The assumption is about the noise, not about the response: a skewed or bimodal response can have normal noise. With many rows the test also
+#' rejects departures too small to matter, so look at the plot too.
+#'
+#' A small \eqn{p}-value does not say which remedy helps. Two to try are \code{heteroskedastic = TRUE}, since noise whose variance changes also
+#' looks non-normal, and, for a positive, right-skewed response, a model of \code{log(y)}. The section "If the variance is not constant" of
+#' \code{\link{check_assumption_homoskedasticity}} says when each helps, how to compare them and how to return to the scale of \code{y}. A
+#' model that predicts better can still fail this test, so choose by out-of-sample performance and not by the \eqn{p}-value.
+#'
 #' @param bart_machine A regression model of class ``bartMachine'' that has its training data.
 #' @param plot If \code{TRUE}, draws the normal quantile plot (with the Shapiro-Wilk \eqn{p}-value in its title) on the active device.
 #'
-#' @return Invisibly, a data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
+#' @return A data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
 #'   \code{statistic}, \code{p_value} and \code{n}, with the attribute \code{"plot"}, the quantile plot (a \pkg{ggplot2} object).
 #'
 #' @seealso \code{\link{check_assumption_homoskedasticity}}, \code{\link{check_assumption_independence}}, \code{\link{plot_convergence_diagnostics}}
@@ -43,7 +52,7 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 	out = data.frame(test = c("shapiro_wilk", "t_test_mean_zero"), statistic = c(unname(shapiro$statistic), unname(centered$statistic)),
 		p_value = c(shapiro$p.value, centered$p.value), n = c(length(sample_es), length(es)), stringsAsFactors = FALSE)
 	attr(out, "plot") = qq_plot
-	invisible(out)
+	out
 }
 
 ##private: the normal quantile plot of the residuals, with the Shapiro-Wilk p-value in its title. The dashed reference line passes through
@@ -69,13 +78,13 @@ residual_qq_plot = function(es, normal_p_val){
 }
 
 ##private: the residuals against the fitted values ("yhats") or the actual values ("ys")
-residual_plot = function(bart_machine, hetero_plot){
-	es = bart_machine$residuals
+residual_plot = function(y, fitted, hetero_plot){
+	es = y - fitted
 	if (hetero_plot == "yhats"){
-		hetero_df = data.frame(x = bart_machine$y_hat, residual = es)
+		hetero_df = data.frame(x = fitted, residual = es)
 		x_label = "Fitted Values"
 	} else {
-		hetero_df = data.frame(x = bart_machine$y, residual = es)
+		hetero_df = data.frame(x = y, residual = es)
 		x_label = "Actual Values"
 	}
 	ggplot2::ggplot(hetero_df, ggplot2::aes(x = x, y = residual)) +

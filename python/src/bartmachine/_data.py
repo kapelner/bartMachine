@@ -150,6 +150,26 @@ def new_table(x: Any, columns: Sequence[tuple[str, list[str] | None]]) -> tuple[
     return _checked([column(name, np.ascontiguousarray(m[:, j]), levels is not None) for j, (name, levels) in enumerate(columns)])
 
 
+def given_table(x: Any, columns: Sequence[tuple[str, list[str] | None]]) -> tuple[Table, int] | None:
+    """All columns of new data, also those the model does not have; None for a matrix, which can have no others. An extra column that is neither numbers
+    nor texts is passed on by its name only."""
+    named = _named_columns(x)
+    if named is None:
+        return None
+    expected = dict(columns)
+    table: Table = [column(name, values, expected[name] is not None) for name, values in named.items() if name in expected]
+    rows = len(table[0][1]) if table else 0
+    for name, values in named.items():
+        if name not in expected:
+            nothing: Column = (name, np.zeros(rows))
+            try:
+                extra = column(name, values)
+            except (TypeError, ValueError):
+                extra = nothing
+            table.append(extra if len(extra[1]) == rows else nothing)
+    return table, rows
+
+
 def response(y: Any, classification: bool | None, positive_class: Any) -> tuple[NDArray[np.float64], tuple[Any, Any] | None]:
     """The response as numbers and, for classification, the two labels, the second being the one whose probability is predicted."""
     pd = _pandas()

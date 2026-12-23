@@ -63,8 +63,11 @@ static int32_t whole(const std::string& name, double value) {
   return static_cast<int32_t>(value);
 }
 
-EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& names, bool classification) {
+EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& names, bool classification, const bart_options* defaults) {
   bart_options_default(&options_, sizeof options_);
+  if (defaults != nullptr) {
+    options_ = *defaults;
+  }
   bart_options& o = options_;
   o.classification = classification ? 1 : 0;
   const std::map<std::string, int32_t*> integers = {
@@ -150,14 +153,17 @@ std::string Fitted::kind() const {
   if (model != nullptr) {
     return classification() ? "classification" : "regression";
   }
-  return multiclass != nullptr ? "multiclass" : bart_kind_name(bart_wrapper_kind(wrapper.get()));
+  if (extended != nullptr) {
+    return bart_kind_name(bart_extended_kind(extended.get()));
+  }
+  return multiclass != nullptr ? "multiclass" : bart_kind_name(bcf != nullptr ? BART_KIND_BCF : bart_wrapper_kind(wrapper.get()));
 }
 
 std::vector<std::string> Fitted::features() const {
   std::vector<std::string> out;
-  if (model != nullptr) {
-    for (int j = 0; j < bart_num_features(model.get()); j++) {
-      out.emplace_back(bart_feature_name(model.get(), j));
+  if (trees() != nullptr) {
+    for (int j = 0; j < bart_num_features(trees()); j++) {
+      out.emplace_back(bart_feature_name(trees(), j));
     }
   } else if (multiclass != nullptr) {
     for (int j = 0; j < bart_multiclass_num_features(multiclass.get()); j++) {

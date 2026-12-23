@@ -45,7 +45,7 @@ func TestAveragesAreTheReduction(t *testing.T) {
 	}
 	opts := DefaultOptions()
 	opts.NumTrees, opts.NumBurnIn, opts.NumSamples, opts.NumChains, opts.Seed, opts.NumThreads = 10, 20, 50, 1, Seed(1), 1
-	r := must(InclusionOfReplicates(background, NewTable().Numbers("x", x).Numbers("z", z), Values(y), opts, 3, false))(t)
+	r := must(InvestigateVarImportance(background, NewTable().Numbers("x", x).Numbers("z", z), Values(y), opts, 3, opts.NumTrees, CountSplits))(t)
 	mean, _ := r.MeanSD()
 	if !slices.Equal(mean, must(Reduce(r.Shares, false, true, false))(t)) {
 		t.Errorf("the means of ReplicateInclusion are not the reduction: %v", mean)
@@ -96,10 +96,10 @@ func TestAveragePrediction(t *testing.T) {
 		o.NumTrees, o.NumBurnIn, o.NumSamples, o.NumChains, o.Seed, o.NumThreads = 10, 20, 50, 1, Seed(seed), 1
 		return o
 	}
-	a := must(Fit(background, table, Values(y), opts(1)))(t)
-	b := must(Fit(background, table, Values(y), opts(2)))(t)
+	a := must(BartMachine(background, table, Values(y), opts(1)))(t)
+	b := must(BartMachine(background, table, Values(y), opts(2)))(t)
 	pa, pb := must(a.Predict(background, table))(t), must(b.Predict(background, table))(t)
-	if !slices.Equal(must(AveragePrediction(background, []*Model{a, a}, table))(t), pa) {
+	if !slices.Equal(must(PredictBartMachineArr(background, []*Model{a, a}, table))(t), pa) {
 		t.Error("the average of [m, m] is not predict(m)")
 	}
 	// the engine's average (bart_summaries.cpp): the predictions added in the order of the models, from 0, divided once by their number
@@ -108,7 +108,7 @@ func TestAveragePrediction(t *testing.T) {
 		zero := 0.0
 		want[i] = (zero + pa[i] + pb[i]) / 2
 	}
-	if !slices.Equal(must(AveragePrediction(background, []*Model{a, b}, table))(t), want) {
+	if !slices.Equal(must(PredictBartMachineArr(background, []*Model{a, b}, table))(t), want) {
 		t.Error("the average of two models is not the engine's")
 	}
 	isInvalid := func(what string, err error) {
@@ -118,16 +118,16 @@ func TestAveragePrediction(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	other := must(Fit(background, NewTable().Numbers("x", x), Values(y), opts(1)))(t)
-	_, err := AveragePrediction(background, []*Model{a, other}, table)
+	other := must(BartMachine(background, NewTable().Numbers("x", x), Values(y), opts(1)))(t)
+	_, err := PredictBartMachineArr(background, []*Model{a, other}, table)
 	isInvalid("other columns", err)
-	classifier := must(Fit(background, table, Classes(labels), opts(1)))(t)
-	_, err = AveragePrediction(background, []*Model{a, classifier}, table)
+	classifier := must(BartMachine(background, table, Classes(labels), opts(1)))(t)
+	_, err = PredictBartMachineArr(background, []*Model{a, classifier}, table)
 	isInvalid("a classification beside a regression", err)
-	_, err = AveragePrediction(background, nil, table)
+	_, err = PredictBartMachineArr(background, nil, table)
 	isInvalid("no models", err)
 	b.Close()
-	if _, err := AveragePrediction(background, []*Model{a, b}, table); !errors.Is(err, ErrClosed) {
+	if _, err := PredictBartMachineArr(background, []*Model{a, b}, table); !errors.Is(err, ErrClosed) {
 		t.Errorf("a closed model: %v", err)
 	}
 }

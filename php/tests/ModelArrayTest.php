@@ -23,9 +23,9 @@ final class ModelArrayTest extends TestCase
         $expected = $r->column('array_predictions.csv', 'mean');
         $models = [$r->fit($numThreads), ...Bart::replicates($r->data, $r->response, $r->options, 2, $numThreads)];
         self::assertCount(3, $models);
-        self::assertSame($expected, Bart::averagePrediction($models, $r->data, $numThreads));
-        $array = Bart::modelArray($r->data, $r->response, $r->options, 3, $numThreads);
-        self::assertSame($expected, Bart::averagePrediction($array, $r->data, $numThreads));
+        self::assertSame($expected, Bart::predictBartMachineArr($models, $r->data, $numThreads));
+        $array = Bart::bartMachineArr($r->data, $r->response, $r->options, 3, $numThreads);
+        self::assertSame($expected, Bart::predictBartMachineArr($array, $r->data, $numThreads));
         self::assertTrue($models[2]->toBytes() === $array[2]->toBytes());
         $this->expectException(\InvalidArgumentException::class);
         Bart::replicates($r->data, $r->response, $r->options, 0);

@@ -114,6 +114,14 @@ Figure interactions(const std::vector<std::string>& features, const Interactions
 Figure partial_dependence(const std::vector<double>& values, const std::vector<double>& averages, int num_samples, double conf_level,
                           const std::string& feature, bool classification);
 
+// pd_plot() of a multiclass model: averages, values.size() x num_samples x classes, of Multiclass::partial_dependence; a panel per class, one above the other
+Figure multiclass_partial_dependence(const std::vector<double>& values, const std::vector<double>& averages, int num_samples,
+                                     const std::vector<std::string>& class_labels, double conf_level, const std::string& feature);
+// investigate_var_importance() of a multiclass model: mean of Multiclass::inclusion
+Figure multiclass_var_importance(const std::vector<std::string>& features, const std::vector<double>& mean, int num_plot);
+// cov_importance_test() of a multiclass model: the result of multiclass_permutation_test; title as for permutation_test
+Figure multiclass_permutation_test(const PermutationTest& test, const std::string& title);
+
 // rmse_by_num_trees(): rmses, num_replicates x tree_counts.size()
 Figure rmse_by_num_trees(const std::vector<int>& tree_counts, const std::vector<double>& rmses, int num_replicates, bool in_sample);
 

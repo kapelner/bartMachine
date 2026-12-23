@@ -855,7 +855,7 @@ jobs:
               Num = fun(<<>>) -> nil; (V) -> binary_to_float(V) end,
               X = [{x1, [Num(lists:nth(1, C)) || C <- Cols]}, {x2, [Num(lists:nth(2, C)) || C <- Cols]}, {group, [lists:nth(3, C) || C <- Cols]}],
               Want = [binary_to_float(hd(string:split(L, ","))) || L <- tl(string:split(string:trim(element(2, file:read_file(Ref ++ "/predictions.csv"))), "\n", all))],
-              {ok, M} = bartmachine:load(Ref ++ "/model.bart"),
+              {ok, M} = bartmachine:bart_machine_load(Ref ++ "/model.bart"),
               {ok, Got} = bartmachine:predict(M, X),
               Equal = Got =:= Want,
               io:format("equal: ~p, ~p rows~n", [Equal, length(Got)]),

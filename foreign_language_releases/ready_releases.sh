@@ -27,7 +27,8 @@
 #   erlang      the Hex tarball (rebar3 hex build; fetches the rebar3_hex plugin from hex.pm the first time)
 #   stata       the net-install folder (stata.toc, bartmachine.pkg and its files) and the SSC zip; --check also net-installs the folder
 #               into a scratch ado folder of Stata (STATA, or stata-mp/-se on PATH or in ~/stata) and checks the reference predictions
-#   julia       nothing: the General registry takes the package from the repository and Yggdrasil builds the binaries (julia.md)
+#   julia       build_tarballs.jl, the Yggdrasil recipe with the hash of the checked out commit (which must be the release commit, pushed);
+#               the General registry takes the package from the repository and Yggdrasil builds the binaries (julia.md)
 #
 # Every run starts over: each language's out/ folder is emptied, the engine is copied into the package again, libbart and the native
 # parts are recompiled (Python's and the Java engine's build folders are removed first; the other build tools rebuild what changed), and
@@ -181,7 +182,7 @@ matlab_() {
             rm -rf "$w"; mkdir -p "$w" && unzip -q "$T/matlab/out"/bartmachine-*-"$build".mltbx 'fsroot/*' -d "$w"
             BARTMACHINE_REFERENCE="$REPO/bindings/reference" "$SLOT" matlab -batch "warning('off', 'MATLAB:rmpath:DirNotFound'); \
                 rmpath('$REPO/matlab'); root = '$w/fsroot'; cd(root); addpath(root); $compile addpath(fullfile(root, 'tests')); \
-                where = which('bartmachine.fit'); assert(startsWith(where, root), 'bartmachine.fit is %s, not the toolbox''s', where); \
+                where = which('bartmachine.bartMachine'); assert(startsWith(where, root), 'bartmachine.bartMachine is %s, not the toolbox''s', where); \
                 exit(runTests() ~= 0)"
         done
         rm -rf "$w"
@@ -211,7 +212,7 @@ octave_() {  # the Octave package (pkg install) from the MATLAB sources: matlab/
             "pkg install $T/octave/out/bartmachine-$version.tar.gz" "pkg load bartmachine" \
             "addpath('$w/tests')" "exit(runTests() != 0)" > "$w/try.m"
         (cd "$w" && BARTMACHINE_REFERENCE="$REPO/bindings/reference" MKL_THREADING_LAYER=${MKL_THREADING_LAYER:-GNU} \
-            "$SLOT" octave-cli --no-gui --quiet try.m)
+            "$SLOT" octave-cli --norc --no-gui --quiet try.m)
         rm -rf "$w"
     fi
 }
@@ -346,7 +347,19 @@ stata_() {
     return 0
 }
 julia_() {
-    echo "nothing to build: the General registry takes BartMachine from the repository, and Yggdrasil builds bartmachine_jll (julia.md)"
+    # nothing to build: the General registry takes BartMachine from the repository, and Yggdrasil builds bartmachine_jll (julia.md) from this
+    # recipe. A commit cannot hold its own hash, so the released one is written into this copy, not into the file in the repository
+    fresh julia
+    local recipe=$T/julia/out/build_tarballs.jl hash version
+    hash=$(git -C "$REPO" rev-parse HEAD)
+    version=$(sed -n 's/^Version: *//p' "$REPO/bartMachine/DESCRIPTION")
+    sed -E "/kapelner\/bartMachine\.git/s/\"[0-9a-f]{40}\"/\"$hash\"/; /^# pull request: put the hash/d; s/ Before the\$//" \
+        "$REPO/julia/yggdrasil/build_tarballs.jl" > "$recipe"
+    grep -q "bartMachine.git\", \"$hash\"" "$recipe" || { echo "the commit could not be written into the recipe"; return 1; }
+    grep -qF "version = v\"$version\"" "$recipe" || { echo "the recipe's version is not the engine's, $version"; return 1; }
+    echo "the Yggdrasil recipe builds commit $hash"
+    [ -z "$(git -C "$REPO" status --short)" ] || echo "WARNING: uncommitted changes are not in that commit"
+    [ -n "$(git -C "$REPO" branch -r --contains "$hash")" ] || echo "WARNING: that commit is on no remote branch known here: push it first"
     if [ "$CHECK" = 1 ]; then
         # the tests use the stand-in for bartmachine_jll in julia/dev, compiled from this checkout's engine first
         rm -rf "$REPO/julia/dev/engine" "$REPO/julia/dev/build" "$REPO/julia/dev/lib"

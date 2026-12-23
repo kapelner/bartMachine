@@ -8,7 +8,7 @@ for k = 2
         points(end + 1) = struct('NumTrees', m, 'K', k); %#ok<AGROW>
     end
 end
-cv = bartmachine.crossValidate(X, y, points, 'NumFolds', 5, 'Seed', 1, 'NumChains', 4, 'PositiveClass', target);
+cv = bartmachine.kFoldCv(X, y, points, 'KFolds', 5, 'Seed', 1, 'NumChains', 4, 'PositiveClass', target);
 brier = zeros(1, numel(points));
 for j = 1:numel(points)
     e = bartmachine.classificationErrors(strcmp(y(:), target), cv.Predictions(:, j));   % by the engine, as R's
@@ -19,5 +19,5 @@ best = points(b);
 [~, order] = sort(brier);
 stats = [[points.K]', [points.NumTrees]', brier(:)];
 stats = stats(order, :);
-model = bartmachine.fit(X, y, 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, 'PositiveClass', target, 'NumThreads', 4);
+model = bartmachine.bartMachine(X, y, 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, 'PositiveClass', target, 'NumThreads', 4);
 end

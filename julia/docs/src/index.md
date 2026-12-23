@@ -9,10 +9,10 @@ same code as in R, and a model with a seed is the same, bit for bit, in every la
 ```julia
 using BartMachine
 
-model = fit(BartModel, X, y; seed = 1, num_chains = 4)    # X: a DataFrame, any table of Tables.jl, or a matrix
+model = bart_machine(X, y; seed = 1, num_chains = 4)    # X: a DataFrame, any table of Tables.jl, or a matrix
 predict(model, X_new)
-prediction_intervals(model, X_new)
-write("model.bart", model)                                 # read by R, Python, Rust, ... too
+calc_prediction_intervals(model, X_new)
+bart_machine_save(model, "model.bart")                     # read by R, Python, Rust, ... too
 ```
 
 ## Installing

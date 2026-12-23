@@ -34,10 +34,10 @@ foreach kind in causal survival competing_risks hurdle {
         python: h.stata_options("wrappers")
     }
     log using "summary_fit_`kind'.txt", text replace name(summary)
-    bartmachine_``kind'_cmd' ``kind'_roles' x1 x2 g, `bm_test_options' threads(1) nolog
+    bart_machine_``kind'_cmd' ``kind'_roles' x1 x2 g, `bm_test_options' threads(1) nolog
     log close summary
     python: h.summary_in_log("summary_fit_`kind'.txt", "wrappers/summary_`kind'_fit.txt")
-    bartmachine_save using "`kind'.bart", replace
+    bart_machine_save using "`kind'.bart", replace
     python: h.same_bytes("`kind'.bart", "wrappers/`kind'.bart")
     predict p in 1/10, ``kind'_stat' level(95)
     python: h.equal_to_lines("p", "wrappers/`kind'_predictions.txt", "``kind'_line'", 10)
@@ -45,7 +45,7 @@ foreach kind in causal survival competing_risks hurdle {
     python: h.equal_to_lines("lo", "wrappers/`kind'_predictions.txt", "``kind'_lower'", 10)
     * saved and used again: the same predictions
     log using "summary_loaded_`kind'.txt", text replace name(summary)
-    bartmachine_use using "`kind'.bart", name(again)
+    bart_machine_load using "`kind'.bart", name(again)
     log close summary
     python: h.summary_in_log("summary_loaded_`kind'.txt", "wrappers/summary_`kind'_loaded.txt")
     predict p2 in 1/10, ``kind'_stat' level(95)

@@ -23,7 +23,8 @@ public sealed record NamedArray(string Name, long[] Dims, double[] Values)
 }
 
 /// <summary>
-/// Named arrays of numbers, the results of a <see cref="WrapperModel"/>, of <see cref="BartModel.NodeTable"/> and of <see cref="BartModel.ConvergenceDiagnostics"/>, copied from the engine once, in its order. The names are R's where R has them; every name
+/// Named arrays of numbers, the results of a <see cref="WrapperModel"/>, of <see cref="BartModel.ExtractRawNodeData"/>, of
+/// <see cref="BartModel.BartMachineConvergenceDiagnostics"/> and of <see cref="Bart.BartMachineClassesCV"/>, copied from the engine once, in its order. The names are R's where R has them; every name
 /// and its meaning is listed in bindings/c/bart.h at bart_wrapper_summary() and the functions after it.
 /// </summary>
 public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>
@@ -56,6 +57,45 @@ public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>
             Native.bart_results_free(results);
         }
     }
+
+    /// <summary>Copies the engine's results after a use of them, and frees them whatever happens in it.</summary>
+    internal static NamedArrays After(nint results, Action use)
+    {
+        try
+        {
+            use();
+        }
+        catch
+        {
+            Native.bart_results_free(results);
+            throw;
+        }
+        return new NamedArrays(results);
+    }
+
+    private NamedArrays()
+    {
+    }
+
+    /// <summary>The arrays under other names, without those for which name gives null.</summary>
+    internal NamedArrays Renamed(Func<string, string?> name)
+    {
+        var renamed = new NamedArrays();
+        foreach (NamedArray a in Values)
+        {
+            if (name(a.Name) is string to)
+            {
+                renamed.arrays[to] = a with { Name = to };
+                renamed.names.Add(to);
+            }
+        }
+        return renamed;
+    }
+
+    /// <summary>The numbers of an array of whole numbers.</summary>
+    internal int[] Integers(string name) => Array.ConvertAll(Vector(name), v => (int)v);
+
+    internal double[]? VectorOrNull(string name) => TryGetValue(name, out NamedArray? a) ? a.Values : null;
 
     /// <summary>Adds by to every number of the named arrays that are present (NaN stays NaN): the engine numbers some indexes from 1, as R does,
     /// and this package numbers every index from 0.</summary>

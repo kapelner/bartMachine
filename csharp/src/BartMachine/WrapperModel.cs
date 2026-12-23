@@ -34,24 +34,43 @@ public enum ModelKind
 
     /// <summary><see cref="MulticlassModel"/>: the multinomial probit with correlated utilities.</summary>
     MulticlassProbit = 22,
+
+    /// <summary><see cref="ExtendedModel"/> with covariates that enter linearly.</summary>
+    LinearPart = 30,
+
+    /// <summary><see cref="ExtendedModel"/> with random intercepts of groups.</summary>
+    RandomIntercepts = 31,
+
+    /// <summary><see cref="ExtendedModel"/> of an ordinal response.</summary>
+    Ordinal = 32,
+
+    /// <summary><see cref="ExtendedModel"/> whose noise depends on the predictors.</summary>
+    Heteroskedastic = 33,
+
+    /// <summary><see cref="BcfModel"/>: a Bayesian causal forest (R's bart_machine_bcf()).</summary>
+    Bcf = 34,
+
+    /// <summary><see cref="ExtendedModel"/> of censored responses.</summary>
+    Censored = 35,
 }
 
 /// <summary>
-/// A model that is saved in bartMachine's model file, which the packages of every language and R's bart_machine_load() read: a <see cref="BartModel"/> or a
-/// <see cref="WrapperModel"/>. <see cref="Bart.Load"/> returns the right one for a file.
+/// A model that is saved in bartMachine's model file, which the packages of every language and R's bart_machine_load() read: a <see cref="BartModel"/>, a
+/// <see cref="WrapperModel"/>, a <see cref="MulticlassModel"/>, an <see cref="ExtendedModel"/> or a <see cref="BcfModel"/>.
+/// <see cref="Bart.BartMachineLoad"/> returns the right one for a file.
 /// </summary>
 public interface ISavedModel : IDisposable
 {
     /// <summary>Which kind of model it is.</summary>
     ModelKind Kind { get; }
 
-    /// <summary>The content of the file that <see cref="Save"/> writes.</summary>
+    /// <summary>The content of the file that <see cref="BartMachineSave"/> writes.</summary>
     /// <returns>The bytes.</returns>
     byte[] ToBytes();
 
     /// <summary>Saves the model in a file.</summary>
     /// <param name="path">The file.</param>
-    void Save(string path);
+    void BartMachineSave(string path);
 }
 
 /// <summary>
@@ -60,8 +79,8 @@ public interface ISavedModel : IDisposable
 /// engine's message. Several threads can use it at once.
 /// </summary>
 /// <remarks>
-/// <para>Results are <see cref="NamedArrays"/>, with R's names. <see cref="Summary"/> is what R's print() and $estimates show, <see cref="FitResults"/> what only
-/// fitting gives (none after loading). The model is saved as version 3 of the model file, which R's bart_machine_load() reads; <see cref="Bart.Load"/> reads
+/// <para>Results are <see cref="NamedArrays"/>, with R's names. <see cref="SummaryValues"/> is what R's print() and $estimates show, <see cref="FitResults"/> what only
+/// fitting gives (none after loading). The model is saved as version 3 of the model file, which R's bart_machine_load() reads; <see cref="Bart.BartMachineLoad"/> reads
 /// any file.</para>
 /// <para><see cref="Dispose"/> frees its memory, as for <see cref="BartModel"/>. A number of threads of 0 means one per processor; a conf_level of null that
 /// of the model (<see cref="ConfLevel"/>).</para>
@@ -103,7 +122,7 @@ public sealed unsafe class WrapperModel : ISavedModel
         }
         TrainingColumns = columns;
         EventLevel = Native.Text(Native.bart_wrapper_event_level(model));
-        ConfLevel = Summary().Scalar("conf_level");
+        ConfLevel = SummaryValues().Scalar("conf_level");
     }
 
     /// <summary>Which kind of model it is: one of the kinds from <see cref="ModelKind.Causal"/> on.</summary>
@@ -165,21 +184,9 @@ public sealed unsafe class WrapperModel : ISavedModel
         return new WrapperModel(handle);
     }
 
-    /// <summary>
-    /// Causal effects of a binary treatment on a response (R's bart_machine_causal()): BART models of the outcome and, by default, of the propensity score; the
-    /// conditional effect of every row (CATE) and the average effects ATE, ATT and ATC.
-    /// </summary>
-    /// <param name="covariates">The covariates.</param>
-    /// <param name="treatment">0 or 1 per row.</param>
-    /// <param name="y">The response.</param>
-    /// <param name="options">The settings of the fits (classification is not one of them); null for the defaults.</param>
-    /// <param name="wrapperOptions">The settings of the model; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>The model.</returns>
-    public static WrapperModel FitCausal(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
-        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary><see cref="Bart.BartMachineCausal"/>.</summary>
+    internal static WrapperModel FitCausal(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         double[] z = treatment.ToArray(), response = y.ToArray();
         if (z.Length != response.Length)
@@ -196,42 +203,24 @@ public sealed unsafe class WrapperModel : ISavedModel
         });
     }
 
-    /// <summary>Survival (R's bart_machine_survival()): a discrete-time BART model of the hazard on a grid of times.</summary>
-    /// <param name="covariates">The covariates.</param>
-    /// <param name="time">The positive time of every row.</param>
-    /// <param name="events">1 for an event, 0 for censoring, per row.</param>
-    /// <param name="options">The settings of the fit; null for the defaults.</param>
-    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>The model.</returns>
-    public static WrapperModel FitSurvival(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
-        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary><see cref="Bart.BartMachineSurvival"/>.</summary>
+    internal static WrapperModel FitSurvival(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         if (events.Any(e => e is not (0 or 1)))
         {
-            throw new ArgumentException("the events of survival are 0 (censored) or 1; use FitCompetingRisks() for more types", nameof(events));
+            throw new ArgumentException("the events of survival are 0 (censored) or 1; use BartMachineCompetingRisks() for more types", nameof(events));
         }
         return FitEvents(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken);
     }
 
-    /// <summary>Competing risks (R's bart_machine_competing_risks()): a discrete-time BART model of the cause-specific hazards on a grid of times.</summary>
-    /// <param name="covariates">The covariates.</param>
-    /// <param name="time">The positive time of every row.</param>
-    /// <param name="events">The type of event, 1, 2, ..., or 0 for censoring, per row; at least two types.</param>
-    /// <param name="options">The settings of the fits; null for the defaults.</param>
-    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>The model.</returns>
-    public static WrapperModel FitCompetingRisks(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
-        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary><see cref="Bart.BartMachineCompetingRisks"/>.</summary>
+    internal static WrapperModel FitCompetingRisks(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         if (events.Count == 0 || events.Max() < 2)
         {
-            throw new ArgumentException("competing risks need at least two types of event (codes 1, 2, ...); use FitSurvival() for one", nameof(events));
+            throw new ArgumentException("competing risks need at least two types of event (codes 1, 2, ...); use BartMachineSurvival() for one", nameof(events));
         }
         return FitEvents(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken);
     }
@@ -255,19 +244,10 @@ public sealed unsafe class WrapperModel : ISavedModel
         });
     }
 
-    /// <summary>Recurrent events (R's bart_machine_recurrent()): a BART model of the intensity of events given the history of each subject.</summary>
-    /// <param name="covariates">The covariates, a row per subject.</param>
-    /// <param name="eventTimes">The times of the events of every subject, increasing and not after its end time; empty for none.</param>
-    /// <param name="endTime">The end of the observation of every subject.</param>
-    /// <param name="options">The settings of the fit; null for the defaults.</param>
-    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>The model.</returns>
-    public static WrapperModel FitRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
+    /// <summary><see cref="Bart.BartMachineRecurrent"/>.</summary>
+    internal static WrapperModel FitRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
         BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool verbose = false)
     {
         (int[] offsets, double[] flat) = Histories(eventTimes);
         double[] end = endTime.ToArray();
@@ -286,19 +266,9 @@ public sealed unsafe class WrapperModel : ISavedModel
             });
     }
 
-    /// <summary>
-    /// A hurdle model (R's bart_machine_hurdle()) of a response that is zero or positive: a BART model of whether it is zero and one of its positive values.
-    /// </summary>
-    /// <param name="covariates">The covariates.</param>
-    /// <param name="y">The response, not negative, with zeros and at least 5 positive values.</param>
-    /// <param name="options">The settings of the fits; null for the defaults.</param>
-    /// <param name="wrapperOptions">The settings of the model; null for the defaults.</param>
-    /// <param name="numThreads">The most threads the engine uses.</param>
-    /// <param name="progress">Is told the share of the work that is done.</param>
-    /// <param name="cancellationToken">Stops the call.</param>
-    /// <returns>The model.</returns>
-    public static WrapperModel FitHurdle(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null, WrapperOptions? wrapperOptions = null,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary><see cref="Bart.BartMachineHurdle"/>.</summary>
+    internal static WrapperModel FitHurdle(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null, WrapperOptions? wrapperOptions = null,
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
         double[] response = y.ToArray();
         return Fit(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, [], (table, o, w, p, user, result) =>
@@ -329,12 +299,6 @@ public sealed unsafe class WrapperModel : ISavedModel
         return (offsets, flat);
     }
 
-    /// <summary>Reads a model built on the fits that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved.
-    /// <see cref="Bart.Load"/> reads any kind.</summary>
-    /// <param name="path">The file.</param>
-    /// <returns>The model.</returns>
-    public static WrapperModel Load(string path) => FromBytes(File.ReadAllBytes(path));
-
     /// <summary>Reads a model from the bytes that <see cref="ToBytes"/> gives.</summary>
     /// <param name="bytes">The content of a model file.</param>
     /// <returns>The model.</returns>
@@ -351,9 +315,9 @@ public sealed unsafe class WrapperModel : ISavedModel
 
     /// <summary>Saves the model (version 3 of the model file), which the packages of every language and R read. The training data are not kept.</summary>
     /// <param name="path">The file.</param>
-    public void Save(string path) => File.WriteAllBytes(path, ToBytes());
+    public void BartMachineSave(string path) => File.WriteAllBytes(path, ToBytes());
 
-    /// <summary>The content of the file that <see cref="Save"/> writes.</summary>
+    /// <summary>The content of the file that <see cref="BartMachineSave"/> writes.</summary>
     /// <returns>The bytes.</returns>
     public byte[] ToBytes()
     {
@@ -378,10 +342,19 @@ public sealed unsafe class WrapperModel : ISavedModel
 
     private delegate int TableCall(Native.TableHandle table, nint* result);
 
-    private NamedArrays Take(BartData covariates, CancellationToken cancellationToken, TableCall call)
+    private void Warn(BartData covariates, bool verbose)
     {
         ArgumentNullException.ThrowIfNull(covariates);
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        if (verbose)
+        {
+            covariates.Use(table => Native.Warning(true, (buffer, size) => Native.bart_wrapper_new_data_warning(model, table, buffer, size)));
+        }
+    }
+
+    private NamedArrays Take(BartData covariates, bool verbose, CancellationToken cancellationToken, TableCall call)
+    {
+        Warn(covariates, verbose);
         nint result = 0;
         covariates.Use(table => new Native.Run(null, cancellationToken).Make(_ =>
         {
@@ -399,21 +372,14 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// the counts and the settings. Every kind has "conf_level".
     /// </summary>
     /// <returns>The results.</returns>
-    public NamedArrays Summary() => Take(result => Native.bart_wrapper_summary(model, result));
+    public NamedArrays SummaryValues() => Take(result => Native.bart_wrapper_summary(model, result));
 
-    /// <summary>The text R's <c>print()</c> shows for the model (and <c>summary()</c> for a causal one), line for line. <see cref="Summary"/> gives the
+    /// <summary>The text R's <c>print()</c> shows for the model (and <c>summary()</c> for a causal one), line for line. <see cref="SummaryValues"/> gives the
     /// numbers and <see cref="ToString"/> one line.</summary>
     /// <returns>The text, ending in a newline.</returns>
-    public string SummaryText()
+    public string Summary()
     {
-        nuint size = 0;
-        Native.Check(Native.bart_wrapper_summary_text(model, null, &size));
-        byte[] text = new byte[size];
-        fixed (byte* to = &MemoryMarshal.GetArrayDataReference(text))
-        {
-            Native.Check(Native.bart_wrapper_summary_text(model, to, &size));
-        }
-        return System.Text.Encoding.UTF8.GetString(text, 0, text.Length - 1);
+        return Native.TextOf((buffer, size) => Native.bart_wrapper_summary_text(model, buffer, size));
     }
 
     /// <summary>
@@ -424,18 +390,46 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <returns>The results.</returns>
     public NamedArrays FitResults() => Take(result => Native.bart_wrapper_fit_results(model, result));
 
+    /// <summary>R's tidy() of a causal model: the average effects ATE, ATT and ATC with their credible intervals.</summary>
+    /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
+    /// <returns>The three effects.</returns>
+    public IReadOnlyList<AverageEffect> Tidy(double? confLevel = null)
+    {
+        RequireCausal();
+        return AverageEffect.Of(SummaryValues(), confLevel ?? ConfLevel);
+    }
+
+    /// <summary>R's augment() of a causal model: what it adds to the covariates, a row per training row. Only for a model that was fitted in this program.</summary>
+    /// <param name="treatment">The treatment that the model was fitted to, which it does not keep.</param>
+    /// <returns>The rows.</returns>
+    public IReadOnlyList<UnitEffect> Augment(IReadOnlyList<double> treatment)
+    {
+        ArgumentNullException.ThrowIfNull(treatment);
+        RequireCausal();
+        return UnitEffect.Of(FitResults(), treatment);
+    }
+
+    private void RequireCausal()
+    {
+        if (Kind != ModelKind.Causal)
+        {
+            throw new ArgumentException($"only a causal model has average effects; this one is of kind {Bart.KindName(Kind)}");
+        }
+    }
+
     /// <summary>Causal effects at new rows: "cate_draws" (rows x draws), "cate_mean", "cate_sd", "cate_lower", "cate_upper", "mu_0", "mu_1", "sd_0", "sd_1".</summary>
     /// <param name="covariates">New rows.</param>
-    /// <param name="propensityScores">Their propensity scores if the model was given scores, else null.</param>
+    /// <param name="newPropensity">Their propensity scores if the model was given scores, else null.</param>
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
-    public NamedArrays CausalEffects(BartData covariates, IReadOnlyList<double>? propensityScores = null, double? confLevel = null, int numThreads = 0,
-        CancellationToken cancellationToken = default)
+    public NamedArrays PredictCausal(BartData covariates, IReadOnlyList<double>? newPropensity = null, double? confLevel = null, int numThreads = 0,
+        CancellationToken cancellationToken = default, bool verbose = false)
     {
-        double[]? scores = propensityScores?.ToArray();
-        return Take(covariates, cancellationToken, (table, result) =>
+        double[]? scores = newPropensity?.ToArray();
+        return Take(covariates, verbose, cancellationToken, (table, result) =>
         {
             fixed (double* s = scores)
             {
@@ -450,35 +444,37 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// (names in bart.h).
     /// </summary>
     /// <param name="covariates">New rows.</param>
-    /// <param name="horizon">The end of the RMST; null for the last time of the grid.</param>
+    /// <param name="rmstHorizon">The end of the RMST; null for the last time of the grid.</param>
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
-    public NamedArrays EventCurves(BartData covariates, double? horizon = null, double? confLevel = null, int numThreads = 0,
-        CancellationToken cancellationToken = default) =>
-        Take(covariates, cancellationToken, (table, result) =>
-            Native.bart_wrapper_event_curves(model, table, horizon ?? double.NaN, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
+    public NamedArrays PredictSurvival(BartData covariates, double? rmstHorizon = null, double? confLevel = null, int numThreads = 0,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        Take(covariates, verbose, cancellationToken, (table, result) =>
+            Native.bart_wrapper_event_curves(model, table, rmstHorizon ?? double.NaN, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
 
     /// <summary>
     /// Survival and competing risks: the ratio of the average hazards of an event over two sets of rows at every time of the grid, and of their sums (last):
     /// "mean", "median", "lower", "upper" (R's bart_machine_hazard_ratio()).
     /// </summary>
-    /// <param name="rows1">The rows of the numerator.</param>
-    /// <param name="rows0">The rows of the denominator.</param>
+    /// <param name="newData1">The rows of the numerator.</param>
+    /// <param name="newData0">The rows of the denominator.</param>
     /// <param name="eventType">The type of event, from 1.</param>
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
-    public NamedArrays HazardRatio(BartData rows1, BartData rows0, int eventType = 1, double? confLevel = null, int numThreads = 0,
-        CancellationToken cancellationToken = default)
+    public NamedArrays BartMachineHazardRatio(BartData newData1, BartData newData0, int eventType = 1, double? confLevel = null, int numThreads = 0,
+        CancellationToken cancellationToken = default, bool verbose = false)
     {
-        ArgumentNullException.ThrowIfNull(rows0);
-        return Take(rows1, cancellationToken, (first, result) =>
+        Warn(newData0, verbose);
+        return Take(newData1, verbose, cancellationToken, (first, result) =>
         {
             int status = 0;
-            rows0.Use(second => status = Native.bart_wrapper_hazard_ratio(model, first, second, eventType, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
+            newData0.Use(second => status = Native.bart_wrapper_hazard_ratio(model, first, second, eventType, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
             return status;
         });
     }
@@ -494,9 +490,10 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
-    public NamedArrays Recurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime, double? confLevel = null,
-        int numThreads = 0, CancellationToken cancellationToken = default)
+    public NamedArrays PredictRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime, double? confLevel = null,
+        int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(covariates);
         (int[] offsets, double[] flat) = Histories(eventTimes);
@@ -505,7 +502,7 @@ public sealed unsafe class WrapperModel : ISavedModel
         {
             throw new ArgumentException("there must be a history and an end time per row of the covariates");
         }
-        return Take(covariates, cancellationToken, (table, result) =>
+        return Take(covariates, verbose, cancellationToken, (table, result) =>
         {
             fixed (int* first = offsets)
             fixed (double* times = flat, ends = end)
@@ -525,10 +522,11 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="keepDraws">Whether to return the draws.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
-    public NamedArrays Hurdle(BartData covariates, double? confLevel = null, int? seed = null, bool keepDraws = false, int numThreads = 0,
-        CancellationToken cancellationToken = default) =>
-        Take(covariates, cancellationToken, (table, result) =>
+    public NamedArrays PredictHurdle(BartData covariates, double? confLevel = null, int? seed = null, bool keepDraws = false, int numThreads = 0,
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        Take(covariates, verbose, cancellationToken, (table, result) =>
         {
             int given = seed ?? 0;
             return Native.bart_wrapper_hurdle(model, table, confLevel ?? ConfLevel, seed == null ? null : &given, keepDraws ? 1 : 0, Bart.Threads(numThreads),

@@ -15,9 +15,8 @@
 # compilers R2023b knows (GCC 11 of Ubuntu 22.04, Visual Studio 2022 of windows-2022): the -latest ones have Ubuntu 26.04 and Visual Studio
 # 2026. If a runner is retired, raise the release here and in package_toolbox.m together.
 #
-# OPEN DECISION (changes/v2.3.0-lang-publish.md): File Exchange, linked to a repository, follows every release of that repository. If it is
-# linked to kapelner/bartMachine it would also see the releases of R and of every other language; a repository of the toolbox's own
-# (kapelner/bartmachine-matlab) would avoid that, and this workflow would then push the release there instead.
+# File Exchange is not linked to this repository, since it would follow the releases of R and of every other language too
+# (foreign_language_releases/matlab.md, "File Exchange without a link").
 name: release-matlab
 
 on:
@@ -191,7 +190,7 @@ jobs:
           command: |
             mltbx = dir(fullfile(getenv('GITHUB_WORKSPACE'), 'matlab', 'build', 'bartmachine-*-sources-only.mltbx'));
             matlab.addons.install(fullfile(mltbx(1).folder, mltbx(1).name));
-            root = fileparts(fileparts(which('bartmachine.fit')));
+            root = fileparts(fileparts(which('bartmachine.bartMachine')));
             assert(~startsWith(root, getenv('GITHUB_WORKSPACE')), 'bartmachine is found in the checkout (%s), not in the installed toolbox', root);
             disp(['installed in ' root]);
             cd(tempdir); cd(root); make;
@@ -247,7 +246,7 @@ jobs:
           command: |
             mltbx = dir(fullfile(getenv('GITHUB_WORKSPACE'), 'toolbox', '*.mltbx'));
             matlab.addons.install(fullfile(mltbx(1).folder, mltbx(1).name));
-            root = fileparts(fileparts(which('bartmachine.fit')));
+            root = fileparts(fileparts(which('bartmachine.bartMachine')));
             assert(~startsWith(root, getenv('GITHUB_WORKSPACE')), 'bartmachine is found in the checkout (%s), not in the installed toolbox', root);
             disp(['installed in ' root]);
             cd(tempdir);

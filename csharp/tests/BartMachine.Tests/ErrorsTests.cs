@@ -31,15 +31,16 @@ public class ErrorsTests
     {
         var r = new Reference("regression");
         var options = new BartOptions { NumTrees = 10, NumBurnIn = 50, NumSamples = 100, NumChains = 1, Seed = 1 };
-        CrossValidation cv = Bart.CrossValidate(r.Data, r.Response, options, new Grid { NumTrees = [10, 20] }, 3, 1);
+        CrossValidation cv = Bart.KFoldCv(r.Data, r.Response, options, new Grid { NumTrees = [10, 20] }, 3, 1);
         for (int g = 0; g < 2; g++)
         {
             double[] column = Enumerable.Range(0, r.Data.Rows).Select(i => cv.Predictions[i, g]).ToArray();
             Assert.Equal(Bart.RegressionErrors(r.Response.Values, column).Rmse, cv.Errors[g]);
         }
         var c = new Reference("classification");
-        CrossValidation ccv = Bart.CrossValidate(c.Data, c.Response, c.Options with { NumChains = 1 }, new Grid { NumTrees = [10] }, 3, 1);
+        CrossValidation ccv = Bart.KFoldCv(c.Data, c.Response, c.Options with { NumChains = 1 }, new Grid { NumTrees = [10] }, 3, 1);
         double[] probabilities = Enumerable.Range(0, c.Data.Rows).Select(i => ccv.Predictions[i, 0]).ToArray();
-        Assert.Equal(Bart.ClassificationErrors(c.Response.Values, probabilities).Misclassified, ccv.Errors[0]);
+        Assert.Equal(Bart.ClassificationErrors(c.Response.Values, probabilities).Brier, ccv.OosError[0]);
+        Assert.Equal(Bart.ClassificationErrors(c.Response.Values, probabilities).LogLoss, ccv.LogLoss![0]);
     }
 }

@@ -23,6 +23,7 @@ The R package draws its plots with ggplot2. The other languages draw the same fi
 | inclusion proportions | `investigate_var_importance()` | `bart_plot_var_importance` |
 | interactions | `interaction_investigator()` | `bart_plot_interactions` |
 | partial dependence | `pd_plot()` | `bart_plot_partial_dependence` |
+| the three of a multiclass model: partial dependence (a panel per class), inclusion proportions, permutation test | `pd_plot()`, `investigate_var_importance()`, `cov_importance_test()` | `bart_plot_multiclass_partial_dependence`, `bart_plot_multiclass_var_importance`, `bart_plot_multiclass_permutation_test` |
 | RMSE by number of trees | `rmse_by_num_trees()` | `bart_plot_rmse_by_num_trees` |
 | null distribution of a permutation test | `cov_importance_test()`, `linearity_test()` | `bart_plot_permutation_test` |
 | local and global selection procedures (two panels) | `var_selection_by_permute()` | `bart_plot_variable_selection` |
@@ -39,7 +40,7 @@ The convergence plots need the record of the sampler, which a model has only in 
              "legend": null}]}
 ```
 
-- `panels`: drawn one above the other, sharing the width (only the variable selection has two).
+- `panels`: drawn one above the other, sharing the width (the variable selection has two, the partial dependence of a multiclass model one per class).
 - Texts may hold `\n`, which breaks the line. Titles are left-aligned, axis labels centered, as in ggplot2.
 - `theme`: `"gray"` is ggplot2's `theme_gray()` (gray panel `#EBEBEB`, white grid, tick marks), `"minimal"` its `theme_minimal()` (white, light gray grid,
   no tick marks).

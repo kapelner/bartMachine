@@ -13,7 +13,8 @@ usage() {
   cat <<'EOF'
 usage: scripts/dev/run <task> [arguments]
 
-  checks                      static checks of the C++ sources (scripts/check_*.py, their own tests, unity build safety)
+  checks                      static checks of the C++ sources (scripts/check_*.py, their own tests, unity build safety),
+                              that every language has R's functions (scripts/check_parity.py, bindings/parity.csv)
                               and that the version in DESCRIPTION is copied everywhere (scripts/sync_version.py)
   build                       compile the package from a copy into a throw-away library, for compiler errors only
   install LIB [REF]           install into the private library LIB (the working tree, or the commit REF)
@@ -66,7 +67,7 @@ case "$task" in
     cd "$root" || exit 1
     failed=""
     for c in scripts/check_core_no_rcpp.py scripts/check_cpp_safety.py scripts/check_thread_determinism.py \
-             scripts/check_interrupts.py scripts/check_r_reductions.py scripts/test_checks.py; do
+             scripts/check_interrupts.py scripts/check_r_reductions.py scripts/check_parity.py scripts/test_checks.py; do
       [ -f "$c" ] || continue
       python3 "$c" || failed="$failed $(basename "$c")"
     done

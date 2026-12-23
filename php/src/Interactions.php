@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine;
 
-/** The result of Bart::interactions(): how often two features interact, that is, how often a tree splits on one below a split on the other. */
+/** The result of Bart::interactionInvestigator(): how often two features interact, that is, how often a tree splits on one below a split on the other. */
 final class Interactions
 {
     /**

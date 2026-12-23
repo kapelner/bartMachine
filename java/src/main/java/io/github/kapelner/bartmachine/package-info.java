@@ -8,16 +8,21 @@
  * {@snippet lang=java :
  * DataTable x = DataTable.builder().numbers("age", age).factor("region", region).build();
  * BartOptions options = BartOptions.builder().numChains(4).seed(1).build();
- * try (BartModel model = BartModel.fit(x, Response.numeric(y), options)) {
+ * try (BartModel model = Bart.bartMachine(x, Response.numeric(y), options)) {
  *     double[] mean = model.predict(x);
- *     Intervals future = model.predictionIntervals(x, 0.95);
+ *     Intervals future = model.calcPredictionIntervals(x, 0.95);
  * }
  * }
  *
- * <p>{@link io.github.kapelner.bartmachine.Bart} has what builds many models: cross-validation, the permutation test and variable selection.
+ * <p>{@link io.github.kapelner.bartmachine.Bart} has what builds many models: cross-validation, the choice of the settings by it (R's
+ * {@code bartMachineCV()}), the permutation test and variable selection. {@link io.github.kapelner.bartmachine.RunOptions#withVerbose} prints R's
+ * messages and warnings.
  *
  * <p>{@link io.github.kapelner.bartmachine.WrapperModel} has the models built on BART fits: causal effects, survival, competing risks,
- * recurrent events and hurdle models; {@link io.github.kapelner.bartmachine.MulticlassModel} models three or more classes. {@link io.github.kapelner.bartmachine.Bart#load(java.nio.file.Path)} reads a model file of any kind.
+ * recurrent events and hurdle models; {@link io.github.kapelner.bartmachine.MulticlassModel} models three or more classes,
+ * {@link io.github.kapelner.bartmachine.ExtendedModel} has linear covariates, random intercepts, censored and ordinal responses and heteroskedastic
+ * noise, and {@link io.github.kapelner.bartmachine.BcfModel} is a Bayesian causal forest.
+ * {@link io.github.kapelner.bartmachine.Bart#bartMachineLoad(java.nio.file.Path)} reads a model file of any kind.
  *
  * <h2>Guide and vignette</h2>
  * The <a href="https://github.com/kapelner/bartMachine/blob/master/java/docs/guide.md">guide</a> is a short introduction, and the

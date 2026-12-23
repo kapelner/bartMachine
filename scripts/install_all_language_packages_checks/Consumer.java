@@ -18,7 +18,7 @@ public class Consumer {
         DataTable x = DataTable.builder().numbers("x1", x1).numbers("x2", x2).factor("group", group).build();
         List<String> p = Files.readAllLines(ref.resolve("predictions.csv"));
         double[] expected = p.subList(1, p.size()).stream().mapToDouble(l -> Double.parseDouble(l.split(",")[0])).toArray();
-        try (BartModel model = BartModel.load(ref.resolve("model.bart"))) {
+        try (BartModel model = (BartModel) Bart.bartMachineLoad(ref.resolve("model.bart"))) {
             double[] predicted = model.predict(x);
             System.out.println("engine " + Bart.engineVersion() + ", " + n + " rows, equal to predictions.csv: " + Arrays.equals(predicted, expected));
             if (!Arrays.equals(predicted, expected)) System.exit(1);

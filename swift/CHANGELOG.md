@@ -8,44 +8,76 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
-- Every index counts from 0, as Swift does (README, "Indexing"): `Folds.given` takes the folds 0, ..., k - 1 (were 1, ..., k), and the
-  `rows:` of `convergenceDiagnostics` and the `row`, `rows` and `chains_f` of its values count from 0 (were from 1, as R). `nodeTable` and
-  `leaves` were already from 0; their documentation now says so.
+- The checks of R's assumptions about the noise: `checkAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `checkAssumptionIndependence`
+  (`check_assumption_independence()`) and `checkAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
+  `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `figure` unless `plot` is false.
+- `summaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance` and `tidy` of R's generics, `tidy`
+  and `augment` of a causal model; `Bart.bartMachineBuildInfo` (`bart_machine_build_info()`).
+- With `verbose` the fits of an `ExtendedModel` and a `BcfModel` print R's messages too.
+- Multiclass models: `MulticlassModel.pdPlot` (`pd_plot()`), `MulticlassModel.investigateVarImportance` (`investigate_var_importance()`,
+  a `MulticlassImportance`) and `MulticlassModel.covImportanceTest` (`cov_importance_test()`; `Bart.covImportanceTest` passes three or more classes on to it),
+  with their plots. `checkAssumptionErrorNormality` also for a regression that is an `ExtendedModel`.
+- `ExtendedModel` and `ExtendedOptions`: the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`,
+  `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor as the response (`Bart.bartMachineOrdinal`, with the probit or cloglog link):
+  predictions with intervals and draws, `getLinearPart`, `getCutpoints`, `bartMachineAftSurvival` (`bart_machine_aft_survival()`),
+  `bartMachineGetSdPosterior` (`bart_machine_get_sd_posterior()`), `trees`, `predictClass`, R's `summary`.
+- `BcfModel` and `BcfOptions`: Bayesian causal forests, R's `bart_machine_bcf()`, with given or estimated propensity scores: `summaryValues`, `fitResults`,
+  `bcfEffects` at new rows, R's text (`summary`). Its options start from `BcfModel.defaultOptions`, which are not those of a plain model.
+- Both are saved in the model file that R reads, and `Bart.bartMachineLoad` recognizes them (`ModelKind` has six new kinds). `SavedModel` has
+  the new cases `extended` and `bcf`, so a `switch` over it without `default` must name them.
+- `Bart.bartMachineCV` with `verbose` also prints the messages of the model it builds, after the chosen setting, as R does.
+- **`Bart.kFoldCv` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `CrossValidation.best` and
+  `errors` were by the misclassification error, which `lossFunction: .misclassification` still gives. The engine computes the errors and the best point: `l1Err`,
+  `l2Err`, `rmse`, `pseudoRsq`, or `confusionMatrix` (`ConfusionMatrix`), `misclassificationError`, `brierScore`, `logLoss`; `oosError` (`errors` is the
+  same), `folds`. A fold's model of a regression has one chain unless `numChains` is set, as in R (it had one per thread). A response of three or more
+  classes is refused; its codes were taken for numbers before, and also by variable selection and the other functions of `Bart` for
+  regression and two classes.
+- `Bart.bartMachineClassesCV`, `Bart.bartMachineCV` and `Bart.bartMachineMulticlassCV`, R's `bartMachineCV()`: the model of all rows with the best setting, the table of the
+  settings tried, the folds and the trials of a search (`CvFit`). `CvOptions`: the values to try, the folds, the loss, and the search (all combinations,
+  random, successive halving, Bayesian optimization). `Bart.varSelectionByPermuteCv`, R's `var_selection_by_permute_cv()` (`VariableSelectionCv`,
+  `SelectionRule`).
+- `RunOptions(verbose: true)` prints R's messages (`Bart.bartMachine`, `Bart.bartMachineCV`) to the standard output and its warning about too few permutations (variable
+  selection) to the standard error; `verbose: true` of the functions that predict prints R's warning about new columns and levels. Off by default.
+- `getVarCountsOverChain(type: .trees)` and `getVarPropsOverChain(type: .trees)` count the trees that use a feature instead of the splits;
+  `splitProbabilities()` and `splitConcentrations()` of the sparse prior; `getProjectionWeights` with `y` (`get_projection_weights(regression_kludge = TRUE)`);
+  `MulticlassModel.bartMachineConvergenceDiagnostics` with R's text.
+- Every index counts from 0, as Swift does (README, "Indexing"): the folds given (`foldsVec`), the
+  `rows:` of `bartMachineConvergenceDiagnostics` and the `row`, `rows` and `chains_f` of its values, the nodes of `extractRawNodeData` and `leaves`.
 - `record_time`, the position in the grid of times of each person-time record (`WrapperModel.fitResults()` of the survival, competing-risks
-  and recurrent-event models, and `WrapperModel.recurrent`), counts from 0 like every other index (it counted from 1, as the C interface's).
-- `BartModel.convergenceDiagnostics(training:...)`: R's `bart_machine_convergence_diagnostics()` and its printed text, as a
+  and recurrent-event models, and `WrapperModel.predictRecurrent`), counts from 0 like every other index (it counted from 1, as the C interface's).
+- `BartModel.bartMachineConvergenceDiagnostics(training:...)`: R's `bart_machine_convergence_diagnostics()` and its printed text, as a
   `ConvergenceDiagnostics` (the values and the text, its `description`). `Bart.linearityTest` (R's `linearity_test()`), `Bart.olsResiduals`,
-  `Bart.permutationTest(..., stopAlpha:)` and `Bart.permutationStopAfter` (R's `stop_alpha`), `Bart.modelMatrix` (`dummify_data()`), and the
-  nodes: `BartModel.leaves`, `sameLeaf` (`node_prediction_training_data_indices()`), `projectionWeights` (`get_projection_weights()`) and
-  `nodeTable` (`extract_raw_node_data()`), with the option `keepLeafYAvg` for its leaf averages and posterior moments.
+  `Bart.covImportanceTest(..., stopAlpha:)` and `Bart.permutationStopAfter` (R's `stop_alpha`), `Bart.dummifyData` (`dummify_data()`), and the
+  nodes: `BartModel.leaves`, `nodePredictionTrainingDataIndices` (`node_prediction_training_data_indices()`), `getProjectionWeights` (`get_projection_weights()`) and
+  `extractRawNodeData` (`extract_raw_node_data()`), with the option `keepLeafYAvg` for its leaf averages and posterior moments.
 - `Bart.linearityTest` draws its null by sign flips of the leverage-scaled OLS residuals, re-projected on the design, as R's
   `linearity_test()` now does (`bart_linearity_test()`), not by permuting the residuals, so it keeps its level under heteroskedastic noise.
-- Argument names follow R's 2.1.0 scheme: `confLevel:` (was `coverage:`) in the intervals, plots and the models built on the fits;
-  `numDrawsPerRow:` (was `drawsPerRow:`); `numReplicates:` in `variableImportance`, `interactions` (and `Interactions.numReplicates`) and
-  `selectVariables` (was `numModels:`, `numForAverage:`); `treeCounts:` and `holdoutShare:` in `rmseByNumTrees` (were `numTrees:`,
-  `heldOut:`); `probRule:` in `classify` (was `threshold:`), as in `summary` and `classificationErrors`. `Bart.replicates`'s `numModels:`
-  defaults to 9 (with the model itself, R's 10).
-- `BartModel.summary(classLabels:probRule:)`: the text of R's `summary()` and `print()`, line for line, made by the engine (the settings,
+- The functions and their arguments have R's names, in camel case: `Bart.bartMachine`, `Bart.kFoldCv` with `kFolds:` and `foldsVec:`, `calcCredibleIntervals`
+  with `confLevel:`, `pdPlot`, ... Every fit is a function of `Bart`, and `Bart.bartMachineLoad` reads every kind of model.
+- `pdPlot` returns the averages and R's plot (`PartialDependence`), `Plots.plotConvergenceDiagnostics` R's four plots (`ConvergencePlots`), and
+  `bartPredictForTestData` (`bart_predict_for_test_data()`) the predictions of a test set and their errors (`TestPredictions`).
+- `Bart.bartMachineArr` (`bartMachineArr()`) and `Bart.predictBartMachineArr`; `Bart.replicates` gives the models besides a first one.
+- `BartModel.summary(classLabels:probRuleClass:)`: the text of R's `summary()` and `print()`, line for line, made by the engine (the settings,
   the build time and cores, sigma^2, R-hat, the in-sample fit or the confusion matrix; a loaded model says it has no training data).
   `description` stays one line. `numRows`: the rows of the training data, 0 for a loaded model.
-- `WrapperModel.summaryText()`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
+- `WrapperModel.summary()`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
   `MulticlassModel.summary()`: R's `summary()` / `print()` of a multiclass model, line for line, made by the engine.
 - The engine's new defaults (sparse prior on, `sampleK` drawn for classification only) come from the engine: `BartOptions.sampleK` is now
   `Bool?`, `nil` for that default.
 - `WrapperModel`: the models built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-  `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()` (`fitCausal`, `fitSurvival`, `fitCompetingRisks`,
-  `fitRecurrent`, `fitHurdle`), with every option of `BartOptions` and the new `WrapperOptions`, progress and `StopFlag`; summaries, the
+  `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()` (`Bart.bartMachineCausal`,
+  `Bart.bartMachineSurvival`, ...), with every option of `BartOptions` and the new `WrapperOptions`, progress and `StopFlag`; summaries, the
   results of fitting, causal effects at new rows, survival curves, RMST and median survival, hazard ratios, recurrent events of new subjects,
   hurdle predictions, all as `Results` (arrays by R's names); save and load (version 3 of the model file).
 - `MulticlassModel` and `MulticlassOptions`: three or more classes, as R's `bartMachine()` with a factor of more than two levels (the
   methods `probitIndependent`, the default, `sequential` and `probit`): probabilities, their draws and credible intervals, classes, the
   results of fitting, the covariances of the probit, `MulticlassModel.errors`; save and load with the class labels. `Response.classes` takes
-  three or more classes (`allClasses`), and `Bart.fit` makes a `BartModel` or a `MulticlassModel` as R does.
-- `Bart.load(contentsOf:)` and `Bart.load(serialized:)` read a model file of any kind and return a `SavedModel` (`.bart`, `.wrapper` or
+  three or more classes (`allClasses`), and `Bart.bartMachineClasses` makes a `BartModel` or a `MulticlassModel` as R does.
+- `Bart.bartMachineLoad(contentsOf:)` and `Bart.bartMachineLoad(serialized:)` read a model file of any kind and return a `SavedModel` (`.bart`, `.wrapper` or
   `.multiclass`); `Bart.kind(of:)` and `ModelKind` tell the kind.
-- `BartModel.write(to:)` and `serialized()` write version 2 of the model file (compact trees); their new argument `version` also writes
+- `BartModel.bartMachineSave(to:)` and `serialized()` write version 2 of the model file (compact trees); their new argument `version` also writes
   version 1, the layout of 2.2. Files of version 1 still load.
-- `BartModel`: regression and classification with every option of the engine, `fit` and `fitAsync` (which honours the cancellation of its
+- `BartModel`: regression and classification with every option of the engine, `Bart.bartMachine` and `Bart.bartMachineAsync` (which honours the cancellation of its
   task), predictions, posterior draws, credible and prediction intervals, partial dependence, draws of sigma^2, split and interaction counts,
   inclusion proportions, convergence diagnostics, the shapes of the trees and the record of the sampler.
 - `DataTable`: numbers and factors with names and missing values.

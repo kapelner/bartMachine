@@ -29,6 +29,29 @@ public sealed unsafe record BartOptions
         }
     }
 
+    /// <summary>The defaults of a causal forest.</summary>
+    internal static BartOptions OfBcf()
+    {
+        var options = new BartOptions();
+        Native.BcfOptions b;
+        fixed (Native.Options* to = &options.o)
+        {
+            Native.bart_bcf_options_default(to, (nuint)sizeof(Native.Options), &b, (nuint)sizeof(Native.BcfOptions));
+        }
+        return options;
+    }
+
+    /// <summary>The best setting of a cross-validation (the first of its table) in these options.</summary>
+    internal BartOptions WithBest(NamedArrays stats, bool regression)
+    {
+        double First(string name) => stats.Vector(name)[0];
+        BartOptions best = this with
+        {
+            NumTrees = (int)First("num_trees"), K = First("k"), Alpha = First("alpha"), NumCuts = double.IsNaN(First("num_cuts")) ? 0 : (int)First("num_cuts"),
+        };
+        return regression ? best with { Nu = First("nu"), Q = First("q") } : best;
+    }
+
     /// <summary>The number of trees.</summary>
     public int NumTrees { get => o.NumTrees; init => o.NumTrees = value; }
 
@@ -105,7 +128,7 @@ public sealed unsafe record BartOptions
     public bool MissingIndicators { get => o.MissingIndicators != 0; init => o.MissingIndicators = value ? 1 : 0; }
 
     /// <summary>Whether the kept trees also hold the average response of the training rows in every leaf, for the <c>y_avg</c> and posterior moments of
-    /// <see cref="BartModel.NodeTable"/>. It changes no draw, and the model file never holds them. Off by default.</summary>
+    /// <see cref="BartModel.ExtractRawNodeData"/>. It changes no draw, and the model file never holds them. Off by default.</summary>
     public bool KeepLeafYAvg { get => o.KeepLeafYAvg != 0; init => o.KeepLeafYAvg = value ? 1 : 0; }
 
     /// <summary>From what the rough estimate of the error variance is computed. Regression only.</summary>

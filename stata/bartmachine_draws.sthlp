@@ -8,20 +8,20 @@ report what fails, and what works, at
 {title:Title}
 
 {p2colset 5 30 32 2}{...}
-{p2col:{cmd:bartmachine_draws} {hline 2}}posterior draws as a CSV file{p_end}
+{p2col:{cmd:bartmachine_draws} {hline 2}}posterior draws that no function of R gives, as a CSV file{p_end}
 {p2colreset}{...}
 
 
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_draws} {cmd:using} {it:filename} [{cmd:,} {opt sigsq} | {opt splits}  {opt replace}]
+{cmd:bartmachine_draws} {cmd:using} {it:filename} {cmd:,} {opt concentrations} | {opt effects} [{opt replace}]
 
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opt sigsq}}the draws of sigma^2 (regression){p_end}
-{synopt:{opt splits}}the numbers of splits by feature{p_end}
+{synopt:{opt concentrations}}the concentration of the split probabilities of the sparse prior{p_end}
+{synopt:{opt effects}}after {helpb bart_machine_causal} and {helpb bart_machine_bcf}: the average effects ate, att and atc (only ate of a causal forest from a file); the ate of a causal forest is over all units, also with {opt exclude_flagged}{p_end}
 {synopt:{opt replace}}overwrite the file{p_end}
 {synoptline}
 {p 4 6 2}
@@ -31,7 +31,16 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-Writes the posterior draws of sigma^2, the variance of the errors of a regression ({opt sigsq}, the default), or the number of splits on each feature in each draw ({opt splits}), to a CSV file with a row per draw, to be read with {cmd:import delimited}. They are not returned as matrices, which in some editions of Stata are too small for them. Without an extension, {cmd:.csv} is added.
+Writes posterior draws to a CSV file, to be read with {cmd:import delimited}. Without an extension, {cmd:.csv} is added. The other draws are written by {helpb get_sigsqs} (sigma^2),
+{helpb get_var_counts_over_chain} (the numbers of splits), {helpb get_linear_part} and {helpb get_cutpoints}.
+
+{pstd}
+{opt effects} has a row per draw and a column per average effect.
+
+{pstd}
+{opt concentrations} writes the draws of the concentration of the Dirichlet distribution of the split probabilities (R's fit$split_concentrations) after every
+iteration of every chain, the burn-in included: a row per iteration, from 0 for the start, and a column per chain. It is an error for a model fitted with
+{opt nosparse} and for one loaded with {helpb bart_machine_load}, which does not keep them.
 
 {pstd}
 The draws of the regression function at the observations are made by {cmd:predict} {it:stub}{cmd:, draws}.
@@ -39,11 +48,9 @@ The draws of the regression function at the observations are made by {cmd:predic
 
 {title:Examples}
 
-{pstd}
-Not run in Stata (see the note at the top).{p_end}
-
-{phang2}{cmd:. bartmachine_draws using sigsq, replace}{p_end}
-{phang2}{cmd:. bartmachine_draws using splits, splits replace}{p_end}
+{phang2}{cmd:. bartmachine_draws using concentrations, concentrations replace}{p_end}
+{phang2}{cmd:. bart_machine_causal y treated x1-x5, seed(1)}{p_end}
+{phang2}{cmd:. bartmachine_draws using effects, effects replace}{p_end}
 
 
 {title:Stored results}
@@ -53,7 +60,7 @@ Not run in Stata (see the note at the top).{p_end}
 
 {synoptset 24 tabbed}{...}
 {p2col 5 24 28 2: Scalars}{p_end}
-{synopt:{cmd:r(num_draws)}}number of draws{p_end}
+{synopt:{cmd:r(num_draws)}}number of draws (rows of the file){p_end}
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:r(filename)}}the file that was written{p_end}
 

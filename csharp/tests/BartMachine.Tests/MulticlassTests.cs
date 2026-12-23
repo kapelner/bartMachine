@@ -6,10 +6,10 @@ namespace BartMachine.Tests;
 public class MulticlassTests
 {
     private static readonly string Folder = Path.Combine(Reference.Root(), "multiclass");
-    private static readonly Dictionary<string, string[]> Data = Csv();
+    internal static readonly Dictionary<string, string[]> Data = Csv();
     private static readonly string[] Levels = Data["g"].Distinct().Order(StringComparer.Ordinal).ToArray();
-    private static readonly BartOptions Options = ReadOptions();
-    private static int Rows => Data["y"].Length;
+    internal static readonly BartOptions Options = ReadOptions();
+    internal static int Rows => Data["y"].Length;
 
     private static Dictionary<string, string[]> Csv()
     {
@@ -44,18 +44,18 @@ public class MulticlassTests
     private static double[] Numbers(string name, int from, int to) =>
         Data[name][from..to].Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
 
-    private static BartData Table(int from, int to)
+    internal static BartData Table(int from, int to)
     {
         var data = new BartData { { "x1", Numbers("x1", from, to) }, { "x2", Numbers("x2", from, to) } };
         data.Add("g", Data["g"][from..to], Levels);
         return data;
     }
 
-    private static MulticlassOptions OptionsOf(string method) => method switch
+    internal static MulticlassOptions OptionsOf(string method) => method switch
     {
-        "sequential" => new MulticlassOptions { Method = MulticlassMethod.Sequential, ClassOrder = ["lo", "mid", "hi"] },
-        "probit" => new MulticlassOptions { Method = MulticlassMethod.Probit, ReferenceClass = "lo" },
-        _ => new MulticlassOptions { Method = MulticlassMethod.ProbitIndependent },
+        "sequential" => new MulticlassOptions { MulticlassMethod = MulticlassMethod.Sequential, ClassOrder = ["lo", "mid", "hi"] },
+        "probit" => new MulticlassOptions { MulticlassMethod = MulticlassMethod.Probit, ReferenceClass = "lo" },
+        _ => new MulticlassOptions { MulticlassMethod = MulticlassMethod.ProbitIndependent },
     };
 
     private static Dictionary<string, double[]> Expected(string method) =>
@@ -72,7 +72,7 @@ public class MulticlassTests
     public void AFitIsTheReference(string method, int numThreads)
     {
         int calls = 0;
-        using MulticlassModel model = MulticlassModel.Fit(Table(0, Rows), Response.Classes(Data["y"]), Options, OptionsOf(method), numThreads,
+        using MulticlassModel model = Bart.BartMachineMulticlass(Table(0, Rows), Response.Classes(Data["y"]), Options, OptionsOf(method), numThreads,
             new SyncProgress(() => calls++));
         Assert.True(calls > 0);
         Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, $"{method}.bart")), model.ToBytes());
@@ -86,6 +86,14 @@ public class MulticlassTests
         NamedArrays errors = MulticlassModel.Errors(Data["y"], fit.Matrix("p_hat_train"), model.ClassLabels);
         Assert.Equal(expected["fit.brier"], errors["brier"].Values);
         Assert.Equal(expected["fit.counts"], errors["counts"].Values);
+        MulticlassTestPredictions test = model.BartPredictForTestData(Table(0, Rows), Data["y"], numThreads);
+        Assert.Equal(expected["fit.counts"], test.Errors["counts"].Values);
+        Assert.Equal(expected["fit.misclassified"], test.Errors["misclassified"].Values);
+        Assert.Equal(expected["fit.brier"][0], test.Errors.Scalar("brier"), 1e-12);
+        Assert.All(expected["fit.p_hat_train"].Select((p, i) => p - test.PHat[i % Rows, i / Rows]), d => Assert.InRange(d, -1e-12, 1e-12));
+        Assert.Equal(model.PredictClass(Table(0, Rows), numThreads), test.YHat);
+        Assert.Contains("new_y has levels the model was not trained on: zebra",
+            Assert.Throws<ArgumentException>(() => model.BartPredictForTestData(Table(0, Rows), Data["y"].Select((v, i) => i == 3 ? "zebra" : v).ToArray())).Message);
     }
 
     private sealed class SyncProgress(Action report) : IProgress<double>
@@ -101,7 +109,7 @@ public class MulticlassTests
     {
         string file = Path.Combine(Folder, $"{method}.bart");
         Assert.Equal($"multiclass_{method}", Bart.KindName(Bart.KindOf(File.ReadAllBytes(file))));
-        using ISavedModel saved = Bart.Load(file);
+        using ISavedModel saved = Bart.BartMachineLoad(file);
         MulticlassModel model = Assert.IsType<MulticlassModel>(saved);
         Assert.Equal(["hi", "lo", "mid"], model.ClassLabels);
         Assert.Equal(File.ReadAllText(Path.Combine(Folder, $"summary_{method}_loaded.txt")), model.Summary());
@@ -109,8 +117,8 @@ public class MulticlassTests
         BartData first = Table(0, 10);
         foreach (int threads in new[] { 1, 4 })
         {
-            Assert.Equal(expected["probabilities.mean"], Bart.ColumnMajor(model.Probabilities(first, threads)));
-            double[,,] draws = model.ProbabilityDraws(first, threads);
+            Assert.Equal(expected["probabilities.mean"], Bart.ColumnMajor(model.Predict(first, threads)));
+            double[,,] draws = model.BartMachineGetPosterior(first, threads);
             var flat = new List<double>();
             for (int k = 0; k < 3; k++)
             {
@@ -123,7 +131,7 @@ public class MulticlassTests
                 }
             }
             Assert.Equal(expected["probabilities.draws"], flat);
-            Assert.Equal(expected["credible_intervals"], model.CredibleIntervals(first, 0.95, threads).Values.SelectMany(i => i.Lower.Concat(i.Upper)));
+            Assert.Equal(expected["credible_intervals"], model.CalcCredibleIntervals(first, 0.95, threads).Values.SelectMany(i => i.Lower.Concat(i.Upper)));
         }
         Assert.Empty(model.FitResults());
         Assert.Equal(100, model.NumDraws);
@@ -144,21 +152,21 @@ public class MulticlassTests
             Assert.Null(model.ReferenceClass);
             Assert.Throws<InvalidOperationException>(() => model.Covariances());
         }
-        Assert.Equal(10, model.Classify(first).Length);
+        Assert.Equal(10, model.PredictClass(first).Length);
         Assert.Contains(method, model.ToString());
     }
 
     [Fact]
     public void PlainFitsOfMoreClassesAreMulticlass()
     {
-        Assert.Equal(MulticlassMethod.ProbitIndependent, new MulticlassOptions().Method);
-        using (ISavedModel model = Bart.Fit(Table(0, Rows), Response.Classes(Data["y"]), Options, 1))
+        Assert.Equal(MulticlassMethod.ProbitIndependent, new MulticlassOptions().MulticlassMethod);
+        using (ISavedModel model = Bart.BartMachineClasses(Table(0, Rows), Response.Classes(Data["y"]), Options, 1))
         {
             Assert.IsType<MulticlassModel>(model);
             Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, "probit_independent.bart")), model.ToBytes());
         }
         Assert.Equal(["hi", "lo", "mid"], Response.Classes(Data["y"]).AllClasses!);
-        Assert.Contains("MulticlassModel", Assert.Throws<ArgumentException>(() => BartModel.Fit(Table(0, Rows), Response.Classes(Data["y"]), Options, 1)).Message);
+        Assert.Contains("Bart.BartMachineMulticlass()", Assert.Throws<ArgumentException>(() => Bart.BartMachine(Table(0, Rows), Response.Classes(Data["y"]), Options, 1)).Message);
     }
 
     [Fact]
@@ -166,21 +174,21 @@ public class MulticlassTests
     {
         int n = Rows;
         string[] two = Data["y"].Select(v => v == "hi" ? "a" : "b").ToArray();
-        Assert.Throws<ArgumentException>(() => MulticlassModel.Fit(Table(0, n), Response.Classes(two), Options, null, 1));
-        Assert.Throws<ArgumentException>(() => MulticlassModel.Fit(Table(0, 10), Response.Classes(Data["y"]), Options, null, 1));
-        Assert.Throws<ArgumentException>(() => MulticlassModel.Fit(Table(0, n), Response.Classes(Data["y"]), Options, new MulticlassOptions { ReferenceClass = "none" }, 1));
-        Assert.Throws<ArgumentException>(() => MulticlassModel.Fit(Table(0, n), Response.Classes(Data["y"]), Options with { NumTrees = 0 }, null, 1));
-        Assert.Throws<ArgumentException>(() => MulticlassModel.Fit(Table(0, n), Response.Classes(Data["y"]), Options, new MulticlassOptions { Method = (MulticlassMethod)9 }, 1));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineMulticlass(Table(0, n), Response.Classes(two), Options, null, 1));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineMulticlass(Table(0, 10), Response.Classes(Data["y"]), Options, null, 1));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineMulticlass(Table(0, n), Response.Classes(Data["y"]), Options, new MulticlassOptions { ReferenceClass = "none" }, 1));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineMulticlass(Table(0, n), Response.Classes(Data["y"]), Options with { NumTrees = 0 }, null, 1));
+        Assert.Throws<ArgumentException>(() => Bart.BartMachineMulticlass(Table(0, n), Response.Classes(Data["y"]), Options, new MulticlassOptions { MulticlassMethod = (MulticlassMethod)9 }, 1));
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
-        Assert.Throws<OperationCanceledException>(() => MulticlassModel.Fit(Table(0, n), Response.Classes(Data["y"]), Options, null, 1, null, cancel.Token));
+        Assert.Throws<OperationCanceledException>(() => Bart.BartMachineMulticlass(Table(0, n), Response.Classes(Data["y"]), Options, null, 1, null, cancel.Token));
         Assert.Throws<ArgumentException>(() => Response.Classes(Data["y"], "hi"));
         byte[] regression = File.ReadAllBytes(Path.Combine(Reference.Root(), "regression", "model.bart"));
         Assert.Throws<ArgumentException>(() => MulticlassModel.FromBytes(regression));
         Assert.Throws<ArgumentException>(() => BartModel.FromBytes(File.ReadAllBytes(Path.Combine(Folder, "probit.bart"))));
-        MulticlassModel model = MulticlassModel.Load(Path.Combine(Folder, "sequential.bart"));
+        MulticlassModel model = (MulticlassModel)Bart.BartMachineLoad(Path.Combine(Folder, "sequential.bart"));
         model.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => model.Probabilities(Table(0, 10)));
+        Assert.Throws<ObjectDisposedException>(() => model.Predict(Table(0, 10)));
         Assert.Throws<ObjectDisposedException>(() => model.Summary());
     }
 }

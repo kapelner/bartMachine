@@ -1,5 +1,6 @@
 """Checks of the ado files, the help files, the do-file and the package files, read as texts. They catch
 slips (a file that is not listed, a macro that one side sets and the other does not read), not errors of Stata's syntax: see ../TESTED.md."""
+import csv
 import re
 
 import pytest
@@ -30,7 +31,8 @@ def commands_of(path):
 
 def function_of(command):
     """The source of the function of a command (commands.cpp)"""
-    name = {"causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit"}.get(command, command)
+    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit",
+            "check": "check_assumption"}.get(command, command)
     return re.search(rf"^void {name}\([^{{]*\) \{{\n(.*?)^\}}", SOURCE, re.M | re.S).group(1)
 
 
@@ -38,7 +40,11 @@ def options_of(command):
     """The options of its own that a command takes: those of its read_options()"""
     source = function_of(command)
     if command == "cv":
-        source += '{"kgrid", "reals"} {"qgrid", "reals"} {"nugrid", "reals"} {"alphagrid", "reals"} {"treesgrid", "ints"}'  # made from the names of the grid
+        source += '{"k_cvs", "reals"} {"q_cvs", "reals"} {"nu_cvs", "reals"} {"alpha_cvs", "reals"} {"num_trees_cvs", "ints"}'  # made from the names of the grid
+    if command in ("fit", "fit_cv"):  # one function for the two, with the options of each in a branch
+        first, rest = source.split("if (by_cv) {", 1)
+        chosen, rest = rest.split("} else {", 1)
+        source = first + (chosen if command == "fit_cv" else rest.split("}", 1)[0])
     kinds = {"causal": ("causal",), "hurdle": ("hurdle",), "survival": (), "competing_risks": ()}
     if command in kinds:  # one function for the four, with the options of each in a branch
         first, rest = source.split('if (kind == "causal") {', 1)
@@ -50,9 +56,28 @@ def options_of(command):
 
 
 def test_there_are_ado_and_help_files():
-    # besides the help file of every command, that of the vignette
-    assert len(ADOS) == 23 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
-    assert (STATA / "bartmachine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
+    # besides the help file of every command, the overview (help bartmachine) and that of the vignette
+    assert len(ADOS) == 44 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
+    assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
+
+
+def test_the_names_are_rs():
+    """A command has the name of R's function: the exports of the R package, but for the three that are too long for Stata and what Stata does otherwise"""
+    with open(STATA.parent / "bindings" / "parity.csv", newline="", encoding="utf-8") as f:
+        exports = {row["r"] for row in csv.DictReader(f) if row["kind"] == "export"}
+    assert len(exports) > 40
+    names = {p.stem for p in ADOS}
+    own = {name for name in names if name.startswith("bartmachine_")}
+    assert own == {"bartmachine_p", "bartmachine_curves", "bartmachine_records", "bartmachine_summary", "bartmachine_drop", "bartmachine_graph", "bartmachine_draws"}
+    snake = {re.sub("bartMachine", "bart_machine_", name).lower().rstrip("_") for name in exports}
+    shortened = {"check_assumption", "bart_machine_convergence", "node_prediction_training_data"}
+    assert names - own - shortened <= snake, names - own - shortened - snake
+    old = ["cv", "fit_cv", "select", "select_cv", "permtest", "linearity", "importance", "interactions", "rmse", "dummify", "errors", "pd", "nodes", "leaves", "weights",
+           "convergence", "check", "save", "use", "causal", "survival", "competing_risks", "recurrent", "hurdle", "bcf", "hazard_ratio"]
+    assert not names & ({f"bartmachine_{name}" for name in old} | {"bartmachine"})
+    texts = "".join(p.read_text(encoding="utf-8") for p in [*STATA.glob("*.ado"), *STATA.glob("*.sthlp"), *STATA.glob("*.do"), *STATA.glob("*.md"), STATA / "plugin" / "commands.cpp"])
+    assert not re.findall(r"\bbartmachine_(?:%s)\b" % "|".join(old), texts)
 
 
 def test_the_package_file_lists_every_file():
@@ -137,13 +162,18 @@ def test_the_macros_of_an_ado_file_and_of_the_plugin_agree(path):
     assert uses - outputs - sets == set(), f"{path.name} uses macros that nobody sets"
     # the matrices that its commands make have a name
     for command in commands_of(path):
-        source = function_of(command) + ("".join(function_of(f) for f in ("test_by_permutation",)) if command in ("permtest", "linearity") else "")
+        shared = {"permtest": ("test_by_permutation",), "linearity": ("test_by_permutation",), "fit_cv": ("cv_results",), "curves": ("curves_of",),
+                  "errors": ("class_errors", "errors_of_probabilities")}
+        source = function_of(command) + "".join(function_of(f) for f in shared.get(command, ()))
         assert {m for m in re.findall(r'add_matrix\("(\w+)"', source)} <= sets, command
 
 
 def test_every_command_of_the_plugin_has_an_ado_file():
     called = {command for path in ADOS for command in commands_of(path)}
     assert called == host.COMMANDS - {"describe", "draw"}  # which are for the tests
+
+
+STATAS_HELP = set()  # help files of Stata itself that ours link
 
 
 def smcl_balanced(text):
@@ -176,29 +206,33 @@ def test_help_file(path):
     for directive in re.findall(r"\{([a-z_0-9*.]+)", text):
         assert directive in known, directive
     # every help file that is linked exists; every command has the title of its file
-    for target in re.findall(r"\{(?:help|helpb|manhelp|opt help) (bartmachine\w*)", text):
-        assert (STATA / f"{target}.sthlp").exists(), target
+    for target in re.findall(r"\{(?:help|helpb|manhelp|opt help) (\w+)", text):
+        assert (STATA / f"{target}.sthlp").exists() or target in STATAS_HELP, target
     assert f"{{cmd:{path.stem}}}" in text or f"{{bf:{path.stem}}}" in text or f"{{cmd:predict}}" in text
     if path.stem != "bartmachine":
         assert "{help bartmachine}" in text or "{helpb bartmachine}" in text
 
 
 def test_the_main_help_file_documents_everything():
-    text = (STATA / "bartmachine.sthlp").read_text(encoding="utf-8")
+    overview = (STATA / "bartmachine.sthlp").read_text(encoding="utf-8")
+    text = (STATA / "bart_machine.sthlp").read_text(encoding="utf-8")
     for name in host.ENGINE_OPTIONS:
         assert re.search(r"\{opt(?:h)? %s[}(]" % name, text) or f"{{opt {name}}}" in text, f"option {name} is not in the help file"
     for path in ADOS:
-        if path.stem not in ("bartmachine", "bartmachine_p"):
-            assert f"{{helpb {path.stem}}}" in text, path.stem
-    for title in ("Syntax", "Description", "Options", "Postestimation", "Examples", "Stored results", "Methods", "References", "How to cite"):
+        if path.stem != "bartmachine_p":
+            assert f"{{helpb {path.stem}}}" in overview, path.stem
+    assert "{cmd:bart_machine}" in overview.split("{title:Title}")[1].split("{title:")[0]  # the first section says what the command is called
+    for title in ("Syntax", "Description", "Options", "Examples", "Stored results"):
         assert f"{{title:{title}" in text, title
-    assert "10.18637/jss.v070.i04" in text and "Kapelner" in text and "Bleich" in text
-    for name in re.findall(r"ereturn (?:scalar|local|matrix) (\w+)", (STATA / "bartmachine.ado").read_text(encoding="utf-8")):
+    for title in ("Description", "Postestimation", "Examples", "Methods", "References", "How to cite"):
+        assert f"{{title:{title}" in overview, title
+    assert "10.18637/jss.v070.i04" in overview and "Kapelner" in overview and "Bleich" in overview
+    for name in re.findall(r"ereturn (?:scalar|local|matrix) (\w+)", (STATA / "bart_machine.ado").read_text(encoding="utf-8")):
         assert f"e({name})" in text, f"e({name}) is not in the help file"
     assert "e(sample)" in text and "e(N)" in text
 
 
-@pytest.mark.parametrize("path", [p for p in ADOS if p.stem not in ("bartmachine", "bartmachine_p", "bartmachine_use")], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [p for p in ADOS if p.stem not in ("bart_machine", "bartmachine_p", "bart_machine_load")], ids=lambda p: p.name)
 def test_help_files_document_the_stored_results_and_options(path):
     help_text = (STATA / f"{path.stem}.sthlp").read_text(encoding="utf-8")
     for e, name in re.findall(r"\b(e?)return (?:scalar|local|matrix) (\w+)", path.read_text(encoding="utf-8")):
@@ -220,20 +254,29 @@ def test_the_do_file_uses_every_command():
         assert re.search(rf"^\s*bartmachine_graph {kind}\b", text, re.M), kind
 
 
-@pytest.mark.parametrize("name", ["bartmachine_example.do", "bartmachine_vignette.do"])
-def test_the_do_files_use_options_that_exist(name):
-    text = (STATA / name).read_text(encoding="utf-8")
-    assert "StataNow 19.5 MP" in "".join(text.split("\n")[:12])
+RECIPES = STATA.parent / "skills" / "bartmachine" / "references" / "recipes_stata.md"  # run by stata_recipes.do in real Stata
+
+
+@pytest.mark.parametrize("path", [STATA / "bartmachine_example.do", STATA / "bartmachine_vignette.do", RECIPES], ids=lambda p: p.name)
+def test_the_do_files_use_options_that_exist(path):
+    text = path.read_text(encoding="utf-8")
+    if path == RECIPES:
+        text = re.sub(r"\s+//.*", "", "\n".join(re.findall(r"^```stata\n(.*?)^```", text, re.M | re.S)))
+        assert text.count("bart_machine") > 20
+    else:
+        assert "StataNow 19.5 MP" in "".join(text.split("\n")[:12])
     # only options that exist
+    found = set()
     for line in text.splitlines():
         line = line.strip()
-        match = re.match(r"(?:quietly )?(bartmachine\w*)\b[^,]*,(.*)$", line)
-        if not match or line.startswith("*"):
-            continue
+        match = re.match(r"(?:quietly )?(\w+)\b[^,]*,(.*)$", line)
+        if not match or line.startswith("*") or not ((STATA / f"{match.group(1)}.ado").exists() or match.group(1).startswith("bartmachine")):
+            continue  # a command of Stata
         ado = STATA / f"{match.group(1)}.ado"
         assert ado.exists(), line
+        found.add(ado.stem)
         allowed = set(host.ENGINE_OPTIONS) | set(host.COMMON_OPTIONS)
-        if re.match(r"(?:quietly )?bartmachine\s*,", line):  # the replay of bartmachine: its own options
+        if re.match(r"(?:quietly )?bart_machine\s*,", line):  # the replay of bart_machine: its own options
             allowed |= set(re.findall(r"syntax \[, (\w+)\(", ado.read_text(encoding="utf-8").lower()))
         else:
             allowed |= options_of(commands_of(ado)[0])
@@ -242,6 +285,7 @@ def test_the_do_files_use_options_that_exist(name):
         # an option in a macro (`best') is checked where the macro is used up
         for option, _ in host.split_options(re.sub(r"`[^`']*'", "", match.group(2))):
             assert option in allowed, line
+    assert len(found) > 10, "the lines of the commands were not found"
 
 
 def test_the_documents_are_honest_about_what_was_run():
@@ -249,7 +293,7 @@ def test_the_documents_are_honest_about_what_was_run():
     assert "beta" in "\n".join(readme.splitlines()[:6]).lower() and ISSUES in "\n".join(readme.splitlines()[:6])
     assert "run_in_stata.py" in readme
     assert "net install bartmachine, from(" in readme and "pip install" not in readme
-    assert "bartmachine, setup" in readme
+    assert "bart_machine_build_info" in readme
     tested = (STATA / "TESTED.md").read_text(encoding="utf-8")
     for words in ("StataNow 19.5", "run_in_stata.py", "Break", "host.py", "Stata 14"):
         assert words in tested, words
@@ -266,20 +310,27 @@ def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
         return re.search(rf'(?:integer|number)\("{option}", ([\d.]+)\)', source).group(1)
 
     def stated(command):
-        return (STATA / f"bartmachine_{command}.sthlp").read_text(encoding="utf-8")
+        names = {"select": "var_selection_by_permute", "select_cv": "var_selection_by_permute_cv", "permtest": "cov_importance_test", "linearity": "linearity_test",
+                 "rmse": "rmse_by_num_trees", "cv": "k_fold_cv", "fit_cv": "bart_machine_cv"}
+        return (STATA / f"{names[command]}.sthlp").read_text(encoding="utf-8")
 
-    assert f"{{opt replicates(#)}}}}models of the data; default {default('select', 'replicates')}{{" in stated("select")
-    assert f"models of permuted data; default {default('select', 'permutations')}" in stated("select")
-    assert f"trees of these models; default {default('select', 'seltrees')}" in stated("select")
-    assert f"level of the selection; default {default('select', 'selalpha')}" in stated("select")
+    assert f"{{opt num_replicates(#)}}}}models of the data; default {default('select', 'num_replicates')}{{" in stated("select")
+    assert f"models of permuted data; default {default('select', 'num_permutations')}" in stated("select")
+    assert f"trees of these models; default {default('select', 'num_trees')}" in stated("select")
+    assert f"level of the selection; default {default('select', 'alpha')}" in stated("select")
     for command in ("permtest", "linearity"):
-        assert f"number of permutations; default {default(command, 'permutations')}" in stated(command)
-    counts = re.search(r'has\("treecounts"\) \?[^:]*: Numbers\{([^}]*)\}', SOURCE).group(1).replace(",", "")
+        assert f"number of permutations; default {default(command, 'num_permutations')}" in stated(command)
+    counts = re.search(r'has\("num_trees"\) \?[^:]*: Numbers\{([^}]*)\}', SOURCE).group(1).replace(",", "")
     assert f"the numbers of trees; default {counts}" in stated("rmse")
     assert f"fits per number of trees; default {re.search(r'replicates_of.options, (.), 1', SOURCE).group(1)}" in stated("rmse")
-    assert f"is held out; default {default('rmse', 'holdoutshare')}" in stated("rmse")
-    assert f"at random; default {default('cv', 'folds')}" in stated("cv")
-    main = (STATA / "bartmachine.sthlp").read_text(encoding="utf-8")
+    assert f"is held out; default {default('rmse', 'holdout_share')}" in stated("rmse")
+    folds = re.search(r"^struct Folds \{.*?int count = (\d+);", SOURCE, re.M | re.S).group(1)
+    for command in ("cv", "fit_cv", "select_cv"):
+        assert f"at random; default {folds}" in stated(command)
+    for option, words in {"num_replicates": "models of the data; default {}", "num_permutations": "models of permuted data; default {}", "num_trees": "trees of these models; default {}",
+                          "alpha": "level of the selection; default {}", "num_trees_final": "predict the left-out observations; default {}"}.items():
+        assert words.format(default("select_cv", option)) in stated("select_cv"), option
+    main = (STATA / "bart_machine.sthlp").read_text(encoding="utf-8")
     assert f"With engine {bartmachine.engine_version()} these are" in main
     values = dict(re.findall(r"(\w+)\(([^()]*)\)", main.split("these are")[1].split("The list of the engine")[0]))
     engine = bartmachine.default_options()

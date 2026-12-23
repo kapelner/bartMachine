@@ -36,21 +36,15 @@ public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
     public bool IsFactor => Levels.Count > 0;
 }
 
-/// <summary>The result of <see cref="Bart.CrossValidate(BartData, Response, BartOptions, Grid, int, int, IProgress{double}, CancellationToken)"/>.</summary>
-/// <param name="Predictions">The out-of-fold prediction for every row of the data (first index) at every point of the grid (second index).</param>
-/// <param name="Errors">The error of these predictions at every point: the root mean squared error or, for classification, the share of rows on the wrong side
-/// of the probability 1/2.</param>
-/// <param name="Best">The point with the smallest error, from 0; see <see cref="Grid.At"/>.</param>
-public sealed record CrossValidation(double[,] Predictions, double[] Errors, int Best);
-
-/// <summary>The result of <see cref="Bart.PermutationTest"/>.</summary>
-/// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified.</param>
+/// <summary>The result of <see cref="Bart.CovImportanceTest"/>.</summary>
+/// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified; with three
+/// or more classes the multiclass Brier score.</param>
 /// <param name="PermutedFits">The same of models of permuted data.</param>
 /// <param name="PValue">(b + 1) / (number of permutations + 1), where b of the permuted fits are at least as good as Fit.</param>
 public sealed record PermutationTestResult(double Fit, double[] PermutedFits, double PValue);
 
 /// <summary>
-/// The result of <see cref="Bart.SelectVariables"/>: the features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
+/// The result of <see cref="Bart.VarSelectionByPermute"/>: the features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
 /// inclusion exceeds the rule's cutoff; the cutoffs are infinite if nothing can be chosen.
 /// </summary>
 /// <param name="FeatureNames">The features of a model of these data, in its order.</param>
@@ -65,7 +59,7 @@ public sealed record VariableSelection(
     IReadOnlyList<string> FeatureNames, double[] Inclusion, IReadOnlyList<string> Local, IReadOnlyList<string> GlobalSe, IReadOnlyList<string> GlobalMax,
     double[] LocalCutoffs, double[] GlobalSeCutoffs, double GlobalMaxCutoff);
 
-/// <summary>The result of <see cref="Bart.VariableImportance"/>: how much models of the same data use each feature.</summary>
+/// <summary>The result of <see cref="Bart.InvestigateVarImportance"/>: how much models of the same data use each feature.</summary>
 /// <param name="FeatureNames">The features, in the order of the model.</param>
 /// <param name="Inclusion">The share of every feature (second index) in every model (first index).</param>
 public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, double[,] Inclusion)
@@ -86,8 +80,15 @@ public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, doub
     }
 }
 
+/// <summary>The result of <see cref="MulticlassModel.InvestigateVarImportance"/>: how much the forests of a multiclass model use each feature.</summary>
+/// <param name="FeatureNames">The features, in the order of the model.</param>
+/// <param name="Forests">The class of every forest; of a sequential model followed by " vs later".</param>
+/// <param name="ByForest">The share of every feature (second index) in every forest (first index).</param>
+/// <param name="Mean">The average share of every feature over the forests, by which R sorts the features.</param>
+public sealed record MulticlassImportance(IReadOnlyList<string> FeatureNames, IReadOnlyList<string> Forests, double[,] ByForest, double[] Mean);
+
 /// <summary>
-/// The result of <see cref="Bart.Interactions"/>: how often two features interact, that is, how often a tree splits on one below a split on the other.
+/// The result of <see cref="Bart.InteractionInvestigator"/>: how often two features interact, that is, how often a tree splits on one below a split on the other.
 /// </summary>
 /// <param name="FeatureNames">The features, in the order of the model.</param>
 /// <param name="Mean">The average count over the models, for features i &lt;= j at [i, j]; NaN below the diagonal.</param>
@@ -156,3 +157,49 @@ public sealed class Grid
         from numTrees in NumTrees ?? [options.NumTrees]
         select options with { K = k, Q = q, Nu = nu, Alpha = alpha, NumTrees = numTrees }).ToList();
 }
+
+/// <summary>What is counted of the use of a feature (R's argument type).</summary>
+public enum CountType
+{
+    /// <summary>The splits on it (R's default).</summary>
+    Splits = 0,
+
+    /// <summary>The trees that split on it.</summary>
+    Trees = 1,
+}
+
+/// <summary>The figures of <see cref="Plots.PlotConvergenceDiagnostics"/>, by the names of R's argument plots, null for those not made.</summary>
+/// <param name="Sigsqs">sigma^2 by iteration of every chain, with the burn-in marked; null for a classification.</param>
+/// <param name="MhAcceptance">The share of the trees whose proposal was accepted, by iteration and chain.</param>
+/// <param name="NumNodes">The numbers of nodes of the trees by posterior draw.</param>
+/// <param name="TreeDepths">The depths of the trees by posterior draw.</param>
+public sealed record ConvergencePlots(Figure? Sigsqs, Figure? MhAcceptance, Figure? NumNodes, Figure? TreeDepths);
+
+/// <summary>What <see cref="BartModel.PdPlot"/> finds.</summary>
+/// <param name="Values">The values of the feature.</param>
+/// <param name="Averages">An element per value (first index) and posterior draw (second index), on the probit scale for classification; <see cref="Bart.RowMeans"/>
+/// of them is the usual curve.</param>
+/// <param name="Figure">The curve with its credible band; null with the plot off.</param>
+public sealed record PartialDependence(double[] Values, double[,] Averages, Figure? Figure);
+
+/// <summary>What <see cref="MulticlassModel.PdPlot"/> finds.</summary>
+/// <param name="Values">The values of the feature.</param>
+/// <param name="Averages">The average probabilities: an element per value (first index), posterior draw (second index) and class (third index).</param>
+/// <param name="Figure">A panel per class; null with the plot off.</param>
+public sealed record MulticlassPartialDependence(double[] Values, double[,,] Averages, Figure? Figure);
+
+/// <summary>The predictions of new data by a <see cref="BartModel"/> and their errors, R's bart_predict_for_test_data().</summary>
+/// <param name="YHat">Regression: the predictions; else null.</param>
+/// <param name="YHatLabels">Classification: the predicted classes; else null.</param>
+/// <param name="PHat">Classification: the probabilities of the positive class; else null.</param>
+/// <param name="E">Regression: the response less its prediction, per row; else null.</param>
+/// <param name="RegressionErrors">Regression: the errors; else null.</param>
+/// <param name="ClassificationErrors">Classification: the errors; else null.</param>
+public sealed record TestPredictions(double[]? YHat, string[]? YHatLabels, double[]? PHat, double[]? E, RegressionErrors? RegressionErrors,
+    ClassificationErrors? ClassificationErrors);
+
+/// <summary>The predictions of new data by a <see cref="MulticlassModel"/> and their errors, R's bart_predict_for_test_data().</summary>
+/// <param name="YHat">The most probable classes.</param>
+/// <param name="PHat">The probabilities: an element per row (first index) and class (second index).</param>
+/// <param name="Errors">The errors, as <see cref="MulticlassModel.Errors"/> gives them.</param>
+public sealed record MulticlassTestPredictions(string[] YHat, double[,] PHat, NamedArrays Errors);

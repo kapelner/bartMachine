@@ -79,11 +79,11 @@ fit(D, H, Kind, Threads) ->
     X = rows(D, 1, length(maps:get(<<"x1">>, D))),
     Time = nums(maps:get(<<"time">>, D)),
     case Kind of
-        causal -> bartmachine:fit_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)), O);
-        survival -> bartmachine:fit_survival(X, Time, ints(maps:get(<<"event">>, D)), O#{num_time_points => TimePoints});
-        competing_risks -> bartmachine:fit_competing_risks(X, Time, ints(maps:get(<<"cause">>, D)), O#{num_time_points => TimePoints});
-        recurrent -> bartmachine:fit_recurrent(X, H, nums(maps:get(<<"end_time">>, D)), O);
-        hurdle -> bartmachine:fit_hurdle(X, nums(maps:get(<<"y_hurdle">>, D)), O)
+        causal -> bartmachine:bart_machine_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)), O);
+        survival -> bartmachine:bart_machine_survival(X, Time, ints(maps:get(<<"event">>, D)), O#{num_time_points => TimePoints});
+        competing_risks -> bartmachine:bart_machine_competing_risks(X, Time, ints(maps:get(<<"cause">>, D)), O#{num_time_points => TimePoints});
+        recurrent -> bartmachine:bart_machine_recurrent(X, H, nums(maps:get(<<"end_time">>, D)), O);
+        hurdle -> bartmachine:bart_machine_hurdle(X, nums(maps:get(<<"y_hurdle">>, D)), O)
     end.
 
 %% back to the engine's order: a matrix (a list of rows) column by column
@@ -96,12 +96,12 @@ transpose(Rows) -> [[hd(R) || R <- Rows] | transpose([tl(R) || R <- Rows])].
 predictions(D, H, Kind, W, Names) ->
     First = rows(D, 1, 10),
     Parts = case Kind of
-                causal -> [{<<"effects">>, bartmachine:causal_effects(W, First, #{})}];
-                hurdle -> [{<<"hurdle">>, bartmachine:hurdle_predictions(W, First, #{})}];
+                causal -> [{<<"effects">>, bartmachine:predict(W, First, #{})}];
+                hurdle -> [{<<"hurdle">>, bartmachine:predict(W, First, #{})}];
                 recurrent ->
-                    [{<<"recurrent">>, bartmachine:recurrent_events(W, First, lists:sublist(H, 10), lists:sublist(nums(maps:get(<<"end_time">>, D)), 10), #{})}];
-                _ -> [{<<"curves">>, bartmachine:event_curves(W, First, #{})},
-                      {<<"hazard_ratio">>, bartmachine:hazard_ratio(W, First, rows(D, 11, 20), #{})}]
+                    [{<<"recurrent">>, bartmachine:predict(W, First, lists:sublist(H, 10), lists:sublist(nums(maps:get(<<"end_time">>, D)), 10), #{})}];
+                _ -> [{<<"curves">>, bartmachine:predict(W, First, #{})},
+                      {<<"hazard_ratio">>, bartmachine:bart_machine_hazard_ratio(W, First, rows(D, 11, 20), #{})}]
             end,
     All = maps:from_list([{<<What/binary, ".", (atom_to_binary(K))/binary>>, flat(V)} || {What, {ok, R}} <- Parts, {K, V} <- maps:to_list(R)]),
     length(Names) =:= map_size(All) orelse error({names, Names, maps:keys(All)}),
@@ -149,7 +149,7 @@ loaded_predictions_test_() ->
         [begin
              Path = file(["wrappers", atom_to_list(Kind) ++ ".bart"]),
              ?assertEqual({ok, Kind}, bartmachine:kind_of(bytes(Kind))),
-             {ok, W} = bartmachine:load_any(Path),
+             {ok, W} = bartmachine:bart_machine_load(Path),
              Want = expected(Kind),
              Got = predictions(D, H, Kind, W, [N || {N, _} <- Want]),
              [?assert({N, G} =:= {N, E}) || {{N, G}, {N, E}} <- lists:zip(Got, Want)],
@@ -160,8 +160,8 @@ loaded_predictions_test_() ->
              ?assertEqual([<<"x1">>, <<"x2">>, <<"g_a">>, <<"g_b">>, <<"g_c">>], F),
              ?assertEqual([{<<"x1">>, []}, {<<"x2">>, []}, {<<"g">>, [<<"a">>, <<"b">>, <<"c">>]}], C),
              ?assertEqual(file:read_file(file(["wrappers", "summary_" ++ atom_to_list(Kind) ++ "_loaded.txt"])), bartmachine:summary(W)),
-             ?assertMatch({error, {invalid, _}}, bartmachine:summary(W, #{prob_rule => 0.5})),
-             {ok, S} = bartmachine:wrapper_summary(W),
+             ?assertMatch({error, {invalid, _}}, bartmachine:summary(W, #{prob_rule_class => 0.5})),
+             {ok, S} = bartmachine:summary_values(W),
              ?assert(maps:is_key(conf_level, S)),
              Kind =:= causal andalso ?assertEqual([4, 4, 4], [length(Row) || Row <- maps:get(estimates, S)])
          end || Kind <- kinds()]
@@ -172,7 +172,7 @@ versions_test_() ->
         [begin
              {ok, V1} = file:read_file(file([Name, "model_v1.bart"])),
              {ok, V2} = file:read_file(file([Name, "model.bart"])),
-             {ok, Old} = bartmachine:load(file([Name, "model_v1.bart"])),
+             {ok, Old} = bartmachine:bart_machine_load(file([Name, "model_v1.bart"])),
              D = csv(file([Name, "data.csv"])),
              X = [{x1, [num_or_nan(V) || V <- maps:get(<<"x1">>, D)]}, {x2, [num_or_nan(V) || V <- maps:get(<<"x2">>, D)]},
                   {group, [case G of <<>> -> nil; _ -> G end || G <- maps:get(<<"group">>, D)]}],
@@ -182,13 +182,14 @@ versions_test_() ->
              ?assert(bartmachine:to_binary(Old, 2) =:= {ok, V2}),
              ?assert(bartmachine:to_binary(Old, 1) =:= {ok, V1}),
              ?assertMatch({error, {invalid, _}}, bartmachine:to_binary(Old, 7)),
-             {ok, Any} = bartmachine:from_binary_any(V1),
+             {ok, Any} = bartmachine:from_binary(V1),
              ?assertEqual(Name, atom_to_list(bartmachine:kind(Any)))
          end || Name <- ["regression", "classification"]],
         {ok, Reg} = file:read_file(file(["regression", "model.bart"])),
-        ?assertMatch({error, _}, bartmachine:from_binary(bytes(hurdle))),
+        ?assertMatch({error, _}, bartmachine:from_binary(<<"something else">>)),
+        ?assertMatch({error, _}, bartmachine:from_binary(not_a_binary)),
         ?assertMatch({error, _}, bartmachine:kind_of(<<"something else">>)),
-        ?assertMatch({ok, _}, bartmachine:from_binary_any(Reg))
+        ?assertMatch({ok, _}, bartmachine:from_binary(Reg))
     end}.
 
 num_or_nan(<<>>) -> nan;
@@ -202,29 +203,35 @@ refusals_test_() ->
         First = rows(D, 1, 10),
         Time = nums(maps:get(<<"time">>, D)),
         YH = nums(maps:get(<<"y_hurdle">>, D)),
-        {ok, Hurdle} = bartmachine:from_binary_any(bytes(hurdle)),
-        {ok, Survival} = bartmachine:from_binary_any(bytes(survival)),
+        {ok, Hurdle} = bartmachine:from_binary(bytes(hurdle)),
+        {ok, Survival} = bartmachine:from_binary(bytes(survival)),
         Invalid = fun(R) -> ?assertMatch({error, {invalid, _}}, R) end,
-        Invalid(bartmachine:event_curves(Hurdle, First, #{})),
-        Invalid(bartmachine:hurdle_predictions(Survival, First, #{})),
-        Invalid(bartmachine:causal_effects(Survival, First, #{})),
+        %% what is asked of a model of another kind
+        {ok, Recurrent} = bartmachine:from_binary(bytes(recurrent)),
+        {ok, Causal} = bartmachine:from_binary(bytes(causal)),
+        Invalid(bartmachine:predict(Hurdle, First, #{rmst_horizon => 1})),
+        Invalid(bartmachine:predict(Survival, First, #{keep_draws => true})),
+        Invalid(bartmachine:predict(Causal, First, #{rmst_horizon => 1})),
+        Invalid(bartmachine:predict(Recurrent, First)),
+        Invalid(bartmachine:predict(Survival, First, [[] || _ <- lists:seq(1, 10)], [5 || _ <- lists:seq(1, 10)], #{})),
+        Invalid(bartmachine:bart_machine_hazard_ratio(Causal, First, First, #{})),
         X1 = nums(maps:get(<<"x1">>, D)),
-        Invalid(bartmachine:fit_hurdle(lists:keyreplace(x1, 1, X, {x1, [nan | tl(X1)]}), YH, O)),
-        Invalid(bartmachine:fit_hurdle(X, YH, O#{conf_level => 1.5})),
-        Invalid(bartmachine:fit_hurdle(X, YH, O#{num_trees => 0})),
-        Invalid(bartmachine:fit_hurdle(X, YH, O#{no_such_option => 1})),
-        Invalid(bartmachine:fit_survival(X, Time, ints(maps:get(<<"cause">>, D)), O)),
-        Invalid(bartmachine:fit_competing_risks(X, Time, ints(maps:get(<<"event">>, D)), O)),
-        Invalid(bartmachine:fit_hurdle(X, lists:sublist(YH, 10), O)),
-        Invalid(bartmachine:fit_causal(X, nums(maps:get(<<"y">>, D)), nums(maps:get(<<"y">>, D)), O)),
-        Invalid(bartmachine:fit_hurdle(X, YH, O#{added_weights => [1.0]})),
-        Invalid(bartmachine:fit_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)), O#{propensity => perhaps})),
-        Invalid(bartmachine:hurdle_predictions(Hurdle, [{x1, [0.5]}], #{})),
-        Invalid(bartmachine:hazard_ratio(Survival, First, First, #{event => 2})),
+        Invalid(bartmachine:bart_machine_hurdle(lists:keyreplace(x1, 1, X, {x1, [nan | tl(X1)]}), YH, O)),
+        Invalid(bartmachine:bart_machine_hurdle(X, YH, O#{conf_level => 1.5})),
+        Invalid(bartmachine:bart_machine_hurdle(X, YH, O#{num_trees => 0})),
+        Invalid(bartmachine:bart_machine_hurdle(X, YH, O#{no_such_option => 1})),
+        Invalid(bartmachine:bart_machine_survival(X, Time, ints(maps:get(<<"cause">>, D)), O)),
+        Invalid(bartmachine:bart_machine_competing_risks(X, Time, ints(maps:get(<<"event">>, D)), O)),
+        Invalid(bartmachine:bart_machine_hurdle(X, lists:sublist(YH, 10), O)),
+        Invalid(bartmachine:bart_machine_causal(X, nums(maps:get(<<"y">>, D)), nums(maps:get(<<"y">>, D)), O)),
+        Invalid(bartmachine:bart_machine_hurdle(X, YH, O#{added_weights => [1.0]})),
+        Invalid(bartmachine:bart_machine_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)), O#{propensity => perhaps})),
+        Invalid(bartmachine:predict(Hurdle, [{x1, [0.5]}], #{})),
+        Invalid(bartmachine:bart_machine_hazard_ratio(Survival, First, First, #{event => 2})),
         %% a flag that is raised stops a fit
         Flag = bartmachine:new_stop(),
         bartmachine:stop(Flag),
-        ?assertEqual({error, interrupted}, bartmachine:fit_hurdle(X, YH, O#{stop => Flag}))
+        ?assertEqual({error, interrupted}, bartmachine:bart_machine_hurdle(X, YH, O#{stop => Flag}))
     end}.
 
 options_test_() ->
@@ -233,20 +240,24 @@ options_test_() ->
         {O, _} = settings(),
         X = rows(D, 1, 80),
         YH = nums(maps:get(<<"y_hurdle">>, D)),
-        {ok, Usual} = bartmachine:fit_hurdle(X, YH, O),
-        {ok, Raw} = bartmachine:fit_hurdle(X, YH, O#{log_transform => false}),
+        {ok, Usual} = bartmachine:bart_machine_hurdle(X, YH, O),
+        {ok, Raw} = bartmachine:bart_machine_hurdle(X, YH, O#{log_transform => false}),
         ?assertNotEqual(bartmachine:to_binary(Usual), bartmachine:to_binary(Raw)),
-        {ok, S} = bartmachine:fit_survival(X, nums(maps:get(<<"time">>, D)), ints(maps:get(<<"event">>, D)),
+        {ok, S} = bartmachine:bart_machine_survival(X, nums(maps:get(<<"time">>, D)), ints(maps:get(<<"event">>, D)),
                                            O#{cov_prior_vec => [1, 1, 2], added_weights => [3.0], interaction_constraints => [[x1, time], [x2, g]],
                                               num_time_points => 5}),
-        {ok, #{times := Times}} = bartmachine:wrapper_summary(S),
+        {ok, #{times := Times}} = bartmachine:summary_values(S),
         ?assertEqual(5, length(Times)),
-        {ok, C} = bartmachine:fit_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)),
-                                         O#{propensity => none, overlap_rule => chisq, exclude_flagged => true}),
+        {ok, C} = bartmachine:bart_machine_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)),
+                                         O#{propensity => false, overlap_rule => chisq, exclude_flagged => true}),
         ?assertMatch({ok, #{roles := [_]}}, bartmachine:wrapper_info(C)),
-        {ok, _} = bartmachine:fit_hurdle(X, YH, O#{progress => self()}),
+        ?assertMatch(#{propensity := true}, bartmachine:default_wrapper_options()),
+        {ok, Given} = bartmachine:bart_machine_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)), O#{propensity => [0.5 || _ <- YH]}),
+        ?assertMatch({ok, #{cate_mean := [_, _]}}, bartmachine:predict(Given, rows(D, 1, 2), #{new_propensity => [0.5, 0.5]})),
+        ?assertMatch({error, {invalid, _}}, bartmachine:predict(Given, rows(D, 1, 2), #{new_propensity => [0.5]})),
+        {ok, _} = bartmachine:bart_machine_hurdle(X, YH, O#{progress => self()}),
         ?assert(receive {bartmachine_progress, _, _} -> true after 0 -> false end),
-        {ok, #{predictive_draws := Draws}} = bartmachine:hurdle_predictions(Usual, rows(D, 1, 5), #{conf_level => 0.9, seed => 3, keep_draws => true}),
+        {ok, #{predictive_draws := Draws}} = bartmachine:predict(Usual, rows(D, 1, 5), #{conf_level => 0.9, seed => 3, keep_draws => true}),
         ?assertEqual([100, 100, 100, 100, 100], [length(R) || R <- Draws])
     end}.
 

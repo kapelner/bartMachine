@@ -40,6 +40,8 @@ struct Freed {
 using ModelPointer = std::unique_ptr<bart_model, Freed<bart_model, bart_free>>;
 using MulticlassPointer = std::unique_ptr<bart_multiclass, Freed<bart_multiclass, bart_multiclass_free>>;
 using WrapperPointer = std::unique_ptr<bart_wrapper, Freed<bart_wrapper, bart_wrapper_free>>;
+using ExtendedPointer = std::unique_ptr<bart_extended, Freed<bart_extended, bart_extended_free>>;
+using BcfPointer = std::unique_ptr<bart_bcf, Freed<bart_bcf, bart_bcf_free>>;
 using TablePointer = std::unique_ptr<bart_table, Freed<bart_table, bart_table_free>>;
 using FigurePointer = std::unique_ptr<bart_figure, Freed<bart_figure, bart_figure_free>>;
 
@@ -95,7 +97,8 @@ class Table {
 // are about.
 class EngineOptions {
  public:
-  EngineOptions(const Json& given, const std::vector<std::string>& names, bool classification);
+  // defaults: those of what is not given, if they are not those of a plain model (a causal forest's)
+  EngineOptions(const Json& given, const std::vector<std::string>& names, bool classification, const bart_options* defaults = nullptr);
   EngineOptions(const EngineOptions&) = delete;
   const bart_options* get() const { return &options_; }
 
@@ -121,22 +124,31 @@ class Progress {
 using MakeFigure = std::function<bart_figure*(int num_plot)>;
 
 struct Fitted {
-  ModelPointer model;  // one of the three
+  ModelPointer model;  // one of the five
   MulticlassPointer multiclass;
   WrapperPointer wrapper;
+  ExtendedPointer extended;  // with a linear part, random intercepts, a censored or ordinal response, or heteroskedastic noise
+  BcfPointer bcf;
+  ModelPointer extended_trees;  // the trees of extended, as a model of their own
 
   std::string depvar;  // "" for a model from a file without its JSON file
   std::string second;  // the treatment of a causal model, the event of a survival model
+  std::string id;      // of recurrent events: the variable that says whose observation it is
   std::vector<std::string> indepvars, factorvars;
   std::vector<double> classes;       // the two values of the response, the one whose probability is predicted last; empty: not known
   std::vector<std::string> labels;   // the value labels of the two classes (the predicted one first), if the response has them
-  std::map<std::string, double> values;  // multiclass: the values of the response by its value labels
+  std::map<std::string, double> values;  // multiclass and ordinal: the values of the response by its value labels
   Json options = Json::object();
   int num_rows = -1;  // -1: not known
+  double conf_level = 0.95;  // of a causal forest: that of the fit, which its results do not say
   std::map<std::string, MakeFigure> figures;
 
   std::string kind() const;
-  bool classification() const { return model != nullptr && bart_is_classification(model.get()) != 0; }
+  const bart_model* trees() const { return extended != nullptr ? extended_trees.get() : model.get(); }  // null: of another kind
+  bool ordinal() const { return extended != nullptr && bart_extended_kind(extended.get()) == BART_KIND_ORDINAL; }
+  bool classification() const {  // of two classes
+    return extended != nullptr ? bart_extended_is_classification(extended.get()) != 0 : model != nullptr && bart_is_classification(model.get()) != 0;
+  }
   bool use_missing() const { return options["use_missing_data"].truth(); }
   std::vector<std::string> features() const;
 };

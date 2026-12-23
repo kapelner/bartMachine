@@ -2,12 +2,53 @@
 
 The bindings are thin: they check and convert arguments and call the engine. They hold no statistics of their own.
 
+## The rule: parity with R
+
+Every function that R's bartMachine exports has a counterpart in every language, or a reason why it has none. The manifest `parity.csv` says which: a row per
+export and per S3 method of `bartMachine/NAMESPACE`, a column per language with its name for the function, and a last column with the reason. What one name would hide has a row of its own, of
+kind `option`: a kind of model or a main argument that R's function takes and a language's may not (`pd_plot (multiclass)`). A cell is
+
+- one or more public names of the package, separated by `; `, written as the language writes them (`BartModel::predict`, `num_threads (option)`; `scripts/check_parity.py` lists the forms);
+- `missing`: it should be there and is not yet; ROADMAP.md (or, until it is merged, an entry of `changes/`) then has an open item that names the function, the case and the language, with the version that will close it;
+- `n/a`: the language has no use for it, and the last column says why, or the cell itself (`n/a: why`). This is for what belongs to R (`bart_machine_upgrade`), never for what is only not done.
+
+### Names
+
+Every function that R exports has R's name in all 13 languages, in the language's case style, and the same behavior and defaults. The names are copied, not improved: prefixes stay in methods too.
+
+| | style | `bartMachine` | `bartMachineCV` | `k_fold_cv` | `calc_credible_intervals` |
+|---|---|---|---|---|---|
+| Python, Ruby, Julia, Rust, Erlang, Stata | words with `_` | `bart_machine` | `bart_machine_cv` | `k_fold_cv` | `calc_credible_intervals` |
+| JavaScript, MATLAB, Java, PHP, Swift | a capital for each word after a `_`; R's own capitals stay | `bartMachine` | `bartMachineCV` | `kFoldCv` | `calcCredibleIntervals` |
+| C#, Go | the same with a capital first, and no initialisms of Go's | `BartMachine` | `BartMachineCV` | `KFoldCv` | `CalcCredibleIntervals` |
+
+What a language's rules or types forbid is the only reason to differ, and its documentation says so. The cases there are, each solved in one way:
+
+- **The kinds of model** that R makes with arguments of `bartMachine()` have functions of their own: `bart_machine_multiclass`, `bart_machine_extended` (additions to the sampler), `bart_machine_ordinal`. Where the
+  type of the model must be known when the program is compiled (Java, C#, Swift, Rust, Go), `bart_machine` gives a model of a regression or of two classes, and `bart_machine_classes` the one that the
+  labels ask for. In Stata they are options of `bart_machine`, as in R.
+- **`predict`** is R's generic. For causal, survival, recurrent and hurdle models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
+  `predict_hurdle` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
+- **`summary`** is the text that R prints and `summary_values` the numbers, for every kind of model. `tidy`, `augment` and `glance` keep their names.
+- **Without overloads** (Rust, Go) the covariate test of three or more classes is `cov_importance_test_multiclass`.
+- **MATLAB's class** is `BartModel`: a class BartMachine and a function bartMachine would be one file where the file system ignores case.
+- **Stata** allows 32 characters: `check_assumption` with a subcommand, `bart_machine_convergence`, `node_prediction_training_data`. What Stata's users expect of `predict` are options of it (intervals, draws). Commands
+  that have no function of R's behind them begin with `bartmachine_`.
+- A language's own protocols stay beside R's names: scikit-learn's estimators, `StatsAPI.fit`, `MarshalBinary`, `to_bytes` / `from_bytes`. So do helpers that R does not have (`regression_errors`).
+- Arguments and options have R's names too, wherever R's function has them (`k_folds`, `folds_vec`, `covariates`, `rmst_horizon`, `prob_rule_class`, `j` of `pd_plot`). Not: the data where a language has a convention of its
+  own (`X`, `x`, `data`), threads, seeds and callbacks, the grid of `pd_plot` (`values`, as R's `levs` are quantiles), and `propensity_scores` beside `propensity` where one argument cannot have three types.
+- A function has R's argument where R has one function: `type` (`"splits"` or `"trees"`), not a second function. The C and C++ interfaces have names of their own (`bart_fit()`).
+
+A new export of R's comes with its counterparts, or with its row of `missing` and that item, in the same change. `scripts/check_parity.py` (part of `scripts/dev/run checks`) holds the
+manifest against NAMESPACE, the packages' sources and ROADMAP.md, and generates the tables of `LANGUAGES.md` from it (`--write`). It reads the sources only: that the
+functions give R's numbers is the work of each package's tests (below).
+
 ## Layout
 
 Each language has a folder at the root of the repository, named after it in lowercase as `bartMachine/` holds the R package: `python/`, `javascript/`, `matlab/`, `julia/`,
 `java/`, `ruby/`, `csharp/`, `rust/`, `go/`, `php/`, `stata/`, `erlang/`, `swift/`. Each is a complete package as its community
 expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), tests and the manifest of its package manager. Every package starts at version
-0.1.0, has its own version from then on, and reports that of the engine (`bart_version()`). Names follow the language's conventions.
+0.1.0, has its own version from then on, and reports that of the engine (`bart_version()`). The names of functions: "The rule", above.
 
 ## The engine
 
@@ -32,7 +73,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
    engine stores them, planned with multiclass classification in 2.3.0): document that, and let the user set them after loading. Write no files
    beside the model; every package does it the same way, so a model saved in one language means the same in every other.
 6. Cross-validation over a grid, the permutation test, variable selection.
-7. The plots of the R package. Python, MATLAB, Julia and Stata draw them with the language's own graphics, with R's content, titles and colors. The other languages return an
+7. The plots of the R package, by one function each: `pd_plot` gives the values and, unless its option `plot` is off, the figure; `plot_convergence_diagnostics` the four figures; `plot_y_vs_yhat`. Python, MATLAB, Julia and Stata draw them with the language's own graphics, with R's content, titles and colors. The other languages return an
    image in the language's native form, which users save with its image tools: the shared renderer (`bart_plot_*()` in `c/bart.h`, `cpp/bart_plot.hpp`) draws the pixels.
 8. Errors as the language's own exceptions or error values, with the engine's message. Ctrl+C, a cancel token or a flag stops any long call where
    the language allows it. Models are freed by the garbage collector or a destructor and, where usual, by an explicit close.
@@ -45,13 +86,62 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
    curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions). Results are named arrays: read
    them once, by name, into the language's own types (a data frame or table where the language has one, else a record of arrays), and keep R's names
    where R has them. Save and load as for item 5: version 3 of the file, which R also reads; loading any file first asks `bart_kind_of()`, so that one
-   `load` function of the package returns the right kind of model. The text of R's `print()` (`bart_wrapper_summary_text()`) is `summary_text` in the
-   language's casing, and what printing the model shows where the plain model's summary is.
+   `bart_machine_load` of the package returns the right kind of model. The text of R's `print()` (`bart_wrapper_summary_text()`) is `summary`, and what printing the model shows;
+   the numbers (`bart_wrapper_summary()`) are `summary_values`.
 
 10. Multiclass classification (`bart::Multiclass`, `bart_fit_multiclass()` and `bart_multiclass_*()`): a response with more than two class labels makes a
     multiclass model, as in R, with the method (probit_independent by default), class order and reference class as options. It gives the class
-    probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). The file stores the class
+    probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). Partial
+    dependence, variable importance (by forest and their mean) and the permutation test of covariates by the Brier score, as R's (`bart_multiclass_partial_dependence()`,
+    `bart_multiclass_inclusion()`, `bart_multiclass_permutation_test()`), with their plots. The file stores the class
     labels.
+
+11. R's messages and warnings, behind an option `verbose` that is off by default, on fitting (every kind of model), `bart_machine_cv`, `predict` and its relatives
+    for new data, and variable selection. The texts come from the engine and are not written again: `bart_fit_messages()`, `bart_multiclass_fit_messages()`,
+    `bart_cv_messages()`, `bart_multiclass_cv_messages()` (messages, to standard output or what the language prints to), `bart_permutations_warning()` and
+    `bart_*new_data_warning()` (warnings, by the language's own warnings where it has them, else to standard error; an empty text is no warning). For
+    classification the target level is the label whose probability is predicted. Missing values that a model does not take stay an error (R drops the rows).
+    `bart_machine_cv` prints the settings before they are tried, then the chosen one, then the fit messages of the model that is built with it (R's order). The models of items 14 and 15 have
+    `bart_extended_fit_messages()` and `bart_bcf_fit_messages()`. The models built on the fits (item 9) print nothing when they are fitted, as in R, and take the option for
+    the warnings about new data.
+
+12. Cross-validation as in R, by `bart_k_fold_cv()` and `bart_fit_cv()`, not by `bart_cross_validate()`:
+    - `k_fold_cv` gives for every point of the grid the out-of-fold predictions and R's errors under R's names in the
+      language's casing (L1, L2, rmse, pseudo R^2; or the confusion matrix with the language's labels, the misclassification error, Brier score and log
+      loss), the folds, `oos_error` by the chosen `loss_function`, and `best`, the point with the smallest (from 0 or 1 as the language counts).
+    - `bart_machine_cv` is R's `bartMachineCV()`: it returns the model of all rows with the best setting, a model like any other, together with the table of the settings
+      tried (`cv_stats`, best first), the folds and, of a search, its trials (`cv_trials`). Arguments as R's: `num_trees_cvs`, `k_cvs`, `nu_q_cvs`, `alpha_cvs`,
+      `num_cuts_cvs`, `k_folds`, `folds_vec`, `loss_function` (brier, log, misclassification), `prob_rule_class`, `search` (grid, random, halving, bayesopt), `search_budget`,
+      `cv_chain_share`, `share_models`; what is not given has the engine's default. A response of more than two classes goes to `bart_fit_multiclass_cv()`.
+    - `var_selection_by_permute_cv` (`bart_select_variables_cv()`): the best rule by name (local, global_max, global_se), the names of
+      the features it selects, the errors by fold and rule, the folds.
+
+13. The number of trees that use a feature beside the number of splits (`type = "trees"` of `get_var_counts_over_chain` and `get_var_props_over_chain`:
+    `bart_inclusion_counts()`, `bart_inclusion_shares()`), the split probabilities of the sparse prior and the draws of their concentration
+    (`bart_split_probabilities()`, `bart_split_concentrations()`; an error if the model has none), `get_projection_weights` with `regression_kludge` (it needs the
+    response of the training data; `bart_scaled_projection_weights()`), and the convergence diagnostics of multiclass models with their printed text.
+
+14. The models whose sampler does more than the trees (`bart_fit_extended()`, `bart_fit_ordinal()`, `bart_extended_*()` in `c/bart.h`; `bart::ExtendedModel` in
+    `cpp/bart_extended_models.hpp`): options `linear_covariates` (names), `random_intercepts` (a name), `censored` (a flag per row: right censored) or `y_upper`,
+    `heteroskedastic`, `num_variance_trees`, and an ordinal response with `ordinal_link` (probit, cloglog) on the function that fits, or on one of its own
+    (`bart_machine_extended`, `bart_machine_ordinal`) where the language's types ask for it. An ordinal response is the language's ordered factor where it has one, else the labels in
+    order are given. The model gives predictions, credible and (regression) prediction intervals, the posterior of the noise's standard deviation (`bart_machine_get_sd_posterior`), the class
+    probabilities and classes (ordinal), all with their draws on request; `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`;
+    its trees as a plain model; save and load (one `bart_machine_load` for every kind of file, by `bart_kind_of()`); R's `summary()` text; the warning of item 11.
+
+15. Bayesian causal forests (`bart_fit_bcf()`, `bart_bcf_*()`; `bart::BcfModel`), named `bcf` as in R's `bart_machine_bcf()`: the options of mu with the defaults of
+    `bart_bcf_options_default()`, those of the effect forest, given or estimated propensity scores, the overlap options; the draws of the average effect, the
+    estimates of ATE, ATT and ATC, the effects at the training rows and at new rows (`bcf_effects`), save and load, R's `print()` text.
+
+16. The assumptions about the noise, as methods of the plain model with R's names: `check_assumption_homoskedasticity`, `check_assumption_independence` and
+    `check_assumption_error_normality` (the last also of a regression with additions to the sampler; `bart_check_*()`). Each gives a table with a row per test under R's column names, and the residuals
+    tested. They need a regression fitted in this process, and the first its training data. The check of normality draws R's QQ plot and that of constant variance the residuals that were
+    tested against their fitted values or y (`hetero_plot`), the out-of-fold ones with `residuals = "out_of_fold"`, as R does with `plot = TRUE`: an option `plot`, on by default; where a figure is a value, it is `figure` of the result. The tests are the same with it on or off, and a missing drawing
+    package is a warning, not an error.
+
+17. The numbers of R's `summary()` as `summary_values` (`bart_summary_values()` and its relatives for the extended and multiclass models), `tidy` and `glance` as R's
+    methods for the generics of broom (`bart.h` says how they are made of it), `tidy` and `augment` of a causal model and of a causal forest (whose ATE is that of `averaged_ate_draws`), and `bart_machine_build_info`. What R leaves out of the list, or gives as `NA`, is the
+    language's missing value or not there.
 
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.
@@ -61,7 +151,9 @@ belongs to the thread; no exception may leave a callback into C; matrices are co
 The package's own test tool runs them. They include: both reference models (`reference/README.md`), bit for bit, with no tolerance; that `model.bart` loads and predicts the same,
 and so does `model_v1.bart` (the version 1 file of 2.2); that saving gives the same bytes (`model.bart`, version 2); the five models of
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
-printed summary of `summary_*.txt`, the build time masked); 1 and 4 threads give the same; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
+printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
+(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/checks/` for items 16 and 17 (exactly, but the
+Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection by cross-validation for classification, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
 ## The guide

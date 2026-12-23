@@ -1,0 +1,258 @@
+"""The models of the C interface whose sampler does more than the trees (bart_fit_extended(), bart_fit_ordinal(), bart_fit_bcf()), against
+bindings/reference/extended (what R gives, make_extended_reference.R): the same model files, predictions and texts, bit for bit, with nothing but
+ctypes: python3 test_extended.py <library> <bindings/reference>"""
+import csv
+import hashlib
+import re
+
+from c_interface import *
+
+
+class ExtendedOptions(c.Structure):
+    _fields_ = [("size", c.c_size_t), ("linear_covariates", ptr), ("num_linear_covariates", i32), ("random_intercepts", c.c_char_p), ("y_upper", ptr),
+                ("heteroskedastic", i32), ("num_variance_trees", i32), ("ordinal_link", i32), ("prob_rule", f64)]
+
+
+class BcfOptions(c.Structure):
+    _fields_ = [("size", c.c_size_t), ("num_effect_trees", i32), ("effect_alpha", f64), ("effect_beta", f64), ("effect_k", f64), ("propensity_scores", ptr),
+                ("overlap_chisq", i32), ("overlap_cut", f64), ("exclude_flagged", i32), ("conf_level", f64)]
+
+
+for name in ("label", "random_intercepts", "group", "linear_covariate"):
+    getattr(lib, "bart_extended_" + name).restype = c.c_char_p
+folder = reference / "extended"
+texts = texts_in(folder / "messages.txt")
+rows = list(csv.DictReader(open(reference / "wrappers" / "data.csv")))
+n = len(rows)
+of = {name: [float(r[name]) for r in rows] for name in rows[0] if name != "g"}
+columns = {"x1": of["x1"], "x2": of["x2"], "g": [r["g"] for r in rows]}
+data = table_of(columns, n)
+new_columns = {name: values[:9] + values[:1] for name, values in columns.items()}
+new = table_of(new_columns, 10)
+LEVELS = ["a", "b", "c"]
+with_new_group = ptr(lib.bart_table_new(10))
+check(lib.bart_table_add_numbers(with_new_group, b"x1", array(f64, new_columns["x1"])))
+check(lib.bart_table_add_numbers(with_new_group, b"x2", array(f64, new_columns["x2"])))
+check(lib.bart_table_add_factor(with_new_group, b"g", array(i32, [LEVELS.index(v) for v in new_columns["g"][:9]] + [3]),
+                                (c.c_char_p * 4)(b"a", b"b", b"c", b"d"), 4))
+o = options_default(num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, has_seed=1, seed=7)
+num_compared = 0
+current = ""  # the model that is compared
+
+
+failures = []
+
+
+def same(reference_numbers, name, values, tolerance=0.0):
+    global num_compared
+    num_compared += 1
+    found = differs(reference_numbers[name], values, tolerance)
+    if found is not None:
+        failures.append((current, name, found))
+
+
+def same_text(name, text):
+    global num_compared
+    num_compared += 1
+    text = re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", text)
+    if text.split("\n")[:-1] != texts[name]:
+        failures.append((name, text, "\n".join(texts[name])))
+
+
+def names(*values):
+    kept.append((c.c_char_p * len(values))(*values))
+    return c.cast(kept[-1], ptr)
+
+
+def extended_options(**given):
+    e = ExtendedOptions()
+    lib.bart_extended_options_default(c.byref(e), c.c_size_t(c.sizeof(e)))
+    assert e.num_variance_trees == 50 and e.prob_rule == 0.5
+    for key, value in given.items():
+        if key == "linear_covariates":
+            e.linear_covariates, e.num_linear_covariates = names(*value), len(value)
+        else:
+            setattr(e, key, value)
+    return e
+
+
+def bytes_of(serialize, model):
+    size = c.c_size_t()
+    check(serialize(model, None, c.byref(size)))
+    buffer = c.create_string_buffer(size.value)
+    check(serialize(model, buffer, c.byref(size)))
+    return buffer.raw
+
+
+def call(f, *args):
+    r = ptr()
+    check(f(*args, c.byref(r)))
+    out = results(r)
+    lib.bart_results_free(r)
+    return out
+
+
+def extended(name, y, extended_options, kind, level=None, labels=None, classification=0):
+    global current
+    current = name
+    want = numbers_in(folder / f"{name}.txt")
+    file = (folder / f"{name}.bart").read_bytes()
+    o.classification = classification
+    label_names = None if labels is None else (c.c_char_p * len(labels))(*labels)
+    rows_at = with_new_group if extended_options.random_intercepts else new
+    for threads in (1, 2):
+        model, shares = ptr(), []
+        report = Progress(lambda share, user: shares.append(share) or 0)
+        if level is None:
+            check(lib.bart_fit_extended(data, array(f64, y), label_names, c.byref(o), c.byref(extended_options), threads, report, None, c.byref(model)))
+        else:
+            check(lib.bart_fit_ordinal(data, array(i32, level), label_names, len(labels), c.byref(o), c.byref(extended_options), threads, report, None, c.byref(model)))
+        assert all(0 <= s <= 1 for s in shares)
+        if bytes_of(lib.bart_extended_serialize, model) != file:
+            failures.append((name, "the model file differs from R's"))
+        if threads == 1:
+            lib.bart_extended_free(model)
+    loaded = ptr()
+    check(lib.bart_extended_deserialize(file, c.c_size_t(len(file)), c.byref(loaded)))
+    assert bytes_of(lib.bart_extended_serialize, loaded) == file
+    for m, state in ((model, "fit"), (loaded, "loaded")):
+        assert lib.bart_extended_kind(m) == kind and lib.bart_extended_num_samples(m) == 100
+        got = call(lib.bart_extended_predict, m, rows_at, f64(0.95), 1, 2)
+        for key in ("mean", "lower", "upper", "draws", "prediction_lower", "prediction_upper", "sd_mean", "sd_draws", "class_probs", "class"):
+            assert (key in want) == (key in got), (name, key)
+            if key in want:
+                same(want, key, got[key])
+        assert "draws" not in call(lib.bart_extended_predict, m, rows_at, f64(0.95), 0, 1)
+        if "beta" in want or "tau_sq" in want:
+            part = call(lib.bart_extended_linear_part, m)
+            assert set(part) == {"beta", "random_intercepts", "tau_sq"} & set(want)
+            for key in part:
+                same(want, key, part[key])
+        else:
+            refused(lib.bart_extended_linear_part(m, c.byref(ptr())), "neither")
+        if "cutpoints" in want:
+            same(want, "cutpoints", call(lib.bart_extended_cutpoints, m)["cutpoints"])
+        else:
+            refused(lib.bart_extended_cutpoints(m, c.byref(ptr())), "ordinal")
+        if name == "censored":
+            got = call(lib.bart_extended_aft_survival, m, new, array(f64, [0.5, 1.0, 2.0]), 3, 1, f64(math.nan), f64(0.95), 1, 2)
+            for key in want:
+                if key.startswith("aft."):
+                    same(want, key, got[key[4:]])
+        else:
+            assert (lib.bart_extended_is_censored(m) == 1) == (name == "interval")
+        same_text(f"{name}.{state}", text_of(lib.bart_extended_summary, m))
+        # the trees alone
+        trees = ptr()
+        check(lib.bart_extended_trees(m, c.byref(trees)))
+        p = lib.bart_num_features(trees)
+        assert lib.bart_num_columns(trees) == 3 - lib.bart_extended_num_linear_covariates(m) - (lib.bart_extended_random_intercepts(m) is not None)
+        split = (i32 * (100 * p))()
+        check(lib.bart_split_counts(trees, split))
+        assert sum(split) > 0
+        lib.bart_free(trees)
+    fitted = call(lib.bart_extended_fit_results, model)
+    assert len(fitted["in_sample_mean"]) == n and not call(lib.bart_extended_fit_results, loaded)
+    in_sample = call(lib.bart_extended_predict, model, data, f64(0.95), 0, 2)
+    # the engine standardizes the linear covariates and turns them back for the in-sample means, which rounds: then not to the last bit
+    same(fitted, "in_sample_mean", in_sample["mean"], 1e-12 if "beta" in want else 0.0)
+    assert text_of(lib.bart_extended_new_data_warning, model, data) == ""
+    lib.bart_extended_free(loaded)
+    o.classification = 0
+    return model
+
+
+lib.bart_kind_name.restype = c.c_char_p
+assert [lib.bart_kind_name(kind).decode() for kind in range(30, 37)] == ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "unknown"]
+y = of["y"]
+m = extended("mixed", y, extended_options(linear_covariates=[b"x2"], random_intercepts=b"g"), 31)
+assert [lib.bart_extended_group(m, i) for i in range(4)] == [b"a", b"b", b"c", None] and lib.bart_extended_linear_covariate(m, 0) == b"x2"
+more = {name: values[:3] for name, values in columns.items()}
+more.update(extra=[1.0, 2.0, 3.0])
+assert "extra" in text_of(lib.bart_extended_new_data_warning, m, table_of(more, 3))
+lib.bart_extended_free(m)
+m = extended("mixed_class", of["event"], extended_options(random_intercepts=b"g"), 31, classification=1)
+assert lib.bart_extended_is_classification(m) == 1 and [lib.bart_extended_label(m, i) for i in range(2)] == [b"1", b"0"]
+lib.bart_extended_free(m)
+censored = extended_options(y_upper=array(f64, [math.log(t) if e else math.inf for t, e in zip(of["time"], of["event"])]))
+logs = [math.log(t) for t in of["time"]]
+lib.bart_extended_free(extended("censored", logs, censored, 35))
+upper = extended_options(linear_covariates=[b"x2"], y_upper=array(f64, [v + (0.5 if i % 3 == 0 else 0) for i, v in enumerate(y)]))
+lib.bart_extended_free(extended("interval", y, upper, 30))
+level, labels = [0 if v <= 0.8 else 1 if v <= 1.6 else 2 for v in y], [b"low", b"mid", b"high"]
+m = extended("ordinal", None, extended_options(linear_covariates=[b"x2"]), 32, level=level, labels=labels)
+assert [lib.bart_extended_label(m, i) for i in range(3)] == labels
+lib.bart_extended_free(m)
+lib.bart_extended_free(extended("ordinal_cloglog", None, extended_options(ordinal_link=1), 32, level=level, labels=labels))
+lib.bart_extended_free(extended("heteroskedastic", y, extended_options(heteroskedastic=1, num_variance_trees=5), 33))
+
+# refusals
+model, ys = ptr(), array(f64, y)
+
+
+def fit(e, response=ys, labels=None):
+    return lib.bart_fit_extended(data, response, labels, c.byref(o), c.byref(e), 1, None, None, c.byref(model))
+
+
+refused(fit(extended_options()), "none of the parts")
+refused(fit(extended_options(linear_covariates=[b"x9"])), "x9")
+refused(fit(extended_options(linear_covariates=[b"g"])), "numbers")
+refused(fit(extended_options(linear_covariates=[b"x1", b"x1"])), "twice")
+refused(fit(extended_options(random_intercepts=b"x1")), "factor")
+refused(fit(extended_options(y_upper=array(f64, [v - 1 for v in y]))), "below y")
+refused(fit(extended_options(linear_covariates=[b"x1", b"x2"], random_intercepts=b"g")), "at least one predictor")
+refused(lib.bart_fit_ordinal(data, array(i32, [0, 1] * (n // 2)), names(b"a", b"b", b"c"), 3, c.byref(o), None, 1, None, None, c.byref(model)), "every level")
+assert lib.bart_fit_extended(data, ys, None, c.byref(o), c.byref(extended_options(heteroskedastic=1)), 1, Progress(lambda share, user: 1), None, c.byref(model)) == 3
+
+# Bayesian causal forests
+for name, given in (("bcf", None), ("bcf_given", [0.3 + 0.4 * v for v in columns["x1"]])):
+    want, file = numbers_in(folder / f"{name}.txt"), None if name == "bcf" else (folder / f"{name}.bart").read_bytes()
+    current = name
+    bo, b = Options(), BcfOptions()
+    lib.bart_bcf_options_default(c.byref(bo), c.c_size_t(c.sizeof(bo)), c.byref(b), c.c_size_t(c.sizeof(b)))
+    assert (bo.num_trees, bo.num_burn_in, bo.num_samples, b.num_effect_trees) == (200, 500, 1000, 50)
+    bo.num_trees, bo.num_burn_in, bo.num_samples, bo.num_chains, bo.has_seed, bo.seed, b.num_effect_trees = 10, 50, 100, 2, 1, 7, 5
+    b.propensity_scores = None if given is None else array(f64, given)
+    for threads in (1, 2):
+        shares = []
+        check(lib.bart_fit_bcf(data, array(f64, of["treatment"]), ys, c.byref(bo), c.byref(b), threads, Progress(lambda share, user: shares.append(share) or 0),
+                               None, c.byref(model)))
+        assert shares == sorted(shares) and shares[-1] <= 1
+        made = bytes_of(lib.bart_bcf_serialize, model)
+        if file is None:  # R's is too large to keep: its MD5 sum
+            assert hashlib.md5(made).hexdigest() == texts["bcf.md5"][0], "bcf: the model file differs from R's"
+            file = made
+        assert made == file, f"{name}: the model file differs from R's"
+    nine = table_of(columns, 9)
+    scores = None if given is None else array(f64, given[:9])
+    loaded = ptr()
+    check(lib.bart_bcf_deserialize(file, c.c_size_t(len(file)), c.byref(loaded)))
+    assert bytes_of(lib.bart_bcf_serialize, loaded) == file
+    for m, state in ((model, "fit"), (loaded, "loaded")):
+        got = call(lib.bart_bcf_effects, m, nine, scores, f64(0.95), 2)
+        for key in ("ate_draws", "cate_mean", "cate_draws", "cate_lower", "cate_upper", "mu_0", "mu_1"):
+            same(want, key, got[key])
+        got = call(lib.bart_bcf_results, m)
+        same(want, "ate_draws_training", got["ate_draws"])
+        assert got["num_units"] == [n] and got["num_treated"] == [sum(of["treatment"])]
+        same_text(f"{name}.{state}", text_of(lib.bart_bcf_summary_text, m))
+        assert lib.bart_bcf_num_columns(m) == 3 and lib.bart_bcf_estimated_propensity(m) == (given is None)
+        assert text_of(lib.bart_bcf_new_data_warning, m, nine) == ""
+        assert "original training data:\n    extra\n" in text_of(lib.bart_bcf_new_data_warning, m, table_of(more, 3))
+    got = {**call(lib.bart_bcf_results, model), **call(lib.bart_bcf_fit_results, model)}
+    for key in ("estimates", "num_averaged", "num_flagged", "att_draws", "sd_factual", "sd_counterfactual", "flagged"):
+        same(want, "causal." + key, got[key])
+    same(want, "propensity", got["propensity"])
+    assert not call(lib.bart_bcf_fit_results, loaded)
+    if given is not None:
+        refused(lib.bart_bcf_effects(model, nine, None, f64(0.95), 1, c.byref(ptr())), "propensity scores")
+    refused(lib.bart_wrapper_deserialize(file, c.c_size_t(len(file)), c.byref(ptr())), "bcf")
+    refused(lib.bart_extended_deserialize(file, c.c_size_t(len(file)), c.byref(ptr())), "another kind")
+    lib.bart_bcf_free(loaded)
+    lib.bart_bcf_free(model)
+refused(lib.bart_fit_bcf(data, array(f64, [1.0] * n), ys, c.byref(bo), None, 1, None, None, c.byref(model)), "both values")
+for failure in failures:
+    print(*failure, sep="\n  ")
+if failures:
+    sys.exit(f"{len(failures)} of {num_compared} results and texts differ from R's")
+print(f"{num_compared} results, texts and the files of 9 models are as in R")

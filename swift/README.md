@@ -14,26 +14,27 @@ try x.append("region", factor: region)
 var options = BartOptions()
 options.numChains = 4
 options.seed = 1
-let model = try await BartModel.fitAsync(x, .numeric(y), options: options)
+let model = try await Bart.bartMachineAsync(x, .numeric(y), options: options)
 let mean = try model.predict(newData)
-let future = try model.predictionIntervals(newData, confLevel: 0.95)
+let future = try model.calcPredictionIntervals(newData, confLevel: 0.95)
 print(try model.summary(), terminator: "")   // R's summary(): the settings, the fit, the convergence
-try model.write(to: URL(fileURLWithPath: "model.bart"))
+try model.bartMachineSave(to: URL(fileURLWithPath: "model.bart"))
 ```
 
 ## Causal effects, survival, competing risks, recurrent events, hurdle models, three or more classes
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
 `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`; their results are `Results`, arrays by R's names. A
-response of three or more classes makes a `MulticlassModel` (`Bart.fit` or `MulticlassModel.fit`), as in R's `bartMachine()`. The files they
-save are read by R and every other package, and `Bart.load(contentsOf:)` reads a file of any kind.
+response of three or more classes makes a `MulticlassModel` (`Bart.bartMachineClasses` or `Bart.bartMachineMulticlass`), as in R's `bartMachine()`. The files they
+save are read by R and every other package, and `Bart.bartMachineLoad(contentsOf:)` reads a file of any kind. A multiclass model has R's other studies too: `pdPlot` (its figure has a panel per
+class), `investigateVarImportance` by forest, and `MulticlassModel.covImportanceTest`.
 
 ```swift
-let causal = try WrapperModel.fitCausal(x, treatment: treatment, y: y, options: options)
-let estimates = try causal.summary().matrix("estimates")   // ATE, ATT, ATC by mean, sd, lower, upper
-let cate = try causal.causalEffects(newData).vector("cate_mean")
-try causal.write(to: URL(fileURLWithPath: "causal.bart"))
-if case .wrapper(let loaded) = try Bart.load(contentsOf: URL(fileURLWithPath: "causal.bart")) {
+let causal = try Bart.bartMachineCausal(x, treatment: treatment, y: y, options: options)
+let estimates = try causal.summaryValues().matrix("estimates")   // ATE, ATT, ATC by mean, sd, lower, upper
+let cate = try causal.predictCausal(newData).vector("cate_mean")
+try causal.bartMachineSave(to: URL(fileURLWithPath: "causal.bart"))
+if case .wrapper(let loaded) = try Bart.bartMachineLoad(contentsOf: URL(fileURLWithPath: "causal.bart")) {
     print(loaded.kind.label)                                // causal
 }
 ```
@@ -45,6 +46,39 @@ if case .wrapper(let loaded) = try Bart.load(contentsOf: URL(fileURLWithPath: "c
   missing values, variable selection, cross-validation, partial dependence, plots, saving models, the models built on the fits, three or more classes, threads and cancellation.
 - The API documentation: `docc convert Sources/BartMachine/BartMachine.docc ...` (see TESTED.md for the command that was run).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
+
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad(contentsOf:)` reads their
+files too.
+
+```swift
+var parts = ExtendedOptions()
+(parts.linearCovariates, parts.randomIntercepts) = (["age"], "clinic")
+let mixed = try Bart.bartMachineExtended(x, .numeric(y), options: options, extendedOptions: parts)
+let predicted = try mixed.predict(newData).vector("mean")
+let bcf = try Bart.bartMachineBcf(x, treatment: treatment, y: y)            // options start from BcfModel.defaultOptions, R's: 200 trees
+let effects = try bcf.summaryValues().matrix("estimates")                  // ATE, ATT, ATC by mean, sd, lower, upper
+```
+
+`Bart.bartMachineOrdinal` takes the labels in their order, `bartMachineAftSurvival` gives the survival curves of a censored model, and
+`bartMachineGetSdPosterior` the draws of the standard deviation of heteroskedastic noise.
+
+## Cross-validation as in R, and R's messages
+
+`Bart.bartMachineCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+
+```swift
+var tries = CvOptions()
+(tries.numTreesCvs, tries.kCvs, tries.kFolds) = ([50, 200], [2, 3, 5], 5)                // or tries.search = .bayesopt
+let tuned = try Bart.bartMachineCV(x, .numeric(y), options: options, cvOptions: tries, run: RunOptions(verbose: true))
+let errors = try tuned.cvStats.vector("oos_error")                 // of the settings tried, best first
+let mean = try tuned.model.predict(newData)
+```
+
+`Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
+`var_selection_by_permute_cv()`. `verbose` prints R's messages and warnings; without it nothing is printed.
 
 ## Adding it to a package
 
@@ -73,11 +107,27 @@ Results do not depend on the way: the same seed gives the same model for any num
 Because the package links the engine when it is built, the environment variable `BARTMACHINE_LIBRARY`, which the packages for other languages
 read at run time, has no meaning here.
 
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it. The checks of homoskedasticity and normality also make R's plot of the
+residuals, `figure` of the result, unless `plot` is false.
+
+```swift
+let p = try model.checkAssumptionHomoskedasticity(training: x, seed: 1)["white"]?.pValue   // and breusch_pagan, bart
+let groups = try model.checkAssumptionIndependence(groups: clinic)             // or order:, coordinates:
+let normal = try model.checkAssumptionErrorNormality()
+let row = try model.glance()                                         // rmse, rSquared, rhat, ...
+let use = try model.tidy()                                           // how much the trees use every feature
+```
+
+`summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
+
 ## Indexing
 
 Every index the package takes or returns counts from 0, as Swift does: posterior draws, trees, nodes (0 is the root) and their `left`
-daughters, `split_feature` and other features, the leaves of `BartModel.leaves`, the fold labels of `Folds.given` (0, 1, ..., k - 1), and the
-rows and chains of `BartModel.convergenceDiagnostics` (its `rows:`, and `row`, `rows`, `chains_f` in its values), and `record_time` of the
+daughters, `split_feature` and other features, the leaves of `BartModel.leaves`, the folds given as `foldsVec` (0, 1, ..., k - 1), and the
+rows and chains of `BartModel.bartMachineConvergenceDiagnostics` (its `rows:`, and `row`, `rows`, `chains_f` in its values), and `record_time` of the
 person-time records of `WrapperModel.fitResults()` and `WrapperModel.recurrent` (the position in the grid `times` of `summary()`). Where R or
 the C interface counts from 1 the package converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a
 leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numbers rows from 1.
@@ -93,7 +143,7 @@ leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numb
 ## Notes
 
 - `BartModel` is a class whose memory is freed with it; it can be used by several threads and tasks at once (`Sendable`).
-- Functions throw `BartError` with the engine's message. A cancelled `fitAsync` throws `CancellationError`.
+- Functions throw `BartError` with the engine's message. A cancelled `Bart.bartMachineAsync` throws `CancellationError`.
 - A synchronous call is stopped by a `StopFlag` (which another thread raises) or by its progress function returning `false`.
 - A file of a model does not hold the names of the classes of a classification model, nor the record of the sampler; see the guide.
 - `BartImage.cgImage` exists on Apple platforms only (`#if canImport(CoreGraphics)`).

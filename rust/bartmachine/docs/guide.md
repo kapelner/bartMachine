@@ -53,7 +53,7 @@ use bartmachine::{guide, Options, Table};
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
 
 let options = Options::new().num_chains(4).seed(1).num_threads(1);
-let model = options.fit(&table, &d.y)?;
+let model = options.bart_machine(&table, &d.y)?;
 assert_eq!(format!("{model:?}"), "Model { classification: false, num_trees: 50, num_samples: 1000, num_features: 7, .. }");
 assert_eq!(model.feature_names(), ["x1", "x2", "x3", "x4", "region_east", "region_north", "region_south"]);
 
@@ -72,19 +72,19 @@ let new = Table::new()
 assert_eq!(format!("{:.2?}", model.predict(&new)?), "[4.51, 11.25]");
 
 // where the mean response is, with 95% posterior probability
-let credible = model.credible_intervals(&new, 0.95)?;
+let credible = model.calc_credible_intervals(&new, 0.95)?;
 assert_eq!(format!("{:.2} to {:.2}", credible[0].lower, credible[0].upper), "3.96 to 5.10");
 // where a new response will be, with 95% probability: wider, as it has the noise too
-let future = model.prediction_intervals(&new, 0.95)?;
+let future = model.calc_prediction_intervals(&new, 0.95, None)?;
 assert_eq!(format!("{:.2} to {:.2}", future[0].lower, future[0].upper), "3.66 to 5.38");
 
 // any other question is answered by the draws: is the mean of row 1 above that of row 2?
-let draws = model.posterior(&new)?;
+let draws = model.bart_machine_get_posterior(&new)?;
 let above = (0..draws.num_columns()).filter(|&g| draws[(0, g)] > draws[(1, g)]).count();
 assert_eq!((draws.num_rows(), draws.num_columns(), above), (2, 1000, 0));
 
 // the standard deviation of the noise, which is 0.3 in these data
-let sigsqs = model.sigsqs()?;
+let sigsqs = model.get_sigsqs()?;
 assert_eq!(format!("{:.2}", bartmachine::mean(&sigsqs).sqrt()), "0.32"); // the mean as R computes it
 # Ok::<(), bartmachine::Error>(())
 ```
@@ -101,11 +101,11 @@ The draws are only as good as the chains that made them. [`Model::convergence`](
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
 # let new = Table::new().numbers("x1", vec![0.5, 0.9])?.numbers("x2", vec![0.5, 0.9])?.numbers("x3", vec![0.5, 0.1])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "east"])?;
 let options = Options::new().num_chains(4).seed(1).num_threads(1);
-let c = options.fit(&table, &d.y)?.convergence()?;
+let c = options.bart_machine(&table, &d.y)?.convergence()?;
 assert_eq!(format!("R-hat {:.3}, effective sample sizes {:.0} and {:.0}", c.rhat, c.ess_bulk, c.ess_tail), "R-hat 1.080, effective sample sizes 33 and 424");
 
 // An R-hat above 1 says that the chains do not agree yet. A longer burn-in and thinning are the usual remedy:
-let longer = options.clone().num_burn_in(3000).thin(5).fit(&table, &d.y)?;
+let longer = options.clone().num_burn_in(3000).thin(5).bart_machine(&table, &d.y)?;
 let c = longer.convergence()?;
 assert_eq!(format!("R-hat {:.3}, effective sample sizes {:.0} and {:.0}", c.rhat, c.ess_bulk, c.ess_tail), "R-hat 1.199, effective sample sizes 15 and 81");
 assert_eq!(format!("{:.2?}", longer.predict(&new)?), "[4.64, 11.26]");
@@ -115,9 +115,9 @@ assert_eq!(format!("{:.2?}", longer.predict(&new)?), "[4.64, 11.26]");
 These data have very little noise, which makes the chains of sigma^2 slow: R-hat stays above the usual limit of 1.05 with the default burn-in of
 250 iterations and also with 3000 and thinning, where these few seeded chains happen to agree even less. The predictions moved little (4.51 to
 4.64), as is common: predictions settle long before sigma^2 does.
-Look at R-hat before trusting intervals. [`Model::plot_sigsqs`](crate::Model::plot_sigsqs) draws the chains.
+Look at R-hat before trusting intervals. [`Model::plot_convergence_diagnostics`](crate::Model::plot_convergence_diagnostics) draws the chains.
 
-[`Model::convergence_diagnostics`](crate::Model::convergence_diagnostics) is R's `bart_machine_convergence_diagnostics()`: R-hat, the effective
+[`Model::bart_machine_convergence_diagnostics`](crate::Model::bart_machine_convergence_diagnostics) is R's `bart_machine_convergence_diagnostics()`: R-hat, the effective
 sample sizes and Geweke's z-scores of sigma^2, of the number of leaves and of f(x) at rows of the training data, numbers equal to R's. A model does
 not keep its training data, so they are given again; `Display` is R's `print()` of the diagnostics:
 
@@ -125,8 +125,8 @@ not keep its training data, so they are given again; `Display` is R's `print()` 
 use bartmachine::{guide, ConvergenceOptions, Options, Table};
 # let d = guide::data();
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
-let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
-let diagnostics = model.convergence_diagnostics(Some(&table), &ConvergenceOptions::new().num_rows(20))?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).bart_machine(&table, &d.y)?;
+let diagnostics = model.bart_machine_convergence_diagnostics(Some(&table), &ConvergenceOptions::new().num_rows(20))?;
 let text = diagnostics.to_string();
 assert!(text.starts_with("bartMachine convergence diagnostics"));
 assert!(text.contains("f(x) at 20 training rows"));
@@ -149,12 +149,12 @@ use bartmachine::{guide, Options, Response, Table};
 let labels: Vec<&str> = d.y.iter().map(|&y| if y > 6.0 { "high" } else { "low" }).collect();
 
 let options = Options::new().num_chains(4).seed(1).num_threads(1);
-let model = options.fit(&table, Response::target_class(&labels, "high")?)?;
+let model = options.bart_machine(&table, Response::target_class(&labels, "high")?)?;
 assert_eq!(model.classes(), Some(["low", "high"]));
 assert_eq!(format!("{:.3?}", model.predict(&new)?), "[0.034, 0.999]");
-assert_eq!(model.predict_classes(&new, 0.5)?, ["low", "high"]);
+assert_eq!(model.predict_class(&new, 0.5)?, ["low", "high"]);
 
-let credible = model.credible_intervals(&new, 0.95)?;
+let credible = model.calc_credible_intervals(&new, 0.95)?;
 assert_eq!(format!("{:.3} to {:.3}", credible[0].lower, credible[0].upper), "0.000 to 0.279");
 
 // the confusion matrix as R's summary computes it: 1 for the class whose probability the model predicts
@@ -179,12 +179,12 @@ for i in (0..200).step_by(10) {
 let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &x3)?.factor("region", &d.region)?;
 
 let options = Options::new().num_chains(4).seed(1).num_threads(1);
-match options.fit(&table, &d.y) {
+match options.bart_machine(&table, &d.y) {
     Err(Error::Invalid(message)) => assert_eq!(message, "the data have missing values: set use_missing_data"),
     _ => unreachable!(),
 }
 
-let model = options.use_missing_data(true).missing_indicators(true).fit(&table, &d.y)?;
+let model = options.use_missing_data(true).missing_indicators(true).bart_machine(&table, &d.y)?;
 assert_eq!(model.feature_names(), ["x1", "x2", "x3", "region_east", "region_north", "region_south", "M_x3"]);
 
 // new data may have missing values too, also in a factor
@@ -199,14 +199,14 @@ A level of a factor that the training data did not have is not a missing value: 
 # Which variables matter
 
 ```
-use bartmachine::{guide, Options, Selection, Table};
+use bartmachine::{guide, CountType, Options, Selection, Table};
 # let d = guide::data();
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
 let options = Options::new().num_chains(4).seed(1).num_threads(1);
-let model = options.fit(&table, &d.y)?;
+let model = options.bart_machine(&table, &d.y)?;
 
 // the share of every feature among the splits of the trees
-let shares: Vec<String> = model.inclusion_proportions()?.iter().map(|(name, share)| format!("{name} {share:.3}")).collect();
+let shares: Vec<String> = model.get_var_props_over_chain(CountType::Splits)?.iter().map(|(name, share)| format!("{name} {share:.3}")).collect();
 assert_eq!(shares, ["x1 0.315", "x2 0.297", "x3 0.331", "x4 0.005", "region_east 0.011", "region_north 0.007", "region_south 0.034"]);
 
 // in how many trees one feature is split on below another: x1 and x2 interact, x1 and x4 hardly
@@ -215,13 +215,13 @@ assert_eq!((pairs[(0, 1)], pairs[(0, 3)]), (10408, 97));
 
 // a test: does the model fit worse when a column is permuted? With 19 permutations the smallest p-value is 1 / 20.
 let small = options.clone().num_trees(20).num_samples(200);
-let x3 = small.permutation_test(&table, &d.y, &["x3"], 19)?;
-let x4 = small.permutation_test(&table, &d.y, &["x4"], 19)?;
+let x3 = small.cov_importance_test(&table, &d.y, &["x3"], 19, None)?;
+let x4 = small.cov_importance_test(&table, &d.y, &["x4"], 19, None)?;
 assert_eq!(format!("{:.3} {:.2} {:.2}", x3.fit, x3.p_value, x4.p_value), "0.991 0.05 0.70");
 
 // variable selection: which features are used more often than in models of a permuted response?
 let selection = Selection { num_replicates: 5, num_permutations: 39, num_trees: 20, alpha: 0.05 };
-let selected = options.clone().num_samples(200).select_variables(&table, &d.y, selection)?;
+let selected = options.clone().num_samples(200).var_selection_by_permute(&table, &d.y, selection)?;
 assert_eq!(selected.names(&selected.local), ["x1", "x2", "x3"]);
 assert_eq!(selected.names(&selected.global_max), ["x1", "x2", "x3"]);
 # Ok::<(), bartmachine::Error>(())
@@ -230,12 +230,12 @@ assert_eq!(selected.names(&selected.global_max), ["x1", "x2", "x3"]);
 The three rules differ in how strict they are: `local` compares each feature with its own permuted shares, `global_max` with the largest
 permuted share of any feature, `global_se` lies between. Here all three take the three features that matter, `x1`, `x2` and `x3`. The models of the
 selection always have uniform split probabilities, whatever `sparse` says: the sparse prior (on by default since bartMachine 2.3.0) piles the splits
-of every model, those of permuted responses included, onto a few features, which raised the cutoffs until nothing was taken. [`Options::replicate_inclusion`](crate::Options::replicate_inclusion) and
-[`Options::replicate_interactions`](crate::Options::replicate_interactions) repeat the counts over several models, to see how stable they are.
+of every model, those of permuted responses included, onto a few features, which raised the cutoffs until nothing was taken. [`Options::investigate_var_importance`](crate::Options::investigate_var_importance) and
+[`Options::interaction_investigator`](crate::Options::interaction_investigator) repeat the counts over several models, to see how stable they are.
 
 A permutation test can stop early, as R's `stop_alpha` lets it: once so many permuted models fit at least as well as the model that its p-value must
 be above `stop_alpha`, further permutations cannot change the verdict
-([`Options::permutation_test_with_stop`](crate::Options::permutation_test_with_stop)). [`Options::linearity_test`](crate::Options::linearity_test)
+([`Options::cov_importance_test`](crate::Options::cov_importance_test)). [`Options::linearity_test`](crate::Options::linearity_test)
 is R's `linearity_test()`: a model of the residuals of a linear model, whose fit is better than that of its null draws if the response is not
 linear in the data. The null draws are sign flips of the residuals (each scaled by its leverage), not permutations, so heteroskedastic noise does
 not make a linear response look non-linear:
@@ -246,7 +246,7 @@ use bartmachine::{guide, Options, Table};
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
 let small = Options::new().num_trees(20).num_samples(200).num_chains(4).seed(1).num_threads(1);
 // x4 does not matter: the test stops once its p-value must be above 0.2
-let x4 = small.permutation_test_with_stop(&table, &d.y, &["x4"], 19, 0.2)?;
+let x4 = small.cov_importance_test(&table, &d.y, &["x4"], 19, Some(0.2))?;
 assert!(x4.permuted_fits.len() < 19 && x4.p_value > 0.2);
 // y is not linear in the features
 let linearity = small.linearity_test(&table, &d.y, 19, None)?;
@@ -258,19 +258,19 @@ assert_eq!(linearity.p_value, 0.05);
 
 The functions of R on the nodes of the trees take the training data again, as a model does not keep them. Their indexes count from 0, as every
 index of the crate does: the samples, the trees, the nodes (0 is the root), the features and the leaves; the depth of a node is 0 at the root.
-[`Model::node_table`](crate::Model::node_table) is R's `extract_raw_node_data()`: a row per node of every tree of a posterior sample;
-[`Model::projection_weights`](crate::Model::projection_weights) is R's `get_projection_weights()`, the weights that the training responses get in a
-prediction; [`Model::leaves`](crate::Model::leaves) gives the leaf of every row in every tree (and [`Model::same_leaf`](crate::Model::same_leaf) R's
-`node_prediction_training_data_indices()`); [`model_matrix`](crate::model_matrix) is R's `dummify_data()`, the features the trees split on:
+[`Model::extract_raw_node_data`](crate::Model::extract_raw_node_data) is R's `extract_raw_node_data()`: a row per node of every tree of a posterior sample;
+[`Model::get_projection_weights`](crate::Model::get_projection_weights) is R's `get_projection_weights()`, the weights that the training responses get in a
+prediction; [`Model::leaves`](crate::Model::leaves) gives the leaf of every row in every tree (and [`Model::node_prediction_training_data_indices`](crate::Model::node_prediction_training_data_indices) R's
+`node_prediction_training_data_indices()`); [`dummify_data`](crate::dummify_data) is R's `dummify_data()`, the features the trees split on:
 
 ```
-use bartmachine::{guide, model_matrix, Options, Table};
+use bartmachine::{dummify_data, guide, Options, Table};
 # let d = guide::data();
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
 # let new = Table::new().numbers("x1", vec![0.5, 0.9])?.numbers("x2", vec![0.5, 0.9])?.numbers("x3", vec![0.5, 0.1])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "east"])?;
-let model = Options::new().num_trees(20).num_samples(200).num_chains(1).seed(1).num_threads(1).fit(&table, &d.y)?;
+let model = Options::new().num_trees(20).num_samples(200).num_chains(1).seed(1).num_threads(1).bart_machine(&table, &d.y)?;
 
-let nodes = model.node_table(Some(&table), 0)?;
+let nodes = model.extract_raw_node_data(Some(&table), 0)?;
 let leaves = nodes["is_leaf"].values.iter().filter(|&&leaf| leaf == 1.0).count();
 // every training row is in one leaf of each tree
 let records: f64 = nodes["num_records"].values.iter().zip(&nodes["is_leaf"].values).filter(|(_, &leaf)| leaf == 1.0).map(|(n, _)| n).sum();
@@ -278,11 +278,11 @@ assert_eq!(records, 20.0 * 200.0);
 assert!(leaves >= 20);
 
 // each row of new data gives weights to the training rows that add up to 1
-let weights = model.projection_weights(&table, Some(&new))?;
+let weights = model.get_projection_weights(&table, None, Some(&new))?;
 assert_eq!((weights.num_rows(), weights.num_columns()), (2, 200));
 assert!((weights.row(0).sum::<f64>() - 1.0).abs() < 1e-12);
 
-let (names, matrix) = model_matrix(&table, None)?;
+let (names, matrix) = dummify_data(&table, None)?;
 assert_eq!(names, ["x1", "x2", "x3", "x4", "region_east", "region_north", "region_south"]);
 assert_eq!(matrix.num_rows(), 200);
 # Ok::<(), bartmachine::Error>(())
@@ -290,8 +290,8 @@ assert_eq!(matrix.num_rows(), 200);
 
 # Cross-validation
 
-[`Options::cross_validate`](crate::Options::cross_validate) gives predictions for rows that the models have not seen, for every model of a grid. What
-to compute from them is up to you; here it is the root mean squared error.
+[`Options::k_fold_cv`](crate::Options::k_fold_cv) gives predictions for rows that the models have not seen, for every model of a grid, with
+their errors as R's `k_fold_cv()` gives them and the best point.
 
 ```
 use bartmachine::{guide, Folds, Grid, Options, Table};
@@ -299,22 +299,26 @@ use bartmachine::{guide, Folds, Grid, Options, Table};
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
 let options = Options::new().num_chains(4).seed(1).num_threads(1).num_samples(200);
 let grid = Grid::new().k([2.0, 3.0]).num_trees([20, 50]);
-let out = options.cross_validate(&table, &d.y, &grid, &Folds::Random(5))?;
+let out = options.k_fold_cv(&table, &d.y, &grid, &Folds::KFolds(5))?;
 
 let rmse: Vec<String> = grid
     .points()
     .iter()
     .enumerate()
     .map(|(j, point)| {
-        let rmse = bartmachine::regression_errors(&d.y, out.column(j)).map_or(f64::NAN, |e| e.rmse); // as R computes it
+        let rmse = out.regression_errors[j].rmse; // of out.column(j), the predictions of this point
         format!("k {} trees {}: {:.3}", point.k.unwrap(), point.num_trees.unwrap(), rmse)
     })
     .collect();
 assert_eq!(rmse, ["k 2 trees 20: 0.504", "k 2 trees 50: 0.486", "k 3 trees 20: 0.526", "k 3 trees 50: 0.455"]);
+assert_eq!(out.best, Some(3));
 # Ok::<(), bartmachine::Error>(())
 ```
 
 Out of sample the error is about 0.5, against 0.19 on the training data: always judge a model by rows it has not seen.
+
+[`Options::bart_machine_cv`](crate::Options::bart_machine_cv) also builds the model of all rows with the best setting, as R's `bartMachineCV()`; besides trying a grid it
+can [`Search`](crate::Search) between the values.
 
 # Partial dependence
 
@@ -324,13 +328,13 @@ How does the prediction change with one feature, averaged over the others?
 use bartmachine::{guide, Options, Table};
 # let d = guide::data();
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
-let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).bart_machine(&table, &d.y)?;
 let values = [0.1, 0.3, 0.5, 0.7, 0.9];
-let dependence = model.partial_dependence(&table, "x3", &values)?;
+let dependence = model.pd_plot(&table, "x3", &values, 0.95, true)?; // true: with R's plot, dependence.figure
 
 let lines: Vec<String> = (0..values.len())
     .map(|i| {
-        let mut draws: Vec<f64> = dependence.row(i).copied().collect();
+        let mut draws: Vec<f64> = dependence.averages.row(i).copied().collect();
         let mean = bartmachine::mean(&draws); // as R's pd_plot() averages them, in the order of the draws
         draws.sort_by(f64::total_cmp);
         // the mean, and the 25th and the 975th of 1000 draws
@@ -352,11 +356,11 @@ file, or its description in JSON; with the feature `image` also an `image::RgbaI
 use bartmachine::{guide, plot, Options, Table};
 # let d = guide::data();
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
-let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).bart_machine(&table, &d.y)?;
 let fitted = model.predict(&table)?;
-let intervals = model.credible_intervals(&table, 0.95)?;
+let intervals = model.calc_credible_intervals(&table, 0.95)?;
 
-let figure = plot::y_vs_yhat(&d.y, &fitted, Some((&intervals, plot::Intervals::Credible)), 0.95, true)?;
+let figure = plot::plot_y_vs_yhat(&d.y, &fitted, Some((&intervals, plot::Intervals::Credible)), 0.95, true)?;
 let png = figure.png(800, 600, 1.0)?;          // std::fs::write("fit.png", &png)?
 assert_eq!(&png[1..4], b"PNG");
 assert_eq!(figure.render(800, 600, 1.0)?.len(), 800 * 600 * 4);
@@ -364,21 +368,22 @@ assert_eq!(figure.render(800, 600, 1.0)?.len(), 800 * 600 * 4);
 let residuals: Vec<f64> = d.y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
 let (w, p_value) = plot::shapiro_wilk(&residuals)?;   // are the residuals normal? Also in the title of plot::residuals_qq()
 assert!(w > 0.9 && p_value > 0.0);
-let _sigsqs = model.plot_sigsqs()?;            // the chains of sigma^2
+let plots = model.plot_convergence_diagnostics(&[])?;    // the chains of sigma^2, the acceptance, the nodes and the depths of the trees
+assert!(plots.sigsqs.is_some());
 # Ok::<(), bartmachine::Error>(())
 ```
 
 # Saving, and sharing with other languages
 
 ```
-use bartmachine::{guide, Model, Options, Table};
+use bartmachine::{bart_machine_load, guide, Model, Options, Table};
 # let d = guide::data();
 # let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
-let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).bart_machine(&table, &d.y)?;
 let path = std::env::temp_dir().join("guide.bart");
-model.save(&path)?;
+model.bart_machine_save(&path)?;
 
-let loaded = Model::load(&path)?;
+let loaded = Model::try_from(bart_machine_load(&path)?)?;
 assert_eq!(loaded.predict(&table)?, model.predict(&table)?);
 assert_eq!(loaded.training_columns()[4].levels, ["east", "north", "south"]);
 # std::fs::remove_file(&path).ok();
@@ -394,9 +399,9 @@ in Python or Julia. Three things are not in the file:
 
 [`Model::to_bytes`](crate::Model::to_bytes) and [`Model::from_bytes`](crate::Model::from_bytes) do the same in memory.
 
-`save` writes version 2 of the model file (compact trees). For a program that reads only the files of bartMachine 2.2, write version 1 with
-[`Model::save_version`](crate::Model::save_version)`(path, 1)`; [`Model::load`](crate::Model::load) reads both. [`bartmachine::load`](crate::load)
-reads a file of any kind, regression and classification as well as the models of the next section, and says which it is.
+`bart_machine_save` writes version 2 of the model file (compact trees). For a program that reads only the files of bartMachine 2.2, write version 1 with
+[`Model::save_version`](crate::Model::save_version)`(path, 1)`. [`bart_machine_load`](crate::bart_machine_load)
+reads both, and a file of any kind, regression and classification as well as the models of the next section, and says which it is.
 
 # Models built on the fits: causal effects, survival, hurdles
 
@@ -415,34 +420,34 @@ let options = Options::new().num_chains(2).seed(1).num_threads(1);
 // causal effects: a treatment that adds 2 to y
 let treatment: Vec<f64> = d.x4.iter().map(|&x| f64::from(x > 0.5)).collect();
 let y: Vec<f64> = d.y.iter().zip(&treatment).map(|(y, t)| y + 2.0 * t).collect();
-let causal = options.fit_causal(&table, &treatment, &y, &WrapperOptions::new())?;
-let estimates = causal.summary()?["estimates"].to_matrix(); // rows ATE, ATT, ATC; columns mean, sd, lower, upper
+let causal = options.bart_machine_causal(&table, &treatment, &y, &WrapperOptions::new())?;
+let estimates = causal.summary_values()?["estimates"].to_matrix(); // rows ATE, ATT, ATC; columns mean, sd, lower, upper
 let ate: Vec<f64> = estimates.row(0).copied().collect();
 assert!((ate[0] - 2.0).abs() < 0.5 && ate[2] < ate[0] && ate[0] < ate[3]);
-let effects = causal.causal_effects(&new, None, 0.95)?;
+let effects = causal.predict_causal(&new, None, 0.95)?;
 assert_eq!(effects["cate_draws"].dims, [2, 1000]);
 
 // survival: the hazard grows with x1; 8 times on the grid
 let u = |i: usize, by: f64| ((i + 1) as f64 * by).fract();
 let time: Vec<f64> = (0..200).map(|i| -(1.0 - u(i, 0.3247179572)).ln() / (2.0 * d.x1[i]).exp() + 0.01).collect();
 let event: Vec<i32> = (0..200).map(|i| i32::from(u(i, 0.2207440846) < 0.8)).collect();
-let survival = options.fit_survival(&table, &time, &event, &WrapperOptions::new().num_time_points(8))?;
-let curves = survival.event_curves(&new, None, 0.95)?;
+let survival = options.bart_machine_survival(&table, &time, &event, &WrapperOptions::new().num_time_points(8))?;
+let curves = survival.predict_survival(&new, None, 0.95)?;
 assert_eq!(curves["times"].values.len(), 8);
 assert_eq!(curves["survival_mean"].dims, [8, 2]); // a column per row of new
-let ratio = survival.hazard_ratio(&new.clone(), &new, 1, 0.95)?;
+let ratio = survival.bart_machine_hazard_ratio(&new.clone(), &new, 1, 0.95)?;
 assert_eq!(ratio["mean"].values.len(), 9); // each time of the grid, and all together
 
 // a hurdle model: zeros where x1 < 0.4
 let spend: Vec<f64> = (0..200).map(|i| if d.x1[i] < 0.4 { 0.0 } else { (d.x2[i] + 0.5).exp() }).collect();
-let hurdle = options.fit_hurdle(&table, &spend, &WrapperOptions::new())?;
-let p = hurdle.hurdle(&new, 0.95, None, false)?;
+let hurdle = options.bart_machine_hurdle(&table, &spend, &WrapperOptions::new())?;
+let p = hurdle.predict_hurdle(&new, 0.95, None, false)?;
 assert!(p["prob_zero"].values[0] > p["prob_zero"].values[1]);
 
 // saving: one function reads every kind
 let path = std::env::temp_dir().join("guide_hurdle.bart");
-hurdle.save(&path)?;
-match bartmachine::load(&path)? {
+hurdle.bart_machine_save(&path)?;
+match bartmachine::bart_machine_load(&path)? {
     AnyModel::Wrapper(model) => assert_eq!(model.kind().name(), "hurdle"),
     _ => unreachable!(),
 }
@@ -451,16 +456,16 @@ match bartmachine::load(&path)? {
 ```
 
 Recurrent events take the event times of every subject and the end of its follow-up:
-[`Options::fit_recurrent`](crate::Options::fit_recurrent)`(&table, &event_times, &end_time, &w)`, and
-[`WrapperModel::recurrent`](crate::WrapperModel::recurrent) predicts for new subjects with their histories. Competing risks are
-[`Options::fit_competing_risks`](crate::Options::fit_competing_risks), with a cause 1, ..., C per event and 0 for censoring. What only fitting gives
+[`Options::bart_machine_recurrent`](crate::Options::bart_machine_recurrent)`(&table, &event_times, &end_time, &w)`, and
+[`WrapperModel::predict_recurrent`](crate::WrapperModel::predict_recurrent) predicts for new subjects with their histories. Competing risks are
+[`Options::bart_machine_competing_risks`](crate::Options::bart_machine_competing_risks), with a cause 1, ..., C per event and 0 for censoring. What only fitting gives
 (the effects at the training rows, the person-time records) is in [`WrapperModel::fit_results`](crate::WrapperModel::fit_results) and not in the file.
 These models are saved as version 3 of the model file, which R's `bart_machine_save()` writes too and `bart_machine_load()` reads.
 
 # Three or more classes
 
-A response of more than two classes makes a multiclass model, as in R's `bartMachine()`: [`Options::fit_classes`](crate::Options::fit_classes)
-chooses by the number of labels, and [`Options::fit_multiclass`](crate::Options::fit_multiclass) takes the
+A response of more than two classes makes a multiclass model, as in R's `bartMachine()`: [`Options::bart_machine_classes`](crate::Options::bart_machine_classes)
+chooses by the number of labels, and [`Options::bart_machine_multiclass`](crate::Options::bart_machine_multiclass) takes the
 [`MulticlassOptions`](crate::MulticlassOptions): the method (the multinomial probit with independent utilities by default, as in R; the probit
 with correlated utilities; or sequential binary models) and its settings. The file holds the class labels, so a loaded model has them.
 
@@ -471,14 +476,14 @@ use bartmachine::{guide, AnyModel, MulticlassMethod, MulticlassOptions, Options,
 # let new = Table::new().numbers("x1", vec![0.5, 0.9])?.numbers("x2", vec![0.5, 0.9])?.numbers("x3", vec![0.5, 0.1])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "east"])?;
 let level: Vec<&str> = d.y.iter().map(|&y| if y < 3.0 { "low" } else if y < 6.0 { "middle" } else { "high" }).collect();
 let options = Options::new().num_chains(2).seed(1).num_threads(1);
-let AnyModel::Multiclass(model) = options.fit_classes(&table, &level)? else { unreachable!() };
+let AnyModel::Multiclass(model) = options.bart_machine_classes(&table, &level)? else { unreachable!() };
 assert_eq!(model.method(), MulticlassMethod::ProbitIndependent);
 assert_eq!(model.class_labels(), ["high", "low", "middle"]);
-let p = model.probabilities(&new)?; // a row per row, a column per class
+let p = model.predict(&new)?; // a row per row, a column per class
 assert!((p.row(0).sum::<f64>() - 1.0).abs() < 1e-9);
-assert_eq!(model.predict_classes(&new)?[1], "high");
+assert_eq!(model.predict_class(&new)?[1], "high");
 
-let sequential = options.fit_multiclass(&table, &level, &MulticlassOptions::new().method(MulticlassMethod::Sequential).class_order(&["low", "middle", "high"]))?;
+let sequential = options.bart_machine_multiclass(&table, &level, &MulticlassOptions::new().multiclass_method(MulticlassMethod::Sequential).class_order(&["low", "middle", "high"]))?;
 assert_eq!(sequential.class_order(), ["low", "middle", "high"]);
 let errors = sequential.fit_results()?; // in-sample: counts, misclassified, brier, log_loss, ...
 assert!(errors["misclassified"].values[0] < 0.3);

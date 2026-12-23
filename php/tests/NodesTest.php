@@ -8,7 +8,6 @@ use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\DataTable;
 use Kapelner\BartMachine\Model;
 use Kapelner\BartMachine\Options;
-use Kapelner\BartMachine\Results;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -54,7 +53,7 @@ final class NodesTest extends TestCase
         $r = new Reference($name);
         $reference = self::numbersOf(dirname(__DIR__, 2) . "/bindings/reference/nodes/$name.txt");
         self::same($reference, 'ols_residuals', Bart::olsResiduals($r->data, $r->response->values));
-        $matrix = Bart::modelMatrix($r->data);
+        $matrix = Bart::dummifyData($r->data);
         $columns = [];
         for ($j = 0; $j < $matrix->columns; $j++) {
             array_push($columns, ...$matrix->column($j));
@@ -63,15 +62,15 @@ final class NodesTest extends TestCase
         $options = $r->options->with(keepLeafYAvg: true);
         self::assertTrue($options->keepLeafYAvg);
         $n = $r->data->rows;
-        $model = Model::fit($r->data, $r->response, $options, 1);
+        $model = Bart::bartMachine($r->data, $r->response, $options, 1);
         $g = $model->numDraws;
         $m = $model->numTrees;
         $first = DataTable::builder()->numbers('x1', array_slice($r->column('data.csv', 'x1'), 0, self::K))
             ->numbers('x2', array_slice($r->column('data.csv', 'x2'), 0, self::K))->factor('group', array_slice($r->factor('group'), 0, self::K))->build();
-        $weights = $model->projectionWeights($r->data, $first, 1);
+        $weights = $model->getProjectionWeights($r->data, null, $first, 1);
         self::same($reference, 'projection_weights', unpack('d*', $weights->bytes()));
-        self::assertSame($weights->bytes(), self::firstRowsOf($model->projectionWeights($r->data, null, 3), self::K));
-        $same = $model->sameLeaf($r->data, $first);
+        self::assertSame($weights->bytes(), self::firstRowsOf($model->getProjectionWeights($r->data, numThreads: 3), self::K));
+        $same = $model->nodePredictionTrainingDataIndices($r->data, $first);
         $counts = array_fill(0, self::K * $g * $m, 0.0);
         $firstTwo = array_fill(0, self::K * 2 * $m * $n, 0.0);
         $leaf = $model->leaves($r->data);
@@ -86,7 +85,7 @@ final class NodesTest extends TestCase
                             $firstTwo[$s + self::K * ($d + 2 * ($t + $m * $i))] = (float) $v;
                         }
                         if (($v === 1) !== ($leafStar[$s + self::K * ($d + $g * $t)] === $leaf[$i + $n * ($d + $g * $t)])) {
-                            self::fail("leaves and sameLeaf disagree at $s, $d, $t, $i");
+                            self::fail("leaves and nodePredictionTrainingDataIndices disagree at $s, $d, $t, $i");
                         }
                     }
                 }
@@ -95,18 +94,18 @@ final class NodesTest extends TestCase
         self::same($reference, 'same_leaf_counts', $counts);
         self::same($reference, 'same_leaf_samples_1_2', $firstTwo);
         foreach ([0, 39] as $sample) {
-            $nodes = $model->nodeTable($r->data, $sample);
+            $nodes = $model->extractRawNodeData($r->data, $sample);
             self::assertCount(13, $nodes->names());
             foreach ($nodes->names() as $column) {
                 self::same($reference, 'nodes_' . ($sample + 1) . ".$column", $nodes->values($column));
             }
-            $without = $model->nodeTable(null, $sample);
+            $without = $model->extractRawNodeData(null, $sample);
             self::assertSame(self::words($nodes->values('leaf_value')), self::words($without->values('leaf_value')));
             foreach ($without->values('num_records') as $v) {
                 self::assertNan($v);
             }
         }
-        foreach ([static fn () => $model->nodeTable($first, 0), static fn () => $model->nodeTable($r->data, $g)] as $bad) {
+        foreach ([static fn () => $model->extractRawNodeData($first, 0), static fn () => $model->extractRawNodeData($r->data, $g)] as $bad) {
             try {
                 $bad();
                 self::fail('no exception');
@@ -115,12 +114,12 @@ final class NodesTest extends TestCase
             }
         }
         $loaded = Model::fromBytes($model->toBytes());
-        self::same($reference, 'nodes_40.num_records', $loaded->nodeTable($r->data, 39)->values('num_records'));
-        self::same($reference, 'projection_weights', unpack('d*', $loaded->projectionWeights($r->data, $first, 2)->bytes()));
+        self::same($reference, 'nodes_40.num_records', $loaded->extractRawNodeData($r->data, 39)->values('num_records'));
+        self::same($reference, 'projection_weights', unpack('d*', $loaded->getProjectionWeights($r->data, null, $first, 2)->bytes()));
         if (array_key_exists('permutation.fit', $reference)) {
             self::same($reference, 'permutation.stop_after', [(float) Bart::permutationStopAfter(0.2, 19)]);
             foreach ([1, 3] as $threads) {
-                $test = Bart::permutationTest($r->data, $r->response, $options, ['x2'], 19, $threads, stopAlpha: 0.2);
+                $test = Bart::covImportanceTest($r->data, $r->response, $options, ['x2'], 19, $threads, stopAlpha: 0.2);
                 self::same($reference, 'permutation.fit', [$test->fit]);
                 self::same($reference, 'permutation.permuted_fits', $test->permutedFits);
                 self::same($reference, 'permutation.p_value', [$test->pValue]);

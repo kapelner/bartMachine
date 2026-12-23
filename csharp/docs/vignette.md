@@ -776,7 +776,7 @@ itself and 19 new ones with its settings, those of the cross-validated model). `
 `Plots.VariableImportance` draws the averages with 95% confidence intervals:
 
 ```csharp
-VariableImportance replicates = Bart.VariableImportance(x, y, cvOptions, 19, false, threads);
+VariableImportance replicates = Bart.VariableImportance(x, y, cvOptions, 19, cvOptions.NumTrees, false, threads);
 double[] own = bartMachineCv.InclusionProportions();
 var shares = new double[20, own.Length];
 for (int j = 0; j < own.Length; j++)
@@ -800,7 +800,7 @@ model's own counts are by splits), so the average below is over five new models 
 0.074, city_mpg 0.067, length 0.061):
 
 ```csharp
-VariableImportance byTrees = Bart.VariableImportance(x, y, cvOptions, 5, true, threads);
+VariableImportance byTrees = Bart.VariableImportance(x, y, cvOptions, 5, cvOptions.NumTrees, true, threads);
 double[] meanByTrees = byTrees.Mean();
 Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).OrderByDescending(j => meanByTrees[j]).Take(5)
     .Select(j => $"{byTrees.FeatureNames[j]} {Report.Round(meanByTrees[j], 3)}")));
@@ -1127,7 +1127,7 @@ BartData xIt = interTrain.Without("y").Table();
 double[] yIt = interTrain.Numbers("y");
 var itOptions = new BartOptions { NumChains = 4, Seed = 1 };
 BartModel bartMachineIt = BartModel.Fit(xIt, yIt, itOptions, threads);
-Interactions others = Bart.Interactions(xIt, yIt, itOptions, 24, threads);
+Interactions others = Bart.Interactions(xIt, yIt, itOptions, 24, itOptions.NumTrees, threads);
 int[,] ownCounts = bartMachineIt.InteractionCounts();
 int p = ownCounts.GetLength(0);
 double[,] mean = new double[p, p], sd = new double[p, p];

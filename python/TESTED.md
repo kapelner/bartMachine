@@ -1,6 +1,6 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-18.
+Nothing here is called tested that was not run. Last run: 2026-12-23.
 
 ## Run
 
@@ -40,7 +40,7 @@ scikit-build-core 1.2.0, g++ 15 with OpenMP, engine 2.2.0:
   them: R's convergence diagnostics beyond sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the split probabilities of the sparse prior, the
   searches of `bartMachineCV` other than a grid, `stop_alpha`. R's figure of the RMSE by number of trees (200 replicates up to 5,000 trees, an hour in
   R) is replaced by the package's defaults; no number of it is compared.
-- `cross_validate` with a list of points (new, tested in `tests/test_model.py::test_cross_validation`): the whole of `pytest python/tests` again,
+- `k_fold_cv` with a list of points (new, tested in `tests/test_model.py::test_cross_validation`): the whole of `pytest python/tests` again,
   **252 passed, 4 skipped**, and `mypy --strict`: no issues. This run and the vignette's used the earlier install with the changed `_model.py` copied
   into it (the compiled part did not change); `pip install ./python` was not repeated.
 
@@ -55,9 +55,9 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
 
 - `pytest python/tests` (with `-W error::UserWarning`): **291 passed, 4 skipped** (the same 4 as above).
   - `test_wrappers.py` (25 tests): each of the five kinds of `bindings/reference/wrappers` fitted with `data.csv`, `event_times.csv` and
-    `options.txt` gives the bytes of `<kind>.bart` (by `to_bytes` and by `save`), with 1, 2 and 4 threads; each file loaded with `bartmachine.load`
+    `options.txt` gives the bytes of `<kind>.bart` (by `to_bytes` and by `bart_machine_save`), with 1, 2 and 4 threads; each file loaded with `bartmachine.bart_machine_load`
     gives every number of `<kind>_predictions.txt` with `==` (no tolerance; `inf` parsed), the names in the file's order; predictions with 1 and 4
-    threads are equal; roles, numbers of trees and draws, columns, features, `summary()`, `fit_results()`, `estimates`, pickle; `load` returns
+    threads are equal; roles, numbers of trees and draws, columns, features, `summary()`, `fit_results()`, `estimates`, pickle; `bart_machine_load` returns
     the class of each kind and a `BartMachine` for a regression; refusals (a file of another kind given to a class, the engine refusing a call on
     the wrong kind, a missing value without `use_missing_data` in a fit and in a prediction, an unknown option, `factor_orders`, a `conf_level` beyond
     1, a bad `overlap_rule`, event codes for the other one of survival and competing risks, `added_weights` without `cov_prior_vec`, a response of
@@ -67,7 +67,7 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
   - `test_multiclass.py` (14 tests): each of the three methods of `bindings/reference/multiclass` fitted with 1 and 4 threads gives the bytes of
     `<method>.bart` and the numbers of its `fit.` lines (in-sample probabilities, counts, misclassified, Brier score, log loss); loaded, the
     probabilities, their draws and their intervals at the first 10 rows equal the file's, with 1 and 4 threads; the classes come from the file;
-    `fit` with three classes gives the bytes of `probit_independent.bart`, and numbers with `classification=True` make a multiclass model;
+    `bart_machine` with three classes gives the bytes of `probit_independent.bart`, and numbers with `classification=True` make a multiclass model;
     class order, reference class, covariances, `predict_class`, `errors`, pickle; refusals; progress and stopping.
   - `test_reference.py`: also loads `model_v1.bart` of both references and compares every prediction exactly, as for `model.bart` (now version 2).
   - Earlier the same day, before the references were regenerated, the fits differed from the files, which the C interface had made with the old
@@ -90,13 +90,13 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
 
 ## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
 
-- Suites after the engine's reductions (`bart_reduce`), errors (`bart_regression_errors`, `bart_classification_errors`), `average_prediction` and
-  `fit_array` (`bart_replicates`) were added: `pytest python/tests` (with `-W error::UserWarning`): **297 passed, 4 skipped**; `mypy --strict`: no
-  issues. Among them: `fit_array` of the reference fit with 2 more models, averaged by `average_prediction`, equals
+- Suites after the engine's reductions (`bart_reduce`), errors (`bart_regression_errors`, `bart_classification_errors`), `predict_bart_machine_arr` and
+  `bart_machine_arr` (`bart_replicates`) were added: `pytest python/tests` (with `-W error::UserWarning`): **297 passed, 4 skipped**; `mypy --strict`: no
+  issues. Among them: `bart_machine_arr` of the reference fit with 2 more models, averaged by `predict_bart_machine_arr`, equals
   `bindings/reference/{regression,classification}/array_predictions.csv` (R's `predict_bartMachineArr`) exactly.
 - **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks, lines 505-3621): `python docs/check_vignette.py` made and ran
-  the notebook and compared **95 numbers in 56 blocks: every number equals R's**. New since the last run: R's "Averaging Several Models" (`fit_array`
-  and `average_prediction`, line 2285), the saved model of "Model persistence" (its four predictions, line 2319; the size of the file and that the
+  the notebook and compared **95 numbers in 56 blocks: every number equals R's**. New since the last run: R's "Averaging Several Models" (`bart_machine_arr`
+  and `predict_bart_machine_arr`, line 2285), the saved model of "Model persistence" (its four predictions, line 2319; the size of the file and that the
   loaded model predicts as the fitted one, line 2396) and "Interoperability with Other Languages" (the four rows read back from a CSV file written
   with 15 significant digits, as R's `write.csv`, line 3373); the prices of the partial dependence on horsepower now equal R's text ($9,390 and
   $11,580). `docs/guide.ipynb` was made again and ran in place. `sphinx-build` built the documentation; with `-W` it stops only because the sandbox
@@ -104,9 +104,9 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
 
 ## R's summary() through the engine's bart_summary (2026-12-19)
 
-- `BartMachine.summary(labels=None, prob_rule=0.5)`, `print(model)` (`__str__`; `repr` stays one line): `pytest python/tests` (with
+- `BartMachine.summary(labels=None, prob_rule_class=0.5)`, `print(model)` (`__str__`; `repr` stays one line): `pytest python/tests` (with
   `-W error::UserWarning`): **299 passed, 4 skipped**; `mypy --strict`: no issues. `test_reference.py::test_the_summary_is_rs`: the summary of the
-  reference fit (1 thread; classification with labels "1" and "0", and with `prob_rule=0.7`) and of `model.bart` loaded equal
+  reference fit (1 thread; classification with labels "1" and "0", and with `prob_rule_class=0.7`) and of `model.bart` loaded equal
   `bindings/reference/*/summary_*.txt` (R's `print`), the build time masked.
 - The vignette prints R's summaries with `model.summary()` (no hand-built text any more): `python docs/check_vignette.py` compared the whole text of
   the 4 blocks (599, 1562, 2544, 2609; the fits with 4 threads, chains following them, as R's) with R's, the build time masked, and **every number
@@ -114,7 +114,7 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
 
 ## Argument names of R's 2.1.0 scheme (2026-12-19)
 
-After the renames (`conf_level`, `num_draws_per_row`, `num_replicates` in `select_variables`, `tree_counts`, `prob_rule` in `predict_class`), the
+After the renames (`conf_level`, `num_draws_per_row`, `num_replicates` in `var_selection_by_permute`, `tree_counts`, `prob_rule_class` in `predict_class`), the
 engine re-vendored (the C struct field is now `conf_level`) and the package installed into a fresh venv:
 
 - `pytest python/tests` (with `-W error::UserWarning`): **299 passed, 4 skipped** (the same 4 as above), the reference tests included.
@@ -127,13 +127,40 @@ The engine re-vendored with the functions added to the C++ interface, the packag
 
 - `pytest python/tests` (with `-W error::UserWarning`): **318 passed, 5 skipped** (the 4 above, and the early stop of `test_diagnostics.py`
   for classification, whose reference has none). `test_diagnostics.py` fits the reference models of `bindings/reference` and compares with `==`
-  (NaN equal to NaN): `convergence_diagnostics` of the fit, of `model.bart` loaded, of 5 given rows with other thresholds and of a fit with 3
+  (NaN equal to NaN): `bart_machine_convergence_diagnostics` of the fit, of `model.bart` loaded, of 5 given rows with other thresholds and of a fit with 3
   thinned chains from dispersed starts against `convergence_*_values.txt`, and its text against `convergence_*.txt`; `ols_residuals`,
-  `model_matrix`, `projection_weights` (1 and 3 threads), `same_leaf` (summed over the training rows, and samples 1 and 2), `node_table` of
-  samples 1 and 40 against `nodes/regression.txt` and `nodes/classification.txt`, also of the loaded model; `leaves` agrees with `same_leaf`;
-  `permutation_test(..., stop_alpha=0.2)` of x2 (1 and 3 threads) and `linearity_test` of `nodes/linearity.txt` (1 and 4 threads); refusals.
+  `dummify_data`, `get_projection_weights` (1 and 3 threads), `node_prediction_training_data_indices` (summed over the training rows, and samples 1 and 2), `extract_raw_node_data` of
+  samples 1 and 40 against `nodes/regression.txt` and `nodes/classification.txt`, also of the loaded model; `leaves` agrees with `node_prediction_training_data_indices`;
+  `cov_importance_test(..., stop_alpha=0.2)` of x2 (1 and 3 threads) and `linearity_test` of `nodes/linearity.txt` (1 and 4 threads); refusals.
 - `docs/guide.ipynb` made again and run in place, with the new cells (the diagnostics' text, the node table and projection weights, the
   linearity test with an early stop).
+
+## Messages, cross-validation, the searches, tree counts and split probabilities (2026-12-22)
+
+CPython 3.14.4, NumPy 2.5.5, g++ 15.2.0, on Linux x86-64 (WSL2), by `scripts/dev/run test-lang python`:
+
+- `pytest python/tests`: **353 passed, 5 skipped** (the 5 above). The new `test_studies.py` compares every result of `bindings/reference/studies` with
+  `==`, but the scaled projection weights to a relative 1e-10, and the texts line for line: `k_fold_cv` (1 and 3 threads, and without `num_chains`), `bart_machine_cv` over
+  the grid, with more settings, and by the random, halving and Bayesian search, `var_selection_by_permute_cv`, `get_var_counts_over_chain` and `get_var_props_over_chain` by trees,
+  `split_probabilities`, `split_concentrations`, `get_projection_weights(regression_kludge=True)`, the diagnostics of the three multiclass methods, and `bart_machine_cv` of
+  three classes. Also: `verbose` on and off, that a warning points to the caller, refusals, and stopping `bart_machine_cv` and `var_selection_by_permute_cv` by the progress function.
+- The recipes of the Agent Skill (`skills/bartmachine/references/recipes_python.md`), as one program.
+- `mypy` 2.5.0 in strict mode on `src/bartmachine`: no issues.
+- `sphinx-build` of a copy of `docs` (without running the notebooks): the new functions are in the reference; the only warnings are that
+  `vignette.src.md` is in no table of contents and that the inventories of other projects could not be fetched in the sandbox.
+- Not run again: `docs/guide.ipynb` and the vignette.
+
+## R's names, the checks of the noise and the multiclass functions (2026-12-23)
+
+CPython 3.14.4, g++ 15.2.0, on Linux x86-64 (WSL2), by `scripts/dev/run test-lang python`, after the functions and arguments took R's names:
+
+- `pytest python/tests`: **399 passed, 5 skipped** (the 5 above). New: `bart_predict_for_test_data` (the reference's predictions, and the errors that the engine gives of
+  them), `bart_machine_get_sd_posterior`, `pd_plot` with and without its figure and without matplotlib; partial dependence, importance and the permutation test of three
+  or more classes, and the checks of the noise, against `bindings/reference/checks`; the plot of `check_assumption_homoskedasticity` shows the residuals that were
+  tested, in sample and out of fold; the old names are gone.
+- The recipes of the Agent Skill (`skills/bartmachine/references/recipes_python.md`), as one program; `mypy` in strict mode on `src/bartmachine`: no issues.
+- `docs/guide.ipynb` made again and run in place without error.
+- Not run again: the vignette, whose source still has the names of before, and `sphinx-build`.
 
 ## Not run
 

@@ -85,6 +85,12 @@ pub struct Options {
     /// The kept trees also hold the average response of the training rows in every leaf (as R's `keep_leaf_y_avg`); it changes no draw, and the
     /// model file never holds them
     pub keep_leaf_y_avg: bool,
+    /// Print what R prints with `verbose = TRUE`: the messages of fitting a [`Model`](crate::Model) or a [`MulticlassModel`](crate::MulticlassModel)
+    /// ([`Options::fit_messages`]) and of [`Options::bart_machine_cv`] to the standard output, and R's warnings to the standard error: when variables cannot be
+    /// selected with so few permutations, and, by predictions of the models made with it, of features of new data that the training data did not have,
+    /// which are ignored. Off by default. A progress function reports what R prints of the iterations. The models built on the fits
+    /// ([`Options::bart_machine_causal`], ...) print nothing when they are fitted, as R.
+    pub verbose: bool,
 }
 
 impl Default for Options {
@@ -92,6 +98,13 @@ impl Default for Options {
         // SAFETY: all its members are numbers and pointers, for which zero is a value
         let mut o: ffi::bart_options = unsafe { std::mem::zeroed() };
         unsafe { ffi::bart_options_default(&mut o, std::mem::size_of::<ffi::bart_options>()) };
+        Options::from_raw(&o)
+    }
+}
+
+impl Options {
+    /// Defaults that the engine gave
+    pub(crate) fn from_raw(o: &ffi::bart_options) -> Self {
         let size = |v: i32| v.max(0) as usize;
         Options {
             num_trees: size(o.num_trees),
@@ -121,6 +134,7 @@ impl Default for Options {
             interaction_constraints: Vec::new(),
             num_threads: all_threads(),
             keep_leaf_y_avg: o.keep_leaf_y_avg != 0,
+            verbose: false,
         }
     }
 }
@@ -146,7 +160,7 @@ impl Options {
         num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, k: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
         num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool, sparse: bool,
         num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
-        keep_leaf_y_avg: bool,
+        keep_leaf_y_avg: bool, verbose: bool,
     );
 
     /// Sets [`sig_sq_est`](Options#structfield.sig_sq_est).

@@ -113,6 +113,19 @@ function engine(f; progress = nothing, stop::Union{Nothing, StopFlag} = nothing)
     return nothing
 end
 
+"The text that the call `f(buffer, size)` of a C function writes: first its size (`buffer` is then NULL), then the text"
+function engine_text(f)
+    size = Ref{Csize_t}(0)
+    engine((_, _) -> f(C_NULL, size))
+    text = Vector{UInt8}(undef, size[])
+    engine((_, _) -> f(text, size))
+    return String(text[1:end-1])  # without the null at the end
+end
+
+# With verbose = true: R's messages go to the standard output, R's warnings are Julia's
+show_message(text) = isempty(text) ? nothing : print(text)
+show_warning(text) = isempty(text) ? nothing : @warn rstrip(text, '\n')
+
 """
     engine_sum(x; dims = 1, skipnan = false)
     engine_mean(x; dims = 1, skipnan = false)
@@ -155,16 +168,16 @@ function regression_errors(y::AbstractVector{<:Real}, prediction::AbstractVector
 end
 
 """
-    classification_errors(y, prob; prob_rule = 0.5)
+    classification_errors(y, prob; prob_rule_class = 0.5)
 
 The errors of `prob`, the probabilities of the first class, for `y`, 1 for a row of the first class and 0 for the second, as R's bartMachine computes
 them, bit for bit: `(; counts, misclassified, brier, log_loss)`, `counts[actual, predicted]` with 1 for the first class; a row is predicted to be of
-the first class when its probability is above `prob_rule`.
+the first class when its probability is above `prob_rule_class`.
 """
-function classification_errors(y::AbstractVector{<:Real}, prob::AbstractVector{<:Real}; prob_rule::Real = 0.5)
+function classification_errors(y::AbstractVector{<:Real}, prob::AbstractVector{<:Real}; prob_rule_class::Real = 0.5)
     length(y) == length(prob) || throw(ArgumentError("there are $(length(y)) responses and $(length(prob)) probabilities"))
     a, b, counts, out = Float64.(y), Float64.(prob), zeros(Int32, 4), zeros(3)
     engine((_, _) -> ccall(sym(:bart_classification_errors), Int32, (Ptr{Float64}, Ptr{Float64}, Int32, Cdouble, Ptr{Int32}, Ptr{Float64}),
-        a, b, int32(:rows, length(a)), prob_rule, counts, out))
+        a, b, int32(:rows, length(a)), prob_rule_class, counts, out))
     return (; counts = Int[counts[1] counts[2]; counts[3] counts[4]], misclassified = out[1], brier = out[2], log_loss = out[3])
 end

@@ -90,11 +90,14 @@ matlab_() {
   if [ "${BARTMACHINE_USE_MATLAB:-0}" = 1 ]; then
     have matlab || { echo "no matlab"; return 77; }
     (cd "$w/matlab" && "$slot" matlab -batch "make") || return 1
-    (cd "$w/matlab/tests" && "$slot" matlab -batch "runTests")
+    (cd "$w/matlab/tests" && "$slot" matlab -batch "addpath(fileparts(pwd)); runTests") || return 1   # first on the path, before a toolbox that is saved there
+    recipes "$w" matlab m matlab sh -c 'matlab -batch "run(\"$0\")"'
   else
     have octave || { echo "no octave"; return 77; }
-    (cd "$w/matlab" && "$slot" octave --no-gui --no-window-system --eval "make") || return 1
-    (cd "$w/matlab/tests" && "$slot" octave --no-gui --no-window-system --eval "runTests")
+    # --norc: ~/.octaverc may put another checkout's matlab/ on the path (savepath does), whose functions would be tested instead of these
+    (cd "$w/matlab" && "$slot" octave --norc --no-gui --no-window-system --eval "make") || return 1
+    (cd "$w/matlab/tests" && "$slot" octave --norc --no-gui --no-window-system --eval "runTests") || return 1
+    recipes "$w" matlab m matlab octave --norc --no-gui --no-window-system
   fi
 }
 java_() {
@@ -105,7 +108,8 @@ java_() {
   export JAVA_HOME=$jdk MAVEN_OPTS="--sun-misc-unsafe-memory-access=allow"
   python3 "$w/bindings/vendor.py" "$w/java/engine" | tail -1 || return 1
   "$slot" bash "$w/java/build_native.sh" || return 1
-  (cd "$w/java" && "$slot" mvn -B -q -ntp test)
+  (cd "$w/java" && "$slot" mvn -B -q -ntp test) || return 1
+  recipes "$w" java java java "$jdk/bin/java" -ea --enable-native-access=ALL-UNNAMED -cp target/classes
 }
 csharp_() {
   have dotnet || { echo "no dotnet"; return 77; }
@@ -113,7 +117,8 @@ csharp_() {
   export DOTNET_NOLOGO=1
   python3 "$w/bindings/vendor.py" "$w/csharp/engine" | tail -1 || return 1
   "$slot" bash "$w/csharp/build_native.sh" || return 1
-  (cd "$w" && "$slot" dotnet test csharp/tests/BartMachine.Tests -c Release --nologo)
+  (cd "$w" && "$slot" dotnet test csharp/tests/BartMachine.Tests -c Release --nologo) || return 1
+  recipes "$w" csharp cs csharp/docs/GuideRunner dotnet run -c Release --   # the project compiles the program, which lies beside it
 }
 ruby_() {
   have bundle || { echo "no bundle"; return 77; }
@@ -121,19 +126,22 @@ ruby_() {
   python3 "$w/bindings/vendor.py" "$w/ruby/ext/bartmachine/engine" | tail -1 || return 1
   (cd "$w/ruby" && bundle install --quiet) || return 1
   (cd "$w/ruby" && "$slot" bundle exec rake compile) || return 1
-  (cd "$w/ruby" && "$slot" bundle exec rake test)
+  (cd "$w/ruby" && "$slot" bundle exec rake test) || return 1
+  recipes "$w" ruby rb ruby bundle exec ruby -Ilib
 }
 rust_() {
   have cargo || { echo "no cargo"; return 77; }
   local w=$1
   python3 "$w/bindings/vendor.py" "$w/rust/bartmachine-sys/engine" | tail -1 || return 1
-  (cd "$w/rust" && "$slot" cargo test -q --all-features --no-fail-fast)
+  (cd "$w/rust" && "$slot" cargo test -q --all-features --no-fail-fast) || return 1
+  recipes "$w" rust rs rust/bartmachine/examples sh -c 'cargo run -q --all-features --example "$(basename "$0" .rs)"'
 }
 go_() {
   have go || { echo "no go"; return 77; }
   local w=$1
   python3 "$w/go/vendor_engine.py" | tail -1 || return 1
-  (cd "$w/go" && "$slot" go test -count=1 .)
+  (cd "$w/go" && "$slot" go test -count=1 .) || return 1
+  mkdir -p "$w/go/recipes" && recipes "$w" go go go/recipes go run
 }
 php_() {
   have composer || { echo "no composer"; return 77; }
@@ -141,20 +149,28 @@ php_() {
   python3 "$w/bindings/vendor.py" "$w/php/engine" | tail -1 || return 1
   (cd "$w/php" && composer install --no-interaction --no-progress --quiet) || return 1
   (cd "$w/php" && "$slot" bash bin/bartmachine-build) || return 1
-  (cd "$w/php" && "$slot" php vendor/bin/phpunit)
+  (cd "$w/php" && "$slot" php vendor/bin/phpunit) || return 1
+  recipes "$w" php php php php -d ffi.enable=1
 }
 swift_() {
   have swift || { echo "no swift"; return 77; }
   local w=$1
   python3 "$w/bindings/vendor.py" "$w/swift/Sources/CBartEngine" | tail -1 || return 1
-  (cd "$w/swift" && "$slot" swift test)
+  (cd "$w/swift" && "$slot" swift test) || return 1
+  mkdir -p "$w/recipes/Sources/Recipes"   # a package that uses this one; its only source file is the program
+  printf '%s\n' '// swift-tools-version: 5.9' 'import PackageDescription' \
+    'let package = Package(name: "Recipes", platforms: [.macOS(.v12)], dependencies: [.package(name: "BartMachine", path: "../swift")],' \
+    '    targets: [.executableTarget(name: "Recipes", dependencies: [.product(name: "BartMachine", package: "BartMachine")])])' > "$w/recipes/Package.swift"
+  recipes "$w" swift swift recipes/Sources/Recipes swift run --package-path "$w/recipes" Recipes
 }
 erlang_() {
   have rebar3 || { echo "no rebar3"; return 77; }
   local w=$1
   python3 "$w/bindings/vendor.py" "$w/erlang/c_src/engine" | tail -1 || return 1
   (cd "$w/erlang" && "$slot" rebar3 compile) || return 1
-  (cd "$w/erlang" && "$slot" rebar3 eunit)
+  (cd "$w/erlang" && "$slot" rebar3 eunit) || return 1
+  recipes "$w" erlang exprs erlang erl -noshell -pa _build/default/lib/bartmachine/ebin -eval \
+    'case file:eval(hd(init:get_plain_arguments())) of ok -> halt(0); Error -> io:format("~p~n", [Error]), halt(1) end.' -extra
 }
 
 [ $# -ge 1 ] || { sed -n '2,13p' "$0"; exit 2; }

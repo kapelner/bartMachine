@@ -7,6 +7,9 @@ import { suite } from "./suite.js";
 import { wrapperSuite } from "./wrappers.js";
 import { multiclassSuite } from "./multiclass.js";
 import { diagnosticsSuite } from "./diagnostics.js";
+import { studiesSuite } from "./studies.js";
+import { extendedSuite } from "./extended.js";
+import { checksSuite } from "./checks.js";
 
 if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   const bart = await import("../lib/browser.js");
@@ -15,6 +18,9 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   wrapperSuite("wasm", bart, { threaded: false });
   multiclassSuite("wasm", bart, { threaded: false });
   diagnosticsSuite("wasm", bart, { threaded: false });
+  studiesSuite("wasm", bart, { threaded: false });
+  extendedSuite("wasm", bart, { threaded: false });
+  checksSuite("wasm", bart);
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }

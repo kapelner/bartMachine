@@ -90,7 +90,7 @@ takes it.
 
 ### Metadata and documentation
 
-- The metadata that Hex requires are in `src/bartmachine.app.src`: `description`, `licenses` (SPDX: `MIT`), `links`, `files`.
+- The metadata that Hex requires are in `src/bartmachine.app.src`: `description`, `licenses` (SPDX: `MIT`, and those of the headers in `c_src/engine`), `links`, `files`.
   (<https://hex.pm/docs/rebar3-publish>)
 - Dependencies must be Hex packages; there are none.
 - The documentation goes to <https://hexdocs.pm/bartmachine> with the publish (`{hex, [{doc, ex_doc}]}`); `rebar3 hex docs` publishes it alone.

@@ -1,0 +1,278 @@
+"""The models whose sampler does more than the trees, and Bayesian causal forests, against what R gives (bindings/reference/extended,
+make_extended_reference.R): the bytes of the files, every number with ==, and R's texts (with 2 threads, the build time masked)"""
+import csv
+import hashlib
+import math
+import pickle
+import re
+import warnings
+
+import numpy as np
+import pytest
+
+import bartmachine
+from conftest import REFERENCE
+from test_diagnostics import first, same, values_file
+
+FOLDER = REFERENCE / "extended"
+with open(REFERENCE / "wrappers" / "data.csv", newline="") as _f:
+    ROWS = list(csv.DictReader(_f))
+N = len(ROWS)
+OF = {name: np.array([float(r[name]) for r in ROWS]) for name in ROWS[0] if name != "g"}
+X = {"x1": OF["x1"].tolist(), "x2": OF["x2"].tolist(), "g": [r["g"] for r in ROWS]}
+Y = OF["y"]
+LEVEL = np.where(Y <= 0.8, "low", np.where(Y <= 1.6, "mid", "high"))
+LEVELS = ["low", "mid", "high"]
+OPTIONS = dict(num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, seed=7)
+NEW = {name: values[:9] + values[:1] for name, values in X.items()}
+
+MODELS = {
+    "mixed": lambda **o: bartmachine.bart_machine(X, Y, linear_covariates="x2", random_intercepts="g", **o),
+    "mixed_class": lambda **o: bartmachine.bart_machine(X, OF["event"], classification=True, random_intercepts="g", **o),
+    "censored": lambda **o: bartmachine.bart_machine_extended(X, np.log(OF["time"]), censored=OF["event"] == 0, **o),
+    "interval": lambda **o: bartmachine.bart_machine_extended(X, Y, y_upper=Y + np.where(np.arange(N) % 3 == 0, 0.5, 0), linear_covariates=["x2"], **o),
+    "ordinal": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL, LEVELS, linear_covariates=["x2"], **o),
+    "ordinal_cloglog": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL.tolist(), LEVELS, ordinal_link="cloglog", **o),
+    "heteroskedastic": lambda **o: bartmachine.bart_machine(X, Y, heteroskedastic=True, num_variance_trees=5, **o),
+}
+KINDS = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "censored": "censored", "interval": "linear_part", "ordinal": "ordinal",
+         "ordinal_cloglog": "ordinal", "heteroskedastic": "heteroskedastic"}
+
+
+def texts_file():
+    out, name = {}, None
+    for line in (FOLDER / "messages.txt").read_text().splitlines():
+        if line.startswith("== "):
+            name = line[3:]
+            out[name] = []
+        else:
+            out[name].append(line)
+    return out
+
+
+TEXTS = texts_file()
+
+
+def same_text(name, text):
+    assert re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", text).split("\n")[:-1] == TEXTS[name]
+
+
+@pytest.fixture(scope="module", params=MODELS)
+def name(request):
+    return request.param
+
+
+@pytest.fixture(scope="module")
+def fitted(name):
+    return MODELS[name](num_threads=2, **OPTIONS)
+
+
+def test_the_models_are_rs(name, fitted, tmp_path):
+    file, want = (FOLDER / f"{name}.bart").read_bytes(), values_file(FOLDER / f"{name}.txt")
+    assert fitted.to_bytes() == file == MODELS[name](num_threads=1, **OPTIONS).to_bytes()
+    fitted.bart_machine_save(tmp_path / "m.bart")
+    loaded = bartmachine.bart_machine_load(tmp_path / "m.bart")
+    assert isinstance(loaded, bartmachine.ExtendedModel) and loaded.to_bytes() == file
+    new = {**NEW, "g": [*NEW["g"][:9], "d"]} if name.startswith("mixed") else NEW  # the reference's tenth row: a new group
+    for model, state in ((fitted, "fit"), (loaded, "loaded")):
+        compared = set()
+
+        def check(prefix, results):
+            for key, values in results.items():
+                if prefix + key in want:
+                    assert same(values, want[prefix + key]), (state, prefix + key)
+                    compared.add(prefix + key)
+
+        assert model.kind == KINDS[name] and model.num_samples == 100 and set(model.columns) == set(X)
+        assert model.censored == (name in ("censored", "interval")) and model.heteroskedastic == (name == "heteroskedastic")
+        predictions = model.predict(new, keep_draws=True, num_threads=2)
+        check("", predictions)
+        assert set(predictions) - set(want) <= {"class_draws"}
+        if model.heteroskedastic:
+            assert same(model.bart_machine_get_sd_posterior(new, num_threads=2), want["sd_draws"])
+        else:
+            with pytest.raises(ValueError, match="not built with heteroskedastic = True"):
+                model.bart_machine_get_sd_posterior(new)
+        assert not {"draws", "sd_draws", "class_draws"} & set(model.predict(new, num_threads=1))
+        if "beta" in want or "tau_sq" in want:
+            check("", model.get_linear_part())
+        else:
+            with pytest.raises(ValueError, match="neither"):
+                model.get_linear_part()
+        if model.ordinal:
+            check("", {"cutpoints": model.get_cutpoints()})
+            assert model.classes == LEVELS and model.predict_class(new).tolist() == [LEVELS[int(k)] for k in want["class"]]
+        else:
+            with pytest.raises(ValueError, match="ordinal"):
+                model.get_cutpoints()
+        if name == "censored":
+            check("aft.", model.bart_machine_aft_survival(NEW, [0.5, 1, 2], keep_draws=True, num_threads=2))
+        elif name != "interval":
+            with pytest.raises(ValueError):
+                model.bart_machine_aft_survival(NEW, [0.5, 1, 2])
+        assert compared == set(want)
+        same_text(f"{name}.{state}", model.summary())
+        assert str(model) == model.summary() and repr(model).startswith("<bartmachine.ExtendedModel")
+        trees = model.trees
+        assert isinstance(trees, bartmachine.BartMachine) and trees.get_var_counts_over_chain().sum() > 0
+        assert len(trees.columns) == 3 - len(model.linear_covariates) - (model.random_intercepts is not None)
+    results = fitted.fit_results()
+    assert loaded.fit_results() == {} and len(results["in_sample_mean"]) == N
+    assert np.allclose(results["in_sample_mean"], fitted.predict(X)["mean"], rtol=1e-12, atol=0)
+    copy = pickle.loads(pickle.dumps(fitted))
+    assert copy.to_bytes() == file and copy.classes == fitted.classes
+
+
+def test_what_the_models_hold():
+    mixed = MODELS["mixed"](num_threads=2, **OPTIONS)
+    assert mixed.linear_covariates == ["x2"] and mixed.random_intercepts == "g" and mixed.groups == ["a", "b", "c"] and mixed.classes is None
+    with pytest.raises(ValueError, match="regression"):
+        mixed.predict_class(NEW)
+    binary = MODELS["mixed_class"](num_threads=2, **OPTIONS)
+    assert binary.classification and binary.classes == [0.0, 1.0]
+    p = binary.predict(NEW)["mean"]
+    assert binary.predict_class(NEW, prob_rule_class=0.7).tolist() == (p > 0.7).astype(float).tolist()
+    assert bartmachine.from_bytes(binary.to_bytes()).classes == ["0", "1"]
+
+
+def test_an_ordered_categorical_is_an_ordinal_response():
+    pd = pytest.importorskip("pandas")
+    y = pd.Series(pd.Categorical(LEVEL, categories=LEVELS, ordered=True))
+    file = (FOLDER / "ordinal.bart").read_bytes()
+    for fit in (bartmachine.bart_machine, bartmachine.bart_machine_ordinal):
+        assert fit(pd.DataFrame(X), y, linear_covariates=["x2"], num_threads=2, **OPTIONS).to_bytes() == file
+    assert bartmachine.bart_machine(X, y, ordinal_link="cloglog", num_threads=2, **OPTIONS).to_bytes() == (FOLDER / "ordinal_cloglog.bart").read_bytes()
+    assert isinstance(bartmachine.bart_machine(X, y.cat.as_unordered(), num_threads=2, **OPTIONS), bartmachine.MulticlassModel)
+    with pytest.raises(ValueError, match="not tuned"):
+        bartmachine.bart_machine_cv(X, y, **{k: v for k, v in OPTIONS.items() if k != "num_trees"})
+    with pytest.raises(TypeError, match="ordinal"):
+        bartmachine.bart_machine(X, y, heteroskedastic=True)
+
+
+def test_a_matrix_of_predictors():
+    M = np.column_stack([OF["x1"], OF["x2"]])
+    model = bartmachine.bart_machine(M, Y, linear_covariates="x2", num_threads=2, **OPTIONS)
+    mean = model.predict(M[:5])["mean"]
+    assert mean.tolist() == model.predict({"x2": M[:5, 1], "x1": M[:5, 0]})["mean"].tolist() == pickle.loads(pickle.dumps(model)).predict(M[:5])["mean"].tolist()
+    loaded = bartmachine.from_bytes(model.to_bytes())
+    with pytest.raises(ValueError, match="order of the columns"):
+        loaded.predict(M[:5])
+    assert loaded.predict({"x2": M[:5, 1], "x1": M[:5, 0]})["mean"].tolist() == mean.tolist()
+
+
+def warnings_of(f):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        f()
+    return [(str(w.message), w.filename) for w in caught]
+
+
+def test_warnings_about_new_data(fitted):
+    more = {**first(X, 3), "extra": [1, 2, 3]}
+    assert warnings_of(lambda: fitted.predict(more)) == [] and warnings_of(lambda: fitted.predict(X, verbose=True)) == []
+    (text, where), = warnings_of(lambda: fitted.predict(more, verbose=True))
+    assert "    extra" in text.split("\n") and where == __file__
+
+
+def test_refusals():
+    def refused(match, y=Y, error=ValueError, **given):
+        with pytest.raises(error, match=match):
+            bartmachine.bart_machine_extended(X, y, num_threads=1, **{**OPTIONS, **given})
+
+    refused("none of the parts")
+    refused("x9", linear_covariates="x9")
+    refused("numbers", linear_covariates="g")
+    refused("twice", linear_covariates=["x1", "x1"])
+    refused("factor", random_intercepts="x1")
+    refused("below y", y_upper=Y - 1)
+    refused("at least one predictor", linear_covariates=["x1", "x2"], random_intercepts="g")
+    refused("not both", censored=[True] * N, y_upper=Y)
+    refused("True or False", censored=[True])
+    refused("per row", y_upper=[1.0])
+    refused("no option", error=TypeError, linear=["x1"])
+    refused("interrupted", error=bartmachine.Interrupted, heteroskedastic=True, progress=lambda share: False)
+    with pytest.raises(ValueError):
+        bartmachine.bart_machine_extended(X, OF["event"], classification=True, heteroskedastic=True, **OPTIONS)
+    with pytest.raises(ValueError, match="every level|occur"):
+        bartmachine.bart_machine_ordinal(X, LEVEL, [*LEVELS, "top"], **OPTIONS)
+    with pytest.raises(ValueError, match="not one of the levels"):
+        bartmachine.bart_machine_ordinal(X, LEVEL, ["low", "mid"], **OPTIONS)
+    with pytest.raises(ValueError, match="ordinal_link must be"):
+        bartmachine.bart_machine_ordinal(X, LEVEL, LEVELS, ordinal_link="logit", **OPTIONS)
+    with pytest.raises(ValueError, match="give the levels"):
+        bartmachine.bart_machine_ordinal(X, LEVEL, **OPTIONS)
+    with pytest.raises(ValueError):
+        bartmachine.bart_machine_ordinal(X, LEVEL, LEVELS, ordinal_link="cloglog", linear_covariates="x2", **OPTIONS)
+    with pytest.raises(TypeError, match="bart_machine_ordinal"):
+        bartmachine.bart_machine(X, Y, ordinal_link="cloglog", **OPTIONS)
+    with pytest.raises(ValueError, match="another kind"):
+        bartmachine.ExtendedModel.from_bytes((FOLDER / "bcf_given.bart").read_bytes())
+    with pytest.raises(ValueError, match="only a classification"):
+        bartmachine.bart_machine_load(FOLDER / "mixed_class.bart", classes=[0, 1])
+
+
+# ---- Bayesian causal forests
+
+SCORES = 0.3 + 0.4 * OF["x1"]
+
+
+def forest(given, **more):
+    return bartmachine.bart_machine_bcf(X, OF["treatment"], Y, propensity=SCORES if given else None, num_effect_trees=5, **{**OPTIONS, **more})
+
+
+@pytest.mark.parametrize("name", ["bcf", "bcf_given"])
+def test_causal_forests_are_rs(name, tmp_path):
+    given, want = name == "bcf_given", values_file(FOLDER / f"{name}.txt")
+    shares = []
+    fitted = forest(given, num_threads=2, progress=shares.append)
+    assert shares == sorted(shares) and shares[-1] <= 1
+    file = fitted.to_bytes()
+    assert file == forest(given, num_threads=1).to_bytes()
+    if given:
+        assert file == (FOLDER / "bcf_given.bart").read_bytes()
+    else:
+        assert hashlib.md5(file).hexdigest() == TEXTS["bcf.md5"][0]
+    fitted.bart_machine_save(tmp_path / "m.bart")
+    loaded = bartmachine.bart_machine_load(tmp_path / "m.bart")
+    nine, scores = first(X, 9), SCORES[:9] if given else None
+    for model, state in ((fitted, "fit"), (loaded, "loaded")):
+        effects = model.bcf_effects(nine, propensity=scores, num_threads=2)
+        for key in ("ate_draws", "cate_mean", "cate_draws", "cate_lower", "cate_upper", "mu_0", "mu_1"):
+            assert same(effects[key], want[key]), key
+        summary = model.summary_values()
+        assert same(summary["ate_draws"], want["ate_draws_training"])
+        assert summary["num_units"].tolist() == [N] and summary["num_treated"].tolist() == [OF["treatment"].sum()]
+        same_text(f"{name}.{state}", str(model))
+        assert (model.kind, model.num_samples, model.num_trees, model.num_effect_trees, model.estimated_propensity) == ("bcf", 100, 10, 5, not given)
+        assert model.columns == {"x1": None, "x2": None, "g": ["a", "b", "c"]}
+        (text, where), = warnings_of(lambda: model.bcf_effects({**nine, "extra": [1.0] * 9}, propensity=scores, verbose=True))
+        assert "    extra" in text.split("\n") and where == __file__
+    got = {**fitted.summary_values(), **fitted.fit_results()}
+    for key in ("estimates", "num_averaged", "num_flagged", "att_draws", "sd_factual", "sd_counterfactual", "flagged"):
+        assert same(got[key], want["causal." + key]), key
+    assert same(got["propensity"], want["propensity"]) and fitted.estimates["estimate"][0] == got["estimates"][0, 0]
+    assert loaded.fit_results() == {}
+    with pytest.raises(ValueError, match="only the draws"):
+        loaded.estimates
+    if given:
+        with pytest.raises(ValueError, match="propensity scores"):
+            fitted.bcf_effects(nine)
+    assert pickle.loads(pickle.dumps(fitted)).to_bytes() == file
+
+
+def test_refusals_of_causal_forests():
+    with pytest.raises(ValueError, match="both values"):
+        bartmachine.bart_machine_bcf(X, np.ones(N), Y, **OPTIONS)
+    with pytest.raises(ValueError):
+        bartmachine.bart_machine_bcf({**X, "x1": [math.nan, *X["x1"][1:]]}, OF["treatment"], Y, **OPTIONS)
+    with pytest.raises(ValueError, match="propensity"):
+        bartmachine.bart_machine_bcf({**X, "propensity": X["x1"]}, OF["treatment"], Y, **OPTIONS)
+    with pytest.raises(ValueError, match="overlap_rule"):
+        forest(True, overlap_rule="max")
+    with pytest.raises(bartmachine.Interrupted):
+        forest(True, progress=lambda share: False)
+    with pytest.raises(ValueError):
+        bartmachine.BcfModel.from_bytes((REFERENCE / "wrappers" / "causal.bart").read_bytes())
+    # the defaults are those of R's bart_machine_bcf() (the engine's), not those of a plain model
+    small = bartmachine.bart_machine_bcf(X, OF["treatment"], Y, propensity=SCORES, num_burn_in=5, num_samples=10, num_chains=1, seed=1)
+    assert (small.num_trees, small.num_effect_trees) == (200, 50)

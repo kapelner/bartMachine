@@ -3,10 +3,10 @@ python: import sys, sfi; sys.path.insert(0, sfi.Macro.getGlobal("BM_REPO") + "/s
 quietly findfile bartmachine.plugin
 erase `"`r(fn)'"'
 log using setup.txt, text replace name(setup)
-bartmachine, setup
+bart_machine_build_info
 local ok = r(ok)
 sysuse auto, clear
-capture noisily bartmachine price mpg
+capture noisily bart_machine price mpg
 local rc = _rc
 log close setup
 assert `ok' == 0 & `rc' == 601

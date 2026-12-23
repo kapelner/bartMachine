@@ -6,34 +6,35 @@ engine of the R package [bartMachine](https://github.com/kapelner/bartMachine), 
 to the last bit, as in R and every other language the engine has a package for.
 
 ```php
-use Kapelner\BartMachine\{DataTable, Model, Options};
+use Kapelner\BartMachine\{Bart, DataTable, Options};
 
 $x = DataTable::fromColumns(['age' => $age, 'income' => $income, 'region' => $region]);
-$model = Model::fit($x, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
+$model = Bart::bartMachine($x, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
 $mean = $model->predict($newData);
-$future = $model->predictionIntervals($newData, 0.95);
+$future = $model->calcPredictionIntervals($newData, 0.95);
 echo $model->summary();   // R's summary(): the settings, the fit, the convergence
-$model->save('model.bart');
+$model->bartMachineSave('model.bart');
 ```
 
 ## Causal effects, survival, competing risks, recurrent events, hurdle models
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
 `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
-the files they save are read by R and every other package, and `Bart::load()` reads a file of any kind.
+the files they save are read by R and every other package, and `Bart::bartMachineLoad()` reads a file of any kind.
 
 ```php
-use Kapelner\BartMachine\{Bart, Options, WrapperModel};
+use Kapelner\BartMachine\{Bart, Options};
 
-$causal = WrapperModel::fitCausal($x, $treatment, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
-$estimates = $causal->summary()['estimates'];                     // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
-$cate = $causal->causalEffects($newData)['cate_mean'];
-$causal->save('causal.bart');
-echo Bart::load('causal.bart')->kind->label(), "\n";              // causal
+$causal = Bart::bartMachineCausal($x, $treatment, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
+$estimates = $causal->summaryValues()['estimates'];                     // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
+$cate = $causal->predictCausal($newData)['cate_mean'];
+$causal->bartMachineSave('causal.bart');
+echo Bart::bartMachineLoad('causal.bart')->kind->label(), "\n";              // causal
 ```
 
-A response of three or more classes makes a `MulticlassModel` (`Bart::fit()` or `MulticlassModel::fit()`), as in R's `bartMachine()`, whose
-file holds its class labels.
+A response of three or more classes makes a `MulticlassModel` (`Bart::bartMachine()` or `Bart::bartMachineMulticlass()`), as in R's `bartMachine()`, whose
+file holds its class labels. It has R's other studies too: `pdPlot` (its figure has a panel per
+class), `investigateVarImportance` by forest, and `MulticlassModel::covImportanceTest`.
 
 - [docs/guide.md](docs/guide.md): a worked regression, classification, missing values, variable selection, cross-validation, partial dependence,
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
@@ -44,13 +45,60 @@ file holds its class labels.
 - The classes have PHPDoc; `phpdoc -d src -t docs/api` (phpDocumentor) makes pages of it.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
+
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart::bartMachineLoad()` reads their files too.
+
+```php
+$mixed = Bart::bartMachineExtended($x, $y, $options, new ExtendedOptions(linearCovariates: ['age'], randomIntercepts: 'clinic'));
+$mean = $mixed->predict($newData)['mean'];
+$bcf = Bart::bartMachineBcf($x, $treatment, $y, BcfModel::defaultOptions()->with(seed: 1));                // R's defaults for causal forests: 200 trees
+$effects = $bcf->summaryValues()['estimates'];                             // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
+```
+
+`Bart::bartMachineOrdinal()` takes the labels in their order, `bartMachineAftSurvival()` gives the survival curves of a censored model, and
+`bartMachineGetSdPosterior()` the draws of the standard deviation of heteroskedastic noise.
+
+## Cross-validation as in R, and R's messages
+
+`Bart::bartMachineCV()` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+
+```php
+$tries = new CvOptions(numTreesCvs: [50, 200], kCvs: [2, 3, 5], kFolds: 5);                      // or search: 'bayesopt'
+$tuned = Bart::bartMachineCV($x, $y, new Options(seed: 1), $tries, numThreads: 4, verbose: true);
+$errors = $tuned->cvStats['oos_error'];                            // of the settings tried, best first
+$mean = $tuned->model->predict($newData);
+```
+
+`Bart::kFoldCv()` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and
+`Bart::varSelectionByPermuteCv()` is `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
+without it nothing is printed.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it. The checks of homoskedasticity and normality also make R's plot of the
+residuals, `figure` of the result, unless `plot` is false.
+
+```php
+$p = $model->checkAssumptionHomoskedasticity($x, seed: 1)->test('white')->pValue;   // and breusch_pagan, bart
+$model->checkAssumptionIndependence(groups: $clinic);                          // or order:, coordinates:
+$model->checkAssumptionErrorNormality();
+$row = $model->glance();                                             // rmse, rSquared, rhat, ...
+$use = $model->tidy();                                               // how much the trees use every feature
+$rmse = $model->bartPredictForTestData($newData, $newY)->regressionErrors->rmse;     // predictions of a test set and their errors
+```
+
+`summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy()` and `augment()`.
+
 ## Indexing
 
-Every index this package takes or returns counts from 0, as PHP's lists do: rows (the `rows` of `Model::convergenceDiagnostics()` and the
-`row`, `rows` and `chains_f` of its results), folds (the folds given to `Bart::crossValidate()` are 0 to k - 1), posterior draws, trees,
-nodes, daughters, features (`nodeTable()`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves()`) and points of a grid. The
+Every index this package takes or returns counts from 0, as PHP's lists do: rows (the `rows` of `Model::bartMachineConvergenceDiagnostics()` and the
+`row`, `rows` and `chains_f` of its results), folds (0 to k - 1), posterior draws, trees,
+nodes, daughters, features (`extractRawNodeData()`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves()`) and points of a grid. The
 depth of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel::fitResults()`,
-`WrapperModel::recurrent()`) is the position in the grid of times from 0, as every other index. R's printed texts
+`WrapperModel::predictRecurrent()`) is the position in the grid of times from 0, as every other index. R's printed texts
 (`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1. Event types are codes (1, 2, ...), not indexes.
 
 ## Requirements and installing

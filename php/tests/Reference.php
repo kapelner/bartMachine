@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kapelner\BartMachine\Tests;
 
+use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\DataTable;
 use Kapelner\BartMachine\Model;
 use Kapelner\BartMachine\Options;
@@ -51,7 +52,7 @@ final class Reference
 
     public function fit(int $numThreads): Model
     {
-        return Model::fit($this->data, $this->response, $this->options, $numThreads);
+        return Bart::bartMachine($this->data, $this->response, $this->options, $numThreads);
     }
 
     /** @return list<?string> */

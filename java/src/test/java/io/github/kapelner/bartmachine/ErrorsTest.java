@@ -35,13 +35,14 @@ class ErrorsTest {
     void crossValidationErrorsAreTheEngines() throws IOException {
         Reference r = new Reference("regression");
         BartOptions options = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(1).seed(1).build();
-        CrossValidation cv = Bart.crossValidate(r.data, r.response, options, Grid.builder().numTrees(10, 20).build(), 3, RunOptions.threads(1));
+        CrossValidation cv = Bart.kFoldCv(r.data, r.response, options, Grid.builder().numTrees(10, 20).build(), 3, RunOptions.threads(1));
         for (int g = 0; g < 2; g++) {
             assertEquals(Bart.regressionErrors(r.response.values(), cv.predictions().column(g)).rmse(), cv.errors()[g]);
         }
         Reference c = new Reference("classification");
-        CrossValidation ccv = Bart.crossValidate(c.data, c.response, c.options.toBuilder().numChains(1).build(), Grid.builder().numTrees(10).build(), 3,
+        CrossValidation ccv = Bart.kFoldCv(c.data, c.response, c.options.toBuilder().numChains(1).build(), Grid.builder().numTrees(10).build(), 3,
                 RunOptions.threads(1));
-        assertEquals(Bart.classificationErrors(c.response.values(), ccv.predictions().column(0), 0.5).misclassified(), ccv.errors()[0]);
+        assertEquals(Bart.classificationErrors(c.response.values(), ccv.predictions().column(0), 0.5).brier(), ccv.oosError()[0]);
+        assertEquals(Bart.classificationErrors(c.response.values(), ccv.predictions().column(0), 0.5).logLoss(), ccv.logLoss()[0]);
     }
 }

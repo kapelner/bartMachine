@@ -69,6 +69,11 @@ foreach(test math elementary rng kernels data forest chain model refits search p
   set_tests_properties(${test} PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=1")
 endforeach()
 
+# the statistics and the number formatting of the bindings' own C++ files, against numbers from R
+add_executable(test_bindings test_bindings.cpp)
+target_link_libraries(test_bindings PRIVATE bart_cpp core catch2)
+add_test(NAME bindings COMMAND test_bindings)
+
 # the C interface from C and from Python (with nothing but its standard library)
 enable_language(C)
 add_executable(test_c_interface test_c_interface.c)
@@ -120,6 +125,15 @@ set_tests_properties(c_interface c_wrappers c_convergence c_nodes PROPERTIES ENV
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded by an ordinary Python
   add_test(NAME python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_from_python.py $<TARGET_FILE:bart>)
+  # messages, cross-validation, the search for hyperparameters, tree counts and multiclass diagnostics against bindings/reference/studies
+  add_test(NAME studies COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_studies.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # the assumptions about the noise, the list of summary(), tidy() and glance(), against bindings/reference/checks
+  add_test(NAME checks COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_checks.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise and Bayesian causal forests, against bindings/reference/extended
+  add_test(NAME extended COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_extended.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
 endif()
 
 # the C++ interface from Python, through pybind11 if it is there

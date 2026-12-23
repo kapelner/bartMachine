@@ -5,7 +5,7 @@ function errors = classificationErrors(y, prob, probRule)
 %   errors.log_loss, as R computes them for the confusion matrix of a model and in k_fold_cv. The class is predicted where its probability is above
 %   probRule (R's prob_rule_class; 0.5 if not given).
 %
-%   See also bartmachine.regressionErrors, bartmachine.crossValidate.
+%   See also bartmachine.regressionErrors, bartmachine.kFoldCv.
 if nargin < 3, probRule = 0.5; end
 actual = double(y(:));
 if ~all(actual == 0 | actual == 1)

@@ -10,6 +10,29 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## Run, and passed
 
+**The names round (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
+(branch `lang-parity`), `scripts/dev/run test-lang csharp`: `dotnet test` on .NET 10: **125 passed**. New, in `ChecksTests` and beside the tests they extend: `BartPredictForTestData`
+(the errors of `summary()` in `bindings/reference/checks` to 1e-9, those of the multiclass reference), `BartMachineGetSdPosterior` (every draw of `heteroskedastic.txt`
+with `==`), `PdPlot` and `PlotConvergenceDiagnostics` with their figures, the homoskedasticity plot (it shows the residuals that were tested, in-sample and out-of-fold), and that no
+function has its earlier name. The 16 blocks of `skills/bartmachine/references/recipes_csharp.md` ran. The guide's blocks ran, and its outputs are what they printed. The vignette was not
+run: it is generated from `bindings/vignette`, which still has the earlier names.
+
+**The parity round, second part (2026-12-22).** Against the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/test_lang.sh csharp`: `dotnet test` on .NET 10: all tests passed. New since the first part: `ExtendedTests`, every number of `bindings/reference/extended`
+with `==` and its files byte for byte (linear part, random intercepts, censored, interval, ordinal with both links, heteroskedastic, causal forests with
+estimated and given scores), and `ChecksTests`, `bindings/reference/checks`: the three checks of the assumptions (1 and 3 threads, in-sample and out-of-fold
+residuals), the numbers of `summary()`, `glance`, `tidy`, `augment` of a causal model, and the messages of the extended models; with `==`, but the
+statistics and p-values of R's own `shapiro.test()` and `t.test()` (1e-9). The recipes of `skills/bartmachine/references/recipes_csharp.md` ran. The guide and the
+vignette were not run again.
+
+**The parity round (2026-12-22).** With the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/run test-lang csharp`: `dotnet test` on .NET 10: **92 passed**. New, `StudiesTests`: every number of
+`bindings/reference/studies` with `==` (`scaled_weights` to 1e-10) and every text of its `messages.txt`: `k_fold_cv()`, `bartMachineCV()` with a grid and
+the three searches, `var_selection_by_permute_cv()`, the counts and shares of trees, the split probabilities and concentrations, the multiclass
+cross-validation and convergence diagnostics; verbose on and off; refusals; stopping a `fitCv` through the progress function. The 14 blocks of
+`skills/bartmachine/references/recipes_csharp.md` ran. The guide's 23 blocks ran (one more: `FitCv`), and its outputs are what they printed. The vignette was not run again. No
+DocFX site was made.
+
 **The wiring round (2026-12-22).** With an engine vendored from HEAD (a170e8b) and built with CMake: `dotnet test`: **85 passed**. New, `NodesTests`
 and `ConvergenceTests`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them (with `keep_leaf_y_avg`) give
 every number of `nodes/<kind>.txt` with `==` (OLS residuals, the model matrix, projection weights at the first 9 rows, the same-leaf counts and
@@ -41,16 +64,16 @@ unchanged. The guide's 21 blocks ran again and `--check` passed.
   - `ReferenceTests` (8): both reference models of `bindings/reference` fitted with 1 and with 4 threads; predictions, credible and
     prediction intervals, the posterior draws of the first row, sigma^2 and the split counts compared exactly (`Assert.Equal` on doubles); the
     model's bytes equal to `model.bart` (version 2) and to its SHA-256 in `SHA256SUMS`, and `ToBytes(1)` / `Save(path, 1)` equal to
-    `model_v1.bart`; `model.bart` and `model_v1.bart` (through `Bart.Load`) loaded and compared the same way.
+    `model_v1.bart`; `model.bart` and `model_v1.bart` (through `Bart.BartMachineLoad`) loaded and compared the same way.
   - `MulticlassTests` (11): the three multiclass models of `bindings/reference/multiclass` (sequential with the class order lo, mid, hi;
     probit_independent; probit with the reference class lo) fitted with 1 and 4 threads: the bytes of the files, and the results of fitting
     (`p_hat_train`, `counts`, `misclassified`, `brier`, `log_loss`) equal to the file; the errors of `p_hat_train` computed again give the
-    same; each file loaded with `Bart.Load`: the probabilities, their draws and the credible intervals equal to the file with 1 and 4 threads,
-    labels, class order, reference class, covariances of the probit; `Bart.Fit` of three classes gives the probit_independent file (the default
+    same; each file loaded with `Bart.BartMachineLoad`: the probabilities, their draws and the credible intervals equal to the file with 1 and 4 threads,
+    labels, class order, reference class, covariances of the probit; `Bart.BartMachineClasses` of three classes gives the probit_independent file (the default
     method); refusals.
   - `WrapperTests` (19): the five models of `bindings/reference/wrappers` (causal, survival, competing risks, recurrent, hurdle) fitted with
     `data.csv` and `options.txt` with 1 and with 4 threads, with an `IProgress<double>`: the bytes of `<kind>.bart`; each file loaded with
-    `Bart.Load` and every number of `<kind>_predictions.txt` compared exactly (`inf` parsed), with 1 and 4 threads; the summary, the results
+    `Bart.BartMachineLoad` and every number of `<kind>_predictions.txt` compared exactly (`inf` parsed), with 1 and 4 threads; the summary, the results
     of fitting, columns, features, roles, the default coverage and horizon; refusals (a function of another kind, a missing column, a missing
     value without `UseMissingData`, a bad number of grid points, coverage, propensity mode and number of trees, event codes as R checks them, a
     file of another kind, a cut file, use after `Dispose`); a cancelled token and a progress function that cancels stop a fit; `FitAsync`;
@@ -73,7 +96,7 @@ unchanged. The guide's 21 blocks ran again and `--check` passed.
 ## The vignette
 
 **The summary round (2026-12-19, the latest).** R's summaries in the vignette (R's blocks 599, 1562, 2544 and 2609) are now printed by
-`Summary(labels, probRule)` instead of the vignette's own regression and classification helpers of `Report`, which were deleted. The four models whose
+`Summary(labels, probRuleClass)` instead of the vignette's own regression and classification helpers of `Report`, which were deleted. The four models whose
 summary is shown leave the number of chains at 0 (one per thread, four), as R's default, run with 4 threads (`BARTMACHINE_THREADS=4`; with others the
 summaries name other cores and chains), so that the line "built in ... on 4 cores, 50 trees, ..." is R's (with chains set, R and the engine add "4
 chains,"); every result is bit-identical to that with four chains set. `run_vignette.py` now compares a block that prints a summary with R's text

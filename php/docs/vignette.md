@@ -831,7 +831,7 @@ itself and 19 new ones with its settings). `Bart::variableImportance` builds the
 confidence intervals:
 
 ```php
-$replicates = Bart::variableImportance($x, $y, $cvOptions, 19, false, $threads);
+$replicates = Bart::variableImportance($x, $y, $cvOptions, 19, $cvOptions->numTrees, false, $threads);
 $shares = [$bartMachineCv->inclusionProportions()];
 foreach (range(0, 18) as $r) {
     $shares[] = $replicates->inclusion->row($r);
@@ -847,7 +847,7 @@ predictor, the trees that use it in at least one splitting rule, a predictor tha
 once:
 
 ```php
-$byTrees = Bart::variableImportance($x, $y, $cvOptions, 5, true, $threads);
+$byTrees = Bart::variableImportance($x, $y, $cvOptions, 5, $cvOptions->numTrees, true, $threads);
 $meanByTrees = array_combine($byTrees->featureNames, $byTrees->mean());
 arsort($meanByTrees);
 foreach (array_slice($meanByTrees, 0, 5) as $feature => $share) {
@@ -1180,7 +1180,7 @@ $xIt = $interTrain->without('y')->table();
 $yIt = $interTrain->numbers('y');
 $itOptions = new Options(numChains: 4, seed: 1);
 $bartMachineIt = Model::fit($xIt, $yIt, $itOptions, $threads);
-$others = Bart::interactions($xIt, $yIt, $itOptions, 24, $threads);
+$others = Bart::interactions($xIt, $yIt, $itOptions, 24, $itOptions->numTrees, $threads);
 $own = $bartMachineIt->interactionCounts();
 $p = count($own);
 $mean = $sd = [];

@@ -14,10 +14,10 @@ import (
 // A Figure is one of the plots of the R package bartMachine, drawn by the engine: panels with points, lines and bars, titles and axes. It has no size
 // until it is drawn. Go has no screen to show it on, so it becomes an image.Image, which the packages image/png and image/jpeg save.
 //
-//	figure, err := model.PlotSigSqs()
+//	plots, err := model.PlotConvergenceDiagnostics()
 //	...
 //	file, _ := os.Create("sigsqs.png")
-//	png.Encode(file, figure.Image(800, 600, 1))
+//	png.Encode(file, plots.Sigsqs.Image(800, 600, 1))
 //
 // Its memory belongs to C and is freed by the garbage collector.
 type Figure struct {
@@ -127,16 +127,16 @@ func PlotResiduals(x, residuals []float64, xIsFitted bool) (*Figure, error) {
 	})
 }
 
-// The intervals that PlotYVsYHat draws
+// The intervals that PlotYVsYhat draws
 const (
 	NoIntervals = iota
 	CredibleIntervals
 	PredictionIntervals
 )
 
-// PlotYVsYHat draws fitted against actual values, with intervals of the kind NoIntervals (intervals may be nil), CredibleIntervals or
+// PlotYVsYhat draws fitted against actual values, with intervals of the kind NoIntervals (intervals may be nil), CredibleIntervals or
 // PredictionIntervals. inSample says in the title whether the rows are those of the training data.
-func PlotYVsYHat(y, yHat []float64, intervals []Interval, kind int, confLevel float64, inSample bool) (*Figure, error) {
+func PlotYVsYhat(y, yHat []float64, intervals []Interval, kind int, confLevel float64, inSample bool) (*Figure, error) {
 	if err := sameLength(len(y), len(yHat)); err != nil {
 		return nil, err
 	}
@@ -164,25 +164,45 @@ func (m *Model) plot(build func(out **C.bart_figure) C.bart_status) (*Figure, er
 	return newFigure(func(s *session, out **C.bart_figure) error { return s.check(build(out)) })
 }
 
-// PlotSigSqs draws sigma^2 by iteration, with the burn-in (regression). Like PlotAcceptance, it needs the record of the sampler, which a model from a
-// file does not have.
-func (m *Model) PlotSigSqs() (*Figure, error) {
-	return m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_sigsqs(m.model, out) })
+// ConvergencePlots are the figures of Model.PlotConvergenceDiagnostics, by the names of R's argument plots; nil for one that was not asked for.
+type ConvergencePlots struct {
+	// Sigsqs shows sigma^2 by iteration, with the burn-in; nil for a classification, which has none.
+	Sigsqs *Figure
+	// MhAcceptance shows the share of the trees whose proposal was accepted, by iteration and chain.
+	MhAcceptance *Figure
+	// NumNodes and TreeDepths show the numbers of nodes and the depths of the trees by draw.
+	NumNodes, TreeDepths *Figure
 }
 
-// PlotAcceptance draws the share of the trees whose proposal was accepted, by iteration and chain.
-func (m *Model) PlotAcceptance() (*Figure, error) {
-	return m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_acceptance(m.model, out) })
-}
-
-// PlotTreeNumNodes draws the numbers of nodes of the trees by draw.
-func (m *Model) PlotTreeNumNodes() (*Figure, error) {
-	return m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_tree_num_nodes(m.model, out) })
-}
-
-// PlotTreeDepths draws the depths of the trees by draw.
-func (m *Model) PlotTreeDepths() (*Figure, error) {
-	return m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_tree_depths(m.model, out) })
+// PlotConvergenceDiagnostics draws the plots of R's plot_convergence_diagnostics(): those of plots, by R's names "sigsqs", "mh_acceptance", "num_nodes" and
+// "tree_depths", or all four if none is given. The first two need the record of the sampler, which a model from a file does not have: asking for them is an
+// error, so name the other two for such a model.
+func (m *Model) PlotConvergenceDiagnostics(plots ...string) (*ConvergencePlots, error) {
+	out, classification := new(ConvergencePlots), m.IsClassification()
+	if len(plots) == 0 {
+		plots = []string{"sigsqs", "mh_acceptance", "num_nodes", "tree_depths"}
+	}
+	for _, name := range plots {
+		var err error
+		switch name {
+		case "sigsqs":
+			if !classification {
+				out.Sigsqs, err = m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_sigsqs(m.model, out) })
+			}
+		case "mh_acceptance":
+			out.MhAcceptance, err = m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_acceptance(m.model, out) })
+		case "num_nodes":
+			out.NumNodes, err = m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_tree_num_nodes(m.model, out) })
+		case "tree_depths":
+			out.TreeDepths, err = m.plot(func(out **C.bart_figure) C.bart_status { return C.bart_plot_tree_depths(m.model, out) })
+		default:
+			err = invalid("there is no plot %q; the plots are sigsqs, mh_acceptance, num_nodes, tree_depths", name)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // PlotSigSqHistogram draws the histogram of the draws of sigma^2, or of sigma, with a credible interval (regression).
@@ -192,25 +212,25 @@ func (m *Model) PlotSigSqHistogram(confLevel float64, sigma bool) (*Figure, erro
 	})
 }
 
-// Plot draws the mean shares of the splits of the numPlot most used features, with error bars if there are several models.
-func (r *ReplicateInclusion) Plot(numPlot int) (*Figure, error) {
+// Plot draws the mean shares of the splits of the numVarPlot most used features, with error bars if there are several models.
+func (r *ReplicateInclusion) Plot(numVarPlot int) (*Figure, error) {
 	mean, sd := r.MeanSD()
 	return newFigure(func(s *session, out **C.bart_figure) error {
 		return s.check(C.bart_plot_var_importance(s.names(r.Features), s.numbers(mean), s.numbers(sd), C.int32_t(len(r.Features)), C.int32_t(r.Shares.Rows),
-			C.int32_t(numPlot), out))
+			C.int32_t(numVarPlot), out))
 	})
 }
 
-// Plot draws the numPlot pairs of features that interact most.
-func (r *ReplicateInteractions) Plot(numPlot int) (*Figure, error) {
+// Plot draws the numVarPlot pairs of features that interact most.
+func (r *ReplicateInteractions) Plot(numVarPlot int) (*Figure, error) {
 	return newFigure(func(s *session, out **C.bart_figure) error {
 		return s.check(C.bart_plot_interactions(s.names(r.Features), s.numbers(r.Mean.Data), s.numbers(r.SD.Data), C.int32_t(len(r.Features)),
-			C.int32_t(r.NumReplicates), C.int32_t(numPlot), out))
+			C.int32_t(r.NumReplicates), C.int32_t(numVarPlot), out))
 	})
 }
 
-// PlotPartialDependence draws what Model.PartialDependence returned for feature at values.
-func PlotPartialDependence(values []float64, averages *Matrix[float64], confLevel float64, feature string, classification bool) (*Figure, error) {
+// plotPartialDependence draws the averages of Model.PdPlot.
+func plotPartialDependence(values []float64, averages *Matrix[float64], confLevel float64, feature string, classification bool) (*Figure, error) {
 	if err := sameLength(len(values), averages.Rows); err != nil {
 		return nil, err
 	}
@@ -244,14 +264,51 @@ func (t *PermutationTest) Plot(classification bool, numRows int, title string) (
 	})
 }
 
-// Plot draws the local and the global procedures of the selection, for the numPlot most used features.
-func (v *SelectedVariables) Plot(numPlot int) (*Figure, error) {
+// plotMulticlassPartialDependence draws the averages of MulticlassModel.PdPlot, a panel per class with one scale.
+func plotMulticlassPartialDependence(values []float64, averages NamedArray, classLabels []string, confLevel float64, feature string) (*Figure, error) {
+	d := averages.Dims
+	if len(d) != 3 || len(averages.Values) != d[0]*d[1]*d[2] {
+		return nil, invalid("the averages must have the dimensions values x draws x classes")
+	}
+	if err := sameLength(len(values), d[0]); err != nil {
+		return nil, err
+	}
+	if err := sameLength(len(classLabels), d[2]); err != nil {
+		return nil, err
+	}
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_multiclass_partial_dependence(s.numbers(values), C.int32_t(d[0]), s.numbers(averages.Values), C.int32_t(d[1]),
+			s.names(classLabels), C.int32_t(d[2]), C.double(confLevel), *s.names([]string{feature}), out))
+	})
+}
+
+// Plot draws the average shares over the forests of the numVarPlot most used features.
+func (v *MulticlassImportance) Plot(numVarPlot int) (*Figure, error) {
+	if err := sameLength(len(v.Features), len(v.Mean)); err != nil {
+		return nil, err
+	}
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_multiclass_var_importance(s.names(v.Features), s.numbers(v.Mean), C.int32_t(len(v.Features)), C.int32_t(numVarPlot), out))
+	})
+}
+
+// PlotMulticlass is Plot for the result of CovImportanceTestMulticlass. title is, for example, "bartMachine omnibus test for covariate importance
+// (multiclass)".
+func (t *PermutationTest) PlotMulticlass(title string) (*Figure, error) {
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_multiclass_permutation_test(C.double(t.Fit), s.numbers(t.PermutedFits), C.int32_t(len(t.PermutedFits)), C.double(t.PValue),
+			*s.names([]string{title}), out))
+	})
+}
+
+// Plot draws the local and the global procedures of the selection, for the numVarPlot most used features.
+func (v *SelectedVariables) Plot(numVarPlot int) (*Figure, error) {
 	if v.chosen == nil {
-		return nil, invalid("the selection was not made by SelectVariables")
+		return nil, invalid("the selection was not made by VarSelectionByPermute")
 	}
 	return newFigure(func(s *session, out **C.bart_figure) error {
 		return s.check(C.bart_plot_variable_selection(s.names(v.Features), C.int32_t(len(v.Features)), s.numbers(v.Inclusion), s.integers(v.chosen.Data),
-			s.numbers(v.LocalCutoffs), C.double(v.GlobalMaxCutoff), s.numbers(v.GlobalSECutoffs), C.int32_t(numPlot), out))
+			s.numbers(v.LocalCutoffs), C.double(v.GlobalMaxCutoff), s.numbers(v.GlobalSECutoffs), C.int32_t(numVarPlot), out))
 	})
 }
 

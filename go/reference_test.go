@@ -67,7 +67,7 @@ func referenceTable(t *testing.T, name string) *Table {
 func fitReference(t *testing.T, name string, threads int) *Model {
 	t.Helper()
 	opts, y := referenceProblem(t, name, threads)
-	m, err := Fit(background, referenceTable(t, name), y, opts)
+	m, err := BartMachine(background, referenceTable(t, name), y, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,9 +150,9 @@ func checkReference(t *testing.T, name string, m *Model) {
 			got[what+"_upper"] = append(got[what+"_upper"], i.Upper)
 		}
 	}
-	add("credible", must(m.CredibleIntervals(background, x, 0.95))(t))
+	add("credible", must(m.CalcCredibleIntervals(background, x, 0.95))(t))
 	if !m.IsClassification() {
-		add("prediction", must(m.PredictionIntervals(background, x, 0.95))(t))
+		add("prediction", must(m.CalcPredictionIntervals(background, x, 0.95, 0))(t))
 	}
 	header, want := readColumns(t, name, "predictions.csv")
 	if len(header) != len(got) {
@@ -161,11 +161,11 @@ func checkReference(t *testing.T, name string, m *Model) {
 	for _, h := range header {
 		same(h, got[h], floats(t, want[h]))
 	}
-	draws := must(m.Posterior(background, x))(t)
+	draws := must(m.BartMachineGetPosterior(background, x))(t)
 	_, want = readColumns(t, name, "posterior_row1.csv")
 	same("posterior", draws.Row(0), floats(t, want["draw"]))
 
-	counts := must(m.SplitCounts())(t)
+	counts := must(m.GetVarCountsOverChain(CountSplits))(t)
 	header, want = readColumns(t, name, "split_counts.csv")
 	if !slices.Equal(header, m.FeatureNames()) {
 		t.Errorf("features %v, and not %v", m.FeatureNames(), header)
@@ -177,7 +177,7 @@ func checkReference(t *testing.T, name string, m *Model) {
 		}
 		same("splits on "+h, column, floats(t, want[h]))
 	}
-	sigsqs, err := m.SigSqs()
+	sigsqs, err := m.GetSigsqs()
 	if m.IsClassification() {
 		if err == nil {
 			t.Error("a classification model has sigma^2")
@@ -210,11 +210,11 @@ func TestReference(t *testing.T) {
 			table := referenceTable(t, name)
 			for _, threads := range []int{1, 4} {
 				opts, y := referenceProblem(t, name, threads)
-				arr := must(FitArray(background, table, y, opts, 3))(t)
+				arr := must(BartMachineArr(background, table, y, opts, 3))(t)
 				if len(arr) != 3 || !bytes.Equal(must(arr[0].MarshalBinary())(t), referenceFile(t, name, "model.bart")) {
 					t.Fatal("the first model of the array is not the reference model")
 				}
-				if !slices.Equal(must(AveragePrediction(background, arr, table))(t), want) {
+				if !slices.Equal(must(PredictBartMachineArr(background, arr, table))(t), want) {
 					t.Error("the average of the array differs from R's")
 				}
 				replicates := must(Replicates(background, table, y, opts, 2))(t)
@@ -252,7 +252,7 @@ func TestReference(t *testing.T) {
 				text, err = m.SummaryWith([]string{"0", "1"}, 0.7)
 				check("summary_fit_prob_rule_0.7.txt", text, err)
 			}
-			loaded := must(Load(filepath.Join("..", "bindings", "reference", name, "model.bart")))(t)
+			loaded := must(loadAs[*Model](filepath.Join("..", "bindings", "reference", name, "model.bart")))(t)
 			if loaded.NumRows() != 0 {
 				t.Errorf("NumRows of a loaded model: %d", loaded.NumRows())
 			}
@@ -264,7 +264,7 @@ func TestReference(t *testing.T) {
 		})
 		t.Run(name+"/loaded", func(t *testing.T) {
 			want := referenceFile(t, name, "model.bart")
-			m := must(Load(filepath.Join("..", "bindings", "reference", name, "model.bart")))(t)
+			m := must(loadAs[*Model](filepath.Join("..", "bindings", "reference", name, "model.bart")))(t)
 			checkReference(t, name, m)
 			if !bytes.Equal(must(m.MarshalBinary())(t), want) {
 				t.Error("the bytes of the loaded model differ")

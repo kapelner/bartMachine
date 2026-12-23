@@ -45,14 +45,14 @@ pub struct ClassificationErrors {
 }
 
 /// The errors of `prob`, the probabilities of the first class, for `y`, 1 for a row of the first class and 0 for the second; a row is predicted
-/// to be of the first class when its probability is above `prob_rule` (as R's confusion matrices, Brier score and log loss, bit for bit)
-pub fn classification_errors(y: &[f64], prob: &[f64], prob_rule: f64) -> Result<ClassificationErrors> {
+/// to be of the first class when its probability is above `prob_rule_class` (as R's confusion matrices, Brier score and log loss, bit for bit)
+pub fn classification_errors(y: &[f64], prob: &[f64], prob_rule_class: f64) -> Result<ClassificationErrors> {
     if y.len() != prob.len() {
         return invalid(format!("there are {} responses and {} probabilities", y.len(), prob.len()));
     }
     let (mut counts, mut out) = ([0i32; 4], [0.0; 3]);
     check(unsafe {
-        ffi::bart_classification_errors(y.as_ptr(), prob.as_ptr(), int("the number of rows", y.len())?, prob_rule, counts.as_mut_ptr(), out.as_mut_ptr())
+        ffi::bart_classification_errors(y.as_ptr(), prob.as_ptr(), int("the number of rows", y.len())?, prob_rule_class, counts.as_mut_ptr(), out.as_mut_ptr())
     })?;
     Ok(ClassificationErrors { counts: [[counts[0], counts[1]], [counts[2], counts[3]]], misclassified: out[0], brier: out[1], log_loss: out[2] })
 }

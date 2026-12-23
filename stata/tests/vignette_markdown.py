@@ -188,6 +188,7 @@ def markdown_to_smcl(markdown, blocks=None, version_line=None):
             text = "**" + runin + ".** " + text
             runin = None
         out += ["{pstd}"] + (inline(text) + "{p_end}").split("\n")
+        assert j > i, f"line {i + 1}: {line}"
         i = j
     assert runin is None, "a heading at the end"
     return "\n".join(out)

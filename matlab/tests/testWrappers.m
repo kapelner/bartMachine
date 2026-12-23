@@ -54,11 +54,11 @@ function model = fitKind(kind, threads, varargin)
 r = ref();
 o = [r.common, {'NumThreads', threads}, varargin];
 switch kind
-    case 'causal', model = bartmachine.fitCausal(r.X, r.num.treatment, r.num.y, o{:});
-    case 'survival', model = bartmachine.fitSurvival(r.X, r.num.time, r.num.event, r.events{:}, o{:});
-    case 'competing_risks', model = bartmachine.fitCompetingRisks(r.X, r.num.time, r.num.cause, r.events{:}, o{:});
-    case 'recurrent', model = bartmachine.fitRecurrent(r.X, r.histories, r.num.end_time, o{:});
-    otherwise, model = bartmachine.fitHurdle(r.X, r.num.y_hurdle, o{:});
+    case 'causal', model = bartmachine.bartMachineCausal(r.X, r.num.treatment, r.num.y, o{:});
+    case 'survival', model = bartmachine.bartMachineSurvival(r.X, r.num.time, r.num.event, r.events{:}, o{:});
+    case 'competing_risks', model = bartmachine.bartMachineCompetingRisks(r.X, r.num.time, r.num.cause, r.events{:}, o{:});
+    case 'recurrent', model = bartmachine.bartMachineRecurrent(r.X, r.histories, r.num.end_time, o{:});
+    otherwise, model = bartmachine.bartMachineHurdle(r.X, r.num.y_hurdle, o{:});
 end
 end
 
@@ -80,8 +80,8 @@ for threads = [1 4]
     assert(strcmp(model.Kind, kind));
     assert(isequal(model.toBytes(), expected), 'fitting %s with %d threads does not give the bytes of the reference', kind, threads);
 end
-summaryIs(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_fit.txt'])), kind);
-assert(strcmp(evalc('disp(model)'), model.summaryText()), 'disp does not show the summary');
+summaryIs(model.summary(), fileread(fullfile(r.folder, ['summary_' kind '_fit.txt'])), kind);
+assert(strcmp(evalc('disp(model)'), model.summary()), 'disp does not show the summary');
 end
 
 function out = predictions(model, kind, threads)
@@ -91,7 +91,7 @@ switch kind
     case 'causal', out = {'effects', model.predict(first, 'ConfLevel', 0.95, 'NumThreads', threads)};
     case {'survival', 'competing_risks'}
         out = {'curves', model.predict(first, 'ConfLevel', 0.95, 'NumThreads', threads), ...
-               'hazard_ratio', model.hazardRatio(first, rows(r.X, 11, 20), 'Event', 1, 'ConfLevel', 0.95, 'NumThreads', threads)};
+               'hazard_ratio', model.bartMachineHazardRatio(first, rows(r.X, 11, 20), 'Event', 1, 'ConfLevel', 0.95, 'NumThreads', threads)};
     case 'recurrent', out = {'recurrent', model.predict(first, r.histories(1:10), r.num.end_time(1:10), 'ConfLevel', 0.95, 'NumThreads', threads)};
     otherwise, out = {'hurdle', model.predict(first, 'ConfLevel', 0.95, 'NumThreads', threads)};
 end
@@ -99,10 +99,10 @@ end
 
 function loaded(kind)
 r = ref();
-model = bartmachine.load(fullfile(r.folder, [kind '.bart']));
+model = bartmachine.bartMachineLoad(fullfile(r.folder, [kind '.bart']));
 assert(isa(model, 'bartmachine.WrapperModel') && strcmp(model.Kind, kind));
 assert(isempty(fieldnames(model.fitResults())));
-summaryIs(model.summaryText(), fileread(fullfile(r.folder, ['summary_' kind '_loaded.txt'])), ['the loaded ' kind]);
+summaryIs(model.summary(), fileread(fullfile(r.folder, ['summary_' kind '_loaded.txt'])), ['the loaded ' kind]);
 want = readLines(fullfile(r.folder, [kind '_predictions.txt']));
 for threads = [1 4]
     got = predictions(model, kind, threads);
@@ -135,8 +135,8 @@ s = m.fitResults();
 assert(isfield(s, 'record_y'));
 assert(s.record_subject(1) == 1 && max(s.record_subject) == 80 && s.record_time(1) == 1);  % subjects and times from 1
 path = [tempname() '.bart'];
-model.save(path);
-again = bartmachine.load(path);
+model.bartMachineSave(path);
+again = bartmachine.bartMachineLoad(path);
 delete(path);
 assert(isequal(again.toBytes(), model.toBytes()));
 end
@@ -144,31 +144,31 @@ end
 function loadDispatches()
 r = ref();
 for kind = {'causal', 'survival', 'competing_risks', 'recurrent', 'hurdle'}
-    assert(isa(bartmachine.load(fullfile(r.folder, [kind{1} '.bart'])), 'bartmachine.WrapperModel'));
+    assert(isa(bartmachine.bartMachineLoad(fullfile(r.folder, [kind{1} '.bart'])), 'bartmachine.WrapperModel'));
 end
-assert(isa(bartmachine.load(fullfile(referenceFolder('regression'), 'model.bart')), 'bartmachine.BartMachine'));
-expectError(@() bartmachine.load(fullfile(r.folder, 'hurdle.bart'), 'Classes', {'a', 'b'}), 'only a classification');
+assert(isa(bartmachine.bartMachineLoad(fullfile(referenceFolder('regression'), 'model.bart')), 'bartmachine.BartModel'));
+expectError(@() bartmachine.bartMachineLoad(fullfile(r.folder, 'hurdle.bart'), 'Classes', {'a', 'b'}), 'only a classification');
 end
 
 function refusals()
 r = ref();
-hurdle = bartmachine.load(fullfile(r.folder, 'hurdle.bart'));
-expectError(@() hurdle.hazardRatio(r.X, r.X), 'for survival');
+hurdle = bartmachine.bartMachineLoad(fullfile(r.folder, 'hurdle.bart'));
+expectError(@() hurdle.bartMachineHazardRatio(r.X, r.X), 'for survival');
 holes = r.X;
 holes.x1(1) = NaN;
-expectError(@() bartmachine.fitHurdle(holes, r.num.y_hurdle, r.common{:}, 'NumThreads', 1), 'missing');
+expectError(@() bartmachine.bartMachineHurdle(holes, r.num.y_hurdle, r.common{:}, 'NumThreads', 1), 'missing');
 expectError(@() hurdle.predict(struct('x1', NaN, 'x2', 0.5, 'g', {{'a'}})), 'missing');
-expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'NumTree', 10), 'no option');
-expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'FactorOrders', 2, r.common{:}, 'NumThreads', 1), 'factor_orders');
-expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'ConfLevel', 1.5, r.common{:}, 'NumThreads', 1), 'conf_level');
-expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'NumTimePoints', 3), 'no option');
-expectError(@() bartmachine.fitCausal(r.X, r.num.treatment, r.num.y, 'OverlapRule', 'max'), 'OverlapRule');
-expectError(@() bartmachine.fitSurvival(r.X, r.num.time, r.num.cause), 'fitCompetingRisks');
-expectError(@() bartmachine.fitCompetingRisks(r.X, r.num.time, r.num.event), 'fitSurvival');
-expectError(@() bartmachine.fitSurvival(r.X, r.num.time, r.num.event, 'AddedWeights', 1, r.common{:}, 'NumThreads', 1), 'added_weights');
-expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle(1:5)), 'per row');
-causal = bartmachine.load(fullfile(r.folder, 'causal.bart'));
-expectError(@() causal.predict(rows(r.X, 1, 3), 'Propensity', [0.5 0.5 0.5]), 'propensity');
+expectError(@() bartmachine.bartMachineHurdle(r.X, r.num.y_hurdle, 'NumTree', 10), 'no option');
+expectError(@() bartmachine.bartMachineHurdle(r.X, r.num.y_hurdle, 'FactorOrders', 2, r.common{:}, 'NumThreads', 1), 'factor_orders');
+expectError(@() bartmachine.bartMachineHurdle(r.X, r.num.y_hurdle, 'ConfLevel', 1.5, r.common{:}, 'NumThreads', 1), 'conf_level');
+expectError(@() bartmachine.bartMachineHurdle(r.X, r.num.y_hurdle, 'NumTimePoints', 3), 'no option');
+expectError(@() bartmachine.bartMachineCausal(r.X, r.num.treatment, r.num.y, 'OverlapRule', 'max'), 'OverlapRule');
+expectError(@() bartmachine.bartMachineSurvival(r.X, r.num.time, r.num.cause), 'bartMachineCompetingRisks');
+expectError(@() bartmachine.bartMachineCompetingRisks(r.X, r.num.time, r.num.event), 'bartMachineSurvival');
+expectError(@() bartmachine.bartMachineSurvival(r.X, r.num.time, r.num.event, 'AddedWeights', 1, r.common{:}, 'NumThreads', 1), 'added_weights');
+expectError(@() bartmachine.bartMachineHurdle(r.X, r.num.y_hurdle(1:5)), 'per row');
+causal = bartmachine.bartMachineLoad(fullfile(r.folder, 'causal.bart'));
+expectError(@() causal.predict(rows(r.X, 1, 3), 'NewPropensity', [0.5 0.5 0.5]), 'propensity');
 expectError(@() hurdle.predict(struct('x1', 0.1, 'g', {{'a'}})), 'no column');
 end
 
@@ -183,17 +183,17 @@ assert(isequal(m.toBytes(), base));
 m = fitKind('causal', 1, 'Propensity', false);
 assert(isequal(m.Roles, {'outcome'}));
 given = fitKind('causal', 1, 'Propensity', 0.5 * ones(80, 1), 'OverlapRule', 'chisq', 'ExcludeFlagged', true);
-e = given.predict(rows(r.X, 1, 4), 'Propensity', 0.5 * ones(4, 1), 'ConfLevel', 0.5);
+e = given.predict(rows(r.X, 1, 4), 'NewPropensity', 0.5 * ones(4, 1), 'ConfLevel', 0.5);
 assert(isequal(size(e.cate_draws), [4 100]));
 weighted = fitKind('survival', 1, 'CovPriorVec', [1 1 1], 'AddedWeights', 2);
 assert(~isequal(weighted.toBytes(), fileBytes(fullfile(r.folder, 'survival.bart'))));
 m = fitKind('survival', 1);
-c = m.predict(rows(r.X, 1, 3), 'Horizon', 0.5);
+c = m.predict(rows(r.X, 1, 3), 'RmstHorizon', 0.5);
 assert(c.rmst_horizon == 0.5);
 m = fitKind('causal', 1, 'InteractionConstraints', {{'x1', 'x2', 'g', 'propensity_score'}, {'treatment'}});
 f = m.fitResults();
 assert(max(abs(f.cate_mean - f.cate_mean(1))) < 1e-12);
-m = bartmachine.load(fullfile(r.folder, 'hurdle.bart'));
+m = bartmachine.bartMachineLoad(fullfile(r.folder, 'hurdle.bart'));
 d = m.predict(rows(r.X, 1, 3), 'KeepDraws', true, 'Seed', 11);
 assert(isequal(size(d.predictive_draws), [3 100]));
 end

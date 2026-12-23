@@ -309,15 +309,16 @@ func fitWrapper(ctx context.Context, x *Table, kind Kind, opts *Options, w *Wrap
 		})
 		if err == nil {
 			m = newWrapperModel(model, opts.NumThreads)
+			m.verbose = opts.Verbose
 		}
 		return err
 	})
 	return m, err
 }
 
-// FitCausal estimates individual and average treatment effects (R's bart_machine_causal()): treatment is 0 or 1 per row, y the response (0 or 1
+// BartMachineCausal estimates individual and average treatment effects (R's bart_machine_causal()): treatment is 0 or 1 per row, y the response (0 or 1
 // with WrapperOptions.Binary). Like every fit of this package, it stops when ctx is done and calls Options.Progress.
-func FitCausal(ctx context.Context, x *Table, treatment, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
+func BartMachineCausal(ctx context.Context, x *Table, treatment, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
 	if err := sameRows("treatment", len(treatment), x); err != nil {
 		return nil, err
 	}
@@ -337,21 +338,21 @@ func FitCausal(ctx context.Context, x *Table, treatment, y []float64, opts *Opti
 	})
 }
 
-// FitSurvival models survival (R's bart_machine_survival()): time is positive, event 1 for an event and 0 for censoring.
-func FitSurvival(ctx context.Context, x *Table, time []float64, event []int32, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
+// BartMachineSurvival models survival (R's bart_machine_survival()): time is positive, event 1 for an event and 0 for censoring.
+func BartMachineSurvival(ctx context.Context, x *Table, time []float64, event []int32, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
 	for _, e := range event {
 		if e != 0 && e != 1 {
-			return nil, invalid("the events of survival are 0 (censored) or 1; use FitCompetingRisks for several causes")
+			return nil, invalid("the events of survival are 0 (censored) or 1; use BartMachineCompetingRisks for several causes")
 		}
 	}
 	return fitEvents(ctx, x, time, event, KindSurvival, opts, w)
 }
 
-// FitCompetingRisks models competing risks (R's bart_machine_competing_risks()): time is positive, cause 0 for censoring and 1, ..., C for the
+// BartMachineCompetingRisks models competing risks (R's bart_machine_competing_risks()): time is positive, cause 0 for censoring and 1, ..., C for the
 // cause, each of which must occur (C at least 2).
-func FitCompetingRisks(ctx context.Context, x *Table, time []float64, cause []int32, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
+func BartMachineCompetingRisks(ctx context.Context, x *Table, time []float64, cause []int32, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
 	if !slices.ContainsFunc(cause, func(c int32) bool { return c > 1 }) {
-		return nil, invalid("competing risks need at least two causes (1 and 2); use FitSurvival for one")
+		return nil, invalid("competing risks need at least two causes (1 and 2); use BartMachineSurvival for one")
 	}
 	return fitEvents(ctx, x, time, cause, KindCompetingRisks, opts, w)
 }
@@ -371,9 +372,9 @@ func fitEvents(ctx context.Context, x *Table, time []float64, event []int32, kin
 	})
 }
 
-// FitRecurrent models recurrent events (R's bart_machine_recurrent()): eventTimes[i] are the event times of subject i, increasing and not after
+// BartMachineRecurrent models recurrent events (R's bart_machine_recurrent()): eventTimes[i] are the event times of subject i, increasing and not after
 // endTime[i], the end of its follow-up.
-func FitRecurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
+func BartMachineRecurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
 	if x == nil {
 		return nil, errNil
 	}
@@ -389,8 +390,8 @@ func FitRecurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime
 	})
 }
 
-// FitHurdle builds a hurdle model (R's bart_machine_hurdle()) of y, which is not negative, with zeros and at least 5 positive values.
-func FitHurdle(ctx context.Context, x *Table, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
+// BartMachineHurdle builds a hurdle model (R's bart_machine_hurdle()) of y, which is not negative, with zeros and at least 5 positive values.
+func BartMachineHurdle(ctx context.Context, x *Table, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
 	if err := sameRows("y", len(y), x); err != nil {
 		return nil, err
 	}
@@ -425,6 +426,7 @@ type WrapperModel struct {
 	model      *C.bart_wrapper
 	cleanup    runtime.Cleanup
 	numThreads int
+	verbose    bool
 }
 
 func newWrapperModel(model *C.bart_wrapper, numThreads int) *WrapperModel {
@@ -463,8 +465,8 @@ func (m *WrapperModel) number(f func() C.int32_t) (n int) {
 	return n
 }
 
-// Save writes the model as version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads.
-func (m *WrapperModel) Save(path string) error {
+// BartMachineSave writes the model as version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads.
+func (m *WrapperModel) BartMachineSave(path string) error {
 	data, err := m.MarshalBinary()
 	if err != nil {
 		return err
@@ -472,20 +474,7 @@ func (m *WrapperModel) Save(path string) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// LoadWrapper reads a model file of one of these kinds; a regression or classification model is refused (see LoadAny).
-func LoadWrapper(path string) (*WrapperModel, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	m := new(WrapperModel)
-	if err := m.UnmarshalBinary(data); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-// MarshalBinary returns what Save writes to a file.
+// MarshalBinary returns what BartMachineSave writes to a file.
 func (m *WrapperModel) MarshalBinary() (data []byte, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		data, err = s.bytes(func(buffer *C.uchar, size *C.size_t) C.bart_status {
@@ -604,6 +593,43 @@ func (m *WrapperModel) SetNumThreads(n int) {
 	m.numThreads = n
 }
 
+// SetVerbose sets whether predictions warn on the standard error, as R does, of features of new data that the training data did not have, which are
+// ignored (NewDataWarning): at first as Options.Verbose, false for a model from a file.
+func (m *WrapperModel) SetVerbose(verbose bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.verbose = verbose
+}
+
+func (m *WrapperModel) newDataWarning(table *C.bart_table) func(buffer *C.char, size *C.size_t) C.bart_status {
+	return func(buffer *C.char, size *C.size_t) C.bart_status {
+		return C.bart_wrapper_new_data_warning(m.model, table, buffer, size)
+	}
+}
+
+// NewDataWarning returns R's warning about features of new data that the training data did not have (columns, or levels of a factor), which
+// predictions ignore; "" if there are none.
+func (m *WrapperModel) NewDataWarning(x *Table) (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		table, err := s.table(x)
+		if err != nil {
+			return err
+		}
+		text, err = s.text(m.newDataWarning(table))
+		return err
+	})
+	return text, err
+}
+
+// newTable is the table of new data to predict at, with the warning if the model is verbose.
+func (m *WrapperModel) newTable(s *session, x *Table) (*C.bart_table, error) {
+	table, err := s.table(x)
+	if err == nil && m.verbose {
+		err = s.warn(m.newDataWarning(table))
+	}
+	return table, err
+}
+
 func (m *WrapperModel) results(ctx context.Context, f func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error)) (Results, error) {
 	var r Results
 	err := m.use(ctx, func(s *session) error {
@@ -631,16 +657,16 @@ func (m *WrapperModel) results(ctx context.Context, f func(s *session, threads C
 	return r, err
 }
 
-// Summary returns what R's print() and $estimates show, which the file holds besides the forests: for causal effects "estimates" (3 x 4: ATE,
+// SummaryValues returns what R's print() and $estimates show, which the file holds besides the forests: for causal effects "estimates" (3 x 4: ATE,
 // ATT, ATC by mean, sd, lower, upper), "ate_draws", ...; for the others the grid "times" and counts. bart.h lists the names.
-func (m *WrapperModel) Summary() (Results, error) {
+func (m *WrapperModel) SummaryValues() (Results, error) {
 	return m.results(context.Background(), func(s *session, _ C.int32_t, out **C.bart_results) (C.bart_status, error) {
 		return C.bart_wrapper_summary(m.model, out), nil
 	})
 }
 
-// SummaryText returns R's print() of the model (and summary() of a causal one), line for line. Summary gives the numbers.
-func (m *WrapperModel) SummaryText() (text string, err error) {
+// Summary returns R's print() of the model (and summary() of a causal one), line for line. SummaryValues gives the numbers.
+func (m *WrapperModel) Summary() (text string, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
 			return C.bart_wrapper_summary_text(m.model, buffer, size)
@@ -659,7 +685,7 @@ func (s *session) text(write func(buffer *C.char, size *C.size_t) C.bart_status)
 }
 
 // FitResults returns what only fitting gives, at the training rows; it is empty after loading. Survival, competing risks and recurrent events:
-// the person-time records record_subject (from 0), record_time (the position in the grid times of Summary, from 0), record_y and, for
+// the person-time records record_subject (from 0), record_time (the position in the grid times of SummaryValues, from 0), record_y and, for
 // recurrent events, record_num_previous, record_time_since.
 func (m *WrapperModel) FitResults() (Results, error) {
 	return m.results(context.Background(), func(s *session, _ C.int32_t, out **C.bart_results) (C.bart_status, error) {
@@ -667,49 +693,49 @@ func (m *WrapperModel) FitResults() (Results, error) {
 	})
 }
 
-// CausalEffects returns the effects at the rows of x: cate_draws, cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1.
-// propensityScores: the rows' if the model was given scores, else nil.
-func (m *WrapperModel) CausalEffects(ctx context.Context, x *Table, propensityScores []float64, confLevel float64) (Results, error) {
-	if propensityScores != nil {
-		if err := sameRows("the propensity scores", len(propensityScores), x); err != nil {
+// PredictCausal returns the effects at the rows of x: cate_draws, cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1.
+// newPropensity: the rows' if the model was given scores, else nil.
+func (m *WrapperModel) PredictCausal(ctx context.Context, x *Table, newPropensity []float64, confLevel float64) (Results, error) {
+	if newPropensity != nil {
+		if err := sameRows("the propensity scores", len(newPropensity), x); err != nil {
 			return nil, err
 		}
 	}
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}
-		return C.bart_wrapper_causal_effects(m.model, table, s.numbers(propensityScores), C.double(confLevel), threads, out), nil
+		return C.bart_wrapper_causal_effects(m.model, table, s.numbers(newPropensity), C.double(confLevel), threads, out), nil
 	})
 }
 
-// EventCurves returns, for survival and competing risks, the curves at the rows of x on the grid of times, the restricted mean survival time up
-// to horizon (NaN: the last time of the grid), median survival times (+Inf where the curve never reaches 1/2) and their summaries as R's
+// PredictSurvival returns, for survival and competing risks, the curves at the rows of x on the grid of times, the restricted mean survival time up
+// to rmstHorizon (NaN: the last time of the grid), median survival times (+Inf where the curve never reaches 1/2) and their summaries as R's
 // predict().
-func (m *WrapperModel) EventCurves(ctx context.Context, x *Table, horizon, confLevel float64) (Results, error) {
+func (m *WrapperModel) PredictSurvival(ctx context.Context, x *Table, rmstHorizon, confLevel float64) (Results, error) {
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}
-		return C.bart_wrapper_event_curves(m.model, table, C.double(horizon), C.double(confLevel), threads, out), nil
+		return C.bart_wrapper_event_curves(m.model, table, C.double(rmstHorizon), C.double(confLevel), threads, out), nil
 	})
 }
 
-// HazardRatio returns, for survival and competing risks, the ratio of the average hazards of event (from 1) over rows1 and over rows0 at each
+// BartMachineHazardRatio returns, for survival and competing risks, the ratio of the average hazards of event (from 1) over newData1 and over newData0 at each
 // time of the grid and of their sums (last): mean, median, lower, upper.
-func (m *WrapperModel) HazardRatio(ctx context.Context, rows1, rows0 *Table, event int, confLevel float64) (Results, error) {
+func (m *WrapperModel) BartMachineHazardRatio(ctx context.Context, newData1, newData0 *Table, event int, confLevel float64) (Results, error) {
 	e, err := int32Of("event", event)
 	if err != nil {
 		return nil, err
 	}
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		t1, err := s.table(rows1)
+		t1, err := m.newTable(s, newData1)
 		if err != nil {
 			return 0, err
 		}
-		t0, err := s.table(rows0)
+		t0, err := m.newTable(s, newData0)
 		if err != nil {
 			return 0, err
 		}
@@ -717,10 +743,10 @@ func (m *WrapperModel) HazardRatio(ctx context.Context, rows1, rows0 *Table, eve
 	})
 }
 
-// Recurrent returns, for recurrent events, the person-time records of new subjects with their histories (as for FitRecurrent; record_subject
+// PredictRecurrent returns, for recurrent events, the person-time records of new subjects with their histories (as for BartMachineRecurrent; record_subject
 // and record_time, the position in the grid of times, from 0), the intensity and its cumulative sum per record, and the expected number of
 // events per subject.
-func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime []float64, confLevel float64) (Results, error) {
+func (m *WrapperModel) PredictRecurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime []float64, confLevel float64) (Results, error) {
 	if x == nil {
 		return nil, errNil
 	}
@@ -729,7 +755,7 @@ func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]f
 		return nil, err
 	}
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}
@@ -737,11 +763,11 @@ func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]f
 	})
 }
 
-// Hurdle returns the hurdle model's mean, sd, lower, upper of E(y | x), the predictive interval pi_lower, pi_upper, prob_zero, positive_mean and,
+// PredictHurdle returns the hurdle model's mean, sd, lower, upper of E(y | x), the predictive interval pi_lower, pi_upper, prob_zero, positive_mean and,
 // with keepDraws, mean_draws and predictive_draws. seed of the predictive draws: nil for the model's (a fresh one if it has none).
-func (m *WrapperModel) Hurdle(ctx context.Context, x *Table, confLevel float64, seed *int32, keepDraws bool) (Results, error) {
+func (m *WrapperModel) PredictHurdle(ctx context.Context, x *Table, confLevel float64, seed *int32, keepDraws bool) (Results, error) {
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}
@@ -753,16 +779,16 @@ func (m *WrapperModel) Hurdle(ctx context.Context, x *Table, confLevel float64, 
 	})
 }
 
-// AnyModel is what LoadAny returns: a *Model (regression, classification), a *MulticlassModel or a *WrapperModel (the other kinds).
+// AnyModel is what BartMachineLoad returns: a *Model (regression, classification), *MulticlassModel, *ExtendedModel, *BCFModel or *WrapperModel (the other kinds).
 type AnyModel interface {
 	Kind() Kind
-	Save(path string) error
+	BartMachineSave(path string) error
 	MarshalBinary() ([]byte, error)
 	Close() error
 }
 
-// LoadAny reads a model file of any kind, as KindOf tells it: a *Model, a *MulticlassModel or a *WrapperModel.
-func LoadAny(path string) (AnyModel, error) {
+// BartMachineLoad reads a model file of any kind, as KindOf tells it, into the type of its kind (see AnyModel).
+func BartMachineLoad(path string) (AnyModel, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -770,7 +796,7 @@ func LoadAny(path string) (AnyModel, error) {
 	return UnmarshalAny(data)
 }
 
-// UnmarshalAny is LoadAny for the bytes of a file.
+// UnmarshalAny is BartMachineLoad for the bytes of a file.
 func UnmarshalAny(data []byte) (AnyModel, error) {
 	kind, err := KindOf(data)
 	if err != nil {
@@ -778,6 +804,20 @@ func UnmarshalAny(data []byte) (AnyModel, error) {
 	}
 	if kind == KindMulticlassSequential || kind == KindMulticlassProbitIndependent || kind == KindMulticlassProbit {
 		m := new(MulticlassModel)
+		if err := m.UnmarshalBinary(data); err != nil {
+			return nil, err
+		}
+		return m, nil
+	}
+	if kind == KindLinearPart || kind == KindRandomIntercepts || kind == KindOrdinal || kind == KindHeteroskedastic || kind == KindCensored {
+		m := new(ExtendedModel)
+		if err := m.UnmarshalBinary(data); err != nil {
+			return nil, err
+		}
+		return m, nil
+	}
+	if kind == KindBCF {
+		m := new(BCFModel)
 		if err := m.UnmarshalBinary(data); err != nil {
 			return nil, err
 		}

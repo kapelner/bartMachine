@@ -65,14 +65,16 @@ def test_the_summary_is_rs(stata, ref, tmp_path):
 
 
 def test_an_array_reproduces_r(stata, ref):
-    """array(3): the fit and 2 more models (R's bartMachineArr(fit, R = 3)); predict, average(): R's predict_bartMachineArr, bit for bit"""
+    """bart_machine_arr 3: the fit and 2 more models (R's bartMachineArr(fit, R = 3)); predict, average(): R's predict_bartMachineArr, bit for bit"""
     load(stata, ref)
-    result = stata.ok("fit", depvar="y", indepvars="x1 x2 group", factorvars="group", options=f"{ref.options} array(3) threads({THREADS}) nolog")
-    assert result.macros["arr"] == "bartmachine bartmachine_2 bartmachine_3"
+    fit(stata, ref)
+    result = stata.ok("arr", model="bartmachine", names="3", options=f"threads({THREADS}) nolog")
+    assert result.macros["arr"] == "bartmachine bartmachine_2 bartmachine_3" and result.macros["num_models"] == "3"
     stata.ok("predict", newvars="avg", model="bartmachine", options=f"average({result.macros['arr']}) threads({THREADS})", clevel="95")
     assert stata.column("avg") == read(ref.path.parent / "array_predictions.csv")["mean"]
-    fit(stata, ref)
-    assert stata.state.locals["bm_arr"] == ""
+    assert stata.ok("arr", model="bartmachine", names="1", options="nolog").macros["arr"] == "bartmachine"
+    for bad, options in (("0", ""), ("x", ""), ("1.5", ""), ("2", "num_trees(5)")):
+        assert stata.call("arr", model="bartmachine", names=bad, options=options).rc == 198, (bad, options)
 
 
 @pytest.mark.parametrize("group", ["string", "labelled"])
@@ -92,10 +94,10 @@ def test_fit_reproduces_the_reference(stata, ref, group, tmp_path):
     assert saved.macros["file_out"] == str(tmp_path / "model.bart")
 
     # the draws of sigma^2 and the numbers of splits
-    stata.ok("draws", file=str(tmp_path / "splits.csv"), model="bartmachine", options="splits")
+    stata.ok("var_counts", file=str(tmp_path / "splits.csv"), model="bartmachine", options="")
     assert {k: v for k, v in read(tmp_path / "splits.csv", int).items() if k != "draw"} == ref.split_counts
     if not ref.classification:
-        stata.ok("draws", file=str(tmp_path / "sigsq"), model="bartmachine", options="")
+        stata.ok("sigsqs", file=str(tmp_path / "sigsq"), model="bartmachine", options="")
         assert read(tmp_path / "sigsq.csv")["sigsq"] == ref.sigsqs
 
 
@@ -126,7 +128,7 @@ def test_the_file_of_the_reference_loads_and_predicts_the_same(stata, ref, group
 @pytest.mark.parametrize("group", ["string", "labelled"])
 def test_the_version_1_file_of_the_reference_loads(stata, ref, group, tmp_path):
     """model_v1.bart is the same fit in the layout of bartMachine 2.2: it loads, predicts the same numbers, and saving it writes version 2,
-    the bytes of model.bart. (bartmachine_save writes only version 2, so there is no version 1 to compare.)"""
+    the bytes of model.bart. (bart_machine_save writes only version 2, so there is no version 1 to compare.)"""
     load(stata, ref, group)
     shutil.copy(ref.path.with_name("model_v1.bart"), tmp_path / "model_v1.bart")
     result = stata.ok("use", file=str(tmp_path / "model_v1.bart"), options="")
