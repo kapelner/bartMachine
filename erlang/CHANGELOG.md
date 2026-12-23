@@ -19,6 +19,9 @@ Added since the first draft:
   ...), with R's nodes, rules and values.
 - The option `response_transform` (R's): with `log`, `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_cv/3` fit the logarithm of a response above 0 and predict on the
   scale of the response, and the errors of `k_fold_cv/3` are on that scale. `extended_info/1` has `log_response`, and the kind is `log_response`.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the option `levels` of `k_fold_cv/3`, `bart_machine_cv/3`,
+  `cov_importance_test/3`, `investigate_var_importance/3`, `interaction_investigator/3`, `var_selection_by_permute/3` and `var_selection_by_permute_cv/3`; `pd_plot/4,5` of a model
+  of `bart_machine_ordinal/4`; `plot_cov_importance_test/2` with `ordinal => true`. The `loss_function` is `rps`, the ranked probability score, unless another is given.
 - Multiclass models: `pd_plot/4,5` (R's `pd_plot()`), `investigate_var_importance/1,2` (`investigate_var_importance()`) and `cov_importance_test/3`
   (`cov_importance_test()`, for a response of more than two classes), with their plots. `check_assumption_error_normality/1` also of a regression of `bart_machine_extended/3`.
 - R's checks of the assumptions about the noise: `check_assumption_homoskedasticity/2,3`, `check_assumption_independence/2` and

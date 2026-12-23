@@ -8,6 +8,13 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 | PHP | 8.5.4 (cli, NTS), with ext-ffi and OPcache; `ffi.enable=preload`, PHP's default |
 | Tests | PHPUnit 12.5.50, installed by Composer 2.9.5 |
 
+## Many ordinal models, 2026-12-23
+
+`scripts/dev/run test-lang php` (a copy of the tree of branch `ordinal-parity`, PHP 8.5.4, g++ 15 with OpenMP): **ok**, 120 tests with 8127 assertions, and the program of
+`skills/bartmachine/references/recipes_php.md` ran to its end. New: `tests/OrdinalTest.php` compares cross-validation, the grid and the three searches, the covariate test,
+partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without additions, with a linear covariate
+and random intercepts, and with the cloglog link; every number with `==`. Also refusals.
+
 ## Run, and passed
 
 **The trees drawn to files (2026-12-23).** `printTreeIllustrations`, `scripts/dev/run test-lang php` (all tests passed): `PlotsTest` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that

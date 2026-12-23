@@ -182,8 +182,8 @@ def test_an_ordered_categorical_is_an_ordinal_response():
         assert fit(pd.DataFrame(X), y, linear_covariates=["x2"], num_threads=2, **OPTIONS).to_bytes() == file
     assert bartmachine.bart_machine(X, y, ordinal_link="cloglog", num_threads=2, **OPTIONS).to_bytes() == (FOLDER / "ordinal_cloglog.bart").read_bytes()
     assert isinstance(bartmachine.bart_machine(X, y.cat.as_unordered(), num_threads=2, **OPTIONS), bartmachine.MulticlassModel)
-    with pytest.raises(ValueError, match="not tuned"):
-        bartmachine.bart_machine_cv(X, y, **{k: v for k, v in OPTIONS.items() if k != "num_trees"})
+    tuned = bartmachine.bart_machine_cv(X, y, num_trees_cvs=[10], k_cvs=[2], num_threads=2, **{k: v for k, v in OPTIONS.items() if k != "num_trees"})
+    assert isinstance(tuned.model, bartmachine.ExtendedModel) and tuned.model.kind == "ordinal"
     with pytest.raises(TypeError, match="ordinal"):
         bartmachine.bart_machine(X, y, heteroskedastic=True)
 

@@ -96,7 +96,7 @@ type Options struct {
 	// of features of new data that the training data did not have, which are ignored. Off by default. Progress reports what R prints of the
 	// iterations. The models built on the fits (BartMachineCausal, ...) print nothing when they are fitted, as R.
 	Verbose bool
-	// PrintTreeIllustrations also draws the trees of the model that BartMachine, BartMachineCV, BartMachineExtended, BartMachineExtendedCV or BartMachineOrdinal builds to PNG files in the working
+	// PrintTreeIllustrations also draws the trees of the model that BartMachine, BartMachineCV, BartMachineExtended, BartMachineExtendedCV, BartMachineOrdinal or BartMachineOrdinalCV builds to PNG files in the working
 	// directory, a file per posterior sample with its trees side by side: BART_sample_00001.png, BART_sample_00002.png, ... (R's print_tree_illustrations).
 	// At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as samples: use it with few trees
 	// and samples. As in R, models of three or more classes and those built on the fits (BartMachineCausal, ...) refuse it; what builds no model for the user

@@ -219,6 +219,77 @@ public sealed unsafe class ExtendedModel : ISavedModel
         ExtendedOptions? extendedOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
         bool verbose = false, bool printTreeIllustrations = false)
     {
+        nint handle = 0;
+        CallOrdinal(data, response, labels, options, extendedOptions, progress, cancellationToken, g =>
+        {
+            Native.Message(verbose, (buffer, size) => Native.bart_extended_fit_messages(g.Table, g.Options, g.ExtendedOptions, 1, null, 0, buffer, size));
+            g.Run.Make(user =>
+            {
+                nint result;
+                int status = Native.bart_fit_ordinal(g.Table, g.Level, g.Labels, g.NumLabels, g.Options, g.ExtendedOptions, Bart.Threads(numThreads), g.Run.Progress, user,
+                    &result);
+                handle = result;
+                return status;
+            });
+        });
+        return new ExtendedModel(handle).Illustrated(printTreeIllustrations, verbose, cancellationToken);
+    }
+
+    /// <summary>The arguments that all functions of the engine for an ordinal response share, during one call.</summary>
+    internal sealed class OrdinalCall(Native.TableHandle table, int* level, byte** labels, int numLabels, Native.Options* options, Native.ExtendedOptions* extendedOptions,
+        Native.Run run)
+    {
+        internal delegate int ResultsCall(nint user, nint* results);
+
+        internal readonly Native.TableHandle Table = table;
+        internal readonly int* Level = level;
+        internal readonly byte** Labels = labels;
+        internal readonly int NumLabels = numLabels;
+        internal readonly Native.Options* Options = options;
+        internal readonly Native.ExtendedOptions* ExtendedOptions = extendedOptions;
+        internal readonly Native.Run Run = run;
+
+        internal NamedArrays Results(ResultsCall call)
+        {
+            nint results = 0;
+            Run.Make(user =>
+            {
+                nint r = 0;
+                int status = call(user, &r);
+                results = r;
+                return status;
+            });
+            return new NamedArrays(results);
+        }
+
+        /// <summary>What the trees split on: linear covariates and the random intercepts are no features.</summary>
+        internal IReadOnlyList<string> FeatureNames()
+        {
+            nuint size = 0;
+            Native.Check(Native.bart_ordinal_feature_names_of(Table, Options, ExtendedOptions, null, &size));
+            byte[] names = new byte[(int)size + 1];
+            fixed (byte* to = names)
+            {
+                Native.Check(Native.bart_ordinal_feature_names_of(Table, Options, ExtendedOptions, to, &size));
+            }
+            return System.Text.Encoding.UTF8.GetString(names, 0, (int)size).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        }
+    }
+
+    /// <summary>Draws the trees to files, if asked.</summary>
+    internal ExtendedModel Illustrated(bool printTreeIllustrations, bool verbose, CancellationToken cancellationToken)
+    {
+        if (printTreeIllustrations)
+        {
+            using BartModel trees = Trees();
+            trees.PrintTreeIllustrations(true, verbose, this, cancellationToken);
+        }
+        return this;
+    }
+
+    internal static void CallOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options, ExtendedOptions? extendedOptions,
+        IProgress<double>? progress, CancellationToken cancellationToken, Action<OrdinalCall> work)
+    {
         ArgumentNullException.ThrowIfNull(data);
         if (response.Count != data.Rows)
         {
@@ -227,34 +298,14 @@ public sealed unsafe class ExtendedModel : ISavedModel
         string[] names = labels.ToArray();
         int[] level = response.Select(v => Array.IndexOf(names, v) is int at and >= 0 ? at : throw new ArgumentException($"\"{v}\" is not one of the labels"))
             .ToArray();
-        nint handle = 0;
         data.Use(table => (options ?? new BartOptions()).ForCall(data, false, o => (extendedOptions ?? new ExtendedOptions()).ForCall(null, data.Rows, e =>
             Native.WithTexts(names, texts =>
             {
-                Native.Message(verbose, (buffer, size) => Native.bart_extended_fit_messages(table, o, e, 1, null, 0, buffer, size));
-                var run = new Native.Run(progress, cancellationToken);
-                run.Make(user =>
+                fixed (int* codes = level)
                 {
-                    nint result;
-                    fixed (int* codes = level)
-                    {
-                        int status = Native.bart_fit_ordinal(table, codes, texts, names.Length, o, e, Bart.Threads(numThreads), run.Progress, user, &result);
-                        handle = result;
-                        return status;
-                    }
-                });
+                    work(new OrdinalCall(table, codes, texts, names.Length, o, e, new Native.Run(progress, cancellationToken)));
+                }
             }))));
-        return new ExtendedModel(handle).Illustrated(printTreeIllustrations, verbose, cancellationToken);
-    }
-
-    private ExtendedModel Illustrated(bool printTreeIllustrations, bool verbose, CancellationToken cancellationToken)
-    {
-        if (printTreeIllustrations)
-        {
-            using BartModel trees = Trees();
-            trees.PrintTreeIllustrations(true, verbose, this, cancellationToken);
-        }
-        return this;
     }
 
     /// <summary>Reads a model from the bytes that <see cref="ToBytes"/> gives.</summary>
@@ -369,6 +420,48 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).</summary>
     /// <returns>The draws.</returns>
     public NamedArrays GetLinearPart() => Take(result => Native.bart_extended_linear_part(model, result));
+
+    /// <summary>R's pd_plot() of an ordinal model: the probability of every level and the latent mean, averaged over the rows of the data, when a feature has each of the
+    /// values in all rows. The figure has a panel per level.</summary>
+    /// <param name="data">The data to average over, such as the training data.</param>
+    /// <param name="j">A feature of <see cref="Trees"/>, or one of <see cref="LinearCovariates"/>.</param>
+    /// <param name="values">The values of the feature.</param>
+    /// <param name="confLevel">The probability of the credible bands in the figure.</param>
+    /// <param name="plot">Whether the result has the figure.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <returns>The averages and, with <paramref name="plot"/>, the figure.</returns>
+    public OrdinalPartialDependence PdPlot(BartData data, string j, IReadOnlyList<double> values, double confLevel = 0.95, bool plot = true, int numThreads = 0,
+        CancellationToken cancellationToken = default)
+    {
+        if (Kind != ModelKind.Ordinal)
+        {
+            throw new InvalidOperationException("PdPlot is for ordinal models here: R has none for the others with additions to the sampler");
+        }
+        using BartModel trees = Trees();
+        List<string> names = [.. trees.FeatureNames, .. LinearCovariates];
+        int at = names.IndexOf(j);
+        if (at < 0)
+        {
+            throw new ArgumentException($"the model has no feature \"{j}\"; it has {string.Join(", ", names)}");
+        }
+        double[] v = [.. values, 0]; // never empty, so that there is an address
+        NamedArrays r = Take(data, false, cancellationToken, (table, result) =>
+        {
+            fixed (double* from = v)
+            {
+                return Native.bart_ordinal_partial_dependence(model, table, at, from, values.Count, Bart.Threads(numThreads), result);
+            }
+        });
+        double[] given = values.ToArray(), flat = r.Vector("averages");
+        int n = given.Length, s = NumDraws, k = Labels.Count;
+        double[,,] averages = new double[n, s, k];
+        for (int i = 0; i < flat.Length; i++)
+        {
+            averages[i % n, i / n % s, i / n / s] = flat[i];
+        }
+        return new OrdinalPartialDependence(given, averages, r.Matrix("latent"), plot ? Plots.PdPlotMulticlass(given, averages, Labels, j, confLevel) : null);
+    }
 
     /// <summary>R's get_cutpoints() of an ordinal model.</summary>
     /// <returns>An element per draw (first index) and cutpoint (second index), one less than labels.</returns>

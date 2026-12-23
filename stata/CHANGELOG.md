@@ -17,6 +17,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `sddraws` and `outcome()`; `get_linear_part` and `get_cutpoints` write their draws.
 - `response_transform(log)` of `bart_machine`, `bart_machine_cv` and `k_fold_cv` (R's `response_transform = "log"`): a regression of the logarithm of a response above 0 whose
   predictions, intervals and out-of-fold errors of `k_fold_cv` are on the scale of the response. `e(method)` is then `log_response`.
+- Ordinal models: `bart_machine_cv` takes `ordinal`, `ordinal_link()`, `linear_covariates()` and `random_intercepts()`, and `k_fold_cv`, `cov_importance_test`,
+  `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute`, `var_selection_by_permute_cv` and `pd_plot` (with `r(latent)`) work after them. The loss is
+  the ranked probability score, `loss_function(rps)`, unless another is given.
 - `bart_machine_bcf`: Bayesian causal forests (R's `bart_machine_bcf()`); `bartmachine_draws, effects`.
 - `bart_machine_recurrent`: recurrent events (R's `bart_machine_recurrent()`), with `bartmachine_records`.
 - `bartmachine_curves`: survival curves, cumulative incidences, medians and restricted means, after survival and competing risks;

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Unpack
 
@@ -14,10 +14,10 @@ from numpy.typing import NDArray
 
 from . import _core
 from . import plots as _plots
-from ._checks import AssumptionCheck, error_normality, glance_of, summary_values_of
+from ._checks import AssumptionCheck, draw_or_warn, error_normality, glance_of, summary_values_of
 from ._data import Table, _is_frame, _pandas, new_table, training_table
-from ._model import (BartMachine, ConvergenceDiagnostics, Options, Progress, _diagnose, _illustrate, _label, _options, _Problem, _say, _threads,
-                     _warn_of_new_data)
+from ._model import (BartMachine, ConvergenceDiagnostics, Options, PartialDependence, Progress, _column_number, _diagnose, _illustrate, _label, _options,
+                     _Problem, _say, _threads, _warn_of_new_data)
 from ._wrappers import Results, _vector, augment_effects, tidy_effects
 
 Floats = NDArray[np.float64]
@@ -259,6 +259,20 @@ class ExtendedModel:
         """The fitted against the actual values of a regression (R: ``plot_y_vs_yhat``), as :meth:`bartmachine.BartMachine.plot_y_vs_yhat`."""
         return _plots.plot_y_vs_yhat(self, X, y, intervals=intervals, conf_level=conf_level, in_sample=in_sample, num_threads=num_threads).draw(ax)
 
+    def pd_plot(
+        self, X: Any, j: int | str, values: Sequence[float] | Floats, *, conf_level: float = 0.95, plot: bool = True, ax: Any = None,
+        num_threads: int | None = None, verbose: bool = False,
+    ) -> PartialDependence:
+        """R's ``pd_plot()`` of an ordinal model: the average probability of every level over the rows of X if ``j`` had each of the values in all of them (``averages``:
+        values x ``num_samples`` x levels), the same of the latent mean (``latent``: values x ``num_samples``), whose larger values mean higher levels, and the plot of
+        the probabilities, a panel per level.
+
+        :param j: a feature of :attr:`trees` (its name or number), or the name of one of the :attr:`linear_covariates`. The other arguments are those of
+            :meth:`bartmachine.BartMachine.pd_plot`."""
+        if not self.ordinal:
+            raise ValueError("pd_plot is for ordinal models here: R has none for the others with additions to the sampler")
+        return _ordinal_pd_plot(self, X, j, values, conf_level, plot, ax, num_threads, verbose)
+
     def bart_machine_aft_survival(
         self,
         X: Any,
@@ -293,6 +307,19 @@ class ExtendedModel:
     def bart_machine_save(self, path: str | os.PathLike[str]) -> None:
         """R's ``bart_machine_save()``: writes :meth:`to_bytes` to a file."""
         Path(path).write_bytes(self.to_bytes())
+
+
+def _ordinal_pd_plot(model: ExtendedModel, X: Any, j: int | str, values: Sequence[float] | Floats, conf_level: float, plot: bool, ax: Any,
+                     num_threads: int | None, verbose: bool) -> PartialDependence:
+    names = [*model.trees.features, *model.linear_covariates]
+    number, at = _column_number(j, names, "feature"), [float(v) for v in values]
+    found = _results(model._core.partial_dependence(*model._new.table(X, verbose), number, at, _threads(num_threads)))
+    averages = found["averages"].reshape((len(at), model.num_samples, -1), order="F")
+    figure = None
+    if plot:
+        figure = _plots._partial_dependence(model, at, averages, names[number], conf_level)
+        draw_or_warn(figure, 3, ax)
+    return PartialDependence(np.array(at), averages, figure, found["latent"])
 
 
 def _extended_from_bytes(data: bytes, classes: Sequence[Any] | None, order: Sequence[str] | None) -> ExtendedModel:
@@ -373,6 +400,55 @@ def bart_machine_extended(
     return ExtendedModel(core, problem.classes, problem.names)
 
 
+class _OrdinalProblem:
+    """An ordinal response with its data and settings as the engine takes them"""
+
+    def __init__(self, X: Any, y: Any, levels: Sequence[Any] | None, ordinal_link: str | None, linear_covariates: Sequence[str] | str | None,
+                 random_intercepts: str | None, options: Mapping[str, Any]) -> None:
+        ordinal_link = "probit" if ordinal_link is None else ordinal_link
+        if levels is None:
+            levels = ordered_levels(y)
+            if levels is None:
+                raise ValueError("give the levels of y from the lowest to the highest (or an ordered pandas categorical with three or more)")
+        if ordinal_link not in LINKS:
+            raise ValueError(f"ordinal_link must be one of {', '.join(LINKS)}")
+        self.labels = labels = list(levels)
+        number = {label: k for k, label in enumerate(labels)}
+        if len(number) != len(labels):
+            raise ValueError("two levels are the same")
+        values = np.asarray(y)
+        if values.ndim != 1:
+            raise ValueError("y must have one dimension")
+        try:
+            self.codes = np.fromiter((number[v] for v in values.tolist()), dtype=np.int32, count=len(values))
+        except KeyError as e:
+            raise ValueError(f"{e.args[0]!r} in y is missing or not one of the levels") from None
+        self.table, rows = training_table(X)
+        if rows != len(self.codes):
+            raise ValueError(f"the data have {rows} rows and the response {len(self.codes)} values")
+        self.names = names = [c[0] for c in self.table]
+        self.extended: dict[str, Any] = {**_parts(linear_covariates, random_intercepts, names), "ordinal_link": LINKS.index(ordinal_link), "labels": [_label(v) for v in labels]}
+        self.options = _options(options, names)
+
+    @property
+    def args(self) -> tuple[Table, Ints, dict[str, Any], dict[str, Any]]:
+        return self.table, self.codes, self.options, self.extended
+
+
+def ordinal_problem(X: Any, y: Any, options: dict[str, Any], classification: bool | None, positive_class: Any) -> _OrdinalProblem | None:
+    """The problem if y is ordinal: an ordered categorical, or with levels among the options, from which those of :class:`bartmachine.OrdinalOptions` that are not of
+    :class:`bartmachine.Options` are taken. Else None, and an error if one of them is given."""
+    own = {name: options.pop(name, None) for name in ("levels", "ordinal_link", "linear_covariates", "random_intercepts")}
+    if own["levels"] is None and (ordered_levels(y) is None or classification is False or positive_class is not None):  # as bart_machine
+        for name, value in own.items():
+            if value is not None:
+                raise TypeError(f"{name} is for an ordinal response here: an ordered pandas categorical, or any labels with levels from the lowest to the highest")
+        return None
+    if classification is not None or positive_class is not None:
+        raise ValueError("classification and positive_class are for a response of two classes, and y is ordinal")
+    return _OrdinalProblem(X, y, own["levels"], own["ordinal_link"], own["linear_covariates"], own["random_intercepts"], options)
+
+
 def bart_machine_ordinal(
     X: Any,
     y: Any,
@@ -397,34 +473,12 @@ def bart_machine_ordinal(
     :param verbose: as for :func:`bart_machine_extended`.
     :param print_tree_illustrations: as for :func:`bart_machine_extended`.
     :param options: those of :func:`bartmachine.bart_machine`."""
-    if levels is None:
-        levels = ordered_levels(y)
-        if levels is None:
-            raise ValueError("give the levels of y from the lowest to the highest (or an ordered pandas categorical with three or more)")
-    if ordinal_link not in LINKS:
-        raise ValueError(f"ordinal_link must be one of {', '.join(LINKS)}")
-    labels = list(levels)
-    number = {label: k for k, label in enumerate(labels)}
-    if len(number) != len(labels):
-        raise ValueError("two levels are the same")
-    values = np.asarray(y)
-    if values.ndim != 1:
-        raise ValueError("y must have one dimension")
-    try:
-        codes = np.fromiter((number[v] for v in values.tolist()), dtype=np.int32, count=len(values))
-    except KeyError as e:
-        raise ValueError(f"{e.args[0]!r} in y is missing or not one of the levels") from None
-    table, rows = training_table(X)
-    if rows != len(codes):
-        raise ValueError(f"the data have {rows} rows and the response {len(codes)} values")
-    names = [c[0] for c in table]
-    extended = {**_parts(linear_covariates, random_intercepts, names), "ordinal_link": LINKS.index(ordinal_link), "labels": [_label(v) for v in labels]}
-    given = _options(options, names)
+    problem = _OrdinalProblem(X, y, levels, ordinal_link, linear_covariates, random_intercepts, options)
     if verbose:
-        _say(_core.ExtendedModel.fit_messages(table, rows, False, given, extended, True, "1", False))
-    core = _core.ExtendedModel.fit_ordinal(table, codes, given, extended, _threads(num_threads), progress)
+        _say(_core.ExtendedModel.fit_messages(problem.table, len(problem.codes), False, problem.options, problem.extended, True, "1", False))
+    core = _core.ExtendedModel.fit_ordinal(*problem.args, _threads(num_threads), progress)
     _illustrate(core.trees(), print_tree_illustrations, verbose)
-    return ExtendedModel(core, labels, names)
+    return ExtendedModel(core, problem.labels, problem.names)
 
 
 class BcfModel:

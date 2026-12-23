@@ -215,6 +215,9 @@ final class PlotsTests: XCTestCase {
         _ = try Bart.bartMachineCV(data, response, options: few, cvOptions: cv, run: drawing)
         XCTAssertEqual(try names(), two)
         try clear()
+        _ = try Bart.bartMachineCV(data, thirds, labels: ["a", "b", "c"], options: few, cvOptions: cv, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
         // with a response transform, by bartMachineExtended() and by the cross-validation: once
         let lowest = y.min()!, positive = Response.values(y.map { $0 - lowest + 1 })
         var ofLog = small, fewOfLog = few

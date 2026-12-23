@@ -8,6 +8,10 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `printTreeIllustrations: true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values. A browser has no files and refuses it.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the option `levels` of `kFoldCv`, `bartMachineCV`, `covImportanceTest`,
+  `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and `varSelectionByPermuteCv` (in `model` for the last two), with `ordinalLink`,
+  `linearCovariates` and `randomIntercepts`; `ExtendedModel.pdPlot()`. The loss is
+  the ranked probability score, `lossFunction: "rps"`, unless another is given.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(x)`, `checkAssumptionIndependence({ order, groups, coordinates })` and `checkAssumptionErrorNormality()` of a fitted
   regression (R's `check_assumption_*()`). The first and the last have R's plot as `figure`, unless `plot: false`: that of
   `checkAssumptionHomoskedasticity` shows the residuals that were tested.

@@ -6,6 +6,13 @@
 the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
 on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
 
+## Many ordinal models, 2026-12-23
+
+`scripts/dev/run test-lang go` (a copy of the tree of branch `ordinal-parity`, Go 1.26.8, g++ 15 with OpenMP): **ok**, all tests and examples, and the program of
+`skills/bartmachine/references/recipes_go.md` ran to its end. New: `ordinal_test.go` compares cross-validation, the grid and the three searches, the covariate test,
+partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without additions, with a linear covariate
+and random intercepts, and with the cloglog link; every number with `==`. Also refusals. Not run: the test of the vignette.
+
 ## R's names, 2026-12-23
 
 `scripts/dev/run test-lang go` (a copy of the tree of branch `lang-parity`, Go 1.26.8, g++ 15 with OpenMP): **ok**, 36 s for the tests with the examples, and the program of

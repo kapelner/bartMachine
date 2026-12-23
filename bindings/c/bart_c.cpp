@@ -324,7 +324,7 @@ std::vector<int> folds_given(const int32_t* fold, int num_rows) {
 }
 
 bart::CvLoss loss_given(int32_t loss) {
-  require(loss >= BART_LOSS_BRIER && loss <= BART_LOSS_MISCLASSIFICATION, "loss must be BART_LOSS_BRIER, _LOG or _MISCLASSIFICATION");
+  require(loss >= BART_LOSS_BRIER && loss <= BART_LOSS_RPS, "loss must be BART_LOSS_BRIER, _LOG, _MISCLASSIFICATION or, for ordinal models, _RPS");
   return static_cast<bart::CvLoss>(loss);
 }
 
@@ -827,20 +827,27 @@ bart_status bart_acceptance_record(const bart_model* model, double* out) {
   return guarded([&] { checked(model, out).acceptance_record(out); });
 }
 
+namespace {
+// Every name with a 0 byte after it, as bart_feature_names_of()
+void give_names(const std::vector<std::string>& given, char* names, size_t* size) {
+  require(size != nullptr, "there is nowhere to put the size");
+  std::string all;
+  for (const std::string& name : given) {
+    all += name;
+    all.push_back('\0');
+  }
+  require(names == nullptr || *size >= all.size(), "the buffer is too small");
+  if (names != nullptr) {
+    std::copy(all.begin(), all.end(), names);
+  }
+  *size = all.size();
+}
+}  // namespace
+
 bart_status bart_feature_names_of(const bart_table* data, const bart_options* o, char* names, size_t* size) {
   return guarded([&] {
-    require(size != nullptr, "there is nowhere to put the size");
     const bart::Table& t = table(data);
-    std::string all;
-    for (const std::string& name : bart::features_of(t, options(o, static_cast<int>(t.columns.size())))) {
-      all += name;
-      all.push_back('\0');
-    }
-    require(names == nullptr || *size >= all.size(), "the buffer is too small");
-    if (names != nullptr) {
-      std::copy(all.begin(), all.end(), names);
-    }
-    *size = all.size();
+    give_names(bart::features_of(t, options(o, static_cast<int>(t.columns.size()))), names, size);
   });
 }
 
@@ -2067,6 +2074,181 @@ bart_status bart_extended_summary(const bart_extended* model, char* buffer, size
 
 bart_status bart_extended_new_data_warning(const bart_extended* model, const bart_table* data, char* buffer, size_t* size) {
   return guarded([&] { give_text(checked_extended(model, size).new_data_warning(table(data)), buffer, size); });
+}
+
+// ---- Many ordinal models
+
+namespace {
+
+// What every one of these functions takes
+struct OrdinalGiven {
+  const bart::Table& data;
+  bart::ExtendedFitOptions options;
+  OrdinalGiven(const bart_table* t, const char* const* labels, int32_t num_labels, const bart_options* o, const bart_extended_options* eo)
+      : data(table(t)), options((require(labels != nullptr, "the labels are missing"), extended_given(o, eo, labels, num_labels, data))) {}
+};
+
+int count_of(const std::vector<double>& v) { return static_cast<int>(v.size()); }
+
+}  // namespace
+
+bart_status bart_ordinal_k_fold_cv(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                   const bart_extended_options* eo, const bart_grid* grid, const int32_t* fold, int32_t num_folds, int32_t loss,
+                                   int32_t num_threads, bart_progress progress, void* user, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    put_results(bart::ordinal_k_fold_cv(g.data, level, g.options, grid_given(grid), folds_given(fold, g.data.num_rows), num_folds, loss_given(loss), num_threads,
+                                        share_done(progress, user)), out);
+  });
+}
+
+bart_status bart_fit_ordinal_cv(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                const bart_extended_options* eo, const bart_cv_options* cv_options, int32_t num_threads, bart_progress progress, void* user,
+                                bart_extended** out, bart_results** stats) {
+  return guarded([&] {
+    clear(stats);
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    bart::CvOptions cv = cv_given(cv_options, g.data.num_rows);
+    if (cv_options == nullptr) {
+      cv.loss = bart::CvLoss::ranked_probability_score;
+    }
+    bart::OrdinalCvModel m = bart::fit_ordinal_cv(g.data, level, g.options, cv, num_threads, share_done(progress, user));
+    auto model = std::make_unique<bart_extended>(bart_extended{std::move(m.model)});
+    if (stats != nullptr) {
+      put_results(std::move(m.stats), stats);
+    }
+    *out = model.release();
+  });
+}
+
+bart_status bart_ordinal_cv_messages(const bart_options* o, const bart_extended_options* eo, const bart_cv_options* cv_options, const bart_results* stats,
+                                     char* buffer, size_t* size) {
+  return guarded([&] {
+    const bart::Table none;
+    give_text(bart::ordinal_cv_message(extended_given(o, eo, nullptr, 0, none), cv_given(cv_options, 0), stats == nullptr ? nullptr : &stats->results), buffer, size);
+  });
+}
+
+bart_status bart_ordinal_permutation_test(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                          const bart_extended_options* eo, const int32_t* columns, int32_t num_columns, int32_t num_permutations,
+                                          int32_t stop_after, int32_t num_threads, bart_progress progress, void* user, double* fit, double* permuted_fits,
+                                          int32_t* num_done, double* p_value) {
+  return guarded([&] {
+    require(num_columns >= 0 && (num_columns == 0 || columns != nullptr), "the columns to permute are missing");
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    const bart::PermutationTest test = bart::ordinal_permutation_test(g.data, level, g.options, std::vector<int>(columns, columns + num_columns), num_permutations,
+                                                                      num_threads, share_done(progress, user), stop_after);
+    if (fit != nullptr) {
+      *fit = test.fit;
+    }
+    if (permuted_fits != nullptr) {
+      std::copy(test.permuted_fits.begin(), test.permuted_fits.end(), permuted_fits);
+    }
+    if (num_done != nullptr) {
+      *num_done = count_of(test.permuted_fits);
+    }
+    if (p_value != nullptr) {
+      *p_value = test.p_value;
+    }
+  });
+}
+
+bart_status bart_ordinal_feature_names_of(const bart_table* data, const bart_options* o, const bart_extended_options* eo, char* names, size_t* size) {
+  return guarded([&] {
+    const bart::Table& t = table(data);
+    give_names(bart::ordinal_features_of(t, extended_given(o, eo, nullptr, 0, t)), names, size);
+  });
+}
+
+bart_status bart_ordinal_replicate_inclusion(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                             const bart_extended_options* eo, int32_t num_replicates, int32_t count_trees, int32_t num_threads,
+                                             bart_progress progress, void* user, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    std::vector<double> r = bart::ordinal_replicate_inclusion(g.data, level, g.options, num_replicates, count_trees != 0, num_threads, share_done(progress, user));
+    const int p = count_of(r) / num_replicates;
+    put_results({{"inclusion", std::move(r), {num_replicates, p}}}, out);
+  });
+}
+
+bart_status bart_ordinal_replicate_interactions(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                                const bart_options* o, const bart_extended_options* eo, int32_t num_replicates, int32_t num_threads,
+                                                bart_progress progress, void* user, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    bart::Interactions r = bart::ordinal_replicate_interactions(g.data, level, g.options, num_replicates, num_threads, share_done(progress, user));
+    const int p = static_cast<int>(std::lround(std::sqrt(static_cast<double>(r.mean.size()))));
+    put_results({{"mean", std::move(r.mean), {p, p}}, {"sd", std::move(r.sd), {p, p}}}, out);
+  });
+}
+
+bart_status bart_ordinal_select_variables(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                          const bart_extended_options* eo, int32_t num_replicates, int32_t num_permutations, int32_t num_trees, double alpha,
+                                          int32_t num_threads, bart_progress progress, void* user, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    bart::SelectedVariables r = bart::ordinal_select_variables(g.data, level, g.options, num_replicates, num_permutations, num_trees, alpha, num_threads,
+                                                               share_done(progress, user));
+    const int p = static_cast<int>(r.features.size());
+    std::vector<double> chosen(static_cast<std::size_t>(p) * 3, 0.0);
+    for (int rule = 0; rule < 3; rule++) {
+      for (int j : r.chosen[rule]) {
+        chosen[static_cast<std::size_t>(rule) * p + j] = 1;
+      }
+    }
+    put_results({{"inclusion", std::move(r.inclusion), {p}},
+                 {"chosen", std::move(chosen), {p, 3}},
+                 {"local_cutoffs", std::move(r.local_cutoff), {p}},
+                 {"global_max_cutoff", {r.global_max_cutoff}, {1}},
+                 {"global_se_cutoffs", std::move(r.global_se_cutoff), {p}}}, out);
+  });
+}
+
+bart_status bart_ordinal_select_variables_cv(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                             const bart_extended_options* eo, const int32_t* fold, int32_t num_folds, int32_t num_replicates,
+                                             int32_t num_permutations, int32_t num_trees, double alpha, int32_t num_trees_final, int32_t num_threads,
+                                             bart_progress progress, void* user, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    bart::SelectionCvOptions s;
+    s.folds = folds_given(fold, g.data.num_rows);
+    s.num_folds = num_folds;
+    s.num_replicates = num_replicates;
+    s.num_permutations = num_permutations;
+    s.num_trees = num_trees;
+    s.num_trees_final = num_trees_final;
+    s.alpha = alpha;
+    put_results(bart::ordinal_select_variables_cv(g.data, level, g.options, s, num_threads, share_done(progress, user)), out);
+  });
+}
+
+bart_status bart_ordinal_partial_dependence(const bart_extended* model, const bart_table* data, int32_t feature, const double* values, int32_t num_values,
+                                            int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(values != nullptr && num_values >= 1, "there are no values");
+    put_results(checked_extended(model, out).partial_dependence(table(data), feature, std::vector<double>(values, values + num_values), num_threads), out);
+  });
+}
+
+bart_status bart_plot_ordinal_permutation_test(double fit, const double* permuted_fits, int32_t num_permutations, double p_value, const char* title,
+                                               bart_figure** out) {
+  return make_figure(out, [&] {
+    require(title != nullptr, "there is no title");
+    return bart::plot::ordinal_permutation_test({fit, vec(permuted_fits, num_permutations), p_value}, title);
+  });
 }
 
 void bart_bcf_options_default(bart_options* o, size_t options_size, bart_bcf_options* bo, size_t bcf_options_size) {

@@ -266,7 +266,9 @@ def test_tree_illustrations_of_other_models(data, tmp_path, monkeypatch):
     options = dict(num_burn_in=5, num_samples=2, num_chains=1, seed=1)
     for fit in (lambda: bartmachine.bart_machine(X, y, num_trees=2, heteroskedastic=True, print_tree_illustrations=True, **options),
                 lambda: bartmachine.bart_machine_ordinal(X, np.digitize(y, np.quantile(y, [0.3, 0.6])), [0, 1, 2], num_trees=2, print_tree_illustrations=True, **options),
-                lambda: bartmachine.bart_machine_cv(X, y, num_trees_cvs=[2], k_cvs=[2], k_folds=2, print_tree_illustrations=True, **options)):
+                lambda: bartmachine.bart_machine_cv(X, y, num_trees_cvs=[2], k_cvs=[2], k_folds=2, print_tree_illustrations=True, **options),
+                lambda: bartmachine.bart_machine_cv(X, np.digitize(y, np.quantile(y, [0.3, 0.6])), levels=[0, 1, 2], num_trees_cvs=[2], k_cvs=[2], k_folds=2,
+                                                    print_tree_illustrations=True, **options)):
         fit()
         assert written(tmp_path) == ["BART_sample_00001.png", "BART_sample_00002.png"]
         for file in tmp_path.iterdir():

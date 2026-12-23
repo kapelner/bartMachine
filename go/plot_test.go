@@ -291,6 +291,9 @@ func TestPrintTreeIllustrations(t *testing.T) {
 	must(BartMachineCV(background, x, y, opts, cv))(t).Model.Close()
 	files(names[:2]...)
 	clear()
+	must(BartMachineOrdinalCV(background, x, thirds, []string{"a", "b", "c"}, opts, nil, cv))(t).Model.Close()
+	files(names[:2]...)
+	clear()
 
 	// with LogTransform, by BartMachineExtended and by BartMachineExtendedCV: once
 	positive := make([]float64, len(numbers))

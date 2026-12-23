@@ -426,7 +426,8 @@ illustrations_test_() ->
                     Clear()
                 end || Call <- [fun() -> bartmachine:bart_machine_extended(X, Y, Few#{heteroskedastic => true}) end,
                                 fun() -> bartmachine:bart_machine_ordinal(X, Thirds, [a, b, c], Few) end,
-                                fun() -> bartmachine:bart_machine_cv(X, Y, (maps:remove(num_trees, Few))#{num_trees_cvs => [2], k_cvs => [2], k_folds => 2}) end]],
+                                fun() -> bartmachine:bart_machine_cv(X, Y, (maps:remove(num_trees, Few))#{num_trees_cvs => [2], k_cvs => [2], k_folds => 2}) end,
+                                fun() -> bartmachine:bart_machine_cv(X, Thirds, (maps:remove(num_trees, Few))#{levels => [a, b, c], num_trees_cvs => [2], k_cvs => [2], k_folds => 2}) end]],
                %% with response_transform => log, by bart_machine/3 and by the cross-validation: once
                Positive = [V - lists:min(Y) + 1 || V <- Y],
                OfLog = [{binary_to_integer(W), binary_to_integer(H)}

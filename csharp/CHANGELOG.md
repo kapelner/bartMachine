@@ -15,6 +15,10 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - The checks of R's assumptions about the noise: `CheckAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `CheckAssumptionIndependence`
   (`check_assumption_independence()`) and `CheckAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `Figure` unless `Plot` is false.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: forms of `Bart.KFoldCv` (an `OrdinalCrossValidation`),
+  `BartMachineCV`, `CovImportanceTest`, `InvestigateVarImportance`, `InteractionInvestigator`, `VarSelectionByPermute` and `VarSelectionByPermuteCv` with the labels and
+  `ExtendedOptions`; `ExtendedModel.PdPlot`. The loss is
+  the ranked probability score, `CvLoss.Rps`, unless another is given.
 - `SummaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `Glance` and `Tidy` of R's generics, `Tidy`
   and `Augment` of a causal model; `Bart.BartMachineBuildInfo` (`bart_machine_build_info()`).
 - With `verbose` the fits of an `ExtendedModel` and a `BcfModel` print R's messages too.

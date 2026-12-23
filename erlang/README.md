@@ -49,9 +49,15 @@ or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 {ok, Chains} = bartmachine:bart_machine_convergence_diagnostics(Grouped, X),                                   % f(x) with the linear part and the intercepts
 {ok, Aft} = bartmachine:bart_machine_extended(X, LogTime, #{censored => Censored}),                            % bart_machine_aft_survival/4
 {ok, Ordered} = bartmachine:bart_machine_ordinal(X, Grade, [low, mid, high], #{}),                             % class_probs, get_cutpoints/1
+{ok, #{averages := Shown}} = bartmachine:pd_plot(Ordered, X, age, [30, 50, 70]),                                 % the probability of every level
+{ok, #{model := Tuned}} = bartmachine:bart_machine_cv(X, Grade, #{levels => [low, mid, high]}),                  % and the others that take `levels`
 {ok, Forest} = bartmachine:bart_machine_bcf(X, Treatment, Y, #{}),                                             % summary_values/1
 {ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, NewRows, #{}).
 ```
+
+With the option `levels`, the values of an ordinal response from the lowest to the highest, `k_fold_cv/3`, `bart_machine_cv/3`, `cov_importance_test/3`,
+`investigate_var_importance/3`, `interaction_investigator/3`, `var_selection_by_permute/3` and `var_selection_by_permute_cv/3` do what R does with an ordered factor, also with
+`linear_covariates` and `random_intercepts`. They compare models by the ranked probability score (`rps`), which is aware of the order of the levels.
 
 ## Tuning, selection and messages, as in R
 

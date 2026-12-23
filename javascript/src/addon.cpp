@@ -3,6 +3,7 @@
 // comes from JavaScript is copied, as the caller could change or detach it meanwhile.
 #include "bart_extended_models.hpp"
 #include "bart_option_names.hpp"
+#include "bart_ordinal_call.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
 
@@ -1137,7 +1138,8 @@ class Extended : public Napi::ObjectWrap<Extended> {
                         InstanceMethod("convergence_diagnostics", &Extended::convergence_diagnostics),
                         InstanceMethod("cutpoints", &Extended::cutpoints), InstanceMethod("fit_results", &Extended::fit_results),
                         InstanceMethod("summary", &Extended::summary), InstanceMethod("summary_values", &Extended::summary_values),
-                        InstanceMethod("new_data_warning", &Extended::new_data_warning)});
+                        InstanceMethod("new_data_warning", &Extended::new_data_warning),
+                        InstanceMethod("partial_dependence", &Extended::partial_dependence)});
   }
   static Napi::Value make(Napi::Env env, bart::ExtendedModel model) {
     const Napi::Object o = env.GetInstanceData<Classes>()->extended.New({});
@@ -1187,6 +1189,16 @@ class Extended : public Napi::ObjectWrap<Extended> {
     const auto out = std::make_shared<bart::Results>();
     return Job::start(
         info.Env(), info.Env().Null(), [=, m = model()](const bart::ShareDone&) { *out = m.predict(data->table, conf_level, keep, threads); },
+        [=](Napi::Env env) { return results_of(env, *out); });
+  }
+  // (table, rows, threads, feature, values): of an ordinal model
+  Napi::Value partial_dependence(const Napi::CallbackInfo& info) {
+    const auto data = std::make_shared<Data>(info[0], integer(info[1]));
+    const int threads = integer(info[2]), feature = integer(info[3]);
+    const std::vector<double> values = numbers_of<double>(info[4]);
+    const auto out = std::make_shared<bart::Results>();
+    return Job::start(
+        info.Env(), info.Env().Null(), [=, m = model()](const bart::ShareDone&) { *out = m.partial_dependence(data->table, feature, values, threads); },
         [=](Napi::Env env) { return results_of(env, *out); });
   }
   // (table, rows, threads, times, whether the response is the logarithm of the time, horizon, conf_level, whether the draws are kept)
@@ -1640,6 +1652,8 @@ Napi::Value figure(const Napi::CallbackInfo& info) {
       f = plot::multiclass_var_importance(texts_of(a.Get("features")), numbers("mean"), whole("num_plot"));
     } else if (kind == "multiclass_permutation_test") {
       f = plot::multiclass_permutation_test({real("fit"), numbers("permuted_fits"), real("p_value")}, text("title"));
+    } else if (kind == "ordinal_permutation_test") {
+      f = plot::ordinal_permutation_test({real("fit"), numbers("permuted_fits"), real("p_value")}, text("title"));
     } else if (kind == "rmse_by_num_trees") {
       f = plot::rmse_by_num_trees(integers("tree_counts"), numbers("rmses"), whole("num_replicates"), flag("in_sample"));
     } else if (kind == "permutation_test") {
@@ -2013,6 +2027,69 @@ Napi::Value fit_ordinal(const Napi::CallbackInfo& info) {
   });
 }
 
+// What the functions with many ordinal models take first: (table, rows, levels from 0, options, extended options, threads, onProgress)
+struct OrdinalProblem {
+  Data data;
+  std::vector<std::int32_t> level;
+  bart::ExtendedFitOptions options;
+  int num_threads;
+  explicit OrdinalProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), level(numbers_of<std::int32_t>(info[2])), options(extended_options_of(info[3], info[4], false)), num_threads(integer(info[5])) {
+    if (level.size() != static_cast<std::size_t>(integer(info[1]))) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+  }
+};
+
+struct ReadObject {
+  Napi::Object given;
+  bool has(const char* name) const { return given.Has(name); }
+  double number(const char* name) const { return ::number(given.Get(name)); }
+  std::vector<int> ints(const char* name) const { return numbers_of<std::int32_t>(given.Get(name)); }
+  std::vector<double> doubles(const char* name) const { return numbers_of<double>(given.Get(name)); }
+};
+
+// (..., name of the function, its arguments): { features, results }, see bart_ordinal_call.hpp
+Napi::Value ordinal_function(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<OrdinalProblem>(info);
+    const OrdinalCall call(info[7].As<Napi::String>().Utf8Value(), ReadObject{info[8].As<Napi::Object>()});
+    const auto out = std::make_shared<bart::Results>();
+    return Job::start(
+        info.Env(), info[6], [=](const bart::ShareDone& report) { *out = call.run(p->data.table, p->level.data(), p->options, p->num_threads, report); },
+        [=](Napi::Env env) {
+          const auto result = Napi::Object::New(env);
+          result.Set("features", array_of(env, bart::ordinal_features_of(p->data.table, p->options)));
+          result.Set("results", results_of(env, *out));
+          return result;
+        });
+  });
+}
+
+// (..., cross-validation options): R's bartMachineCV()
+Napi::Value fit_ordinal_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<OrdinalProblem>(info);
+    const bart::CvOptions cv = cv_options_of(info[7]);
+    const auto out = std::make_shared<std::optional<bart::OrdinalCvModel>>();
+    const auto said = std::make_shared<std::string>();
+    return Job::start(
+        info.Env(), info[6],
+        [=](const bart::ShareDone& report) {
+          *out = bart::fit_ordinal_cv(p->data.table, p->level.data(), p->options, cv, p->num_threads, report);
+          *said = bart::ordinal_cv_message(p->options, cv, &(*out)->stats) + bart::ExtendedModel::fit_messages(p->data.table, (*out)->options, true);
+        },
+        [=](Napi::Env env) { return chosen_model(env, Extended::make(env, std::move((*out)->model)), (*out)->stats, *said); });
+  });
+}
+
+// (options, extended options, cross-validation options): what R prints before the settings are tried
+Napi::Value ordinal_cv_try_messages(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    return Napi::String::New(info.Env(), bart::ordinal_cv_message(extended_options_of(info[0], info[1], false), cv_options_of(info[2]), nullptr));
+  });
+}
+
 Napi::Value deserialize_extended(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto bytes = info[0].As<Napi::Uint8Array>();
@@ -2130,6 +2207,9 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("deserialize_multiclass", Napi::Function::New(env, deserialize_multiclass));
   exports.Set("fit_extended", Napi::Function::New(env, fit_extended));
   exports.Set("fit_ordinal", Napi::Function::New(env, fit_ordinal));
+  exports.Set("ordinal_function", Napi::Function::New(env, ordinal_function));
+  exports.Set("fit_ordinal_cv", Napi::Function::New(env, fit_ordinal_cv));
+  exports.Set("ordinal_cv_try_messages", Napi::Function::New(env, ordinal_cv_try_messages));
   exports.Set("deserialize_extended", Napi::Function::New(env, deserialize_extended));
   exports.Set("fit_bcf", Napi::Function::New(env, fit_bcf));
   exports.Set("deserialize_bcf", Napi::Function::New(env, deserialize_bcf));

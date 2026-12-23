@@ -52,6 +52,9 @@ public struct Grid: Sendable {
 
     private var parts: [Grid]?
 
+    /// Whether it has values of `nu` or `q`, which an ordinal model does not have.
+    var setsNuOrQ: Bool { nu != nil || q != nil || parts?.contains { $0.setsNuOrQ } ?? false }
+
     /// The points of several grids, in their order, as one grid. Points that differ only in ``nu`` and ``q`` share their models when they are in one
     /// grid (as in R's `bartMachineCV`), so the errors of a point can depend on the other points of its grid: R's default grid for regression, with
     /// the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is three grids made one.
@@ -313,7 +316,7 @@ public enum Bart {
         }
     }
 
-    private static func int32(_ value: Int) -> Int32 { Int32(clamping: value) }
+    static func int32(_ value: Int) -> Int32 { Int32(clamping: value) }
 
     /// R's `cov_importance_test()`: tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
     /// together.

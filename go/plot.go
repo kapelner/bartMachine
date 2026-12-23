@@ -301,6 +301,14 @@ func (t *PermutationTest) PlotMulticlass(title string) (*Figure, error) {
 	})
 }
 
+// PlotOrdinal is Plot for the result of CovImportanceTestOrdinal. title is, for example, "bartMachine omnibus test for covariate importance".
+func (t *PermutationTest) PlotOrdinal(title string) (*Figure, error) {
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_ordinal_permutation_test(C.double(t.Fit), s.numbers(t.PermutedFits), C.int32_t(len(t.PermutedFits)), C.double(t.PValue),
+			*s.names([]string{title}), out))
+	})
+}
+
 // Plot draws the local and the global procedures of the selection, for the numVarPlot most used features.
 func (v *SelectedVariables) Plot(numVarPlot int) (*Figure, error) {
 	if v.chosen == nil {

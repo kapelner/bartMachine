@@ -96,6 +96,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `bart_machine_recurrent timevar eventvar covariates, id()` | recurrent events (R's `bart_machine_recurrent()`), an observation per event and one at the end of the follow-up; `predict`: `expected`, `credible`; `bartmachine_records` writes the intensities by subject and time |
 | `bart_machine_bcf depvar treatvar covariates` | Bayesian causal forests (R's `bart_machine_bcf()`): `e(estimates)`; `predict` as after `bart_machine_causal` |
 | `bart_machine depvar predictors, linear_covariates() random_intercepts() censored() y_upper() heteroskedastic ordinal` | a linear part, random intercepts, censored and ordinal responses, unequal variances; `predict` also has `sd` and, for an ordinal response, a probability per category |
+| `bart_machine_cv depvar predictors, ordinal` | an ordinal model tuned by the ranked probability score; `k_fold_cv`, `cov_importance_test`, `pd_plot`, the importance and the selection commands work after it |
 | `bartmachine_curves` | survival curves, cumulative incidences, median and restricted mean survival times, after `bart_machine_survival` and `bart_machine_competing_risks` |
 | `bart_machine_aft_survival, times()` | survival curves of a censored model (R's `bart_machine_aft_survival()`) |
 | `bart_machine_hazard_ratio, over(varname)` | the hazard ratio of two sets of observations after `bart_machine_survival` and `bart_machine_competing_risks` (R's `bart_machine_hazard_ratio()`) |

@@ -8,7 +8,7 @@
 #' For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold. For regression, the prior on the error variance of each fold's model is computed from the fold's training rows exactly as \code{build_bart_machine} would compute it for a model of those rows (see \code{s_sq_y}); a \code{sig_sq_est} passed in \code{...} is used as given by every fold's model. Every fold's model gets the \code{interaction_constraints} and \code{num_chains} passed in \code{...}; for regression, when \code{num_chains} is not set each fold's model has one chain.
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
-#'   An ordered factor with three or more levels gives an ordinal model.
+#'   An ordered factor with three or more levels gives an ordinal model, which may have \code{linear_covariates} and \code{random_intercepts} (in \code{\dots}).
 #' @param k_folds Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
 #'   Write its name, as that of every argument after \code{y}: \code{k} is the prior's.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
@@ -90,7 +90,7 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 		if (verbose){
 			cat("\n")
 		}
-		return(out_of_fold_results_ordinal(cv$template, y, cv$probabilities[[1]], folds_vec))
+		return(out_of_fold_results_ordinal(cv$template, y, cv$probabilities[, , 1], folds_vec))
 	}
 	if (!is.null(args$response_transform)){
 		assert_choice(args$response_transform, RESPONSE_TRANSFORMS, .var.name = "response_transform")
@@ -154,8 +154,13 @@ search_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, a
 	folds = sort(unique(folds_vec))
 	trials = bart_search_hyperparameters_cpp(training_predictors(template), engine_response(template),
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
-			match(folds_vec, folds), length(folds), vapply(grid[c("k", "nu", "q", "alpha", "num_trees")], function(v) range(v) + 0, c(0, 0)),
+			match(folds_vec, folds), length(folds), search_ranges(grid),
 			method, budget, loss, template$prob_rule_class, seed_or_from_r(args$seed), share_models, as.integer(bart_machine_num_cores()), verbose)
+	trials_data_frame(trials)
+}
+##private: the smallest and the largest value of every hyperparameter in a grid, and the trials of a search within them as a data frame
+search_ranges = function(grid) vapply(grid[c("k", "nu", "q", "alpha", "num_trees")], function(v) range(v) + 0, c(0, 0))
+trials_data_frame = function(trials){
 	colnames(trials) = c("k", "nu", "q", "alpha", "num_trees", "share", "oos_error", "round")
 	as.data.frame(trials)
 }

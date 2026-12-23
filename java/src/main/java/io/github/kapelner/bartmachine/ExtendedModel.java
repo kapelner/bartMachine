@@ -35,7 +35,7 @@ public final class ExtendedModel implements SavedModel {
     private final List<String> groups;
 
     /** Takes over the engine's model. */
-    private ExtendedModel(MemorySegment model) {
+    ExtendedModel(MemorySegment model) {
         handle = new ModelHandle(model, Native.EXTENDED_FREE);
         kind = ModelKind.of(Native.get(() -> (int) Native.EXTENDED_KIND.invokeExact(model)));
         classification = Native.get(() -> (int) Native.EXTENDED_IS_CLASSIFICATION.invokeExact(model)) != 0;
@@ -110,35 +110,17 @@ public final class ExtendedModel implements SavedModel {
     /** {@link Bart#bartMachineOrdinal}. */
     static ExtendedModel fitOrdinal(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
             RunOptions run) {
-        if (response.length != data.rows()) {
-            throw new IllegalArgumentException("the response has " + response.length + " values, the data " + data.rows() + " rows");
-        }
-        int[] level = new int[response.length];
-        for (int i = 0; i < level.length; i++) {
-            level[i] = labels.indexOf(response[i]);
-            if (level[i] < 0) {
-                throw new IllegalArgumentException("\"" + response[i] + "\" is not one of the labels");
-            }
-        }
-        MemorySegment[] model = new MemorySegment[1];
-        data.use((table, arena) -> {
-            MemorySegment o = options.forCall(data, false, arena);
-            MemorySegment e = extendedOptions.forCall(null, data.rows(), arena);
-            MemorySegment codes = arena.allocateFrom(JAVA_INT, level);
-            MemorySegment names = labelNames(labels, arena);
-            printFitMessages(table, o, e, 1, null, run, arena);
-            Native.ProgressCall progress = Native.ProgressCall.of(run);
-            MemorySegment stub = Native.ProgressCall.stub(progress, arena);
-            MemorySegment out = arena.allocate(ADDRESS);
-            int count = labels.size();
-            Native.call(() -> (int) Native.FIT_ORDINAL.invokeExact(table, codes, names, count, o, e, run.numThreads(), stub, MemorySegment.NULL, out),
-                    progress);
-            model[0] = out.get(ADDRESS, 0);
-        });
-        return new ExtendedModel(model[0]).illustrated(run);
+        return OrdinalFits.call(data, response, labels, options, extendedOptions, run, g -> {
+            printFitMessages(g.table(), g.options(), g.extendedOptions(), 1, null, run, g.arena());
+            MemorySegment out = g.arena().allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_ORDINAL.invokeExact(g.table(), g.level(), g.labels(), g.numLabels(), g.options(), g.extendedOptions(), run.numThreads(),
+                    g.stub(), MemorySegment.NULL, out), g.progress());
+            return new ExtendedModel(out.get(ADDRESS, 0));
+        }).illustrated(run);
     }
 
-    private ExtendedModel illustrated(RunOptions run) {
+    /** Draws the trees to files, if {@code run} asks for it. */
+    ExtendedModel illustrated(RunOptions run) {
         if (run.printTreeIllustrations()) {
             try (BartModel trees = trees()) {
                 trees.printTreeIllustrations(run, this);
@@ -147,7 +129,7 @@ public final class ExtendedModel implements SavedModel {
         return this;
     }
 
-    private static void printFitMessages(MemorySegment table, MemorySegment options, MemorySegment extendedOptions, int ordinal, String target,
+    static void printFitMessages(MemorySegment table, MemorySegment options, MemorySegment extendedOptions, int ordinal, String target,
             RunOptions run, Arena arena) {
         if (run.verbose()) {
             MemorySegment level = target == null ? MemorySegment.NULL : arena.allocateFrom(target);
@@ -156,7 +138,7 @@ public final class ExtendedModel implements SavedModel {
         }
     }
 
-    private static MemorySegment labelNames(List<String> labels, Arena arena) {
+    static MemorySegment labelNames(List<String> labels, Arena arena) {
         MemorySegment names = arena.allocate(ADDRESS, Math.max(1, labels.size()));
         for (int i = 0; i < labels.size(); i++) {
             names.setAtIndex(ADDRESS, i, arena.allocateFrom(labels.get(i)));
@@ -382,6 +364,54 @@ public final class ExtendedModel implements SavedModel {
      */
     public ConvergenceDiagnostics bartMachineConvergenceDiagnostics() {
         return bartMachineConvergenceDiagnostics(null, new ConvergenceOptions(0, null, 1.01, 0.1, 0.5, 1.96, 10), 1);
+    }
+
+    /**
+     * {@link #pdPlot(DataTable, String, double[], double, boolean, RunOptions)} with a figure with 95% credible bands and all threads.
+     *
+     * @param data the data to average over, such as the training data
+     * @param j a feature of {@link #trees()}, or one of {@link #linearCovariates()}
+     * @param values the values of the feature
+     * @return the averages and the figure
+     */
+    public OrdinalPartialDependence pdPlot(DataTable data, String j, double[] values) {
+        return pdPlot(data, j, values, 0.95, true, RunOptions.defaults());
+    }
+
+    /**
+     * R's {@code pd_plot()} of an ordinal model: the probability of every level and the latent mean, averaged over the rows of the data, when a feature has each of the values in
+     * all rows. The figure has a panel per level.
+     *
+     * @param data the data to average over, such as the training data
+     * @param j a feature of {@link #trees()}, or one of {@link #linearCovariates()}
+     * @param values the values of the feature
+     * @param confLevel the probability of the credible bands in the figure, such as 0.95
+     * @param plot whether the result has the figure
+     * @param run the number of threads
+     * @return the averages and, with {@code plot}, the figure (else null)
+     */
+    public OrdinalPartialDependence pdPlot(DataTable data, String j, double[] values, double confLevel, boolean plot, RunOptions run) {
+        if (kind != ModelKind.ORDINAL) {
+            throw new IllegalStateException("pdPlot is for ordinal models here: R has none for the others with additions to the sampler");
+        }
+        List<String> names = new java.util.ArrayList<>();
+        try (BartModel trees = trees()) {
+            names.addAll(trees.featureNames());
+        }
+        names.addAll(linearCovariates);
+        int at = names.indexOf(j);
+        if (at < 0) {
+            throw new IllegalArgumentException("the model has no feature \"" + j + "\"; it has " + names);
+        }
+        Results r = handle.results(data, (model, table, out, arena) -> (int) Native.ORDINAL_PARTIAL_DEPENDENCE.invokeExact(model, table, at,
+                arena.allocateFrom(JAVA_DOUBLE, values.length == 0 ? new double[1] : values), values.length, run.numThreads(), out));
+        double[] all = r.get("averages");
+        int block = values.length * numDraws;
+        java.util.Map<String, Matrix> averages = new java.util.LinkedHashMap<>();
+        for (int k = 0; k < labels.size(); k++) {
+            averages.put(labels.get(k), new Matrix(values.length, numDraws, Arrays.copyOfRange(all, block * k, block * (k + 1))));
+        }
+        return new OrdinalPartialDependence(values.clone(), averages, r.matrix("latent"), plot ? Plots.pdPlotMulticlass(values, averages, confLevel, j) : null);
     }
 
     /**

@@ -356,20 +356,11 @@ module BartMachine
     # @return [ExtendedModel]
     def bart_machine_ordinal(x, y, levels, ordinal_link: nil, linear_covariates: nil, random_intercepts: nil, num_threads: nil, progress: nil,
                     print_tree_illustrations: false, **options)
-      code = levels.to_a.each_with_index.to_h
-      raise ArgumentError, "a level is given twice" if code.size != levels.size
-
-      codes = y.to_a.map { |v| code.fetch(v) { raise ArgumentError, "#{v.inspect} is not one of the levels" } }
-      table = Data.training(x)
-      raise ArgumentError, "the data have #{Data.size(table)} rows and the response #{codes.size} values" if Data.size(table) != codes.size
-
-      extended = extended_options(linear_covariates, random_intercepts, ordinal_link: ordinal_link && code_of(ordinal_link, ORDINAL_LINKS, "ordinal_link"),
-                                                                        labels: levels.map { |v| Model.label(v).encode("UTF-8") })
-      given = Data.options(options.except(:verbose), table.map(&:first))
-      say(Core.extended_fit_messages(table, codes.size, false, given, extended, true, "1", false)) if options[:verbose]
-      core = Core::Extended.fit_ordinal(table, codes.pack("l*"), given, extended, threads(num_threads), progress)
+      problem = ordinal_problem_of(x, y, levels, ordinal_link, linear_covariates, random_intercepts, options.except(:verbose))
+      say(Core.extended_fit_messages(problem.table, problem.codes.size, false, problem.given, problem.extended, true, "1", false)) if options[:verbose]
+      core = Core::Extended.fit_ordinal(*problem.arguments, threads(num_threads), progress)
       illustrate(core.trees, options[:verbose]) if print_tree_illustrations
-      ExtendedModel.new(core, levels.to_a)
+      ExtendedModel.new(core, problem.levels)
     end
 
     # @return [Hash{Symbol => Object}] the options of {bart_machine_bcf} with their defaults: those of {default_options} for mu, of which it has more trees and a longer

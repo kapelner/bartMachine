@@ -140,6 +140,10 @@ struct Fitted {
   std::map<std::string, double> values;  // multiclass and ordinal: the values of the response by its value labels
   Json options = Json::object();
   int num_rows = -1;  // -1: not known
+  // of an ordinal model of this session, to fit others like it: linear_covariates(), random_intercepts() and ordinal_link() (0 probit, 1 cloglog; -1: not known)
+  std::vector<std::string> linear;
+  std::string group;
+  int ordinal_link = -1;
   double conf_level = 0.95;  // of a causal forest: that of the fit, which its results do not say
   std::map<std::string, MakeFigure> figures;
 

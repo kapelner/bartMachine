@@ -252,6 +252,8 @@ final class PlotsTest extends TestCase
                 static fn () => Bart::bartMachineExtended($regression->data, $y, $few, new ExtendedOptions(heteroskedastic: true), printTreeIllustrations: true),
                 static fn () => Bart::bartMachineOrdinal($regression->data, $thirds, ['a', 'b', 'c'], $few, printTreeIllustrations: true),
                 static fn () => Bart::bartMachineCV($regression->data, $y, $few, new CvOptions(numTreesCvs: [2], kCvs: [2], kFolds: 2), printTreeIllustrations: true),
+                static fn () => Bart::bartMachineCV($regression->data, $thirds, $few, new CvOptions(numTreesCvs: [2], kCvs: [2], kFolds: 2), printTreeIllustrations: true,
+                    labels: ['a', 'b', 'c']),
             ] as $fit) {
                 $fit();
                 self::assertSame(['BART_sample_00001.png', 'BART_sample_00002.png'], $names());

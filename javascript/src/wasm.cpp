@@ -2,6 +2,7 @@
 // calling thread and return { value } or { error, code }, as C++ exceptions mean nothing to JavaScript. lib/wasm.js turns that into promises.
 #include "bart_extended_models.hpp"
 #include "bart_option_names.hpp"
+#include "bart_ordinal_call.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
 
@@ -912,6 +913,9 @@ class Extended {
       return results_of(m_.convergence_diagnostics(data ? &data->table : nullptr, o, threads));
     });
   }
+  val partial_dependence(const val& table, int rows, int threads, int feature, const val& values) const {
+    return guarded([&] { return results_of(m_.partial_dependence(Data(table, rows).table, feature, numbers_of<double>(values), threads)); });
+  }
   val linear_part() const {
     return guarded([&] { return results_of(m_.linear_part()); });
   }
@@ -1109,6 +1113,53 @@ val fit_multiclass_cv(const val& table, int rows, const val& y, const val& label
   });
 }
 
+struct ReadObject {
+  const val& given;
+  bool has(const char* name) const { return given.hasOwnProperty(name); }
+  double number(const char* name) const { return given[name].as<double>(); }
+  std::vector<int> ints(const char* name) const { return numbers_of<int>(given[name]); }
+  std::vector<double> doubles(const char* name) const { return numbers_of<double>(given[name]); }
+};
+
+std::vector<std::int32_t> levels_of(const val& y, int rows) {
+  std::vector<std::int32_t> level = numbers_of<std::int32_t>(y);
+  if (level.size() != static_cast<std::size_t>(rows)) {
+    throw std::invalid_argument("y must have an element per row of the data");
+  }
+  return level;
+}
+
+// One of the functions with many ordinal models: { features, results }, see bart_ordinal_call.hpp
+val ordinal_function(const val& table, int rows, const val& y, const val& given, const val& extended, int threads, const val& on_progress, const std::string& what,
+                     const val& arguments) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<std::int32_t> level = levels_of(y, rows);
+    const auto o = extended_options_of(given, extended, false);
+    const bart::Results r = OrdinalCall(what, ReadObject{arguments}).run(data.table, level.data(), o, threads, report_to(on_progress));
+    val out = val::object();
+    out.set("features", array_of(bart::ordinal_features_of(data.table, o)));
+    out.set("results", results_of(r));
+    return out;
+  });
+}
+
+val fit_ordinal_cv(const val& table, int rows, const val& y, const val& given, const val& extended, int threads, const val& on_progress, const val& cv_given) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<std::int32_t> level = levels_of(y, rows);
+    const auto o = extended_options_of(given, extended, false);
+    const bart::CvOptions cv = cv_options_of(cv_given);
+    bart::OrdinalCvModel r = bart::fit_ordinal_cv(data.table, level.data(), o, cv, threads, report_to(on_progress));
+    const std::string said = bart::ordinal_cv_message(o, cv, &r.stats) + bart::ExtendedModel::fit_messages(data.table, r.options, true);
+    return chosen_model(val(std::make_shared<Extended>(std::move(r.model))), r.stats, said);
+  });
+}
+
+val ordinal_cv_try_messages(const val& given, const val& extended, const val& cv) {
+  return guarded([&] { return val(bart::ordinal_cv_message(extended_options_of(given, extended, false), cv_options_of(cv), nullptr)); });
+}
+
 // What R prints before the settings are tried, and before the sampler starts; and its warning when nothing can be selected ("": none)
 val cv_try_messages(bool classification, const val& given, const val& cv) {
   return guarded([&] { return val(bart::cv_try_messages(options_of(given, classification), cv_options_of(cv))); });
@@ -1286,6 +1337,8 @@ val figure(const std::string& kind, const val& a) {
       f = plot::multiclass_var_importance(texts("features"), numbers("mean"), whole("num_plot"));
     } else if (kind == "multiclass_permutation_test") {
       f = plot::multiclass_permutation_test({real("fit"), numbers("permuted_fits"), real("p_value")}, text("title"));
+    } else if (kind == "ordinal_permutation_test") {
+      f = plot::ordinal_permutation_test({real("fit"), numbers("permuted_fits"), real("p_value")}, text("title"));
     } else if (kind == "rmse_by_num_trees") {
       f = plot::rmse_by_num_trees(integers("tree_counts"), numbers("rmses"), whole("num_replicates"), flag("in_sample"));
     } else if (kind == "permutation_test") {
@@ -1560,6 +1613,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("predict", &Extended::predict)
       .function("aft_survival", &Extended::aft_survival)
       .function("convergence_diagnostics", &Extended::convergence_diagnostics)
+      .function("partial_dependence", &Extended::partial_dependence)
       .function("linear_part", &Extended::linear_part)
       .function("cutpoints", &Extended::cutpoints)
       .function("fit_results", &Extended::fit_results)
@@ -1577,6 +1631,9 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("new_data_warning", &Bcf::new_data_warning);
   emscripten::function("fit_extended", &fit_extended);
   emscripten::function("fit_ordinal", &fit_ordinal);
+  emscripten::function("ordinal_function", &ordinal_function);
+  emscripten::function("fit_ordinal_cv", &fit_ordinal_cv);
+  emscripten::function("ordinal_cv_try_messages", &ordinal_cv_try_messages);
   emscripten::function("deserialize_extended", &deserialize_extended);
   emscripten::function("fit_bcf", &fit_bcf);
   emscripten::function("deserialize_bcf", &deserialize_bcf);

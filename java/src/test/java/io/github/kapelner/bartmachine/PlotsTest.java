@@ -286,6 +286,9 @@ class PlotsTest {
             assertEquals(2, cleared());
             Bart.bartMachineCV(regression.data, regression.response, few, CvOptions.builder().numTreesCvs(2).kCvs(2).kFolds(2).build(), drawing).model().close();
             assertEquals(2, cleared());
+            Bart.bartMachineCV(regression.data, thirds, List.of("a", "b", "c"), few, ExtendedOptions.defaults(),
+                    CvOptions.builder().numTreesCvs(2).kCvs(2).kFolds(2).build(), drawing).model().close();
+            assertEquals(2, cleared());
             // with a response transform, by bartMachineExtended() and by the cross-validation: once
             double lowest = Arrays.stream(y).min().getAsDouble();
             Response positive = Response.values(Arrays.stream(y).map(v -> v - lowest + 1).toArray());

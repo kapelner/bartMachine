@@ -250,7 +250,8 @@ end
             thirds = [v < 5 ? "a" : v < 9 ? "b" : "c" for v in y]
             for fit in (() -> bart_machine_extended(X, y; heteroskedastic = true, num_trees = 2, print_tree_illustrations = true, tiny...),
                         () -> bart_machine_ordinal(X, thirds, unique(sort(thirds)); num_trees = 2, print_tree_illustrations = true, tiny...),
-                        () -> bart_machine_cv(X, y; num_trees_cvs = [2], k_cvs = [2], k_folds = 2, print_tree_illustrations = true, tiny...))
+                        () -> bart_machine_cv(X, y; num_trees_cvs = [2], k_cvs = [2], k_folds = 2, print_tree_illustrations = true, tiny...),
+                        () -> bart_machine_cv(X, thirds; levels = unique(sort(thirds)), num_trees_cvs = [2], k_cvs = [2], k_folds = 2, print_tree_illustrations = true, tiny...))
                 fit()
                 @test readdir() == names[1:2]
                 foreach(rm, readdir())

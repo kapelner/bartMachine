@@ -61,6 +61,17 @@ $effects = $bcf->summaryValues()['estimates'];                             // a 
 `Bart::bartMachineOrdinal()` takes the labels in their order, `bartMachineAftSurvival()` gives the survival curves of a censored model, and
 `bartMachineGetSdPosterior()` the draws of the standard deviation of heteroskedastic noise.
 
+What R does with many ordinal models needs the same labels: with `labels` (and, if there are any, `extendedOptions`), `kFoldCv()`, `bartMachineCV()`,
+`covImportanceTest()`, `investigateVarImportance()`, `interactionInvestigator()`, `varSelectionByPermute()` and `varSelectionByPermuteCv()` take the label of every
+row as the response. They compare models by the ranked probability score (`'rps'`), which is aware of the order of the levels.
+
+```php
+$levels = ['low', 'middle', 'high'];
+$tuned = Bart::bartMachineCV($x, $grade, $options, labels: $levels)->model;
+$test = Bart::covImportanceTest($x, $grade, $options, ['age'], 100, labels: $levels);      // Plots::covImportanceTestOrdinal($test)
+$shown = $tuned->pdPlot($x, 'age', [30, 50, 70]);                                      // $shown->averages['high'], $shown->figure
+```
+
 ## Cross-validation as in R, and R's messages
 
 `Bart::bartMachineCV()` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

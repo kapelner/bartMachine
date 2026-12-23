@@ -108,7 +108,7 @@ pub struct Options {
     /// ([`Options::bart_machine_causal`], ...) print nothing when they are fitted, as R.
     pub verbose: bool,
     /// Also draw the trees of the model that [`Options::bart_machine`], [`Options::bart_machine_cv`], [`Options::bart_machine_extended`], [`Options::bart_machine_extended_cv`] or
-    /// [`Options::bart_machine_ordinal`] builds to PNG files in the working directory, a file per posterior sample with its trees side by side:
+    /// [`Options::bart_machine_ordinal`] (or `_ordinal_cv`) builds to PNG files in the working directory, a file per posterior sample with its trees side by side:
     /// `BART_sample_00001.png`, `BART_sample_00002.png`, ... (R's `print_tree_illustrations`). At a split is its rule, which sends a row to the left, at a leaf
     /// its value. This is slow, and there are as many files as samples: use it with few trees and samples. A progress function is then told the share of the
     /// files too. As in R, models of three or more classes and those built on the fits (causal effects, survival, ...) refuse it; what builds no model for

@@ -424,6 +424,7 @@ public class ChecksTests
             Two(Bart.BartMachineExtended(regression.Data, regression.Response, few, new ExtendedOptions { Heteroskedastic = true }, 1, printTreeIllustrations: true));
             Two(Bart.BartMachineOrdinal(regression.Data, thirds, ["a", "b", "c"], few, numThreads: 1, printTreeIllustrations: true));
             Two(Bart.BartMachineClassesCV(regression.Data, regression.Response, few, new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, printTreeIllustrations: true));
+            Two(Bart.BartMachineCV(regression.Data, thirds, ["a", "b", "c"], few, null, new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, printTreeIllustrations: true));
             // with a response transform, by BartMachineExtended() and by the cross-validation: once
             Response positive = Response.Values(y.Select(v => v - y.Min() + 1).ToArray());
             Bart.BartMachineExtended(regression.Data, positive, options with { ResponseTransform = ResponseTransform.Log }, new ExtendedOptions(), 1, printTreeIllustrations: true).Dispose();

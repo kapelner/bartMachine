@@ -31,4 +31,33 @@ final class VariableSelectionCv
         public readonly array $chosen,
     ) {
     }
+
+    /**
+     * The features that each rule chooses.
+     *
+     * @param list<string> $features
+     * @return array<string, list<string>>
+     * @internal
+     */
+    public static function chosen(array $features, Results $r): array
+    {
+        $flags = $r->matrix('chosen');
+        $chosen = [];
+        foreach (self::METHODS as $rule => $name) {
+            $of = $flags->column($rule);
+            $chosen[$name] = array_values(array_filter($features, static fn (int $j): bool => $of[$j] !== 0.0, ARRAY_FILTER_USE_KEY));
+        }
+        return $chosen;
+    }
+
+    /**
+     * @param list<string> $features
+     * @internal
+     */
+    public static function of(array $features, Results $r): self
+    {
+        $r = $r->shifted(-1, 'folds');
+        return new self(self::METHODS[(int) $r->scalar('best_method')], array_map(static fn (int $j): string => $features[$j], $r->integers('important_vars_cv')),
+            $r->matrix('error_by_method'), $r->integers('folds'), $features, $r->values('inclusion'), self::chosen($features, $r));
+    }
 }

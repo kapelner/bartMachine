@@ -21,14 +21,25 @@ function result = kFoldCv(X, y, grid, varargin)
 %   Options, besides those of bartmachine.bartMachine:
 %     'KFolds'  5 by default
 %     'FoldsVec'  the fold, 1, ..., KFolds, of every row; by default at random
-%     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification'
+%     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification'; for an ordinal response also 'rps', its default
 %     'ProbRuleClass'  the probability above which the class is predicted (0.5)
+%
+%   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels'; the options of
+%   bartmachine.bartMachineOrdinal ('OrdinalLink', 'LinearCovariates', 'RandomIntercepts') may then be given too. The grid then has no Nu
+%   and Q, Predictions are the probabilities of the levels (rows x levels x points), Classes the levels, confusion_matrix is (levels + 1) x (levels + 1) x points, and
+%   there is also ranked_probability_score, the sum over the cutpoints of the Brier scores of P(y <= level), which 'LossFunction', 'rps' names.
 %
 %   See also bartmachine.bartMachineCV, bartmachine.bartMachine.
 if nargin < 3 || isempty(grid), grid = struct(); end
 if ~isstruct(grid) || isempty(grid), error('bartmachine:type', 'the grid must be a struct'); end
 own = struct('KFolds', 5, 'FoldsVec', [], 'LossFunction', 'brier', 'ProbRuleClass', 0.5);
-[columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
+ordinal = bartmachine.internal.isOrdinal(y, varargin);
+if ordinal
+    own.LossFunction = 'rps';
+    [columns, codes, levels, engine, o, call] = bartmachine.internal.ordinalProblem(X, y, varargin, own);
+else
+    [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
+end
 allowed = {'K', 'Q', 'Nu', 'Alpha', 'NumTrees'};
 names = fieldnames(grid);
 points = struct();
@@ -67,6 +78,21 @@ given = struct();
 names = fieldnames(points);
 for i = 1:numel(names)
     given.(engineNames.(names{i})) = [points.(names{i})];
+end
+if ordinal
+    a = struct('num_points', numel(points), 'folds', double(call.FoldsVec(:)'), 'num_folds', call.KFolds, ...
+               'loss', bartmachine.internal.choice(call.LossFunction, {'brier', 'log', 'misclassification', 'rps'}, 'LossFunction'));
+    names = fieldnames(given);
+    for i = 1:numel(names), a.(['grid_' names{i}]) = given.(names{i}); end
+    r = bartmachine.internal.ordinalCall('k_fold_cv', columns, codes, engine, o, a);
+    K = numel(levels);
+    result = struct('Points', {points}, 'Predictions', reshape(r.phat, [], K, numel(points)), 'Folds', r.folds, 'Classes', {levels}, ...
+                    'confusion_matrix', reshape(r.confusion_matrix, K + 1, K + 1, []));
+    errors = {'misclassification_error', 'ranked_probability_score', 'brier_score', 'log_loss', 'oos_error'};
+    for i = 1:numel(errors), result.(errors{i}) = r.(errors{i})'; end
+    result.Best = r.best + 1;
+    if isnan(r.best), result.Best = []; end
+    return
 end
 r = bartmachine.internal.bartmex('cv', columns, numbers, engine, given, double(call.FoldsVec(:)'), call.KFolds, ...
                                  bartmachine.internal.choice(call.LossFunction, {'brier', 'log', 'misclassification'}, 'LossFunction'), double(call.ProbRuleClass));

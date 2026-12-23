@@ -75,6 +75,9 @@ fn trees_are_drawn_to_files() {
     few.bart_machine_cv(&table, &y, &cv).unwrap();
     assert_eq!(names(), two);
     clear();
+    few.bart_machine_ordinal_cv(&table, &thirds, &["a", "b", "c"], &ExtendedOptions::new(), &cv).unwrap();
+    assert_eq!(names(), two);
+    clear();
 
     // with a response_transform, by bart_machine_extended() and by the cross-validation: once, as the progress of the drawing starts once
     let lowest = y.iter().copied().fold(f64::INFINITY, f64::min);

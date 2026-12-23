@@ -18,6 +18,10 @@ Added since the first draft:
 - `Options.PrintTreeIllustrations`, for `BartMachine`, `BartMachineExtended`, `BartMachineOrdinal`, `BartMachineCV` and `BartMachineExtendedCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: `KFoldCvOrdinal`, `BartMachineOrdinalCV`,
+  `CovImportanceTestOrdinal` (with `PermutationTest.PlotOrdinal`), `InvestigateVarImportanceOrdinal`, `InteractionInvestigatorOrdinal`, `VarSelectionByPermuteOrdinal`,
+  `VarSelectionByPermuteCvOrdinal` and `ExtendedModel.PdPlot`. The loss is the ranked probability score (`RankedProbabilityLoss`). `DefaultLoss` is new and the
+  default: R's loss of the kind of response, which for two or more classes is the Brier score as before.
 - The functions have R's names in Go's style: `BartMachine`, `KFoldCv`, `VarSelectionByPermute`, `Model.CalcCredibleIntervals`, ..., and so have the
   arguments. `Model.PdPlot` gives the values and the figure, `Model.PlotConvergenceDiagnostics` R's four figures (`ConvergencePlots`), and `CountType`
   (`CountSplits`, `CountTrees`) is R's `type`.

@@ -286,6 +286,36 @@ class ExtendedModel:
     def fit_messages(columns: Table, num_rows: int, classification: bool, given: dict[str, Any], extended: dict[str, Any], ordinal: bool, target_level: str,
                      integer_response: bool, /) -> str: ...
     def new_data_warning(self, columns: Table, num_rows: int, /) -> str: ...
+    def partial_dependence(self, columns: Table, num_rows: int, feature: int, values: Sequence[float], num_threads: int, /) -> Pairs: ...
+
+# Many ordinal models: the columns, the levels, the options and those of the extended model, as ExtendedModel.fit_ordinal()
+def ordinal_k_fold_cv(
+    columns: Table, level: NDArray[np.int32], given: dict[str, Any], extended: dict[str, Any], grid: dict[str, Sequence[float]], num_points: int,
+    fold: Sequence[int], num_folds: int, loss: int, num_threads: int, progress: Progress, /,
+) -> Pairs: ...
+def fit_ordinal_cv(
+    columns: Table, level: NDArray[np.int32], given: dict[str, Any], extended: dict[str, Any], cv: dict[str, Any], num_threads: int, progress: Progress, /,
+) -> tuple[ExtendedModel, Pairs, str]: ...
+def ordinal_cv_try_messages(given: dict[str, Any], extended: dict[str, Any], cv: dict[str, Any], /) -> str: ...
+def ordinal_permutation_test(
+    columns: Table, level: NDArray[np.int32], given: dict[str, Any], extended: dict[str, Any], permuted: Sequence[int], num_permutations: int, num_threads: int,
+    progress: Progress, stop_after: int, /,
+) -> tuple[float, Floats, float]: ...
+def ordinal_replicate_inclusion(
+    columns: Table, level: NDArray[np.int32], given: dict[str, Any], extended: dict[str, Any], num_replicates: int, count_trees: bool, num_threads: int,
+    progress: Progress, /,
+) -> tuple[list[str], Floats]: ...
+def ordinal_replicate_interactions(
+    columns: Table, level: NDArray[np.int32], given: dict[str, Any], extended: dict[str, Any], num_replicates: int, num_threads: int, progress: Progress, /,
+) -> tuple[list[str], Floats, Floats]: ...
+def ordinal_select_variables(
+    columns: Table, level: NDArray[np.int32], given: dict[str, Any], extended: dict[str, Any], num_replicates: int, num_permutations: int, num_trees: int,
+    alpha: float, num_threads: int, progress: Progress, /,
+) -> tuple[list[str], Floats, list[int], list[int], list[int], Floats, float, Floats]: ...
+def ordinal_select_variables_cv(
+    columns: Table, level: NDArray[np.int32], given: dict[str, Any], extended: dict[str, Any], folds: Sequence[int], num_folds: int, num_replicates: int,
+    num_permutations: int, num_trees: int, alpha: float, num_trees_final: int, num_threads: int, progress: Progress, /,
+) -> tuple[list[str], Pairs]: ...
 
 class BcfModel:
     @staticmethod

@@ -1242,6 +1242,8 @@ ERL_NIF_TERM nif_plot(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     } else if (is("multiclass_permutation_test", 5) && get_number(env, a[1], &d1) && x.read(env, a[2]) && get_number(env, a[3], &d2) &&
                get_text(env, a[4], &text)) {
       return made(bart_plot_multiclass_permutation_test(d1, x.or_null(), static_cast<int32_t>(x.size), d2, text.c_str(), &figure));
+    } else if (is("ordinal_permutation_test", 5) && get_number(env, a[1], &d1) && x.read(env, a[2]) && get_number(env, a[3], &d2) && get_text(env, a[4], &text)) {
+      return made(bart_plot_ordinal_permutation_test(d1, x.or_null(), static_cast<int32_t>(x.size), d2, text.c_str(), &figure));
     } else if (is("rmse_by_num_trees", 4) && counts.read(env, a[1]) && x.read(env, a[2]) && get_flag(env, a[3], &i1)) {
       if (counts.size == 0 || x.size == 0 || x.size % counts.size != 0) {
         return bad;
@@ -2279,8 +2281,132 @@ bool get_texts(ErlNifEnv* env, ERL_NIF_TERM list, std::vector<std::string>* text
   return enif_is_empty_list(env, list) != 0;
 }
 
+// What nif_fit_extended does with many ordinal models: study is feature_names, {cross_validate, NumPoints, K, Alpha, NumTrees, {Fold, NumFolds}, Loss}, {cv_messages, Cv},
+// {fit_cv, Cv}, {permutation_test, Columns, NumPermutations, StopAfter}, {replicate_inclusion, Models, ByTrees}, {replicate_interactions, Models},
+// {select_variables, NumReplicates, NumPermutations, NumTrees, Alpha} or {select_variables_cv, {Fold, NumFolds}, NumReplicates, NumPermutations, NumTrees, Alpha,
+// NumTreesFinal}, with results as those of study
+ERL_NIF_TERM ordinal_study(ErlNifEnv* env, ERL_NIF_TERM study, const Table& table, const int32_t* level, const std::vector<const char*>& labels, const Options& options,
+                           const bart_extended_options* e, Progress& progress, const Flags& flags) {
+  const bart_table* t = table.table;
+  const bart_options* o = &options.o;
+  const char* const* names = labels.empty() ? nullptr : labels.data();
+  const int32_t k = static_cast<int32_t>(labels.size()), threads = options.num_threads;
+  const std::size_t n = table.num_rows;
+  if (is_atom(env, study, "feature_names")) {
+    std::size_t size = 0;
+    if (bart_ordinal_feature_names_of(t, o, e, nullptr, &size) != BART_OK) {
+      return error_of(env, BART_INVALID, bart_last_error());
+    }
+    std::vector<char> features(size + 1);
+    const bart_status status = bart_ordinal_feature_names_of(t, o, e, features.data(), &size);
+    return status == BART_OK ? ok(env, binary_of(env, features.data(), size)) : error_of(env, status, bart_last_error());
+  }
+  const ERL_NIF_TERM* parts;
+  int arity;
+  if (!enif_get_tuple(env, study, &arity, &parts)) {
+    return enif_make_badarg(env);
+  }
+  const auto is = [&](const char* name, int size) { return arity == size && is_atom(env, parts[0], name); };
+  Array<int32_t> fold;
+  int32_t num_folds = 0;
+  const auto read_folds = [&](ERL_NIF_TERM term) {
+    const ERL_NIF_TERM* folds;
+    int two;
+    return enif_get_tuple(env, term, &two, &folds) && two == 2 && fold.read(env, folds[0]) && get_int(env, folds[1], &num_folds) && (fold.size == 0 || fold.size == n);
+  };
+  std::string message;
+  Results out;
+  const auto results = [&](auto call) {
+    const bart_status status = on_thread(env, flags, &message, call);
+    return status == BART_OK ? results_term(env, out.take()) : error_of(env, status, message);
+  };
+  if (is("cross_validate", 7)) {
+    Array<double> ks, alpha;
+    Array<int32_t> trees;
+    int32_t points, loss;
+    if (!get_int(env, parts[1], &points) || points < 1 || points > 1000000 || !ks.read(env, parts[2]) || !alpha.read(env, parts[3]) || !trees.read(env, parts[4]) ||
+        !read_folds(parts[5]) || !get_int(env, parts[6], &loss)) {
+      return enif_make_badarg(env);
+    }
+    for (std::size_t size : {ks.size, alpha.size, trees.size}) {
+      if (size != 0 && size != static_cast<std::size_t>(points)) {
+        return enif_make_badarg(env);
+      }
+    }
+    const bart_grid grid = {points, ks.or_null(), nullptr, nullptr, alpha.or_null(), trees.or_null()};
+    return results([&] {
+      return bart_ordinal_k_fold_cv(t, level, names, k, o, e, &grid, fold.or_null(), num_folds, loss, threads, progress.function(), &progress, &out.r);
+    });
+  }
+  if (is("cv_messages", 2) || is("fit_cv", 2)) {
+    CvOptions cv;
+    if (!cv.read(env, parts[1], table.num_rows)) {
+      return enif_make_badarg(env);
+    }
+    if (is("cv_messages", 2)) {
+      return text_term(env, [&](char* buffer, std::size_t* size) { return bart_ordinal_cv_messages(o, e, &cv.o, nullptr, buffer, size); });
+    }
+    bart_extended* model = nullptr;
+    const bart_status status = on_thread(env, flags, &message, [&] {
+      return bart_fit_ordinal_cv(t, level, names, k, o, e, &cv.o, threads, progress.function(), &progress, &model, &out.r);
+    });
+    if (status != BART_OK) {
+      return error_of(env, status, message);
+    }
+    const ERL_NIF_TERM made = value_of(env, new_resource<Extended>(env, EXTENDED, model, bart_extended_free));  // owns the model from here on
+    std::string text;
+    if (!read_text([&](char* buffer, std::size_t* size) { return bart_ordinal_cv_messages(o, e, &cv.o, out.r, buffer, size); }, &text)) {
+      return error_of(env, BART_INVALID, bart_last_error());
+    }
+    return ok(env, enif_make_tuple3(env, made, value_of(env, results_term(env, out.take())), binary_of(env, text)));
+  }
+  if (is("permutation_test", 4)) {
+    Array<int32_t> columns;
+    int32_t permutations, stop_after, done = 0;
+    if (!columns.read(env, parts[1]) || !get_int(env, parts[2], &permutations) || permutations < 1 || !get_int(env, parts[3], &stop_after)) {
+      return enif_make_badarg(env);
+    }
+    double fit = 0, p_value = 0;
+    std::vector<double> fits(permutations);
+    const bart_status status = on_thread(env, flags, &message, [&] {
+      return bart_ordinal_permutation_test(t, level, names, k, o, e, columns.or_null(), static_cast<int32_t>(columns.size), permutations, stop_after, threads,
+                                           progress.function(), &progress, &fit, fits.data(), &done, &p_value);
+    });
+    if (status != BART_OK) {
+      return error_of(env, status, message);
+    }
+    fits.resize(done < 0 ? 0 : done);
+    return ok(env, enif_make_tuple3(env, binary_of(env, &fit, sizeof fit), binary_of(env, fits), binary_of(env, &p_value, sizeof p_value)));
+  }
+  int32_t models, by_trees, permutations, trees, trees_final;
+  double alpha;
+  if (is("replicate_inclusion", 3) && get_int(env, parts[1], &models) && get_flag(env, parts[2], &by_trees)) {
+    return results([&] {
+      return bart_ordinal_replicate_inclusion(t, level, names, k, o, e, models, by_trees, threads, progress.function(), &progress, &out.r);
+    });
+  }
+  if (is("replicate_interactions", 2) && get_int(env, parts[1], &models)) {
+    return results([&] { return bart_ordinal_replicate_interactions(t, level, names, k, o, e, models, threads, progress.function(), &progress, &out.r); });
+  }
+  if (is("select_variables", 5) && get_int(env, parts[1], &models) && get_int(env, parts[2], &permutations) && get_int(env, parts[3], &trees) &&
+      get_number(env, parts[4], &alpha)) {
+    return results([&] {
+      return bart_ordinal_select_variables(t, level, names, k, o, e, models, permutations, trees, alpha, threads, progress.function(), &progress, &out.r);
+    });
+  }
+  if (is("select_variables_cv", 7) && read_folds(parts[1]) && get_int(env, parts[2], &models) && get_int(env, parts[3], &permutations) &&
+      get_int(env, parts[4], &trees) && get_number(env, parts[5], &alpha) && get_int(env, parts[6], &trees_final)) {
+    return results([&] {
+      return bart_ordinal_select_variables_cv(t, level, names, k, o, e, fold.or_null(), num_folds, models, permutations, trees, alpha, trees_final, threads,
+                                              progress.function(), &progress, &out.r);
+    });
+  }
+  return enif_make_badarg(env);
+}
+
 // fit_extended(What, Columns, NumRows, Y, Options, ExtendedOptions, Progress, CallerFlag, UserFlag). What: extended (Y: doubles) or ordinal (Y: int32
-// levels from 0), or {fit_messages, extended | ordinal, TargetLevel, IntegerResponse} -> {ok, Text}, what R prints before it fits. ExtendedOptions: a map with linear_covariates (names), random_intercepts (a name), y_upper (doubles), heteroskedastic,
+// levels from 0), or {fit_messages, extended | ordinal, TargetLevel, IntegerResponse} -> {ok, Text}, what R prints before it fits,
+// or {ordinal, Study}: see ordinal_study(). ExtendedOptions: a map with linear_covariates (names), random_intercepts (a name), y_upper (doubles), heteroskedastic,
 // num_variance_trees, ordinal_link, labels and prob_rule; what it does not have keeps the engine's default.
 ERL_NIF_TERM nif_fit_extended(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -2329,6 +2455,13 @@ ERL_NIF_TERM nif_fit_extended(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     const char* const* names = label_names.empty() ? nullptr : label_names.data();
     const ERL_NIF_TERM* parts;
     int arity;
+    if (enif_get_tuple(env, argv[0], &arity, &parts) && arity == 2 && is_atom(env, parts[0], "ordinal")) {
+      Array<int32_t> level;
+      if (!level.read(env, argv[3]) || level.size != n) {
+        return enif_make_badarg(env);
+      }
+      return ordinal_study(env, parts[1], table, level.data, label_names, options, &e, progress, flags);
+    }
     if (enif_get_tuple(env, argv[0], &arity, &parts)) {
       std::string target;
       int32_t whole;
@@ -2466,6 +2599,10 @@ ERL_NIF_TERM nif_extended_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     bart_status status;
     if (arity == 5 && is_atom(env, parts[0], "predict") && get_number(env, parts[3], &conf_level) && get_flag(env, parts[4], &keep)) {
       status = on_thread(env, flags, &message, [&] { return bart_extended_predict(m, table.table, conf_level, keep, threads, &out.r); });
+    } else if (arity == 5 && is_atom(env, parts[0], "partial_dependence") && get_int(env, parts[3], &keep) && times.read(env, parts[4])) {
+      status = on_thread(env, flags, &message, [&] {  // keep: the feature; times: its values
+        return bart_ordinal_partial_dependence(m, table.table, keep, times.or_null(), static_cast<int32_t>(times.size), threads, &out.r);
+      });
     } else if (arity == 8 && is_atom(env, parts[0], "aft_survival") && times.read(env, parts[3]) && get_flag(env, parts[4], &log_scale) &&
                (is_atom(env, parts[5], "nan") || get_number(env, parts[5], &horizon)) && get_number(env, parts[6], &conf_level) &&
                get_flag(env, parts[7], &keep)) {

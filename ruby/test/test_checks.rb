@@ -299,7 +299,8 @@ class TestChecks < Minitest::Test
         thirds = y.map { |v| v < 5 ? "a" : v < 9 ? "b" : "c" }
         [-> { BartMachine.bart_machine_extended(x, y, num_trees: 2, heteroskedastic: true, **few) },
          -> { BartMachine.bart_machine_ordinal(x, thirds, %w[a b c], num_trees: 2, **few) },
-         -> { BartMachine.bart_machine_cv(x, y, num_trees_cvs: [2], k_cvs: [2], k_folds: 2, **few) }].each do |other|
+         -> { BartMachine.bart_machine_cv(x, y, num_trees_cvs: [2], k_cvs: [2], k_folds: 2, **few) },
+         -> { BartMachine.bart_machine_cv(x, thirds, levels: %w[a b c], num_trees_cvs: [2], k_cvs: [2], k_folds: 2, **few) }].each do |other|
           other.call
           assert_equal two, Dir.children(".").sort
           FileUtils.rm(two)

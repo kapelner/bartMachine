@@ -59,7 +59,7 @@ target_link_libraries(bench_kernels PRIVATE core)
 add_library(catch2 STATIC third_party/catch2/catch_amalgamated.cpp)
 target_include_directories(catch2 SYSTEM PUBLIC third_party/catch2)
 include(CTest)
-foreach(test math elementary rng kernels data forest chain model refits search preprocess summaries diagnostics wrappers augment model_file multinomial kinds heteroskedasticity independence)
+foreach(test math elementary rng kernels data forest chain model refits search preprocess summaries diagnostics wrappers augment model_file multinomial kinds heteroskedasticity independence ordinal)
   add_executable(test_${test} test_${test}.cpp)
   target_link_libraries(test_${test} PRIVATE core catch2)
   target_compile_definitions(test_${test} PRIVATE BART_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
@@ -136,6 +136,9 @@ if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded 
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # the pictures of the trees (print_tree_illustrations), against bindings/reference/illustrations
   add_test(NAME illustrations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_illustrations.py $<TARGET_FILE:bart>
+           ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # cross-validation, tests, importance, selection and partial dependence of ordinal models, against bindings/reference/ordinal
+  add_test(NAME ordinal_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_ordinal.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
 endif()
 

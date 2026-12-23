@@ -467,6 +467,12 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (response_transform != "none"){ #absent when off, as in the models made before the option
 		bart_machine$response_transform = response_transform
 	}
+	if (pred_type == "ordinal"){ #for the functions that refit the model: what the trees do not see and X therefore does not have. Absent without them
+		bart_machine$training_linear = linear_values
+		if (!is.null(group_values)){
+			bart_machine$training_groups = group_codes(additions, group_values)
+		}
+	}
 	#if the user used a cov prior vec, pass it back
 	if (!null_cov_prior_vec){
 		bart_machine$cov_prior_vec = cov_prior_vec
@@ -684,9 +690,6 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		pred_type = "regression"
 	} else if (is_ordinal){
 		pred_type = "ordinal"
-		if (search != "grid"){
-			stop("Ordinal models are cross-validated on a grid only (search = \"grid\").", call. = FALSE)
-		}
 		if (identical(dots$ordinal_link, "cloglog")){ #its leaves have a gamma prior, which has no k
 			if (length(k_cvs) > 1){
 				stop("k has no effect with ordinal_link = \"cloglog\": leave k_cvs out.", call. = FALSE)
@@ -749,8 +752,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 				if (length(num_cuts_cvs) > 1) paste0(" for each of the ", length(num_cuts_cvs), " values of num_cuts"), "\n"))
 		}
 		trials = do.call(rbind, lapply(num_cuts_cvs, function(cuts){
-			t_cuts = search_hyperparameters(X, y, folds_vec, base_grid, search, budget, if (pred_type == "regression") "rmse" else loss_function, cut_args(cuts),
-				verbose, cv_chain_share, share_models)
+			t_cuts = if (pred_type == "ordinal") search_ordinal_hyperparameters(X, y, folds_vec, base_grid, search, budget, loss_function, cut_args(cuts),
+				verbose, cv_chain_share) else search_hyperparameters(X, y, folds_vec, base_grid, search, budget,
+				if (pred_type == "regression") "rmse" else loss_function, cut_args(cuts), verbose, cv_chain_share, share_models)
 			t_cuts$num_cuts = rep(cuts_of(cuts), nrow(t_cuts))
 			t_cuts
 		}))
@@ -770,9 +774,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		oos_errors = unlist(lapply(num_cuts_cvs, function(cuts){
 			if (pred_type == "ordinal"){
 				cv = cross_validate_ordinal_grid(X, y, folds_vec, base_grid, cut_args(cuts), verbose, cv_chain_share)
-				loss = switch(loss_function, RPS = "ranked_probability_score", Brier = "brier_score", Log = "log_loss",
-					misclassification = "misclassification_error")
-				return(vapply(cv$probabilities, function(p_hat) ordinal_errors(y, y_levels, p_hat)[[loss]], 0))
+				return(vapply(seq_len(nrow(base_grid)), function(g) ordinal_errors(y, y_levels, cv$probabilities[, , g])[[loss_function]], 0))
 			}
 			cv = cross_validate_grid(X, y, folds_vec, base_grid, cut_args(cuts), verbose, cv_chain_share, share_models)
 			vapply(seq_len(nrow(base_grid)), function(g){

@@ -415,6 +415,8 @@ def test_print_tree_illustrations(stata, tmp_path, monkeypatch):
     stata.set_data({**ref.columns, "y": [0.0 if v < 5 else 1.0 if v < 9 else 2.0 for v in ref.columns["y"]]})
     stata.ok("fit", **variables(ref), options="num_trees(2) ordinal" + few)
     assert list(written()) == names[:2]
+    stata.ok("fit_cv", **variables(ref), options="num_trees_cvs(2) k_cvs(2) k_folds(2) ordinal" + few)
+    assert list(written()) == names[:2]
     for command in ("fit", "fit_cv"):
         refused = stata.call(command, **variables(ref), options="classification" + few)
         assert refused.rc == 198 and "print_tree_illustrations" in refused.error

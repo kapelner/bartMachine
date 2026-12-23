@@ -26,6 +26,10 @@ function result = varSelectionByPermute(X, y, varargin)
 %     'Classification', 'PositiveClass', 'NumThreads', 'Progress'  as in bartmachine.bartMachine
 %     'Verbose'          true warns, as R does, when so few permutations cannot select anything at the level Alpha
 %
+%   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels' in 'Model', where the options of
+%   bartmachine.bartMachineOrdinal may be too. The selection is among the features of the trees (linear covariates and random intercepts are in every model), and as in R
+%   the models then have a chain per thread, so the result depends on 'NumThreads'.
+%
 %   See also bartmachine.varSelectionByPermuteCv, bartmachine.bartMachine, bartmachine.covImportanceTest.
 own = struct('NumReplicates', 10, 'NumPermutations', 100, 'NumTrees', 20, 'Alpha', 0.05, 'Model', {{}}, 'Classification', [], 'PositiveClass', [], ...
              'NumThreads', [], 'Progress', [], 'Verbose', false);
@@ -33,12 +37,28 @@ own = struct('NumReplicates', 10, 'NumPermutations', 100, 'NumTrees', 20, 'Alpha
 if ~isempty(fieldnames(engine)), bartmachine.internal.fail('the options of the models are given in ''Model'''); end
 if ~iscell(call.Model), error('bartmachine:type', 'Model must be a cell of names and values'); end
 shared = {'Classification', call.Classification, 'PositiveClass', call.PositiveClass, 'NumThreads', call.NumThreads, 'Progress', call.Progress};
-[columns, numbers, engine] = bartmachine.internal.problem(X, y, [call.Model(:)', shared], struct());
+ordinal = bartmachine.internal.isOrdinal(y, [call.Model(:)', shared]);
+if ordinal
+    [columns, codes, ~, engine, o] = bartmachine.internal.ordinalProblem(X, y, [call.Model(:)', shared(5:end)], struct());
+else
+    [columns, numbers, engine] = bartmachine.internal.problem(X, y, [call.Model(:)', shared], struct());
+end
 if call.Verbose
     bartmachine.internal.warnText('bartmachine:permutations', bartmachine.internal.bartmex('permutations_warning', call.NumPermutations, call.Alpha));
 end
-r = bartmachine.internal.bartmex('select', columns, numbers, engine, call.NumReplicates, call.NumPermutations, call.NumTrees, call.Alpha);
-features = bartmachine.internal.utf8text(r.features);
+if ordinal
+    [r, features] = bartmachine.internal.ordinalCall('select_variables', columns, codes, engine, o, struct('num_replicates', call.NumReplicates, ...
+                                                     'num_permutations', call.NumPermutations, 'num_trees', call.NumTrees, 'alpha', call.Alpha));
+    % the engine counts the features from 0
+    r.local = reshape(r.local, 1, []) + 1;
+    r.global_max = reshape(r.global_max, 1, []) + 1;
+    r.global_se = reshape(r.global_se, 1, []) + 1;
+    r.local_cutoff = r.local_cutoff';
+    r.global_se_cutoff = r.global_se_cutoff';
+else
+    r = bartmachine.internal.bartmex('select', columns, numbers, engine, call.NumReplicates, call.NumPermutations, call.NumTrees, call.Alpha);
+    features = bartmachine.internal.utf8text(r.features);
+end
 r.features = features;
 r.Kind = 'variable_selection';
 result = struct('Features', {features}, 'InclusionProportions', r.inclusion', 'Local', {features(r.local)}, 'GlobalMax', {features(r.global_max)}, ...

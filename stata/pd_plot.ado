@@ -15,7 +15,7 @@ program define pd_plot, rclass
     local bm_options `"`options'"'
     local bm_clevel = c(level)
     local bm_stata = c(stata_version)
-    tempname bm_m_pd
+    tempname bm_m_pd bm_m_latent
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
     _bartmachine_load
     plugin call _bartmachine_plugin, begin pd
@@ -30,6 +30,9 @@ program define pd_plot, rclass
     return scalar level = `bm_level'
     return local feature "`bm_feature_out'"
     return matrix pd = `bm_m_pd'
+    if "`bm_has_latent'" == "1" {
+        return matrix latent = `bm_m_latent'
+    }
     if "`bm_num_commands'" == "0" {
         exit
     }

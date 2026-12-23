@@ -281,6 +281,14 @@ public enum Plots {
         try build { bart_plot_multiclass_permutation_test(test.fit, test.permutedFits + [0], Int32(test.permutedFits.count), test.pValue, title, $0) }
     }
 
+    /// The ranked probability scores of the models of permuted data and that of the model itself (R's `cov_importance_test()` of an ordinal model).
+    /// - Parameters:
+    ///   - test: the result of ``Bart/covImportanceTest(_:_:labels:options:extendedOptions:covariates:numPermutations:stopAlpha:run:)``
+    ///   - title: the title
+    public static func covImportanceTestOrdinal(_ test: PermutationTest, title: String = "bartMachine omnibus test for covariate importance") throws -> Figure {
+        try build { bart_plot_ordinal_permutation_test(test.fit, test.permutedFits + [0], Int32(test.permutedFits.count), test.pValue, title, $0) }
+    }
+
     /// The error by the number of trees (R's `rmse_by_num_trees()`).
     /// - Parameters:
     ///   - numTrees: the numbers of trees

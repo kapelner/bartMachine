@@ -238,6 +238,38 @@ final class ExtendedModel
         return Model::of($out, $this->isClassification ? [$this->labels[1], $this->labels[0]] : null);
     }
 
+    /**
+     * R's pd_plot() of an ordinal model: the averages over the rows of the data of the probability of every level and of the latent mean when a feature has each of some values.
+     *
+     * @param DataTable $data the rows to average over: R's are the training data
+     * @param string|int $j the name of a feature of trees() or of a linear covariate, or its position from 0 in the names of the former followed by those of the latter
+     * @param list<int|float> $values the values to set it to
+     * @param float $confLevel the probability of the credible intervals that the plot shows
+     * @param bool $plot whether to draw R's plot of the probabilities too
+     */
+    public function pdPlot(DataTable $data, string|int $j, array $values, float $confLevel = 0.95, bool $plot = true, int $numThreads = 1,
+        ?float $timeLimit = null): OrdinalPartialDependence
+    {
+        if ($this->kind !== ModelKind::Ordinal) {
+            throw new \InvalidArgumentException('pdPlot is for ordinal models here: R has none for the others with additions to the sampler');
+        }
+        $trees = $this->trees();
+        $names = [...$trees->featureNames, ...$this->linearCovariates];
+        $trees->close();
+        $at = Model::featureAt($names, $j);
+        $values = array_map(floatval(...), array_values($values));
+        $v = Native::doubles($values);
+        $r = $this->takeAt($data, $timeLimit, false, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_ordinal_partial_dependence($model, $table, $at, $v, count($values), Native::threads($numThreads), $out));
+        $block = 8 * count($values) * $this->numDraws;
+        $averages = [];
+        foreach (str_split($r->matrix('averages')->bytes(), max(1, $block)) as $k => $bytes) {
+            $averages[$this->labels[$k]] = new Matrix(count($values), $this->numDraws, $bytes);
+        }
+        return new OrdinalPartialDependence($values, $averages, $r->matrix('latent'),
+            $plot ? Plots::pdPlotMulticlass($values, $averages, $names[$at], $confLevel) : null);
+    }
+
     /** The text R's summary() and print() show for the model, line for line, ending in a newline. */
     public function summary(): string
     {

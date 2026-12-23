@@ -143,6 +143,9 @@ public sealed class Grid
     /// <summary>The number of points.</summary>
     public int Count => parts?.Sum(g => g.Count) ?? (K?.Count ?? 1) * (Q?.Count ?? 1) * (Nu?.Count ?? 1) * (Alpha?.Count ?? 1) * (NumTrees?.Count ?? 1);
 
+    /// <summary>Whether the grid names nu or q, which an ordinal response does not have.</summary>
+    internal bool HasNuOrQ => parts?.Any(g => g.HasNuOrQ) ?? (Q != null || Nu != null);
+
     /// <summary>The options at a point.</summary>
     /// <param name="point">From 0.</param>
     /// <param name="options">The options that the others come from.</param>
@@ -187,6 +190,13 @@ public sealed record PartialDependence(double[] Values, double[,] Averages, Figu
 /// <param name="Averages">The average probabilities: an element per value (first index), posterior draw (second index) and class (third index).</param>
 /// <param name="Figure">A panel per class; null with the plot off.</param>
 public sealed record MulticlassPartialDependence(double[] Values, double[,,] Averages, Figure? Figure);
+
+/// <summary>What <see cref="ExtendedModel.PdPlot"/> finds of an ordinal model.</summary>
+/// <param name="Values">The values of the feature.</param>
+/// <param name="Averages">The average probabilities: values x draws x levels.</param>
+/// <param name="Latent">The average latent mean, whose larger values mean higher levels: values x draws.</param>
+/// <param name="Figure">The probabilities, a panel per level; null without plot.</param>
+public sealed record OrdinalPartialDependence(double[] Values, double[,,] Averages, double[,] Latent, Figure? Figure);
 
 /// <summary>The predictions of new data by a <see cref="BartModel"/> and their errors, R's bart_predict_for_test_data().</summary>
 /// <param name="YHat">Regression: the predictions; else null.</param>

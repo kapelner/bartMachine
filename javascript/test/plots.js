@@ -199,7 +199,8 @@ export function plotSuite(name, bart, { files }) {
         readdirSync(".").forEach((name) => rmSync(name));
         for (const other of [() => bart.bartMachineExtended(X, Y, { ...few, numTrees: 2, heteroskedastic: true, printTreeIllustrations: true }),
           () => bart.bartMachineOrdinal(X, thirds, ["a", "b", "c"], { ...few, numTrees: 2, printTreeIllustrations: true }),
-          () => bart.bartMachineCV(X, Y, { ...few, numTreesCvs: [2], kCvs: [2], kFolds: 2, printTreeIllustrations: true })]) {
+          () => bart.bartMachineCV(X, Y, { ...few, numTreesCvs: [2], kCvs: [2], kFolds: 2, printTreeIllustrations: true }),
+          () => bart.bartMachineCV(X, thirds, { ...few, levels: ["a", "b", "c"], numTreesCvs: [2], kCvs: [2], kFolds: 2, printTreeIllustrations: true })]) {
           await other();
           assert.deepEqual(readdirSync(".").sort(), ["BART_sample_00001.png", "BART_sample_00002.png"]);
           readdirSync(".").forEach((name) => rmSync(name));

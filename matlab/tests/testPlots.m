@@ -197,6 +197,9 @@ delete('BART_sample_*.png');
 bartmachine.bartMachineCV(X, y, few{:}, 'NumTreesCvs', 2, 'KCvs', 2, 'KFolds', 2);
 assert(numel(pictures()) == 2);
 delete('BART_sample_*.png');
+bartmachine.bartMachineCV(X, thirds, few{:}, 'NumTreesCvs', 2, 'KCvs', 2, 'KFolds', 2, 'Levels', [1 2 3]);
+assert(numel(pictures()) == 2);
+delete('BART_sample_*.png');
 % with a response transform, by bartMachine and by the cross-validation: once
 ofLog = cellfun(@(line) sscanf(line, 'size\tsmall_log\t%d\t%d\t%d')', ofLog, 'UniformOutput', false);
 ofLog = vertcat(ofLog{:});
