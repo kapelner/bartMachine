@@ -3815,7 +3815,7 @@ leaf that \pkg{BART} allows.) The data were:
 
 Unless another source is named, the numbers of this section are from the runs of
 December 22, 2026 with a development version of 2.3.0 (commit \texttt{ee7013c}) on
-\proglang{GitHub}'s Linux machines with four cores. Every fit of the study keeps 1{,}000 draws. The default of
+\proglang{GitHub}'s Linux machines with four cores. The runs of December 23 (commit \texttt{ab89ff4}) gave the same tables, except for the times, the memory and the error of \code{k\_fold\_cv}, whose random numbers were not fixed. Every fit of the study keeps 1{,}000 draws. The default of
 \pkg{bartMachine} for binary classification is 1{,}500, so the convergence figures of these models
 are for shorter chains than a user gets.
 
