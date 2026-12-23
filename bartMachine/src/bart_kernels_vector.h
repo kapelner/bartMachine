@@ -133,44 +133,42 @@ inline __attribute__((always_inline)) N exp_of(const N& x) {
   return e.add_to_exponent(shifted);
 }
 
-// The operations of pnorm_cody (bart_math.cpp) for |x| <= 37, where no exponential leaves the range of exp_of. y: |v|
+// The polynomial of bart_elementary.h for the numbers of N. Not one template for both: here it is compiled for the instructions of this namespace
+// only. It is always inlined, which GCC does not do by itself at -O2.
+template <class N, std::size_t... I>
+inline __attribute__((always_inline)) N horner_of(const double* coefficients, const N& x, std::index_sequence<I...>) {
+  N p = N::same(coefficients[0]);
+  ((p = p * x + N::same(coefficients[I + 1])), ...);
+  return p;
+}
+template <class N, std::size_t K>
+inline __attribute__((always_inline)) N horner_of(const double (&coefficients)[K], const N& x) {
+  return horner_of(coefficients, x, std::make_index_sequence<K - 1>());
+}
+
+// The operations of normal_lower_tail (bart_math.cpp) with vectors: the rational approximations of Cody 1969 (bart_elementary.h), without
+// clamping. y is |v|, at most CDF_IN_RANGE, where no exponential leaves the range of exp_of.
 constexpr double CDF_IN_RANGE = 37;
 template <class N>
 inline __attribute__((always_inline)) N cdf_of(const N& v, const N& y) {
-  const N zero = N::same(0), one = N::same(1);
-  const auto middle = y.at_most(N::same(SQRT_32));
-  const N xsq = v * v;
-  N num = N::same(CODY_A[4]) * xsq, den = xsq;
-  for (int l = 0; l < 3; l++) {
-    num = (num + N::same(CODY_A[l])) * xsq;
-    den = (den + N::same(CODY_B[l])) * xsq;
+  // the centre and the middle share the division
+  const auto central = y.at_most(N::same(NORMAL_UPPER_QUARTILE));
+  const N square = v * v;
+  N ratio = N::choose(central, v * horner_of(CODY_A, square), horner_of(CODY_C, y)) /
+            N::choose(central, horner_of(CODY_B, square), horner_of(CODY_D, y));
+  const N centre = N::same(0.5) + ratio;
+  const auto near = y.at_most(N::same(SQRT_32));
+  if (!near.all()) {  // seldom: the far part of a tail
+    const N z = N::same(1) / square;
+    const N far = (N::same(ONE_OVER_SQRT_2PI) - (z * horner_of(CODY_P, z)) / horner_of(CODY_Q, z)) / y;
+    ratio = N::choose(near, ratio, far);
   }
-  const N center = N::same(0.5) + v * (num + N::same(CODY_A[3])) / (den + N::same(CODY_B[3]));
-  num = N::same(CODY_C[8]) * y;
-  den = y;
-  for (int l = 0; l < 7; l++) {
-    num = (num + N::same(CODY_C[l])) * y;
-    den = (den + N::same(CODY_D[l])) * y;
-  }
-  N ratio = (num + N::same(CODY_C[7])) / (den + N::same(CODY_D[7]));
-  if (!middle.all()) {  // beyond sqrt(32)
-    const N inverse = one / xsq;
-    num = N::same(CODY_P[5]) * inverse;
-    den = inverse;
-    for (int l = 0; l < 4; l++) {
-      num = (num + N::same(CODY_P[l])) * inverse;
-      den = (den + N::same(CODY_Q[l])) * inverse;
-    }
-    const N series = inverse * (num + N::same(CODY_P[4])) / (den + N::same(CODY_Q[4]));
-    ratio = N::choose(middle, ratio, (N::same(ONE_OVER_SQRT_2PI) - series) / y);
-  }
-  // the whole part of 16 y: rounded to the nearest whole number, and one less if that is above
-  const N scaled = y * N::same(16), nearest = (scaled + N::same(4503599627370496.0)) - N::same(4503599627370496.0);
-  const N head = (nearest - one.where(nearest.above(scaled))) * N::same(0.0625);
-  const N del = (y - head) * (y + head);
-  const N tail = exp_of((zero - head) * head * N::same(0.5)) * exp_of((zero - del) * N::same(0.5)) * ratio;
-  const N side = N::choose(v.above(zero), one - tail, tail);
-  return N::choose(y.at_most(N::same(0.67448975)), center, side);
+  // y cut down to a multiple of 1/16, exactly: next to 2^48 doubles are 1/16 apart, so adding it rounds y to the nearest multiple, and
+  // subtracting it is exact; where that went up, one step back
+  const N nearest = (y + N::same(SIXTEENTHS_ROUND)) - N::same(SIXTEENTHS_ROUND);
+  const N h = nearest - N::same(0.0625).where(nearest.above(y));
+  const N area = exp_of(N::same(-0.5) * (h * h)) * exp_of(N::same(-0.5) * ((y - h) * (y + h))) * ratio;
+  return N::choose(central, centre, N::choose(v.above(N::same(0)), N::same(1) - area, area));
 }
 
 // out[i] = f(x[i]) for those of the n numbers that come in groups of N::SIZE in the range of f, else one(x[i])
