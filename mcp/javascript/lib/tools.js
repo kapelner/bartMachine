@@ -867,10 +867,7 @@ export class Session {
     const f = this.#get(a, "convergence_diagnostics", [...PLAIN, "ordinal"]);
     if (!f.X) throw new ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence");
     if (f.settings.numChains === 1) throw new ToolError("this model has one chain: refit with num_chains = 4 to check convergence");
-    if (isExtended(f) && (f.model.linearCovariates.length || f.model.randomIntercepts !== null)) { // the trees are not all of f(x)
-      throw new ToolError("convergence_diagnostics does not take models with linear_covariates or random_intercepts");
-    }
-    const { results: r } = await withTrees(f, (trees) => trees.bartMachineConvergenceDiagnostics(f.X));
+    const { results: r } = await f.model.bartMachineConvergenceDiagnostics(f.X);
     const one = (name) => r[name][0], known = !Number.isNaN(one("converged")), good = known ? one("converged") === 1 : null;
     const table = tableRows({
       quantity: Array.from(r.quantity, (code, i) => (code === 3 ? `f(x_${r.row[i] + 1})` : QUANTITIES[code])),

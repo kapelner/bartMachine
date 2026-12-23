@@ -209,6 +209,37 @@ class ExtendedTest {
         }
     }
 
+    private static void sameDiagnostics(String name, ConvergenceDiagnostics d) throws IOException {
+        Map<String, double[]> want = new java.util.HashMap<>();
+        NodesTest.numbersOf(FOLDER.resolve("convergence.txt")).forEach((key, values) -> {
+            if (key.startsWith(name + ".")) {
+                want.put(key.substring(name.length() + 1), values);
+            }
+        });
+        ConvergenceTest.sameValues(name, want, d);
+        assertEquals(String.join("\n", StudiesTest.textOf(FOLDER.resolve("convergence_messages.txt"), name)) + "\n", d.text(), name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed"})
+    void theConvergenceDiagnosticsAreOfTheWholeModel(String name) throws IOException {
+        try (ExtendedModel model = fit(name, TWO)) {
+            sameDiagnostics(name, model.bartMachineConvergenceDiagnostics(all()));
+            if (name.equals("mixed")) {
+                sameDiagnostics("mixed_rows",
+                        model.bartMachineConvergenceDiagnostics(all(), new ConvergenceOptions(0, null, 1.05, 0.2, 0.4, 1, 1).withRows(4, 0, 59, 21, 36), 1));
+                assertMessage("training data", () -> model.bartMachineConvergenceDiagnostics(null, ConvergenceOptions.defaults(), 1));
+                DataTable without = DataTable.builder().numbers("x1", numbers("x1")).factor("g", columns.get("g")).build();
+                assertMessage("x2", () -> model.bartMachineConvergenceDiagnostics(without));
+            }
+        }
+        if (List.of("mixed", "ordinal", "of_log").contains(name)) {
+            try (ExtendedModel loaded = (ExtendedModel) Bart.fromBytes(Files.readAllBytes(FOLDER.resolve(name + ".bart")))) {
+                sameDiagnostics(name + "_loaded", loaded.bartMachineConvergenceDiagnostics());
+            }
+        }
+    }
+
     @Test
     void theCrossValidationOfALogResponseIsRs() throws IOException {
         Map<String, double[]> want = NodesTest.numbersOf(FOLDER.resolve("of_log_cv.txt"));

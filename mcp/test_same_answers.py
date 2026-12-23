@@ -90,14 +90,16 @@ FITS = {
     "heteroskedastic": ("fit_model", dict(data=data("y"), response="y", heteroskedastic=True, num_chains=2)),
     "ordinal": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["low", "mid", "top"], num_chains=2)),
     "ordinal, cloglog": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["top", "mid", "low"], ordinal_link="cloglog", num_chains=1)),
-    "linear part": ("fit_model", dict(data=data("y", "w"), response="y", linear_covariates=["w"], num_chains=1)),
-    "linear part and random intercepts": ("fit_model", dict(data=data("label", "w"), response="label", linear_covariates=["w"], random_intercepts="g", num_chains=1)),
+    "linear part": ("fit_model", dict(data=data("y", "w"), response="y", linear_covariates=["w"], num_chains=2)),
+    "random intercepts": ("fit_model", dict(data=data("y"), response="y", random_intercepts="g", num_chains=2)),
+    "linear part and random intercepts": ("fit_model", dict(data=data("label", "w"), response="label", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
 }
+WITH_PARTS = ("linear part", "random intercepts", "linear part and random intercepts")
 
 
 def predictions(server, kind, id):
     new = dict(model_id=id, data=data("time", "w", n=8))
-    if kind.startswith(("regression", "censored", "heteroskedastic", "linear part")) and kind != "linear part and random intercepts":
+    if kind.startswith(("regression", "censored", "heteroskedastic", "linear part", "random intercepts")) and kind != "linear part and random intercepts":
         if kind.startswith("censored"):
             return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new),
                     server.tool("predict", times=[1, 2, 4, 8], **new), server.tool("predict", times=[0.5, 1, 2], log_scale=False, rmst_horizon=1.5, conf_level=0.8, **new)]
@@ -135,7 +137,7 @@ for server, have in zip(servers[1:], tools[1:]):
 with tempfile.TemporaryDirectory() as folder:
     for kind, (tool, arguments) in FITS.items():
         fits = [server.tool(tool, **{**SIZE, **arguments}) for server in servers]
-        if kind.startswith("linear part"):  # R lists the columns of the linear part and of the groups last, the packages in the order of the data
+        if kind in WITH_PARTS:  # R lists the columns of the linear part and of the groups last, the packages in the order of the data
             fits = [{**fit, "predictors": sorted(fit["predictors"])} for fit in fits]
         compare(f"{kind}: the fit", fits)
         expected = [predictions(server, kind, fit["model_id"]) for server, fit in zip(servers, fits)]
@@ -163,6 +165,7 @@ with tempfile.TemporaryDirectory() as folder:
                            ("check_assumption_independence", dict(order="x2", groups="g", coordinates=[[r["x1"], r["w"]] for r in rows], max_lag=3, k_neighbors=4, seed=9))],
             "censored": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "ordinal": [("convergence_diagnostics", {}), ("summarize_model", {})],
+            **{part: [("convergence_diagnostics", {}), ("summarize_model", {})] for part in WITH_PARTS},
             "heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "multiclass": [("variable_importance", {}), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("summarize_model", {})],
             "multiclass, sequential": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
@@ -171,12 +174,8 @@ with tempfile.TemporaryDirectory() as folder:
         }.get(kind, [("summarize_model", {})])
         for name, more in refits:
             answers = [server.tool(name, model_id=fit["model_id"], **more) for server, fit in zip(servers, fits)]
-            if kind.startswith("linear part"):  # the order of the predictors, as above
+            if kind in WITH_PARTS and name == "summarize_model":  # the order of the predictors, as above
                 answers = [{**d, "predictors": sorted(d["predictors"])} for d in answers]
-            if kind == "ordinal" and name == "convergence_diagnostics":
-                # R-hat depends on whether two draws are equally far from the median, which the last bits decide: the packages have the latent mean by way of
-                # probabilities, R directly, so that the ranks of such pairs can change places
-                answers = [{**d, "max_rhat": None, "diagnostics": [{**q, "rhat": None} for q in d["diagnostics"]]} for d in answers]
             compare(f"{kind}: {name}", answers)
 compare("cross_validate regression", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10) for server in servers])
 for name in ("label", "b"):

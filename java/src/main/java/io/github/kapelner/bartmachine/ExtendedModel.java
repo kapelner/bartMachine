@@ -338,6 +338,43 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
+     * R's {@code bart_machine_convergence_diagnostics()} and its {@code print()}, as of a {@link BartModel}, with f(x) of the whole model: the linear part and
+     * the random intercepts are in it, unlike in that of {@link #trees()}. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of
+     * log(y), for which the result {@code log_response} is 1.
+     *
+     * @param training the data the model was fitted to with all their columns, or null when f(x) is not checked ({@code numRows} 0)
+     * @param options the rows, thresholds and Geweke fractions
+     * @param numThreads the most threads the engine uses
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics(DataTable training, ConvergenceOptions options, int numThreads) {
+        int threads = RunOptions.threads(numThreads).numThreads();
+        return handle.use(model -> ConvergenceDiagnostics.of(training, options, (table, numRows, rows, out) ->
+                (int) Native.EXTENDED_CONVERGENCE_DIAGNOSTICS.invokeExact(model, table, numRows, rows, options.rhatThreshold(), options.gewekeFrac1(),
+                        options.gewekeFrac2(), options.gewekeZThreshold(), threads, out), (results, buffer, size) ->
+                (int) Native.CONVERGENCE_TEXT.invokeExact(results, options.maxRowsShown(), buffer, size)));
+    }
+
+    /**
+     * {@link #bartMachineConvergenceDiagnostics(DataTable, ConvergenceOptions, int)} with R's defaults: also f(x) at 50 evenly spaced training rows.
+     *
+     * @param training the data the model was fitted to (a model does not keep them)
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics(DataTable training) {
+        return bartMachineConvergenceDiagnostics(training, ConvergenceOptions.defaults(), RunOptions.defaults().numThreads());
+    }
+
+    /**
+     * R's {@code bart_machine_convergence_diagnostics()} without f(x): sigma^2, k and the number of leaves. For a model that was loaded.
+     *
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics bartMachineConvergenceDiagnostics() {
+        return bartMachineConvergenceDiagnostics(null, new ConvergenceOptions(0, null, 1.01, 0.1, 0.5, 1.96, 10), 1);
+    }
+
+    /**
      * R's {@code get_linear_part()}: what the model has of {@code beta} (draws x linear covariates, per unit of each), {@code random_intercepts} (draws x
      * groups) and {@code tau_sq} (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
      *

@@ -200,6 +200,35 @@ check_extended(Name, Kind, State, M, Want, Known, New) ->
     {[], {ok, _}} = warned(fun() -> bartmachine:predict(M, Extra, #{}) end),
     {[], {ok, _}} = warned(fun() -> bartmachine:predict(M, Known, #{verbose => true}) end).
 
+%% the convergence diagnostics, whose f(x) is that of the whole model, against R's (convergence.txt and convergence_messages.txt)
+convergence_test_() ->
+    [?T(convergence(Name)) || Name <- [mixed, mixed_class, censored, interval, ordinal, ordinal_cloglog, heteroskedastic, of_log, of_log_mixed]].
+
+convergence(Name) ->
+    #{x := X} = data(),
+    M = fit(Name, options(2)),
+    same_diagnostics(atom_to_binary(Name), bartmachine:bart_machine_convergence_diagnostics(M, X)),
+    None = #{num_rows => 0},
+    lists:member(Name, [mixed, ordinal, of_log]) andalso begin
+        {ok, Loaded} = bartmachine:bart_machine_load(path(["extended", atom_to_list(Name) ++ ".bart"])),
+        same_diagnostics(<<(atom_to_binary(Name))/binary, "_loaded">>, bartmachine:bart_machine_convergence_diagnostics(Loaded, undefined, None))
+    end,
+    Name =:= mixed andalso begin
+        Few = #{rows => [5, 1, 60, 22, 37], rhat_threshold => 1.05, geweke_frac1 => 0.2, geweke_frac2 => 0.4, geweke_z_threshold => 1, max_rows_shown => 1},
+        same_diagnostics(<<"mixed_rows">>, bartmachine:bart_machine_convergence_diagnostics(M, X, Few)),
+        has(bartmachine:bart_machine_convergence_diagnostics(M, undefined), "training data"),
+        has(bartmachine:bart_machine_convergence_diagnostics(M, lists:keydelete(x2, 1, X)), "x2")
+    end.
+
+same_diagnostics(Name, {ok, #{results := Results, text := Text}}) ->
+    Size = byte_size(Name) + 1,
+    Want = #{binary_to_atom(binary:part(atom_to_binary(Key), Size, byte_size(atom_to_binary(Key)) - Size)) => Values
+             || Key := Values <- expected(convergence), binary:match(atom_to_binary(Key), <<Name/binary, ".">>) =:= {0, Size}},
+    ?assertEqual({Name, lists:sort(maps:keys(Want))}, {Name, lists:sort(maps:keys(Results))}),
+    [same(Key, Want, Values) || Key := Values <- Results],
+    {ok, Bin} = file:read_file(path(["extended", "convergence_messages.txt"])),
+    ?assertNotEqual({Name, nomatch}, {Name, binary:match(<<Bin/binary, "== ">>, <<"== ", Name/binary, "\n", Text/binary, "== ">>)}).
+
 %% models of the logarithm of the response: cross-validation, and what refuses them
 log_response_test_() ->
     ?T(begin

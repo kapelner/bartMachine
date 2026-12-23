@@ -134,6 +134,32 @@ end
     @test !isopen(loaded) && occursin("closed", message(() -> predict(loaded, X))) && sprint(show, loaded) == "BartExtendedModel (closed)"
 end
 
+@testset "extended: convergence diagnostics" begin  # f(x) of the whole model, as R's (extended/convergence.txt)
+    want, printed = Dict(reference_lines("extended", "convergence.txt")), Dict{String, String}()
+    name = ""
+    for line in eachline(joinpath(EXTENDED, "convergence_messages.txt"))
+        startswith(line, "== ") ? (name = line[4:end]; printed[name] = "") : (printed[name] *= line * "\n")
+    end
+    function same_diagnostics(name, d)
+        keys_of_r = [k[length(name) + 2:end] for k in keys(want) if startswith(k, name * ".")]
+        @test Set(String.(keys(d.results))) == Set(keys_of_r)
+        @test all(key -> same_values(vec(d.results[Symbol(key)]), want["$name.$key"]), keys_of_r)
+        @test d.text == printed[name]
+    end
+    for name in ("mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed")
+        model = fit_extended_reference(name)
+        same_diagnostics(name, bart_machine_convergence_diagnostics(model, EX.X))
+        if name == "mixed"
+            same_diagnostics("mixed_rows", bart_machine_convergence_diagnostics(model, EX.X; rows = [5, 1, 60, 22, 37], rhat_threshold = 1.05, geweke_frac1 = 0.2,
+                geweke_frac2 = 0.4, geweke_z_threshold = 1, max_rows_shown = 1))
+            @test_throws ArgumentError bart_machine_convergence_diagnostics(model)
+            @test_throws ArgumentError bart_machine_convergence_diagnostics(model, (; EX.X.x1, EX.X.g))
+        end
+        name in ("mixed", "ordinal", "of_log") &&
+            same_diagnostics(name * "_loaded", bart_machine_convergence_diagnostics(bart_machine_load(joinpath(EXTENDED, "$name.bart")); num_rows = 0))
+    end
+end
+
 @testset "extended: models of log(y)" begin
     (; X, y, time, event) = EX
     want = Dict(reference_lines("extended", "of_log_cv.txt"))

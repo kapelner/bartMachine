@@ -208,6 +208,28 @@ public final class ExtendedModel: @unchecked Sendable {
         return try predict(data, threads: threads, verbose: verbose).integers("class").map { labels[$0] }
     }
 
+    /// R's `bart_machine_convergence_diagnostics()` and its `print()`, as of a ``BartModel``, with f(x) of the whole model: the linear part and the random
+    /// intercepts are in it, unlike in that of ``trees()``. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for
+    /// which the value `log_response` is 1. Without the training data f(x) is not checked.
+    /// - Parameters:
+    ///   - training: the data the model was fitted to with all their columns, to check f(x) at training rows; `nil` not to
+    ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)
+    ///   - rows: the training rows to check instead, counted from 0
+    ///   - rhatThreshold: R-hat above which a quantity is flagged
+    ///   - gewekeFrac1: the share of the first draws of a chain in Geweke's test
+    ///   - gewekeFrac2: the share of the last draws
+    ///   - gewekeZThreshold: |z| above which a quantity is flagged
+    ///   - maxRowsShown: the most flagged rows that the text lists
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func bartMachineConvergenceDiagnostics(training: DataTable? = nil, numRows: Int = 50, rows: [Int]? = nil, rhatThreshold: Double = 1.01,
+                                       gewekeFrac1: Double = 0.1, gewekeFrac2: Double = 0.5, gewekeZThreshold: Double = 1.96, maxRowsShown: Int = 10,
+                                       threads: Int? = nil) throws -> ConvergenceDiagnostics {
+        let n = try RunOptions(threads: threads).threadCount()
+        return try ConvergenceDiagnostics.of(training, numRows, rows, {
+            bart_extended_convergence_diagnostics(model, $0, $1, $2, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold, n, &$3)
+        }, { bart_convergence_text($0, Int32(clamping: maxRowsShown), $1, $2) })
+    }
+
     /// R's `get_linear_part()`: what the model has of `beta` (draws x linear covariates, per unit of each), `random_intercepts` (draws x groups) and `tau_sq`
     /// (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
     public func getLinearPart() throws -> Results {

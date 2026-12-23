@@ -152,7 +152,8 @@ ordinal = bartmachine.bart_machine_ordinal(X, grade, ["low", "mid", "high"], see
 ordinal.predict(X_new)["class_probs"]; ordinal.predict_class(X_new); ordinal.get_cutpoints()
 ```
 
-`model.trees` is the forest as a `BartMachine`, for what is asked about trees (split counts, inclusion proportions, convergence of sigma^2).
+`model.bart_machine_convergence_diagnostics(X)` checks the chains as R does, f(x) with the linear part and the intercepts. `model.trees` is the forest as a `BartMachine`, for what is
+asked about trees (split counts, inclusion proportions).
 
 ### Bayesian causal forests
 

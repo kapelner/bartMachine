@@ -228,6 +228,11 @@ given as a list of points passed.
 Not run: `rebar3 ex_doc`, so the KaTeX of `before_closing_body_tag` and the `assets` of the figures in `rebar.config` were written from the documentation of
 ExDoc and never rendered; the download of `Pima.te` by `curl` (the file was already in `bindings/vignette/data/downloaded`; its SHA-256 check ran).
 
+# Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang erlang`: 99 tests passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
+
 # What was not run
 
 - **`rebar3 ex_doc`, `rebar3 hex build`, `rebar3 hex publish`**: rebar3 could not fetch plugins on this machine (its HTTP client does not

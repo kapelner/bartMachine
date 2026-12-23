@@ -2389,7 +2389,7 @@ ERL_NIF_TERM nif_extended_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
 
 // extended_call(Model, What, Threads, CallerFlag, UserFlag). What: summary (-> {ok, Text}), trees (-> {ok, Model}), linear_part, cutpoints, fit_results,
 // {predict, Columns, NumRows, ConfLevel, KeepDraws}, {aft_survival, Columns, NumRows, Times, LogScale, Horizon (or nan), ConfLevel, KeepDraws}
-// (-> {ok, Items})
+// (-> {ok, Items}), {convergence_diagnostics, Columns (or undefined), NumRows, and the arguments of diagnostics_term()} (-> {ok, {Items, Text}})
 ERL_NIF_TERM nif_extended_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_extended* m = extended_of(env, argv[0]);
@@ -2417,6 +2417,21 @@ ERL_NIF_TERM nif_extended_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     const ERL_NIF_TERM* parts;
     int arity;
     Table table;
+    if (enif_get_tuple(env, what, &arity, &parts) && arity == 10 && is_atom(env, parts[0], "convergence_diagnostics")) {
+      const bool has_table = !is_atom(env, parts[1], "undefined");
+      if (has_table && !table.read(env, parts[1], parts[2])) {
+        return enif_make_badarg(env);
+      }
+      if (!table.problem.empty()) {
+        return invalid(env, table.problem);
+      }
+      const bart_table* training = has_table ? table.table : nullptr;
+      return diagnostics_term(env, flags, parts + 3,
+          [&](int32_t num_rows, const int32_t* rows, double rhat, double frac1, double frac2, double z, bart_results** to) {
+            return bart_extended_convergence_diagnostics(m, training, num_rows, rows, rhat, frac1, frac2, z, threads, to);
+          },
+          [](const bart_results* r, int32_t shown, char* buffer, std::size_t* size) { return bart_convergence_text(r, shown, buffer, size); });
+    }
     if (!enif_get_tuple(env, what, &arity, &parts) || arity < 5 || !table.read(env, parts[1], parts[2])) {
       return enif_make_badarg(env);
     }

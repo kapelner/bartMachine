@@ -43,6 +43,7 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - `getVarCountsOverChain(type: .trees)` and `getVarPropsOverChain(type: .trees)` count the trees that use a feature instead of the splits;
   `splitProbabilities()` and `splitConcentrations()` of the sparse prior; `getProjectionWeights` with `y` (`get_projection_weights(regression_kludge = TRUE)`);
   `MulticlassModel.bartMachineConvergenceDiagnostics` with R's text.
+- `ExtendedModel.bartMachineConvergenceDiagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees()` alone.
 - Every index counts from 0, as Swift does (README, "Indexing"): the folds given (`foldsVec`), the
   `rows:` of `bartMachineConvergenceDiagnostics` and the `row`, `rows` and `chains_f` of its values, the nodes of `extractRawNodeData` and `leaves`.
 - `record_time`, the position in the grid of times of each person-time record (`WrapperModel.fitResults()` of the survival, competing-risks

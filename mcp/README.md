@@ -30,7 +30,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART |
 | `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test |
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
-| `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2, without a linear part and random intercepts) |
+| `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2; f(x) with the linear part and the random intercepts, if the model has them) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
 | `cross_validate` | k-fold out-of-sample error |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |

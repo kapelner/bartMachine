@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { FOLDER as REFERENCE } from "./helper.js";
-import { first, same, valuesFile } from "./diagnostics.js";
+import { first, same, sameResults, valuesFile } from "./diagnostics.js";
 import { listen, refused } from "./studies.js";
 
 const FOLDER = join(REFERENCE, "extended");
@@ -107,6 +107,32 @@ export function extendedSuite(name, bart, { threaded }) {
         await refused(fitted.predict(fresh), /was freed/);
       });
     }
+
+    test("convergence diagnostics, with f(x) of the whole model", async () => {
+      const all = valuesFile(join(FOLDER, "convergence.txt"));
+      const printed = {};
+      for (const part of readFileSync(join(FOLDER, "convergence_messages.txt"), "utf8").split(/^== /m).slice(1)) {
+        const end = part.indexOf("\n");
+        printed[part.slice(0, end)] = part.slice(end + 1);
+      }
+      const check = (model, d, shown = 10) => {
+        assert.ok(d instanceof bart.ConvergenceDiagnostics);
+        const prefix = `${model}.`, names = Object.keys(all).filter((key) => key.startsWith(prefix));
+        sameResults(d, Object.fromEntries(names.map((key) => [key.slice(prefix.length), all[key]])));
+        assert.equal(d.text(shown), printed[model]);
+      };
+      for (const [model, [, fit]] of Object.entries(models(bart))) {
+        const m = await fit({ ...OPTIONS, numThreads: 2 });
+        check(model, await m.bartMachineConvergenceDiagnostics(X, { numThreads: 2 }));
+        if (["mixed", "ordinal", "of_log"].includes(model)) {
+          check(`${model}_loaded`, await bart.fromBytes(new Uint8Array(readFileSync(join(FOLDER, `${model}.bart`)))).bartMachineConvergenceDiagnostics());
+        }
+        if (model !== "mixed") continue;
+        check("mixed_rows", await m.bartMachineConvergenceDiagnostics(X, { rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05, gewekeFrac1: 0.2, gewekeFrac2: 0.4, gewekeZThreshold: 1 }), 1);
+        await refused(m.bartMachineConvergenceDiagnostics(null, { rows: [1] }), /training data/);
+        await assert.rejects(m.bartMachineConvergenceDiagnostics({ x1: X.x1, g: X.g }));
+      }
+    });
 
     test("what they hold, and rows of numbers", async () => {
       const mixed = await models(bart).mixed[1](OPTIONS);

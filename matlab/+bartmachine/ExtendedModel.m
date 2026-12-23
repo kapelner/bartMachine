@@ -20,6 +20,7 @@ classdef ExtendedModel < handle
     %     predict                   - the response, its intervals and draws, the standard deviation of the noise, the probabilities of the levels
     %     predictClass              - the class of each row
     %     bartMachineGetSdPosterior - heteroskedastic: the draws of the standard deviation of the noise
+    %     bartMachineConvergenceDiagnostics - R's bart_machine_convergence_diagnostics() of the whole model
     %     getLinearPart             - the draws of the coefficients, the intercepts and their variance (R's get_linear_part)
     %     getCutpoints              - ordinal: the draws of the cut points of the latent variable (R's get_cutpoints)
     %     bartMachineAftSurvival    - censored: survival curves (R's bart_machine_aft_survival)
@@ -109,6 +110,17 @@ classdef ExtendedModel < handle
             if ~obj.Heteroskedastic, bartmachine.internal.fail('This model was not built with ''Heteroskedastic'', true.'); end
             r = obj.predict(X, 'KeepDraws', true, varargin{:});
             draws = r.sd_draws;
+        end
+
+        function d = bartMachineConvergenceDiagnostics(obj, varargin)
+            %BARTMACHINECONVERGENCEDIAGNOSTICS R's bart_machine_convergence_diagnostics() of the model: a bartmachine.ConvergenceDiagnostics.
+            %   d = BARTMACHINECONVERGENCEDIAGNOSTICS(model, X), where X is the training data, has the options of
+            %   bartmachine.BartModel/bartMachineConvergenceDiagnostics. f(x) is that of the whole model, with the linear part and the random intercepts, unlike that of
+            %   treeModel: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), where Results.log_response is 1.
+            [columns, count, rows, call] = bartmachine.internal.diagnosticsCall(varargin, []);
+            results = bartmachine.internal.bartmex('xconvergence_diagnostics', obj.Id, columns, count, rows, double(call.RhatThreshold), ...
+                                                   double(call.GewekeFrac1), double(call.GewekeFrac2), double(call.GewekeZThreshold), call.NumThreads);
+            d = bartmachine.ConvergenceDiagnostics(results);
         end
 
         function r = getLinearPart(obj)

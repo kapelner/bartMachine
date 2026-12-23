@@ -39,6 +39,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `node_prediction_training_data` (R's `node_prediction_training_data_indices()`) and `dummify_data` (R's `dummify_data()`).
 - `get_var_props_over_chain, type(trees) splitprobs` of the fitted model; `get_var_counts_over_chain, type(trees)`; `bartmachine_draws, concentrations`;
   `get_projection_weights, regression_kludge`; `bart_machine_convergence` after a model of three or more classes.
+- `bart_machine_convergence` after a model with a linear part, random intercepts, a censored or ordinal response, unequal variances or `response_transform(log)`, as in R: f(x) is that
+  of the whole model.
 - New commands: `bart_machine_convergence` (R's `bart_machine_convergence_diagnostics()` and its print(), line for line; `r(diagnostics)`),
   `linearity_test` (R's `linearity_test()` of the fitted regression), `extract_raw_node_data, g(#)` (R's `extract_raw_node_data()`,
   `r(nodes)`) and `get_projection_weights` (R's `get_projection_weights()`, `r(weights)`); `cov_importance_test, stop_alpha(#)` (R's early

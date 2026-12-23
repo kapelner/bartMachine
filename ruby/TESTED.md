@@ -132,6 +132,11 @@ re-vendored from the tree of commit a170e8b and `ruby/tmp` deleted for a clean b
   refusals; stopping by the progress function.
 - Not run: `rake guide`, `rake vignette`, `yard`; of the models built on the fits, only the warning of a causal model.
 
+## Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang ruby`: 154 runs, 0 failures, 1 skip, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
+
 ## Not run
 
 - In the vignette: R's `rmse_by_num_trees` with 200 replicates and up to 5,000 trees (the vignette runs the gem's defaults and compares no number),

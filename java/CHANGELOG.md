@@ -43,6 +43,7 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - `splitProbabilities()` and
   `splitConcentrations()` of the sparse prior; `getProjectionWeights` with the response (`get_projection_weights(regression_kludge = TRUE)`);
   `MulticlassModel.bartMachineConvergenceDiagnostics` with R's text.
+- `ExtendedModel.bartMachineConvergenceDiagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees()` alone.
 - Every index counts from 0, as Java's do (README, Indexing): the rows of `ConvergenceOptions.withRows` and the `row`, `rows` and
   `chains_f` of `bartMachineConvergenceDiagnostics` (they counted from 1, as R's), and the folds given to `Bart.kFoldCv`, now 0 to k - 1 (they
   were 1 to k). The node table and the leaves already counted trees, nodes and features from 0.

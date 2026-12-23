@@ -31,6 +31,10 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
     bart_machine ``name'' `options'
     log close said
     python: h.lines_in_log("fit_`name'.txt", "`name'.fit", "extended")
+    * the convergence diagnostics, whose f(x) is that of the whole model
+    quietly bart_machine_convergence
+    python: h.matrix_equals("r(diagnostics)", "extended/convergence.txt", "`name'.rhat", column="rhat")
+    python: h.matrix_equals("r(diagnostics)", "extended/convergence.txt", "`name'.geweke_z_max", column="geweke_z_max")
     bart_machine_save using "`name'.bart", replace
     python: h.same_bytes("`name'.bart", "extended/`name'.bart")
     log using "loaded_`name'.txt", text replace name(said)

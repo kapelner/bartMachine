@@ -77,6 +77,7 @@ Added since the first draft:
 - `get_var_counts_over_chain` and `get_var_props_over_chain` have `type` (`:splits` or `:trees`); `split_probabilities` and `split_concentrations` of the sparse prior;
   `get_projection_weights` has `regression_kludge`. Changed: `get_var_props_over_chain` of a model without any split are `NaN`, as in R, not 0.
 - `bart_machine_convergence_diagnostics` also of a `BartMulticlassModel`, with the class of every quantity and R's text.
+- `bart_machine_convergence_diagnostics` also of a `BartExtendedModel`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts.
 - `linearity_test` calls the engine's `bart_linearity_test`, as R's now does: its null draws are sign flips of the least-squares residuals, each
   divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the residuals, so it keeps its level
   under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.

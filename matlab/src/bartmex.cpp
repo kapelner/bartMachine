@@ -1646,6 +1646,13 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     watched(nullptr, [&](const bart::ShareDone&) {
       out[0] = results_of(m.aft_survival(data.table, times, log_scale, horizon, conf_level, keep_draws, threads));
     });
+  } else if (command == "xconvergence_diagnostics") {  // as convergence_diagnostics, with f(x) of the whole model; convergence_text prints them
+    arguments(9);
+    const bart::ExtendedModel m = found_in(extended_models(), in[1]);
+    const std::optional<Data> training = optional_data(in[2]);
+    const bart::ConvergenceOptions o = convergence_options_of(in);
+    const int threads = integer_of(in[9], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.convergence_diagnostics(training ? &training->table : nullptr, o, threads)); });
   } else if (command == "xlinear_part") {
     arguments(1);
     out[0] = results_of(found_in(extended_models(), in[1]).linear_part());

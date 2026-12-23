@@ -158,6 +158,11 @@ stayed the same (6 minutes 20 seconds, on the one thread the shared slot gave). 
 - **Added for the vignette:** `Grid.Concat` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `dotnet test --filter` `ConcatenatedGrids|CrossValidation`: 2 passed. The whole test suite ran again later (above).
 
 
+## Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang csharp`: 138 passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
+
 ## Not run
 
 - **The .NET 8 and .NET 9 runtimes**: not installed here. The assembly targets `net8.0` and compiled against its reference assemblies, but no

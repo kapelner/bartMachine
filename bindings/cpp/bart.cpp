@@ -250,6 +250,9 @@ struct ModelAssembly {
     }
     return BartModel(shared);
   }
+  static Results convergence_with_f(const BartModel& model, const Table* training, const ConvergenceOptions& o, bool probabilities, const BartModel::DrawsAt& f_draws) {
+    return model.convergence_with_f(training, o, probabilities, f_draws);
+  }
   static StoredForest stored(const BartModel& model) {
     const BartModel::Data& m = *model.data_;
     StoredForest f;
@@ -1158,6 +1161,8 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
           "the diagnostics' arrays have different lengths");
   const int num_chains = static_cast<int>(get1("num_chains")), thin = static_cast<int>(get1("thin"));
   const bool dispersed = get1("dispersed_starts") != 0, classification = get1("classification") != 0;
+  // only the diagnostics of an ExtendedModel say so
+  const bool log_response = std::any_of(r.begin(), r.end(), [](const NamedArray& a) { return a.name == "log_response" && a.values.size() == 1 && a.values[0] != 0; });
   const double max_rhat = get1("max_rhat"), converged = get1("converged");
   const std::string thr = r_text(get1("rhat_threshold")), gthr = r_text(get1("geweke_z_threshold"));
   std::string out = "bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)\n";
@@ -1196,7 +1201,7 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
   if (!f.empty()) {
     const int nf = static_cast<int>(f.size()), used = static_cast<int>(chains_f.size());
     out += (multiclass ? "  probabilities at " + std::to_string(nf) + " (row, class) pairs (class probabilities; "
-                       : "  f(x) at " + std::to_string(nf) + " training rows (" + (classification ? "latent (probit)" : "response") + " scale; ") +
+                       : "  f(x) at " + std::to_string(nf) + " training rows (" + (classification ? "latent (probit)" : log_response ? "log response" : "response") + " scale; ") +
            std::to_string(used) + " chain" + (used == 1 ? "" : "s") + " of " + r_cat(get1("draws_per_chain_f")) + " draws):\n";
     const std::vector<double> f_rhat = of_f(rhat), f_z = of_f(z_max);
     if (not_na(f_rhat).empty()) {
@@ -1256,6 +1261,14 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
 }  // namespace internal
 
 Results BartModel::convergence_diagnostics(const Table* training, const ConvergenceOptions& o, int num_threads) const {
+  return convergence_with_f(training, o, data_->scale_.classification, [&](const Table& at) {
+    std::vector<double> draws(static_cast<std::size_t>(at.num_rows) * static_cast<std::size_t>(data_->spec_.num_samples));
+    posterior(at, num_threads, draws.data());
+    return draws;
+  });
+}
+
+Results BartModel::convergence_with_f(const Table* training, const ConvergenceOptions& o, bool probabilities, const DrawsAt& f_draws) const {
   const Data& m = *data_;
   const Settings& s = m.spec_.settings;
   internal::check_convergence_options(o);
@@ -1305,13 +1318,12 @@ Results BartModel::convergence_diagnostics(const Table* training, const Converge
   if (!rows.empty()) {
     const internal::RowsOfTable subset(*training, rows);
     const std::size_t nr = rows.size();
-    std::vector<double> draws(nr * static_cast<std::size_t>(m.spec_.num_samples));
-    posterior(subset.table(), num_threads, draws.data());
+    const std::vector<double> draws = f_draws(subset.table());
     for (std::size_t i = 0; i < nr; i++) {
       std::vector<double> pooled(m.spec_.num_samples);
       for (int g = 0; g < m.spec_.num_samples; g++) {
         double v = draws[i + nr * g];
-        if (m.scale_.classification) {
+        if (probabilities) {
           v = probit_scale(v);
         }
         pooled[g] = v;
@@ -1325,7 +1337,7 @@ Results BartModel::convergence_diagnostics(const Table* training, const Converge
   setup.draws_per_chain = draws_per_chain;
   setup.thin = s.thin;
   setup.dispersed_starts = s.dispersed_starts;
-  setup.classification = m.scale_.classification;
+  setup.classification = probabilities;
   return internal::diagnose(quantities, layout, rows, setup, o);
 }
 
@@ -2587,6 +2599,14 @@ Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_d
       r.push_back(cv_matrix("class_draws", std::move(p.class_draws), n));
     }
   }
+  return r;
+}
+
+Results ExtendedModel::convergence_diagnostics(const Table* training, const ConvergenceOptions& o, int num_threads) const {
+  const Data& d = *data_;
+  // f(x) of the whole model on the scale on which it was fitted: of log(y) for a model of log(y), the latent mean for an ordinal one
+  Results r = ModelAssembly::convergence_with_f(d.trees, training, o, classification(), [&](const Table& at) { return extended_posterior(d, at, false, num_threads).draws; });
+  r.push_back(cv_vector("log_response", {d.fit.log_response ? 1.0 : 0.0}));
   return r;
 }
 

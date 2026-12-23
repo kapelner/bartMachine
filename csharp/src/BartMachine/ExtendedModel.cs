@@ -337,6 +337,23 @@ public sealed unsafe class ExtendedModel : ISavedModel
         return new NamedArrays(result);
     }
 
+    /// <summary>R's <c>bart_machine_convergence_diagnostics()</c> and its <c>print()</c>, as of a <see cref="BartModel"/>, with f(x) of the whole model: the linear
+    /// part and the random intercepts are in it, unlike in that of <see cref="Trees"/>. It is the latent mean of an ordinal model, and on the scale of log(y) for
+    /// a model of log(y), for which the result "log_response" is 1.</summary>
+    /// <param name="training">The data the model was fitted to with all their columns (a model does not keep them), to check f(x) at training rows; null not to.</param>
+    /// <param name="options">The rows, thresholds and Geweke fractions; null for R's defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <returns>The diagnostics and R's text.</returns>
+    public ConvergenceDiagnostics BartMachineConvergenceDiagnostics(BartData? training = null, ConvergenceOptions? options = null, int numThreads = 0)
+    {
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        int threads = Bart.Threads(numThreads);
+        return BartMachine.ConvergenceDiagnostics.Of(training, options ?? new ConvergenceOptions(), (o, table, numRows, rows, results) =>
+            Native.bart_extended_convergence_diagnostics(model, table, numRows, rows, o.RhatThreshold, o.GewekeFrac1, o.GewekeFrac2, o.GewekeZThreshold,
+                threads, results),
+            (o, results, buffer, size) => Native.bart_convergence_text(results, o.MaxRowsShown, buffer, size));
+    }
+
     /// <summary>R's get_linear_part(): what the model has of "beta" (draws x linear covariates, per unit of each), "random_intercepts" (draws x groups) and "tau_sq"
     /// (their variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).</summary>
     /// <returns>The draws.</returns>

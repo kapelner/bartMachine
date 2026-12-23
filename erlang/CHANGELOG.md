@@ -77,6 +77,8 @@ Added since the first draft:
 - `get_var_counts_over_chain/2` and `get_var_props_over_chain/2` with `type => trees`; `split_probabilities/1` and `split_concentrations/1` of the sparse prior;
   `get_projection_weights/4` with `regression_kludge`. Changed: `get_var_props_over_chain/1` of a model without any split gives `nan`, as in R, not 0.
 - `bart_machine_convergence_diagnostics/2,3` also of a multiclass model, with the class of every quantity and R's text.
+- `bart_machine_convergence_diagnostics/2,3` also of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, as R's: f(x) is that of the whole model, with the linear part and
+  the random intercepts, not of its `extended_trees/1` alone.
 - `bart_machine_extended/3` and `bart_machine_ordinal/4`:
   the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
   `heteroskedastic`, or an ordered factor (probit or cumulative cloglog): `extended_info/1`, `predict/3`, `predict_class/3`,

@@ -67,6 +67,10 @@ class ExtendedModel {
   //   ordinal: class_probs (n x K), and class (n), the most probable level from 0 (the first of ties)
   // and with keep_draws: draws (n x num_samples), sd_draws (regression, the same shape), class_draws (ordinal, n x (num_samples K), level after level)
   Results predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const;
+  // R's bart_machine_convergence_diagnostics() of the model: BartModel::convergence_diagnostics() with f(x) of the whole model, the linear part and the
+  // random intercepts included (training needs their columns too): the latent mean of an ordinal model, on the logarithmic scale for a model of log(y), on
+  // the probit scale for classification. One more result: log_response (1 or 0). BartModel::convergence_text() prints it
+  Results convergence_diagnostics(const Table* training, const ConvergenceOptions& options, int num_threads) const;
   // R's get_linear_part(): beta (num_samples x linear covariates; per unit), random_intercepts (num_samples x groups), tau_sq (num_samples), those it has
   Results linear_part() const;
   // R's get_cutpoints(): num_samples x (K - 1)

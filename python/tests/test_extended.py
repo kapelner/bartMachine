@@ -12,7 +12,7 @@ import pytest
 
 import bartmachine
 from conftest import REFERENCE
-from test_diagnostics import first, same, values_file
+from test_diagnostics import first, same, same_results, values_file
 
 FOLDER = REFERENCE / "extended"
 with open(REFERENCE / "wrappers" / "data.csv", newline="") as _f:
@@ -126,6 +126,39 @@ def test_the_models_are_rs(name, fitted, tmp_path):
         assert np.allclose(results["in_sample_mean"], fitted.predict(X)["mean"], rtol=1e-12, atol=0)
     copy = pickle.loads(pickle.dumps(fitted))
     assert copy.to_bytes() == file and copy.classes == fitted.classes
+
+
+def diagnostics_of_r(name):
+    prefix = name + "."
+    return {key[len(prefix):]: v for key, v in values_file(FOLDER / "convergence.txt").items() if key.startswith(prefix)}
+
+
+PRINTED = (FOLDER / "convergence_messages.txt").read_text()
+
+
+def same_diagnostics(diagnostics, name, max_rows_shown=10):
+    expected = diagnostics_of_r(name)
+    assert set(diagnostics.results) == set(expected)
+    same_results(diagnostics, expected)
+    text = diagnostics.text(max_rows_shown)
+    assert f"== {name}\n{text}" in PRINTED and (PRINTED.endswith(text) or f"{text}== " in PRINTED)
+
+
+def test_convergence_diagnostics_are_of_the_whole_model(name, fitted):
+    """f(x) has the linear part and the random intercepts, as R's (convergence.txt)"""
+    for threads in (1, 2):
+        same_diagnostics(fitted.bart_machine_convergence_diagnostics(X, num_threads=threads), name)
+    if name in ("mixed", "ordinal", "of_log"):
+        same_diagnostics(bartmachine.bart_machine_load(FOLDER / f"{name}.bart").bart_machine_convergence_diagnostics(), name + "_loaded")
+    if name == "mixed":
+        same_diagnostics(fitted.bart_machine_convergence_diagnostics(X, rows=[4, 0, 59, 21, 36], rhat_threshold=1.05, geweke_frac1=0.2, geweke_frac2=0.4,
+                                                                     geweke_z_threshold=1), "mixed_rows", 1)
+        with pytest.raises(ValueError, match="training data"):
+            fitted.bart_machine_convergence_diagnostics(rows=[1])
+        with pytest.raises(ValueError):
+            fitted.bart_machine_convergence_diagnostics({"x1": X["x1"], "g": X["g"]})
+        for part, given in (("linear", dict(linear_covariates="x2")), ("intercepts", dict(random_intercepts="g"))):
+            same_diagnostics(bartmachine.bart_machine(X, Y, num_threads=2, **given, **OPTIONS).bart_machine_convergence_diagnostics(X), part)
 
 
 def test_what_the_models_hold():

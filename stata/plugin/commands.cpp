@@ -3121,14 +3121,14 @@ void linearity() {
 void convergence() {
   Session& s = session();
   const Fitted& fitted = current(true);
-  if (fitted.model == nullptr && fitted.multiclass == nullptr) {
+  if (fitted.model == nullptr && fitted.multiclass == nullptr && fitted.extended == nullptr) {
     throw Fail(198, "the model is a " + fitted.kind() + " model: the diagnostics are for the models of bart_machine");
   }
   const bart_multiclass* const classes = fitted.multiclass.get();  // null: a regression or classification
   const Options options = read_options({{"num_rows", "int"}, {"rows", "ints"}, {"rhat_threshold", "real"}, {"geweke_frac1", "real"}, {"geweke_frac2", "real"},
                                         {"geweke_z_threshold", "real"}, {"max_rows_shown", "int"}, {"threads", "int"}}, false);
   // 0 for a loaded model; the engine refuses a loaded multiclass model, which has no record of its chains
-  const int num_fitted = classes != nullptr ? std::max(fitted.num_rows, 0) : bart_num_rows(fitted.model.get());
+  const int num_fitted = classes != nullptr ? std::max(fitted.num_rows, 0) : bart_num_rows(fitted.trees());
   Predictors x;
   std::unique_ptr<Table> training;
   if (num_fitted > 0 && options.integer("num_rows", 50) != 0) {
@@ -3157,6 +3157,8 @@ void convergence() {
   };
   if (classes != nullptr) {
     diagnose(bart_multiclass_convergence_diagnostics, classes);
+  } else if (fitted.extended != nullptr) {  // f(x) of the whole model, with the linear part and the random intercepts
+    diagnose(bart_extended_convergence_diagnostics, fitted.extended.get());
   } else {
     diagnose(bart_convergence_diagnostics, fitted.model.get());
   }

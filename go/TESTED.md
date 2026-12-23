@@ -215,6 +215,11 @@ stored instead of run; `rmse_by_num_trees` with 5,000 trees (43 minutes in R) is
 inside a compute slot meant for one thread, by mistake; the numbers do not depend on it. Not run: the download of `Pima.te` with `net/http` (the file
 was already there; its SHA-256 check ran); `go vet` once ran outside the compute slot (it compiled the engine, about 2 minutes on one core).
 
+# Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang go`: passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
+
 # What was not run
 
 - `go get` from the network, the module proxy, pkg.go.dev: nothing is tagged or pushed. That a release commit with the generated files builds for

@@ -220,6 +220,8 @@ static int32_t (*extended_num_groups_)(const bart_extended*) = bart_extended_num
 static const char* (*extended_group_)(const bart_extended*, int32_t) = bart_extended_group;
 static int32_t (*extended_trees_)(const bart_extended*, bart_model**) = bart_extended_trees;
 static int32_t (*extended_predict_)(const bart_extended*, const bart_table*, double, int32_t, int32_t, bart_results**) = bart_extended_predict;
+static int32_t (*extended_convergence_diagnostics)(const bart_extended*, const bart_table*, int32_t, const int32_t*, double, double, double, double,
+                                                   int32_t, bart_results**) = bart_extended_convergence_diagnostics;
 static int32_t (*extended_linear_part_)(const bart_extended*, bart_results**) = bart_extended_linear_part;
 static int32_t (*extended_cutpoints_)(const bart_extended*, bart_results**) = bart_extended_cutpoints;
 static int32_t (*extended_aft_survival_)(const bart_extended*, const bart_table*, const double*, int32_t, int32_t, double, double, int32_t,

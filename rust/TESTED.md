@@ -229,6 +229,11 @@ stored instead of run; `rmse_by_num_trees` with 5,000 trees (43 minutes in R) is
 `docs/vignette_tool.py figures` after the run (the engine writes PNG files without compression); that step is not part of the test. Not run: the
 download of `Pima.te` with `curl` (the file was already there; its SHA-256 check through `sha256sum` ran).
 
+# Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang rust`: passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
+
 # What was not run
 
 - Any other platform: macOS (the path with Homebrew's libomp in `build.rs`, and without OpenMP), Windows and MSVC (`/openmp`, `/bigobj`), other

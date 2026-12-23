@@ -1260,6 +1260,12 @@ export class ExtendedModel {
    */
   trees(): BartMachine;
   /**
+   * R's `bart_machine_convergence_diagnostics()`, with the options of {@link BartMachine.bartMachineConvergenceDiagnostics}. f(x) is that of the whole model, with
+   * the linear part and the random intercepts (x needs their columns), unlike that of {@link trees}: the latent mean of an ordinal model, and on the scale of
+   * log(y) for a model of log(y), which the result `log_response` (1 or 0) says.
+   */
+  bartMachineConvergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
+  /**
    * R's `get_linear_part()`, what the model has of: `beta` (numSamples x linear covariates, per unit of each), `random_intercepts` (numSamples x groups) and
    * `tau_sq` (numSamples, their variance), on the scale of the response or, for classes, the probit scale
    */

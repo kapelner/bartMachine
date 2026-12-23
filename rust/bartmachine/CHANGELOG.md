@@ -52,6 +52,7 @@ Added since the first draft:
 - `Model::get_var_counts_over_chain` and `get_var_props_over_chain` with `CountType::Trees` (the trees that use a feature instead of its splits), `split_probabilities` and
   `split_concentrations` of the sparse prior, `get_projection_weights` with `y` (R's `regression_kludge`), and `MulticlassModel::bart_machine_convergence_diagnostics` with
   R's text. **Changed:** `get_var_props_over_chain` is the engine's, so the shares of a model without a split are NaN (were 0).
+- `ExtendedModel::bart_machine_convergence_diagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees` alone.
 - Every index counts from 0, as Rust does (README, "Indexing"): `Folds::FoldsVec` takes the folds 0, ..., k - 1 (were 1, ..., k), and
   `ConvergenceOptions::rows` and the `row`, `rows` and `chains_f` of the convergence diagnostics' results count from 0 (were from 1, as R). The
   node table and `Model::leaves` were already from 0; their documentation now says so.
