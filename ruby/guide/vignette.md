@@ -16,9 +16,9 @@ language: they are in [vignette_theory.md](vignette_theory.md), copied from R's 
 does. The build copies that file from the repository (`bindings/vignette/theory.md`); it is not written by hand.
 
 Where the gem has no counterpart of an R function, this page says so; where a few lines of Ruby make one, they are shown. Left out, as they concern R
-alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with other R
-packages and the roadmap. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
-`calibration-report.md`.
+alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, and the interoperability with other
+R packages and with AI assistants. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
+`calibration-report.md` (see *Calibration and other packages*).
 
 # Introduction
 
@@ -45,7 +45,9 @@ for Classification". In short: y = T_1(x) + ... + T_m(x) + e, a sum of m regress
 tree small, and a Metropolis-within-Gibbs sampler draws the trees and sigma^2 from their posterior, one tree at a time on the residuals of the others.
 For a response with two classes the sum of trees is the probit of the probability of one of them.
 
-# The gem: speed and threads
+# How bartMachine works
+
+## Speed improvements and parallelization
 
 The engine is parallelized with OpenMP. A model is built by independent Gibbs chains, one per thread at a time; predictions, intervals and the
 functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
@@ -60,6 +62,23 @@ options decide this:
 R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
 should give each of them a thread or two.
 
+## Missing data in bartMachine
+
+R's vignette describes here how the engine incorporates missing values into the trees, by Missing Incorporated in Attributes (Twala, Jones and Hand
+2008): a splitting rule also sends the missing values of its predictor to the left or to the right, or splits on whether the value is missing, and
+indicators of missingness can be added as predictors. *Incorporating missing data* below shows it.
+
+## Variable selection by permutation
+
+R's vignette also describes here the selection of variables by permutation (Bleich et al. 2014), which compares the inclusion proportions of the
+predictors with their null distribution from models of permuted responses. *Selecting variables* below shows it, with its three rules.
+
+# Fitting and checking a regression model
+
+We illustrate the gem with real and simulated data, first for regression.
+
+## Computing parameters
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `num_chains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`num_threads: 4`), which is the same model, as R's summary mentions the chains only when they were set.
@@ -67,13 +86,10 @@ thread on four threads (`num_threads: 4`), which is the same model, as R's summa
 Every long call can be stopped with Ctrl+C, `Timeout` or `Thread#kill`, and a `progress:` function can report on it or stop it. Models are freed by
 the garbage collector.
 
-# Features for regression
-
-We illustrate the gem with real and simulated data, first for regression. The data of R's vignette are in the repository as CSV files
-(`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same numbers); those that R
-simulates were drawn there with R's random numbers, which no other language has. `read` reads them: a column is numeric if every value that is there
-reads as a number, and an empty field is missing (`nil`). Below, `THREADS` is the number of threads this machine allows: a shared machine says so in
-`BARTMACHINE_THREADS`.
+The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
+every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `read` reads
+them: a column is numeric if every value that is there reads as a number, and an empty field is missing (`nil`). Below, `THREADS` is the number of
+threads this machine allows: a shared machine says so in `BARTMACHINE_THREADS`.
 
 The following sections use a dataset of n = 201 automobiles from the UCI Machine Learning Repository (Bache and Lichman 2013), first explored by
 Kibler, Aha and Albert (1989), which is included in the R package: the goal is to predict each automobile's log price from 24 features (of the
@@ -147,68 +163,24 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
 priori*. A default model:
 
 ```ruby
-bart_machine = BartMachine.fit(x, y, seed: 1, num_threads: 4)
+bart_machine = BartMachine.bart_machine(x, y, seed: 1, num_threads: 4)
 ```
 
 `BartMachine.default_options` lists the hyperparameters. The model is for regression because the response is numeric. `model.summary` (or
-`puts model`) gives R's summary of a model (what R prints for `bart_machine`), line for line. The block below defines `summary`, which prints it, and
-the functions that give the residuals of least squares, which the linearity test below needs, and the p value of the Shapiro-Wilk test that the figure
-of the residuals shows:
+`puts model`) gives R's summary of a model (what R prints for `bart_machine`), line for line. The block below defines `summary`, which prints it:
 
 <!-- helper -->
 ```ruby
-# The model's features as numbers: numeric columns, a 0/1 column per level of a factor, and M_<column>, whether a value is missing
-def design(model, x)
-  columns = {}
-  x.each do |name, values|
-    if values.compact.first.is_a?(String)
-      values.compact.uniq.each { |level| columns["#{name}_#{level}"] = values.map { |v| v.nil? ? nil : (v == level ? 1.0 : 0.0) } }
-    else
-      columns[name] = values
-    end
-    columns["M_#{name}"] = values.map { |v| v.nil? ? 1.0 : 0.0 }
-  end
-  model.features.map do |feature|
-    column = columns.fetch(feature)
-    present = column.compact
-    column.map { |v| v.nil? ? mean(present) : v }   # a missing value is replaced by the mean of its column
-  end
-end
-
-# The residuals of least squares with an intercept, by modified Gram-Schmidt, which skips columns that the others already span
-def ols_residuals(model, x, y)
-  r = y.map(&:to_f)
-  basis = []
-  ([Array.new(y.size, 1.0)] + design(model, x)).each do |column|
-    v = column.dup
-    norm0 = Math.sqrt(v.sum { |e| e * e })
-    2.times { basis.each { |q| d = q.zip(v).sum { |a, b| a * b }; v = v.zip(q).map { |a, b| a - d * b } } }
-    norm = Math.sqrt(v.sum { |e| e * e })
-    next if norm <= 1e-9 * [norm0, 1e-300].max
-
-    q = v.map { |e| e / norm }
-    basis << q
-    d = q.zip(r).sum { |a, b| a * b }
-    r = r.zip(q).map { |a, b| a - d * b }
-  end
-  r
-end
-
-def shapiro_from_figure(model, x, y)
-  title = BartMachine::Plots.error_assumptions(model, x, y, num_threads: THREADS).description.first["panels"].first["title"]
-  Float(title[/normality of residuals: ([\d.e-]+)/, 1])
-end
-
 # R's print(model), by the engine
-def summary(model, line, prob_rule: 0.5)
-  text = model.summary(prob_rule: prob_rule)
+def summary(model, line, prob_rule_class: 0.5)
+  text = model.summary(prob_rule_class: prob_rule_class)
   check(line, summary: text.chomp.split("\n", -1))
   puts text
 end
 ```
 
 ```ruby
-summary(bart_machine, 633)
+summary(bart_machine, 631)
 ```
 
 ```
@@ -234,13 +206,13 @@ p-val for zero-mean noise: 0.98717
 Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
 the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of σ² is based, line 7
 the model's estimate of σ², the average of its draws, and line 8 the split R̂ of those draws across the four chains: values above 1.01 suggest that
-the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and
-tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with
-what relies on the normality of the noise, such as prediction intervals.
+the chains have not converged to the same distribution (see *Multiple chains* below). Then come in-sample statistics and tests of the normality and of
+the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what relies on the normality of
+the noise, such as prediction intervals.
 
-Out-of-sample statistics show how much a model overfits. `BartMachine.cross_validate` gives the out-of-fold predictions of k-fold cross-validation;
-R's `k_fold_cv` adds the errors, which `BartMachine.regression_errors` computes as R does. The folds are drawn from the seed, as in R. For regression,
-the models of the folds have one chain each, as in R:
+Out-of-sample statistics show how much a model overfits. `BartMachine.k_fold_cv` gives the out-of-fold predictions of k-fold cross-validation; R's
+`k_fold_cv` adds the errors, which `BartMachine.regression_errors` computes as R does. The folds are drawn from the seed, as in R. For regression, the
+models of the folds have one chain each, as in R:
 
 <!-- helper -->
 ```ruby
@@ -249,10 +221,10 @@ def errors(y, y_hat) = BartMachine.regression_errors(y, y_hat).transform_keys(&:
 ```
 
 ```ruby
-cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 1, num_threads: THREADS)
+cv = BartMachine.k_fold_cv(x, y, k_folds: 10, seed: 1, num_chains: 1, num_threads: THREADS)
 y_hat = cv.predictions.map(&:first)
 oos = errors(y, y_hat)
-check(685, y_hat: y_hat, **oos)
+check(683, y_hat: y_hat, **oos)
 p y_hat.first(7).map { |v| v.round(6) }
 p oos.transform_values { |v| v.round(7) }
 ```
@@ -288,10 +260,9 @@ In R's figure the error falls quickly up to about m = 50 and only slowly after t
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `BartMachine.cross_validate` takes the points of the grid; the
-rest is a few lines. The grid has R's order, in which m changes fastest, as ties go to the first point. The models of the folds have one chain, the
-final model four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as
-in R:
+default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `BartMachine.k_fold_cv` takes the points of the grid; the rest
+is a few lines. The grid has R's order, in which m changes fastest, as ties go to the first point. The models of the folds have one chain, the final
+model four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as in R:
 
 <!-- helper -->
 ```ruby
@@ -299,18 +270,18 @@ NU_Q = [[3, 0.9], [3, 0.99], [10, 0.75]].freeze
 
 def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95], seed: 1, **options)
   points = alpha_cvs.product(k_cvs, NU_Q, num_trees_cvs).map { |alpha, k, (nu, q), m| { num_trees: m, nu: nu, q: q, k: k, alpha: alpha } }
-  cv = BartMachine.cross_validate(x, y, points, num_folds: 5, seed: seed, num_chains: 1, num_threads: THREADS, **options)
+  cv = BartMachine.k_fold_cv(x, y, points, k_folds: 5, seed: seed, num_chains: 1, num_threads: THREADS, **options)
   rmse = points.each_index.map { |j| BartMachine.regression_errors(y, cv.predictions.map { |row| row[j] })["rmse"] }
   best = rmse.each_index.min_by { |j| [rmse[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: rmse[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
-  model = BartMachine.fit(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
+  model = BartMachine.bart_machine(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
   [model, points[best], cv_stats]
 end
 ```
 
 ```ruby
 bart_machine_cv, best, cv_stats = cv_model(x, y)
-check(771, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
+check(769, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
 p best
 ```
 
@@ -322,9 +293,9 @@ The winning model has more trees. Its in-sample statistics are better than those
 with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):
 
 ```ruby
-cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 1, k: 2, nu: 3, q: 0.99, num_trees: 200, num_threads: THREADS)
+cv = BartMachine.k_fold_cv(x, y, k_folds: 10, seed: 1, num_chains: 1, k: 2, nu: 3, q: 0.99, num_trees: 200, num_threads: THREADS)
 oos = errors(y, cv.predictions.map(&:first))
-check(795, **oos)
+check(793, **oos)
 p oos.transform_values { |v| v.round(7) }
 ```
 
@@ -338,7 +309,7 @@ favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RM
 ```ruby
 _, _, cv_stats_alpha = cv_model(x, y, alpha_cvs: [0.5, 0.95])
 lowest = cv_stats_alpha.group_by { |s| s[:alpha] }.sort.to_h.transform_values { |stats| stats.map { |s| s[:oos_error] }.min }
-check(810, min_oos_error: lowest.values)
+check(808, min_oos_error: lowest.values)
 p lowest.transform_values { |v| v.round(7) }
 ```
 
@@ -347,13 +318,14 @@ p lowest.transform_values { |v| v.round(7) }
 ```
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
-`sample_k = TRUE` draws k along with the trees, so that one model averages over it. The gem has the option `sample_k:`, but not the searches.
+`sample_k = TRUE` draws k along with the trees, so that one model averages over it. The gem has the option `sample_k:`, and
+`BartMachine.bart_machine_cv` has the searches.
 
 Predictions are made with `predict`. For the first seven automobiles:
 
 ```ruby
 first7 = bart_machine_cv.predict(rows(x, 0...7), num_threads: THREADS)
-check(862, y_hat: first7)
+check(860, y_hat: first7)
 p first7.map { |v| v.round(6) }
 ```
 
@@ -364,91 +336,232 @@ p first7.map { |v| v.round(6) }
 ## Assumption checking
 
 BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
-Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
-`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics`. This section takes them in turn on the model of the automobile
-data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model enough?*,
-below.)
+Gibbs sampler that has converged. The gem has a check for each assumption about the noise, with R's names: `check_assumption_error_normality`,
+`check_assumption_homoskedasticity` and `check_assumption_independence`. For the sampler see *Convergence of the sampler* below. This section takes
+the three in turn on the model of the automobile data. (Whether a linear model would have been enough is a question about the linear model, not an
+assumption of BART: see *Is a linear model enough?*, in *Tests*.)
 
 ### Mean-zero and normal noise
 
-Whether the noise has mean zero is the t-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a plot
-of the residuals against the fitted values; the title of the first has the p value of the Shapiro-Wilk test. The figures of the gem are drawn by the
-engine, as those of R; here they are saved as PNG files beside this page (in `guide/images`):
+`check_assumption_error_normality` tests the residuals in two ways: the Shapiro-Wilk test of normality, and the t-test of a mean of zero, which is the
+one in the model's summary. Its result has the tests and, as `figure`, the normal QQ-plot of the residuals, which the engine draws. Here it is saved
+as a PNG file beside this page (in `guide/images`). The helper before the check only gathers the numbers for the comparison with R's vignette.
+
+<!-- helper -->
+```ruby
+# the numbers of the tests of a check, row by row, without the degrees of freedom of the tests that have none
+def table_rows(checked) = checked.table.values_at("statistic", "df", "p_value", "n").compact.transpose.flatten.reject { |v| v.to_f.nan? }
+```
 
 ```ruby
-picture(BartMachine::Plots.error_assumptions(bart_machine_cv, x, y, num_threads: THREADS), "error_assumptions", width: 600, height: 900)
-puts format("Shapiro-Wilk p value: %.3f", shapiro_from_figure(bart_machine_cv, x, y))
+normality = bart_machine_cv.check_assumption_error_normality
+check(891, table: table_rows(normality))
+puts normality
+picture(normality.figure, "residuals_qq", width: 800, height: 600)
 ```
 
 ```
-Shapiro-Wilk p value: 0.049
+            test  statistic   p_value    n
+    shapiro_wilk    0.98316  0.048855  160
+t_test_mean_zero  -0.020008   0.98406  160
 ```
 
-![Checks of the errors](images/vignette_error_assumptions.png)
+![Normal QQ-plot of the residuals](images/vignette_residuals_qq.png)
 
-The Shapiro-Wilk test just rejects normality at the 5% level (p = 0.049); the QQ-plot shows a mild departure, mostly in the lower tail. R's
-`check_assumption_error_normality` returns the Shapiro-Wilk test and the t-test of mean zero as a data frame. (R's `check_bart_error_assumptions`,
-which drew both plots before 2.3.0, still works, with a warning.)
+The mean of the residuals is not significantly different from zero, and the Shapiro-Wilk test just rejects normality at the 5% level; the QQ-plot
+shows a mild departure, mostly in the lower tail. Its dashed line passes through the quartiles, as that of R's `qqline` does.
 
 ### Constant variance
 
-The spread of the residuals should not change with the fitted values, and in the second plot it does not visibly. A plot shows a fan plainly, but not
-every kind of non-constant variance. R's `check_assumption_homoskedasticity` draws that plot and tests constant variance in three ways, each looking
-for a different kind: Koenker's studentized form of the Breusch-Pagan test (the least-squares regression of the squared residuals on the predictors),
-the special form of White's test (the same with the fitted values and their squares in place of the predictors), and a permutation test of a BART
-model of the squared residuals on the predictors, which sees variance that depends on the predictors in any way. On the automobile data none of them
-finds evidence against constant variance in R's vignette (p = 0.071, 0.56 and 0.49). The gem does not have these tests yet.
+`check_assumption_homoskedasticity` takes the training data, which a model does not keep, and tests in three ways whether the noise has the same
+variance everywhere. Its figure shows the residuals against the fitted values:
+
+```ruby
+variance = bart_machine_cv.check_assumption_homoskedasticity(x, seed: 1, num_threads: THREADS)
+check(951, table: table_rows(variance))
+puts variance
+picture(variance.figure, "residuals_vs_fitted", width: 800, height: 600)
+```
+
+```
+         test  statistic  df   p_value    n
+breusch_pagan      45.58  33  0.071278  160
+        white     1.1538   2   0.56165  160
+         bart    0.20033        0.4902  160
+```
+
+![Residuals against the fitted values](images/vignette_residuals_vs_fitted.png)
+
+`df` is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
+residuals should not change with the fitted values, and here it does not visibly. A plot shows a fan plainly, but not every kind of non-constant
+variance. The three tests each look for a different kind:
+
+- `breusch_pagan`, Koenker's (1981) studentized form of the Breusch-Pagan test: nR² of the least-squares regression of the squared residuals on the
+  predictors, which has a χ² distribution with as many degrees of freedom as linearly independent predictors under constant variance. It sees variance
+  that changes linearly with the predictors, and is robust to non-normal noise.
+- `white`, the special form of White's (1980) test: the same with the fitted values and their squares in place of the predictors. It sees variance
+  that follows the mean, as a fan does.
+- `bart`, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-R², with the same model fitted to
+  permuted squared residuals, as the test of all covariates does (see *Does a variable matter?*). It sees variance that depends on the predictors in
+  any way, also on a predictor that is not in the mean, at the cost of `num_permutations:` short fits.
+
+On the automobile data none of them finds evidence against constant variance at the 5% level, in agreement with the plot.
+
+The tests use the model's in-sample residuals. Residuals of models of the other folds, `residuals: "out_of_fold"`, seem the better choice, as those in
+the sample are shrunk toward zero, but a study of the error rates (`calibration/heteroskedasticity/` in the repository) showed the opposite: under
+constant variance the in-sample residuals keep the tests at their level, while the out-of-fold ones reject too often with few records. The models of
+the folds predict worse at the edges of the data, so that the variance of their residuals changes with the predictors even when the noise's does not.
+The same study, run in R on the same engine, measured how often each test finds four kinds of non-constant variance: Breusch-Pagan and White find
+variance that changes linearly or with the mean, and only the BART test finds a variance that depends on a predictor that is not in the mean.
+
+| Standard deviation of the noise | Rows | Breusch-Pagan | White | BART |
+|---|---|---|---|---|
+| constant (should be about 5%), in-sample residuals | 200 | 5.5% | 5.0% | 4.0% |
+| | 500 | 3.0% | 4.0% | 2.5% |
+| constant, out-of-fold residuals | 200 | 9.5% | 8.0% | 12.5% |
+| | 500 | 5.0% | 6.0% | 5.5% |
+| a fan, `0.05 + 2.5 * x1^2` | 200 | 100% | 99% | 90% |
+| | 500 | 100% | 100% | 100% |
+| linear in `x1`, `0.5 + x1` | 200 | 97% | 87% | 47% |
+| | 500 | 100% | 100% | 61% |
+| U-shaped in `x1`, `0.2 + 2 * abs(x1 - 0.5)` | 200 | 10% | 74% | 59% |
+| | 500 | 8% | 98% | 89% |
+| U-shaped in `x3`, which is not in the mean, `0.2 + 2 * abs(x3 - 0.5)` | 200 | 10% | 4% | 69% |
+| | 500 | 7% | 4% | 89% |
+
+These are the shares of rejections at the 5% level. The mean of these data is 5x₁ + 3x₂ with x₁, x₂, x₃ uniform, the models have the default settings
+and one chain, and the BART test has 39 permutations. There were 200 data sets for each n under constant variance, and 100 for each design and n
+otherwise; the other designs have in-sample residuals.
+
+Choosing `heteroskedastic: true` because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a moderate
+heteroskedasticity when n is small. Since the heteroskedastic model contains the model with one σ², fitting it whenever prediction intervals matter is
+a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the two models' intervals differ.
 
 ### Independence of the rows
 
 BART assumes that the noise of different rows is independent. That cannot be tested in general: it needs the structure along which rows could depend
-on each other, which only the user knows. R's `check_assumption_independence` takes three kinds: an order (the Ljung-Box test of the autocorrelation
-of the residuals and the Durbin-Watson statistic), groups (the intraclass correlation of the residuals) and coordinates (Moran's I on the nearest
-neighbours of each row), and for each also compares a BART model of the residuals on that structure with models of permuted residuals. The automobile
-data have no order, but cars of the same body style could share something that the predictors miss; with the body style as the groups, R's vignette
-finds no evidence of it (p = 0.39 and 0.575). It then simulates the scores of students of 30 schools, on which both tests reject, and a random
-intercept for each school predicts much better. The gem does not have these tests yet.
+on each other, which only the user knows. `check_assumption_independence` takes three kinds, each with a value per training row:
 
-### Is a linear model enough?
+- `order:`, a time or a sequence number: the Ljung-Box test of the autocorrelation of the residuals in that order (Ljung and Box 1978) and the
+  Durbin-Watson statistic (Durbin and Watson 1950);
+- `groups:`, rows that share something unmeasured: repeated measures of a person, the students of a school, a batch, a site, a family. The statistic
+  is the intraclass correlation of the residuals, whether residuals of one group are more alike than residuals of different groups;
+- `coordinates:`, rows near each other in space: Moran's I on the nearest neighbours of each row (Moran 1950).
 
-R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
+For each structure it also fits a BART model of the residuals on it (the time, the group, the coordinates) and compares it with the same model fitted
+to permuted residuals, which finds dependence of any shape: a drift in time, groups that differ, a smooth surface in space. The tests other than
+Ljung-Box are permutation tests, exact under independence, since the residuals are then exchangeable along any structure. In a study
+(`calibration/independence/` in the repository) all seven kept their level on independent noise, and found strong dependence of each kind in 94 to
+100% of the data sets. Weaker dependence is often missed, that within groups even with 500 records, so a test that does not reject does not rule it
+out.
 
-The gem can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. In Ruby it is two calls: the
-residuals of least squares on the model's features, and `BartMachine.permutation_test` without columns, which permutes the response. (R computes the
-residuals in its engine; the Gram-Schmidt residuals above can differ from them in the last digits, which here changes no number that is shown.)
+R's function also draws a plot for each structure: the autocorrelations by lag, the mean residual of each group with a 95% interval, or each residual
+against those of its neighbours. The gem draws nothing here: `check_assumption_independence` gives the tests and the residuals.
+
+The automobile data have no order, but cars of the same body style could share something that the predictors miss:
 
 ```ruby
-residuals = ols_residuals(bart_machine, x, y)
-linearity = BartMachine.permutation_test(x, residuals, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
-check(1655, pval: linearity.p_value)
-p linearity.p_value
+by_body_style = bart_machine_cv.check_assumption_independence(groups: x["body_style"], seed: 1, num_threads: THREADS)
+check(1084, table: table_rows(by_body_style))
+puts by_body_style
 ```
 
 ```
-0.009900990099009901
+       test  structure    statistic  df  p_value    n
+     groups     groups  -0.00074828         0.39  160
+bart_groups     groups     0.019266        0.575  160
 ```
 
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals (p = 1/101): a linear model misses part
-of the relationship.
+There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
+for each school (drawn by R and read from the file that R wrote, as the other simulated data of this section). The schools are given only to the test:
 
-### Convergence
+```ruby
+schools = read("independence_groups.csv")
+student_options = { seed: 7, num_chains: 1, num_threads: THREADS }
+students = BartMachine.bart_machine(without(schools, "school", "score"), schools["score"], **student_options)
+by_school = students.check_assumption_independence(groups: schools["school"], seed: 7, num_threads: THREADS)
+check(1098, table: table_rows(by_school))
+puts by_school
+```
+
+```
+       test  structure  statistic  df  p_value    n
+     groups     groups     0.7593        0.005  300
+bart_groups     groups    0.76729        0.025  300
+```
+
+Both tests reject, each with the smallest p value its permutations allow. The remedy is a random intercept for each school (`random_intercepts:`),
+which needs the school as a column of the training data. On every fifth student, held out, it predicts much better:
+
+```ruby
+held_out, held_in = (0...300).partition { |i| i % 5 == 4 }
+training, new_students = rows(schools, held_in), rows(schools, held_out)
+plain_s = BartMachine.bart_machine(without(training, "school", "score"), training["score"], **student_options)
+intercept_s = BartMachine.bart_machine_extended(without(training, "score"), training["score"], random_intercepts: "school", **student_options)
+means = [plain_s.predict(without(new_students, "school", "score")), intercept_s.predict(without(new_students, "score"))["mean"]]
+held_out_rmse = means.map { |m| BartMachine.regression_errors(new_students["score"], m)["rmse"] }
+check(1120, rmse: held_out_rmse)
+puts format("out-of-sample RMSE: plain %.3f, random intercepts %.3f", *held_out_rmse)
+```
+
+```
+out-of-sample RMSE: plain 2.616, random intercepts 1.234
+```
+
+The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
+
+```ruby
+readings = read("independence_order.csv")
+day_model = BartMachine.bart_machine(without(readings, "ozone"), readings["ozone"], seed: 8, num_chains: 1, num_threads: THREADS)
+by_day = day_model.check_assumption_independence(order: (1..200).to_a, seed: 8, num_threads: THREADS)
+check(1141, table: table_rows(by_day))
+puts by_day
+```
+
+```
+         test  structure  statistic  df     p_value    n
+    ljung_box      order     101.79  10  2.3852e-17  200
+durbin_watson      order     1.0913           0.005  200
+   bart_order      order    0.41011           0.025  200
+```
+
+And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:
+
+```ruby
+land_plots = read("independence_coordinates.csv")
+land = BartMachine.bart_machine(without(land_plots, "east", "north", "yield"), land_plots["yield"], seed: 8, num_chains: 1, num_threads: THREADS)
+by_place = land.check_assumption_independence(coordinates: land_plots["east"].zip(land_plots["north"]), seed: 8, num_threads: THREADS)
+check(1156, table: table_rows(by_place))
+puts by_place
+```
+
+```
+            test    structure  statistic  df  p_value    n
+        morans_i  coordinates    0.39042        0.005  200
+bart_coordinates  coordinates    0.56805        0.025  200
+```
+
+Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and
+the residuals rise with those of their neighbours. For an order or coordinates, adding the time or the coordinates as predictors lets the model follow
+a drift or a surface; bartMachine has no model of autocorrelated noise.
+
+
+## Convergence of the sampler
 
 BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots, and so does
-`BartMachine::Plots.convergence_diagnostics`: the draws of σ² by iteration (the burn-in of the first chain, then the kept draws of each chain, with
-their average and a 95% band), the share of accepted Metropolis-Hastings proposals in each iteration (a color per chain), and the average number of
-nodes and the average depth of the trees in each kept draw:
+`BartMachine::Plots.plot_convergence_diagnostics`: the draws of σ² by iteration (the burn-in of the first chain, then the kept draws of each chain,
+with their average and a 95% band), the share of accepted Metropolis-Hastings proposals in each iteration (a color per chain), and the average number
+of nodes and the average depth of the trees in each kept draw:
 
 ```ruby
-picture(BartMachine::Plots.convergence_diagnostics(bart_machine_cv), "convergence_diagnostics", width: 1200, height: 840)
+picture(BartMachine::Plots.plot_convergence_diagnostics(bart_machine_cv), "convergence_diagnostics", width: 1200, height: 840)
 ```
 
 ![Convergence diagnostics](images/vignette_convergence_diagnostics.png)
 
-Each plot seems to show a stationary process, so the model seems to be burned in. Numerical diagnostics that compare the chains are the subject of the
-next section.
+Each plot seems to show a stationary process, so the model seems to be burned in. Numerical diagnostics that compare several chains follow.
 
-## Multiple chains and convergence diagnostics
+### Multiple chains
 
 `num_chains:` sets the number of chains. Each has its own burn-in of `num_burn_in` iterations and draws `num_samples / num_chains` (rounded up)
 samples, which are pooled. With `dispersed_starts: true`, each chain starts from trees drawn from the tree prior instead of from stumps, so that the
@@ -463,9 +576,9 @@ rank-normalized split R̂ and the bulk and tail effective sample sizes (Vehtari 
 friedman = read("friedman_chains.csv")
 y_fr = friedman["y"]
 x_fr = without(friedman, "y")
-bart_machine_fr = BartMachine.fit(x_fr, y_fr, num_chains: 4, dispersed_starts: true, seed: 1, num_threads: THREADS)
+bart_machine_fr = BartMachine.bart_machine(x_fr, y_fr, num_chains: 4, dispersed_starts: true, seed: 1, num_threads: THREADS)
 c = bart_machine_fr.convergence
-check(1147, sigsq_rhat: c.rhat, sigsq_ess_bulk: c.ess_bulk, sigsq_ess_tail: c.ess_tail)
+check(1286, sigsq_rhat: c.rhat, sigsq_ess_bulk: c.ess_bulk, sigsq_ess_tail: c.ess_tail)
 puts "#{bart_machine_fr.num_chains} chains of #{bart_machine_fr.num_samples / bart_machine_fr.num_chains} post burn-in draws each"
 puts format("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f", c.rhat, c.ess_bulk, c.ess_tail)
 ```
@@ -475,16 +588,16 @@ puts format("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f", c.rhat, c.ess_bul
 sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
 
-`convergence_diagnostics`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each
-iteration and for the posterior draws of f(x) at 50 evenly spaced training rows (from the training data, which a model does not keep), and for each
-quantity the largest Geweke |z| over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the mean of its
-last 50%, and so works even with a single chain. Its text is R's `print()` of them:
+`bart_machine_convergence_diagnostics`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in
+each iteration and for the posterior draws of f(x) at 50 evenly spaced training rows (from the training data, which a model does not keep), and for
+each quantity the largest Geweke |z| over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the mean of
+its last 50%, and so works even with a single chain. Its text is R's `print()` of them:
 
 ```ruby
-diagnostics_fr = bart_machine_fr.convergence_diagnostics(x_fr, num_threads: THREADS)
+diagnostics_fr = bart_machine_fr.bart_machine_convergence_diagnostics(x_fr, num_threads: THREADS)
 leaves = diagnostics_fr["quantity"].index(2)
 f_x = diagnostics_fr["quantity"].each_index.select { |i| diagnostics_fr["quantity"][i] == 3 }
-check(1147, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_fr[name][leaves] },
+check(1286, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_fr[name][leaves] },
             f_x_max_rhat: f_x.map { |i| diagnostics_fr["rhat"][i] }.max)
 puts diagnostics_fr
 ```
@@ -507,7 +620,7 @@ Here the chains clearly disagree: 250 burn-in iterations are not enough for chai
 first chain:
 
 ```ruby
-picture(BartMachine::Plots.convergence_diagnostics(bart_machine_fr), "convergence_diagnostics_chains", width: 1200, height: 840)
+picture(BartMachine::Plots.plot_convergence_diagnostics(bart_machine_fr), "convergence_diagnostics_chains", width: 1200, height: 840)
 ```
 
 ![Convergence diagnostics of four dispersed chains](images/vignette_convergence_diagnostics_chains.png)
@@ -517,9 +630,9 @@ that the same number of draws covers a longer stretch of the chain. The sampling
 trees and the prediction time do not change:
 
 ```ruby
-bart_machine_thin = BartMachine.fit(x_fr, y_fr, num_chains: 4, dispersed_starts: true, thin: 20, seed: 1, num_threads: THREADS)
+bart_machine_thin = BartMachine.bart_machine(x_fr, y_fr, num_chains: 4, dispersed_starts: true, thin: 20, seed: 1, num_threads: THREADS)
 c = bart_machine_thin.convergence
-check(1261, sigsq: [c.rhat, c.ess_bulk, c.ess_tail])
+check(1400, sigsq: [c.rhat, c.ess_bulk, c.ess_tail])
 puts format("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f", c.rhat, c.ess_bulk, c.ess_tail)
 ```
 
@@ -527,11 +640,11 @@ puts format("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f", c.rhat, c.ess_bulk
 sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
 ```
 
-The first two rows of its `convergence_diagnostics`, as R's vignette shows them:
+The first two rows of its `bart_machine_convergence_diagnostics`, as R's vignette shows them:
 
 ```ruby
-diagnostics_thin = bart_machine_thin.convergence_diagnostics(x_fr, num_threads: THREADS)
-check(1261, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_thin[name][1] })
+diagnostics_thin = bart_machine_thin.bart_machine_convergence_diagnostics(x_fr, num_threads: THREADS)
+check(1400, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_thin[name][1] })
 puts "  rhat ess_bulk ess_tail"
 2.times { |i| puts format("%d %.2f %.2f %.2f", i + 1, diagnostics_thin["rhat"][i], diagnostics_thin["ess_bulk"][i], diagnostics_thin["ess_tail"][i]) }
 ```
@@ -555,10 +668,10 @@ normal around its prediction with that sample's σ², so the posterior predictiv
 samples, and the interval has its quantiles as ends. For the 100th automobile:
 
 ```ruby
-ci = bart_machine_cv.credible_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
-pi = bart_machine_cv.prediction_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
-check(1311, ci: ci)
-check(1319, pi: pi)
+ci = bart_machine_cv.calc_credible_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
+pi = bart_machine_cv.calc_prediction_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
+check(1450, ci: ci)
+check(1458, pi: pi)
 p ci.map { |row| row.map { |v| v.round(2) } }
 p pi.map { |row| row.map { |v| v.round(2) } }
 ```
@@ -568,8 +681,9 @@ p pi.map { |row| row.map { |v| v.round(2) } }
 [[8.66, 9.07]]
 ```
 
-Both return an Array with a row per observation and its lower and upper ends. The prediction interval is wider, as it has the noise too. `posterior`
-returns the draws themselves, a row per row of the data and a column per draw, from which any posterior summary can be computed.
+Both return an Array with a row per observation and its lower and upper ends. The prediction interval is wider, as it has the noise too.
+`bart_machine_get_posterior` returns the draws themselves, a row per row of the data and a column per draw, from which any posterior summary can be
+computed.
 
 How often do the intervals contain their target? When f is known this can be checked: a credible interval should be compared with the true f(x), a
 prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and 10,000 new
@@ -580,16 +694,16 @@ test = read("friedman_intervals_test.csv")
 y_test, f_test = test["y"], test["f"]
 x_test = without(test, "y", "f")
 covered = ->(ends, truth) { ends.zip(truth).count { |(lo, hi), v| lo <= v && v <= hi }.fdiv(truth.size) }
-ci = bart_machine_fr.credible_intervals(x_test, num_threads: THREADS)
-pred = bart_machine_fr.prediction_intervals(x_test, num_threads: THREADS)
-check(1357, coverage: covered.call(ci, f_test))
-check(1364, coverage: covered.call(pred, y_test))
+ci = bart_machine_fr.calc_credible_intervals(x_test, num_threads: THREADS)
+pred = bart_machine_fr.calc_prediction_intervals(x_test, num_threads: THREADS)
+check(1496, coverage: covered.call(ci, f_test))
+check(1503, coverage: covered.call(pred, y_test))
 p covered.call(ci, f_test)
 p covered.call(pred, y_test)
 first500 = rows(x_test, 0...500)
-picture(BartMachine::Plots.y_vs_yhat(bart_machine_fr, first500, f_test.first(500), intervals: :credible, in_sample: false, num_threads: THREADS),
+picture(BartMachine::Plots.plot_y_vs_yhat(bart_machine_fr, first500, f_test.first(500), intervals: :credible, in_sample: false, num_threads: THREADS),
         "credible_intervals", width: 700, height: 600)
-picture(BartMachine::Plots.y_vs_yhat(bart_machine_fr, first500, y_test.first(500), intervals: :prediction, in_sample: false, num_threads: THREADS),
+picture(BartMachine::Plots.plot_y_vs_yhat(bart_machine_fr, first500, y_test.first(500), intervals: :prediction, in_sample: false, num_threads: THREADS),
         "prediction_intervals", width: 700, height: 600)
 ```
 
@@ -609,16 +723,21 @@ of the Friedman function, 95% credible intervals from one chain contained the tr
 four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this gem one per thread.
 Set `num_chains: 4` or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
 
+# Understanding a model
+
+This section explores the model of the automobile data built above: which predictors it uses, tests of hypotheses about them, and how its predictions
+depend on them.
+
 ## Variable importance
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
-trees each and the other settings of the cross-validated model). `BartMachine.var_importance` builds those models, and its `figure` draws the averages
-with 95% confidence intervals:
+trees each and the other settings of the cross-validated model). `BartMachine.investigate_var_importance` builds those models, and its `figure` draws
+the averages with 95% confidence intervals:
 
 ```ruby
 model_options = { k: 2, nu: 3, q: 0.99, num_chains: 4, seed: 1, num_threads: THREADS }   # those of bart_machine_cv, besides its number of trees
-importance = BartMachine.var_importance(x, y, num_replicates: 20, **model_options)
+importance = BartMachine.investigate_var_importance(x, y, num_replicates: 20, **model_options)
 picture(importance.figure, "var_importance", width: 1200, height: 600)
 ```
 
@@ -626,12 +745,12 @@ picture(importance.figure, "var_importance", width: 1200, height: 600)
 
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
 predictor, the trees that use it in at least one splitting rule, a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts
-once (`count_trees: true`, R's `type = "trees"`):
+once (`type: "trees"`, R's `type = "trees"`):
 
 ```ruby
-vi = BartMachine.var_importance(x, y, count_trees: true, num_replicates: 5, **model_options)
+vi = BartMachine.investigate_var_importance(x, y, type: "trees", num_replicates: 5, **model_options)
 top = vi.mean.sort_by.with_index { |(_, share), j| [-share, j] }.first(5).to_h
-check(1487, props: top.values, names: top.keys)
+check(1630, props: top.values, names: top.keys)
 p top.transform_values { |v| v.round(3) }
 ```
 
@@ -639,13 +758,13 @@ p top.transform_values { |v| v.round(3) }
 {"horsepower" => 0.089, "curb_weight" => 0.089, "width" => 0.074, "city_mpg" => 0.067, "length" => 0.061}
 ```
 
-`split_counts` gives the number of splits on each feature in each posterior draw, and `inclusion_proportions` their shares.
+`get_var_counts_over_chain` gives the number of splits on each feature in each posterior draw, and `get_var_props_over_chain` their shares.
 
 ## Tests
 
 R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
-a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship (`linearity_test`,
-which this vignette runs above, with the checks of the residuals). (The checks of BART's own assumptions are in *Assumption checking*.)
+a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship
+(`linearity_test`). (The checks of BART's own assumptions are in *Assumption checking*.)
 
 ### Does a variable matter?
 
@@ -660,12 +779,12 @@ null samples have the settings of the model, including its number of chains.
 top_10 = %w[width curb_weight city_mpg length horsepower body_style engine_size highway_mpg peak_rpm wheel_base]
 cv_options = model_options.merge(num_trees: 200)
 tests = {
-  "width" => BartMachine.permutation_test(x, y, "width", **cv_options),
-  "body_style" => BartMachine.permutation_test(x, y, "body_style", **cv_options),
-  "the 10 most split-on" => BartMachine.permutation_test(x, y, top_10, **cv_options),
-  "all covariates" => BartMachine.permutation_test(x, y, **cv_options)
+  "width" => BartMachine.cov_importance_test(x, y, "width", **cv_options),
+  "body_style" => BartMachine.cov_importance_test(x, y, "body_style", **cv_options),
+  "the 10 most split-on" => BartMachine.cov_importance_test(x, y, top_10, **cv_options),
+  "all covariates" => BartMachine.cov_importance_test(x, y, **cv_options)
 }
-check(1597, pvals: tests.values.map(&:p_value))
+check(1740, pvals: tests.values.map(&:p_value))
 p tests.transform_values { |test| test.p_value.round(3) }
 tests.each_with_index { |(name, test), j| picture(test.figure(title: name), "permutation_test_#{j + 1}", width: 700, height: 500) }
 ```
@@ -686,10 +805,33 @@ give the trees more ways to fit the training data. A large p value is therefore 
 extremely significant (p < 0.01), as it should be. The plots show the null samples and, as a blue line, the model.
 
 R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more (the sequential p value of Besag and Clifford
-1991); without an effect this saves most of the time. So can `BartMachine.permutation_test` with `stop_alpha:`. The tests above build all the null
+1991); without an effect this saves most of the time. So can `BartMachine.cov_importance_test` with `stop_alpha:`. The tests above build all the null
 models, as R's vignette does.
 
+### Is a linear model enough?
 
+The gem can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+`BartMachine.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
+residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
+its record and its size, divided by √(1 - hᵢ) with hᵢ its leverage, and gets a random sign, and the regression on the design is taken once more. If
+the noise is independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its level
+when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik,
+Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second regression makes
+the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend that the draws
+had, and the test was conservative.
+
+```ruby
+linearity = BartMachine.linearity_test(x, y, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
+check(1816, pval: linearity.p_value)
+p linearity.p_value
+```
+
+```
+0.009900990099009901
+```
+
+None of the 100 models of null draws predicted them as well as the model of the actual residuals (p = 1/101, the smallest p value possible with 100
+draws): a linear model misses part of the relationship.
 
 ## Partial dependence
 
@@ -714,13 +856,13 @@ end
 ```ruby
 %w[horsepower stroke].each do |feature|
   values = BartMachine::Plots::PD_QUANTILES.map { |p| quantile(x[feature], p) }.uniq
-  picture(BartMachine::Plots.partial_dependence(bart_machine_cv, x, feature, values, num_threads: THREADS), "pd_#{feature}", width: 700, height: 500)
+  picture(bart_machine_cv.pd_plot(x, feature, values, num_threads: THREADS).figure, "pd_#{feature}", width: 700, height: 500)
 end
 horsepower = [0.05, 0.95].map { |p| quantile(x["horsepower"], p) }
 # the means over the draws, as R's (by the engine)
-prices = engine_reduce(bart_machine_cv.partial_dependence(x, "horsepower", horsepower, num_threads: THREADS), of_rows: true, mean: true)
+prices = engine_reduce(bart_machine_cv.pd_plot(x, "horsepower", horsepower, plot: false, num_threads: THREADS).averages, of_rows: true, mean: true)
                     .map { |v| Math.exp(v) }
-check(1712, prices: prices)
+check(1873, prices: prices)
 p prices.map { |v| v.round(-1) }
 ```
 
@@ -737,6 +879,11 @@ yet nonlinear.
 `partial_dependence` returns the average for every posterior draw (a row per value and a column per draw), for plots of your own; R's `prop_data`, a
 random share of the rows, is a subset of the rows here.
 
+# Missing data and variable selection
+
+This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
+*Variable selection by permutation* above).
+
 ## Incorporating missing data
 
 bartMachine handles missing values natively ("Missing Incorporated in Attributes", Twala et al. 2008; Kapelner and Bleich 2015): a splitting rule
@@ -747,9 +894,9 @@ indicators of the missing values are added to the predictors. A model of all 201
 automobile_all = read("automobile.csv")
 y = automobile_all["log_price"]
 x = without(automobile_all, "log_price")
-bart_machine = BartMachine.fit(x, y, use_missing_data: true, missing_indicators: true, seed: 1, num_threads: 4)
+bart_machine = BartMachine.bart_machine(x, y, use_missing_data: true, missing_indicators: true, seed: 1, num_threads: 4)
 puts "Missing data feature ON: n = #{y.size}, p = #{bart_machine.features.size}"
-summary(bart_machine, 1769)
+summary(bart_machine, 1934)
 ```
 
 ```
@@ -780,9 +927,9 @@ replaced by the mean of its column.) The nine new predictors are a level of `eng
 
 ```ruby
 complete_all = complete(automobile_all)
-complete_features = BartMachine.fit(without(complete_all, "log_price"), complete_all["log_price"], num_samples: 10, num_burn_in: 10, seed: 1).features
+complete_features = BartMachine.bart_machine(without(complete_all, "log_price"), complete_all["log_price"], num_samples: 10, num_burn_in: 10, seed: 1).features
 new_features = bart_machine.features - complete_features
-check(1800, names: new_features)
+check(1966, names: new_features)
 p new_features
 ```
 
@@ -794,13 +941,13 @@ Missing values in new data are handled the same way, and they widen the credible
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
 ```ruby
-bart_machine = BartMachine.fit(x, y, use_missing_data: true, seed: 1, num_chains: 4, num_threads: THREADS)
+bart_machine = BartMachine.bart_machine(x, y, use_missing_data: true, seed: 1, num_chains: 4, num_threads: THREADS)
 x_star = rows(x, [19])
-before = bart_machine.credible_intervals(x_star, num_threads: THREADS)
+before = bart_machine.calc_credible_intervals(x_star, num_threads: THREADS)
 x_star = x_star.merge("curb_weight" => [nil], "symboling" => [nil])
-after = bart_machine.credible_intervals(x_star, num_threads: THREADS)
-check(1834, ci: before)
-check(1842, ci: after)
+after = bart_machine.calc_credible_intervals(x_star, num_threads: THREADS)
+check(1999, ci: before)
+check(2007, ci: after)
 p before.map { |row| row.map { |v| v.round(2) } }
 p after.map { |row| row.map { |v| v.round(2) } }
 ```
@@ -812,7 +959,7 @@ p after.map { |row| row.map { |v| v.round(2) } }
 
 To impute missing values instead, do so before fitting.
 
-## Variable selection
+## Selecting variables
 
 Variable selection by permutation (Bleich et al. 2014) compares the inclusion proportions of the predictors, averaged over 10 models, with those of
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
@@ -823,15 +970,15 @@ prior of the model: the sparse prior, on by default since bartMachine 2.3.0, pil
 predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```ruby
-vs = BartMachine.select_variables(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 1 })
+vs = BartMachine.var_selection_by_permute(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 1 })
 by_share = ->(names) { names.sort_by { |name| -vs.inclusion_proportions[name] } }
-check(1872, names: by_share.call(vs.local))
-check(1882, names: by_share.call(vs.global_max))
-check(1888, names: by_share.call(vs.global_se))
+check(2037, names: by_share.call(vs.local))
+check(2047, names: by_share.call(vs.global_max))
+check(2053, names: by_share.call(vs.global_se))
 p by_share.call(vs.local)
 p by_share.call(vs.global_max)
 p by_share.call(vs.global_se)
-picture(vs.figure(num_plot: 30), "variable_selection", width: 1200, height: 900)
+picture(vs.figure(num_var_plot: 30), "variable_selection", width: 1200, height: 900)
 ```
 
 ```
@@ -857,7 +1004,12 @@ fell below the global cutoff more often. With small linear effects the global ru
 for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule; the gem does not have it, and it is more than a few lines, so it is left out.
+cross-validation, and here it chooses the local rule. The gem has it as `BartMachine.var_selection_by_permute_cv`, with R's results; it repeats the
+selection in every fold, so this page does not run it.
+
+# Priors and interactions
+
+This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
 
 ## Informed prior information on covariates
 
@@ -878,10 +1030,10 @@ y, x = train["y"], without(train, "y")
 ytest, xtest = test["y"], without(test, "y")
 def rmse(model, x, y) = BartMachine.regression_errors(y, model.predict(x, num_threads: THREADS))["rmse"]
 
-bart_machine = BartMachine.fit(x, y, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
-bart_machine_informed = BartMachine.fit(x, y, cov_prior_vec: prior, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
-check(2024, rmse: rmse(bart_machine, xtest, ytest))
-check(2033, rmse: rmse(bart_machine_informed, xtest, ytest))
+bart_machine = BartMachine.bart_machine(x, y, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
+bart_machine_informed = BartMachine.bart_machine(x, y, cov_prior_vec: prior, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
+check(2193, rmse: rmse(bart_machine, xtest, ytest))
+check(2202, rmse: rmse(bart_machine_informed, xtest, ytest))
 p rmse(bart_machine, xtest, ytest)
 p rmse(bart_machine_informed, xtest, ytest)
 ```
@@ -897,8 +1049,8 @@ the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from
 their prior means:
 
 ```ruby
-bart_machine_sparse = BartMachine.fit(x, y, sparse: true, seed: 1, num_chains: 4, num_threads: THREADS)
-check(2051, rmse: rmse(bart_machine_sparse, xtest, ytest))
+bart_machine_sparse = BartMachine.bart_machine(x, y, sparse: true, seed: 1, num_chains: 4, num_threads: THREADS)
+check(2220, rmse: rmse(bart_machine_sparse, xtest, ytest))
 p rmse(bart_machine_sparse, xtest, ytest)
 ```
 
@@ -909,7 +1061,7 @@ p rmse(bart_machine_sparse, xtest, ytest)
 The inclusion proportions of the sparse model show which predictors it uses:
 
 ```ruby
-p bart_machine_sparse.inclusion_proportions.sort_by.with_index { |(_, share), j| [-share, j] }.first(7).to_h.transform_values { |v| v.round(3) }
+p bart_machine_sparse.get_var_props_over_chain.sort_by.with_index { |(_, share), j| [-share, j] }.first(7).to_h.transform_values { |v| v.round(3) }
 ```
 
 ```
@@ -931,16 +1083,16 @@ interactions the model uses. On the Friedman function with 10 covariates (500 ob
 ```ruby
 train = read("friedman_interactions_train.csv")
 y, x = train["y"], without(train, "y")
-bart_machine = BartMachine.fit(x, y, seed: 1, num_chains: 4, num_threads: THREADS)
-interactions = BartMachine.interactions(x, y, num_replicates: 25, seed: 1, num_chains: 4, num_threads: THREADS)
-picture(interactions.figure(num_plot: 10), "interactions", width: 1200, height: 600)
+bart_machine = BartMachine.bart_machine(x, y, seed: 1, num_chains: 4, num_threads: THREADS)
+interactions = BartMachine.interaction_investigator(x, y, num_replicates: 25, seed: 1, num_chains: 4, num_threads: THREADS)
+picture(interactions.figure(num_var_plot: 10), "interactions", width: 1200, height: 600)
 ```
 
 ![Interactions](images/vignette_interactions.png)
 
 The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂).
-`BartMachine.interactions` is R's `interaction_investigator`; `interactions.mean` and `interactions.sd` have the numbers of the figure. Which of these
-interactions are *significant* is not addressed here.
+`BartMachine.interaction_investigator` is R's `interaction_investigator`; `interactions.mean` and `interactions.sd` have the numbers of the figure.
+Which of these interactions are *significant* is not addressed here.
 
 ## Interaction constraints
 
@@ -952,10 +1104,10 @@ with the default model on 1,000 test observations:
 ```ruby
 test = read("friedman_interactions_test.csv")
 ytest, xtest = test["y"], without(test, "y")
-bart_machine_constrained = BartMachine.fit(x, y, interaction_constraints: [%w[X1 X2], ["X3"], ["X4"], ["X5"]], seed: 1, num_chains: 4,
+bart_machine_constrained = BartMachine.bart_machine(x, y, interaction_constraints: [%w[X1 X2], ["X3"], ["X4"], ["X5"]], seed: 1, num_chains: 4,
                                                  num_threads: THREADS)
-check(2173, rmse: rmse(bart_machine, xtest, ytest))
-check(2184, rmse: rmse(bart_machine_constrained, xtest, ytest))
+check(2342, rmse: rmse(bart_machine, xtest, ytest))
+check(2353, rmse: rmse(bart_machine_constrained, xtest, ytest))
 p rmse(bart_machine, xtest, ytest)
 p rmse(bart_machine_constrained, xtest, ytest)
 ```
@@ -976,10 +1128,10 @@ linear effect (drawn by R with `set.seed(2)`):
 ```ruby
 train = read("heavy_tailed_train.csv")
 test = read("heavy_tailed_test.csv")
-bart_machine_default = BartMachine.fit(without(train, "y"), train["y"], seed: 2, num_chains: 4, num_threads: THREADS)
-bart_machine_grid = BartMachine.fit(without(train, "y"), train["y"], num_cuts: 100, seed: 2, num_chains: 4, num_threads: THREADS)
-check(2210, rmse: rmse(bart_machine_default, without(test, "y"), test["y"]))
-check(2226, rmse: rmse(bart_machine_grid, without(test, "y"), test["y"]))
+bart_machine_default = BartMachine.bart_machine(without(train, "y"), train["y"], seed: 2, num_chains: 4, num_threads: THREADS)
+bart_machine_grid = BartMachine.bart_machine(without(train, "y"), train["y"], num_cuts: 100, seed: 2, num_chains: 4, num_threads: THREADS)
+check(2379, rmse: rmse(bart_machine_default, without(test, "y"), test["y"]))
+check(2395, rmse: rmse(bart_machine_grid, without(test, "y"), test["y"]))
 p rmse(bart_machine_default, without(test, "y"), test["y"])
 p rmse(bart_machine_grid, without(test, "y"), test["y"])
 ```
@@ -992,27 +1144,29 @@ p rmse(bart_machine_grid, without(test, "y"), test["y"])
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
 
-## Additions to the sampler
+# Extensions of the model
 
-R's vignette goes on with the additions to the sampler of bartMachine 2.3.0: a linear part with random intercepts, censored responses, ordinal
-responses, heteroskedastic BART and Bayesian causal forests. The gem does not wrap them yet, so they are left out here.
+Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
+noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
+of R's vignette). The gem has them too: `BartMachine.bart_machine_extended` gives models with these additions, with R's numbers. Their examples are in
+R's vignette; here several models are averaged, as in R's last subsection.
 
 ## Averaging several models
 
 The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
 several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `BartMachine.fit_array` builds all 10 from the data and the options,
-the first being the model of `BartMachine.fit`, and `BartMachine.average_prediction` averages the predictions as R does:
+model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `BartMachine.bart_machine_arr` builds all 10 from the data and the
+options, the first being the model of `BartMachine.bart_machine`, and `BartMachine.predict_bart_machine_arr` averages the predictions as R does:
 
 ```ruby
 train = read("friedman_interactions_train.csv")
 y, x = train["y"], without(train, "y")
 test = read("friedman_interactions_test.csv")
 ytest, xtest = test["y"], without(test, "y")
-bart_machine_arr = BartMachine.fit_array(x, y, 10, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachineArr(bart_machine, R = 10)
-y_hat_arr = BartMachine.average_prediction(bart_machine_arr, xtest, num_threads: THREADS)
+bart_machine_arr = BartMachine.bart_machine_arr(x, y, 10, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachineArr(bart_machine, R = 10)
+y_hat_arr = BartMachine.predict_bart_machine_arr(bart_machine_arr, xtest, num_threads: THREADS)
 rmse_arr = Math.sqrt(mean(y_hat_arr.zip(ytest).map { |a, b| (a - b)**2 }))
-check(2613, rmse: rmse_arr)
+check(2747, rmse: rmse_arr)
 p rmse_arr
 ```
 
@@ -1022,24 +1176,28 @@ p rmse_arr
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
-## Saving models, and sharing them with other languages
+# Saving and reproducing
 
-A model is written to a file (`save`), or turned into bytes (`to_bytes`), in the engine's own format, which the packages for every language read
-alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not in the file,
-nor the names of the two classes of a classification model (give them to `load` as `classes:`).
+This section saves a model and reads it back, also in another language, and gets the same results again.
+
+## Model persistence across sessions and languages
+
+A model is written to a file (`bart_machine_save`), or turned into bytes (`to_bytes`), in the engine's own format, which the packages for every
+language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not
+in the file, nor the names of the two classes of a classification model (give them to `bart_machine_load` as `classes:`).
 
 `Marshal` works as well, and keeps the labels of the classes.
 
 ```ruby
-bart_machine = BartMachine.fit(x, y, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachine(X, y, seed = 1), on the Friedman data above
+bart_machine = BartMachine.bart_machine(x, y, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachine(X, y, seed = 1), on the Friedman data above
 path = File.join(Dir.mktmpdir, "bart_demo.bart")
-bart_machine.save(path)                # R's bart_machine_save(bart_machine, "bart_demo.bart")
-loaded = BartMachine.load(path)        # R's bart_machine_load("bart_demo.bart"), in this or any other language
+bart_machine.bart_machine_save(path)                # R's bart_machine_save(bart_machine, "bart_demo.bart")
+loaded = BartMachine.bart_machine_load(path)        # R's bart_machine_load("bart_demo.bart"), in this or any other language
 first4 = loaded.predict(rows(x, 0...4), num_threads: THREADS)
 size = File.size(path) / 1e6
 same = first4 == bart_machine.predict(rows(x, 0...4), num_threads: THREADS)
-check(2647, y_hat: first4)
-check(2724, size: size, same: same ? 1 : 0)
+check(2785, y_hat: first4)
+check(2862, size: size, same: same ? 1 : 0)
 p first4.map { |v| v.round(6) }
 p [size, same]
 ```
@@ -1051,9 +1209,9 @@ p [size, same]
 
 For the same data, options and seed every language writes the same bytes: the file is that of R, byte for byte, and its size is R's.
 
-The functions that need the training data, such as `BartMachine.cross_validate` and `BartMachine.permutation_test`, take it as an argument, so they
-work with a model that was loaded, given the data. A loaded model predicts and gives intervals, and has its draws of σ² and its trees; what it does
-not have is the record of its sampler (the burn-in and the acceptance of the proposals), which `BartMachine::Plots.convergence_diagnostics` needs.
+The functions that need the training data, such as `BartMachine.k_fold_cv` and `BartMachine.cov_importance_test`, take it as an argument, so they work
+with a model that was loaded, given the data. A loaded model predicts and gives intervals, and has its draws of σ² and its trees; what it does not
+have is the record of its sampler (the burn-in and the acceptance of the proposals), which `BartMachine::Plots.plot_convergence_diagnostics` needs.
 
 ## Reproducibility
 
@@ -1061,9 +1219,9 @@ The `seed:` makes a model reproducible. Each chain has its own stream of the xos
 from the seed, so that with `num_chains:` a seeded model is the same for any number of threads, and on every platform:
 
 ```ruby
-bm4 = BartMachine.fit(x, y, num_chains: 4, seed: 1, num_threads: 4)
-bm1 = BartMachine.fit(x, y, num_chains: 4, seed: 1, num_threads: 1)
-check(2808, same: bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1))
+bm4 = BartMachine.bart_machine(x, y, num_chains: 4, seed: 1, num_threads: 4)
+bm1 = BartMachine.bart_machine(x, y, num_chains: 4, seed: 1, num_threads: 1)
+check(2946, same: bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1))
 p bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1)
 ```
 
@@ -1071,9 +1229,10 @@ p bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1)
 true
 ```
 
-The seed also decides every random step of the functions that use it: the folds of `BartMachine.cross_validate`, the permutations of
-`BartMachine.permutation_test` and `BartMachine.select_variables`, and the models of `BartMachine.var_importance` and `BartMachine.interactions`.
-Calling one of them twice gives the same result; to see how much a result varies, use another seed. Without a seed, models differ from run to run.
+The seed also decides every random step of the functions that use it: the folds of `BartMachine.k_fold_cv`, the permutations of
+`BartMachine.cov_importance_test` and `BartMachine.var_selection_by_permute`, and the models of `BartMachine.investigate_var_importance` and
+`BartMachine.interaction_investigator`. Calling one of them twice gives the same result; to see how much a result varies, use another seed. Without a
+seed, models differ from run to run.
 
 # Features for classification
 
@@ -1116,18 +1275,18 @@ of every chain; the models of the folds have four chains here:
 ```ruby
 def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1, **options)
   points = k_cvs.product(num_trees_cvs).map { |k, m| { num_trees: m, k: k } }
-  cv = BartMachine.cross_validate(x, y, points, num_folds: 5, seed: seed, num_chains: 4, num_threads: THREADS, **options)
+  cv = BartMachine.k_fold_cv(x, y, points, k_folds: 5, seed: seed, num_chains: 4, num_threads: THREADS, **options)
   target = y.map { |v| v == options[:positive_class] ? 1.0 : 0.0 }
   brier = points.each_index.map { |j| BartMachine.classification_errors(target, cv.predictions.map { |row| row[j] })["brier_score"] }
   best = brier.each_index.min_by { |j| [brier[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: brier[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
-  [BartMachine.fit(x, y, seed: seed, num_threads: 4, **points[best], **options), points[best], cv_stats]
+  [BartMachine.bart_machine(x, y, seed: seed, num_threads: 4, **points[best], **options), points[best], cv_stats]
 end
 ```
 
 ```ruby
 bart_machine_cv, best, cv_stats = cv_model_classification(x, y, positive_class: "No")
-check(2861, k: best[:k], num_trees: best[:num_trees])
+check(2998, k: best[:k], num_trees: best[:num_trees])
 p best
 ```
 
@@ -1158,7 +1317,7 @@ end
 ```
 
 ```ruby
-summary(bart_machine_cv, 2872) # R's print(bart_machine_cv): its confusion matrix in the training data
+summary(bart_machine_cv, 3009) # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
 ```
@@ -1182,7 +1341,7 @@ use errors        0.154         0.165        0.157
 The out-of-fold Brier score of each grid point, from the lowest:
 
 ```ruby
-check(2899, table: cv_stats.map { |s| [s[:k], s[:num_trees], s[:oos_error]] })
+check(3036, table: cv_stats.map { |s| [s[:k], s[:num_trees], s[:oos_error]] })
 cv_stats.each { |s| puts format("k %3.1f  num_trees %3d  oos_error %.4f", s[:k], s[:num_trees], s[:oos_error]) }
 ```
 
@@ -1197,11 +1356,11 @@ A response of the numbers 0 and 1 is a regression unless `classification: true` 
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
-threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `prob_rule:` of `predict_class`:
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `prob_rule_class:` of `predict_class`:
 
 ```ruby
-bart_machine_07 = BartMachine.fit(x, y, positive_class: "No", seed: 1, num_threads: 4)
-summary(bart_machine_07, 2939, prob_rule: 0.7)
+bart_machine_07 = BartMachine.bart_machine(x, y, positive_class: "No", seed: 1, num_threads: 4)
+summary(bart_machine_07, 3076, prob_rule_class: 0.7)
 ```
 
 ```
@@ -1226,14 +1385,14 @@ This lowers the error for "Yes" to 11%, at the expense of more errors for "No". 
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
 ```ruby
-cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 4, positive_class: "No", num_threads: THREADS)
+cv = BartMachine.k_fold_cv(x, y, k_folds: 10, seed: 1, num_chains: 4, positive_class: "No", num_threads: THREADS)
 p_no = cv.predictions.map(&:first)
 oos = BartMachine.classification_errors(y.map { |v| v == "No" }, p_no) # the counts, Brier score and log loss, by the engine as R's
 table = confusion_matrix(oos["counts"])
 show_table(table)
 brier, log_loss = oos.values_at("brier_score", "log_loss")
-check(2969, table: table.map { |row| row.map { |v| v.round(3) } })
-check(2979, brier_score: brier, log_loss: log_loss)
+check(3106, table: table.map { |row| row.map { |v| v.round(3) } })
+check(3116, brier_score: brier, log_loss: log_loss)
 p({ brier_score: brier.round(7), log_loss: log_loss.round(7) })
 ```
 
@@ -1251,8 +1410,8 @@ Probabilities of "No" and class labels:
 first2 = rows(x, 0...2)
 prob = bart_machine_cv.predict(first2, num_threads: THREADS)
 labels = bart_machine_cv.predict_class(first2, num_threads: THREADS)
-check(3000, prob: prob)
-check(3006, labels: labels)
+check(3137, prob: prob)
+check(3143, labels: labels)
 p prob.map { |v| v.round(3) }
 p labels
 ```
@@ -1266,8 +1425,8 @@ In the permutation tests of *Does a variable matter?*, the share of misclassifie
 of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
 ```ruby
-age_test = BartMachine.permutation_test(x, y, "age", positive_class: "No", **best, seed: 1, num_chains: 4, num_threads: THREADS)
-check(3029, pval: age_test.p_value)
+age_test = BartMachine.cov_importance_test(x, y, "age", positive_class: "No", **best, seed: 1, num_chains: 4, num_threads: THREADS)
+check(3166, pval: age_test.p_value)
 p age_test.p_value.round(3)
 picture(age_test.figure(title: "age"), "permutation_test_age", width: 700, height: 500)
 ```
@@ -1286,7 +1445,7 @@ glucose roughly linearly:
 
 ```ruby
 values = BartMachine::Plots::PD_QUANTILES.map { |p| quantile(x["glu"], p) }.uniq
-picture(BartMachine::Plots.partial_dependence(bart_machine_cv, x, "glu", values, num_threads: THREADS), "pd_glu", width: 700, height: 500)
+picture(bart_machine_cv.pd_plot(x, "glu", values, num_threads: THREADS).figure, "pd_glu", width: 700, height: 500)
 ```
 
 ![Partial dependence on glu](images/vignette_pd_glu.png)
@@ -1294,8 +1453,8 @@ picture(BartMachine::Plots.partial_dependence(bart_machine_cv, x, "glu", values,
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
 ```ruby
-ci = bart_machine_cv.credible_intervals(first2, num_threads: THREADS)
-check(3077, ci: ci)
+ci = bart_machine_cv.calc_credible_intervals(first2, num_threads: THREADS)
+check(3214, ci: ci)
 p ci.map { |row| row.map { |v| v.round(3) } }
 ```
 
@@ -1303,17 +1462,26 @@ p ci.map { |row| row.map { |v| v.round(3) } }
 [[0.106, 0.697], [0.698, 0.99]]
 ```
 
-`posterior` returns the draws of the probabilities.
+`bart_machine_get_posterior` returns the draws of the probabilities.
+
+## More than two classes
 
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the gem has multiclass
-classification (`BartMachine.fit` with a response of three or more classes, `BartMachine.fit_multiclass`), but this example is left out.
+classification (`BartMachine.bart_machine` with a response of three or more classes, `BartMachine.bart_machine_multiclass`), but this example is left
+out.
+
+## Ordinal responses
+
+R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
+are drawn with the trees. The gem fits it by `BartMachine.bart_machine_ordinal`; for the example see R's vignette.
 
 # Models built on the fits
 
 bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
-and responses with many zeros. In Ruby they are `BartMachine.fit_causal`, `fit_survival`, `fit_competing_risks`, `fit_recurrent` and `fit_hurdle`.
-Each takes the covariates as a Hash of columns, its responses and the options of `BartMachine.fit` that set the prior and the chains (`num_trees:`,
-`num_samples:`, `seed:`, ...), with the same defaults; their results are Hashes of Arrays under R's names (a matrix is an Array of rows).
+and responses with many zeros. In Ruby they are `BartMachine.bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`,
+`bart_machine_recurrent` and `bart_machine_hurdle`. Each takes the covariates as a Hash of columns, its responses and the options of
+`BartMachine.bart_machine` that set the prior and the chains (`num_trees:`, `num_samples:`, `seed:`, ...), with the same defaults; their results are
+Hashes of Arrays under R's names (a matrix is an Array of rows).
 
 ## Causal effects
 
@@ -1331,14 +1499,14 @@ propensity score is far from those of the other group are flagged (the rule "sd"
 
 ```ruby
 causal_data = read("causal.csv")
-causal = BartMachine.fit_causal(causal_data.slice("x1", "x2"), causal_data["z"], causal_data["y"], seed: 1, num_chains: 4,
+causal = BartMachine.bart_machine_causal(causal_data.slice("x1", "x2"), causal_data["z"], causal_data["y"], seed: 1, num_chains: 4,
                                 num_threads: THREADS)
-s = causal.summary
+s = causal.summary_values
 puts "n = #{s["num_units"][0].to_i} (#{s["num_treated"][0].to_i} treated), propensity score as covariate: estimated"
 puts "overlap rule \"sd\" flags #{s["num_flagged"][0].to_i} units"
 e = causal.estimates
 estimates = e["estimand"].each_index.map { |i| %w[estimate sd lower upper n].map { |k| e[k][i] } }
-check(3258, estimates: estimates.flatten, treated: s["num_treated"], flagged: s["num_flagged"])
+check(3439, estimates: estimates.flatten, treated: s["num_treated"], flagged: s["num_flagged"])
 puts format("%-8s %8s %8s %8s %8s %4s", "estimand", "estimate", "sd", "lower", "upper", "n")
 e["estimand"].each_with_index { |name, i| puts format("%-8s %8.3f %8.4f %8.3f %8.3f %4d", name, *estimates[i]) }
 ```
@@ -1356,7 +1524,7 @@ The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy(
 table:
 
 ```ruby
-check(3291, tidy: estimates.flatten)
+check(3472, tidy: estimates.flatten)
 puts format("%-4s %10s %10s %10s %10s %4s", "term", "estimate", "std.error", "conf.low", "conf.high", "n")
 e["estimand"].each_with_index { |name, i| puts format("%-4s %10.7g %10.7g %10.7g %10.7g %4d", name, *estimates[i]) }
 ```
@@ -1373,6 +1541,12 @@ ATC    1.265386  0.1114281   1.050448   1.477195  237
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`overlap_rule: "sd"` or `"chisq"`), and are left out of
 the averages with `exclude_flagged: true`.
+
+## Bayesian causal forests
+
+R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
+part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The gem
+fits it by `BartMachine.bart_machine_bcf`, with R's draws; for the example see R's vignette.
 
 ## Survival times
 
@@ -1402,13 +1576,13 @@ lung = rows(lung, lung["time"].each_index.select { |i| lung.values.all? { |colum
 
 ```ruby
 x = lung.slice("age", "sex", "ph.ecog")
-surv = BartMachine.fit_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_chains: 4,
+surv = BartMachine.bart_machine_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_chains: 4,
                                 num_threads: THREADS)
 new = { "age" => [62, 62], "sex" => [1, 2], "ph.ecog" => [1, 1] }
-curves = surv.predict(new, horizon: 365, num_threads: THREADS)
+curves = surv.predict(new, rmst_horizon: 365, num_threads: THREADS)
 times = curves["times"].first(6)
 survival = [0, 1].map { |row| curves["survival_mean"].first(6).map { |time_row| time_row[row] } }
-check(3339, times: times, survival: survival.flatten)
+check(3563, times: times, survival: survival.flatten)
 puts times.map { |t| format("%7g", t) }.join
 survival.each { |row| puts row.map { |v| format("%7.3f", v) }.join }
 ```
@@ -1424,7 +1598,7 @@ grid:
 
 ```ruby
 median = [0, 1].map { |i| %w[median_estimate median_lower median_upper].map { |k| curves[k][i] } }
-check(3354, median: median.flatten)
+check(3578, median: median.flatten)
 median.each { |row| p row }
 ```
 
@@ -1437,7 +1611,7 @@ The restricted mean survival time up to 365 days, the expected days alive in the
 
 ```ruby
 rmst = [0, 1].map { |i| %w[rmst_mean rmst_sd rmst_lower rmst_upper].map { |k| curves[k][i] } }
-check(3362, rmst: rmst.flatten)
+check(3586, rmst: rmst.flatten)
 rmst.each { |row| p row.map { |v| v.round(1) } }
 ```
 
@@ -1450,9 +1624,9 @@ The hazard ratio of women to men compares the average hazard over all patients a
 and over the whole grid (the last row):
 
 ```ruby
-hr = surv.hazard_ratio(x.merge("sex" => [2] * x["sex"].size), x.merge("sex" => [1] * x["sex"].size), num_threads: THREADS)
+hr = surv.bart_machine_hazard_ratio(x.merge("sex" => [2] * x["sex"].size), x.merge("sex" => [1] * x["sex"].size), num_threads: THREADS)
 average = %w[mean median lower upper].map { |k| hr[k].last }
-check(3381, average: average)
+check(3605, average: average)
 p average
 ```
 
@@ -1462,7 +1636,12 @@ p average
 
 Women die at about two thirds of the rate of men.
 
-## Competing risks
+## Competing risks and recurrent events
+
+Two models for events beyond a single survival time: events of several types, the first of which ends the time at risk, and events that can happen
+again.
+
+### Competing risks
 
 The model of competing risks is that of Sparapani et al. (2020). Its likelihood is a product over the forests of the causes, so their posteriors are
 independent and their draws can be paired.
@@ -1473,12 +1652,12 @@ cause follows. 400 subjects with two causes whose hazards grow with x₁ and x�
 
 ```ruby
 risks_data = read("competing_risks.csv")
-risks = BartMachine.fit_competing_risks(risks_data.slice("x1", "x2"), risks_data["time"], risks_data["cause"].map(&:to_i), num_time_points: 15,
+risks = BartMachine.bart_machine_competing_risks(risks_data.slice("x1", "x2"), risks_data["time"], risks_data["cause"].map(&:to_i), num_time_points: 15,
                                         seed: 1, num_chains: 4, num_threads: THREADS)
 pred = risks.predict({ "x1" => [0.9, 0.1], "x2" => [0.1, 0.9] }, num_threads: THREADS)
 at = [4, 9, 14]
 incidence = (0...2).map { |c| (0...2).map { |row| at.map { |j| pred["incidence_mean"][j][(2 * c) + row] } } }
-check(3403, times: at.map { |j| pred["times"][j] }, event_1: incidence[0].flatten, event_2: incidence[1].flatten)
+check(3627, times: at.map { |j| pred["times"][j] }, event_1: incidence[0].flatten, event_2: incidence[1].flatten)
 incidence.each_with_index do |table, c|
   puts "event_#{c + 1}", at.map { |j| format("%11.7g", pred["times"][j]) }.join
   table.each { |row| puts row.map { |v| format("%11.3f", v) }.join }
@@ -1496,7 +1675,7 @@ event_2
       0.267      0.531      0.700
 ```
 
-## Recurrent events
+### Recurrent events
 
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
@@ -1511,12 +1690,12 @@ subjects = read("recurrent.csv")
 events = read("recurrent_events.csv")
 event_times = Array.new(subjects["x"].size) { [] }
 events["subject"].zip(events["time"]).each { |i, t| event_times[i.to_i - 1] << t.to_f }
-recurrent = BartMachine.fit_recurrent(subjects.slice("x"), event_times, subjects["end_time"], seed: 1, num_chains: 4, num_threads: THREADS)
+recurrent = BartMachine.bart_machine_recurrent(subjects.slice("x"), event_times, subjects["end_time"], seed: 1, num_chains: 4, num_threads: THREADS)
 expected = recurrent.predict(subjects.slice("x"), event_times, subjects["end_time"], num_threads: THREADS)
 table = (0...3).map do |i|
   [subjects["x"][i], subjects["end_time"][i], event_times[i].size, *%w[expected_mean expected_sd expected_lower expected_upper].map { |k| expected[k][i] }]
 end
-check(3440, table: table.flatten)
+check(3664, table: table.flatten)
 table.each { |row| p row.map { |v| v.round(3) } }
 ```
 
@@ -1538,11 +1717,11 @@ zero with probability 1 - p(x) and log-normal otherwise.
 
 ```ruby
 hurdle_data = read("hurdle.csv")
-hurdle = BartMachine.fit_hurdle(hurdle_data.slice("x1", "x2"), hurdle_data["y"], seed: 1, num_chains: 4, num_threads: THREADS)
+hurdle = BartMachine.bart_machine_hurdle(hurdle_data.slice("x1", "x2"), hurdle_data["y"], seed: 1, num_chains: 4, num_threads: THREADS)
 h = hurdle.predict({ "x1" => [0.1, 0.9], "x2" => [0.5, 0.5] }, num_threads: THREADS)
 names = %w[mean lower upper pi_lower pi_upper prob_zero positive_mean]
 summary = [0, 1].map { |i| names.map { |k| h[k][i] } }
-check(3474, summary: summary.flatten)
+check(3698, summary: summary.flatten)
 puts %w[y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean].join(" ")
 summary.each { |row| puts row.map { |v| format("%.3f", v) }.join(" ") }
 puts "y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both " \
@@ -1573,14 +1752,14 @@ of which a quarter miss x₂ (drawn by R with `set.seed(5)`); with the treatment
 
 ```ruby
 options_data = read("wrapper_options.csv")
-causal = BartMachine.fit_causal(options_data.slice("x1", "x2"), options_data["z"], options_data["y"], seed: 1, num_chains: 4, num_threads: THREADS,
+causal = BartMachine.bart_machine_causal(options_data.slice("x1", "x2"), options_data["z"], options_data["y"], seed: 1, num_chains: 4, num_threads: THREADS,
                                 use_missing_data: true, interaction_constraints: [%w[x1 x2 propensity_score], %w[treatment]])
 e = causal.estimates
 estimates = e["estimand"].each_index.map { |i| %w[estimate sd lower upper n].map { |k| e[k][i] } }
-check(3517, estimates: estimates.flatten)
+check(3741, estimates: estimates.flatten)
 e["estimand"].each_with_index { |name, i| puts format("%-4s %10.7g %10.7g %10.7g %10.7g %4d", name, *estimates[i]) }
 cate = causal.fit_results["cate_mean"]
-check(3535, range: cate.minmax)
+check(3759, range: cate.minmax)
 p cate.minmax
 ```
 
@@ -1593,12 +1772,19 @@ ATC    1.476154  0.1073488   1.269804   1.679612  253
 
 The individual effects are all the same (the last line, their smallest and largest).
 
-## Interoperability with other languages
+# Calibration and other packages
 
-R's vignette goes on to move the model saved above between languages: R saves it and writes the first four rows of its data to `x_new.csv` with
-`write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which differ a little from those
-above because the rows were rounded. Here the rows are written as `write.csv` writes them, and read back:
+R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of
+bartMachine and of those packages. The study, which needs R and those packages, is in the repository's `calibration-report.md`.
 
+# Interoperability
+
+## Other languages
+
+R's vignette moves the model of *Model persistence across sessions and languages* between languages: R saves it and writes the first four rows of its
+data to `x_new.csv` with `write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which
+differ a little from those of the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and read
+back:
 ```ruby
 friedman = without(read("friedman_interactions_train.csv"), "y")
 csv = File.join(Dir.mktmpdir, "x_new.csv")
@@ -1607,10 +1793,10 @@ CSV.open(csv, "w") do |out|
   out << friedman.keys
   4.times { |i| out << friedman.values.map { |column| format("%.15g", column[i]) } }
 end
-model = BartMachine.load(path) # the file of bart_machine_save, from R or any other language
+model = BartMachine.bart_machine_load(path) # the file of bart_machine_save, from R or any other language
 x_new = CSV.read(csv, headers: true).then { |t| t.headers.to_h { |name| [name, t[name].map { |v| Float(v) }] } }
 y_new = model.predict(x_new, num_threads: THREADS)
-check(3704, y_hat: y_new)
+check(4437, y_hat: y_new)
 p y_new.map { |v| v.round(6) }
 ```
 
@@ -1621,11 +1807,17 @@ p y_new.map { |v| v.round(6) }
 # Discussion
 
 The gem brings the engine of the R package to Ruby, with the same models, the same numbers and the same files. What R adds on top of the engine is
-mostly a few lines of Ruby, as this page shows; what the gem does not have yet are the searches for hyperparameters, the cross-validated choice of a
-variable selection rule, the posterior weights of the sparse prior, the tests of constant variance and of independence of R's
-`check_assumption_homoskedasticity` and `check_assumption_independence`, a Shapiro-Wilk test with more than the 3 decimals of the QQ-plot's title, and
-the additions to the sampler of R's version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian
-causal forests).
+mostly a few lines of Ruby, as this page shows. Every function of R's package has a counterpart in the gem, under R's name in the style of Ruby;
+`bindings/LANGUAGES.md` in the repository lists them, and the few things that only R has, such as drawing every tree to a file and the plots of
+`check_assumption_independence`.
+
+## Future work
+
+R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
+the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
+2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple. The labels of a model of two classes will also be
+stored in the model file.
 
 # Sampling to Modify Tree Structure
 
