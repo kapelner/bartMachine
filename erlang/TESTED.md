@@ -1,5 +1,11 @@
 # What was run
 
+## Models of the logarithm of the response, 2026-12-23
+
+`scripts/dev/run test-lang erlang` (a copy of the tree of branch `log-response`): **all 90 tests passed**, and the recipes ran. New in `bartmachine_extended_tests`:
+the files (kind 36), numbers and texts of `of_log` and `of_log_mixed` of `bindings/reference/extended` with `==`, `of_log_cv.txt` (cross-validation and the
+cross-validated fit), and what is refused.
+
 ## R's names, 2026-12-23
 
 After the functions and options took R's names, `scripts/dev/run test-lang erlang` (a copy of the tree of branch `lang-parity` at 34c6529 with uncommitted changes,

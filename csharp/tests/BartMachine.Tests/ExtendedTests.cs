@@ -45,7 +45,8 @@ public class ExtendedTests
     internal static ExtendedModel Fit(string name, int threads, IProgress<double>? progress = null, bool verbose = false)
     {
         string[] levels = Y.Select(v => v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high").ToArray();
-        ExtendedModel Of(Response response, ExtendedOptions e) => Bart.BartMachineExtended(All(), response, Options, e, threads, progress, verbose: verbose);
+        ExtendedModel Of(Response response, ExtendedOptions e, ResponseTransform transform = ResponseTransform.None) =>
+            Bart.BartMachineExtended(All(), response, Options with { ResponseTransform = transform }, e, threads, progress, verbose: verbose);
         ExtendedModel Ordinal(ExtendedOptions e) => Bart.BartMachineOrdinal(All(), levels, Labels, Options, e, threads, progress, verbose: verbose);
         return name switch
         {
@@ -56,6 +57,8 @@ public class ExtendedTests
             "ordinal" => Ordinal(new() { LinearCovariates = ["x2"] }),
             "ordinal_cloglog" => Ordinal(new() { OrdinalLink = OrdinalLink.Cloglog }),
             "heteroskedastic" => Of(Y, new() { Heteroskedastic = true, NumVarianceTrees = 5 }),
+            "of_log" => Of(Numbers("time"), new(), ResponseTransform.Log),
+            "of_log_mixed" => Of(Numbers("time"), new() { LinearCovariates = ["x2"], RandomIntercepts = "g", Heteroskedastic = true, NumVarianceTrees = 5 }, ResponseTransform.Log),
             _ => throw new ArgumentException(name),
         };
     }
@@ -68,6 +71,8 @@ public class ExtendedTests
     [InlineData("ordinal", ModelKind.Ordinal)]
     [InlineData("ordinal_cloglog", ModelKind.Ordinal)]
     [InlineData("heteroskedastic", ModelKind.Heteroskedastic)]
+    [InlineData("of_log", ModelKind.LogResponse)]
+    [InlineData("of_log_mixed", ModelKind.LogResponse)]
     public void TheExtendedModelsAreRs(string name, ModelKind kind)
     {
         var want = NodesTests.NumbersOf(Path.Combine(Folder, name + ".txt"));
@@ -79,7 +84,7 @@ public class ExtendedTests
             Assert.NotEmpty(shares.All);
             Assert.All(shares.All, s => Assert.InRange(s, 0, 1));
         }
-        bool mixed = name.StartsWith("mixed", StringComparison.Ordinal);
+        bool mixed = name.Contains("mixed", StringComparison.Ordinal);
         BartData at = Table([0, 1, 2, 3, 4, 5, 6, 7, 8, 0], mixed ? "d" : null);
         using ExtendedModel fitted = Fit(name, 2), loaded = Assert.IsType<ExtendedModel>(Bart.FromBytes(file));
         foreach (ExtendedModel m in new[] { fitted, loaded })
@@ -87,7 +92,8 @@ public class ExtendedTests
             Assert.Equal(file, m.ToBytes());
             Assert.Equal((kind, 100, name == "mixed_class"), (m.Kind, m.NumDraws, m.IsClassification));
             Assert.Equal(name is "censored" or "interval", m.IsCensored);
-            Assert.Equal(name == "heteroskedastic", m.IsHeteroskedastic);
+            Assert.Equal(name is "heteroskedastic" or "of_log_mixed", m.IsHeteroskedastic);
+            Assert.Equal(kind == ModelKind.LogResponse, m.IsLogResponse);
             Assert.Equal(kind == ModelKind.Ordinal ? Labels : m.IsClassification ? ["1", "0"] : [], m.Labels);
             Assert.Equal(mixed ? "g" : null, m.RandomIntercepts);
             Assert.Equal(mixed ? ["a", "b", "c"] : [], m.Groups);
@@ -150,11 +156,57 @@ public class ExtendedTests
             Assert.True(trees.GetVarCountsOverChain().Cast<int>().Sum() > 0);
         }
         double[] inSample = fitted.FitResults().Vector("in_sample_mean"), again = fitted.Predict(All(), numThreads: 2).Vector("mean");
-        Assert.All(inSample.Zip(again), p => Assert.Equal(p.First, p.Second, 1e-11));
+        if (kind == ModelKind.LogResponse) // that of the fit is on the scale of log(y), and the mean of y is above exp() of it
+        {
+            Assert.All(inSample.Zip(again), p => Assert.True(p.Second > Math.Exp(p.First)));
+        }
+        else
+        {
+            Assert.All(inSample.Zip(again), p => Assert.Equal(p.First, p.Second, 1e-11));
+        }
         Assert.Empty(loaded.FitResults());
         Assert.Contains("    extra", StudiesTests.Printed(() => fitted.Predict(Extra(), verbose: true)).Error);
         Assert.Equal(("", ""), StudiesTests.Printed(() => fitted.Predict(Extra())));
         Assert.Equal(("", ""), StudiesTests.Printed(() => fitted.Predict(All(), verbose: true)));
+    }
+
+    [Fact]
+    public void TheCrossValidationOfALogResponseIsRs()
+    {
+        var want = NodesTests.NumbersOf(Path.Combine(Folder, "of_log_cv.txt"));
+        double[] time = Numbers("time");
+        int[] folds = Enumerable.Range(0, N).Select(i => i % 3).ToArray();
+        Assert.Equal(ResponseTransform.None, Options.ResponseTransform);
+        BartOptions options = Options with { ResponseTransform = ResponseTransform.Log };
+        foreach (int threads in new[] { 1, 3 })
+        {
+            CrossValidation cv = Bart.KFoldCv(All(), time, options, new Grid(), folds, threads);
+            Assert.Equal(want["cv.y_hat"], Flat(cv.Predictions));
+            Assert.Equal(want["cv.L1_err"], cv.L1Err);
+            Assert.Equal(want["cv.L2_err"], cv.L2Err);
+            Assert.Equal(want["cv.rmse"], cv.Rmse);
+            Assert.Equal(want["cv.PseudoRsq"], cv.PseudoRsq);
+        }
+        var grid = new CvOptions { NumTreesCvs = [5, 10], KCvs = [2, 3], NuQCvs = [(3, 0.9)], FoldsVec = folds };
+        using CvFit<ExtendedModel> tuned = Bart.BartMachineExtendedCV(All(), time, options, grid, 2);
+        Assert.Equal(want["tuned.stats"], new[] { "k", "nu", "q", "num_trees", "oos_error", "alpha" }.SelectMany(tuned.CvStats.Vector));
+        Assert.Equal(want["tuned.mean"], tuned.Model.Predict(Table(Enumerable.Range(0, 9).ToArray())).Vector("mean"));
+        Assert.True(tuned.Model.IsLogResponse);
+        Assert.Equal(folds, tuned.Folds);
+    }
+
+    [Fact]
+    public void WhatALogResponseCannotDo()
+    {
+        BartOptions options = Options with { ResponseTransform = ResponseTransform.Log };
+        double[] time = Numbers("time");
+        Refused("needs y > 0", () => Bart.BartMachineExtended(All(), time.Select((v, i) => i == 0 ? 0 : v).ToArray(), options, new()));
+        Refused("for regression", () => Bart.BartMachineExtended(All(), Response.Classes(Columns["event"]), options, new()));
+        Refused("does not support censored", () => Bart.BartMachineExtended(All(), time, options, new() { Censored = new bool[N] }));
+        Refused("bart_machine_extended", () => Bart.BartMachine(All(), time, options));
+        Refused("bart_machine_extended", () => Bart.BartMachineCV(All(), time, options));
+        Refused("response_transform", () => Bart.BartMachineExtendedCV(All(), time, Options));
+        Refused("response_transform", () => Bart.BartMachineExtended(All(), time, Options with { ResponseTransform = (ResponseTransform)7 }, new()));
     }
 
     [Theory]

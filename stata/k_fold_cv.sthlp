@@ -49,6 +49,9 @@ Fits the model for every combination of the values in the grids, in every fold, 
 Without a grid the model's own options are cross-validated. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used.
 
 {pstd}
+After a model with {opt response_transform(log)}, or with this option, the predictions and errors are on the scale of the response.
+
+{pstd}
 With {opt nu_q_cvs()}, the points are every combination of {opt alpha_cvs()}, {opt k_cvs()}, the pairs of {opt nu_q_cvs()} and {opt num_trees_cvs()}, the
 last varying fastest, the order of R's {cmd:bartMachineCV}, whose default grid for a regression is
 {cmd:k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200)}. For a regression, points that differ only in nu and q share one model per fold,

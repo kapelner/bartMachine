@@ -19,6 +19,12 @@ final class ExtendedTests: XCTestCase {
         return o
     }
 
+    private var logOptions: BartOptions {
+        var o = options
+        o.responseTransform = .log
+        return o
+    }
+
     private func numbers(_ name: String) -> [Double] { r.numbers(name, 0..<r.rows) }
 
     /// The rows given; the last one in the group given, if any, which the training data may not have.
@@ -64,6 +70,9 @@ final class ExtendedTests: XCTestCase {
         func of(_ response: Response, _ change: (inout ExtendedOptions) -> Void) throws -> ExtendedModel {
             try Bart.bartMachineExtended(try all(), response, options: options, extendedOptions: extendedOptions(change), run: run)
         }
+        func ofLog(_ change: (inout ExtendedOptions) -> Void) throws -> ExtendedModel {
+            try Bart.bartMachineExtended(try all(), .numeric(numbers("time")), options: logOptions, extendedOptions: extendedOptions(change), run: run)
+        }
         func ordinal(_ change: (inout ExtendedOptions) -> Void) throws -> ExtendedModel {
             let levels = y.map { $0 <= 0.8 ? "low" : $0 <= 1.6 ? "mid" : "high" }
             return try Bart.bartMachineOrdinal(try all(), levels, labels: Self.labels, options: options, extendedOptions: extendedOptions(change), run: run)
@@ -75,6 +84,9 @@ final class ExtendedTests: XCTestCase {
         case "interval":
             let upper = y.enumerated().map { i, v in v + (i % 3 == 0 ? 0.5 : 0) }
             return try of(.numeric(y)) { ($0.linearCovariates, $0.yUpper) = (["x2"], upper) }
+        case "of_log": return try ofLog { _ in }
+        case "of_log_mixed":
+            return try ofLog { ($0.linearCovariates, $0.randomIntercepts, $0.heteroskedastic, $0.numVarianceTrees) = (["x2"], "g", true, 5) }
         case "ordinal": return try ordinal { $0.linearCovariates = ["x2"] }
         case "ordinal_cloglog": return try ordinal { $0.ordinalLink = .cloglog }
         default: return try of(.numeric(y)) { ($0.heteroskedastic, $0.numVarianceTrees) = (true, 5) }
@@ -84,7 +96,7 @@ final class ExtendedTests: XCTestCase {
     func testTheExtendedModelsAreRs() throws {
         let kinds: [(String, ModelKind)] = [
             ("mixed", .randomIntercepts), ("mixed_class", .randomIntercepts), ("censored", .censored), ("interval", .linearPart), ("ordinal", .ordinal),
-            ("ordinal_cloglog", .ordinal), ("heteroskedastic", .heteroskedastic),
+            ("ordinal_cloglog", .ordinal), ("heteroskedastic", .heteroskedastic), ("of_log", .logResponse), ("of_log_mixed", .logResponse),
         ]
         for (name, kind) in kinds {
             let want = try numbersOf(Self.folder.appendingPathComponent("\(name).txt"))
@@ -93,7 +105,7 @@ final class ExtendedTests: XCTestCase {
             let one = try fit(name, RunOptions(threads: 1, progress: { shares.append($0); return true }))
             XCTAssertEqual(try one.serialized(), file, name)
             XCTAssertTrue(!shares.isEmpty && shares.allSatisfy { (0...1).contains($0) })
-            let mixed = name.hasPrefix("mixed")
+            let mixed = name.contains("mixed")
             let at = try table([0, 1, 2, 3, 4, 5, 6, 7, 8, 0], lastGroup: mixed ? "d" : nil)
             let fitted = try fit(name, two)
             guard case .extended(let loaded) = try Bart.bartMachineLoad(serialized: file) else { return XCTFail("not an extended model") }
@@ -103,7 +115,8 @@ final class ExtendedTests: XCTestCase {
                 XCTAssertEqual(m.numDraws, 100)
                 XCTAssertEqual(m.isClassification, name == "mixed_class")
                 XCTAssertEqual(m.isCensored, name == "censored" || name == "interval")
-                XCTAssertEqual(m.isHeteroskedastic, name == "heteroskedastic")
+                XCTAssertEqual(m.isHeteroskedastic, name == "heteroskedastic" || name == "of_log_mixed")
+                XCTAssertEqual(m.isLogResponse, kind == .logResponse)
                 XCTAssertEqual(m.labels, kind == .ordinal ? Self.labels : m.isClassification ? ["1", "0"] : [])
                 XCTAssertEqual(m.randomIntercepts, mixed ? "g" : nil)
                 XCTAssertEqual(m.groups, mixed ? ["a", "b", "c"] : [])
@@ -152,13 +165,48 @@ final class ExtendedTests: XCTestCase {
             }
             let inSample = try fitted.fitResults().vector("in_sample_mean"), again = try fitted.predict(try all()).vector("mean")
             XCTAssertEqual(inSample.count, r.rows)
-            XCTAssertTrue(zip(inSample, again).allSatisfy { abs($0 - $1) < 1e-11 })
+            if !fitted.isLogResponse { // there the fitted values are on the logarithmic scale
+                XCTAssertTrue(zip(inSample, again).allSatisfy { abs($0 - $1) < 1e-11 })
+            }
             XCTAssertTrue(try loaded.fitResults().isEmpty)
             let more = try extra(), every = try all()
             XCTAssertTrue(try StudiesTests.printed { _ = try fitted.predict(more, verbose: true) }.error.contains("    extra"))
             XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(more) }.error, "")
             XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(every, verbose: true) }.error, "")
         }
+    }
+
+    func testModelsOfTheLogarithmOfTheResponse() throws {
+        XCTAssertEqual(BartOptions().responseTransform, .none)
+        let want = try numbersOf(Self.folder.appendingPathComponent("of_log_cv.txt"))
+        let every = try all(), time = numbers("time"), folds = (0..<r.rows).map { $0 % 3 }
+        for threads in [1, 3] {
+            let cv = try Bart.kFoldCv(every, .numeric(time), options: logOptions, grid: Grid(), foldsVec: folds, run: RunOptions(threads: threads))
+            assertSame(want, "cv.y_hat", cv.predictions.values)
+            for (name, errors) in [("L1_err", cv.l1Err), ("L2_err", cv.l2Err), ("rmse", cv.rmse), ("PseudoRsq", cv.pseudoRsq)] {
+                assertSame(want, "cv.\(name)", try XCTUnwrap(errors))
+            }
+        }
+        var tries = CvOptions()
+        (tries.numTreesCvs, tries.kCvs, tries.nuQCvs, tries.foldsVec) = ([5, 10], [2, 3], [(nu: 3, q: 0.9)], folds)
+        let tuned = try Bart.bartMachineExtendedCV(every, .numeric(time), options: logOptions, cvOptions: tries, run: two)
+        assertSame(want, "tuned.stats", try ["k", "nu", "q", "num_trees", "oos_error", "alpha"].flatMap { try tuned.cvStats.vector($0) })
+        assertSame(want, "tuned.mean", try tuned.model.predict(try table(Array(0..<9))).vector("mean"))
+        XCTAssertEqual(tuned.model.kind, .logResponse)
+
+        var withZero = time
+        withZero[0] = 0
+        refused("needs y > 0") { _ = try Bart.bartMachineExtended(every, .numeric(withZero), options: logOptions, run: two) }
+        refused("needs y > 0") { _ = try Bart.kFoldCv(every, .numeric(withZero), options: logOptions, grid: Grid(), run: two) }
+        refused("does not support censored") {
+            _ = try Bart.bartMachineExtended(every, .numeric(time), options: logOptions, extendedOptions: extendedOptions { $0.censored = folds.map { $0 == 0 } }, run: two)
+        }
+        let event = try Response.classes(r.columns["event"]!)
+        refused("for regression") { _ = try Bart.bartMachineExtended(every, event, options: logOptions, run: two) }
+        // the plain model has no such response
+        refused("response_transform") { _ = try Bart.bartMachine(every, .numeric(time), options: logOptions, run: two) }
+        refused("response_transform") { _ = try Bart.bartMachineCV(every, .numeric(time), options: logOptions, cvOptions: tries, run: two) }
+        refused("response_transform") { _ = try Bart.bartMachineExtendedCV(every, .numeric(time), options: options, cvOptions: tries, run: two) }
     }
 
     func testTheCausalForestsAreRs() throws {
@@ -239,7 +287,7 @@ final class ExtendedTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), mixed)
         try BcfModel(contentsOf: Self.folder.appendingPathComponent("bcf_given.bart")).bartMachineSave(to: file)
         XCTAssertEqual(try Bart.bartMachineLoad(contentsOf: file).kind.label, "bcf")
-        XCTAssertEqual((30...35).map { ModelKind(rawValue: $0)?.label }, ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored"])
+        XCTAssertEqual((30...36).map { ModelKind(rawValue: $0)?.label }, ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response"])
         XCTAssertThrowsError(try ExtendedModel(serialized: bcf))
         XCTAssertThrowsError(try BcfModel(serialized: mixed))
         XCTAssertThrowsError(try WrapperModel(serialized: bcf))

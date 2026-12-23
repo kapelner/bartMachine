@@ -145,6 +145,10 @@ void set_options(VALUE given, bart::FitOptions& o) {
   if (!NIL_P(v)) {
     set_s_sq_y(o, bytes_of(v));
   }
+  v = look_up(given, "response_transform");
+  if (!NIL_P(v)) {
+    set_response_transform(o, bytes_of(v));
+  }
   v = look_up(given, "sig_sq_est");
   if (!NIL_P(v)) {
     set_sig_sq_est(o, number(v));
@@ -193,6 +197,7 @@ VALUE options_as_hash(bart::FitOptions o) {
   add("mh_prob_steps", steps);
   add("keep_leaf_y_avg", o.keep_leaf_y_avg ? Qtrue : Qfalse);  // not in bart_option_names.hpp
   add("s_sq_y", text("mse"));
+  add("response_transform", text("none"));
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     add(name, Qnil);
   }
@@ -559,6 +564,20 @@ VALUE fit_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE cv_
   const bart::CvOptions cv = cv_options(cv_given);
   std::optional<bart::CvModel> m;
   run_with_progress(progress, [&](const bart::ShareDone& report) { m = bart::fit_cv(data.table, response.data(), o, cv, num_threads, report); });
+  Rice::Array out;
+  out.push(std::move(m->model));
+  protect(rb_ary_push, out.value(), results(m->stats));
+  return out.value();
+}
+
+// The same for models of log(y)
+VALUE fit_extended_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE cv_given, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  const bart::CvOptions cv = cv_options(cv_given);
+  std::optional<bart::ExtendedCvModel> m;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { m = bart::fit_extended_cv(data.table, response.data(), o, cv, num_threads, report); });
   Rice::Array out;
   out.push(std::move(m->model));
   protect(rb_ary_push, out.value(), results(m->stats));
@@ -1580,6 +1599,8 @@ void Init_bartmachine() {
                                    Rice::Arg("num_threads"), given("progress"));
     core.define_singleton_function("fit_cv", &fit_cv, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("cv"),
                                    Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("fit_extended_cv", &fit_extended_cv, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
+                                   given("cv"), Rice::Arg("num_threads"), given("progress"));
     core.define_singleton_function("cv_messages", &cv_messages, value, Rice::Arg("classification"), given("options"), given("cv"), given("stats"));
     core.define_singleton_function("select_variables_cv", &select_variables_cv, value, given("columns"), given("y"), Rice::Arg("classification"),
                                    given("options"), given("fold"), Rice::Arg("num_folds"), Rice::Arg("num_replicates"), Rice::Arg("num_permutations"),
@@ -1705,6 +1726,7 @@ void Init_bartmachine() {
         .define_method("classification?", &Extended::classification)
         .define_method("ordinal?", &Extended::ordinal)
         .define_method("censored?", &Extended::censored)
+        .define_method("log_response?", &Extended::log_response)
         .define_method("heteroskedastic?", &Extended::heteroskedastic)
         .define_method("num_samples", &Extended::num_samples)
         .define_method("labels", &extended_labels, value)

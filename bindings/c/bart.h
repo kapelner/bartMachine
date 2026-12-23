@@ -63,6 +63,7 @@ BART_API bart_status bart_table_add_factor(bart_table* table, const char* name, 
 /* ---- Options ----------------------------------------------------------------------------------------------------------------- */
 
 enum { BART_OLS = 0, BART_VARIANCE = 1 }; /* for s_sq_y */
+enum { BART_TRANSFORM_NONE = 0, BART_TRANSFORM_LOG = 1 }; /* for response_transform */
 
 /* The names are those of R's bartMachine(), whose help explains them. Always start from bart_options_default(&options, sizeof options): the
  * size lets programs work with later versions, which may only add members at the end. */
@@ -94,6 +95,8 @@ typedef struct {
   /* added in 2.3.0 (a program compiled with an older bart.h keeps the default) */
   int32_t keep_leaf_y_avg; /* 1: the kept trees also hold the average response of the training rows in every leaf; changes no draw, and the
                               model file never holds them. 0 (default). */
+  int32_t response_transform; /* BART_TRANSFORM_NONE (0, default) or, as R's response_transform = "log", BART_TRANSFORM_LOG: a regression of log(y), y > 0,
+                                 that predicts on the scale of y. For bart_fit_extended(), bart_fit_extended_cv() and bart_k_fold_cv(); an error elsewhere */
 } bart_options;
 
 BART_API void bart_options_default(bart_options* options, size_t size);
@@ -630,7 +633,7 @@ BART_API bart_status bart_multiclass_fit_messages(int32_t num_classes, const bar
 enum { BART_LOSS_BRIER = 0, BART_LOSS_LOG = 1, BART_LOSS_MISCLASSIFICATION = 2 };
 enum { BART_SEARCH_GRID = 0, BART_SEARCH_RANDOM = 1, BART_SEARCH_HALVING = 2, BART_SEARCH_BAYESOPT = 3 };
 
-/* R's k_fold_cv() at each of the P points of a grid (NULL: the one point of options). fold and num_folds as for bart_cross_validate(), from which it
+/* R's k_fold_cv() at each of the P points of a grid (NULL: the one point of options). With response_transform the predictions and errors are on the scale of y. fold and num_folds as for bart_cross_validate(), from which it
  * differs in that, as in R, a fold's model of a regression has one chain unless options->num_chains is set. prob_rule: the probability above which the
  * class coded 1 is predicted (0.5 in R). The results: folds (num_rows; from 1), y_hat (num_rows x P; for classification, probabilities), k, nu, q,
  * alpha, num_trees (P each), and by point
@@ -735,6 +738,7 @@ BART_API bart_status bart_multiclass_convergence_text(const bart_multiclass* mod
 #define BART_KIND_HETEROSKEDASTIC 33
 #define BART_KIND_BCF 34
 #define BART_KIND_CENSORED 35
+#define BART_KIND_LOG_RESPONSE 36
 
 typedef struct bart_extended bart_extended;
 
@@ -762,16 +766,23 @@ BART_API bart_status bart_fit_extended(const bart_table* data, const double* y, 
 BART_API bart_status bart_fit_ordinal(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
                                       const bart_options* options, const bart_extended_options* extended_options, int32_t num_threads,
                                       bart_progress progress, void* user, bart_extended** out);
+/* bart_fit_cv() for options with response_transform BART_TRANSFORM_LOG. The errors in stats are on the logarithmic scale, as in R */
+BART_API bart_status bart_fit_extended_cv(const bart_table* data, const double* y, const bart_options* options, const bart_cv_options* cv_options,
+                                          int32_t num_threads, bart_progress progress, void* user, bart_extended** out, bart_results** stats);
 BART_API void bart_extended_free(bart_extended* model);
 BART_API bart_status bart_extended_save(const bart_extended* model, const char* path);
 BART_API bart_status bart_extended_load(const char* path, bart_extended** out);
 BART_API bart_status bart_extended_serialize(const bart_extended* model, unsigned char* buffer, size_t* size); /* as bart_serialize() */
 BART_API bart_status bart_extended_deserialize(const unsigned char* buffer, size_t size, bart_extended** out);
 
-BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 32, 33, 31, 30, 35 */
+BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 36, 32, 33, 31, 30, 35 */
 BART_API int32_t bart_extended_is_classification(const bart_extended* model); /* 1 for two classes, 0 for regression and ordinal */
 BART_API int32_t bart_extended_is_censored(const bart_extended* model);
 BART_API int32_t bart_extended_is_heteroskedastic(const bart_extended* model);
+/* 1 for a model of log(y) (response_transform): mean, lower, upper and draws of bart_extended_predict() are of E(y | x), prediction_lower and prediction_upper of a
+ * new y, on the scale of y. All else is on the logarithmic scale: sd_mean and sd_draws, bart_extended_linear_part(), bart_extended_trees() with its sigma^2 and
+ * residuals, in_sample_mean and the summary. It needs none of the other parts */
+BART_API int32_t bart_extended_is_log_response(const bart_extended* model);
 BART_API int32_t bart_extended_num_samples(const bart_extended* model);
 /* The labels of an ordinal model, from the lowest, or of a classification (that coded 1 first); 0 for regression */
 BART_API int32_t bart_extended_num_labels(const bart_extended* model);

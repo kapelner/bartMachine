@@ -21,6 +21,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor as the response (`Bart::bartMachineOrdinal`, with the probit or cloglog link):
   predictions with intervals and draws, `getLinearPart`, `getCutpoints`, `bartMachineAftSurvival` (`bart_machine_aft_survival()`),
   `bartMachineGetSdPosterior` (`bart_machine_get_sd_posterior()`), `trees`, `predictClass`, R's `summary`.
+- `ResponseTransform::Log` as `Options::$responseTransform` (R's `response_transform`): `Bart::bartMachineExtended` fits a model of log(y), y > 0, that predicts on the scale of y
+  (`ExtendedModel::$isLogResponse`, `ModelKind::LogResponse`), `Bart::kFoldCv` gives errors on that scale, and `Bart::bartMachineExtendedCV` is `bartMachineCV` for such a model.
 - `BcfModel` and `BcfOptions`: Bayesian causal forests, R's `bart_machine_bcf()`, with given or estimated propensity scores: `summaryValues`, `fitResults`,
   `bcfEffects` at new rows, R's text (`summary`). Its options start from `BcfModel::defaultOptions()`, which are not those of a plain model.
 - Both are saved in the model file that R reads, and `Bart::bartMachineLoad` recognizes them (`ModelKind` has six new kinds).

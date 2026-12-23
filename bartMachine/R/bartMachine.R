@@ -195,7 +195,7 @@
 #'   \code{y}, \code{y_hat_train} and \code{residuals} and the in-sample statistics of the model, \code{\link{get_sigsqs}}, the checks of the
 #'   assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
 #'   multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
-#'   be combined with censoring, nor (yet) saved with \code{\link{bart_machine_save}} or \code{\link{bart_machine_export}}; \code{saveRDS} works.
+#'   be combined with censoring.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'

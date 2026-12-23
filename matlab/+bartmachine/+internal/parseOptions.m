@@ -29,7 +29,7 @@ for i = 1:2:numel(arguments)
     option = engineNames{which};
     if isempty(value), continue, end
     switch option
-        case 's_sq_y'
+        case {'s_sq_y', 'response_transform'}
             if isa(value, 'string'), value = char(value); end
             if ~ischar(value), error('bartmachine:type', '%s must be a text', name); end
         case {'mh_prob_steps', 'cov_prior_vec'}

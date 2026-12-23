@@ -39,6 +39,8 @@ enum ModelKind: int
     case Bcf = 34;
     /** ExtendedModel of censored responses */
     case Censored = 35;
+    /** ExtendedModel of the logarithm of the response (ResponseTransform::Log), with any of the parts but censoring, or none */
+    case LogResponse = 36;
 
     /** The engine's name of the kind, which is R's, such as "competing_risks". */
     public function label(): string

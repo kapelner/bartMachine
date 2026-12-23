@@ -21,7 +21,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `bartMachineGetSdPosterior`, `getLinearPart`, `getCutpoints`, `bartMachineAftSurvival`, `trees`, `fitResults`, `summary` (R's text), saving and loading.
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bartMachineBcf`, with given or estimated propensity scores, makes a `BcfModel`: `estimates`, `bcfEffects`,
   `fitResults`, `summary` (R's text), `summaryValues`, saving and loading.
-- `bartMachineLoad` and `fromBytes` read the files of these models too (kinds 30 to 35).
+- `bartMachineLoad` and `fromBytes` read the files of these models too (kinds 30 to 36).
+- `responseTransform: "log"` of `bartMachine`, `bartMachineExtended`, `bartMachineCV` and `kFoldCv`, as in R: a model of log(y) for a response above 0 that predicts on the scale
+  of y. It is an `ExtendedModel` (`logResponse`).
 - `bartMachineCV` with `verbose` also prints R's lines about the model that it builds, after the chosen setting.
 - R's messages and warnings: `verbose: true` (off by default) of `bartMachine`, `bartMachineMulticlass`, `bartMachineArr` and `bartMachineCV` prints R's lines before a model is built; of
   the predictions of every kind of model it warns (`console.warn`) of columns and levels that the training data did not have; of `varSelectionByPermute` and

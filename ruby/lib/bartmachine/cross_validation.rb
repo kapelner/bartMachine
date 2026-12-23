@@ -86,7 +86,7 @@ module BartMachine
     # @param share_models [Boolean, nil] let settings that differ in nu and q only share their models where that is accurate (true)
     # @param verbose [Boolean] print R's lines: the settings before they are tried, the one that was chosen, and the messages of the model that is built with it
     # @param options those of {bart_machine}
-    # @return [FitCV] the model with the table of the settings
+    # @return [FitCV] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R
     def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, k_folds: nil, folds_vec: nil, loss_function: nil,
                prob_rule_class: nil, search: nil, search_budget: nil, cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
                num_threads: nil, progress: nil, verbose: false, **options)
@@ -110,12 +110,12 @@ module BartMachine
       else
         arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
         messages = ->(stats) { Core.cv_messages(*arguments[2..], cv, stats) }
-        fitted = -> { Core.fit_cv(*arguments, cv, threads(num_threads), progress) }
+        fitted = -> { Core.public_send(of_log?(options) ? :fit_extended_cv : :fit_cv, *arguments, cv, threads(num_threads), progress) }
         fit_messages = lambda do |best|
           table, _, classified, given = arguments
           fit_messages_of(table, classified, given.merge(best), classes, y)
         end
-        kind = Model
+        kind = of_log?(options) ? ExtendedModel : Model
       end
       say(messages.call(nil)) if verbose
       core, stats = fitted.call

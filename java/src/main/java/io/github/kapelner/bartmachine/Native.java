@@ -47,7 +47,7 @@ final class Native {
             ADDRESS.withName("cov_prior_vec"),
             JAVA_INT.withName("num_interaction_groups"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("interaction_group_starts"), ADDRESS.withName("interaction_columns"),
-            JAVA_INT.withName("keep_leaf_y_avg"), MemoryLayout.paddingLayout(4));
+            JAVA_INT.withName("keep_leaf_y_avg"), JAVA_INT.withName("response_transform"));
 
     /** bart_grid */
     static final MemoryLayout GRID = MemoryLayout.structLayout(
@@ -308,6 +308,7 @@ final class Native {
             ADDRESS);
     static final MethodHandle FIT_ORDINAL = returnsInt("bart_fit_ordinal", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS,
             ADDRESS, ADDRESS);
+    static final MethodHandle FIT_EXTENDED_CV = returnsInt("bart_fit_extended_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_FREE = function("bart_extended_free", FunctionDescriptor.ofVoid(ADDRESS));
     static final MethodHandle EXTENDED_SERIALIZE = returnsInt("bart_extended_serialize", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_DESERIALIZE = returnsInt("bart_extended_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
@@ -315,6 +316,7 @@ final class Native {
     static final MethodHandle EXTENDED_IS_CLASSIFICATION = returnsInt("bart_extended_is_classification", ADDRESS);
     static final MethodHandle EXTENDED_IS_CENSORED = returnsInt("bart_extended_is_censored", ADDRESS);
     static final MethodHandle EXTENDED_IS_HETEROSKEDASTIC = returnsInt("bart_extended_is_heteroskedastic", ADDRESS);
+    static final MethodHandle EXTENDED_IS_LOG_RESPONSE = returnsInt("bart_extended_is_log_response", ADDRESS);
     static final MethodHandle EXTENDED_NUM_SAMPLES = returnsInt("bart_extended_num_samples", ADDRESS);
     static final MethodHandle EXTENDED_NUM_LABELS = returnsInt("bart_extended_num_labels", ADDRESS);
     static final MethodHandle EXTENDED_LABEL = function("bart_extended_label", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));

@@ -23,7 +23,9 @@ local interval y x1 x2 g, linear_covariates(x2) y_upper(upper)
 local ordinal level x1 x2 g, ordinal linear_covariates(x2)
 local ordinal_cloglog level x1 x2 g, ordinal ordinal_link(cloglog)
 local heteroskedastic y x1 x2 g, heteroskedastic num_variance_trees(5)
-foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic {
+local of_log time x1 x2 g, response_transform(log)
+local of_log_mixed time x1 x2 g, response_transform(log) linear_covariates(x2) random_intercepts(g) heteroskedastic num_variance_trees(5)
+foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic of_log of_log_mixed {
     use extended_data, clear
     log using "fit_`name'.txt", text replace name(said)
     bart_machine ``name'' `options'
@@ -39,7 +41,7 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
     * the ten rows of the reference: the first nine, and the first again, where g has random intercepts with a new level
     keep in 1/9
     expand 2 in 1
-    if inlist("`name'", "mixed", "mixed_class") {
+    if inlist("`name'", "mixed", "mixed_class", "of_log_mixed") {
         replace g = "d" in 10
     }
     predict m, mean
@@ -67,7 +69,7 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
         predict sd_, sddraws
         python: h.equal_to_values(["sd_%d" % j for j in range(1, 101)], "extended/`name'.txt", "sd_draws")
     }
-    if inlist("`name'", "mixed", "interval", "ordinal") {
+    if inlist("`name'", "mixed", "interval", "ordinal", "of_log_mixed") {
         get_linear_part using linear, replace
         python: h.csv_equals("linear.csv", "beta_x2", "extended/`name'.txt", "beta")
     }

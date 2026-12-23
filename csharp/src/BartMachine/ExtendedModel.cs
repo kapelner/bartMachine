@@ -113,6 +113,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
         IsClassification = Native.bart_extended_is_classification(model) != 0;
         IsCensored = Native.bart_extended_is_censored(model) != 0;
         IsHeteroskedastic = Native.bart_extended_is_heteroskedastic(model) != 0;
+        IsLogResponse = Native.bart_extended_is_log_response(model) != 0;
         NumDraws = Native.bart_extended_num_samples(model);
         Labels = Enumerable.Range(0, Native.bart_extended_num_labels(model)).Select(i => Native.Text(Native.bart_extended_label(model, i))!).ToArray();
         LinearCovariates = Enumerable.Range(0, Native.bart_extended_num_linear_covariates(model))
@@ -121,7 +122,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
         Groups = Enumerable.Range(0, Native.bart_extended_num_groups(model)).Select(i => Native.Text(Native.bart_extended_group(model, i))!).ToArray();
     }
 
-    /// <summary>Which kind of model it is, the first that applies of ordinal, heteroskedastic, with random intercepts, with a linear part, censored.</summary>
+    /// <summary>Which kind of model it is, the first that applies of a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.</summary>
     public ModelKind Kind { get; }
 
     /// <summary>Whether the model is one of two classes; false for regression and ordinal models.</summary>
@@ -132,6 +133,11 @@ public sealed unsafe class ExtendedModel : ISavedModel
 
     /// <summary>Whether the standard deviation of the noise depends on the predictors.</summary>
     public bool IsHeteroskedastic { get; }
+
+    /// <summary>Whether it is a model of log(y) (<see cref="ResponseTransform.Log"/>): "mean", "lower", "upper", "draws" and the prediction interval of
+    /// <see cref="Predict"/> are on the scale of y; the standard deviation of the noise, the linear part, <see cref="Trees"/>, <see cref="Summary"/>,
+    /// <see cref="FitResults"/> and the check of normality on that of log(y).</summary>
+    public bool IsLogResponse { get; }
 
     /// <summary>The number of posterior draws.</summary>
     public int NumDraws { get; }
@@ -170,6 +176,41 @@ public sealed unsafe class ExtendedModel : ISavedModel
                 }));
             }));
         return new ExtendedModel(handle);
+    }
+
+    /// <summary><see cref="Bart.BartMachineExtendedCV"/>.</summary>
+    internal static CvFit<ExtendedModel> FitCv(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(options);
+        nint handle = 0, stats = 0;
+        CvFit<ExtendedModel>? result = null;
+        Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
+        {
+            Native.Message(verbose, (buffer, size) => Native.bart_cv_messages(o, cv, 0, buffer, size));
+            run.Make(user =>
+            {
+                nint m = 0, s = 0;
+                int status = Native.bart_fit_extended_cv(table, y, o, cv, Bart.Threads(numThreads), run.Progress, user, &m, &s);
+                (handle, stats) = (m, s);
+                return status;
+            });
+            ExtendedModel? model = null;
+            NamedArrays found = NamedArrays.After(stats, () =>
+            {
+                model = new ExtendedModel(handle);
+                Native.Message(verbose, (buffer, size) => Native.bart_cv_messages(o, cv, stats, buffer, size));
+            });
+            result = CvFit<ExtendedModel>.Of(model!, found);
+            if (verbose) // R's order: the settings, the chosen one, the messages of its model
+            {
+                options.WithBest(result.CvStats, true).ForCall(data, false, best =>
+                    Native.Message(true, (buffer, size) => Native.bart_fit_messages(table, best, null, 0, buffer, size)));
+            }
+        }));
+        return result!;
     }
 
     /// <summary><see cref="Bart.BartMachineOrdinal"/>.</summary>

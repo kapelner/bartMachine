@@ -42,6 +42,8 @@ MODELS = {
     "ordinal": ("level", "ordinal linear_covariates(x2)"),
     "ordinal_cloglog": ("level", "ordinal ordinal_link(cloglog)"),
     "heteroskedastic": ("y", "heteroskedastic num_variance_trees(5)"),
+    "of_log": ("time", "response_transform(log)"),
+    "of_log_mixed": ("time", "response_transform(log) linear_covariates(x2) random_intercepts(g) heteroskedastic num_variance_trees(5)"),
 }
 
 
@@ -94,7 +96,7 @@ def test_the_models_are_rs(stata, name, tmp_path):
     want = values_file(FOLDER / f"{name}.txt")
     result = fit(stata, name)
     ordinal, binary = name.startswith("ordinal"), name == "mixed_class"
-    kind = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "interval": "linear_part"}.get(name, "ordinal" if ordinal else name)
+    kind = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "interval": "linear_part", "of_log": "log_response", "of_log_mixed": "log_response"}.get(name, "ordinal" if ordinal else name)
     assert result.macros["method"] == kind and result.macros["num_classes"] == ("3" if ordinal else "2" if binary else ".")
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     assert (tmp_path / "m.bart").read_bytes() == (FOLDER / f"{name}.bart").read_bytes()
@@ -104,7 +106,7 @@ def test_the_models_are_rs(stata, name, tmp_path):
     loaded = stata.ok("use", file=str(tmp_path / "m.bart"), options="name(loaded)", m_results="__res")
     assert loaded.macros["kind"] == "" and loaded.macros["method"] == kind
     # the reference's tenth row is the first with, where g is a group, a new one
-    stata.set_data({**NEW, "g": [*NEW["g"][:9], "d"]} if name.startswith("mixed") else NEW, LABELS)
+    stata.set_data({**NEW, "g": [*NEW["g"][:9], "d"]} if "mixed" in name else NEW, LABELS)
     for model, state in (("bartmachine", "fit"), ("loaded", "loaded")):
         assert summary(stata, model) == TEXTS[f"{name}.{state}"]
         compared = {}
@@ -139,7 +141,60 @@ def test_the_models_are_rs(stata, name, tmp_path):
         stata.ok("var_props", model=model, options="")
         assert abs(sum(v[0] for v in stata.matrix("m_importance")[0]) - 1) < 1e-12
         assert stata.call("importance", model=model, options="num_replicates(2)").rc == 198
-        assert stata.call("cv", model=model, options="k_folds(2)").rc == 198
+        if name != "of_log":  # which k_fold_cv can fit again
+            assert stata.call("cv", model=model, options="k_folds(2)").rc == 198
+
+
+def test_models_of_the_logarithm_of_the_response(stata, tmp_path):
+    want = values_file(FOLDER / "of_log_cv.txt")
+    with_folds = {**DATA, "fold": [1.0 + i % 3 for i in range(N)], "zero": [0.0, *DATA["time"][1:]]}
+    fit(stata, "of_log")
+    for threads in (1, 3):
+        stata.set_data(with_folds)
+        stata.ok("cv", model="bartmachine", options=f"folds_vec(fold) generate(oof) threads({threads}) nolog")
+        assert stata.column("oof1") == want["cv.y_hat"]
+        errors, _, names = stata.matrix("m_errors")
+        assert {f"cv.{name}": [value] for name, value in zip(names, errors[0])} == {key: v for key, v in want.items() if key.startswith("cv.") and key != "cv.y_hat"}
+    # a loaded model, whose options are given again, and a plain one with the option
+    stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
+    stata.ok("use", file=str(tmp_path / "m.bart"), options="name(loaded) depvar(time)", m_results="__res")
+    given = "num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7)"
+    fit(stata, "heteroskedastic")
+    stata.ok("fit", depvar="time", indepvars="x1 x2 g", factorvars="g", options=f"{OPTIONS} name(plain)")
+    for model, more in (("loaded", given), ("plain", "response_transform(log)")):
+        stata.set_data(with_folds)
+        stata.ok("cv", model=model, options=f"folds_vec(fold) generate(oof) {more} nolog")
+        assert stata.column("oof1") == want["cv.y_hat"], model
+    result = stata.ok("fit_cv", depvar="time", indepvars="x1 x2 g", factorvars="g",
+                      options="num_trees_cvs(5 10) k_cvs(2 3) nu_q_cvs(3 0.9) folds_vec(fold) response_transform(log) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog")
+    assert result.macros["method"] == "log_response"
+    stats, _, names = stata.matrix("m_cv_stats")
+    assert [row[names.index(name)] for name in ("k", "nu", "q", "num_trees", "oos_error", "alpha") for row in stats] == want["tuned.stats"]
+    stata.set_data({name: values[:9] for name, values in DATA.items()})
+    assert predicted(stata, "bartmachine", "mean") == want["tuned.mean"]
+
+    # the residuals are those of the logarithm, and the check still sees that the data changed
+    stata.set_data(DATA)
+    for name in ("of_log", "of_log_mixed"):
+        fit(stata, name)
+        stata.ok("check", model="bartmachine", kind="error_normality", options="")
+        stata.set_data({column: values[::-1] for column, values in DATA.items()})
+        assert stata.call("check", model="bartmachine", kind="error_normality", options="").rc == 459
+
+    stata.set_data(with_folds, LABELS)
+
+    def refused(message, depvar, options, command="fit"):
+        result = stata.call(command, depvar=depvar, indepvars="x1 x2 g", factorvars="g", options=f"{options} nolog")
+        assert result.rc == 198 and message in result.error, result.error
+
+    refused("needs y > 0", "zero", "response_transform(log)")
+    refused("for regression", "event", "response_transform(log) classification")
+    refused("for regression", "level", "response_transform(log) ordinal")
+    refused("does not support censored", "time", "response_transform(log) censored(cens)")
+    refused('"none" or "log"', "time", "response_transform(sqrt)")
+    refused("needs y > 0", "zero", "response_transform(log)", "fit_cv")
+    # the other commands that fit models again refuse it
+    assert stata.call("importance", model="plain", options="num_replicates(2) response_transform(log)").rc == 198
 
 
 def test_curves_of_a_censored_model_are_rs(stata, tmp_path):

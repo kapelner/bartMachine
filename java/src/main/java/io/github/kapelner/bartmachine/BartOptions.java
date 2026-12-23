@@ -25,6 +25,14 @@ public final class BartOptions {
         VARIANCE
     }
 
+    /** What a regression models (R's {@code response_transform}). */
+    public enum ResponseTransform {
+        /** The response as it is. */
+        NONE,
+        /** Its logarithm, for a response above 0; predictions are on the scale of the response. */
+        LOG
+    }
+
     private static final long SIZE = Native.OPTIONS.byteSize();
 
     /** A bart_options without its pointers, which are set for a call. */
@@ -327,6 +335,15 @@ public final class BartOptions {
     }
 
     /**
+     * What a regression models: the response or its logarithm.
+     *
+     * @return {@link ResponseTransform#NONE} by default
+     */
+    public ResponseTransform responseTransform() {
+        return ResponseTransform.values()[integer("response_transform")];
+    }
+
+    /**
      * The relative probabilities of the three proposals of the sampler: to grow, prune and change a tree.
      *
      * @return three weights
@@ -603,6 +620,17 @@ public final class BartOptions {
          */
         public Builder keepLeafYAvg(boolean keepLeafYAvg) {
             return set("keep_leaf_y_avg", keepLeafYAvg ? 1 : 0);
+        }
+
+        /**
+         * {@link ResponseTransform#LOG}: a regression of log(y), y &gt; 0, whose predictions, intervals and errors of {@code Bart.kFoldCv} are on the scale of y. For
+         * {@link Bart#bartMachineExtended}, {@link Bart#bartMachineExtendedCV} and {@code Bart.kFoldCv}; everything else refuses it: give it log(y) as the response.
+         *
+         * @param transform what to model
+         * @return this builder
+         */
+        public Builder responseTransform(ResponseTransform transform) {
+            return set("response_transform", transform.ordinal());
         }
 
         /**

@@ -104,6 +104,7 @@ struct AugmentedFit {
   bool heteroskedastic = false;
   double variance_base = NaN;        // sigma_0^2 of the variance forest, on the transformed scale
   bool has_effect_forest = false;    // Bayesian causal forests
+  bool log_response = false;         // the model is one of log(y): scale, sigma^2 and all that is here are on the logarithmic scale
   std::vector<double> draws;         // Augmentation::draws_per_sample() x num_samples, by sample
   std::vector<double> kept_sigsqs;   // sigma^2 of the kept samples, on the scale of the response
   int draws_per_sample() const { return num_linear + (num_groups > 0 ? num_groups + 1 : 0) + (num_levels > 0 ? num_levels - 1 : 0); }
@@ -140,6 +141,14 @@ AugmentedPosterior augmented_posterior(const ForestView& forest, const ForestVie
 std::vector<double> mixture_intervals(const std::vector<double>& means, const std::vector<double>& variances, int n, int num_samples, double conf,
                                       int num_cores);
 
+// Models of the logarithm of a response y > 0 (R's response_transform = "log"). The response they are fitted to; throws std::invalid_argument unless all
+// n values are positive (NaN is let through, for the check of missing values):
+std::vector<double> log_of_response(const double* y, int n);
+// draws of f(x) (n x num_samples, column-major) to draws of E(y | x) = exp(f(x) + variance / 2); variances: one per draw of f(x), or num_samples
+void to_response_means(double* draws, int n, int num_samples, const double* variances, bool one_per_sample);
+// exp() of every value, the engine's, which gives the same bits everywhere: the ends of an interval of log(y) to those of y
+void exp_in_place(double* values, std::size_t size);
+
 // The draws of the linear part on the scale of the response (classification and ordinal: the probit scale): beta per unit of each covariate
 // (num_samples x num_linear), the random intercepts (num_samples x num_groups) and their variance tau^2 (num_samples), all column-major
 struct LinearPartDraws {
@@ -163,7 +172,7 @@ EffectPosterior treatment_effects(const ForestView& effect_forest, const Respons
 // "kept_sigsqs"), and back. The scale comes from the forest of the given role ("model", or "mu" for a Bayesian causal forest).
 void store_augmented_fit(const AugmentedFit& fit, StoredModel& model);
 AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role);
-// The kind of a model with additions: bcf, ordinal, heteroskedastic, random_intercepts, linear_part or (none of these: a censored fit)
+// The kind of a model with additions: log_response, bcf, ordinal, heteroskedastic, random_intercepts, linear_part or (none of these: a censored fit)
 // censored, the first that applies
 ModelKind augmented_kind(const AugmentedFit& fit);
 

@@ -60,6 +60,7 @@ py::dict default_options() {
   out["mh_prob_steps"] = py::tuple(py::cast(o.step_weights));
   out["keep_leaf_y_avg"] = o.keep_leaf_y_avg;  // not in bart_option_names.hpp
   out["s_sq_y"] = "mse";
+  out["response_transform"] = "none";
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     out[name] = py::none();
   }
@@ -90,6 +91,11 @@ void set_options(bart::FitOptions& o, const py::dict& given) {
     std::string value;
     set("s_sq_y", value);
     set_s_sq_y(o, value);
+  }
+  if (given.contains("response_transform")) {
+    std::string value;
+    set("response_transform", value);
+    set_response_transform(o, value);
   }
   if (given.contains("sig_sq_est")) {
     double value = 0;
@@ -818,6 +824,19 @@ PYBIND11_MODULE(_core, m) {
     const std::string said = bart::cv_win_message(o, cv, r.stats) + bart::fit_messages(data.table, r.options, target_level, integer_response);
     return py::make_tuple(std::move(r.model), results(r.stats), said);
   });
+  // The same for models of log(y)
+  m.def("fit_extended_cv", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& cv_given, int num_threads,
+                              const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    const bart::CvOptions cv = cv_options(cv_given);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    bart::ExtendedCvModel r = run([&] { return bart::fit_extended_cv(data.table, response, o, cv, num_threads, report); });
+    const std::string said = bart::cv_win_message(o, cv, r.stats) + bart::fit_messages(data.table, r.options, "1", false);
+    return py::make_tuple(std::move(r.model), results(r.stats), said);
+  });
   m.def("cv_try_messages", [](bool classification, const py::dict& given, const py::dict& cv_given) {
     return bart::cv_try_messages(options(given, classification), cv_options(cv_given));
   });
@@ -1206,6 +1225,7 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("ordinal", &bart::ExtendedModel::ordinal)
       .def_property_readonly("censored", &bart::ExtendedModel::censored)
       .def_property_readonly("heteroskedastic", &bart::ExtendedModel::heteroskedastic)
+      .def_property_readonly("log_response", &bart::ExtendedModel::log_response)
       .def_property_readonly("num_samples", &bart::ExtendedModel::num_samples)
       .def_property_readonly("labels", &bart::ExtendedModel::labels)
       .def_property_readonly("linear_covariates", &bart::ExtendedModel::linear_covariates)

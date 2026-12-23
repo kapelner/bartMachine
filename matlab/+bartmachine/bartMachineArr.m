@@ -12,7 +12,7 @@ if ~isscalar(numModels) || numModels < 1 || numModels ~= fix(numModels)
 end
 first = bartmachine.bartMachine(X, y, varargin{:});
 if ~isa(first, 'bartmachine.BartModel')
-    error('bartmachine:value', 'an array of models is for regressions and classifications of two classes');
+    error('bartmachine:value', 'an array of models is for regressions and classifications of two classes, and not for ResponseTransform');
 end
 models = {first};
 if numModels > 1

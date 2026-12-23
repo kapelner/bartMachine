@@ -116,12 +116,16 @@ fn message<T>(result: Result<T>) -> String {
 }
 
 fn extended(name: &'static str, kind: Kind, fit: impl Fn(&mut Run<'_>) -> Result<ExtendedModel>) {
+    extended_with(name, kind, |threads| small().num_threads(threads), fit);
+}
+
+fn extended_with(name: &'static str, kind: Kind, options: impl Fn(usize) -> Options, fit: impl Fn(&mut Run<'_>) -> Result<ExtendedModel>) {
     let (data, mut expected, texts) = (Data::new(), Expected::new(name), texts());
     let path = folder("extended").join(format!("{name}.bart"));
     let file = fs::read(&path).unwrap();
     let fitted = |threads: usize| {
         let mut shares = Vec::new();
-        let options = small().num_threads(threads);
+        let options = options(threads);
         let report = |share| {
             shares.push(share);
             ControlFlow::Continue(())
@@ -173,11 +177,15 @@ fn extended(name: &'static str, kind: Kind, fit: impl Fn(&mut Run<'_>) -> Result
     }
     expected.nothing_is_left();
     assert!(loaded.fit_results().unwrap().is_empty());
-    let in_sample = model.predict(&data.first(data.n), 0.95, false).unwrap();
-    for (a, b) in model.fit_results().unwrap()["in_sample_mean"].values.iter().zip(&in_sample["mean"].values) {
-        assert!((a - b).abs() <= 1e-12 * a.abs(), "{a} {b}");
+    assert_eq!((model.is_log_response(), loaded.is_log_response()), (kind == Kind::LogResponse, kind == Kind::LogResponse));
+    // the fitted values of a model of log(y) are on the logarithmic scale
+    if !model.is_log_response() {
+        let in_sample = model.predict(&data.first(data.n), 0.95, false).unwrap();
+        for (a, b) in model.fit_results().unwrap()["in_sample_mean"].values.iter().zip(&in_sample["mean"].values) {
+            assert!((a - b).abs() <= 1e-12 * a.abs(), "{a} {b}");
+        }
     }
-    let options = small();
+    let options = options(1);
     assert!(matches!(fit(&mut options.progress(|_| ControlFlow::Break(()))), Err(Error::Interrupted)));
 }
 
@@ -230,6 +238,54 @@ fn heteroskedastic_noise() {
         assert!(model.is_heteroskedastic());
         Ok(model)
     });
+}
+
+#[test]
+fn models_of_the_logarithm_of_the_response() {
+    let data = Data::new();
+    let (x, time) = (data.first(data.n), data.numbers("time"));
+    let of_log = |threads: usize| small().response_transform(ResponseTransform::Log).num_threads(threads);
+    let mixed = ExtendedOptions::new().linear_covariates(["x2"]).random_intercepts("g").heteroskedastic(true).num_variance_trees(5);
+    extended_with("of_log", Kind::LogResponse, of_log, |run| run.bart_machine_extended(&x, &time, &ExtendedOptions::new()));
+    extended_with("of_log_mixed", Kind::LogResponse, of_log, |run| {
+        let model = run.bart_machine_extended(&x, &time, &mixed)?;
+        assert!(model.is_heteroskedastic() && model.is_log_response());
+        Ok(model)
+    });
+
+    let mut expected = Expected::new("of_log_cv");
+    let folds = Folds::FoldsVec((0..data.n as i32).map(|i| i % 3).collect());
+    for threads in [1, 3] {
+        let cv = of_log(threads).k_fold_cv(&x, &time, &Grid::new(), &folds).unwrap();
+        expected.same("cv.y_hat", cv.predictions.as_slice());
+        let errors = &cv.regression_errors[0];
+        expected.same("cv.L1_err", &[errors.l1]);
+        expected.same("cv.L2_err", &[errors.l2]);
+        expected.same("cv.rmse", &[errors.rmse]);
+        expected.same("cv.PseudoRsq", &[errors.pseudo_rsq]);
+    }
+    let mut grid = CvOptions::new().num_trees_cvs([5, 10]).k_cvs([2.0, 3.0]).nu_q_cvs([(3.0, 0.9)]);
+    grid.folds = folds;
+    let tuned = of_log(2).bart_machine_extended_cv(&x, &time, &grid).unwrap();
+    let stats: Vec<f64> = ["k", "nu", "q", "num_trees", "oos_error", "alpha"].iter().flat_map(|name| tuned.cv_stats[name].values.clone()).collect();
+    expected.same("tuned.stats", &stats);
+    expected.same("tuned.mean", &tuned.model.predict(&data.first(9), 0.95, false).unwrap()["mean"].values);
+    assert_eq!(tuned.model.kind(), Kind::LogResponse);
+    expected.nothing_is_left();
+
+    let parts = ExtendedOptions::new;
+    let mut with_zero = time.clone();
+    with_zero[0] = 0.0;
+    assert!(message(of_log(1).bart_machine_extended(&x, &with_zero, &parts())).contains("needs y > 0"));
+    assert!(message(of_log(1).k_fold_cv(&x, &with_zero, &Grid::new(), &Folds::KFolds(3))).contains("needs y > 0"));
+    assert!(message(of_log(1).bart_machine_extended(&x, &time, &parts().censored(vec![true; data.n]))).contains("does not support censored"));
+    let event = Response::classes(&data.columns["event"]).unwrap();
+    assert!(message(of_log(1).bart_machine_extended(&x, event, &parts())).contains("for regression"));
+    // the plain model has no such response, nor have the tests
+    assert!(message(of_log(1).bart_machine(&x, &time)).contains("response_transform"));
+    assert!(message(of_log(1).bart_machine_cv(&x, &time, &grid)).contains("response_transform"));
+    assert!(message(small().bart_machine_extended_cv(&x, &time, &grid)).contains("response_transform"));
+    assert_eq!(Options::new().response_transform, ResponseTransform::None);
 }
 
 #[test]
@@ -340,6 +396,6 @@ fn the_defaults_of_a_causal_forest_are_its_own() {
 
 #[test]
 fn the_kinds_have_the_names_of_the_engine() {
-    let kinds = [Kind::LinearPart, Kind::RandomIntercepts, Kind::Ordinal, Kind::Heteroskedastic, Kind::Bcf, Kind::Censored];
-    assert_eq!(kinds.map(Kind::name), ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored"]);
+    let kinds = [Kind::LinearPart, Kind::RandomIntercepts, Kind::Ordinal, Kind::Heteroskedastic, Kind::Bcf, Kind::Censored, Kind::LogResponse];
+    assert_eq!(kinds.map(Kind::name), ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response"]);
 }

@@ -52,6 +52,9 @@ public enum ModelKind
 
     /// <summary><see cref="ExtendedModel"/> of censored responses.</summary>
     Censored = 35,
+
+    /// <summary><see cref="ExtendedModel"/> of the logarithm of the response (<see cref="ResponseTransform.Log"/>), with any of the parts but censoring, or none.</summary>
+    LogResponse = 36,
 }
 
 /// <summary>

@@ -130,6 +130,9 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     order are given. The model gives predictions, credible and (regression) prediction intervals, the posterior of the noise's standard deviation (`bart_machine_get_sd_posterior`), the class
     probabilities and classes (ordinal), all with their draws on request; `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`;
     its trees as a plain model; save and load (one `bart_machine_load` for every kind of file, by `bart_kind_of()`); R's `summary()` text; the warning of item 11.
+    The common option `response_transform` ("none" or "log") makes a model of log(y) of this kind too, alone or with the other parts but censoring. Its predictions, their draws and intervals are on
+    the scale of y and all else on that of log(y); an accessor says so (`bart_extended_is_log_response()`). `k_fold_cv` takes the option, and `bart_machine_cv` gives such a model
+    (`bart_fit_extended_cv()`), by a function of its own (`bart_machine_extended_cv`) where the type of the model must be known when the program is compiled. Whatever else takes the options refuses it.
 
 15. Bayesian causal forests (`bart_fit_bcf()`, `bart_bcf_*()`; `bart::BcfModel`), named `bcf` as in R's `bart_machine_bcf()`: the options of mu with the defaults of
     `bart_bcf_options_default()`, those of the effect forest, given or estimated propensity scores, the overlap options; the draws of the average effect, the

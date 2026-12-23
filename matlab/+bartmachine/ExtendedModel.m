@@ -6,10 +6,12 @@ classdef ExtendedModel < handle
     %   handle; DELETE gives its memory back.
     %
     %   ExtendedModel properties:
-    %     Kind             - 'ordinal', 'heteroskedastic', 'random_intercepts', 'linear_part' or 'censored': the first that applies
+    %     Kind             - 'log_response', 'ordinal', 'heteroskedastic', 'random_intercepts', 'linear_part' or 'censored': the first that applies
     %     Classes          - of an ordinal response the levels, from the lowest; of a classification the two classes, that whose probability is
     %                        predicted last; [] for a regression. The file holds them, as texts
     %     Classification, Ordinal, Censored, Heteroskedastic - what the model is
+    %     LogResponse      - whether it is a model of log(y) ('ResponseTransform', 'log'): the predictions, their draws and the intervals are on the scale of y;
+    %                        sd_mean, sd_draws, the linear part, treeModel, in_sample_mean and the summary are on that of log(y)
     %     LinearCovariates - the names of the columns that enter linearly
     %     RandomIntercepts - the name of the column of the groups ('': none), and Groups
     %     NumSamples       - the number of posterior draws
@@ -33,6 +35,7 @@ classdef ExtendedModel < handle
         Ordinal
         Censored
         Heteroskedastic
+        LogResponse
         LinearCovariates
         RandomIntercepts
         Groups
@@ -52,6 +55,7 @@ classdef ExtendedModel < handle
             obj.Ordinal = info.ordinal;
             obj.Censored = info.censored;
             obj.Heteroskedastic = info.heteroskedastic;
+            obj.LogResponse = info.log_response;
             obj.NumSamples = info.num_samples;
             obj.LinearCovariates = bartmachine.internal.utf8text(info.linear_covariates);
             obj.RandomIntercepts = bartmachine.internal.utf8text(info.random_intercepts);

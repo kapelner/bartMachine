@@ -3,7 +3,7 @@
 ##the kind codes of the file
 MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 11L, competing_risks = 12L, recurrent = 13L, hurdle = 14L,
 	multiclass_sequential = 20L, multiclass_probit_independent = 21L, multiclass_probit = 22L,
-	linear_part = 30L, random_intercepts = 31L, ordinal = 32L, heteroskedastic = 33L, bcf = 34L, censored = 35L)
+	linear_part = 30L, random_intercepts = 31L, ordinal = 32L, heteroskedastic = 33L, bcf = 34L, censored = 35L, log_response = 36L)
 
 #' Save a Model in the File Every Language Reads
 #'
@@ -121,7 +121,7 @@ bart_machine_load = function(file, y_levels = c("1", "0"), prob_rule_class = 0.5
 		survival = , competing_risks = , recurrent = loaded_events(model, kind),
 		hurdle = loaded_hurdle(model),
 		multiclass_sequential = , multiclass_probit_independent = , multiclass_probit = loaded_multiclass(model),
-		linear_part = , random_intercepts = , ordinal = , heteroskedastic = , censored = loaded_additions(model, prob_rule_class),
+		linear_part = , random_intercepts = , ordinal = , heteroskedastic = , censored = , log_response = loaded_additions(model, prob_rule_class),
 		bcf = loaded_bcf(model))
 }
 
@@ -152,12 +152,14 @@ stored_model = function(object){
 	}
 	if (inherits(object, "bartMachine")){
 		check_model(object)
-		stop_if_response_transformed(object, "bart_machine_save()")
 		if (!is.null(object$x_j_bar)){
 			stop("This model, built by bartMachine 1.x, replaces missing values with column means, which the model file cannot hold.", call. = FALSE)
 		}
 		if (isTRUE(object$factor_orders > 0)){
 			stop("This model was built with factor_orders, which the model file cannot hold: save it with saveRDS().", call. = FALSE)
+		}
+		if (models_log_response(object)){
+			return(stored_additions(with_additions(object)))
 		}
 		if (!is.null(object$additions)){
 			return(stored_additions(object))

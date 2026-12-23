@@ -10,6 +10,9 @@ Last run: 2026-12-23 (the versions below are those of the runs of 2026-12-19; th
 
 ## Run, and passed
 
+**Models of the logarithm of the response (2026-12-23).** `scripts/dev/run test-lang swift` on branch `log-response`: **70 tests, 0 failures**. New in `ExtendedTests`: the files (kind 36),
+numbers and texts of `of_log` and `of_log_mixed` of `bindings/reference/extended` with `==`, `of_log_cv.txt` (`kFoldCv` and `bartMachineExtendedCV`), and what is refused.
+
 **R's names (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
 (branch `lang-parity`), `scripts/dev/run test-lang swift`: `swift test`, with the engine compiled by the package (one thread): **69 tests, 0 failures**.
 New: `pdPlot` with its figure, `bartPredictForTestData` of a regression, two classes and three (errors equal to those of R's summary of the training rows),

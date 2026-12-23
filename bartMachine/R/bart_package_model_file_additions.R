@@ -57,7 +57,7 @@ stored_additions = function(object){
 		texts$group_name = additions$group$name
 		texts$group_levels = additions$group$levels
 	}
-	list(kind = MODEL_KINDS[[augmented_kind_name(augmented)]], use_missing_data = isTRUE(object$use_missing_data),
+	list(kind = MODEL_KINDS[[if (models_log_response(object)) "log_response" else augmented_kind_name(augmented)]], use_missing_data = isTRUE(object$use_missing_data),
 		missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
 		numbers = c(augmented_numbers(augmented), list(num_variance_trees = as.numeric(additions$num_variance_trees),
 			prob_rule_class = if (is.null(object$prob_rule_class)) 0.5 else object$prob_rule_class,
@@ -90,6 +90,9 @@ loaded_additions = function(model, prob_rule_class){
 	augmented = augmented_of_numbers(numbers)
 	description = list(ordinal = pred_type == "ordinal", heteroskedastic = augmented$heteroskedastic, num_variance_trees = as.integer(numbers$num_variance_trees),
 		censored = isTRUE(numbers$censored == 1))
+	if (model$kind == MODEL_KINDS[["log_response"]]){
+		description$response_transform = "log"
+	}
 	if (!is.null(numbers$ordinal_link)){
 		augmented$ordinal_link = as.integer(numbers$ordinal_link)
 		description$ordinal_link = "cloglog"

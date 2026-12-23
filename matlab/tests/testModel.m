@@ -107,7 +107,7 @@ model = bartmachine.bartMachine(levels, y, options{:}, 'FactorOrders', 3);
 assert(isequal(model.Features, {'x', 'f_order_1', 'f_order_2', 'f_order_3'}));
 model = bartmachine.bartMachine(X, y, options{:}, 'KeepLeafYAvg', true);
 assert(isequal(model.toBytes(), base), 'KeepLeafYAvg changes no draw and is not in the file');
-assert(isequal(sort([names, {'UseMissingData', 'MissingIndicators', 'FactorOrders', 'KeepLeafYAvg'}]), sort(fieldnames(bartmachine.defaultOptions())')));
+assert(isequal(sort([names, {'UseMissingData', 'MissingIndicators', 'FactorOrders', 'KeepLeafYAvg', 'ResponseTransform'}]), sort(fieldnames(bartmachine.defaultOptions())')));
 end
 
 function missingValuesAndLevelsOfNewData()

@@ -47,6 +47,9 @@ export const models = (bart) => ({
   ordinal: ["ordinal", (o) => bart.bartMachineOrdinal(X, LEVEL, LEVELS, { linearCovariates: ["x2"], ...o })],
   ordinal_cloglog: ["ordinal", (o) => bart.bartMachineOrdinal(X, LEVEL, LEVELS, { ordinalLink: "cloglog", ...o })],
   heteroskedastic: ["heteroskedastic", (o) => bart.bartMachineExtended(X, Y, { heteroskedastic: true, numVarianceTrees: 5, ...o })],
+  of_log: ["log_response", (o) => bart.bartMachine(X, numbers("time"), { responseTransform: "log", ...o })],
+  of_log_mixed: ["log_response", (o) => bart.bartMachineExtended(X, numbers("time"),
+    { responseTransform: "log", linearCovariates: "x2", randomIntercepts: "g", heteroskedastic: true, numVarianceTrees: 5, ...o })],
 });
 
 export function extendedSuite(name, bart, { threaded }) {
@@ -59,7 +62,7 @@ export function extendedSuite(name, bart, { threaded }) {
         if (threaded) assert.ok(Buffer.from((await fit({ ...OPTIONS, numThreads: 1 })).toBytes()).equals(file));
         const loaded = bart.fromBytes(new Uint8Array(file));
         assert.ok(loaded instanceof bart.ExtendedModel && Buffer.from(loaded.toBytes()).equals(file));
-        const fresh = model.startsWith("mixed") ? { ...NEW, g: [...NEW.g.slice(0, 9), "d"] } : NEW; // the reference's tenth row: a new group
+        const fresh = model.includes("mixed") ? { ...NEW, g: [...NEW.g.slice(0, 9), "d"] } : NEW; // the reference's tenth row: a new group
         for (const [m, state] of [[fitted, "fit"], [loaded, "loaded"]]) {
           const compared = new Set();
           const check = (prefix, results) => {
@@ -69,8 +72,8 @@ export function extendedSuite(name, bart, { threaded }) {
               compared.add(prefix + key);
             }
           };
-          assert.deepEqual([m.kind, m.numSamples, m.censored, m.heteroskedastic],
-            [kind, 100, ["censored", "interval"].includes(model), model === "heteroskedastic"]);
+          assert.deepEqual([m.kind, m.numSamples, m.censored, m.heteroskedastic, m.logResponse],
+            [kind, 100, ["censored", "interval"].includes(model), ["heteroskedastic", "of_log_mixed"].includes(model), model.startsWith("of_log")]);
           assert.deepEqual(m.columns.map((c) => c.name).sort(), ["g", "x1", "x2"]);
           const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
           check("", all);
@@ -94,7 +97,8 @@ export function extendedSuite(name, bart, { threaded }) {
           assert.equal(trees.columns.length, 3 - m.linearCovariates.length - (m.randomIntercepts === null ? 0 : 1));
         }
         const mean = fitted.fitResults().in_sample_mean, again = (await fitted.predict(X)).mean;
-        assert.ok(mean.length === N && mean.every((v, i) => Math.abs(v - again[i]) <= 1e-12 * Math.abs(again[i])));
+        // of a model of log(y) it is on the scale of log(y)
+        assert.ok(mean.length === N && (fitted.logResponse || mean.every((v, i) => Math.abs(v - again[i]) <= 1e-12 * Math.abs(again[i]))));
         assert.deepEqual(loaded.fitResults(), {});
         const more = { ...first(X, 3), extra: [1, 2, 3] };
         assert.deepEqual((await listen(() => fitted.predict(more))).warned, []);
@@ -122,6 +126,33 @@ export function extendedSuite(name, bart, { threaded }) {
       await refused(loaded.predict(M.slice(0, 5)), /order of the columns/);
       const trees = await bart.bartMachineExtended(M, Y, { heteroskedastic: true, numVarianceTrees: 5, ...OPTIONS }); // the file has the order of these columns
       assert.deepEqual((await bart.fromBytes(trees.toBytes()).predict(M.slice(0, 5))).mean, (await trees.predict(M.slice(0, 5))).mean);
+    });
+
+    test("models of log(y)", async () => {
+      const want = valuesFile(join(FOLDER, "of_log_cv.txt")), time = numbers("time"), foldsVec = time.map((_, i) => i % 3);
+      const log = { responseTransform: "log" }, folds = { kFolds: 3, foldsVec, ...log };
+      const cv = await bart.kFoldCv(X, time, {}, { ...folds, ...OPTIONS });
+      same(cv.predictions, want["cv.y_hat"], "cv.y_hat");
+      for (const key of ["L1_err", "L2_err", "rmse", "PseudoRsq"]) same(cv.errors[key], want[`cv.${key}`], key);
+      const { numTrees, ...others } = OPTIONS;
+      const tuned = await bart.bartMachineCV(X, time, { numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], ...folds, ...others });
+      same(["k", "nu", "q", "num_trees", "oos_error", "alpha"].flatMap((key) => Array.from(tuned.cvStats[key])), want["tuned.stats"], "tuned.stats");
+      assert.ok(tuned.model instanceof bart.ExtendedModel && tuned.model.logResponse);
+      same((await tuned.model.predict(first(X, 9))).mean, want["tuned.mean"], "tuned.mean");
+
+      const model = await bart.bartMachine(X, time, { ...log, ...OPTIONS }), ofLog = await bart.bartMachine(X, time.map(Math.log), OPTIONS);
+      const f = await ofLog.bartMachineGetPosterior(X), sigsqs = ofLog.getSigsqs(), S = sigsqs.length;
+      const byHand = X.x1.map((_, i) => Array.from(sigsqs, (s, g) => Math.exp(f.get(i, g) + s / 2)).reduce((a, b) => a + b) / S);
+      const { mean } = await model.predict(X);
+      assert.ok(mean.every((v, i) => Math.abs(v - byHand[i]) <= 1e-10 * byHand[i]));
+      assert.ok((await bart.bartMachine(X, time, { responseTransform: "none", ...OPTIONS })) instanceof bart.BartMachine);
+      const least = Math.min(...time);
+      await refused(bart.bartMachine(X, time.map((t) => t - least), { ...log, ...OPTIONS }), /needs y > 0/);
+      await refused(bart.bartMachine(X, column("event"), { ...log, ...OPTIONS }), /for regression/);
+      await refused(bart.bartMachine(X, time, { responseTransform: "sqrt", ...OPTIONS }), /"none" or "log"/);
+      await refused(bart.bartMachineExtended(X, time, { censored: numbers("event").map((e) => e === 0), ...log, ...OPTIONS }), /censored/);
+      await refused(bart.covImportanceTest(X, time, { numPermutations: 2, ...log, ...OPTIONS }), /response_transform/);
+      await refused(bart.bartMachineArr(X, time, 2, { ...log, ...OPTIONS }), /array of models/);
     });
 
     test("refusals, and stopping a fit", async () => {
