@@ -6,7 +6,7 @@
   python3 mcp/test_server.py COMMAND [ARGUMENT...]       the server that COMMAND starts: bartmachine-mcp, node mcp/javascript/bin/bartmachine-mcp.js
 
 What only the R server has is tested there, and elsewhere that the server says so. mcp/test_servers.sh tests all three servers."""
-import base64, json, os, random, shutil, struct, subprocess, sys, tempfile, zlib
+import base64, json, math, os, random, shutil, struct, subprocess, sys, tempfile, zlib
 
 # as an MCP client starts it: the server installed with the package (bartMachine >= 2.3.0); MCP_TEST_SCRIPT=<file> tests a script instead
 command = sys.argv[1:] or (["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"])
@@ -329,6 +329,93 @@ check(not err and not err2 and len(q["predictions"]) == 2 and (R_SERVER or "99" 
       "numbers can be the groups of random intercepts, also one that is not in the training data")
 err, msg = tool("fit_model", data=regression, response="y", linear_covariates=["x2"], tune=True)
 check(err, "tune refuses a linear part")
+# models of log(y): what is about the model is as of a model of the logarithms, and the predictions are on the scale of y
+skewed = [{"x1": r["x1"], "x2": r["x2"], "g": r["g"], "pay": 1000 * math.exp(r["y"])} for r in rows]
+logged = [{**{k: r[k] for k in ("x1", "x2", "g")}, "pay": math.log(r["pay"])} for r in skewed]
+err, lg = tool("fit_model", data=skewed, response="pay", response_transform="log", num_chains=2, **SMALL)
+err2, by_hand = tool("fit_model", data=logged, response="pay", num_chains=2, **SMALL)
+check(not err and not err2 and lg["kind"] == "regression" and lg["response_transform"] == "log" and "log(y)" in lg["scale"] and "scale" not in by_hand, "fit_model with response_transform log")
+
+def close(a, b):
+    """The same numbers and texts, but for the notes and the sentence on the scale"""
+    if isinstance(a, dict):
+        own = {"scale", "note", "model_id", "response_transform", "printed_summary", "time_to_build", "normality_p_val", "zero_mean_p_val"}  # rounded for one, elsewhere than in R
+        return bool(a.keys() & b.keys() - own) and all(close(a[k], b[k]) for k in a.keys() & b.keys() - own)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(close(x, y) for x, y in zip(a, b))
+    return a == b if isinstance(a, str) or a is None or b is None else abs(a - b) <= 1e-6 * max(1, abs(a))
+check(close(lg, by_hand), "the summary of a model of log(y) is on the scale of log(y)")
+LOG_TOOLS = {**{name: arguments for name, (arguments, _) in PLOTS.items() if name != "linearity_test"}, "check_assumption_homoskedasticity": dict(num_permutations=9),
+             "check_assumption_independence": dict(order="x2", groups=[i // 6 for i in range(60)])}
+for name, arguments in LOG_TOOLS.items():
+    err, a = tool(name, model_id=lg["model_id"], **arguments)
+    err2, b = tool(name, model_id=by_hand["model_id"], **arguments)
+    if not (not err and not err2 and close(a, b)):
+        print(json.dumps(a), json.dumps(b), sep="\n")
+    check(not err and not err2 and close(a, b) and "log(y)" in a["scale"], f"{name} of a model of log(y) is about log(y), and says so")
+    if name in PLOTS:
+        err, c = content_of(name, model_id=lg["model_id"], plot=True, **arguments)
+        check(not err and png_size(base64.b64decode(c[1]["data"])) == PLOTS[name][1], f"{name}: the plot of a model of log(y)")
+err, p = tool("predict", model_id=lg["model_id"], data=skewed, intervals="prediction")
+err2, q = tool("predict", model_id=by_hand["model_id"], data=skewed, intervals="prediction")
+check(not err and not err2 and "scale of y" in p["prediction_is"]
+      and all(abs(math.log(a[end]) - b[end]) < 1e-5 for a, b in zip(p["predictions"], q["predictions"]) for end in ("pi_lower", "pi_upper"))
+      and all(math.exp(b["prediction"]) < a["prediction"] < a["pi_upper"] for a, b in zip(p["predictions"], q["predictions"])),
+      "predict of a model of log(y): the mean and the prediction intervals of y, not of log(y)")  # the mean of y is above exp(the mean of log(y))
+err, p = tool("predict", model_id=lg["model_id"], data=skewed, intervals="credible")
+check(not err and all(a["ci_lower"] < a["prediction"] < a["ci_upper"] for a in p["predictions"]), "predict of a model of log(y): credible intervals of the mean of y")
+err, cv = tool("cross_validate", data=skewed, response="pay", k_folds=3, num_trees=10, response_transform="log")
+err2, cv0 = tool("cross_validate", data=skewed, response="pay", k_folds=3, num_trees=10, response_transform="none")
+err3, cv1 = tool("cross_validate", data=skewed, response="pay", k_folds=3, num_trees=10)
+check(not err and not err2 and not err3 and cv0 == cv1 and 0.3 < cv["rmse"] / cv0["rmse"] < 3 and cv["rmse"] != cv0["rmse"] and cv["scale"].startswith("y") and "scale" not in cv0,
+      "cross_validate of a model of log(y): the errors are on the scale of y")
+err, tl = tool("fit_model", data=skewed, response="pay", response_transform="log", tune=True, k_folds=2, **{k: v for k, v in SMALL.items() if k != "num_trees"})
+err2, th = tool("fit_model", data=logged, response="pay", tune=True, k_folds=2, **{k: v for k, v in SMALL.items() if k != "num_trees"})
+check(not err and not err2 and tl["response_transform"] == "log" and close(tl, th), "tune of a model of log(y) chooses as that of the logarithms")
+err, lh = tool("fit_model", data=skewed, response="pay", response_transform="log", heteroskedastic=True, linear_covariates=["x2"], random_intercepts="g", **SMALL)
+err2, ea = tool("error_assumptions", model_id=lh["model_id"])
+err3, p = tool("predict", model_id=lh["model_id"], data=skewed[:5], intervals="prediction")
+check(not err and not err2 and not err3 and lh["response_transform"] == "log" and lh["training_rmse"] < 2 and ea["residual_sd"] < 2
+      and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] and q["prediction"] > 500 for q in p["predictions"]),
+      "a model of log(y) with a linear part, random intercepts and heteroskedastic noise")
+err, msg = tool("check_assumption_homoskedasticity", model_id=lh["model_id"])
+check(err and "heteroskedastic" in msg, "the additions to a model of log(y) are refused as those of a model of y")
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, "log.bart")
+    err, _ = tool("save_model", model_id=lg["model_id"], path=path)
+    err2, back = tool("load_model", path=path)
+    err3, p1 = tool("predict", model_id=lg["model_id"], data=skewed[:5], intervals="prediction")
+    err4, p2 = tool("predict", model_id=back["model_id"], data=skewed[:5], intervals="prediction")
+    check(not any((err, err2, err3, err4)) and back["response_transform"] == "log" and "log(y)" in back["scale"] and p1 == p2, "a model of log(y) through the engine's file")
+    err, s = tool("summarize_model", model_id=back["model_id"])
+    err2, _ = tool("error_assumptions", model_id=back["model_id"])
+    check(not err and "log(y)" in s["scale"] and err2, "a loaded model of log(y) summarizes, and has no residuals")
+three_kinds = [{"x1": r["x1"], "kind": ("low", "mid", "high")[min(2, int(3 * r["x1"]))]} for r in rows]
+CENSORING = "response_transform log does not take censored_column or upper_column: give the logarithm of the response (and of the upper ends) instead"
+CLASSES = "response_transform: only for a regression"
+for what, says, arguments in (
+        ("a response with zeros", "response_transform log needs a response above 0, but 1 of the 60 values are not; for a response with zeros use fit_hurdle",
+         dict(data=[dict(r, pay=0 if i == 3 else r["pay"]) for i, r in enumerate(skewed)], response="pay")),
+        ("negative responses", "response_transform log needs a response above 0, but 60 of the 60 values are not; for a response with zeros use fit_hurdle",
+         dict(data=[dict(r, pay=-r["pay"]) for r in skewed], response="pay")),
+        ("two classes", CLASSES, dict(data=[{"x1": r["x1"], "label": r["label"]} for r in rows], response="label")),
+        ("a response of 0 and 1", CLASSES, dict(data=[{"x1": r["x1"], "b": int(r["label"] == "yes")} for r in rows], response="b"))):
+    for name in ("fit_model", "cross_validate"):
+        err, msg = tool(name, response_transform="log", **arguments)
+        check(err and msg == f"Error: {says}", f"{name} with response_transform log refuses {what}")
+for what, says, arguments in (
+        ("three classes", CLASSES, dict(data=three_kinds, response="kind")),
+        ("an ordinal response", CLASSES, dict(data=three_kinds, response="kind", ordered_levels=["low", "mid", "high"])),
+        ("a censored response", CENSORING, dict(data=aft_rows, response="log_time", censored_column="cens")),
+        ("an interval-censored response", CENSORING, dict(data=upper, response="log_time", upper_column="up")),
+        ("a response with zeros, with tune", "response_transform log needs", dict(data=[dict(r, pay=0) for r in skewed], response="pay", tune=True))):
+    err, msg = tool("fit_model", response_transform="log", **arguments)
+    check(err and says in msg, f"fit_model with response_transform log refuses {what}")
+err, msg = tool("fit_model", data=skewed, response="pay", response_transform="sqrt")
+check(err and "response_transform must be one of none, log" in msg, "an unknown response_transform is an error that names the ones there are")
+for name, key in (("error_assumptions", "note"), ("check_assumption_homoskedasticity", "note")):
+    err, a = tool(name, model_id=fit["model_id"])
+    check(not err and "response_transform log" in a[key] and "heteroskedastic true" in a[key], f"{name} says what to try when the check fails")
 err, of = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], **SMALL)
 err2, p = tool("predict", model_id=of["model_id"], data=ordinal[:3])
 err3, q = tool("predict", model_id=of["model_id"], data=ordinal[:3], type="class")
@@ -450,6 +537,9 @@ SEEDED = [
     ("fit_model", dict(data=aft_rows, response="log_time", censored_column="cens", heteroskedastic=True, **size)),
     ("fit_model", dict(data=three, response="kind", **size)),
     ("importance_test", dict(model_id="m9", num_permutations=5)),
+    ("fit_model", dict(data=skewed, response="pay", response_transform="log", **size)),
+    ("importance_test", dict(model_id="m10", num_permutations=5)),
+    ("cross_validate", dict(data=skewed, response="pay", response_transform="log", k_folds=2, num_trees=10)),
 ]
 
 def seeded(threads):

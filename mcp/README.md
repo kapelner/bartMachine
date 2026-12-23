@@ -15,7 +15,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part and random intercepts. With `tune: true` the settings are chosen by cross-validation, multiclass included and, in R, ordinal |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass included and, in R, ordinal |
 | `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
@@ -32,8 +32,26 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2, without a linear part and random intercepts) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
-| `cross_validate` | k-fold out-of-sample error |
+| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
+
+### Models of log(y)
+
+`fit_model` with `response_transform: "log"` models log(y) for a response above 0 and predicts on the scale of y. It wins when effects and noise are
+multiplicative and loses when they are additive: compare the two with `cross_validate`, whose errors are on the scale of y either way.
+
+| Tool | Scale of its numbers for a model of log(y) |
+|---|---|
+| `predict` | y: the posterior mean of E(y \| x), its credible intervals, and prediction intervals for a new y |
+| `cross_validate` with `response_transform: "log"` | y |
+| `summarize_model` with `plot: true` | the plot: y; the numbers: log(y) |
+| the summaries of `fit_model`, `load_model` and `list_models` (training RMSE and pseudo-R^2, sigma) | log(y) |
+| `error_assumptions`, `check_assumption_homoskedasticity`, `check_assumption_independence` | log(y): the noise is that of log(y) |
+| `variable_importance`, `variable_selection`, `importance_test`, `convergence_diagnostics`, `partial_dependence` | log(y) |
+| `fit_model` with `tune: true` | the errors that choose the settings: log(y) |
+
+An answer about log(y) says so in `scale`. A response with values of 0 or below, classes and censoring are refused. With a linear part, random
+intercepts or heteroskedastic noise, a model of log(y) has the tools that a model of y with them has.
 
 ### Plots
 
