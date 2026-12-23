@@ -674,13 +674,14 @@ function Base.show(io::IO, model::BartMulticlassModel)
 end
 
 """
-    summary(model::BartMulticlassModel)
+    summary(model::BartMulticlassModel; new_data = nothing, new_y = nothing)
 
 R's `summary()` (and `print()`) of the model, line for line: the method, the order of the classes or the reference class and the mean covariance of
 the utilities, the size of the training data, the build and the in-sample confusion matrix. The REPL shows it for a model. A model that was read, as in
 R, has no in-sample information.
 """
-Base.summary(model::BartMulticlassModel) = kind_text(:bart_multiclass_summary, model)
+Base.summary(model::BartMulticlassModel; new_data = nothing, new_y = nothing) =
+    with_held_out(kind_text(:bart_multiclass_summary, model), held_out(model, new_data, new_y))
 
 function Base.show(io::IO, ::MIME"text/plain", model::BartMulticlassModel)
     isopen(model) || return show(io, model)

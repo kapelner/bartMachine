@@ -71,7 +71,8 @@ option `conf_level` changes the 95%.
 %% #{rhat => 1.080, ess_bulk => 33, ess_tail => 424} (rounded)
 ```
 
-An R-hat above 1.05 says that the four chains do not agree yet. A longer burn-in and thinning are the usual remedy:
+This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict worse.
+`bartmachine:summary/1` gives that of f(x), and with `new_data` and `new_y` the error on held-out data, by which to compare settings. A longer burn-in and thinning may bring R-hat down:
 
 ```erlang
 {ok, Longer} = bartmachine:bart_machine(X, Y, Options#{num_burn_in => 3000, thin => 5}),

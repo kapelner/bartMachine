@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `bartmachine_summary`: `r(rhat)` is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
+  (missing) for a model from a file and with a linear part or random intercepts. `bartmachine_summary depvar if ...` (`r(held_out_rmse)`, `r(held_out_coverage)`, ...): also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - **A native package.** The engine is in a plugin of Stata (one per platform, which `net install` chooses), so the package no longer needs Python, the
   Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
   outlive `clear all` and `discard`; the Break key ends every call; `bart_machine_load` finds the values of a response with value labels of three or

@@ -16,7 +16,9 @@ from . import _core
 from . import plots as _plots
 from ._checks import AssumptionCheck, error_normality, glance_of, summary_values_of
 from ._data import Table, _is_frame, _pandas, new_table, training_table
-from ._model import BartMachine, Options, Progress, _label, _options, _Problem, _say, _threads, _warn_of_new_data
+from ._model import (
+    BartMachine, Options, Progress, _both_given, _codes_of_two_classes, _known_labels, _label, _numbers, _options, _Problem, _say, _threads, _warn_of_new_data,
+)
 from ._wrappers import Results, _vector, augment_effects, tidy_effects
 
 Floats = NDArray[np.float64]
@@ -185,15 +187,33 @@ class ExtendedModel:
         and ``misclassification_error``."""
         return _results(self._core.fit_results())
 
-    def summary(self) -> str:
-        """R's ``summary()`` (and ``print()``) of the model, line for line. ``print(model)`` shows it."""
-        return self._core.summary()
+    def _held_out(self, new_data: Any, new_y: Any, num_threads: int | None) -> list[tuple[str, Floats]] | None:
+        if not _both_given(new_data, new_y):
+            return None
+        if self.ordinal:
+            labels = [_label(v) for v in self._classes or []]
+            given = [_label(v) for v in np.asarray(new_y).ravel().tolist()]
+            _known_labels(given, labels)
+            y = np.array([labels.index(v) for v in given], dtype=np.float64)
+        else:
+            y = _codes_of_two_classes(new_y, self._classes) if self.classification else _numbers(new_y, "new_y")
+        return self._core.held_out_errors(*self._new.table(new_data, False), y, _threads(num_threads))
 
-    def summary_values(self) -> dict[str, Any]:
+    def summary(self, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> str:
+        """R's ``summary()`` (and ``print()``) of the model, line for line. ``print(model)`` shows it.
+
+        :param new_data: rows that the model was not fitted to, for the held-out errors, as in :meth:`bartmachine.BartMachine.summary`: on the scale of y for a
+            model of log(y); an ordinal model has the share misclassified and the multiclass Brier score; an error for a censored model.
+        :param new_y: their responses, for classes the labels of :attr:`classes`."""
+        held_out = self._held_out(new_data, new_y, num_threads)
+        return self._core.summary() if held_out is None else _core.summary_with_held_out(self._core.summary(), held_out)
+
+    def summary_values(self, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> dict[str, Any]:
         """The numbers of :meth:`summary` by R's names, as :meth:`bartmachine.BartMachine.summary_values`. An ordinal model has no ``rhat``, and its
-        ``misclassification_error`` is not rounded."""
+        ``misclassification_error`` is not rounded. ``rhat`` is NaN with a linear part or random intercepts."""
         kind = "ordinal" if self.ordinal else "classification" if self.classification else "regression"
-        return summary_values_of(self._core.summary_values(), _core.engine_version, kind, {"regression": "sigsq", "classification": "num leaves"}.get(kind))
+        pairs = self._core.summary_values() + (self._held_out(new_data, new_y, num_threads) or [])
+        return summary_values_of(pairs, _core.engine_version, kind, None if self.ordinal else "f(x)")
 
     def tidy(self, type: str = "splits") -> dict[str, list[Any]]:
         """R's ``tidy()``: how much the trees use each feature, as :meth:`bartmachine.BartMachine.tidy`."""

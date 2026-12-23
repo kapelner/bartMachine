@@ -86,9 +86,7 @@ println(split_probabilities(model))
 
 ```julia
 chains = bart_machine(Xtr, y[train]; seed = 1, num_chains = 4)
-c = convergence(chains)                # R-hat and effective sample sizes
-println(c)
-c.rhat > 1.05 && println("not converged: raise num_burn_in and num_samples")
+println(summary(chains; new_data = Xte, new_y = y[test]))    # R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 println(bart_machine_convergence_diagnostics(chains, Xtr).text)    # R's text; a model of three or more classes has it too
 ```
 

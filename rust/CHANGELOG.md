@@ -15,6 +15,9 @@ Also: `Grid::from_points`, a grid of its points, for settings that go together, 
 
 Added since the first draft:
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
+  (missing) for a model from a file and with a linear part or random intercepts. `summary_held_out(new_data, new_y, ...)`, whose `HeldOutSummary` has R's text and list,: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - The functions have R's names: `Options::bart_machine`, `Options::k_fold_cv`, `Options::var_selection_by_permute`, `Model::calc_credible_intervals`, ..., and so have
   the arguments. `pd_plot` gives the values and the figure, `Model::plot_convergence_diagnostics` R's four figures (`ConvergencePlots`), and `CountType` is R's
   `type`. `Model`, `WrapperModel` and the others are made of an `AnyModel` by `try_from`.

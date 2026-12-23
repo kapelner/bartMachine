@@ -16,7 +16,8 @@ pub struct Interval {
 /// How well the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Convergence {
-    /// Split R-hat, which is near 1 when the chains agree. More than about 1.05 asks for a longer burn-in.
+    /// Split R-hat, which is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can predict worse;
+    /// [`Model::summary`] has that of f(x).
     pub rhat: f64,
     /// The number of independent draws that would tell as much about the center of the distribution
     pub ess_bulk: f64,
@@ -267,7 +268,7 @@ impl Model {
         self.at_rows(data, 1, |t, threads, out| unsafe { ffi::bart_predict(self.raw(), t, threads, out) })
     }
 
-    fn named_classes(&self) -> Result<[&str; 2]> {
+    pub(crate) fn named_classes(&self) -> Result<[&str; 2]> {
         if !self.is_classification() {
             return invalid("a regression model has no classes");
         }

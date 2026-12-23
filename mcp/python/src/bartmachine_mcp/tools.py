@@ -767,10 +767,10 @@ class Session:
             t = m.tidy()
             s |= {"summary": {**m.summary_values(), **f.fit_errors}, "inclusion": table_rows(**t)[:20]}
         elif f.kind in ("regression", "classification"):
-            c = m.convergence()
+            values = m.summary_values()
             numbers: dict[str, Any] = {
                 "version": bm.engine_version(), "pred_type": f.kind, "n": s.get("n"), "p": len(m.features), "num_trees": m.num_trees, "num_burn_in": s.get("num_burn_in"),
-                "num_samples": m.num_samples, "num_chains": s.get("num_chains"), "rhat": c.rhat, "rhat_of": "sigsq" if f.kind == "regression" else "num leaves",
+                "num_samples": m.num_samples, "num_chains": s.get("num_chains"), "rhat": values["rhat"], "rhat_of": values["rhat_of"],
             }
             if f.kind == "regression":
                 numbers["sigsq_mean"] = float(np.mean(m.get_sigsqs()))

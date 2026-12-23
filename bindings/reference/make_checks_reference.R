@@ -18,6 +18,10 @@
 #   summary.<what>, summary_loaded.<what>  summary(model, verbose = FALSE), and that of the model saved and loaded: its numbers but time_to_build
 #   tidy.<what>, tidy_trees.<what>  generics::tidy(model) and type = "trees"; term is the number of the feature from 0
 #   glance.<what>                  generics::glance(model)
+#   errors.<what>                  the held-out errors of summary(model, new_data = X, new_y = rev(y)): the training data with the response in reverse order, which
+#                                  only stand for test data. Also errors_<method>.<what> of multiclass and errors_<name>.<what> of extended (but censored; the predictors
+#                                  X with rev of the response, the group and the linear covariate included), and of of_log of
+#                                  make_extended_reference.R, whose response is time
 # messages.txt: what R prints with verbose = TRUE up to "Now building ..." of those models, of the intervals and ordinal_cloglog of make_extended_reference.R and of
 #   mixed_options (random_intercepts = "g", 7 trees, dispersed_starts, thin = 2, num_cuts = 20, sig_sq_est = 2, use_missing_data, missing_indicators and the integer
 #   response round(10 y)); and all that bart_machine_bcf(verbose = TRUE) prints. Given propensity scores it prints nothing: bcf_given_message_lines of causal.txt is 0
@@ -54,6 +58,11 @@ summary_lines = function(name, model) {
 	s = s[!vapply(s, is.null, NA)]
 	vapply(names(s), function(w) line(paste0(name, ".", w), if (is.data.frame(s[[w]])) as.matrix(s[[w]]) else s[[w]]), "")
 }
+error_lines = function(name, model, X, y) {
+	s = summary(model, verbose = FALSE, new_data = X, new_y = rev(y))
+	s = s[grep("^held_out", names(s))]
+	vapply(names(s), function(w) line(paste0(name, ".", w), s[[w]]), "")
+}
 loaded = function(model) {
 	file = tempfile(fileext = ".bart")
 	on.exit(unlink(file))
@@ -88,10 +97,12 @@ write_lines(c(check_lines("homoskedasticity", homoskedasticity(model)),
 	line("order", order), check_lines("independence", independence()),
 	check_lines("independence_some", independence(tests = c("morans_i", "ljung_box"), max_lag = 3, k_neighbors = 4)),
 	check_lines("normality", check_assumption_error_normality(model, plot = FALSE), model$residuals),
-	summary_lines("summary", model), summary_lines("summary_loaded", loaded(model)), broom_lines(model)), "regression.txt")
+	summary_lines("summary", model), summary_lines("summary_loaded", loaded(model)), broom_lines(model),
+	error_lines("errors", model, r$X, r$y)), "regression.txt")
 
 model = fit(k$X, factor(k$y, levels = c(1, 0)), num_chains = 2, seed = 12, use_missing_data = TRUE, missing_indicators = TRUE)
-write_lines(c(summary_lines("summary", model), summary_lines("summary_loaded", loaded(model)), broom_lines(model)), "classification.txt")
+write_lines(c(summary_lines("summary", model), summary_lines("summary_loaded", loaded(model)), broom_lines(model),
+	error_lines("errors", model, k$X, factor(k$y, levels = c(1, 0)))), "classification.txt")
 
 m = data_of("multiclass")
 write_lines(unlist(lapply(c("sequential", "probit_independent", "probit"), function(method) {
@@ -112,7 +123,8 @@ write_lines(unlist(lapply(c("sequential", "probit_independent", "probit"), funct
 	pd = pd_plot(model, "x1", levs = c(0.1, 0.5, 0.9), verbose = FALSE)
 	grDevices::dev.off()
 	c(summary_lines(paste0("summary_", method), model), importance("importance", "splits"), importance("importance_trees", "trees"), test("test_g", "g"),
-		test("test_all", NULL), line(paste0("pd_", method, ".values"), pd$x_j_quants), line(paste0("pd_", method, ".draws"), pd$bart_avg_predictions_by_quantile_by_gibbs))
+		test("test_all", NULL), line(paste0("pd_", method, ".values"), pd$x_j_quants), line(paste0("pd_", method, ".draws"), pd$bart_avg_predictions_by_quantile_by_gibbs),
+		error_lines(paste0("errors_", method), model, m$X, m$y))
 })), "multiclass.txt")
 
 d = read.csv(file.path(here, "wrappers", "data.csv"), stringsAsFactors = TRUE)
@@ -124,13 +136,14 @@ additions = function(name, y, ...) {
 	said = capture.output(m <- do.call(bartMachine, c(list(X, y), modifyList(small, list(verbose = TRUE)), list(num_chains = 2, seed = 7, ...))))
 	texts <<- c(texts, paste0("== ", name), said[seq_len(grep("^Now building", said)[1])])
 	lines <<- c(lines, summary_lines(paste0("summary_", name), m), if (m$pred_type == "regression") check_lines(paste0("normality_", name),
-		check_assumption_error_normality(m, plot = FALSE), m$residuals))
+		check_assumption_error_normality(m, plot = FALSE), m$residuals), if (is.null(m$additions$upper)) error_lines(paste0("errors_", name), m, X, y))
 }
 additions("mixed", d$y, linear_covariates = "x2", random_intercepts = "g")
 additions("mixed_class", factor(d$event, levels = c(1, 0)), random_intercepts = "g")
 additions("censored", log(d$time), censored = d$event == 0)
 additions("ordinal", levels_of_y, linear_covariates = "x2")
 additions("heteroskedastic", d$y, heteroskedastic = TRUE, num_variance_trees = 5)
+lines = c(lines, error_lines("errors_of_log", fit(X, d$time, num_chains = 2, seed = 7, response_transform = "log"), X, d$time))
 write_lines(lines, "extended.txt")
 #messages only: the other kinds of response, and the options that have a message
 said_only = function(name, y, ...) {

@@ -20,6 +20,15 @@ template <class T>
 std::vector<T> numbers_of(const val& v) {
   return emscripten::convertJSArrayToNumberVector<T>(v);
 }
+// the responses of the rows of new data
+template <class T>
+std::vector<T> responses_of(const val& v, int rows) {
+  std::vector<T> y = numbers_of<T>(v);
+  if (static_cast<int>(y.size()) != rows) {
+    throw std::invalid_argument("newY needs one value for every row of newData");
+  }
+  return y;
+}
 
 // A copy in JavaScript's memory: the engine's moves when it grows
 template <class T>
@@ -308,6 +317,10 @@ class Model {
   const bart::BartModel& model() const { return m_; }
   val summary_values(double prob_rule) const {
     return guarded([&] { return results_of(m_.summary_values(prob_rule)); });
+  }
+  // the held-out errors of R's summary() with new_data and new_y; { value } or { error }
+  val held_out_errors(const val& table, int rows, const val& y, int threads, double prob_rule) const {
+    return guarded([&] { return results_of(m_.held_out_errors(Data(table, rows).table, responses_of<double>(y, rows).data(), prob_rule, threads)); });
   }
   // the checks of the assumptions about the noise, with the arguments of the addon's
   val check_homoskedasticity(const val& table, int rows, int threads, const val& on_progress, const val& given) const {
@@ -733,6 +746,9 @@ class MulticlassModel {
     return guarded([&] { return val(m_.summary(BART_VERSION)); });
   }
   val summary_values() const { return results_of(m_.summary_values()); }
+  val held_out_errors(const val& table, int rows, const val& y, int threads) const {
+    return guarded([&] { return results_of(m_.held_out_errors(Data(table, rows).table, responses_of<std::int32_t>(y, rows).data(), threads)); });
+  }
   val new_data_warning(const val& table, int rows) const {
     return guarded([&] { return val(m_.new_data_warning(Data(table, rows).table)); });
   }
@@ -910,6 +926,9 @@ class Extended {
     return guarded([&] { return val(m_.summary(BART_VERSION)); });
   }
   val summary_values() const { return results_of(m_.summary_values()); }
+  val held_out_errors(const val& table, int rows, const val& y, int threads) const {
+    return guarded([&] { return results_of(m_.held_out_errors(Data(table, rows).table, responses_of<double>(y, rows).data(), threads)); });
+  }
   val new_data_warning(const val& table, int rows) const {
     return guarded([&] { return val(m_.new_data_warning(Data(table, rows).table)); });
   }
@@ -1369,6 +1388,11 @@ val convergence_text(const val& given, int max_rows_shown) {
   return guarded([&] { return val(bart::BartModel::convergence_text(results_from(given), max_rows_shown)); });
 }
 
+// summary_with_held_out(text, results): the text of a summary with the results of held_out_errors()
+val summary_with_held_out(const std::string& summary, const val& held_out) {
+  return guarded([&] { return val(bart::summary_with_held_out(summary, results_from(held_out))); });
+}
+
 // the residuals of the least-squares regression of y on the model matrix (R's linearity_test()), NaN where a value is missing
 val ols_residuals(const val& table, const val& response) {
   return guarded([&] {
@@ -1459,6 +1483,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("record", &Model::record)
       .function("summary", &Model::summary)
       .function("summary_values", &Model::summary_values)
+      .function("held_out_errors", &Model::held_out_errors)
       .function("check_homoskedasticity", &Model::check_homoskedasticity)
       .function("check_independence", &Model::check_independence)
       .function("check_error_normality", &Model::check_error_normality)
@@ -1526,6 +1551,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("serialize", &MulticlassModel::serialize)
       .function("summary", &MulticlassModel::summary)
       .function("summary_values", &MulticlassModel::summary_values)
+      .function("held_out_errors", &MulticlassModel::held_out_errors)
       .function("fit_results", &MulticlassModel::fit_results)
       .function("covariances", &MulticlassModel::covariances)
       .function("new_data_warning", &MulticlassModel::new_data_warning)
@@ -1549,6 +1575,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("fit_results", &Extended::fit_results)
       .function("summary", &Extended::summary)
       .function("summary_values", &Extended::summary_values)
+      .function("held_out_errors", &Extended::held_out_errors)
       .function("new_data_warning", &Extended::new_data_warning);
   emscripten::class_<Bcf>("Bcf")
       .smart_ptr<std::shared_ptr<Bcf>>("BcfPointer")
@@ -1567,6 +1594,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("multiclass_permutation_test", &multiclass_permutation_test);
   emscripten::function("multiclass_errors", &multiclass_errors);
   emscripten::function("convergence_text", &convergence_text);
+  emscripten::function("summary_with_held_out", &summary_with_held_out);
   emscripten::function("ols_residuals", &ols_residuals);
   emscripten::function("extended_fit_messages", &extended_fit_messages);
   emscripten::function("bcf_fit_messages", &bcf_fit_messages);

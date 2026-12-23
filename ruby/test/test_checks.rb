@@ -147,9 +147,49 @@ class TestChecks < Minitest::Test
         assert_match(/regression/, assert_raises(ArgumentError) { model.check_assumption_error_normality }.message)
       end
       assert_equal TestExtended::N, model.glance["nobs"]
-      assert_equal %w[ordinal heteroskedastic].include?(name), model.glance["rhat"].nan?
+      assert_equal %w[ordinal mixed mixed_class].include?(name), model.glance["rhat"].nan?
       assert_equal model.trees.tidy, model.tidy
     end
+  end
+
+  # The held-out errors of data given as test data, in the list and in the text
+  def same_errors(kind, name, model, x, y)
+    given = { new_data: x, new_y: y.reverse, num_threads: 2 }
+    list = model.summary_values(**given)
+    errors, others = list.partition { |key, _| key.start_with?("held_out") }.map(&:to_h)
+    same_list(kind, name, errors)
+    assert_equal model.summary_values.keys, others.keys
+    text = model.summary(**given)
+    assert_includes text, "held-out statistics (n = #{y.size}"
+    refute_includes text, "held-out error:"
+    assert_includes model.summary, "held-out error:"
+    text
+  end
+
+  def test_the_held_out_errors_are_rs
+    %w[regression classification].each do |kind|
+      ref = REFERENCES[kind]
+      model = BartMachine.bart_machine(ref.x, ref.y, num_threads: 2, **ref.options)
+      lines = ->(text) { text.lines(chomp: true).reject { |line| line.start_with?("built in") } }
+      assert_equal lines.call(File.read(File.join(Reference::FOLDER, kind, "summary_held_out.txt"))), lines.call(same_errors(kind, "errors", model, ref.x, ref.y))
+      assert_equal "f(x)", model.summary_values["rhat_of"]
+      assert_match(/both new_data and new_y/, assert_raises(ArgumentError) { model.summary(new_data: ref.x) }.message)
+      assert_match(/one value for every row/, assert_raises(ArgumentError) { model.summary(new_data: ref.x, new_y: ref.y.drop(1)) }.message)
+    end
+  end
+
+  %w[mixed mixed_class ordinal heteroskedastic of_log].each do |name|
+    define_method("test_the_held_out_errors_of_#{name}") do
+      y = { "mixed_class" => TestExtended::DATA["event"], "ordinal" => TestExtended::LEVELS, "of_log" => TestExtended::DATA["time"] }.fetch(name, TestExtended::Y)
+      text = same_errors("extended", "errors_#{name}", TestExtended::MODELS[name][1].call(num_threads: 2, **TestExtended::OPTIONS), TestExtended::X, y)
+      assert_equal name == "of_log", text.include?("on the scale of y")
+    end
+  end
+
+  def test_a_censored_model_has_no_held_out_error
+    model = TestExtended::MODELS["censored"][1].call(num_threads: 2, **TestExtended::OPTIONS)
+    refute_includes model.summary, "held-out error:"
+    assert_match(/censored/, assert_raises(ArgumentError) { model.summary(new_data: TestExtended::X, new_y: TestExtended::Y) }.message)
   end
 
   def test_messages_with_more_options
@@ -240,7 +280,9 @@ class TestChecks < Minitest::Test
 
   def test_summary_of_the_multiclass_models
     { "sequential" => { class_order: %w[lo mid hi] }, "probit_independent" => {}, "probit" => { reference_class: "lo" } }.each do |method, extra|
-      list = BartMachine.bart_machine_multiclass(TestStudies::MULTI_X, TestStudies::MULTI_Y, multiclass_method: method, **TestStudies::MULTI, num_threads: 2, **extra).summary_values
+      model = BartMachine.bart_machine_multiclass(TestStudies::MULTI_X, TestStudies::MULTI_Y, multiclass_method: method, **TestStudies::MULTI, num_threads: 2, **extra)
+      list = model.summary_values
+      same_errors("multiclass", "errors_#{method}", model, TestStudies::MULTI_X, TestStudies::MULTI_Y)
       same_list("multiclass", "summary_#{method}", list)
       assert_equal [method, %w[hi lo mid]], list.values_at("multiclass_method", "classes")
     end

@@ -68,6 +68,12 @@ final class MulticlassTest extends TestCase
         return Bart::bartMachineMulticlass(self::table(0, count(self::$data['y'])), Response::classes(self::$data['y']), self::$options, self::multiclassOptions($method), 2);
     }
 
+    /** @return array{DataTable, list<string>} */
+    public static function everyRow(): array
+    {
+        return [self::table(0, count(self::$data['y'])), self::$data['y']];
+    }
+
     private static function table(int $from, int $to): DataTable
     {
         $numbers = static fn (string $name): array => array_map(floatval(...), array_slice(self::$data[$name], $from, $to - $from));

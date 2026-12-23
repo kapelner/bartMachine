@@ -63,6 +63,9 @@ class RowsOfTable {
   Table table_;
 };
 
+// f(x) at the rows of a table (the rows' numbers in the training data are for the names), as draws x chains, on the probit scale for classification
+std::vector<Quantity> f_at_rows(const BartModel& model, const Table& at, const std::vector<int>& rows, const KeptLayout& layout, int num_threads);
+
 struct ConvergenceSetup {
   int num_chains = 1, draws_per_chain = 0, thin = 1;
   bool dispersed_starts = false, classification = false;
@@ -80,6 +83,9 @@ std::string r_number(double x);
 // The features that new data give and a model's training data did not, and R's warning about them ("": none)
 std::string ignored_features_warning(const Table& data, const std::vector<TrainingColumn>& columns, const std::vector<std::string>& features,
                                      bool missing_indicators);
+
+// The line of R's summary() that says how to get the held-out error (with_cv: k_fold_cv() is one way), which summary_with_held_out() replaces
+std::string held_out_hint(bool with_cv);
 
 // ---- Cross-validation ----
 

@@ -467,16 +467,24 @@ public sealed unsafe class MulticlassModel : ISavedModel
     /// <summary>The text R's <c>summary()</c> and <c>print()</c> show for the model, line for line: the method, the order of the classes or the reference
     /// class and the mean covariance of the utilities, the size of the training data, how long the build took and the in-sample confusion matrix. A model
     /// that was loaded does not keep its training data, so its text says so, as in R. <see cref="ToString"/> stays one line.</summary>
+    /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
+    /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
     /// <returns>The text, ending in a newline.</returns>
-    public string Summary()
+    public string Summary(HeldOutData? test = null, int numThreads = 0)
     {
-        return Native.TextOf((buffer, size) => Native.bart_multiclass_summary(model, buffer, size));
+        string text = Native.TextOf((buffer, size) => Native.bart_multiclass_summary(model, buffer, size));
+        return test == null ? text : HeldOut(test, text, numThreads).Text;
     }
+
+    private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, int numThreads) =>
+        test.Of(text, ClassLabels, (table, _, y, results) => Native.bart_multiclass_held_out_errors(model, table, y, Bart.Threads(numThreads), results));
 
     /// <summary>The list that R's <c>summary()</c> returns: "n", "num_trees", "num_burn_in", "num_samples", "time_to_build" and, unless the model was loaded,
     /// "confusion_matrix" ((K + 1) x (K + 1)).</summary>
+    /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
+    /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
     /// <returns>The numbers behind <see cref="Summary"/>.</returns>
-    public SummaryValues SummaryValues()
+    public SummaryValues SummaryValues(HeldOutData? test = null, int numThreads = 0)
     {
         nint result = 0;
         Native.Check(Native.bart_multiclass_summary_values(model, &result));
@@ -486,7 +494,9 @@ public sealed unsafe class MulticlassModel : ISavedModel
             MulticlassMethod.Probit => "probit",
             _ => "probit_independent",
         };
-        return new SummaryValues(Bart.EngineVersion, "multiclass", null, ClassLabels, method, new NamedArrays(result));
+        var values = new NamedArrays(result);
+        return new SummaryValues(Bart.EngineVersion, "multiclass", null, ClassLabels, method,
+            test == null ? values : values.With(HeldOut(test, Summary(), numThreads).Errors));
     }
 
     /// <summary>R's <c>bart_machine_convergence_diagnostics()</c> of a multiclass model and its <c>print()</c>: the number of leaves of every forest and the

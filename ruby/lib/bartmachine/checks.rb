@@ -134,8 +134,28 @@ module BartMachine
 
   # What the generics of R's broom return of a model
   module Broom
-    COUNTS = %w[n p num_trees num_burn_in num_samples num_chains num_cores thin].freeze
+    COUNTS = %w[n p num_trees num_burn_in num_samples num_chains num_cores thin held_out_n].freeze
     private_constant :COUNTS
+
+    # @private whether there is test data for the held-out errors
+    def self.both_given?(new_data, new_y)
+      raise ArgumentError, "The held-out error needs both new_data and new_y." if new_data.nil? != new_y.nil?
+
+      !new_data.nil?
+    end
+
+    # @private the places of labels among the classes of a model
+    def self.codes(new_y, classes)
+      place = classes.each_with_index.to_h { |c, k| [Model.label(c), k] }
+      labels = new_y.to_a.map { |v| Model.label(v) }
+      unknown = labels.uniq - place.keys
+      raise ArgumentError, "new_y has levels the model was not trained on: #{unknown.join(", ")}" unless unknown.empty?
+
+      labels.map { |label| Float(place[label]) }
+    end
+
+    # @private the text of a summary with the held-out errors, if there are any
+    def self.with_held_out(text, errors) = errors.nil? ? text : Core.summary_with_held_out(text, errors)
 
     # @private the results of the engine as single values: counts as Integers, NaN (R's NA) stays
     def self.summary_values(entries, first)

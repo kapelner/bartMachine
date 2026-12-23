@@ -253,8 +253,12 @@ public final class ExtendedModel: @unchecked Sendable {
     }
 
     /// The text R's `summary()` and `print()` show for the model, line for line, ending in a newline. ``description`` stays one line.
-    public func summary() throws -> String {
-        try textOf { bart_extended_summary(model, $0, $1) }
+    /// - Parameters:
+    ///   - test: rows that the model was not fitted to and their responses, for the held-out errors, as ``BartModel/summary(classLabels:probRuleClass:test:threads:)``
+    ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
+    public func summary(test: HeldOutData? = nil, threads: Int? = nil) throws -> String {
+        let text = try textOf { bart_extended_summary(model, $0, $1) }
+        return try test.map { try heldOut($0, text, threads).text } ?? text
     }
 }
 

@@ -200,6 +200,8 @@ class Multiclass {
   // The numbers of the list that R's summary() returns: n, num_trees, num_burn_in, num_samples, time_to_build (NaN: a loaded model does not know) and, of a
   // model fitted in this program, confusion_matrix ((K + 1) x (K + 1), the shares of errors in the margins)
   Results summary_values() const;
+  // As BartModel::held_out_errors(): held_out_n, held_out_misclassification_error and held_out_brier_score (the multiclass one). y: the classes, from 0
+  Results held_out_errors(const Table& data, const std::int32_t* y, int num_threads) const;
   std::string new_data_warning(const Table& data) const;  // as BartModel's
 
   // R's bart_machine_convergence_diagnostics() of a multiclass model: the results of BartModel::convergence_diagnostics() for the number of leaves of

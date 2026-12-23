@@ -123,9 +123,7 @@ println!("{:?}\n{:?}", fit.get_var_props_over_chain(CountType::Trees)?, fit.spli
 
 ```rust
 let fit_chains = options.clone().num_chains(4).bart_machine(&train, y_train)?;
-if fit_chains.convergence()?.rhat > 1.05 {
-    println!("not converged: raise num_burn_in and num_samples");
-}
+println!("{}", fit_chains.summary_held_out(&test, y_test, 0.5)?.text);        // R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 // R's text; a model of three or more classes has it too
 println!("{}", fit_chains.bart_machine_convergence_diagnostics(Some(&train), &ConvergenceOptions::new())?);
 assert!(fit_chains.plot_convergence_diagnostics(&[])?.sigsqs.is_some());     // also mh_acceptance, num_nodes, tree_depths

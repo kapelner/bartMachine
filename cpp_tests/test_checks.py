@@ -89,6 +89,27 @@ def summary_and_broom(want, model, regression):
     refused(lib.bart_summary_values(model, f64(1), c.byref(ptr())), "prob_rule")
 
 
+def summary_with_errors(summary, errors):
+    held_out = ptr()
+    check(errors(c.byref(held_out)))
+    out = text_of(lib.bart_summary_with_held_out, summary.encode(), held_out)
+    lib.bart_results_free(held_out)
+    return out
+
+
+def held_out(want, model, table, y, folder):
+    """the held-out errors at the rows of the table with the response in reverse order, and R's text with them"""
+    reverse = array(f64, y[::-1])
+    for threads in (1, 3):
+        assert same(want, "errors", call(lib.bart_held_out_errors, model, table, reverse, f64(0.5), threads)) == set()
+    text = summary_with_errors(text_of(lib.bart_summary, model, None, None, f64(0.5)),
+                               lambda out: lib.bart_held_out_errors(model, table, reverse, f64(0.5), 2, out))
+    r = open(reference / folder / "summary_held_out.txt").read()
+    build = lambda t: [line for line in t.splitlines() if not line.startswith(("built in", "bartMachine v"))]
+    assert build(text) == build(r), (text, r)
+    refused(lib.bart_held_out_errors(model, table, array(f64, [math.nan] * len(y)), f64(0.5), 1, c.byref(ptr())), "missing")
+
+
 # regression: the checks
 want = numbers_in(folder / "regression.txt")
 columns = data_of(reference / "regression" / "data.csv")
@@ -158,6 +179,7 @@ assert lib.bart_check_homoskedasticity(model, data, None, 0, 0, 19, 5, seed3, 1,
 
 summary_and_broom(want, model, True)
 assert call(lib.bart_summary_values, fit(data, y, seed=11, sig_sq_est=2.7), f64(0.5))["sig_sq_est"] == [2.7]
+held_out(want, model, data, y, "regression")
 assert len(compared) == len(want) - 2  # y_missing and order are given
 
 # classification
@@ -167,6 +189,8 @@ y = columns.pop("y")
 data = table_of(columns, len(y))
 model = fit(data, y, seed=12, classification=1, use_missing_data=1, missing_indicators=1)
 summary_and_broom(want, model, False)
+held_out(want, model, data, y, "classification")
+refused(lib.bart_held_out_errors(model, data, array(f64, [2.0] * len(y)), f64(0.5), 1, c.byref(ptr())), "0 or 1")
 refused(lib.bart_check_homoskedasticity(model, data, None, 0, 0, 19, 5, seed3, 1, None, None, none), "regression")
 refused(lib.bart_check_independence(*independence(model=model), none), "regression")
 refused(lib.bart_check_error_normality(model, none), "regression")
@@ -175,7 +199,8 @@ refused(lib.bart_check_error_normality(model, none), "regression")
 want = numbers_in(folder / "multiclass.txt")
 columns = data_of(reference / "multiclass" / "data.csv")
 labels = ["hi", "lo", "mid"]
-codes = array(i32, [labels.index(v) for v in columns.pop("y")])
+code_list = [labels.index(v) for v in columns.pop("y")]
+codes = array(i32, code_list)
 data = table_of(columns, 90)
 o = options_default(num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, has_seed=1, seed=7)
 for code, method in enumerate(("sequential", "probit_independent", "probit")):
@@ -189,6 +214,10 @@ for code, method in enumerate(("sequential", "probit_independent", "probit")):
     m = ptr()
     check(lib.bart_fit_multiclass(data, codes, (c.c_char_p * 3)(b"hi", b"lo", b"mid"), 3, c.byref(o), c.byref(mo), 2, None, None, c.byref(m)))
     assert same(want, f"summary_{method}", call(lib.bart_multiclass_summary_values, m)) == {"time_to_build"}
+    got = call(lib.bart_multiclass_held_out_errors, m, data, array(i32, code_list[::-1]), 2)
+    assert same(want, f"errors_{method}", got) == set()
+    text = summary_with_errors(text_of(lib.bart_multiclass_summary, m), lambda out: lib.bart_multiclass_held_out_errors(m, data, codes, 2, out))
+    assert "held-out statistics (n = 90):\n misclassification error = " in text and "held-out error:" not in text
     # importance, the permutation test and partial dependence
     p, figure = lib.bart_multiclass_num_features(m), ptr()
     lib.bart_multiclass_feature_name.restype = c.c_char_p
@@ -236,17 +265,42 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
                        ("mixed_class", columns["event"], dict(random_intercepts=b"g")),
                        ("censored", log_time, dict(y_upper=array(f64, [math.inf if e == 0 else v for v, e in zip(log_time, columns["event"])]))),
                        ("ordinal", None, dict(linear_covariates=linear, num_linear_covariates=1)),
-                       ("heteroskedastic", columns["y"], dict(heteroskedastic=1, num_variance_trees=5))):
+                       ("heteroskedastic", columns["y"], dict(heteroskedastic=1, num_variance_trees=5)),
+                       ("of_log", columns["time"], {})):
     e = ExtendedOptions()
     lib.bart_extended_options_default(c.byref(e), c.c_size_t(c.sizeof(e)))
     for key, value in given.items():
         setattr(e, key, value)
     o.classification = name == "mixed_class"
+    o.response_transform = int(name == "of_log")
     m = ptr()
     if y is None:
         check(lib.bart_fit_ordinal(data, array(i32, level), (c.c_char_p * 3)(b"low", b"mid", b"high"), 3, c.byref(o), c.byref(e), 2, None, None, c.byref(m)))
     else:
         check(lib.bart_fit_extended(data, array(f64, y), None, c.byref(o), c.byref(e), 2, None, None, c.byref(m)))
+    reverse = array(f64, (level if y is None else y)[::-1])
+    if name == "censored":
+        refused(lib.bart_extended_held_out_errors(m, data, reverse, 1, c.byref(ptr())), "censored")
+        text = text_of(lib.bart_extended_summary, m)  # so neither its R-hat line nor another points to that error
+        assert "> 1.01, common for BART: see bart_machine_convergence_diagnostics() \n" in text and "held-out" not in text, text
+        size = c.c_size_t()
+        check(lib.bart_extended_serialize(m, None, c.byref(size)))
+        file = c.create_string_buffer(size.value)
+        check(lib.bart_extended_serialize(m, file, c.byref(size)))
+        loaded = ptr()
+        check(lib.bart_extended_deserialize(file, size, c.byref(loaded)))
+        for model in (m, loaded):  # nor the text of their diagnostics
+            trees, d = ptr(), ptr()
+            check(lib.bart_extended_trees(model, c.byref(trees)))
+            check(lib.bart_convergence_diagnostics(trees, None, 0, None, f64(1.01), f64(0.1), f64(0.5), f64(1.96), 2, c.byref(d)))
+            said = text_of(lib.bart_convergence_text, d, 10)
+            assert said.endswith("BART chains mix slowly, and a longer burn-in can predict worse.\n") and "held-out" not in said, said
+    else:
+        assert same(want, f"errors_{name}", call(lib.bart_extended_held_out_errors, m, data, reverse, 2)) == set()
+        text = summary_with_errors(text_of(lib.bart_extended_summary, m), lambda out: lib.bart_extended_held_out_errors(m, data, reverse, 2, out))
+        assert ("held-out statistics (n = 80, on the scale of y):" if name == "of_log" else "held-out statistics (n = 80):") in text, text
+    if name == "of_log":
+        continue
     assert same(want, f"summary_{name}", call(lib.bart_extended_summary_values, m)) == {"time_to_build"}, name
     said = text_of(lib.bart_extended_fit_messages, data, c.byref(o), c.byref(e), int(y is None), None, 0)
     assert said.rstrip("\n").split("\n") == texts[name], (name, said, texts[name])

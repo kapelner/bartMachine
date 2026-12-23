@@ -6,7 +6,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.07 
 avg sigsq estimate after burn-in: 0.65024 
-split R-hat for sigsq: 1.034 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x): NA (not available with a linear part or random intercepts) 
 
 in-sample statistics:
  L1 = 52.35 
@@ -16,15 +16,19 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.00312 
 p-val for zero-mean noise: 0.99111 
 
+held-out error: summary(model, new_data = , new_y = )
+
 == mixed.loaded
 bartMachine v2.3.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 1 
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 0.65024 
-split R-hat for sigsq: 1.034 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x): NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = )
 
 == mixed_class.fit
 bartMachine v2.3.0 for classification
@@ -33,7 +37,7 @@ k sampled: posterior mean 2.93, 95% interval 2.05 to 4.23
 training data size: n = 80 and p = 2 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
-split R-hat for num leaves: 1.340 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for f(x): NA (not available with a linear part or random intercepts)
 
 confusion matrix:
 
@@ -42,15 +46,19 @@ actual 1        61.000           0        0.000
 actual 0        19.000           0        1.000
 use errors       0.238         NaN        0.238
 
+held-out error: summary(model, new_data = , new_y = )
+
 == mixed_class.loaded
 bartMachine v2.3.0 for classification
 
 training data size: n = unknown (loaded from a model file) and p = 2 
 built on 2 chains, 10 trees, 100 post. samples 
 
-split R-hat for num leaves: 1.340 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for f(x): NA (a loaded model has no training data)
 
 no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = )
 
 == censored.fit
 bartMachine v2.3.0 for regression
@@ -60,7 +68,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.226 
 avg sigsq estimate after burn-in: 1.51474 
-split R-hat for sigsq: 1.104 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.278 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 66.36 
@@ -76,7 +84,7 @@ bartMachine v2.3.0 for regression
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 1.51474 
-split R-hat for sigsq: 1.104 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x): NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
 
@@ -88,7 +96,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.005 
 avg sigsq estimate after burn-in: 0.67722 
-split R-hat for sigsq: 1.043 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x): NA (not available with a linear part or random intercepts) 
 
 in-sample statistics:
  L1 = 53.84 
@@ -104,7 +112,7 @@ bartMachine v2.3.0 for regression
 training data size: n = unknown (loaded from a model file) and p = 4 
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 0.67722 
-split R-hat for sigsq: 1.043 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x): NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
 
@@ -116,11 +124,15 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 in-sample misclassification error (most probable level): 0.3875 
 
+held-out error: summary(model, new_data = , new_y = )
+
 == ordinal.loaded
 bartMachine v2.3.0 for ordinal
 
 training data size: n = unknown (loaded from a model file) and p = 4 
 built on 2 chains, 10 trees, 100 post. samples 
+
+held-out error: summary(model, new_data = , new_y = )
 
 == ordinal_cloglog.fit
 bartMachine v2.3.0 for ordinal
@@ -130,11 +142,15 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 in-sample misclassification error (most probable level): 0.375 
 
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
 == ordinal_cloglog.loaded
 bartMachine v2.3.0 for ordinal
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == heteroskedastic.fit
 bartMachine v2.3.0 for regression
@@ -144,7 +160,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 0.664 
 avg sigsq estimate after burn-in: 16.45519 
-split R-hat for sigsq: NA (too few draws per chain) 
+split R-hat for f(x), largest of 50 training rows: 1.812 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 49.43 
@@ -154,15 +170,19 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.00153 
 p-val for zero-mean noise: 0.85042 
 
+held-out error: summary(model, new_data = , new_y = )
+
 == heteroskedastic.loaded
 bartMachine v2.3.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 16.45519 
-split R-hat for sigsq: NA (too few draws per chain) 
+split R-hat for f(x): NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = )
 
 == of_log.fit
 bartMachine v2.3.0 for regression
@@ -173,7 +193,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.226 
 avg sigsq estimate after burn-in: 1.22735 
-split R-hat for sigsq: 1.009 (2 chains) 
+split R-hat for f(x), largest of 50 training rows: 1.105 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 63.89 
@@ -183,6 +203,8 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.00844 
 p-val for zero-mean noise: 0.87893 
 
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
 == of_log.loaded
 bartMachine v2.3.0 for regression
 
@@ -190,9 +212,11 @@ Model of log(y): predictions are on the scale of y, the statistics below on that
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 1.22735 
-split R-hat for sigsq: 1.009 (2 chains) 
+split R-hat for f(x): NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == of_log_mixed.fit
 bartMachine v2.3.0 for regression
@@ -203,7 +227,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.263 
 avg sigsq estimate after burn-in: 35.05354 
-split R-hat for sigsq: NA (too few draws per chain) 
+split R-hat for f(x): NA (not available with a linear part or random intercepts) 
 
 in-sample statistics:
  L1 = 63.96 
@@ -213,6 +237,8 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.0022 
 p-val for zero-mean noise: 0.939 
 
+held-out error: summary(model, new_data = , new_y = )
+
 == of_log_mixed.loaded
 bartMachine v2.3.0 for regression
 
@@ -220,9 +246,11 @@ Model of log(y): predictions are on the scale of y, the statistics below on that
 training data size: n = unknown (loaded from a model file) and p = 1 
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 35.05354 
-split R-hat for sigsq: NA (too few draws per chain) 
+split R-hat for f(x): NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = )
 
 == bcf.fit
 Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effect b(x)

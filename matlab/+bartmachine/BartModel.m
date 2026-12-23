@@ -286,13 +286,17 @@ classdef BartModel < handle
 
         function text = summary(obj, varargin)
             %SUMMARY R's summary() (and print()) of the model, line for line: a char array.
-            %   SUMMARY(model) gives the settings, the size of the training data, the time it took, sigma^2 before and after, the split R-hat, and
+            %   SUMMARY(model) gives the settings, the size of the training data, the time it took, sigma^2 before and after, the largest split R-hat of f(x) at 50 training rows, and
             %   the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model has no in-sample
             %   information, as in R. disp(model), and typing the model's name, show it.
             %   SUMMARY(..., 'Labels', {name1, name0}) names the class whose probability is predicted and the other (R's levels coded 1 and 0);
             %   by default Classes(2) and Classes(1), or '1' and '0' for a model loaded without them. SUMMARY(..., 'ProbRuleClass', p): the class is
             %   predicted where its probability is above p, for the confusion matrix (R's prob_rule_class, 0.5).
-            call = bartmachine.internal.ownOptions(varargin, struct('Labels', [], 'ProbRuleClass', 0.5));
+            %   SUMMARY(..., 'NewData', X, 'NewY', y), with rows that the model was not fitted to (this is not checked) and their responses, also gives the
+            %   held-out errors, as R: the RMSE and the coverage of the 95% prediction intervals or, for classification, the share misclassified and the
+            %   Brier score.
+            call = bartmachine.internal.ownOptions(varargin, struct('Labels', [], 'ProbRuleClass', 0.5, 'NewData', [], 'NewY', [], 'NumThreads', []));
+            errors = bartmachine.internal.heldOut(obj, call, 'held_out', obj.number(), obj.Info, double(call.ProbRuleClass));
             names = {};
             if ~isempty(call.Labels)
                 labels = call.Labels;
@@ -305,19 +309,24 @@ classdef BartModel < handle
                 names = {bartmachine.internal.labelText(classes{2}), bartmachine.internal.labelText(classes{1})};
             end
             text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('summary', obj.number(), names, double(call.ProbRuleClass)));
+            text = bartmachine.internal.withHeldOut(text, errors);
         end
 
         function s = summaryValues(obj, varargin)
             %SUMMARYVALUES The numbers of summary, unrounded, as a struct with the names of the list that R's summary() returns.
-            %   version, pred_type, rhat_of (what rhat is of: 'sigsq' or 'num leaves'), n, p (the features), num_trees, num_burn_in, num_samples,
+            %   version, pred_type, rhat_of (what rhat is of: 'f(x)' at 50 training rows; rhat is NaN for a loaded model), n, p (the features), num_trees, num_burn_in, num_samples,
             %   num_chains, num_cores, thin, time_to_build (seconds), use_missing_data, rhat and, if it was sampled, k (mean and 95% interval);
             %   regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; classification:
             %   confusion_matrix (3 x 3: the actual classes in rows, the one whose probability is predicted first, the shares of errors in the
             %   margins; 'ProbRuleClass' is its cut-off, 0.5) and misclassification_error. What a loaded model does not know is NaN or not there, as in R.
-            call = bartmachine.internal.ownOptions(varargin, struct('ProbRuleClass', 0.5));
-            of = {'pred_type', 'regression', 'rhat_of', 'sigsq'};
-            if obj.Classification, of = {'pred_type', 'classification', 'rhat_of', 'num leaves'}; end
+            %   With 'NewData' and 'NewY', as for summary, also held_out_n and held_out_rmse, held_out_coverage or, for classification,
+            %   held_out_misclassification_error, held_out_brier_score.
+            call = bartmachine.internal.ownOptions(varargin, struct('ProbRuleClass', 0.5, 'NewData', [], 'NewY', [], 'NumThreads', []));
+            errors = bartmachine.internal.heldOut(obj, call, 'held_out', obj.number(), obj.Info, double(call.ProbRuleClass));
+            of = {'pred_type', 'regression', 'rhat_of', 'f(x)'};
+            if obj.Classification, of{2} = 'classification'; end
             s = bartmachine.internal.summaryList(bartmachine.internal.bartmex('summary_values', obj.number(), double(call.ProbRuleClass)), of{:});
+            s = bartmachine.internal.withHeldOut(s, errors);
         end
 
         function t = tidy(obj, varargin)

@@ -63,6 +63,12 @@
 #' \eqn{\sigma^2} stayed between 1.06 and 1.15 even with 1000 burn-in iterations and 5000 draws per chain, and dbarts
 #' gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down, as does thinning
 #' (\code{thin} in \code{\link{bartMachine}}), which lets each chain run more sweeps for the same number of kept draws.
+#' That does not make the predictions better. \eqn{\sigma^2} drifts down for 10,000 and more iterations, and the posterior that the chains
+#' then reach fits part of the noise: with \eqn{n = 1000} and the defaults, 20,000 burn-in iterations instead of 250 raised the RMSE of \eqn{f}
+#' by 13.5\% and lowered the coverage of 95\% prediction intervals from 0.97 to 0.94 (calibration/sigma_drift/ in the package's
+#' repository). So a large \eqn{\hat{R}}{R-hat}, of \eqn{\sigma^2} above all, is no reason by itself to lengthen the burn-in. Look at the
+#' \eqn{\hat{R}}{R-hat} of \eqn{f(x)}, and compare settings by their error on held-out data (\code{\link{k_fold_cv}}, or \code{new_data} and
+#' \code{new_y} of \code{\link{summary.bartMachine}}).
 #'
 #' Caveat: by default (\code{dispersed_starts = FALSE} in \code{\link{bartMachine}}) every chain starts from the same
 #' state, \code{num_trees} stumps with leaves at zero (only \eqn{\sigma^2} starts from a draw from its prior). Chains
@@ -71,8 +77,7 @@
 #' calibration datasets (calibration/investigate_dispersed_starts/), chains started from stumps forgot their start
 #' within about 25 iterations, \eqn{\hat{R}}{R-hat} flagged every regression fit at the default chain lengths with
 #' either start, and \code{dispersed_starts = TRUE} did not make non-convergence more visible: it raised
-#' \eqn{\hat{R}}{R-hat} in about half the fits and lowered it in the rest. Longer burn-in and longer chains are the
-#' better remedy.
+#' \eqn{\hat{R}}{R-hat} in about half the fits and lowered it in the rest.
 #' Also, \eqn{\hat{R}}{R-hat} can only compare chains: with one chain (\code{num_chains = 1}, or one core and no
 #' \code{num_chains}), only the two halves of that chain are compared.
 #'
@@ -126,6 +131,7 @@
 #'   \item{geweke_frac, geweke_z_threshold}{\code{c(geweke_frac1, geweke_frac2)} and the Geweke threshold.}
 #'   \item{rhat_threshold, dispersed_starts, pred_type, f_scale}{The threshold, whether the chains started from
 #'     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
+#'   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
 #' It is printed by its \code{print} method.
 #'
 #' @references
@@ -185,12 +191,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	#the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the model
-	diagnose = function(draws, chain_ids, probit = FALSE){
-		d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2, probit)
-		z = matrix(NA_real_, length(draws), num_chains)
-		z[, chain_ids] = t(d[-(1 : 3), , drop = FALSE])
-		list(stats = t(d[1 : 3, , drop = FALSE]), geweke_z = z)
-	}
+	diagnose = function(draws, chain_ids) diagnose_draws(draws, chain_ids, num_chains, geweke_frac1, geweke_frac2)
 
 	f_layout = kept_draws_chain_layout(bart_machine)
 	#an imported model's chains are cut as those of f(x) are
@@ -199,7 +200,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
 	#kept sweeps only, as for f(x_i) below)
 	if (is.null(rows)){
-		rows = if (num_rows == 0) integer(0) else unique(round(seq(1, bart_machine$n, length.out = min(num_rows, bart_machine$n))))
+		rows = convergence_rows(bart_machine, num_rows)
 	}
 	rows = as.integer(rows)
 	if (multiclass){ #the leaves of every forest, and the probability of every class at the rows (bart_package_multiclass.R)
@@ -234,10 +235,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	#f(x_i) at a sample of training rows: computed from the kept trees
 	if (length(rows) > 0 && !rows_done){
 		need_training_data(bart_machine, "The check of f(x) at training rows (use num_rows = 0 to leave it out)")
-		f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
-		#for classification on the probit scale, taken by the engine (bart_diagnostics.h: probit_scale), as in every language
-		of_f = diagnose(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], f_layout)), f_layout$chains,
-			probit = bart_machine$pred_type == "classification")
+		of_f = diagnose_f(bart_machine, rows, f_layout, geweke_frac1, geweke_frac2)
 		found = list(stats = rbind(found$stats, of_f$stats), geweke_z = rbind(found$geweke_z, of_f$geweke_z))
 		labels = c(labels, paste0("f(x_", rows, ")"))
 		row_ids = c(row_ids, rows)
@@ -278,6 +276,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		dispersed_starts = isTRUE(bart_machine$dispersed_starts),
 		thin = bart_machine_get_thin(bart_machine),
 		pred_type = bart_machine$pred_type,
+		censored = has_censored_response(bart_machine),
 		f_scale = if (multiclass) "class probabilities" else if (bart_machine$pred_type == "classification") "latent (probit)" else if (models_log_response(bart_machine)) "log response" else "response"
 	), class = "bartMachine_convergence")
 	if (verbose){
@@ -371,7 +370,9 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 		}
 		cat("\n")
 	} else {
-		cat(sprintf("WARNING: R-hat > %s: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.\n", thr))
+		cat(sprintf("WARNING: R-hat > %s: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse%s\n", thr,
+			#neither summary() nor k_fold_cv() gives the held-out error of a model with a censored response
+			if (isTRUE(x$censored)) "." else ":\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat."))
 	}
 	invisible(x)
 }
@@ -381,35 +382,73 @@ fmt_num = function(v, digits){
 	ifelse(is.na(v), "NA", formatC(v, format = "f", digits = digits))
 }
 
-#private function: the one-line verdict in summary.bartMachine, from the cheap quantities only (sigma^2 for
-#regression, the number of leaves for classification), so summary stays fast. NULL if it cannot be computed.
-##private: the split R-hat that summary() reports, of sigma^2 (regression) or of the number of leaves (classification), with its
-##name and number of chains; NULL if it cannot be computed
-convergence_summary_stats = function(bart_machine){
-	tryCatch({
-		if (bart_machine$pred_type == "regression"){
-			name = "sigsq"
-			chains = get_sigsqs_by_chain(bart_machine)
-		} else {
-			name = "num leaves"
-			chains = get_num_leaves_by_chain(bart_machine)
-		}
-		list(name = name, rhat = convergence_stats(chains)[["rhat"]], num_chains = ncol(chains))
-	}, error = function(e) NULL)
+##private: the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the num_chains of the model
+diagnose_draws = function(draws, chain_ids, num_chains, geweke_frac1 = 0.1, geweke_frac2 = 0.5, probit = FALSE){
+	d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2, probit)
+	z = matrix(NA_real_, length(draws), num_chains)
+	z[, chain_ids] = t(d[-(1 : 3), , drop = FALSE])
+	list(stats = t(d[1 : 3, , drop = FALSE]), geweke_z = z)
 }
 
-convergence_summary_line = function(bart_machine, rhat_threshold = 1.01, stats = convergence_summary_stats(bart_machine)){
-	if (is.null(stats)){
-		return(NULL)
+##private: num_rows evenly spaced rows of the training data
+convergence_rows = function(bart_machine, num_rows){
+	if (num_rows == 0) integer(0) else as.integer(unique(round(seq(1, bart_machine$n, length.out = min(num_rows, bart_machine$n)))))
+}
+
+##private: the diagnostics of f(x) at rows of the training data, for bart_machine_convergence_diagnostics() and summary()
+diagnose_f = function(bart_machine, rows, layout = kept_draws_chain_layout(bart_machine), geweke_frac1 = 0.1, geweke_frac2 = 0.5){
+	f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
+	#for classification on the probit scale, taken by the engine (bart_diagnostics.h: probit_scale), as in every language
+	diagnose_draws(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], layout)), layout$chains,
+		bart_machine_get_num_chains(bart_machine), geweke_frac1, geweke_frac2, probit = bart_machine$pred_type == "classification")
+}
+
+##private: why f(x) cannot be computed at the training rows; NULL if it can
+no_f_at_training_rows = function(bart_machine){
+	if (isTRUE(bart_machine$imported)){
+		return("a loaded model has no training data")
 	}
-	rhat = stats$rhat
-	num_chains = stats$num_chains
-	if (is.na(rhat)){
-		return(paste0("split R-hat for ", stats$name, ": NA (too few draws per chain)"))
+	if (!is.null(bart_machine$additions$linear) || !is.null(bart_machine$additions$group)){ #X lacks their columns
+		return("not available with a linear part or random intercepts")
 	}
-	paste0("split R-hat for ", stats$name, ": ", formatC(rhat, format = "f", digits = 3),
-		" (", num_chains, ifelse(num_chains == 1, " chain, halves only", " chains"), ")",
-		ifelse(rhat > rhat_threshold, paste0("  > ", rhat_threshold, ": the chains disagree, see bart_machine_convergence_diagnostics()"), ""))
+	NULL
+}
+
+##private: what summary() reports of the chains: the largest split R-hat of f(x) at the training rows that bart_machine_convergence_diagnostics() checks by
+##default (rhat; NA with a reason if there is none), the number of these rows and that of the chains compared
+convergence_summary_stats = function(bart_machine){
+	unavailable = function(reason) list(name = "f(x)", rhat = NA_real_, reason = reason)
+	reason = no_f_at_training_rows(bart_machine)
+	if (!is.null(reason)){
+		return(unavailable(reason))
+	}
+	#the data and draws kept for the next prediction (prepare_prediction_data()) stay those of the user's last one
+	cache = .bartMachine_pred_cache
+	kept = as.list(cache, all.names = TRUE)
+	on.exit({
+		clear_prediction_cache()
+		list2env(kept, cache)
+	})
+	tryCatch({
+		rows = convergence_rows(bart_machine, 50)
+		layout = kept_draws_chain_layout(bart_machine)
+		rhat = diagnose_f(bart_machine, rows, layout)$stats[, 1]
+		if (all(is.na(rhat))){
+			return(unavailable("too few draws per chain"))
+		}
+		list(name = "f(x)", rhat = max(rhat, na.rm = TRUE), num_rows = length(rows), num_chains = length(layout$chains))
+	}, error = function(e) unavailable(conditionMessage(e)))
+}
+
+##private: the line of it in summary(). held_out: whether summary() can give the held-out error of the model, which the line then points to
+convergence_summary_line = function(stats, held_out = TRUE, rhat_threshold = 1.01){
+	if (is.na(stats$rhat)){
+		return(paste0("split R-hat for ", stats$name, ": NA (", stats$reason, ")"))
+	}
+	paste0("split R-hat for ", stats$name, ", largest of ", stats$num_rows, " training rows: ", formatC(stats$rhat, format = "f", digits = 3),
+		" (", stats$num_chains, ifelse(stats$num_chains == 1, " chain, halves only", " chains"), ")",
+		ifelse(stats$rhat > rhat_threshold, paste0("  > ", rhat_threshold, ", common for BART: see bart_machine_convergence_diagnostics()",
+			if (held_out) " and the held-out error"), ""))
 }
 
 #private function: the draws of sigma^2 after burn-in as an iterations x chains matrix, aligned with the kept trees.

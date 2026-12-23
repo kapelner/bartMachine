@@ -144,7 +144,9 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 
 17. The numbers of R's `summary()` as `summary_values` (`bart_summary_values()` and its relatives for the extended and multiclass models), `tidy` and `glance` as R's
     methods for the generics of broom (`bart.h` says how they are made of it), `tidy` and `augment` of a causal model and of a causal forest (whose ATE is that of `averaged_ate_draws`), and `bart_machine_build_info`. What R leaves out of the list, or gives as `NA`, is the
-    language's missing value or not there.
+    language's missing value or not there. `rhat` is the largest split R-hat of f(x) at 50 training rows, for which a model of `bart_fit()` keeps those rows; it is NaN for a
+    loaded model and with a linear part or random intercepts, and the text says why. `summary` and `summary_values` take test data, `new_data` and `new_y` (one value of a
+    type of its own where the language has no optional arguments), and then have R's held-out errors, by `bart_held_out_errors()` and its relatives and `bart_summary_with_held_out()`.
 
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.

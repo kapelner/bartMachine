@@ -15,6 +15,9 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
+  (missing) for a model from a file and with a linear part or random intercepts. `Summary(HeldOutData{...})` and `SummaryValues(..., HeldOutData{...})`: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - The functions have R's names in Go's style: `BartMachine`, `KFoldCv`, `VarSelectionByPermute`, `Model.CalcCredibleIntervals`, ..., and so have the
   arguments. `Model.PdPlot` gives the values and the figure, `Model.PlotConvergenceDiagnostics` R's four figures (`ConvergencePlots`), and `CountType`
   (`CountSplits`, `CountTrees`) is R's `type`.

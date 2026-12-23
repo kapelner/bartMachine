@@ -342,6 +342,24 @@ final class ExtendedTests: XCTestCase {
         XCTAssertEqual(quiet.out + quiet.error, "")
     }
 
+    func testTheHeldOutErrorsAreRs() throws {
+        let want = try checksNumbers("extended"), x = try all()
+        for name in ["mixed", "mixed_class", "ordinal", "heteroskedastic", "of_log"] {
+            let test: HeldOutData
+            switch name {
+            case "mixed_class": test = HeldOutData(x, Array(r.columns["event"]!.reversed()))
+            case "ordinal": test = HeldOutData(x, y.reversed().map { $0 <= 0.8 ? "low" : $0 <= 1.6 ? "mid" : "high" })
+            default: test = HeldOutData(x, Array(numbers(name == "of_log" ? "time" : "y").reversed()))
+            }
+            let m = try fit(name, two), with = try m.summary(test: test)
+            try sameErrors(want, "errors_\(name)", try m.summaryValues(), try m.summaryValues(test: test), try m.summary(), with)
+            XCTAssertEqual(with.contains("on the scale of y"), name == "of_log")
+        }
+        let censored = try fit("censored", two)
+        XCTAssertFalse(try censored.summary().contains("held-out error:"))
+        refused("censored") { _ = try censored.summary(test: HeldOutData(x, y)) }
+    }
+
     /// The list of summary(), glance() and the messages of a fit, against bindings/reference/checks
     func testTheSummariesAndMessagesAreRs() throws {
         let want = try checksNumbers("extended"), texts = StudiesTests.textsOf(checksFolder.appendingPathComponent("messages.txt"))

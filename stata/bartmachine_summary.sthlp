@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_summary} [{cmd:,} {opt prob_rule_class(#)} {opt type(string)} {opt level(#)}]
+{cmd:bartmachine_summary} [{depvar}] {ifin} [{cmd:,} {opt prob_rule_class(#)} {opt type(string)} {opt level(#)} {opt threads(#)}]
 
 {synoptset 30}{...}
 {synopthdr}
@@ -23,6 +23,7 @@ report what fails, and what works, at
 {synopt:{opt prob_rule_class(#)}}for a classification of two classes: the cut-off of the confusion matrix; default 0.5{p_end}
 {synopt:{opt type(string)}}in {cmd:r(tidy)}: {cmd:splits} (the default), or {cmd:trees}: count the trees that use a feature and not its splits{p_end}
 {synopt:{opt level(#)}}after {helpb bart_machine_causal} and {helpb bart_machine_bcf}: coverage of the intervals in {cmd:r(tidy)}, in percent; default that of the model{p_end}
+{synopt:{opt threads(#)}}with {depvar}: the threads of the predictions; default all{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
@@ -35,12 +36,23 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 them those of R's {cmd:glance()} (whose r.squared is {cmd:r(PseudoRsq)}). {cmd:r(tidy)}, which it also shows, is R's {cmd:tidy()}: how much the trees use each feature, the most used first, or,
 after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effects ATE, ATT and ATC. What a model does not have, or a model from {helpb bart_machine_load} does not know, is missing.
 
+{pstd}
+With {depvar}, the observations of {cmd:if} and {cmd:in} are test data, which the model was not fitted to (this is not checked): the command shows and stores the held-out errors, as R's
+{cmd:summary(model, new_data = , new_y = )}. For a regression they are the root mean squared error and the share of {depvar} within its 95% prediction interval, both on the scale of {depvar} also with
+{cmd:response_transform(log)}; for classes and levels the share misclassified and the Brier score. Observations with a missing {depvar}, or a missing predictor that the model does not take, are left out. A
+model with a censored response has none.
+
 
 {title:Examples}
 
 {phang2}{cmd:. bart_machine price mpg weight i.foreign, seed(1) num_chains(4)}{p_end}
 {phang2}{cmd:. bartmachine_summary}{p_end}
 {phang2}{cmd:. display r(rmse) "  " r(PseudoRsq)}{p_end}
+
+{pstd}The errors at observations that the model was not fitted to{p_end}
+{phang2}{cmd:. bart_machine price mpg weight i.foreign if _n <= 50, seed(1) num_chains(4)}{p_end}
+{phang2}{cmd:. bartmachine_summary price if _n > 50}{p_end}
+{phang2}{cmd:. display r(held_out_rmse) "  " r(held_out_coverage)}{p_end}
 
 
 {title:Stored results}
@@ -60,7 +72,7 @@ after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effe
 {synopt:{cmd:r(thin)}}thinning{p_end}
 {synopt:{cmd:r(time_to_build)}}the time that the fit took, in seconds{p_end}
 {synopt:{cmd:r(use_missing_data)}}1 if the trees take missing values{p_end}
-{synopt:{cmd:r(rhat)}}split R-hat, of sigma^2 or, for a classification, of the number of leaves{p_end}
+{synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file, and with a linear part or random intercepts){p_end}
 {synopt:{cmd:r(sig_sq_est)}}the estimate of sigma^2 for the prior{p_end}
 {synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2{p_end}
 {synopt:{cmd:r(sigma)}}its square root{p_end}
@@ -71,6 +83,11 @@ after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effe
 {synopt:{cmd:r(normality_p_val)}}p-value of the Shapiro-Wilk test of the residuals{p_end}
 {synopt:{cmd:r(zero_mean_p_val)}}p-value of the t-test of a mean of zero{p_end}
 {synopt:{cmd:r(misclassification_error)}}share misclassified in sample{p_end}
+{synopt:{cmd:r(held_out_n)}}with {depvar}: the observations of the test data{p_end}
+{synopt:{cmd:r(held_out_rmse)}}their root mean squared error (regression){p_end}
+{synopt:{cmd:r(held_out_coverage)}}the share within the 95% prediction intervals (regression){p_end}
+{synopt:{cmd:r(held_out_misclassification_error)}}the share misclassified (classes and levels){p_end}
+{synopt:{cmd:r(held_out_brier_score)}}the Brier score (classes and levels){p_end}
 {p2col 5 28 32 2: Macros}{p_end}
 {synopt:{cmd:r(pred_type)}}{cmd:regression}, {cmd:classification}, {cmd:multiclass}, {cmd:ordinal} or {cmd:causal}{p_end}
 {p2col 5 28 32 2: Matrices}{p_end}

@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
+  (missing) for a model from a file and with a linear part or random intercepts. `summary({ newData, newY })` and `summaryValues({ newData, newY })`: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(x)`, `checkAssumptionIndependence({ order, groups, coordinates })` and `checkAssumptionErrorNormality()` of a fitted
   regression (R's `check_assumption_*()`). The first and the last have R's plot as `figure`, unless `plot: false`: that of
   `checkAssumptionHomoskedasticity` shows the residuals that were tested.

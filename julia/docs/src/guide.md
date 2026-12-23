@@ -80,7 +80,8 @@ The draws are only as good as the chains that made them. `convergence` compares 
 convergence(model)
 ```
 
-An R-hat above 1.05 says that the chains do not agree yet. A longer burn-in and thinning are the usual remedy:
+This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict worse. `summary(model)`
+gives that of f(x), and with `new_data` and `new_y` the error on held-out data, which is what to compare settings by. A longer burn-in and thinning do bring R-hat down:
 
 ```@example guide
 longer = bart_machine(X, y; options..., num_burn_in = 3000, thin = 5)

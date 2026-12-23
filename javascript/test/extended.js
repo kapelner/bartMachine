@@ -18,7 +18,7 @@ const numbers = (name) => column(name).map(Number);
 export const X = { x1: numbers("x1"), x2: numbers("x2"), g: column("g") };
 const Y = numbers("y");
 export const N = Y.length;
-export const OF = { y: Y, treatment: numbers("treatment"), event: numbers("event") };
+export const OF = { y: Y, treatment: numbers("treatment"), event: numbers("event"), time: numbers("time") };
 const LEVELS = ["low", "mid", "high"];
 const LEVEL = Y.map((v) => LEVELS[v <= 0.8 ? 0 : v <= 1.6 ? 1 : 2]);
 // V8's Math.log differs from the C library's, with which R made the reference, in the last bit of three of the times

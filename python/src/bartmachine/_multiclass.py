@@ -17,7 +17,7 @@ from . import plots as _plots
 from ._checks import summary_values_of
 from ._data import _missing, new_table, training_table
 from ._model import (
-    ConvergenceDiagnostics, Options, PartialDependence, Progress, _diagnose, _known_labels, _one_of, _options, _pd_plot, _say, _threads, _warn_of_new_data,
+    ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _diagnose, _known_labels, _one_of, _options, _pd_plot, _say, _threads, _warn_of_new_data,
 )
 
 Floats = NDArray[np.float64]
@@ -109,17 +109,35 @@ class MulticlassModel:
     def __str__(self) -> str:
         return self.summary()
 
-    def summary(self) -> str:
+    def _codes(self, y: Any) -> NDArray[np.int32]:
+        index = {label: k for k, label in enumerate(self._labels)}
+        texts = {_text(label): k for k, label in enumerate(self._labels)}
+        try:
+            return np.array([index[v] if v in index else texts[_text(v)] for v in np.asarray(y).tolist()], dtype=np.int32)
+        except KeyError as e:
+            raise ValueError(f"{e.args[0]!r} is not a class of the model") from None
+
+    def _held_out(self, new_data: Any, new_y: Any, num_threads: int | None) -> list[tuple[str, Floats]] | None:
+        if not _both_given(new_data, new_y):
+            return None
+        return self._core.held_out_errors(*self._table(new_data), self._codes(new_y), _threads(num_threads))
+
+    def summary(self, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> str:
         """R's ``summary()`` (and ``print()``) of the model, line for line: the method, the order of the classes or the reference class and the mean
         covariance of the utilities, the size of the training data, the time it took and the in-sample confusion matrix. ``print(model)`` shows it.
-        A loaded model has no in-sample information, as in R."""
-        return self._core.summary()
+        A loaded model has no in-sample information, as in R.
 
-    def summary_values(self) -> dict[str, Any]:
+        :param new_data: rows that the model was not fitted to, for the held-out share misclassified and multiclass Brier score, as in R.
+        :param new_y: their classes."""
+        held_out = self._held_out(new_data, new_y, num_threads)
+        return self._core.summary() if held_out is None else _core.summary_with_held_out(self._core.summary(), held_out)
+
+    def summary_values(self, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> dict[str, Any]:
         """The numbers of :meth:`summary` by R's names (the list that R's ``summary()`` returns): ``version``, ``pred_type``, ``multiclass_method``, ``classes``,
         ``n``, ``num_trees``, ``num_burn_in``, ``num_samples``, ``time_to_build`` (seconds) and, of a model that was not loaded, ``confusion_matrix``
-        ((classes + 1) x (classes + 1): actual by predicted, the shares of errors in the margins). NaN: a loaded model does not know it."""
-        out = summary_values_of(self._core.summary_values(), _core.engine_version, "multiclass")
+        ((classes + 1) x (classes + 1): actual by predicted, the shares of errors in the margins). NaN: a loaded model does not know it.
+        With ``new_data`` and ``new_y`` also ``held_out_n``, ``held_out_misclassification_error`` and ``held_out_brier_score``."""
+        out = summary_values_of(self._core.summary_values() + (self._held_out(new_data, new_y, num_threads) or []), _core.engine_version, "multiclass")
         return {**out, "multiclass_method": self.method, "classes": self.classes}
 
     def __reduce__(self) -> tuple[Any, ...]:
@@ -269,13 +287,7 @@ class MulticlassModel:
     def errors(self, y: Any, probabilities: Floats) -> Results:
         """The errors of probabilities (rows x classes) for the classes y (labels of :attr:`classes`): ``counts`` (actual by predicted),
         ``misclassified``, ``brier``, ``log_loss``."""
-        index = {label: k for k, label in enumerate(self._labels)}
-        texts = {_text(label): k for k, label in enumerate(self._labels)}
-        try:
-            codes = np.array([index[v] if v in index else texts[_text(v)] for v in np.asarray(y).tolist()], dtype=np.int32)
-        except KeyError as e:
-            raise ValueError(f"{e.args[0]!r} is not a class of the model") from None
-        return {name: values for name, values in _core.Multiclass.errors(codes, np.asarray(probabilities, dtype=np.float64), self.num_classes)}
+        return {name: values for name, values in _core.Multiclass.errors(self._codes(y), np.asarray(probabilities, dtype=np.float64), self.num_classes)}
 
     # ---- Files
 

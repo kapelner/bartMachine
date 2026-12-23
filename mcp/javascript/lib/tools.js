@@ -718,9 +718,10 @@ export class Session {
       s.summary = { ...Object.fromEntries(Object.entries(m.summaryValues()).filter(([, v]) => !(v instanceof bm.Matrix))), ...f.errors };
       s.inclusion = m.tidy().slice(0, 20);
     } else if (PLAIN.includes(f.kind)) {
+      const { rhat, rhat_of } = m.summaryValues();
       s.summary = defined({
         version: bm.engineVersion(), pred_type: f.kind, n: s.n, p: m.features.length, num_trees: m.numTrees, num_burn_in: s.num_burn_in, num_samples: m.numSamples,
-        num_chains: s.num_chains, rhat: m.convergence().rhat, rhat_of: f.kind === "regression" ? "sigsq" : "num leaves",
+        num_chains: s.num_chains, rhat, rhat_of,
         sigsq_mean: f.kind === "regression" ? mean(m.getSigsqs()) : undefined, ...f.errors,
         normality_p_val: printedNumber(printed, "normality of residuals:"), zero_mean_p_val: printedNumber(printed, "zero-mean noise:"),
       });

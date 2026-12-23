@@ -647,23 +647,39 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary>
     /// The text R's <c>summary()</c> and <c>print()</c> show for the model, line for line: the settings, the size of the training data, how long the build
-    /// took, sigma^2 or the convergence of the chains and, for a model of <c>Fit</c>, how well it fits its training data (for classification the confusion
+    /// took, sigma^2, the largest split R-hat of f(x) at 50 training rows and, for a model of <c>Fit</c>, how well it fits its training data (for classification the confusion
     /// matrix). A model that was loaded does not keep its training data, so its text says so, as in R. <see cref="ToString"/> stays one line.
     /// </summary>
     /// <param name="labels">The names of the classes; null: those of <see cref="Labels"/>, else "1" and "0". Ignored for regression.</param>
     /// <param name="probRuleClass">The probability above which the confusion matrix predicts the positive class (R's <c>prob_rule_class</c>).</param>
+    /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
+    /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
     /// <returns>The text, ending in a newline.</returns>
-    public string Summary(ClassLabels? labels = null, double probRuleClass = 0.5)
+    public string Summary(ClassLabels? labels = null, double probRuleClass = 0.5, HeldOutData? test = null, int numThreads = 0)
     {
         ClassLabels? names = IsClassification ? labels ?? Labels : null;
-        return Native.TextOf((buffer, size) => Native.bart_summary(model, names?.Positive, names?.Negative, probRuleClass, buffer, size));
+        string text = Native.TextOf((buffer, size) => Native.bart_summary(model, names?.Positive, names?.Negative, probRuleClass, buffer, size));
+        return test == null ? text : HeldOut(test, text, names, probRuleClass, numThreads).Text;
+    }
+
+    private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, ClassLabels? names, double probRuleClass, int numThreads)
+    {
+        ClassLabels? given = IsClassification ? names ?? RequireLabels() : null;
+        return test.Of(text, given == null ? null : [given.Negative, given.Positive],
+            (table, y, _, results) => Native.bart_held_out_errors(model, table, y, probRuleClass, Bart.Threads(numThreads), results));
     }
 
     /// <summary>The list that R's <c>summary()</c> returns, unrounded.</summary>
     /// <param name="probRuleClass">Classification: the probability above which the positive class is predicted.</param>
+    /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
+    /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
     /// <returns>The numbers behind <see cref="Summary"/>.</returns>
-    public SummaryValues SummaryValues(double probRuleClass = 0.5) =>
-        BartMachine.SummaryValues.Of(IsClassification ? "classification" : "regression", Take(result => Native.bart_summary_values(model, probRuleClass, result)));
+    public SummaryValues SummaryValues(double probRuleClass = 0.5, HeldOutData? test = null, int numThreads = 0)
+    {
+        SummaryValues s = BartMachine.SummaryValues.Of(IsClassification ? "classification" : "regression",
+            Take(result => Native.bart_summary_values(model, probRuleClass, result)));
+        return test == null ? s : s with { Values = s.Values.With(HeldOut(test, Summary(null, probRuleClass), Labels, probRuleClass, numThreads).Errors) };
+    }
 
     /// <summary>R's <c>generics::glance()</c>: the size, fit and convergence of the model in one row.</summary>
     /// <returns>The row.</returns>

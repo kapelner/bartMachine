@@ -338,23 +338,38 @@ final class MulticlassModel
      * mean covariance of the utilities, the size of the training data, how long the build took and the in-sample confusion matrix. A model that was
      * loaded does not keep its training data, so its text says so, as in R.
      *
+     * @param ?DataTable $newData rows that the model was not fitted to (this is not checked), for the held-out errors as R's summary(new_data = , new_y = ): the share misclassified
+     *     and the multiclass Brier score; null: none
+     * @param ?list<int|float|string|bool> $newY their responses
+     * @param int $numThreads the threads of the predictions of these rows
      * @return string the text, ending in a newline
      */
-    public function summary(): string
+    public function summary(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): string
     {
         $model = $this->handle();
-        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_multiclass_summary($model, $buffer, $size));
+        $text = Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_multiclass_summary($model, $buffer, $size));
+        return $this->heldOut($newData, $newY, $text, $numThreads)?->text ?? $text;
+    }
+
+    private function heldOut(?DataTable $newData, ?array $newY, string $text, int $numThreads): ?HeldOut
+    {
+        return HeldOut::of($newData, $newY, $text, $this->classLabels, true, fn (CData $table, CData $y, CData $out): int =>
+            $this->ffi->bart_multiclass_held_out_errors($this->handle(), $table, $y, Native::threads($numThreads), $out));
     }
 
     /**
      * The list that R's summary() returns, the numbers behind summary(): n, num_trees, num_burn_in, num_samples, time_to_build and, unless the model was
      * loaded, confusion_matrix ((K + 1) x (K + 1)).
+     *
+     * @param ?DataTable $newData as for summary()
+     * @param ?list<int|float|string|bool> $newY as for summary()
      */
-    public function summaryValues(): SummaryValues
+    public function summaryValues(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): SummaryValues
     {
+        $errors = $newData === null && $newY === null ? null : $this->heldOut($newData, $newY, $this->summary(), $numThreads)->errors;
         $out = $this->ffi->new('bart_results*');
         Native::check($this->ffi->bart_multiclass_summary_values($this->handle(), FFI::addr($out)));
-        return new SummaryValues(Bart::engineVersion(), 'multiclass', null, $this->classLabels, $this->method, new Results($out));
+        return new SummaryValues(Bart::engineVersion(), 'multiclass', null, $this->classLabels, $this->method, (new Results($out))->with($errors));
     }
 
     /**

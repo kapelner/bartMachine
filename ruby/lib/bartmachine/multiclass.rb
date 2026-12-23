@@ -65,14 +65,21 @@ module BartMachine
     # R's summary() (and print()) of the model, line for line: the method, the order of the classes or the reference class and the mean covariance of
     # the utilities, the size of the training data, the time it took and the in-sample confusion matrix. A loaded model has no in-sample information,
     # as in R.
+    # @param new_data [Hash, nil] rows that the model was not fitted to, for the held-out share misclassified and multiclass Brier score, as R's
+    # @param new_y [Array, nil] their classes
     # @return [String]
-    def summary = @core.summary
+    def summary(new_data: nil, new_y: nil, num_threads: nil)
+      errors = held_out(new_data, new_y, num_threads)
+      Broom.with_held_out(@core.summary, errors)
+    end
 
     # @return [Hash{String => Object}] the numbers of {#summary} by R's names (the list that R's summary() returns): "version", "pred_type",
     #   "multiclass_method", "classes", "n", "num_trees", "num_burn_in", "num_samples", "time_to_build" (seconds) and, of a model that was not loaded,
     #   "confusion_matrix" (actual by predicted, the shares of errors in the margins). NaN: a loaded model does not know it.
-    def summary_values
-      Broom.summary_values(@core.summary_values, "pred_type" => "multiclass", "multiclass_method" => method_name, "classes" => classes)
+    #   The parameters are those of {#summary}.
+    def summary_values(new_data: nil, new_y: nil, num_threads: nil)
+      errors = held_out(new_data, new_y, num_threads)
+      Broom.summary_values(@core.summary_values + (errors || []), "pred_type" => "multiclass", "multiclass_method" => method_name, "classes" => classes)
     end
 
     # The summary, so that puts model prints it as R's print(model)
@@ -152,10 +159,7 @@ module BartMachine
     # The errors of probabilities (a row per row, a column per class) for the classes y.
     # @return [Hash{String => Array}] counts (actual by predicted), misclassified, brier, log_loss
     def errors(y, probabilities)
-      index = classes.each_with_index.to_h
-      text = classes.each_with_index.to_h { |c, k| [c.to_s, k] }
-      codes = y.to_a.map { |v| index[v] || text[v.to_s] || raise(ArgumentError, "#{v.inspect} is not a class of the model") }
-      WrapperModel.results(Core.multiclass_errors(codes.pack("l*"), probabilities.transpose.flatten.pack("d*"), num_classes))
+      WrapperModel.results(Core.multiclass_errors(codes(y).pack("l*"), probabilities.transpose.flatten.pack("d*"), num_classes))
     end
 
     # @return [String] the model as a file of the engine's format (version 3), which R and every language's package read
@@ -182,6 +186,19 @@ module BartMachine
     private
 
     def most_probable(probabilities) = probabilities.map { |p| classes[p.each_with_index.max_by(&:first)[1]] }
+
+    def codes(y)
+      index = classes.each_with_index.to_h
+      text = classes.each_with_index.to_h { |c, k| [c.to_s, k] }
+      y.to_a.map { |v| index[v] || text[v.to_s] || raise(ArgumentError, "#{v.inspect} is not a class of the model") }
+    end
+
+    # as Model's
+    def held_out(new_data, new_y, num_threads)
+      return unless Broom.both_given?(new_data, new_y)
+
+      @core.held_out_errors(*table(new_data), codes(new_y).pack("l*"), BartMachine.threads(num_threads))
+    end
 
     def table(x, verbose = false)
       data = Data.new_data(x, @core.columns)

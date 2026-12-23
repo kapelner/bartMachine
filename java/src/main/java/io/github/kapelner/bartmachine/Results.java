@@ -84,6 +84,13 @@ public final class Results {
         return new Results(copy);
     }
 
+    /** These arrays and then the others. */
+    Results with(Results others) {
+        Map<String, Array> all = new LinkedHashMap<>(arrays);
+        all.putAll(others.arrays);
+        return new Results(all);
+    }
+
     /** The arrays under other names, without those for which {@code name} gives null. */
     Results renamed(UnaryOperator<String> name) {
         Map<String, Array> out = new LinkedHashMap<>();

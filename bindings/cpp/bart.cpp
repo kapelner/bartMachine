@@ -12,6 +12,7 @@
 #include "bart_kernels.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
+#include "bart_multiclass.h"
 #include "bart_options.h"
 #include "bart_parallel.h"
 #include "bart_preprocess.h"
@@ -63,6 +64,27 @@ struct EngineTable {
       }
       columns.push_back(std::move(c));
     }
+  }
+  // use(table) with the table as it was given
+  template <class Use>
+  void as_given(Use use) const {
+    Table t;
+    t.num_rows = n;
+    std::vector<std::vector<std::int32_t>> from_0(columns.size());
+    for (std::size_t j = 0; j < columns.size(); j++) {
+      Column c;
+      c.name = columns[j].name;
+      c.numbers = columns[j].numbers;
+      if (columns[j].is_factor) {
+        for (int code : codes[j]) {
+          from_0[j].push_back(code == DataColumn::MISSING_INTEGER ? -1 : code - 1);
+        }
+        c.codes = from_0[j].data();
+        c.levels = columns[j].levels;
+      }
+      t.columns.push_back(std::move(c));
+    }
+    use(t);
   }
   EngineTable(const EngineTable&) = delete;
   EngineTable& operator=(const EngineTable&) = delete;
@@ -152,6 +174,10 @@ struct BartModel::Data {
   int num_threads_ = 0;
   bool chains_follow_threads_ = true;
   bool whole_ = true;                 // false: the trees of an ExtendedModel, whose other parts are not here
+  bool censored_ = false;             // the response is, so there is no held-out error, to which the texts then do not point
+  // the rows of the training data whose f(x) gives the R-hat of the summary, and their numbers; null: the trees are not all of f(x), or a loaded model
+  std::shared_ptr<const internal::RowsOfTable> rows_of_f_;
+  std::vector<int> row_numbers_of_f_;
   double build_seconds_ = NaN;
   PriorVariance prior_variance_;      // how the prior of sigma^2 is set from the data, for models of other data
   double sig_sq_est_ = NaN;           // the estimate of sigma^2 the prior is set from, on the scale of y
@@ -187,7 +213,7 @@ struct BartModel::Data {
 // A model from what the engine built of a problem (a friend of BartModel, which keeps its data private)
 struct ModelAssembly {
   static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result, int num_threads, double build_seconds = NaN,
-                        bool whole = true) {
+                        bool whole = true, bool trees_are_f = true, bool censored = false) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     for (const DataColumn& c : problem.table.columns) {
@@ -211,6 +237,13 @@ struct ModelAssembly {
     m.chains_follow_threads_ = options.num_chains <= 0;
     m.build_seconds_ = build_seconds;
     m.whole_ = whole;
+    m.censored_ = censored;
+    if (trees_are_f) {
+      problem.table.as_given([&](const Table& training) {
+        m.row_numbers_of_f_ = internal::convergence_rows(ConvergenceOptions(), &training, 0);
+        m.rows_of_f_ = std::make_shared<const internal::RowsOfTable>(training, m.row_numbers_of_f_);
+      });
+    }
     m.prior_variance_ = options.prior_variance;
     if (!options.classification) {
       const double range = m.scale_.y_max - m.scale_.y_min;
@@ -230,9 +263,11 @@ struct ModelAssembly {
   }
 
   // The model of one forest of a model file of version 3
-  static BartModel of_stored(const StoredForest& f, const std::vector<StoredColumn>& columns, bool use_missing_data, bool missing_indicators) {
+  static BartModel of_stored(const StoredForest& f, const std::vector<StoredColumn>& columns, bool use_missing_data, bool missing_indicators,
+                             bool censored = false) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
+    m.censored_ = censored;
     m.spec_.settings.classification = f.classification;
     m.spec_.settings.num_trees = f.num_trees;
     m.spec_.num_samples = f.num_samples;
@@ -266,6 +301,45 @@ struct ModelAssembly {
     f.forest.leaf_y_avg.clear();
     f.kept_sigsqs = m.kept_sigsqs_;
     return f;
+  }
+  // The largest split R-hat of f(x) at the rows of the training data that R's bart_machine_convergence_diagnostics() checks by default, which R's
+  // summary() reports; NaN with a reason if there is none
+  struct RhatOfF {
+    double rhat = NaN;
+    int num_rows = 0, num_chains = 0;
+    std::string reason;
+  };
+  static RhatOfF rhat_of_f(const BartModel& model) {
+    const BartModel::Data& m = *model.data_;
+    RhatOfF out;
+    if (m.num_iterations_ == 0) {
+      out.reason = "a loaded model has no training data";
+      return out;
+    }
+    if (m.rows_of_f_ == nullptr) {
+      out.reason = "not available with a linear part or random intercepts";
+      return out;
+    }
+    try {
+      const internal::KeptLayout layout = internal::kept_layout(m.spec_.num_samples, m.spec_.num_chains);
+      for (const internal::Quantity& q : internal::f_at_rows(model, m.rows_of_f_->table(), m.row_numbers_of_f_, layout, std::max(1, m.num_threads_))) {
+        const double rhat = bart::convergence(q.draws.data(), q.length, static_cast<int>(q.chains.size())).rhat;
+        if (!std::isnan(rhat) && !(out.rhat >= rhat)) {
+          out.rhat = rhat;
+        }
+      }
+      out.num_rows = static_cast<int>(m.row_numbers_of_f_.size());
+      out.num_chains = static_cast<int>(layout.chains.size());
+      if (std::isnan(out.rhat)) {
+        out.reason = "too few draws per chain";
+      }
+    } catch (const Interrupted&) {
+      throw;
+    } catch (const std::exception& e) {
+      out.rhat = NaN;
+      out.reason = e.what();
+    }
+    return out;
   }
   static std::string summary_of_build(const BartModel& model, const std::string& version, const std::string& response) {
     return model.data_->summary_of_build(version, response);
@@ -867,23 +941,15 @@ std::string BartModel::summary(const std::string& version, const std::vector<std
   require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");
   const bool built_here = m.num_iterations_ > 0;
   std::string out = m.summary_of_build(version, classification ? "classification" : "regression");
-  // the convergence line, as R's convergence_summary_line(): none if it cannot be computed
-  std::string convergence_line;
-  try {
-    const Convergence c = convergence();
-    const int per_chain = std::min(m.spec_.samples_per_chain(), m.spec_.num_samples);
-    const int num_chains = std::max(1, m.spec_.num_samples / per_chain);
-    const std::string name = classification ? "num leaves" : "sigsq";
-    if (std::isnan(c.rhat)) {
-      convergence_line = "split R-hat for " + name + ": NA (too few draws per chain)";
-    } else {
-      convergence_line = "split R-hat for " + name + ": " + fixed(c.rhat, 3) + " (" + std::to_string(num_chains) +
-                         (num_chains == 1 ? " chain, halves only" : " chains") + ")" +
-                         (c.rhat > 1.01 ? "  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()" : "");
-    }
-  } catch (const std::exception&) {
-    convergence_line.clear();
-  }
+  // the convergence line, as R's convergence_summary_line()
+  const ModelAssembly::RhatOfF f = ModelAssembly::rhat_of_f(*this);
+  const std::string convergence_line =
+      std::isnan(f.rhat) ? "split R-hat for f(x): NA (" + f.reason + ")"
+                         : "split R-hat for f(x), largest of " + std::to_string(f.num_rows) + " training rows: " + fixed(f.rhat, 3) + " (" +
+                               std::to_string(f.num_chains) + (f.num_chains == 1 ? " chain, halves only" : " chains") + ")" +
+                               (f.rhat <= 1.01 ? ""
+                                : m.censored_  ? "  > 1.01, common for BART: see bart_machine_convergence_diagnostics()"
+                                               : "  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error");
   const std::string no_in_sample = built_here ? "\nno in-sample information available (use option run_in_sample = TRUE next time)\n"
                                               : "\nno in-sample information available (a model file does not keep it)\n";
   const int n = static_cast<int>(m.y_.size());
@@ -893,9 +959,7 @@ std::string BartModel::summary(const std::string& version, const std::vector<std
     }
     const double sigsq = reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0];
     out += "avg sigsq estimate after burn-in: " + r_text(r_round(sigsq, 5)) + " \n";
-    if (!convergence_line.empty()) {
-      out += convergence_line + " \n";
-    }
+    out += convergence_line + " \n";
     if (n > 0) {
       const RegressionErrors e = regression_errors(m.y_.data(), m.in_sample_.data(), n);
       out += "\nin-sample statistics:\n L1 = " + r_text(r_round(e.l1, 2)) + " \n L2 = " + r_text(r_round(e.l2, 2)) + " \n rmse = " +
@@ -908,9 +972,7 @@ std::string BartModel::summary(const std::string& version, const std::vector<std
       out += no_in_sample;
     }
   } else {
-    if (!convergence_line.empty()) {
-      out += "\n" + convergence_line + "\n";
-    }
+    out += "\n" + convergence_line + "\n";
     if (n > 0) {
       const ClassificationErrors e = classification_errors(m.y_.data(), m.in_sample_.data(), n, prob_rule);
       const std::string first = labels.empty() ? "1" : labels[0], second = labels.empty() ? "0" : labels[1];
@@ -932,7 +994,7 @@ std::string BartModel::summary(const std::string& version, const std::vector<std
       out += no_in_sample;
     }
   }
-  out += "\n";
+  out += internal::held_out_hint(true) + "\n";
   return out;
 }
 
@@ -1248,12 +1310,31 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
     }
     out += "\n";
   } else {
-    out += "WARNING: R-hat > " + thr + ": the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.\n";
+    out += "WARNING: R-hat > " + thr + ": the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse";
+    // neither summary() nor k_fold_cv() gives the held-out error of a model with a censored response
+    const bool censored = std::any_of(r.begin(), r.end(), [](const NamedArray& a) { return a.name == "censored" && a.values == std::vector<double>{1}; });
+    out += censored ? ".\n" : ":\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n";
   }
   return out;
 }
 
 }  // namespace internal
+
+std::vector<internal::Quantity> internal::f_at_rows(const BartModel& model, const Table& at, const std::vector<int>& rows, const KeptLayout& layout,
+                                                    int num_threads) {
+  const std::size_t nr = rows.size(), S = static_cast<std::size_t>(model.num_samples());
+  std::vector<double> draws(nr * S);
+  model.posterior(at, num_threads, draws.data());
+  std::vector<Quantity> out;
+  for (std::size_t i = 0; i < nr; i++) {
+    std::vector<double> pooled(S);
+    for (std::size_t g = 0; g < S; g++) {
+      pooled[g] = model.classification() ? probit_scale(draws[i + nr * g]) : draws[i + nr * g];
+    }
+    out.push_back({3, static_cast<double>(rows[i]), to_chains(pooled, layout), layout.length, layout.chains});
+  }
+  return out;
+}
 
 Results BartModel::convergence_diagnostics(const Table* training, const ConvergenceOptions& o, int num_threads) const {
   const Data& m = *data_;
@@ -1304,19 +1385,8 @@ Results BartModel::convergence_diagnostics(const Table* training, const Converge
   // f(x) at the rows: the posterior draws, on the probit scale for classification
   if (!rows.empty()) {
     const internal::RowsOfTable subset(*training, rows);
-    const std::size_t nr = rows.size();
-    std::vector<double> draws(nr * static_cast<std::size_t>(m.spec_.num_samples));
-    posterior(subset.table(), num_threads, draws.data());
-    for (std::size_t i = 0; i < nr; i++) {
-      std::vector<double> pooled(m.spec_.num_samples);
-      for (int g = 0; g < m.spec_.num_samples; g++) {
-        double v = draws[i + nr * g];
-        if (m.scale_.classification) {
-          v = probit_scale(v);
-        }
-        pooled[g] = v;
-      }
-      quantities.push_back({3, static_cast<double>(rows[i]), internal::to_chains(pooled, layout), layout.length, layout.chains});
+    for (internal::Quantity& f : internal::f_at_rows(*this, subset.table(), rows, layout, num_threads)) {
+      quantities.push_back(std::move(f));
     }
   }
 
@@ -1326,7 +1396,11 @@ Results BartModel::convergence_diagnostics(const Table* training, const Converge
   setup.thin = s.thin;
   setup.dispersed_starts = s.dispersed_starts;
   setup.classification = m.scale_.classification;
-  return internal::diagnose(quantities, layout, rows, setup, o);
+  Results out = internal::diagnose(quantities, layout, rows, setup, o);
+  if (m.censored_) {
+    out.push_back({"censored", {1}, {1}});
+  }
+  return out;
 }
 
 std::string BartModel::convergence_text(const Results& r, int max_rows_shown) {
@@ -2417,7 +2491,8 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   }
   ForestArrays variance = std::move(m.result.second_forest);
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false));
+  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false,
+                                             given.linear_covariates.empty() && given.random_intercepts.empty(), !a.upper.empty()));
   d.fit = std::move(m.fit);
   d.fit.log_response = given.log_response;
   d.censored = !a.upper.empty();
@@ -2489,10 +2564,11 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   StoredModel s = deserialize_model(bytes, size);
   const int kind = static_cast<int>(s.kind);
   require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
-  Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators));
+  const bool censored = number_of(s, "censored", 0) == 1;
+  Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators, censored));
   d.fit = augmented_fit_of(s, "model");
   d.ordinal = d.fit.num_levels > 0;
-  d.censored = number_of(s, "censored", 0) == 1;
+  d.censored = censored;
   d.prob_rule = number_of(s, "prob_rule_class", 0.5);
   d.labels = texts_of(s, "y_levels");
   d.linear_names = texts_of(s, "linear_names");
@@ -2642,8 +2718,11 @@ Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>
 
 std::string ExtendedModel::summary(const std::string& version) const {
   const Data& d = *data_;
+  const std::string hint = d.censored ? "" : internal::held_out_hint(d.linear_names.empty() && d.group_name.empty() && !d.fit.heteroskedastic);
   if (!d.ordinal) {
     std::string text = d.trees.summary(version, classification() ? d.labels : std::vector<std::string>(), d.prob_rule);
+    const std::string of_trees = internal::held_out_hint(true);
+    text.replace(text.rfind(of_trees), of_trees.size(), hint);
     if (d.fit.log_response) {  // after the title and the empty line below it
       text.insert(text.find("\n\n") + 2, "Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n");
     }
@@ -2653,7 +2732,7 @@ std::string ExtendedModel::summary(const std::string& version) const {
   if (!d.fit_results.empty()) {
     out += "\nin-sample misclassification error (most probable level): " + r_cat(r_round(find(d.fit_results, "misclassification_error").values[0], 4)) + " \n";
   }
-  return out + "\n";
+  return out + hint + "\n";
 }
 
 ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
@@ -2926,15 +3005,7 @@ Results BartModel::summary_values(double prob_rule) const {
   require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");
   Results out = m.summary_values_of_build();
   const auto put = [&](const char* name, double v) { out.push_back(cv_vector(name, {v})); };
-  double rhat = NaN;
-  try {
-    rhat = convergence().rhat;
-  } catch (const Interrupted&) {
-    throw;
-  } catch (const std::exception&) {
-    rhat = NaN;  // too few draws
-  }
-  put("rhat", rhat);
+  put("rhat", ModelAssembly::rhat_of_f(*this).rhat);
   const int n = static_cast<int>(m.y_.size());
   if (!m.scale_.classification) {
     if (std::isfinite(m.sig_sq_est_)) {
@@ -2974,6 +3045,95 @@ Results ExtendedModel::summary_values() const {
     out.push_back(find(d.fit_results, "misclassification_error"));
   }
   return out;
+}
+
+namespace {
+
+// {held_out_n, held_out_rmse, held_out_coverage} of the predictions and the ends of the 95% prediction intervals
+Results held_out_regression(const double* y, const double* prediction, const double* lower, const double* upper, int n) {
+  int covered = 0;
+  for (int i = 0; i < n; i++) {
+    covered += y[i] >= lower[i] && y[i] <= upper[i];
+  }
+  return {cv_vector("held_out_n", {static_cast<double>(n)}), cv_vector("held_out_rmse", {regression_errors(y, prediction, n).rmse}),
+          cv_vector("held_out_coverage", {static_cast<double>(covered) / n})};
+}
+
+Results held_out_classification(int n, double misclassified, double brier) {
+  return {cv_vector("held_out_n", {static_cast<double>(n)}), cv_vector("held_out_misclassification_error", {misclassified}),
+          cv_vector("held_out_brier_score", {brier})};
+}
+
+Results held_out_two_classes(const double* y, const double* prob, int n, double prob_rule) {
+  const ClassificationErrors e = classification_errors(y, prob, n, prob_rule);
+  return held_out_classification(n, static_cast<double>(e.counts[0][1] + e.counts[1][0]) / n, e.brier);
+}
+
+void check_held_out(const Table& data, const double* y, bool classification) {
+  require(y != nullptr && data.num_rows >= 1, "the held-out error needs data and one response for every row");
+  for (int i = 0; i < data.num_rows; i++) {
+    require(!std::isnan(y[i]), "new_y has missing values: drop those rows of new_data and new_y");
+    require(!classification || y[i] == 0 || y[i] == 1, "new_y of a classification must be 0 or 1");
+  }
+}
+
+const char* const HELD_OUT_HINT = "\nheld-out error: ";
+const char* const LOG_RESPONSE_LINE = "Model of log(y): ";
+
+}  // namespace
+
+std::string internal::held_out_hint(bool with_cv) {
+  return std::string(HELD_OUT_HINT) + "summary(model, new_data = , new_y = )" + (with_cv ? ", or k_fold_cv()" : "") + "\n";
+}
+
+Results BartModel::held_out_errors(const Table& data, const double* y, double prob_rule, int num_threads) const {
+  const bool two_classes = data_->scale_.classification;
+  check_held_out(data, y, two_classes);
+  require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");
+  const std::size_t n = static_cast<std::size_t>(data.num_rows);
+  std::vector<double> mean(n), ends(two_classes ? 0 : 2 * n);
+  predict(data, num_threads, mean.data());
+  if (two_classes) {
+    return held_out_two_classes(y, mean.data(), data.num_rows, prob_rule);
+  }
+  prediction_intervals(data, 0.95, 0, num_threads, ends.data());
+  return held_out_regression(y, mean.data(), ends.data(), ends.data() + n, data.num_rows);
+}
+
+Results ExtendedModel::held_out_errors(const Table& data, const double* y, int num_threads) const {
+  const Data& d = *data_;
+  require(!d.censored, "The held-out error is not available for a model with a censored response: the error at a censored value is not that of the prediction.");
+  check_held_out(data, y, classification());
+  const int n = data.num_rows, K = d.fit.num_levels;
+  std::vector<int> level;
+  if (d.ordinal) {
+    for (int i = 0; i < n; i++) {
+      require(y[i] >= 0 && y[i] < K && y[i] == std::floor(y[i]), "new_y of an ordinal model must hold the levels from 0 to their number - 1");
+      level.push_back(static_cast<int>(y[i]));
+    }
+  }
+  const Results p = predict(data, 0.95, false, num_threads);
+  if (d.ordinal) {
+    const MulticlassErrors e = multiclass_errors(level.data(), find(p, "class_probs").values.data(), n, K);
+    return held_out_classification(n, e.misclassified, e.brier);
+  }
+  const double* const mean = find(p, "mean").values.data();
+  if (classification()) {
+    return held_out_two_classes(y, mean, n, d.prob_rule);
+  }
+  return held_out_regression(y, mean, find(p, "prediction_lower").values.data(), find(p, "prediction_upper").values.data(), n);
+}
+
+std::string summary_with_held_out(const std::string& summary, const Results& held_out) {
+  const std::size_t from = summary.rfind(HELD_OUT_HINT);
+  require(from != std::string::npos, "the text is not a summary that says how to get the held-out error");
+  const auto value = [&](const char* name) { return r_text(r_round(find(held_out, name).values.at(0), 4)); };
+  const bool regression = std::any_of(held_out.begin(), held_out.end(), [](const NamedArray& a) { return a.name == "held_out_rmse"; });
+  std::string text = "\nheld-out statistics (n = " + std::to_string(static_cast<int>(find(held_out, "held_out_n").values.at(0))) +
+                     (summary.find("\n\n" + std::string(LOG_RESPONSE_LINE)) != std::string::npos ? ", on the scale of y" : "") + "):\n";
+  text += regression ? " rmse = " + value("held_out_rmse") + "\n coverage of 95% prediction intervals = " + value("held_out_coverage") + "\n"
+                     : " misclassification error = " + value("held_out_misclassification_error") + "\n Brier score = " + value("held_out_brier_score") + "\n";
+  return summary.substr(0, from) + text + summary.substr(summary.find('\n', from + 1) + 1);
 }
 
 std::string ExtendedModel::fit_messages(const Table& data, const ExtendedFitOptions& options, bool ordinal, const std::string& target_level,

@@ -4,7 +4,7 @@ function tests = testChecks()
 %t.test() to 1e-9, and texts exactly.
 tests = {@checksOfTheNoise, @checkWithMissingValues, @checkRefusals, @summaryRegression, @summaryClassification, @mixed, @mixedClass, @censored, @ordinal, ...
          @heteroskedastic, @summaryMulticlass, @tidyAndAugmentCausal, @causalForestMessages, @howTheEngineWasBuilt, @messagesWithMoreOptions, ...
-         @plotOfAnExtendedModel, @tidyAndAugmentForest};
+         @plotOfAnExtendedModel, @tidyAndAugmentForest, @heldOutErrors, @heldOutErrorsExtended};
 end
 
 function summaryRegression(), summaryTidyGlance('regression'); end
@@ -229,6 +229,50 @@ g = glance(loaded);
 assert(isnan(g.nobs));
 end
 
+function text = sameErrors(kind, name, model, X, y)
+% The held-out errors of data given as test data, in the list and in the text
+given = {'NewData', X, 'NewY', flipud(y(:)), 'NumThreads', 2};
+s = summaryValues(model, given{:});
+names = fieldnames(s);
+mine = strncmp(names, 'held_out', 8);
+sameList(kind, name, rmfield(s, names(~mine)));
+assert(isequal(names(~mine), fieldnames(summaryValues(model))));
+text = summary(model, given{:});
+assert(~isempty(strfind(text, sprintf('held-out statistics (n = %d', numel(y)))) && isempty(strfind(text, 'held-out error:')));
+assert(~isempty(strfind(summary(model), 'held-out error:')));
+end
+
+function heldOutErrors()
+kinds = {'regression', 'classification'};
+for k = 1:2
+    ref = reference(kinds{k});
+    model = fitted(kinds{k});
+    lines = @(t) strjoin(regexprep(regexp(strtrim(t), '\r?\n', 'split'), '^built in.*$', ''), '|');
+    text = sameErrors(kinds{k}, 'errors', model, ref.X, ref.y);
+    assert(strcmp(lines(text), lines(fileread(fullfile(referenceFolder(kinds{k}), 'summary_held_out.txt')))), 'the text is not R''s: %s', text);
+    s = summaryValues(model);
+    assert(strcmp(s.rhat_of, 'f(x)'));
+    expectError(@() summary(model, 'NewData', ref.X), 'both NewData and NewY', 'bartmachine:invalid');
+    expectError(@() summary(model, 'NewData', ref.X, 'NewY', ref.y(2:end)), 'one value for every row', 'bartmachine:invalid');
+end
+end
+
+function heldOutErrorsExtended()
+d = data();
+o = {'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7, 'NumThreads', 2};
+names = {'low'; 'mid'; 'high'};
+level = names(1 + (d.y > 0.8) + (d.y > 1.6));
+sameErrors('extended', 'errors_mixed', bartmachine.bartMachineExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:}), d.X, d.y);
+sameErrors('extended', 'errors_mixed_class', bartmachine.bartMachineExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:}), d.X, d.event);
+sameErrors('extended', 'errors_ordinal', bartmachine.bartMachineOrdinal(d.X, level, 'Levels', names, 'LinearCovariates', 'x2', o{:}), d.X, level);
+sameErrors('extended', 'errors_heteroskedastic', bartmachine.bartMachineExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:}), d.X, d.y);
+text = sameErrors('extended', 'errors_of_log', bartmachine.bartMachine(d.X, d.time, 'ResponseTransform', 'log', o{:}), d.X, d.time);
+assert(~isempty(strfind(text, 'on the scale of y')));
+censored = bartmachine.bartMachineExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:});
+assert(isempty(strfind(summary(censored), 'held-out error:')));
+expectError(@() summary(censored, 'NewData', d.X, 'NewY', d.y), 'censored', 'bartmachine:invalid');
+end
+
 function extended(name, fit)
 model = [];
 said = evalc('model = fit({''NumTrees'', 10, ''NumBurnIn'', 50, ''NumSamples'', 100, ''NumChains'', 2, ''Seed'', 7, ''NumThreads'', 2, ''Verbose'', true});');
@@ -242,7 +286,7 @@ else
 end
 sameList('extended', ['summary_' name], summaryValues(model));
 g = glance(model);
-assert(g.nobs == 80 && isnan(g.rhat) == any(strcmp(name, {'ordinal', 'heteroskedastic'})) && isequal(tidy(model), tidy(treeModel(model))));
+assert(g.nobs == 80 && isnan(g.rhat) == any(strcmp(name, {'ordinal', 'mixed', 'mixed_class'})) && isequal(tidy(model), tidy(treeModel(model))));
 end
 
 function mixed()
@@ -275,8 +319,10 @@ X = struct('x1', num('x1'), 'x2', num('x2'), 'g', {columns.g});
 methods = {'sequential', 'probit_independent', 'probit'};
 extra = {{'ClassOrder', {'lo', 'mid', 'hi'}}, {}, {'ReferenceClass', 'lo'}};
 for i = 1:3
-    s = summaryValues(bartmachine.bartMachineMulticlass(X, columns.y, 'MulticlassMethod', methods{i}, extra{i}{:}, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, ...
-                                                'NumChains', 2, 'Seed', 7, 'NumThreads', 2));
+    model = bartmachine.bartMachineMulticlass(X, columns.y, 'MulticlassMethod', methods{i}, extra{i}{:}, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, ...
+                                              'NumChains', 2, 'Seed', 7, 'NumThreads', 2);
+    s = summaryValues(model);
+    sameErrors('multiclass', ['errors_' methods{i}], model, X, columns.y);
     sameList('multiclass', ['summary_' methods{i}], s);
     assert(strcmp(s.multiclass_method, methods{i}) && isequal(s.classes(:)', {'hi', 'lo', 'mid'}));
 end

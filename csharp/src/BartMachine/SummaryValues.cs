@@ -3,17 +3,17 @@ namespace BartMachine;
 /// <summary>The list that R's <c>summary()</c> returns, whose text <c>Summary()</c> of the model gives.</summary>
 /// <param name="Version">The version of the engine.</param>
 /// <param name="PredType">"regression", "classification", "ordinal" or "multiclass".</param>
-/// <param name="RhatOf">What "rhat" is of: "sigsq" or "num leaves"; null for ordinal and multiclass models, which have none.</param>
+/// <param name="RhatOf">What "rhat" is of: "f(x)", the largest split R-hat at 50 training rows (NaN for a loaded model); null for ordinal and multiclass models, which have none.</param>
 /// <param name="Classes">Multiclass: the classes; else empty.</param>
 /// <param name="MulticlassMethod">Multiclass: the method by R's name; else null.</param>
 /// <param name="Values">The numbers by R's names: "n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "thin", "time_to_build" (seconds),
 /// "use_missing_data", "rhat", "k" (if it was sampled: mean and 95% interval); regression: "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq",
-/// "normality_p_val", "zero_mean_p_val"; classification: "confusion_matrix", "misclassification_error". NaN is R's NA. What the model does not know, as a loaded
+/// "normality_p_val", "zero_mean_p_val"; classification: "confusion_matrix", "misclassification_error"; with <see cref="HeldOutData"/> the held-out errors. NaN is R's NA. What the model does not know, as a loaded
 /// one its fit to the training data, is not there.</param>
 public sealed record SummaryValues(string Version, string PredType, string? RhatOf, IReadOnlyList<string> Classes, string? MulticlassMethod, NamedArrays Values)
 {
     internal static SummaryValues Of(string predType, NamedArrays values) => new(Bart.EngineVersion, predType,
-        predType switch { "regression" => "sigsq", "classification" => "num leaves", _ => null }, [], null, values);
+        predType is "regression" or "classification" ? "f(x)" : null, [], null, values);
 
     internal Glance Glance()
     {
@@ -32,7 +32,7 @@ public sealed record SummaryValues(string Version, string PredType, string? Rhat
 /// <param name="NumTrees">The number of trees.</param>
 /// <param name="NumSamples">The number of posterior draws.</param>
 /// <param name="NumChains">The number of chains.</param>
-/// <param name="Rhat">Split R-hat of sigma^2 or, for classification, of the number of leaves.</param>
+/// <param name="Rhat">The largest split R-hat of f(x) at 50 training rows; null for a loaded model.</param>
 /// <param name="Sigma">Regression: the square root of the posterior mean of sigma^2.</param>
 /// <param name="Rmse">Regression: the in-sample root mean squared error.</param>
 /// <param name="RSquared">Regression: the in-sample pseudo-R^2 (R's <c>r.squared</c>).</param>
