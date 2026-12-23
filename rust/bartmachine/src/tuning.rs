@@ -7,7 +7,7 @@ use crate::multiclass::{RawClasses, RawMulticlassOptions};
 use crate::options::RawOptions;
 use crate::run::{checked, names_of_features};
 use crate::wrappers::RawResults;
-use crate::{AnyModel, Folds, Grid, GridPoint, Matrix, Model, MulticlassModel, MulticlassOptions, Options, RegressionErrors, Response, Results, Run, Table};
+use crate::{AnyModel, ExtendedModel, Folds, Grid, GridPoint, Matrix, Model, MulticlassModel, MulticlassOptions, Options, RegressionErrors, Response, Results, Run, Table};
 use bartmachine_sys as ffi;
 use std::collections::BTreeSet;
 
@@ -285,6 +285,19 @@ impl<M> CvFit<M> {
     }
 }
 
+/// `bart_fit_cv()` or its like for another kind of model
+type FitCv<C> = unsafe extern "C" fn(
+    *const ffi::bart_table,
+    *const f64,
+    *const ffi::bart_options,
+    *const ffi::bart_cv_options,
+    i32,
+    ffi::bart_progress,
+    *mut std::ffi::c_void,
+    *mut *mut C,
+    *mut *mut ffi::bart_results,
+) -> ffi::bart_status;
+
 /// The folds of the engine, from 1, as Rust counts
 fn from_0(folds: &[f64]) -> Vec<i32> {
     folds.iter().map(|&f| f as i32 - 1).collect()
@@ -420,6 +433,12 @@ impl Options {
         self.run().bart_machine_cv(data, response, cv)
     }
 
+    /// [`bart_machine_cv`](Options::bart_machine_cv) of a model of the logarithm of the response, which needs
+    /// [`response_transform`](Options#structfield.response_transform). As in R the errors in `cv_stats` are on the logarithmic scale.
+    pub fn bart_machine_extended_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<ExtendedModel>> {
+        self.run().bart_machine_extended_cv(data, response, cv)
+    }
+
     /// [`bart_machine_cv`](Options::bart_machine_cv) for a response of three or more classes: a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only
     pub fn bart_machine_multiclass_cv<S: AsRef<str>>(
         &self,
@@ -530,6 +549,34 @@ impl Run<'_> {
     }
 
     pub fn bart_machine_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
+        let fit = self.cross_validated(data, response, cv, ffi::bart_fit_cv, |model, classes, options| {
+            let mut model = Model::from_raw(model, classes, options.num_threads)?;
+            model.set_verbose(options.verbose);
+            Ok(model)
+        })?;
+        self.illustrate(&fit.model)?;
+        Ok(fit)
+    }
+
+    pub fn bart_machine_extended_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<ExtendedModel>> {
+        let fit = self.cross_validated(data, response, cv, ffi::bart_fit_extended_cv, |model, _, options| {
+            ExtendedModel::from_raw(model, options.num_threads, options.verbose)
+        })?;
+        if self.options.print_tree_illustrations {
+            self.illustrate(&fit.model.trees()?)?;
+        }
+        Ok(fit)
+    }
+
+    /// `fit`: the function of C for this kind of model; `model`: the model from what it gives
+    fn cross_validated<'y, C, M>(
+        &mut self,
+        data: &Table<'_>,
+        response: impl Into<Response<'y>>,
+        cv: &CvOptions,
+        fit: FitCv<C>,
+        model_of: impl FnOnce(*mut C, Option<[String; 2]>, &Options) -> Result<M>,
+    ) -> Result<CvFit<M>> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
@@ -540,11 +587,9 @@ impl Run<'_> {
         }
         let (mut model, mut stats) = (std::ptr::null_mut(), RawResults::none());
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_fit_cv(table.as_ptr(), response.y.as_ptr(), &o.options, &c.options, o.num_threads, progress, user, &mut model, stats.place())
+            fit(table.as_ptr(), response.y.as_ptr(), &o.options, &c.options, o.num_threads, progress, user, &mut model, stats.place())
         })?;
-        let mut model = Model::from_raw(model, response.classes.clone(), self.options.num_threads)?;
-        model.set_verbose(self.options.verbose);
-        let fit = CvFit::new(model, stats.copy());
+        let fit = CvFit::new(model_of(model, response.classes.clone(), self.options)?, stats.copy());
         if self.options.verbose {
             say(&messages(stats.as_ptr())?);
             // the messages of the model that is built with the chosen setting
@@ -555,7 +600,6 @@ impl Run<'_> {
             chosen.num_cuts = best("num_cuts") as i32; // NaN, the values of the data, is 0
             say(&messages_of_fit(&table, &chosen, &response)?);
         }
-        self.illustrate(&fit.model)?;
         Ok(fit)
     }
 

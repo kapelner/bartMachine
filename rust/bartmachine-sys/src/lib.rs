@@ -27,6 +27,11 @@ pub const BART_OLS: i32 = 0;
 /// for `s_sq_y`
 pub const BART_VARIANCE: i32 = 1;
 
+/// for `response_transform`
+pub const BART_TRANSFORM_NONE: i32 = 0;
+/// for `response_transform`
+pub const BART_TRANSFORM_LOG: i32 = 1;
+
 macro_rules! opaque {
     ($($name:ident)*) => {$(
         #[repr(C)]
@@ -74,6 +79,7 @@ pub struct bart_options {
     pub interaction_columns: *const i32,
     /// added in 2.3.0
     pub keep_leaf_y_avg: i32,
+    pub response_transform: i32,
 }
 
 #[repr(C)]
@@ -106,6 +112,7 @@ pub const BART_KIND_ORDINAL: i32 = 32;
 pub const BART_KIND_HETEROSKEDASTIC: i32 = 33;
 pub const BART_KIND_BCF: i32 = 34;
 pub const BART_KIND_CENSORED: i32 = 35;
+pub const BART_KIND_LOG_RESPONSE: i32 = 36;
 
 /// the tests of the assumptions about the noise
 pub const BART_TEST_BREUSCH_PAGAN: i32 = 0;
@@ -906,6 +913,17 @@ extern "C" {
     ) -> bart_status;
 
     pub fn bart_extended_options_default(options: *mut bart_extended_options, size: usize);
+    pub fn bart_fit_extended_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_extended,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
     pub fn bart_fit_extended(
         data: *const bart_table,
         y: *const c_double,
@@ -938,6 +956,7 @@ extern "C" {
     pub fn bart_extended_is_classification(model: *const bart_extended) -> i32;
     pub fn bart_extended_is_censored(model: *const bart_extended) -> i32;
     pub fn bart_extended_is_heteroskedastic(model: *const bart_extended) -> i32;
+    pub fn bart_extended_is_log_response(model: *const bart_extended) -> i32;
     pub fn bart_extended_num_samples(model: *const bart_extended) -> i32;
     pub fn bart_extended_num_labels(model: *const bart_extended) -> i32;
     pub fn bart_extended_label(model: *const bart_extended, i: i32) -> *const c_char;

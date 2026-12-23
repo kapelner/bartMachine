@@ -137,11 +137,17 @@ module BartMachine
     #   side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
     #   there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
-    # @return [Model, MulticlassModel] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes)
+    # @return [Model, MulticlassModel, ExtendedModel] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes);
+    #   an {ExtendedModel} of log(y) with `response_transform: "log"`
     def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
       if multiclass?(y, classification, positive_class)
         refuse_illustrations if print_tree_illustrations
         return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
+      end
+
+      if of_log?(options)
+        return bart_machine_extended(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
+                                           verbose: verbose, print_tree_illustrations: print_tree_illustrations, **without_multiclass(options))
       end
 
       arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
@@ -159,6 +165,7 @@ module BartMachine
                   verbose: false, **options)
       raise ArgumentError, "num_models must be at least 1" if num_models < 1
       raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
+      raise ArgumentError, "response_transform is not for an array of models: give the logarithm of y" if of_log?(options)
 
       arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
       first = bart_machine(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
@@ -179,7 +186,7 @@ module BartMachine
     # @param classes as in {bart_machine_load}
     # @return [Model, WrapperModel]
     def from_bytes(bytes, classes: nil)
-      own = { 20..22 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..35 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
+      own = { 20..22 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..36 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
       if own
         raise ArgumentError, "the file of such a model holds the labels of its classes, if it has any" unless classes.nil?
 
@@ -351,9 +358,11 @@ module BartMachine
     # Prints a text of the engine, of whole lines
     def say(text) = $stdout.print(text.end_with?("\n") ? text : "#{text}\n")
 
+    def of_log?(options) = options[:response_transform].to_s == "log"
+
     def fit_messages_of(table, classification, options, classes, y)
       target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
-      Core.fit_messages(table, Data.size(table), classification, options, target, y.to_a.all?(Integer))
+      Core.fit_messages(table, Data.size(table), classification, options, target, options["response_transform"] != "log" && y.to_a.all?(Integer))
     end
 
     def warn_permutations(num_permutations, alpha)

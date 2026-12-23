@@ -9,8 +9,8 @@ Gem::Specification.new do |s|
   s.authors = ["Adam Kapelner"]
   s.email = "kapelner@qc.cuny.edu"
   s.homepage = "https://github.com/kapelner/bartMachine"
-  # the gem is MIT; its engine comes with parts of Eigen, Boost and xoshiro (ext/bartmachine/engine/LICENSES)
-  s.licenses = ["MIT", "MPL-2.0", "BSL-1.0", "CC0-1.0"]
+  # the gem is MIT; its engine comes with parts of Eigen, Boost and xoshiro and the font of the plots (ext/bartmachine/engine/LICENSES)
+  s.licenses = ["MIT", "MPL-2.0", "BSL-1.0", "CC0-1.0", "BSD-3-Clause", "Apache-2.0", "Bitstream-Vera"]
   s.metadata = {
     "source_code_uri" => "https://github.com/kapelner/bartMachine/tree/master/ruby",
     "changelog_uri" => "https://github.com/kapelner/bartMachine/blob/master/ruby/CHANGELOG.md",

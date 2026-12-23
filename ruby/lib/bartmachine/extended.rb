@@ -26,7 +26,7 @@ module BartMachine
     #   the probability of the last; nil for a regression. Those of the fit, or the Strings the file holds.
     attr_reader :classes
 
-    # @return [String] the first that applies of "ordinal", "heteroskedastic", "random_intercepts", "linear_part" and "censored"
+    # @return [String] the first that applies of "log_response", "ordinal", "heteroskedastic", "random_intercepts", "linear_part" and "censored"
     def kind = Core.kind_name(@core.kind)
 
     # @return [Boolean] whether the response has two classes
@@ -40,6 +40,10 @@ module BartMachine
 
     # @return [Boolean]
     def heteroskedastic? = @core.heteroskedastic?
+
+    # @return [Boolean] whether it is a model of log(y) (`response_transform: "log"`): its predictions, their draws and the intervals are on the scale of y; the
+    #   standard deviation of the noise, the linear part, {#trees}, the in-sample mean of {#fit_results} and {#summary} are on that of log(y)
+    def log_response? = @core.log_response?
 
     # @return [Integer] the number of posterior draws
     def num_samples = @core.num_samples
@@ -310,7 +314,8 @@ module BartMachine
     # @param num_variance_trees [Integer, nil] the trees of that forest (50)
     # @param prob_rule_class [Float, nil] classification: the class is predicted where its probability is above this, in the summary (0.5)
     # @param options those of {bart_machine}. The weights and interaction constraints are on all columns of x, and the constraints must not name one that the trees do
-    #   not split on. With `verbose: true` R's lines are printed before the sampler starts.
+    #   not split on. With `verbose: true` R's lines are printed before the sampler starts. `response_transform: "log"`, a model of log(y), needs none of the parts
+    #   and combines with all but censoring.
     # @param print_tree_illustrations as in {bart_machine}: the trees of f(x), without the other parts of the model
     # @return [ExtendedModel]
     def bart_machine_extended(x, y, linear_covariates: nil, random_intercepts: nil, censored: nil, y_upper: nil, heteroskedastic: false, num_variance_trees: nil,
@@ -331,7 +336,7 @@ module BartMachine
                                                                         labels: classes&.reverse&.map { |v| Model.label(v).encode("UTF-8") })
       if options[:verbose]
         target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
-        say(Core.extended_fit_messages(table, rows, classified, given, extended, false, target, !classified && y.to_a.all?(Integer)))
+        say(Core.extended_fit_messages(table, rows, classified, given, extended, false, target, !classified && !of_log?(options) && y.to_a.all?(Integer)))
       end
       core = Core::Extended.fit(table, response, classified, given, extended, threads(num_threads), progress)
       illustrate(core.trees, options[:verbose]) if print_tree_illustrations

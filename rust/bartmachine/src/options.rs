@@ -13,6 +13,18 @@ pub enum VarianceEstimate {
     Variance,
 }
 
+/// What a regression is fitted to (R's `response_transform`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ResponseTransform {
+    /// The response as it is
+    #[default]
+    None,
+    /// The logarithm of a response above 0. The predictions and their intervals are on the scale of the response all the same: a draw of its mean is
+    /// exp(f(x) + sigma^2 / 2).
+    Log,
+}
+
 /// The settings of a model. The defaults are the engine's.
 ///
 /// The names are those of the R package bartMachine, [whose help](https://kapelner.github.io/bartMachine/reference/bartMachine.html) says more
@@ -85,13 +97,17 @@ pub struct Options {
     /// The kept trees also hold the average response of the training rows in every leaf (as R's `keep_leaf_y_avg`); it changes no draw, and the
     /// model file never holds them
     pub keep_leaf_y_avg: bool,
+    /// [`ResponseTransform::Log`]: a regression of the logarithm of the response, for [`bart_machine_extended`](Options::bart_machine_extended), which then
+    /// needs none of its parts, [`bart_machine_extended_cv`](Options::bart_machine_extended_cv) and [`k_fold_cv`](Options::k_fold_cv), whose errors are on the
+    /// scale of the response. All other functions refuse it: give them the logarithm as the response.
+    pub response_transform: ResponseTransform,
     /// Print what R prints with `verbose = TRUE`: the messages of fitting a [`Model`](crate::Model) or a [`MulticlassModel`](crate::MulticlassModel)
     /// ([`Options::fit_messages`]) and of [`Options::bart_machine_cv`] to the standard output, and R's warnings to the standard error: when variables cannot be
     /// selected with so few permutations, and, by predictions of the models made with it, of features of new data that the training data did not have,
     /// which are ignored. Off by default. A progress function reports what R prints of the iterations. The models built on the fits
     /// ([`Options::bart_machine_causal`], ...) print nothing when they are fitted, as R.
     pub verbose: bool,
-    /// Also draw the trees of the model that [`Options::bart_machine`], [`Options::bart_machine_cv`], [`Options::bart_machine_extended`] or
+    /// Also draw the trees of the model that [`Options::bart_machine`], [`Options::bart_machine_cv`], [`Options::bart_machine_extended`], [`Options::bart_machine_extended_cv`] or
     /// [`Options::bart_machine_ordinal`] builds to PNG files in the working directory, a file per posterior sample with its trees side by side:
     /// `BART_sample_00001.png`, `BART_sample_00002.png`, ... (R's `print_tree_illustrations`). At a split is its rule, which sends a row to the left, at a leaf
     /// its value. This is slow, and there are as many files as samples: use it with few trees and samples. A progress function is then told the share of the
@@ -141,6 +157,7 @@ impl Options {
             interaction_constraints: Vec::new(),
             num_threads: all_threads(),
             keep_leaf_y_avg: o.keep_leaf_y_avg != 0,
+            response_transform: if o.response_transform == ffi::BART_TRANSFORM_LOG { ResponseTransform::Log } else { ResponseTransform::None },
             verbose: false,
             print_tree_illustrations: false,
         }
@@ -178,7 +195,7 @@ impl Options {
         num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, k: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
         num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool, sparse: bool,
         num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
-        keep_leaf_y_avg: bool, verbose: bool, print_tree_illustrations: bool,
+        keep_leaf_y_avg: bool, response_transform: ResponseTransform, verbose: bool, print_tree_illustrations: bool,
     );
 
     /// Sets [`sig_sq_est`](Options#structfield.sig_sq_est).
@@ -271,6 +288,10 @@ impl<'o> RawOptions<'o> {
             c.sig_sq_est = v;
         }
         c.keep_leaf_y_avg = o.keep_leaf_y_avg.into();
+        c.response_transform = match o.response_transform {
+            ResponseTransform::None => ffi::BART_TRANSFORM_NONE,
+            ResponseTransform::Log => ffi::BART_TRANSFORM_LOG,
+        };
         c.has_seed = o.seed.is_some().into();
         c.seed = o.seed.unwrap_or(0);
         if let Some(weights) = &o.cov_prior_vec {

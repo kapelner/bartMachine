@@ -66,6 +66,35 @@ test_that("classification with a linear part works through the latent variables"
 	expect_error(calc_prediction_intervals(bm, d$X[1 : 3, 1 : 3]), "Prediction intervals are for regression")
 })
 
+test_that("the functions that predict at the training rows have the linear covariates and the groups", {
+	d = additions_data(120)
+	models = list(
+		linear = list(X = d$X[, 1 : 3], y = d$y, linear_covariates = c("x1", "x3")),
+		intercepts = list(X = d$X, y = d$y, random_intercepts = "g"),
+		both = list(X = d$X, y = d$y, linear_covariates = "x1", random_intercepts = "g"),
+		classification = list(X = d$X, y = factor(ifelse(d$y > median(d$y), "yes", "no")), linear_covariates = "x1", random_intercepts = "g"))
+	for (name in names(models)){
+		bm = do.call(build_bart_machine, c(models[[name]], list(num_trees = 10, num_burn_in = 50, num_samples = 200, seed = 3, num_chains = 2, verbose = FALSE)))
+		X = models[[name]]$X
+		conv = bart_machine_convergence_diagnostics(bm, verbose = FALSE)
+		expect_equal(sum(!is.na(conv$diagnostics$row)), 50, info = name)
+		#f(x) with the linear part and the intercepts: the R-hat of the draws at the rows of the data as the user gave them
+		rows = c(1, 60, 120)
+		conv = bart_machine_convergence_diagnostics(bm, rows = rows, verbose = FALSE)
+		draws = bart_machine_get_posterior(bm, X[rows, ])$y_hat_posterior_samples
+		if (name == "classification") draws = qnorm(draws)
+		layout = bartMachine:::kept_draws_chain_layout(bm)
+		expected = vapply(1 : 3, function(i) bartMachine:::convergence_stats(bartMachine:::kept_draws_to_chains(draws[i, ], layout))[["rhat"]], 0)
+		at_rows = conv$diagnostics[!is.na(conv$diagnostics$row), ]
+		expect_equal(at_rows$rhat[match(rows, at_rows$row)], expected, tolerance = 1e-3, info = name)
+		if (name == "classification") next
+		#the bars are the intervals at the training data
+		p = plot_y_vs_yhat(bm, credible_intervals = TRUE, verbose = FALSE)
+		expect_equal(unname(p$data$lower), unname(calc_credible_intervals(bm, X)[, 1]), info = name)
+		expect_equal(dim(get_projection_weights(bm, regression_kludge = TRUE)), c(120L, 120L), info = name)
+	}
+})
+
 test_that("right-censored responses are imputed above their censoring times", {
 	set.seed(4)
 	n = 400

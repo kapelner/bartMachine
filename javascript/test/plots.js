@@ -204,6 +204,23 @@ export function plotSuite(name, bart, { files }) {
           assert.deepEqual(readdirSync(".").sort(), ["BART_sample_00001.png", "BART_sample_00002.png"]);
           readdirSync(".").forEach((name) => rmSync(name));
         }
+        // with responseTransform: "log", by bartMachine() and by the cross-validation: once
+        const lowest = Math.min(...y), positive = Array.from(y, (v) => v - lowest + 1);
+        const ofLog = await bart.bartMachine(x, positive, { ...fit, responseTransform: "log", printTreeIllustrations: true });
+        assert.ok(ofLog instanceof bart.ExtendedModel);
+        assert.deepEqual(readdirSync(".").sort().map((name) => readFileSync(name)).map((file) => [file.readUInt32BE(16), file.readUInt32BE(20)]),
+          readFileSync(join(FOLDER, "illustrations", "layouts.txt"), "utf8").split("\n").map((line) => line.split("\t"))
+            .filter(([what, model]) => what === "size" && model === "small_log").map((fields) => fields.slice(3).map(Number)));
+        assert.equal(readdirSync(".").length, 4);
+        readdirSync(".").forEach((name) => rmSync(name));
+        said.length = 0;
+        console.log = (text) => said.push(text);
+        const tuned = await bart.bartMachineCV(x, positive, { ...few, numTreesCvs: [2], kCvs: [2], kFolds: 2, responseTransform: "log", verbose: true, printTreeIllustrations: true });
+        console.log = log;
+        assert.ok(tuned.model instanceof bart.ExtendedModel);
+        assert.equal(said.join("\n").split("printing the illustrations of the trees of 2 posterior samples").length, 2);
+        assert.deepEqual(readdirSync(".").sort(), ["BART_sample_00001.png", "BART_sample_00002.png"]);
+        readdirSync(".").forEach((name) => rmSync(name));
         await assert.rejects(bart.bartMachine(X, thirds, { ...few, printTreeIllustrations: true }), /three or more classes/);
         await assert.rejects(bart.bartMachineCV(X, thirds, { ...few, printTreeIllustrations: true }), /three or more classes/);
         await assert.rejects(bart.bartMachineHurdle(X, Y.map(Math.abs), { ...few, printTreeIllustrations: true }), /printTreeIllustrations/);

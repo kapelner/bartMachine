@@ -6,7 +6,7 @@ without writing code. There are three, with the same tools on the same engine, a
 | Server | Start | Needs | Has |
 |---|---|---|---|
 | R | `Rscript -e "bartMachine::mcp_serve()"` | R, bartMachine (>= 2.3.0), jsonlite | every tool |
-| Python (`python/`) | `uvx bartmachine-mcp` | [uv](https://docs.astral.sh/uv/) | all but what is marked R below; several threads |
+| Python (`python/`) | `uvx bartmachine-mcp` | [uv](https://docs.astral.sh/uv/) | every tool, but not all of it for ordinal models, and no RDS files (see below); several threads |
 | JavaScript (`javascript/`) | `npx -y bartmachine-mcp` | Node 20 or later | the same as Python; one thread, nothing to compile (WebAssembly) |
 
 The packages for Python and JavaScript are not published yet (see "Publishing"): until then use the R server.
@@ -15,22 +15,22 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or, in R, ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. R also: censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part and random intercepts. With `tune: true` the settings are chosen by cross-validation, multiclass included |
-| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or, in R, a Bayesian causal forest (`method: "bcf"`) |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part and random intercepts. With `tune: true` the settings are chosen by cross-validation, multiclass included and, in R, ordinal |
+| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
 | `fit_hurdle` | Two-part model of a non-negative response with many zeros |
-| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival; in R also censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle). Can write a CSV file |
+| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle). Can write a CSV file |
 | `hazard_ratio` | Hazard ratio of two groups of rows under a survival or competing-risks model |
 | `summarize_model` | Kind, settings, training fit or estimates, and the printed summary as text |
-| `variable_importance` | Inclusion proportions per predictor |
-| `variable_selection` | Permutation-based selection, with three thresholds |
-| `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`) |
+| `variable_importance` | Inclusion proportions per predictor (ordinal models: R only) |
+| `variable_selection` | Permutation-based selection, with three thresholds (ordinal models: R only) |
+| `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`; ordinal models: R only) |
 | `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`) |
-| `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART. R only |
-| `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test. R only |
+| `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART |
+| `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test |
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
-| `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2) |
+| `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2, without a linear part and random intercepts) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
 | `cross_validate` | k-fold out-of-sample error |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
@@ -47,7 +47,7 @@ same numbers as without. The default is false: images cost the client many more 
 | `variable_selection` | inclusion proportions with the cutoffs of the local and the global rules |
 | `importance_test`, `linearity_test` | histogram of the statistic under permutation, with the observed one |
 | `error_assumptions` | normal QQ plot of the residuals, and residuals against fitted values |
-| `check_assumption_homoskedasticity` (R) | residuals against fitted values |
+| `check_assumption_homoskedasticity` | residuals against fitted values |
 | `convergence_diagnostics` | sigma^2 (regression), acceptance rates, number of nodes and depth of the trees, by iteration |
 | `partial_dependence` | the partial dependence with its band |
 
@@ -111,6 +111,7 @@ or install the plugin, which brings this server and the bartMachine skill:
 **Docker** (no local R needed): build the image from the repository root with
 `docker build -f mcp/Dockerfile -t bartmachine-mcp .`, then use `"command": "docker"` and
 `"args": ["run", "-i", "--rm", "-v", "/your/data:/data", "bartmachine-mcp"]`. CSV paths are then paths under `/data`.
+bartMachine in the image is under the MIT license; R, the R packages and the Linux distribution in it keep their own licenses (R's is the GPL).
 
 ## Notes
 

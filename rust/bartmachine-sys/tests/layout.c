@@ -202,6 +202,8 @@ static int32_t (*fit_extended_)(const bart_table*, const double*, const char* co
                                 int32_t, int (*)(double, void*), void*, bart_extended**) = bart_fit_extended;
 static int32_t (*fit_ordinal_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*,
                                const bart_extended_options*, int32_t, int (*)(double, void*), void*, bart_extended**) = bart_fit_ordinal;
+static int32_t (*fit_extended_cv_)(const bart_table*, const double*, const bart_options*, const bart_cv_options*, int32_t, int (*)(double, void*),
+                                   void*, bart_extended**, bart_results**) = bart_fit_extended_cv;
 static void (*extended_free_)(bart_extended*) = bart_extended_free;
 static int32_t (*extended_save_)(const bart_extended*, const char*) = bart_extended_save;
 static int32_t (*extended_load_)(const char*, bart_extended**) = bart_extended_load;
@@ -211,6 +213,7 @@ static int32_t (*extended_kind_)(const bart_extended*) = bart_extended_kind;
 static int32_t (*extended_is_classification_)(const bart_extended*) = bart_extended_is_classification;
 static int32_t (*extended_is_censored_)(const bart_extended*) = bart_extended_is_censored;
 static int32_t (*extended_is_heteroskedastic_)(const bart_extended*) = bart_extended_is_heteroskedastic;
+static int32_t (*extended_is_log_response_)(const bart_extended*) = bart_extended_is_log_response;
 static int32_t (*extended_num_samples_)(const bart_extended*) = bart_extended_num_samples;
 static int32_t (*extended_num_labels_)(const bart_extended*) = bart_extended_num_labels;
 static const char* (*extended_label_)(const bart_extended*, int32_t) = bart_extended_label;
@@ -306,6 +309,7 @@ int main(void) {
   OPTION(interaction_group_starts);
   OPTION(interaction_columns);
   OPTION(keep_leaf_y_avg);
+  OPTION(response_transform);
   GRID(num_points);
   GRID(k);
   GRID(q);
@@ -380,8 +384,8 @@ int main(void) {
   FIELD(bart_bcf_options, overlap_cut);
   FIELD(bart_bcf_options, exclude_flagged);
   FIELD(bart_bcf_options, conf_level);
-  printf("extended %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
-         BART_KIND_BCF, BART_KIND_CENSORED);
+  printf("extended %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
+         BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);
   printf("tests %d %d %d %d %d %d %d %d %d %d %d %d\n", BART_TEST_BREUSCH_PAGAN, BART_TEST_WHITE, BART_TEST_BART, BART_TEST_LJUNG_BOX,
          BART_TEST_DURBIN_WATSON, BART_TEST_BART_ORDER, BART_TEST_GROUPS, BART_TEST_BART_GROUPS, BART_TEST_MORANS_I, BART_TEST_BART_COORDINATES,
          BART_TEST_SHAPIRO_WILK, BART_TEST_T_TEST_MEAN_ZERO);

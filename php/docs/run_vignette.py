@@ -30,8 +30,8 @@ FENCE = "php"
 
 
 def run_program(blocks):
-    start = ("<?php\nrequire %r;\nuse Kapelner\\BartMachine\\{Bart, CountType, DataTable, Interactions, Matrix, Model, Options, Plots, Response, "
-             "VariableImportance, WrapperModel, WrapperOptions};\n" % str(HERE.parent / "vendor" / "autoload.php"))
+    start = ("<?php\nrequire %r;\nuse Kapelner\\BartMachine\\{AssumptionChecks, Bart, CountType, DataTable, ExtendedOptions, Interactions, Matrix, Model, Options, Plots, "
+             "Response, VariableImportance, WrapperModel, WrapperOptions};\n" % str(HERE.parent / "vendor" / "autoload.php"))
     body = "".join(f"{b}\necho \"@@{i}@@\\n\";\n" for i, b in enumerate(blocks))
     with tempfile.TemporaryDirectory() as work:
         script = Path(work) / "vignette.php"

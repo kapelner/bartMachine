@@ -12,11 +12,16 @@ the license of bartmachine. (The licenses of what is inside the module bartmachi
         manylinux (AlmaLinux 8): the package gcc-<version>.src.rpm in https://vault.almalinux.org/8/BaseOS/Source/Packages/
         musllinux (Alpine): main/gcc of https://gitlab.alpinelinux.org/alpine/aports, which names GCC's archive and holds Alpine's patches
         GCC itself: https://gcc.gnu.org and https://ftp.gnu.org/gnu/gcc/
+      For every released version of bartmachine, the exact sources are also attached to its release python-v<version> at
+      https://github.com/kapelner/bartMachine/releases.
       Whoever cannot get it there may ask at https://github.com/kapelner/bartMachine/issues.
 
   Windows            msvcp140.dll and vcomp140.dll
       Runtime libraries of Microsoft Visual C++, (c) Microsoft Corporation. They are "Distributable Code" of Visual Studio, under the Microsoft Software
-      License Terms of Visual Studio (https://visualstudio.microsoft.com/license-terms/), not under an open source license.
+      License Terms of Visual Studio (https://visualstudio.microsoft.com/license-terms/), not under an open source license and not under bartMachine's MIT
+      license. They are here unmodified, as part of this package and for its use. By using or passing on these two files you agree to terms that
+      protect them at least as much as Microsoft's: among others, you may not modify them, and you may distribute them only with an application, as
+      those terms allow. Installing Microsoft's Visual C++ Redistributable gives the same libraries from Microsoft itself.
 
 
 ============================================================================

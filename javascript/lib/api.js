@@ -337,7 +337,7 @@ export function createApi(core, io) {
       if (value === null || value === undefined) continue;
       if (key === "mh_prob_steps" || key === "cov_prior_vec") out[key] = Float64Array.from(value, Number);
       else if (key === "interaction_constraints") out[key] = Array.from(value, (group) => Int32Array.from(group, (c) => indexOf(c, names)));
-      else if (key === "s_sq_y") out[key] = String(value);
+      else if (key === "s_sq_y" || key === "response_transform") out[key] = String(value);
       else if (key === "sample_k" && typeof value === "boolean") out[key] = value ? 1 : 0;
       else {
         const wanted = typeof defaults[key] === "boolean" ? "boolean" : "number";
@@ -401,7 +401,7 @@ export function createApi(core, io) {
     const names = table.map((c) => c[0]);
     const engine = engineOptions(options, names, also);
     // what the messages say of the response: the class whose probability is predicted, and whether a regression has whole numbers
-    const target = classes === null ? "1" : String(classes[1]), whole = classes === null && isWhole(y);
+    const target = classes === null ? "1" : String(classes[1]), whole = classes === null && engine.response_transform !== "log" && isWhole(y);
     return { args: [table, numbers, classes !== null, engine, threads(options)], classes, names, rows, engine, target, whole };
   }
 
@@ -1293,7 +1293,7 @@ export function createApi(core, io) {
 
   // ---- Models whose sampler does more than the trees, and Bayesian causal forests
 
-  const EXTENDED_KINDS = [30, 31, 32, 33, 35], BCF_KIND = 34;
+  const EXTENDED_KINDS = [30, 31, 32, 33, 35, 36], BCF_KIND = 34;
   const LINKS = ["probit", "cloglog"];
 
   class ExtendedModel {
@@ -1342,6 +1342,10 @@ export function createApi(core, io) {
     }
     get heteroskedastic() {
       return this.#info.heteroskedastic;
+    }
+    // Whether it is a model of log(y): the predictions, their draws and the intervals are on the scale of y, all else on that of log(y)
+    get logResponse() {
+      return this.#info.log_response;
     }
     get numSamples() {
       return this.#info.num_samples;
@@ -1632,6 +1636,8 @@ export function createApi(core, io) {
     }
   }
 
+  const withoutMulticlassOptions = (options) => Object.fromEntries(Object.entries(options).filter(([name]) => !(name in MULTICLASS_OPTIONS)));
+
   async function bartMachine(x, y, options = {}) {
     const several = multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
     if (several) {
@@ -1639,6 +1645,7 @@ export function createApi(core, io) {
       return bartMachineMulticlass(x, y, rest);
     }
     refuseMulticlassOptions(options);
+    if (options.responseTransform === "log") return bartMachineExtended(x, y, withoutMulticlassOptions(options));
     const p = problem(x, y, options, ["printTreeIllustrations"]);
     if (options.verbose) say(guardedCore(() => core.fit_messages(p.args[0], p.rows, p.args[2], p.engine, p.target, p.whole)));
     const model = new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
@@ -1652,6 +1659,7 @@ export function createApi(core, io) {
   async function bartMachineArr(x, y, numModels = 10, options = {}) {
     if (!(Number.isInteger(numModels) && numModels >= 1)) throw invalid("numModels must be an integer of at least 1");
     if (multiclassLabels(y, options.classification, options.positiveClass)) throw invalid("an array of models is for regressions and classifications of two classes");
+    if (options.responseTransform === "log") throw invalid("responseTransform is not for an array of models: give the logarithm of y");
     const p = problem(x, y, options);
     const first = await bartMachine(x, y, options);
     if (numModels === 1) return [first];
@@ -1751,14 +1759,19 @@ export function createApi(core, io) {
       refuseMulticlassOptions(options);
       const p = problem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", ...Object.keys(MULTICLASS_OPTIONS)]);
       tried = () => core.cv_try_messages(p.args[2], p.engine, cv);
-      fitted = (report) => core.fit_cv(...p.args, report, cv, p.target, p.whole);
-      make = (model) => new BartMachine(model, p.classes);
+      if (options.responseTransform === "log") {
+        fitted = (report) => core.fit_extended_cv(...p.args, report, cv);
+        make = (model) => new ExtendedModel(model, null, p.names);
+      } else {
+        fitted = (report) => core.fit_cv(...p.args, report, cv, p.target, p.whole);
+        make = (model) => new BartMachine(model, p.classes);
+      }
     }
     if (options.verbose) say(guardedCore(tried));
     const [coreModel, entries, said] = await run(options, fitted);
     if (options.verbose) say(said);
     const model = make(coreModel);
-    if (drawn) await illustrate(model, options);
+    if (drawn) await illustrate(model instanceof ExtendedModel ? model.trees() : model, options);
     const [folds, all] = withoutFolds(entries);
     const isTrial = ([name]) => name.startsWith("trial_");
     const trials = Object.entries(all).filter(isTrial).map(([name, values]) => [name.slice("trial_".length), values]);

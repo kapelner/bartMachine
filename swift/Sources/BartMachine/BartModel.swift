@@ -577,23 +577,35 @@ extension Bart {
         if let classes = response.allClasses {
             throw BartError.invalidArgument("the response has \(classes.count) classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()")
         }
-        return try cvOptions.withCOptions(rows: data.rowCount) { cv in
-            var fit: CvFit<BartModel>?
+        let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) },
+                                     model: { BartModel($0, classLabels: response.classLabels) })
+        _ = try fit.model.illustrated(run)
+        return fit
+    }
+
+    /// `fit`: the function of C for this kind of model, `bart_fit_cv()` or its like; `model`: the model that takes what it gives.
+    static func crossValidated<Model>(
+        _ data: DataTable, _ response: Response, _ options: BartOptions, _ cvOptions: CvOptions, _ run: RunOptions,
+        fit call: (OpaquePointer, UnsafePointer<Double>, UnsafePointer<bart_options>, UnsafePointer<bart_cv_options>, Int32, bart_progress?,
+                   UnsafeMutableRawPointer?, inout OpaquePointer?, inout OpaquePointer?) -> bart_status,
+        model make: (OpaquePointer) throws -> Model
+    ) throws -> CvFit<Model> {
+        try cvOptions.withCOptions(rows: data.rowCount) { cv in
+            var fit: CvFit<Model>?
             try build(data, response, options, run) { table, y, o, progress, user in
                 try printMessages(run.verbose) { bart_cv_messages(o, cv, nil, $0, $1) }
                 var handle: OpaquePointer?, stats: OpaquePointer?
-                try check(bart_fit_cv(table, y, o, cv, try run.threadCount(), progress, user, &handle, &stats))
-                let model = BartModel(handle!, classLabels: response.classLabels), found = stats!
+                try check(call(table, y, o, cv, try run.threadCount(), progress, user, &handle, &stats))
+                let model = Result { try make(handle!) }, found = stats!
                 let printed = Result { try printMessages(run.verbose) { bart_cv_messages(o, cv, found, $0, $1) } }
                 let results = Results(taking: found)  // frees them, also when the message failed
                 try printed.get()
-                let made = try CvFit(model, results)
+                let made = try CvFit(model.get(), results)
                 if run.verbose { // R's order: the settings, the chosen one, the messages of its model
                     try options.withBest(made.cvStats, regression: response.classLabels == nil)
                         .withCOptions(for: data, classification: response.classLabels != nil) { try printFitMessages(table, $0, response, run) }
                 }
                 fit = made
-                _ = try model.illustrated(run)
             }
             return fit!
         }

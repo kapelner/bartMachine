@@ -8,8 +8,9 @@ version = "2.3.0"
 description = "Bayesian additive regression trees (BART): regression and classification with credible and prediction intervals"
 readme = "README.md"
 requires-python = ">=3.11"
-# the package is MIT; the compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (CC0)
-license = "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0"
+# the package is MIT; the compiled engine contains parts of Eigen (MPL 2.0; parts BSD and Apache 2.0), Boost (BSL 1.0), xoshiro (CC0), pybind11 (BSD) and
+# the font of the plots (Bitstream Vera); the Linux wheels carry GCC's runtime libraries as files of their own (GPL 3 with the runtime library exception)
+license = "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0 AND BSD-3-Clause AND Apache-2.0 AND Bitstream-Vera AND (GPL-3.0-or-later WITH GCC-exception-3.1)"
 # engine/LICENSES, and LICENSES_WHEELS for the libraries that auditwheel and delvewheel put into wheels (bindings/vendor.py writes both)
 license-files = ["LICENSE", "engine/LICENSES*"]
 authors = [{ name = "Adam Kapelner", email = "kapelner@qc.cuny.edu" }]

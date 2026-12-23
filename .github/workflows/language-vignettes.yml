@@ -577,7 +577,8 @@ jobs:
         run: python bindings/vendor.py swift/Sources/CBartEngine
       - name: Run the vignette (Scripts/run_vignette.py, which saves the figures into the catalog's Resources), compare its numbers with R's
         working-directory: swift
-        run: python3 Scripts/run_vignette.py
+        # -c release: SwiftPM's default is a debug build, with the engine at -O0, which took 70 minutes or more
+        run: python3 Scripts/run_vignette.py -c release
       - name: Collect the page sources and figures
         run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" swift/Sources/BartMachine/BartMachine.docc/Vignette.md bindings/vignette/theory.md
       - uses: actions/upload-artifact@v7

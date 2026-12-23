@@ -32,12 +32,12 @@ export BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, Bart
 export default_options, default_multiclass_options, default_wrapper_options, default_bcf_options, engine_version
 export feature_names, training_columns, num_rows, num_trees, num_samples, num_features, num_iterations, num_chains, num_burn_in, is_classification, class_names, set_classes!
 export kind, kind_of, bytes, roles, use_missing_data, event_level, multiclass_method, class_order, reference_class, covariances, tree_model, linear_covariates
-export random_intercepts, is_censored, is_heteroskedastic, num_effect_trees, estimated_propensity, fit_results, extended_predictions, class_probabilities
+export random_intercepts, is_censored, is_heteroskedastic, is_log_response, num_effect_trees, estimated_propensity, fit_results, extended_predictions, class_probabilities
 # What R has no function for
 export engine_sum, engine_mean, regression_errors, classification_errors, replicates, split_probabilities, split_concentrations, interaction_counts, convergence
 export tree_shapes, sigsq_record, acceptance_record, ConvergenceDiagnostics, leaves, ols_residuals, permutation_stop_after, shapiro_wilk
-export Figure, png_bytes, pixels, description, plot_residuals_qq, plot_residuals, plot_sigsq_histogram, plot_var_importance, plot_interactions
-export plot_rmse_by_num_trees, plot_permutation_test, plot_variable_selection
+export Figure, png_bytes, pixels, description, plot_check_assumption_error_normality, plot_check_assumption_homoskedasticity, plot_sigsqs_histogram, plot_investigate_var_importance, plot_interaction_investigator
+export plot_rmse_by_num_trees, plot_cov_importance_test, plot_var_selection_by_permute
 
 include("library.jl")
 include("data.jl")

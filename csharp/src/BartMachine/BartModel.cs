@@ -776,7 +776,7 @@ public sealed unsafe class BartModel : ISavedModel
         }
         bool fitted = o.HeteroPlot == "yhats"; // the response is the sum of the fitted values and the residuals
         double[] x = fitted ? checks.Fitted! : checks.Fitted!.Zip(checks.Residuals, (a, b) => a + b).ToArray();
-        return checks with { Figure = Plots.ResidualsVs(x, checks.Residuals, fitted) };
+        return checks with { Figure = Plots.CheckAssumptionHomoskedasticity(x, checks.Residuals, fitted) };
     }
 
     /// <summary>R's <c>check_assumption_independence()</c>: tests whether the noise of different rows is independent, along an order of the rows, groups of them
@@ -832,7 +832,7 @@ public sealed unsafe class BartModel : ISavedModel
     public AssumptionChecks CheckAssumptionErrorNormality(bool plot = true)
     {
         AssumptionChecks checks = AssumptionChecks.Of(Take(result => Native.bart_check_error_normality(model, result)));
-        return plot ? checks with { Figure = Plots.ResidualsQq(checks.Residuals) } : checks;
+        return plot ? checks with { Figure = Plots.CheckAssumptionErrorNormality(checks.Residuals) } : checks;
     }
 
     /// <summary>The number of rows of the training data of a model of <c>Fit</c>; 0 for a model that was loaded.</summary>

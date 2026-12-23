@@ -30,6 +30,7 @@ class ExtendedTest {
     private static final Path FOLDER = Reference.DIRECTORY.resolve("extended");
     private static final RunOptions TWO = RunOptions.threads(2);
     private static final BartOptions OPTIONS = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(2).seed(7).build();
+    private static final BartOptions LOG = OPTIONS.toBuilder().responseTransform(BartOptions.ResponseTransform.LOG).build();
     private static final List<String> LABELS = List.of("low", "mid", "high");
     private static Map<String, List<String>> columns;
     private static int n;
@@ -71,7 +72,11 @@ class ExtendedTest {
     }
 
     private static double[] logs() {
-        return Arrays.stream(numbers("time")).map(Math::log).toArray();
+        try {
+            return NodesTest.numbersOf(FOLDER.resolve("censored_response.txt")).get("log_time");
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     private static boolean[] censored() {
@@ -97,12 +102,15 @@ class ExtendedTest {
             case "ordinal_cloglog" -> Bart.bartMachineOrdinal(all(), levels, LABELS, OPTIONS,
                     e.ordinalLink(ExtendedOptions.OrdinalLink.CLOGLOG).build(), run);
             case "heteroskedastic" -> Bart.bartMachineExtended(all(), numeric, OPTIONS, e.heteroskedastic(true).numVarianceTrees(5).build(), run);
+            case "of_log" -> Bart.bartMachineExtended(all(), Response.numeric(numbers("time")), LOG, e.build(), run);
+            case "of_log_mixed" -> Bart.bartMachineExtended(all(), Response.numeric(numbers("time")), LOG,
+                    e.linearCovariates("x2").randomIntercepts("g").heteroskedastic(true).numVarianceTrees(5).build(), run);
             default -> throw new AssertionError(name);
         };
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic"})
+    @ValueSource(strings = {"mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed"})
     void theExtendedModelsAreRs(String name) throws IOException {
         Map<String, double[]> want = NodesTest.numbersOf(FOLDER.resolve(name + ".txt"));
         byte[] file = Files.readAllBytes(FOLDER.resolve(name + ".bart"));
@@ -111,6 +119,7 @@ class ExtendedTest {
             case "censored" -> ModelKind.CENSORED;
             case "interval" -> ModelKind.LINEAR_PART;
             case "heteroskedastic" -> ModelKind.HETEROSKEDASTIC;
+            case "of_log", "of_log_mixed" -> ModelKind.LOG_RESPONSE;
             default -> ModelKind.ORDINAL;
         };
         List<Double> shares = new ArrayList<>();
@@ -118,9 +127,10 @@ class ExtendedTest {
             assertArrayEquals(file, one.toBytes());
             assertTrue(!shares.isEmpty() && shares.stream().allMatch(s -> 0 <= s && s <= 1));
         }
+        boolean mixed = name.contains("mixed");
         int[] rows = {0, 1, 2, 3, 4, 5, 6, 7, 8, 0};
         List<String> groups = new ArrayList<>(Arrays.stream(rows).mapToObj(columns.get("g")::get).toList());
-        if (name.startsWith("mixed")) {
+        if (mixed) {
             groups.set(9, "d"); // a group that the training data did not have
         }
         DataTable at = table(groups, rows);
@@ -132,10 +142,11 @@ class ExtendedTest {
                 assertEquals(100, m.numDraws());
                 assertEquals(name.equals("mixed_class"), m.isClassification());
                 assertEquals(name.equals("censored") || name.equals("interval"), m.isCensored());
-                assertEquals(name.equals("heteroskedastic"), m.isHeteroskedastic());
+                assertEquals(name.equals("heteroskedastic") || name.equals("of_log_mixed"), m.isHeteroskedastic());
+                assertEquals(kind == ModelKind.LOG_RESPONSE, m.isLogResponse());
                 assertEquals(kind == ModelKind.ORDINAL ? LABELS : m.isClassification() ? List.of("1", "0") : List.of(), m.labels());
-                assertEquals(name.startsWith("mixed") ? "g" : null, m.randomIntercepts());
-                assertEquals(name.startsWith("mixed") ? List.of("a", "b", "c") : List.of(), m.groups());
+                assertEquals(mixed ? "g" : null, m.randomIntercepts());
+                assertEquals(mixed ? List.of("a", "b", "c") : List.of(), m.groups());
                 assertEquals(want.containsKey("beta") ? List.of("x2") : List.of(), m.linearCovariates());
                 Results got = m.predict(at, 0.95, true, TWO);
                 for (String key : List.of("mean", "lower", "upper", "draws", "prediction_lower", "prediction_upper", "sd_mean", "sd_draws", "class_probs",
@@ -146,7 +157,6 @@ class ExtendedTest {
                     }
                 }
                 assertTrue(!m.predict(at, 0.95, false, RunOptions.threads(1)).has("draws"));
-                assertEquals(name.equals("heteroskedastic"), m.isHeteroskedastic());
                 if (m.isHeteroskedastic()) {
                     assertArrayEquals(want.get("sd_draws"), m.bartMachineGetSdPosterior(at).toArray());
                     assertArrayEquals(want.get("sd_mean"), m.bartMachineGetSdPosterior(at, TWO).rowMeans(), 1e-12);
@@ -188,7 +198,12 @@ class ExtendedTest {
                 }
             }
             double[] inSample = fitted.fitResults().get("in_sample_mean");
-            assertArrayEquals(inSample, fitted.predict(all(), 0.95, false, TWO).get("mean"), 1e-11);
+            double[] mean = fitted.predict(all(), 0.95, false, TWO).get("mean");
+            if (kind == ModelKind.LOG_RESPONSE) { // that of the fit is on the scale of log(y), and the mean of y is above exp() of it
+                assertTrue(IntStream.range(0, n).allMatch(i -> mean[i] > Math.exp(inSample[i])));
+            } else {
+                assertArrayEquals(inSample, mean, 1e-11);
+            }
             assertTrue(loaded.fitResults().names().isEmpty());
             DataTable extra = DataTable.builder().numbers("x1", new double[] {0.5}).numbers("x2", new double[] {0.5}).factor("g", List.of("a"))
                     .numbers("extra", new double[1]).build();
@@ -196,6 +211,47 @@ class ExtendedTest {
             assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> fitted.predict(extra, 0.95, false, TWO)));
             assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> fitted.predict(all(), 0.95, false, TWO.withVerbose(true))));
         }
+    }
+
+    @Test
+    void theCrossValidationOfALogResponseIsRs() throws IOException {
+        Map<String, double[]> want = NodesTest.numbersOf(FOLDER.resolve("of_log_cv.txt"));
+        Response time = Response.numeric(numbers("time"));
+        int[] folds = IntStream.range(0, n).map(i -> i % 3).toArray();
+        assertEquals(BartOptions.ResponseTransform.NONE, OPTIONS.responseTransform());
+        assertEquals(BartOptions.ResponseTransform.LOG, LOG.responseTransform());
+        for (int threads : new int[] {1, 3}) {
+            CrossValidation cv = Bart.kFoldCv(all(), time, LOG, Grid.builder().build(), folds, RunOptions.threads(threads));
+            assertArrayEquals(want.get("cv.y_hat"), cv.predictions().toArray());
+            assertArrayEquals(want.get("cv.L1_err"), cv.l1Err());
+            assertArrayEquals(want.get("cv.L2_err"), cv.l2Err());
+            assertArrayEquals(want.get("cv.rmse"), cv.rmse());
+            assertArrayEquals(want.get("cv.PseudoRsq"), cv.pseudoRsq());
+        }
+        CvOptions grid = CvOptions.builder().numTreesCvs(5, 10).kCvs(2, 3).nuQCvs(new double[] {3, 0.9}).foldsVec(folds).build();
+        try (CvFit<ExtendedModel> tuned = Bart.bartMachineExtendedCV(all(), time, LOG, grid, TWO)) {
+            assertArrayEquals(want.get("tuned.stats"), java.util.stream.Stream.of("k", "nu", "q", "num_trees", "oos_error", "alpha")
+                    .flatMapToDouble(name -> Arrays.stream(tuned.cvStats().get(name))).toArray());
+            assertArrayEquals(want.get("tuned.mean"), tuned.model().predict(table(IntStream.range(0, 9).toArray()), 0.95, false, TWO).get("mean"));
+            assertTrue(tuned.model().isLogResponse());
+            assertArrayEquals(folds, tuned.folds());
+        }
+    }
+
+    @Test
+    void whatALogResponseCannotDo() {
+        ExtendedOptions none = ExtendedOptions.builder().build();
+        Response time = Response.numeric(numbers("time"));
+        double[] withZero = numbers("time");
+        withZero[0] = 0;
+        assertMessage("needs y > 0", () -> Bart.bartMachineExtended(all(), Response.numeric(withZero), LOG, none, TWO));
+        assertMessage("for regression", () -> Bart.bartMachineExtended(all(), Response.classes(columns.get("event").toArray(String[]::new)), LOG, none, TWO));
+        assertMessage("does not support censored",
+                () -> Bart.bartMachineExtended(all(), time, LOG, ExtendedOptions.builder().censored(censored()).build(), TWO));
+        assertMessage("bart_machine_extended", () -> Bart.bartMachine(all(), time, LOG, TWO));
+        CvOptions cv = CvOptions.builder().build();
+        assertMessage("bart_machine_extended", () -> Bart.bartMachineCV(all(), time, LOG, cv, TWO));
+        assertMessage("response_transform", () -> Bart.bartMachineExtendedCV(all(), time, OPTIONS, cv, TWO));
     }
 
     @ParameterizedTest

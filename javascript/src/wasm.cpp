@@ -94,6 +94,9 @@ void set_options(bart::FitOptions& o, const val& given) {
   if (has("s_sq_y")) {
     set_s_sq_y(o, given["s_sq_y"].as<std::string>());
   }
+  if (has("response_transform")) {
+    set_response_transform(o, given["response_transform"].as<std::string>());
+  }
   if (has("sig_sq_est")) {
     set_sig_sq_est(o, given["sig_sq_est"].as<double>());
   }
@@ -124,6 +127,7 @@ val default_options() {
   out.set("mh_prob_steps", array_of(o.step_weights));
   out.set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.set("s_sq_y", std::string("mse"));
+  out.set("response_transform", std::string("none"));
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     out.set(name, val::null());
   }
@@ -881,6 +885,7 @@ class Extended {
     out.set("ordinal", m_.ordinal());
     out.set("censored", m_.censored());
     out.set("heteroskedastic", m_.heteroskedastic());
+    out.set("log_response", m_.log_response());
     out.set("num_samples", m_.num_samples());
     out.set("labels", array_of(m_.labels()));
     out.set("linear_covariates", array_of(m_.linear_covariates()));
@@ -1064,6 +1069,17 @@ val fit_cv(const val& table, const val& y, bool classification, const val& given
     bart::CvModel r = bart::fit_cv(p.data.table, p.y.data(), p.options, cv, threads, report_to(on_progress));
     const std::string said = bart::cv_win_message(p.options, cv, r.stats) + bart::fit_messages(p.data.table, r.options, target, whole);
     return chosen_model(val(std::make_shared<Model>(std::move(r.model))), r.stats, said);
+  });
+}
+
+// The same for a model of log(y)
+val fit_extended_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& cv_given) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    const bart::CvOptions cv = cv_options_of(cv_given);
+    bart::ExtendedCvModel r = bart::fit_extended_cv(p.data.table, p.y.data(), p.options, cv, threads, report_to(on_progress));
+    const std::string said = bart::cv_win_message(p.options, cv, r.stats) + bart::fit_messages(p.data.table, r.options, "1", false);
+    return chosen_model(val(std::make_shared<Extended>(std::move(r.model))), r.stats, said);
   });
 }
 
@@ -1479,6 +1495,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("replicates", &replicates);
   emscripten::function("k_fold_cv", &k_fold_cv);
   emscripten::function("fit_cv", &fit_cv);
+  emscripten::function("fit_extended_cv", &fit_extended_cv);
   emscripten::function("cv_try_messages", &cv_try_messages);
   emscripten::function("fit_messages", &fit_messages);
   emscripten::function("permutations_warning", &permutations_warning);

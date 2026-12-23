@@ -132,6 +132,7 @@ console.log(bart.defaultOptions());
   mhProbSteps: [ 2.5, 2.5, 4 ],
   keepLeafYAvg: false,
   sSqY: 'mse',
+  responseTransform: 'none',
   sigSqEst: null,
   seed: null,
   covPriorVec: null,

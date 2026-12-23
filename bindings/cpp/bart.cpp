@@ -84,6 +84,7 @@ struct Problem {
       require(!c.is_factor || !c.levels.empty(), "the factor \"" + c.name + "\" has no levels");
     }
     require(y != nullptr, "there is no response");
+    require(!o.log_response, "response_transform = \"log\" is for a regression by bart_machine_extended, k_fold_cv, and bart_machine_extended_cv or, where there is none, bart_machine_cv: here, give log(y) as the response");
     data.y.assign(y, y + table.n);
     for (double v : data.y) {
       require(std::isfinite(v), "the response has missing or infinite values");
@@ -1786,6 +1787,84 @@ std::string permutations_warning(int num_permutations, double alpha) {
          (alpha > 0 ? "use at least " + fixed(std::ceil(1 / alpha - 1e-6) - 1, 0) + " permutations" : std::string("use a larger alpha")) + ".";
 }
 
+// A table whose factors have only the levels that occur in it, as R's bartMachine() makes them; it points into the one it is made from
+struct LevelsInUse {
+  Table table;
+  std::vector<std::vector<std::int32_t>> codes;
+
+  explicit LevelsInUse(const Table& from) : table(from), codes(from.columns.size()) {
+    for (std::size_t j = 0; j < from.columns.size(); j++) {
+      Column& c = table.columns[j];
+      if (c.codes == nullptr) {
+        continue;
+      }
+      std::vector<std::int32_t> new_code(c.levels.size(), -1);
+      for (int i = 0; i < from.num_rows; i++) {
+        require(c.codes[i] < static_cast<std::int32_t>(c.levels.size()), "the factor \"" + c.name + "\" has a code beyond its levels");
+        if (c.codes[i] >= 0) {
+          new_code[static_cast<std::size_t>(c.codes[i])] = 0;
+        }
+      }
+      std::vector<std::string> levels;
+      for (std::size_t l = 0; l < new_code.size(); l++) {
+        if (new_code[l] == 0) {
+          new_code[l] = static_cast<std::int32_t>(levels.size());
+          levels.push_back(c.levels[l]);
+        }
+      }
+      for (int i = 0; i < from.num_rows; i++) {
+        codes[j].push_back(c.codes[i] < 0 ? -1 : new_code[static_cast<std::size_t>(c.codes[i])]);
+      }
+      c.levels = levels;
+      c.codes = codes[j].data();
+    }
+  }
+  LevelsInUse(const LevelsInUse&) = delete;
+  LevelsInUse& operator=(const LevelsInUse&) = delete;
+};
+
+// The out-of-fold predictions of models of log(y), on the scale of y, which need the sigma^2 of every draw: a model per fold and point, as R's k_fold_cv()
+static std::vector<double> cross_validate_log(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& folds,
+                                              int num_threads, const ShareDone& progress) {
+  const int n = data.num_rows, P = grid.num_points;
+  std::vector<int> of_fold = folds;
+  std::sort(of_fold.begin(), of_fold.end());
+  of_fold.erase(std::unique(of_fold.begin(), of_fold.end()), of_fold.end());
+  std::vector<double> y_hat(static_cast<std::size_t>(n) * P);
+  const double total = static_cast<double>(of_fold.size()) * P;
+  double done = 0;
+  for (int g = 0; g < P; g++) {
+    ExtendedFitOptions o;
+    static_cast<FitOptions&>(o) = options;
+    const std::size_t at = static_cast<std::size_t>(g);
+    o.k = grid.k.empty() ? o.k : grid.k[at];
+    o.q = grid.q.empty() ? o.q : grid.q[at];
+    o.nu = grid.nu.empty() ? o.nu : grid.nu[at];
+    o.alpha = grid.alpha.empty() ? o.alpha : grid.alpha[at];
+    o.num_trees = grid.num_trees.empty() ? o.num_trees : grid.num_trees[at];
+    for (int fold : of_fold) {
+      std::vector<int> in, out;
+      for (int i = 0; i < n; i++) {
+        (folds[static_cast<std::size_t>(i)] == fold ? out : in).push_back(i + 1);
+      }
+      require(!in.empty(), "a fold must leave rows to fit a model to");
+      const internal::RowsOfTable train(data, in), test(data, out);
+      const LevelsInUse used(train.table());
+      std::vector<double> y_train;
+      for (int i : in) {
+        y_train.push_back(y[i - 1]);
+      }
+      const ShareDone part = !progress ? ShareDone() : ShareDone([&](double share) { return progress((done + share) / total); });
+      const std::vector<double> mean = find(ExtendedModel::fit(used.table, y_train.data(), o, num_threads, part).predict(test.table(), 0.95, false, num_threads), "mean").values;
+      for (std::size_t j = 0; j < out.size(); j++) {
+        y_hat[at * n + static_cast<std::size_t>(out[j] - 1)] = mean[j];
+      }
+      done++;
+    }
+  }
+  return y_hat;
+}
+
 Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
                   CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress) {
   require_prob_rule(prob_rule);
@@ -1794,7 +1873,12 @@ Results k_fold_cv(const Table& data, const double* y, const FitOptions& options,
   cv.num_folds = num_folds;
   require(data.num_rows > 0, "the data are empty");
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
-  std::vector<double> y_hat = cross_validate(data, y, options_of_folds(options), grid, folds, num_folds, num_threads, progress);
+  require(!options.log_response || (!options.classification && y != nullptr), "response_transform = \"log\" is for regression: y must be numeric");
+  if (options.log_response) {
+    log_of_response(y, data.num_rows);  // an error before the first model if a value is not positive
+  }
+  std::vector<double> y_hat = options.log_response ? cross_validate_log(data, y, options_of_folds(options), grid, folds, num_threads, progress)
+                                                   : cross_validate(data, y, options_of_folds(options), grid, folds, num_folds, num_threads, progress);
   const int n = data.num_rows, P = grid.num_points;
   Results out;
   out.push_back(cv_vector("folds", cv_doubles(folds)));
@@ -2209,6 +2293,30 @@ std::vector<double> most_probable(const std::vector<double>& probs, int n, int K
 
 static AugmentedPosterior extended_posterior(const ExtendedModel::Data& d, const Table& data, bool class_draws, int num_threads);
 
+// A model of log(y) from a plain one that was fitted to log(y)
+static ExtendedModel::Data model_of_log(BartModel fitted, const FitOptions& o, double prob_rule, int num_variance_trees) {
+  ExtendedModel::Data d(std::move(fitted));
+  const StoredForest forest = ModelAssembly::stored(d.trees);
+  d.fit.log_response = true;
+  d.fit.scale = forest.scale();
+  d.fit.num_samples = forest.num_samples;
+  d.fit.kept_sigsqs = forest.kept_sigsqs;
+  d.prob_rule = prob_rule;
+  StoredModel& s = d.stored;
+  s.kind = augmented_kind(d.fit);
+  s.use_missing_data = o.use_missing_data;
+  s.missing_indicators = o.missing_indicators && o.use_missing_data;
+  s.columns = columns_to_store(d.trees.columns());
+  s.forests.emplace_back("model", StoredForest());
+  store_augmented_fit(d.fit, s);
+  s.numbers["num_variance_trees"] = {static_cast<double>(num_variance_trees)};
+  s.numbers["prob_rule_class"] = {prob_rule};
+  s.numbers["censored"] = {0.0};
+  s.texts["pred_type"] = {"regression"};
+  d.fit_results.push_back(cv_vector("in_sample_mean", ModelAssembly::in_sample(d.trees)));
+  return d;
+}
+
 static ExtendedModel::Data fit_extended(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads,
                                         const ShareDone& progress) {
   const auto start = std::chrono::steady_clock::now();
@@ -2217,12 +2325,23 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   require(n > 0, "the data are empty");
   ExtendedFitOptions o = given;
   o.classification = o.classification || ordinal;
-  require(given.linear_covariates.size() + (given.random_intercepts.empty() ? 0 : 1) + given.y_upper.size() > 0 || given.heteroskedastic || ordinal,
+  o.log_response = false;  // the response below is log(y) then
+  const bool has_parts = given.linear_covariates.size() + (given.random_intercepts.empty() ? 0 : 1) + given.y_upper.size() > 0 || given.heteroskedastic || ordinal;
+  require(has_parts || given.log_response,
           "none of the parts of an extended model is used: fit a plain model");
   require(given.num_variance_trees >= 1, "num_variance_trees must be at least 1");
   require(ordinal || given.ordinal_link == 0, "ordinal_link is for ordinal responses");
   require(given.ordinal_link == 0 || given.ordinal_link == 1, "ordinal_link must be 0 (probit) or 1 (cloglog)");
   require_prob_rule(given.prob_rule);
+  if (given.log_response) {
+    require(!o.classification, "response_transform = \"log\" is for regression: y must be numeric");
+    require(given.y_upper.empty(), "response_transform = \"log\" does not support censored or y_upper: give log(y) (and log(y_upper)) as the response instead");
+    if (!has_parts) {
+      require(y != nullptr, "there is no response");
+      require(given.labels.empty(), "labels are for an ordinal response, or the two classes of a classification");
+      return model_of_log(BartModel::fit(data, log_of_response(y, n).data(), o, num_threads, progress), o, given.prob_rule, given.num_variance_trees);
+    }
+  }
   Augmentation a;
   std::vector<std::string> not_of_trees = given.linear_covariates;
   a.linear_x = linear_columns(data, given.linear_covariates);
@@ -2271,7 +2390,7 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
     }
   } else {
     require(y != nullptr, "there is no response");
-    response.assign(y, y + n);
+    response = given.log_response ? log_of_response(y, n) : std::vector<double>(y, y + n);
     require(!o.classification || (given.y_upper.empty() && !given.heteroskedastic), "censoring and heteroskedastic noise are for regression");
     require(given.labels.empty() || (o.classification && given.labels.size() == 2), "labels are for an ordinal response, or the two classes of a classification");
   }
@@ -2302,6 +2421,7 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false));
   d.fit = std::move(m.fit);
+  d.fit.log_response = given.log_response;
   d.censored = !a.upper.empty();
   d.ordinal = ordinal;
   d.labels = o.classification && given.labels.empty() ? std::vector<std::string>{"1", "0"} : given.labels;
@@ -2370,7 +2490,7 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   require(bytes != nullptr, "this is not a file of a bartMachine model");
   StoredModel s = deserialize_model(bytes, size);
   const int kind = static_cast<int>(s.kind);
-  require(kind == KIND_CENSORED || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
+  require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
   Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators));
   d.fit = augmented_fit_of(s, "model");
   d.ordinal = d.fit.num_levels > 0;
@@ -2397,6 +2517,7 @@ bool ExtendedModel::classification() const { return data_->fit.scale.classificat
 bool ExtendedModel::ordinal() const { return data_->ordinal; }
 bool ExtendedModel::censored() const { return data_->censored; }
 bool ExtendedModel::heteroskedastic() const { return data_->fit.heteroskedastic; }
+bool ExtendedModel::log_response() const { return data_->fit.log_response; }
 int ExtendedModel::num_samples() const { return data_->fit.num_samples; }
 const std::vector<std::string>& ExtendedModel::labels() const { return data_->labels; }
 const std::vector<std::string>& ExtendedModel::linear_covariates() const { return data_->linear_names; }
@@ -2429,12 +2550,25 @@ Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_d
   require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
   AugmentedPosterior p = extended_posterior(d, data, keep_draws && d.ordinal, num_threads);
   const int n = p.n, S = p.num_samples;
+  std::vector<double> of_response;
+  if (!p.noise_variance.empty()) {
+    if (d.fit.log_response && !d.fit.heteroskedastic && d.fit.num_groups == 0 && d.fit.num_linear == 0) {  // as the model of log(y) that it is
+      of_response.resize(static_cast<std::size_t>(n) * 2);
+      d.trees.prediction_intervals(data, conf_level, 0, num_threads, of_response.data());
+    } else {
+      of_response = mixture_intervals(p.draws, p.noise_variance, n, S, conf_level, num_threads);
+    }
+  }
+  if (d.fit.log_response) {
+    exp_in_place(of_response.data(), of_response.size());
+    to_response_means(p.draws.data(), n, S, p.noise_variance.data(), false);
+    p.mean = reduce_matrix(p.draws.data(), n, S, true, true, false);
+  }
   std::vector<double> ends(static_cast<std::size_t>(n) * 2);
   bart::credible_intervals(draws_in_matrix(p.draws.data(), n, S), n, S, conf_level, num_threads, ends.data());
   Results r = {cv_vector("mean", p.mean), cv_vector("lower", std::vector<double>(ends.begin(), ends.begin() + n)),
                cv_vector("upper", std::vector<double>(ends.begin() + n, ends.end()))};
   if (!p.noise_variance.empty()) {
-    const std::vector<double> of_response = mixture_intervals(p.draws, p.noise_variance, n, S, conf_level, num_threads);
     r.push_back(cv_vector("prediction_lower", std::vector<double>(of_response.begin(), of_response.begin() + n)));
     r.push_back(cv_vector("prediction_upper", std::vector<double>(of_response.begin() + n, of_response.end())));
     r.push_back(cv_vector("sd_mean", p.noise_sd_mean));
@@ -2511,13 +2645,30 @@ Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>
 std::string ExtendedModel::summary(const std::string& version) const {
   const Data& d = *data_;
   if (!d.ordinal) {
-    return d.trees.summary(version, classification() ? d.labels : std::vector<std::string>(), d.prob_rule);
+    std::string text = d.trees.summary(version, classification() ? d.labels : std::vector<std::string>(), d.prob_rule);
+    if (d.fit.log_response) {  // after the title and the empty line below it
+      text.insert(text.find("\n\n") + 2, "Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n");
+    }
+    return text;
   }
   std::string out = ModelAssembly::summary_of_build(d.trees, version, "ordinal");
   if (!d.fit_results.empty()) {
     out += "\nin-sample misclassification error (most probable level): " + r_cat(r_round(find(d.fit_results, "misclassification_error").values[0], 4)) + " \n";
   }
   return out + "\n";
+}
+
+ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+  require(options.log_response, "none of the parts that are cross-validated is used: this is for response_transform = \"log\"");
+  require(!options.classification, "response_transform = \"log\" is for regression: y must be numeric");
+  require(y != nullptr && data.num_rows > 0, "there is no response");
+  FitOptions o = options;
+  o.log_response = false;
+  CvModel m = fit_cv(data, log_of_response(y, data.num_rows).data(), o, cv, num_threads, progress);
+  m.options.log_response = true;
+  const ExtendedFitOptions defaults;
+  return {ExtendedModel(std::make_shared<const ExtendedModel::Data>(model_of_log(std::move(m.model), o, defaults.prob_rule, defaults.num_variance_trees))), m.options,
+          std::move(m.stats)};
 }
 
 std::string ExtendedModel::new_data_warning(const Table& data) const {

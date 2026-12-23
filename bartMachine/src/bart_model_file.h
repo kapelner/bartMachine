@@ -45,7 +45,9 @@ enum class ModelKind : std::int64_t {
                                        // "propensity" (a probit model of the treatment on the covariates)
   censored = 35,                       // a censored regression (AFT, interval) without other additions: it predicts as a regression, with the
                                        // number "censored" = 1 (any of the kinds 30-34 may have it too)
-  // reserved: 23-29 multiclass, 36-39 additions to the sampler
+  log_response = 36,                   // a regression of log(y) that predicts on the scale of y (response_transform = "log"), with any of the parts of
+                                       // 30, 31 and 33 or none of them; all numbers are on the logarithmic scale
+  // reserved: 23-29 multiclass, 37-39 additions to the sampler
 };
 // The kinds this version reads
 bool known_kind(std::int64_t code);

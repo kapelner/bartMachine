@@ -55,6 +55,13 @@ r_scripts/debug_only/*
 r_scripts/bart_bakeoff_params.R
 mathematica_scripts/*
 datasets/r_treemodel.csv
+# downloaded by datasets/download_data.R: their terms do not allow a copy in the repository, or are not stated
+datasets/r_ankara.csv
+datasets/r_baseballsalary.csv
+datasets/r_boston.csv
+datasets/r_compactiv.csv
+datasets/r_ozone.csv
+datasets/r_pole.csv
 debug_output/*.csv
 debug_output/*.png
 output_plots/*.pdf
@@ -80,8 +87,6 @@ RWeka/
 rJAVA_examples/
 bartMachine.Rcheck
 bartMachine.Rcheck/**/*
-bartMachineJARs.Rcheck
-bartMachineJARs.Rcheck/**/*
 old_mar/*
 datasets/r_zach.csv
 datasets/c_crime.csv

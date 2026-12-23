@@ -1063,7 +1063,7 @@ public final class BartModel implements SavedModel {
      */
     public AssumptionChecks checkAssumptionErrorNormality(boolean plot) {
         AssumptionChecks checks = AssumptionChecks.of(results((model, out) -> (int) Native.CHECK_ERROR_NORMALITY.invokeExact(model, out)));
-        return plot ? checks.with(Plots.residualsQq(checks.residuals())) : checks;
+        return plot ? checks.with(Plots.checkAssumptionErrorNormality(checks.residuals())) : checks;
     }
 
     /**

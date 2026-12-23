@@ -39,7 +39,7 @@ Builds a model of `y` at the rows of `X`.
   numbers are numbers, all others factors. `missing` and `NaN` are missing values, which need `use_missing_data = true`.
 - `y`: real numbers for regression. Anything else, such as strings or `Bool`, for classification: with two classes the model predicts the
   probability of `target`, by default the second when their texts are sorted (`"yes"`, `true`); more than two classes (and no `target`) give a
-  [`BartMulticlassModel`](@ref), as R's `bartMachine()` does.
+  [`BartMulticlassModel`](@ref), as R's `bartMachine()` does. With `response_transform = :log` a regression is a [`BartExtendedModel`](@ref) of log(y).
 - `progress`: a function that is called now and then with the share of the work that is done. If it returns `false`, the call stops with an
   `InterruptException`.
 - `stop`: a [`StopFlag`](@ref), with which another task stops the call. Ctrl+C stops it too.
@@ -76,6 +76,7 @@ function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = noth
     is_multiclass(y, target) && print_tree_illustrations && no_illustrations()
     is_multiclass(y, target) && return fit(BartMulticlassModel, X, y; progress, stop, verbose, options...)
     o = merged(options)
+    o.response_transform === :log && return bart_machine_extended(X, y; target, progress, stop, verbose, print_tree_illustrations, options...)
     data, response = problem(X, y, target)
     out = Ref{Ptr{Cvoid}}(C_NULL)
     whole_numbers = nonmissingtype(eltype(y)) <: Integer

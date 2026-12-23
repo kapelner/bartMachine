@@ -242,6 +242,10 @@ struct Options {
     if (!(get("keep_leaf_y_avg") && get_flag(env, value, &o.keep_leaf_y_avg))) {
       return false;
     }
+    if (!get("response_transform") || !(is_atom(env, value, "none") || is_atom(env, value, "log"))) {
+      return false;
+    }
+    o.response_transform = is_atom(env, value, "log") ? BART_TRANSFORM_LOG : BART_TRANSFORM_NONE;
     // undefined: the engine's default, which depends on the kind of model
     if (!get("sample_k") || !(is_atom(env, value, "undefined") || get_flag(env, value, &o.sample_k))) {
       return false;
@@ -479,6 +483,7 @@ ERL_NIF_TERM options_map(ErlNifEnv* env, const bart_options& o) {
   put("dispersed_starts", flag(o.dispersed_starts));
   put("change_any_node", flag(o.change_any_node));
   put("keep_leaf_y_avg", flag(o.keep_leaf_y_avg));
+  put("response_transform", atom(env, o.response_transform == BART_TRANSFORM_LOG ? "log" : "none"));
   put("sample_k", o.sample_k < 0 ? atom(env, "undefined") : flag(o.sample_k));
   put("sparse", flag(o.sparse));
   put("num_warm_start", enif_make_int(env, o.num_warm_start));
@@ -571,6 +576,8 @@ ERL_NIF_TERM text_term(ErlNifEnv* env, F write) {
 }
 
 ERL_NIF_TERM results_term(ErlNifEnv* env, bart_results* r);
+template <class R, class M>
+ERL_NIF_TERM new_resource(ErlNifEnv* env, ErlNifResourceType* type, M* model, void (*free)(M*));
 
 // Results that are freed when this ends, unless results_term() took them
 struct Results {
@@ -971,7 +978,8 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       }
       return text_term(env, [&](char* buffer, std::size_t* size) { return bart_fit_messages(t, o, target.c_str(), whole, buffer, size); });
     } else if (is("cv_messages", 2) || is("fit_cv", 2)) {
-      // {cv_messages, CvOptions} -> {ok, Text}, before the settings are tried; {fit_cv, CvOptions} -> {ok, {Model, Items, Text of the choice}}
+      // {cv_messages, CvOptions} -> {ok, Text}, before the settings are tried; {fit_cv, CvOptions} -> {ok, {Model, Items, Text of the choice}},
+      // the model an extended one with response_transform log
       CvOptions cv;
       if (!cv.read(env, parts[1], table.num_rows)) {
         return enif_make_badarg(env);
@@ -980,12 +988,18 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
         return text_term(env, [&](char* buffer, std::size_t* size) { return bart_cv_messages(o, &cv.o, nullptr, buffer, size); });
       }
       bart_model* model = nullptr;
+      bart_extended* extended = nullptr;
+      const bool of_log = o->response_transform == BART_TRANSFORM_LOG;
       Results stats;
-      status = on_thread(env, flags, &message, [&] { return bart_fit_cv(t, y.data, o, &cv.o, threads, progress.function(), &progress, &model, &stats.r); });
+      status = on_thread(env, flags, &message, [&] {
+        return of_log ? bart_fit_extended_cv(t, y.data, o, &cv.o, threads, progress.function(), &progress, &extended, &stats.r)
+                      : bart_fit_cv(t, y.data, o, &cv.o, threads, progress.function(), &progress, &model, &stats.r);
+      });
       if (status != BART_OK) {
         return error_of(env, status, message);
       }
-      const ERL_NIF_TERM made = value_of(env, new_model(env, model));  // owns the model from here on
+      // owns the model from here on
+      const ERL_NIF_TERM made = value_of(env, of_log ? new_resource<Extended>(env, EXTENDED, extended, bart_extended_free) : new_model(env, model));
       std::string text;
       if (!read_text([&](char* buffer, std::size_t* size) { return bart_cv_messages(o, &cv.o, stats.r, buffer, size); }, &text)) {
         return error_of(env, BART_INVALID, bart_last_error());
@@ -2384,6 +2398,7 @@ ERL_NIF_TERM nif_extended_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     put("classification", flag(bart_extended_is_classification(m)));
     put("censored", flag(bart_extended_is_censored(m)));
     put("heteroskedastic", flag(bart_extended_is_heteroskedastic(m)));
+    put("log_response", flag(bart_extended_is_log_response(m)));
     put("num_samples", enif_make_int(env, bart_extended_num_samples(m)));
     put("labels", texts_term(env, bart_extended_num_labels(m), [&](int32_t i) { return bart_extended_label(m, i); }));
     put("linear_covariates", texts_term(env, bart_extended_num_linear_covariates(m), [&](int32_t i) { return bart_extended_linear_covariate(m, i); }));

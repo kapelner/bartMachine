@@ -897,6 +897,40 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_log_response_cpp
+Rcpp::NumericVector bart_log_response_cpp(Rcpp::NumericVector y);
+RcppExport SEXP _bartMachine_bart_log_response_cpp(SEXP ySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_log_response_cpp(y));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_response_means_cpp
+Rcpp::NumericMatrix bart_response_means_cpp(Rcpp::NumericMatrix f, Rcpp::NumericVector variances);
+RcppExport SEXP _bartMachine_bart_response_means_cpp(SEXP fSEXP, SEXP variancesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type f(fSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type variances(variancesSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_response_means_cpp(f, variances));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_exp_cpp
+Rcpp::NumericVector bart_exp_cpp(Rcpp::NumericVector x);
+RcppExport SEXP _bartMachine_bart_exp_cpp(SEXP xSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type x(xSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_exp_cpp(x));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_linear_part_cpp
 Rcpp::List bart_linear_part_cpp(Rcpp::List forest, Rcpp::List augmented);
 RcppExport SEXP _bartMachine_bart_linear_part_cpp(SEXP forestSEXP, SEXP augmentedSEXP) {
@@ -1185,6 +1219,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_build_augmented_cpp", (DL_FUNC) &_bartMachine_bart_build_augmented_cpp, 7},
     {"_bartMachine_bart_augmented_posterior_cpp", (DL_FUNC) &_bartMachine_bart_augmented_posterior_cpp, 8},
     {"_bartMachine_bart_mixture_intervals_cpp", (DL_FUNC) &_bartMachine_bart_mixture_intervals_cpp, 4},
+    {"_bartMachine_bart_log_response_cpp", (DL_FUNC) &_bartMachine_bart_log_response_cpp, 1},
+    {"_bartMachine_bart_response_means_cpp", (DL_FUNC) &_bartMachine_bart_response_means_cpp, 2},
+    {"_bartMachine_bart_exp_cpp", (DL_FUNC) &_bartMachine_bart_exp_cpp, 1},
     {"_bartMachine_bart_linear_part_cpp", (DL_FUNC) &_bartMachine_bart_linear_part_cpp, 2},
     {"_bartMachine_bart_cutpoints_cpp", (DL_FUNC) &_bartMachine_bart_cutpoints_cpp, 2},
     {"_bartMachine_bart_treatment_effects_cpp", (DL_FUNC) &_bartMachine_bart_treatment_effects_cpp, 5},

@@ -142,6 +142,8 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.sample_k = o->sample_k;
   out.sparse = o->sparse != 0;
   out.keep_leaf_y_avg = o->keep_leaf_y_avg != 0;
+  require(o->response_transform == BART_TRANSFORM_NONE || o->response_transform == BART_TRANSFORM_LOG, "response_transform must be BART_TRANSFORM_NONE or BART_TRANSFORM_LOG");
+  out.log_response = o->response_transform == BART_TRANSFORM_LOG;
   out.num_warm_start = o->num_warm_start;
   require(o->factor_orders >= 0, "factor_orders must not be negative");
   out.factor_orders = o->factor_orders;
@@ -1277,6 +1279,7 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_HETEROSKEDASTIC: return "heteroskedastic";
     case BART_KIND_BCF: return "bcf";
     case BART_KIND_CENSORED: return "censored";
+    case BART_KIND_LOG_RESPONSE: return "log_response";
     default: return "unknown";
   }
 }
@@ -1940,6 +1943,23 @@ bart_status bart_fit_ordinal(const bart_table* data, const int32_t* level, const
   });
 }
 
+bart_status bart_fit_extended_cv(const bart_table* data, const double* y, const bart_options* o, const bart_cv_options* cv_options, int32_t num_threads,
+                                 bart_progress progress, void* user, bart_extended** out, bart_results** stats) {
+  return guarded([&] {
+    clear(stats);
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const bart::Table& t = table(data);
+    bart::ExtendedCvModel m =
+        bart::fit_extended_cv(t, y, options(o, static_cast<int>(t.columns.size())), cv_given(cv_options, t.num_rows), num_threads, share_done(progress, user));
+    auto model = std::make_unique<bart_extended>(bart_extended{std::move(m.model)});
+    if (stats != nullptr) {
+      put_results(std::move(m.stats), stats);
+    }
+    *out = model.release();
+  });
+}
+
 void bart_extended_free(bart_extended* model) { delete model; }
 
 bart_status bart_extended_save(const bart_extended* model, const char* path) {
@@ -1971,6 +1991,7 @@ int32_t bart_extended_kind(const bart_extended* m) { return m == nullptr ? 0 : m
 int32_t bart_extended_is_classification(const bart_extended* m) { return m != nullptr && m->model.classification(); }
 int32_t bart_extended_is_censored(const bart_extended* m) { return m != nullptr && m->model.censored(); }
 int32_t bart_extended_is_heteroskedastic(const bart_extended* m) { return m != nullptr && m->model.heteroskedastic(); }
+int32_t bart_extended_is_log_response(const bart_extended* m) { return m != nullptr && m->model.log_response(); }
 int32_t bart_extended_num_samples(const bart_extended* m) { return m == nullptr ? 0 : m->model.num_samples(); }
 int32_t bart_extended_num_labels(const bart_extended* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.labels().size()); }
 const char* bart_extended_label(const bart_extended* m, int32_t i) { return m == nullptr ? nullptr : name_at(m->model.labels(), i); }

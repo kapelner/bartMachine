@@ -94,7 +94,7 @@ and is something else. Names are first-come, first-served and cannot be reused, 
 - `cargo publish --workspace` (Cargo 1.90 and later; present in the Cargo 1.93 used here) publishes both in the right order in one command; the
   steps above show the order explicitly.
 - The `.crate` file may be 10 MB at most (<https://doc.rust-lang.org/cargo/reference/publishing.html>). `bartmachine-sys` is about 1 MB packed.
-- `license = "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0"` of `bartmachine-sys` names the vendored headers of Eigen, Boost and xoshiro too (`engine/LICENSES`).
+- `license = "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0 AND BSD-3-Clause AND Apache-2.0 AND Bitstream-Vera"` of `bartmachine-sys` names the vendored headers of Eigen, Boost and xoshiro and the font of the plots too (`engine/LICENSES`).
 - The tests of `bartmachine` need `bindings/reference`, which is not in the crate, so `/tests` is left out of the package. `cargo publish` verifies
   by building, not by testing; `release-rust.yml` adds the reference tests to the unpacked crate and runs them before it publishes.
 

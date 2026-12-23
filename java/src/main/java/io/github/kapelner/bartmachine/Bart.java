@@ -272,7 +272,23 @@ public final class Bart {
     }
 
     /**
-     * Builds a model of numbers or two classes with at least one of the parts of {@link ExtendedOptions}.
+     * {@link #bartMachineCV} of a model of log(y): the options must have {@link BartOptions.ResponseTransform#LOG}. The errors of the settings are those of log(y), as in R;
+     * the predictions of the model are on the scale of y. The parts of {@link ExtendedOptions} are not cross-validated.
+     *
+     * @param data the predictors
+     * @param response numbers above 0, one per row
+     * @param options the settings that the cross-validation does not choose
+     * @param cvOptions the settings to try, the folds and the search
+     * @param run the threads, and a function that is told of the progress
+     * @return the model and what the cross-validation found; close it, or its model
+     */
+    public static CvFit<ExtendedModel> bartMachineExtendedCV(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        return ExtendedModel.fitCv(data, response, options, cvOptions, run);
+    }
+
+    /**
+     * Builds a model of numbers or two classes with at least one of the parts of {@link ExtendedOptions}, or with {@link BartOptions.ResponseTransform#LOG}, which
+     * combines with all of them but censoring.
      *
      * @param data the predictors, with the linear covariates and the groups among them
      * @param response numbers or two classes, one value per row
@@ -436,7 +452,7 @@ public final class Bart {
         return switch (kindOf(bytes)) {
             case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
             case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
-            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED -> ExtendedModel.fromBytes(bytes);
+            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE -> ExtendedModel.fromBytes(bytes);
             case BCF -> BcfModel.fromBytes(bytes);
             default -> WrapperModel.fromBytes(bytes);
         };

@@ -8,7 +8,7 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
-- `printTreeIllustrations: true` of `BartMachine`, `BartMachineAsync`, `BartMachineClasses`, `BartMachineExtended`, `BartMachineOrdinal`, `BartMachineCV` and
+- `printTreeIllustrations: true` of `BartMachine`, `BartMachineAsync`, `BartMachineClasses`, `BartMachineExtended`, `BartMachineOrdinal`, `BartMachineCV`, `BartMachineExtendedCV` and
   `BartMachineClassesCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -24,6 +24,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - `ExtendedModel` and `ExtendedOptions`: the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`,
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor as the response (`BartMachineOrdinal`, with the probit or cloglog link):
   predictions with intervals and draws, `GetLinearPart`, `GetCutpoints`, `BartMachineAftSurvival` (`bart_machine_aft_survival()`), `Trees`, `PredictClass`, R's `Summary`.
+- `ResponseTransform.Log` as `BartOptions.ResponseTransform` (R's `response_transform`): `Bart.BartMachineExtended` fits a model of log(y), y > 0, that predicts on the scale of y
+  (`ExtendedModel.IsLogResponse`, `ModelKind.LogResponse`), `Bart.KFoldCv` gives errors on that scale, and `Bart.BartMachineExtendedCV` is `BartMachineCV` for such a model.
 - `BcfModel` and `BcfOptions`: Bayesian causal forests, R's `bart_machine_bcf()`, with given or estimated propensity scores: `SummaryValues`, `FitResults`,
   `BcfEffects` at new rows, R's text (`Summary`). Its options start from `BcfModel.DefaultOptions`, which are not those of a plain model.
 - Both are saved in the model file that R reads, and `Bart.BartMachineLoad` recognizes them (`ModelKind` has six new kinds).

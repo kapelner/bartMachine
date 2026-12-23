@@ -58,11 +58,11 @@ func TestPlots(t *testing.T) {
 	for i := range residuals {
 		residuals[i] = d.y[i] - fitted[i]
 	}
-	figure, err := PlotResidualsQQ(residuals)
+	figure, err := PlotCheckAssumptionErrorNormality(residuals)
 	check("qq", figure, err)
-	figure, err = PlotResiduals(fitted, residuals, true)
+	figure, err = PlotCheckAssumptionHomoskedasticity(fitted, residuals, true)
 	check("residuals", figure, err)
-	figure, err = PlotResiduals(d.y, residuals, false)
+	figure, err = PlotCheckAssumptionHomoskedasticity(d.y, residuals, false)
 	check("residuals by response", figure, err)
 	if w, p, err := ShapiroWilk(residuals); err != nil || w < 0.5 || w > 1 || p < 0 || p > 1 {
 		t.Error(w, p, err)
@@ -83,9 +83,9 @@ func TestPlots(t *testing.T) {
 	if plots := must(classification.PlotConvergenceDiagnostics())(t); plots.Sigsqs != nil || plots.MhAcceptance == nil || plots.NumNodes == nil || plots.TreeDepths == nil {
 		t.Error("the plots of a classification are", plots)
 	}
-	figure, err = m.PlotSigSqHistogram(0.95, false)
+	figure, err = m.PlotSigsqsHistogram(0.95, false)
 	check("histogram", figure, err)
-	figure, err = m.PlotSigSqHistogram(0.95, true)
+	figure, err = m.PlotSigsqsHistogram(0.95, true)
 	check("histogram of sigma", figure, err)
 
 	if m.NumIterations() != 70 || m.NumChains() != 2 || m.NumBurnIn() != 40 {
@@ -214,15 +214,18 @@ func TestPrintTreeIllustrations(t *testing.T) {
 	_, y := referenceProblem(t, "regression", 1)
 	_, columns := readColumns(t, "regression", "data.csv")
 	numbers := floats(t, columns["y"])
-	var sizes []image.Rectangle
+	var sizes, sizesOfLog []image.Rectangle
 	for _, line := range strings.Split(string(referenceFile(t, "illustrations", "layouts.txt")), "\n") {
 		if rest, ok := strings.CutPrefix(line, "size\tsmall\t"); ok {
 			size := floats(t, strings.Split(rest, "\t"))
 			sizes = append(sizes, image.Rect(0, 0, int(size[1]), int(size[2])))
+		} else if rest, ok := strings.CutPrefix(line, "size\tsmall_log\t"); ok {
+			size := floats(t, strings.Split(rest, "\t"))
+			sizesOfLog = append(sizesOfLog, image.Rect(0, 0, int(size[1]), int(size[2])))
 		}
 	}
-	if len(sizes) != 4 {
-		t.Fatal(sizes)
+	if len(sizes) != 4 || len(sizesOfLog) != 4 {
+		t.Fatal(sizes, sizesOfLog)
 	}
 	t.Chdir(t.TempDir())
 	files := func(want ...string) {
@@ -286,6 +289,36 @@ func TestPrintTreeIllustrations(t *testing.T) {
 	cv := DefaultCVOptions()
 	cv.NumTreesCVs, cv.KCVs, cv.Folds = []int{2}, []float64{2}, Folds{KFolds: 2}
 	must(BartMachineCV(background, x, y, opts, cv))(t).Model.Close()
+	files(names[:2]...)
+	clear()
+
+	// with LogTransform, by BartMachineExtended and by BartMachineExtendedCV: once
+	positive := make([]float64, len(numbers))
+	for i, v := range numbers {
+		positive[i] = v - slices.Min(numbers) + 1
+	}
+	log := *opts
+	log.ResponseTransform, log.NumTrees, log.NumBurnIn, log.NumSamples, log.Seed = LogTransform, 3, 50, 4, Seed(5)
+	must(BartMachineExtended(background, x, Values(positive), &log, nil))(t).Close()
+	files(names...)
+	for g, name := range names {
+		picture, err := png.Decode(bytes.NewReader(must(os.ReadFile(name))(t)))
+		if err != nil || picture.Bounds() != sizesOfLog[g] {
+			t.Errorf("%s: %v, %v", name, picture, err)
+		}
+	}
+	clear()
+	log.NumBurnIn, log.NumSamples, log.Verbose = 5, 2, true
+	out, _ = said(t, func() error {
+		fit, err := BartMachineExtendedCV(background, x, Values(positive), &log, cv)
+		if err == nil {
+			fit.Model.Close()
+		}
+		return err
+	})
+	if strings.Count(out, "printing the illustrations of the trees of 2 posterior samples") != 1 {
+		t.Error(out)
+	}
 	files(names[:2]...)
 	clear()
 

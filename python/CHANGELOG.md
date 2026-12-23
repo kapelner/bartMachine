@@ -13,6 +13,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   standard deviation of the noise, class probabilities, draws), `predict_class`, `bart_machine_get_sd_posterior`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `trees`, R's `summary()`,
   `bart_machine_save`, `to_bytes` and pickle. An ordered pandas categorical with three or more categories makes an ordinal model in `bart_machine`, as R's
   ordered factor does, and `bart_machine_cv` refuses it, as R's `bartMachineCV()`.
+- `response_transform="log"` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on the scale
+  of y, as `exp(f(x) + sigma^2 / 2)` averaged over the draws. It is an `ExtendedModel` (`log_response`), and its file has a kind of its own (36).
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf`, with given or estimated propensity scores, and `BcfModel` with `estimates`,
   `bcf_effects`, `fit_results()`, `summary()` (R's text), `summary_values()`, `bart_machine_save`, `to_bytes` and pickle.
 - The assumptions about the noise: `check_assumption_homoskedasticity(X)`, `check_assumption_independence(order=, groups=, coordinates=)` and `check_assumption_error_normality()` of a fitted
@@ -27,7 +29,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   gives the predictions and their errors in one call.
 - `ExtendedModel.check_assumption_error_normality()`: that test also for the regressions with additions to the sampler.
 - `verbose=True` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines too.
-- `bart_machine_load` and `from_bytes` also read the files of these models (kinds 30 to 35).
+- `bart_machine_load` and `from_bytes` also read the files of these models (kinds 30 to 36).
 - R's messages and warnings: `verbose=True` (off by default) of `bart_machine`, `bart_machine_multiclass`, `bart_machine_arr` and `bart_machine_cv` prints R's lines before a model is
   built; of the predictions of every kind of model it warns (`warnings.warn`) of columns and levels that the training data did not have; of
   `var_selection_by_permute` and `var_selection_by_permute_cv` of too few permutations. `bart_machine_causal` and the other models built on the fits take it and print nothing, as R.

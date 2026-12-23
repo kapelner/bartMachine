@@ -44,6 +44,8 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | 2.0.0 | C++ tests of the whole core with libFuzzer harnesses and sanitizers, as the last step | Yes, tests only | Done | Low |
 | 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | Done | Medium |
 
+The table ends at 2.1.0; what 2.2.0 and later added is in their sections below.
+
 ## 1.4.5: investigations and options, no change to the model
 
 ### Investigate datasets where bartMachine is slower or less accurate
@@ -1743,6 +1745,11 @@ Details, numbers and the files: `changes/v2.3.0b-fixes.md`.
       to `sparse = FALSE`. CI run 50722003056 (50 data sets per setting): error rates within alpha (local 3.7-4.5%, global max 3-4% of null data
       sets), power on Friedman's function 100% (local) and 89-99% (global rules); the same procedure with dbarts gave the same at 2-10 times the
       CPU time. The help of the selection functions in every language notes that the global rules lose power for weak effects.
+- [x] The selection part of `calibration/inference/null_rates.R` rerun with the cutoffs of `var_selection_by_permute()` since 2.1.0's correction, and its
+  two rows in `calibration/inference/README.md` renewed. On 200 data sets without signal each (commit 6717f94, 100 records, 5 predictors, 3 replicates, 40
+  permutations; at most 2/41 = 4.9% promised), the local rule selects 2.3% (standard error 0.45%) of the useless predictors in regression and 1.6% (0.38%) in
+  classification. Global max selects anything in 1.0% (0.71%) and 0.5% (0.50%) of the data sets, global SE in 1.0% (0.71%) of both. With the old cutoffs it was
+  3.5-3.9% and at most 2.5%. The script has a new optional argument, `selection`, that runs only this part.
 
 ### Wrappers on the existing fits
 
@@ -2077,6 +2084,10 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
 - [x] The five wrapper kinds (causal, survival, competing risks, recurrent, hurdle) and the three multiclass kinds are wrapped in C and C++
       (`bindings/cpp/bart_wrapper_models.*`); for every kind the same seeded fit gives byte-identical files in R and C, and identical predictions
       (`bindings/reference/check_wrappers_in_r.R`, `check_multiclass_in_r.R`); `keep_leaf_y_avg` is in `bart_options`.
+- [x] **The Stata tests' runner on Windows**: `stata/tests/run_in_stata.py` finds Stata in `C:\Program Files\StataNow<N>` or `Stata<N>`, runs it with
+      `/e do`, gives it paths with forward slashes, copies `bindings/` instead of linking it, and takes the plugin of `release-stata.yml` and the
+      Python that runs it. `stata/tests/test_run_in_stata.py` tests this without Stata; no Stata for Windows has run it yet. The steps are in
+      `stata/TESTED.md`.
 
 ### Cross-validation and the calibration study
 
@@ -2262,6 +2273,16 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
   stochtree's cloglog implementation as the reference), but for ordinal regression alone probit reuses the latent-variable
   machinery of classification, is checked exactly by orthant probabilities, and gave calibrated probabilities above; cloglog needs a
   different (non-Gaussian) augmentation in the engine.
+- [x] **The ordinal models' gaps in R** (`R/bart_package_ordinal.R`; `src/` unchanged): `k_fold_cv()`, `bartMachineCV()`,
+      `investigate_var_importance()`, `var_selection_by_permute()`, `cov_importance_test()` (with `stop_alpha`) and `pd_plot()` (with `prop_data`).
+      The loss of tuning and the statistic of the test are the ranked probability score, the sum over the cutpoints of the Brier scores of
+      P(y <= k): proper, aware of the order, and for two levels the package's binary Brier score.
+      Refits are the engine's, one after another with parallel chains; permutations are the engine's too, and nothing depends on the number of cores
+      when `num_chains` is set (except `var_selection_by_permute()`, which has one chain per core, as for binary classification).
+      Tests: `tests/testthat/test-ordinal-functions.R` (scores against direct computation, out-of-fold predictions free of the held-out
+      responses, a useful predictor told from a useless one, the same seed the same result, both links, missing values, errors).
+      Level and power of the covariate test (200 data sets each, n = 100, 10 trees, 19 permutations): a useless predictor is rejected at 5% in 7%
+      (probit) and 4% (cloglog) of them (at 20%: 22.5% and 20%), one with slope 2 on a latent scale with unit noise in 84% and 91%.
 
 #### The sampler's models in the model file, BCF in the causal wrapper, survival curves of AFT fits
 
@@ -2387,10 +2408,10 @@ The engine and C-interface part was done by three agents in worktrees (v230e-sum
 v2.3.0; the wrappers in the 13 languages followed (the first three items).
 
 - [x] **Printed summaries of the other model kinds in every language**: R's `print()` of causal, survival, competing risks, recurrent events
-      and hurdle models (`bart_wrapper_summary_text()`) as `summary_text` in the language's casing (`summary` already gave the numbers), and R's
+      and hurdle models (`bart_wrapper_summary_text()`) as `summary` (the numbers are `summary_values`), and R's
       `summary()` of a multiclass model (`bart_multiclass_summary()`) as `summary`; Erlang's `summary/1` and `print/1` take every kind.
-      `print` / `puts` / `disp` / the Julia REPL show it, and Stata after a fit, `bartmachine_use` and the replay of three or more classes (Stata
-      has no recurrent-event models). Evidence: each package's tests compare the text of the fitted and the loaded model with
+      `print` / `puts` / `disp` / the Julia REPL show it, and Stata after a fit, `bart_machine_load` and the replay of three or more classes.
+      Evidence: each package's tests compare the text of the fitted and the loaded model with
       `bindings/reference/{wrappers,multiclass}/summary_*.txt`, whole, only the build time of a fitted multiclass model masked;
       `scripts/dev/run test-lang` for each language, and also WebAssembly, MATLAB R2026b (59 tests) and real Stata (`stata_wrappers.do`).
 - [x] **The full convergence diagnostics, `linearity_test`, `stop_alpha`, the node functions and `dummify_data` in the 13 languages** (the wrappers
@@ -2401,7 +2422,7 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       `bindings/reference/*/convergence_*` and `bindings/reference/nodes/`: on GitHub (`languages.yml`,
       run 51033335454, commit 52f70d6) every language's jobs on every platform but Swift on Linux, whose job failed then and passes in run 51105156701;
       locally on that commit Octave (69 tests, 10 of these functions) and Erlang.
-      Still R only: the multiclass model's diagnostics and `regression_kludge` (ROADMAP).
+      The multiclass model's diagnostics and `regression_kludge`, R only then, followed ("Smaller gaps", below).
 - [x] **The Stata package as a native one.** A Stata plugin (`stata/plugin/`, C++ on `bindings/c/bart.h`) replaces `bartmachine_stata.py`, Python, the
       package `bartmachine` and `python set exec`. The commands, options, messages and results are the same. A plugin cannot create variables or
       matrices nor read value labels, so a command says what it needs and one helper (`_bartmachine_run.ado`) provides it. Graphs are Stata's own, from the
@@ -2473,6 +2494,48 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       (alone 1.58, with an "a" row 1.51, with "a" and "b" rows 2.52, in a check with 300 rows and 20 trees). It now takes the training levels
       (then any unseen level, whose dummy is ignored with a warning, as before), as training and the C interface do. Test: "a missing factor
       value is predicted the same whichever rows come with it" in `test-missing-data-comprehensive.R`. NEWS bullet under Changes in results.
+- [x] **The rule**: every function that R's bartMachine exports has a counterpart in every language, or a reason why not. In `bindings/CONTRACT.md` ("The rule: parity with R") and AGENTS.md
+      ("Invariants"): every function has R's name in the language's case style and the same behavior and defaults everywhere; a new export comes with its counterparts, or with `missing` cells and a roadmap item, in the same change.
+- [x] **The parity manifest**, `bindings/parity.csv`: a row for each of the 53 exports and 17 S3 methods of NAMESPACE, and 19 rows of kind `option` for what a name alone hides (the option
+      `bartMachine.verbose`, multiclass models, causal forests, draws, limits), a column per language, reasons for the cells `n/a`. "What only R has", "Where the 13 differ" and the name map of
+      `bindings/LANGUAGES.md` are generated from it (`scripts/check_parity.py --write`). R only: `bart_machine_num_cores`, `bart_machine_upgrade` and, but for Python and JavaScript, `mcp_serve`. An independent
+      review found names that hid a partial function; each has a row now, and its `missing` cells are the items below.
+- [x] **The check**, `scripts/check_parity.py`, in `scripts/dev/run checks` and `pre-push`: it reads NAMESPACE, the public names in each package's sources (no toolchain), ROADMAP.md and the entries that wait in
+      `changes/`. It fails for an export or method without a row, a name that a package does not publicly have or that belongs to another kind of model, a `missing` cell without an open item that names the
+      function, the case and the language, an `n/a` without a reason, and tables of LANGUAGES.md that the manifest does not give. JavaScript's names must be declared and defined. Evidence:
+      `scripts/test_checks.py` breaks each of these in a copy, with the false names that the review got past the first version. It checks names, not what the functions compute: that is for each package's tests.
+- [x] **R's names in the 13 languages**: every function that R exports has R's name in the language's case style, the same in all 13, instead of names of the packages' own (`fit`, `cross_validate`,
+      `permutation_test`, ...). `bart_predict_for_test_data` and `bart_machine_get_sd_posterior` are functions of their own; `pd_plot` gives the values and the figure, `plot_convergence_diagnostics` R's four
+      figures; `bart_machine_load` reads every kind of model; functions that came in pairs have R's argument (`type`, `num_draws_per_row`, `stop_alpha`, `regression_kludge`). `summary` is the printed text and
+      `summary_values` the numbers for every kind of model. The few cases that a language's types or rules force to differ are in `bindings/CONTRACT.md` ("Names"). The C and C++ interfaces keep their names.
+      Evidence: `scripts/check_parity.py`, which reads the names in the packages' sources.
+- [x] **The gaps found when the manifest was filled**: the tests of constant variance and of independence, the test of normality as R returns it, the list of `summary()`, `tidy()` and `glance()` of plain
+      models, `tidy()` and `augment()` of causal ones, `bart_machine_build_info()`, and the messages of `verbose` for the models with additions to the sampler and the causal forests.
+      The three checks have R's names in every language's case style (`check_assumption_error_normality`, ...), and the first two draw their own plots, as R's (`plot`, on by default); the function that drew
+      both figures at once is gone. C interface: `bart_check_homoskedasticity()`, `bart_check_independence()`, `bart_check_error_normality()`, `bart_assumption_test_name()` / `_structure()`,
+      `bart_summary_values()`, `bart_extended_summary_values()`, `bart_multiclass_summary_values()`, `bart_summarize_draws()`, `bart_extended_fit_messages()`,
+      `bart_bcf_fit_messages()`, `bart_build_info()`, with the same in C++. Evidence: `bindings/reference/checks/` (R's numbers, `make_checks_reference.R`) and
+      `cpp_tests/test_checks.py` (ctest `checks`): every number bit for bit, but the Shapiro-Wilk and t-tests, which R computes itself, to 1e-9; the same with GCC's address and
+      undefined-behaviour sanitizers. Quiet mode needed nothing: `verbose` is off by default in the 13.
+      Fixed on the way: the `sig_sq_est` that the C interface keeps for the summary was up to 1 ulp off R's.
+- [x] **Multiclass models: partial dependence, importance and the covariate test** in the C and C++ interfaces: `bart_multiclass_partial_dependence()`, `bart_multiclass_inclusion()`,
+      `bart_multiclass_permutation_test()` and their three plots; the test of normal residuals for regressions with additions to the sampler, as R allows it; and `averaged_ate_draws` of a causal forest,
+      without which `tidy()` of one that leaves flagged units out gave the effect over all units. Evidence: R's numbers in `bindings/reference/checks/`, `cpp_tests/test_checks.py`, bit for bit.
+- [x] **R's messages during a fit and its warnings** in every language, behind `verbose` (off by default): shared texts of the C interface (`bart_fit_messages()` and its relatives). Evidence:
+      `bindings/reference/studies/messages.txt`, `cpp_tests/test_studies.py` and each package's tests.
+- [x] **Cross-validation that behaves the same everywhere**: `k_fold_cv` gives R's errors and the best point, `bart_machine_cv` is `bartMachineCV()` with its refit
+      (`bart_k_fold_cv()`, `bart_fit_cv()`); **the hyperparameter searches** (random, halving, Bayesian optimization) and **`var_selection_by_permute_cv`** (`bart_select_variables_cv()`).
+      Evidence: `bindings/reference/studies/`, compared with `==` in C and in each package.
+- [x] **Smaller gaps**: inclusion counted by trees, the split probabilities and concentrations of the sparse prior, `regression_kludge` (to 1e-10: R's slope is `lm()`'s), the convergence
+      diagnostics of multiclass models, and in Stata the leaves shared by rows (`node_prediction_training_data`) and the model matrix (`dummify_data`).
+- [x] **Bayesian causal forests and the additions to the sampler** (a linear part, random intercepts, censored and ordinal responses, heteroskedastic noise) in C, C++ and the 13 languages, and
+      recurrent events and the cumulative incidence of competing risks in Stata. `bart_fit_extended()`, `bart_fit_ordinal()`, `bart_fit_bcf()`; model file kinds 30 to 35. Evidence:
+      `bindings/reference/extended/` (R's files, predictions and printed text), `cpp_tests/test_extended.py` and each package's tests of these models: the same bytes and numbers.
+- [x] **Recipes for the other languages** in `skills/bartmachine/references/recipes_<language>.md`, one file for each of the 13.
+
+Evidence for the parity items (from "The rule" on): `scripts/dev/run test-lang` of each of the 13 languages on 2026-12-23, on 34c6529 (this work with v2.3.0's 4ab55c4 merged in) and the few files committed after it: ok for python, julia,
+javascript (WebAssembly too), matlab (in Octave 11.1 and in MATLAB R2026b), java, csharp, ruby, rust, go, php, swift, erlang and stata (in Stata MP 19.5), none skipped; `test-cpp` and `sanitize address` and `thread` ok.
+The Octave tests now start with `--norc`, since a `~/.octaverc` can put another checkout's toolbox on the path.
 
 ### The vignette for 2.3.0
 
@@ -2625,6 +2688,26 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
   heteroskedasticity the permutation rejected 0.02 and 0.08, the sign flip 0.07 and 0.08. Friedman power at n = 100 was 0.20 with
   permutations and 0.41 with sign flips. There are C++ tests of the leverages and of the null under heteroskedastic noise, an R test against
   `hatvalues()`, and language tests that compare with R.
+- [x] **The residual plot of `check_assumption_homoskedasticity()`** shows the tested residuals (asked by the user, 2026-12-22): with `residuals = "out_of_fold"` it
+      drew the in-sample ones, and an empty plot for a model built with `run_in_sample = FALSE`. No NEWS entry: the function is new in 2.3.0. The 13 languages do the
+      same. Test: `test-heteroskedasticity.R`.
+- [x] **The power of the seven tests of `check_assumption_independence()` on weaker dependence**: `calibration/independence/level_and_power.R` has
+      weaker designs (a fifth argument, off by default; the earlier usage prints the same output as before), run on 1000 data sets for each n =
+      200, 500, the same for every test of a structure (standard errors at most 1.6 points). Power at 5%, n = 200 / 500: AR(1) with
+      coefficient 0.2: Durbin-Watson 73 / 99%, Ljung-Box 36 / 84%, BART on the time 45 / 59%; intraclass correlation 0.05: the permutation
+      test of the intraclass correlation 32 / 63%, BART on the group 28 / 55%; a spatial Gaussian process with 0.2 of the variance: Moran's I
+      75 / 98%, BART on the coordinates 62 / 94%, and with 0.125: 48 / 85% and 34 / 76%. The classical test made for each structure leads, by
+      little for groups; the BART tests ran with their default 39 permutations against 199, whose share of the difference was not measured.
+      Table and reading: `calibration/independence/README.md`.
+- [x] The `linearity_test()` part of `calibration/inference/null_rates.R` rerun with the sign-flip null, and its row in `calibration/inference/README.md`
+  renewed: it rejects 46 of 1000 data sets with a linear response at the 5% level, 4.6% (standard error 0.66%; commit 6717f94, 100 records, 2 predictors, 39 null
+  draws, 4 chains). With the permuted residuals of 2.1.0 it was 3.5% of 200. The script's new argument also takes `linearity`, which runs only this part.
+- [x] **The studies of the assumption checks run on CI**: `.github/workflows/assumption-study.yml`, one job each for normality (new:
+      `calibration/normality/level_and_power.R`), constant variance and independence, monthly, by hand, and when a study changes on a version branch. A job
+      fails when a test rejects clearly more often than 5% where the assumption holds.
+- [x] **`function-study` covers `cov_importance_test()` for multiclass and ordinal responses**, in six parts each, and **`var-selection-study` fails** when
+      the global SE rule selects anything too often without a signal (it keeps to alpha since 2.2.0; the script still said that it promises nothing).
+- [x] **`R-tests.yml`**: R CMD check with the full test suite on Linux, macOS and Windows for each push to a version branch that changes the R package.
 
 ### Agents
 
@@ -2676,6 +2759,33 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
         `test-model-file.R`);
       - `bit-identity HEAD tree`: DIFFERENT: none. The skill (rules 10 and 11, recipes 0 and 1) and the MCP server (`summarize_model`
         returns summary()'s numbers and the shares of the splits) are updated.
+- [x] **Plots returned as images by the MCP servers' tools** (ROADMAP 2.3.0, "The MCP server without R or a clone of the repository"): the argument `plot`
+      (default false, the same in the three servers) adds an MCP image block (PNG, 700 to 1600 pixels wide) after the text. R draws with the package's
+      ggplot2 plots on `grDevices::png()` (cairo, no display), in a temporary file that is deleted, also after an error; Python and JavaScript use the
+      engine's figures (`bartmachine.plots`, `plots`), with no new dependency. JavaScript compresses the pixels itself (`mcp/javascript/lib/png.js`): the
+      engine's PNG files are uncompressed. A plot that fails is a tool error. R's `check_assumption_homoskedasticity` tool no longer draws on R's
+      default device, which wrote an `Rplots.pdf` into the working directory at every call. Tests: `mcp/test_server.py` decodes the image of every such
+      tool and compares the numbers with and without it; the unit tests make a plot fail.
+- [x] **A seed gives the same answer for any number of threads, also in `linearity_test`** of the R MCP server: it passed no `num_chains`, so
+      bartMachine's default of a chain per thread applied. `mcp/test_server.py` now compares the tools that fit models (all but `fit_recurrent`) under 1 and 3 threads; no
+      other tool depended on them.
+- [x] **`linearity_test` and the whole of `convergence_diagnostics` in the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`), on the
+      packages' own functions: 19 of the R server's 21 tools. `mcp/test_server.py` tests them in each server, and `mcp/test_same_answers.py` compares their
+      numbers between every pair.
+- [x] **R's names in the MCP servers** (`mcp/python`, `mcp/javascript`): every call of the packages has the new name and arguments. The image of
+      `error_assumptions` is now put together from the plots of the packages' two checks, as `plots.error_assumptions` is gone, and `load_model` still refuses
+      Bayesian causal forests and models with additions to the sampler, which the packages now load but the tools do not know yet.
+- [x] **All of the R server's 21 tools in the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`), on the packages' own functions.
+      `mcp/test_server.py` tests the same calls in the three servers, and `mcp/test_same_answers.py` compares the numbers between every pair, now
+      also for models with a linear part or random intercepts and for loaded Bayesian causal forests, which R's server could not predict with before.
+- [x] **A hook that refreshes the graft index.** `scripts/refresh_graft_index.sh`, called by the `post-merge` and `post-rewrite` hooks (merges,
+      pulls, rebases; not amends), runs `graft build` detached, as it takes 6 to 7 s with graft's cache and 70 s without. One build runs and at
+      most one waits; it takes graft's own lock (`graft/.cache/.sync.lock`), so it never overlaps the refresh of graft's agent hooks either. It
+      does nothing without graft or without an index, and refreshes only the checkout or worktree it runs in. `graft/` is git-ignored, and
+      the build is told to leave `.gitignore` and `.ignore` alone, so the tree stays clean. Tested in a throw-away clone: fast-forward and true
+      merges, `pull --rebase`, amend, five pulls in a row (two builds, one after the other), a held and a stale lock, linked worktrees
+      with and without an index, graft missing or failing; the hooks' exit codes are those of `rebuild_after_pull.sh` as before. Not covered: a merge
+      with conflicts, which git ends with a commit and so without `post-merge` (graft's queries refresh a stale index themselves).
 
 ### Releasing the other languages: the work done once
 
@@ -2734,7 +2844,7 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       of models as measured in memory, not in the file, about a third of the copies (af0234c). A leak still shows: 1,630 copies take 6.4 GB when they
       are kept and 0.33 GB when they are freed, against the limit of 3 GB.
 - [x] **The first complete run of `languages.yml` with the 2.3.0 functions** (run 51105156701, commit e676449, 2026-12-22): every job passes on Linux, macOS
-      and Windows but Julia on macOS (its Ctrl+C test; ROADMAP). Among them the three that were open: Rust on all three platforms, Java on Windows
+      and Windows but Julia on macOS (its Ctrl+C test, fixed since: "CI on the last pushed commit", below). Among them the three that were open: Rust on all three platforms, Java on Windows
       and Swift on Linux.
 - [x] **R CMD check on GitHub** (run 51095877323, commit af0234c): all 11 jobs pass, on Linux, macOS and Windows, with R release, devel and oldrel.
 - [x] **The rehearsals of `release-mcp.yml` and `release-stata.yml`** (run 51095567327, commit af0234c; run 51102346019, commit f30693e): the MCP servers in
@@ -2744,6 +2854,75 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
 - [x] **The Yggdrasil recipe run once locally with BinaryBuilder** (0.6.6; Linux glibc and musl, Windows, macOS arm64): the Linux glibc library
       reproduces the reference numbers. The run found a dead dqrng URL and a misplaced MinGW import library, both
       fixed.
+- [x] **`libgomp.so.1` on minimal Linux images**: the JavaScript README says, under "Installing", that the addon needs it, that images such as
+      `node:22-slim` lack it, what happens then and what to install. The note is in `javascript/README.src.md`, from which
+      `scripts/build_readme.mjs` makes `README.md`, and in `README.md`. Not linked statically. Distroless images for Node are not affected:
+      they are built on distroless `cc`, whose package list has `libgomp1`.
+- [x] **The licenses of all packages.** `LICENSES` gave only web addresses for the MPL 2.0 (Eigen) and Boost's license, and left out the BSD licenses (Intel, F. Giesen)
+      and the Apache License of files inside Eigen, and what the builds add: the MinGW-w64 runtime and winpthreads (Windows libraries of Java, C#, PHP, Stata),
+      pybind11 (wheels), node-addon-api, node-gyp and LLVM's OpenMP library (Node prebuilds), Emscripten, musl and LLVM's libraries (WebAssembly). One file now
+      has all the texts, `bindings/LICENSES`; `bindings/vendor.py` copies it into every engine, and the jar, the NuGet package, the Julia recipe,
+      `cmake --install` of `bindings/c` and the Stata package (as `bartmachine_licenses.sthlp`, in place of the font's help file) take the same file.
+      The Stata package had neither the MIT license nor the notices of Eigen and Boost. `bindings/LICENSES_WHEELS` (GPL 3, GCC Runtime Library Exception, where
+      the sources are) goes into the Python packages, because auditwheel copies `libgomp`, and in the musllinux wheels `libstdc++` and `libgcc_s`, into wheels.
+      `vendor.py` stops on a header whose license is not in `LICENSES`, and `scripts/test_checks.py` (`scripts/dev/run checks`) tests that, the texts
+      (by hash) and that each package still names the file. The license fields of the packages that publish the sources of Eigen but said only MIT (Hex,
+      Packagist, Octave) name the others too, and that of `bartmachine-sys` CC0.
+- [x] **The source code of the GCC libraries in the Linux wheels goes with every release** (maintainer's decision, 2026-12-23): `scripts/collect_gcc_sources.py` reads the
+      versions from the wheels' SBOMs and collects AlmaLinux's source package, Alpine's recipe and GCC's archive (158 MB); `release-python.yml` attaches them to the GitHub release
+      `python-vX.Y.Z` before anything goes to PyPI. Run on the wheels of run 51190880211; the jobs have not run on GitHub yet. The text of the GCC Runtime Library Exception is
+      now in `bindings/LICENSES` too, not only in `LICENSES_WHEELS`, and `vendor.py` stops without it.
+- [x] **The license fields list all the licenses** (maintainer's decision, 2026-12-23): also BSD-3-Clause, Apache-2.0 and Bitstream-Vera (the font), and those of the runtime
+      libraries where a package ships them. Python, npm, crates.io, RubyGems, Hex, Packagist and Octave by SPDX names, Maven Central as a list, NuGet by the file `LICENSES`, since
+      nuget.org takes in an expression only licenses approved by OSI or the FSF. Checked with the validators of PyPI, npm, Composer and RubyGems.
+- [x] **Julia: the release commit in the Yggdrasil recipe**: `foreign_language_releases/ready_releases.sh julia`, run on the release commit, writes
+      `temp_install/julia/out/build_tarballs.jl` with its hash, checks the version, and warns of uncommitted changes or a commit not pushed.
+- [x] **The MATLAB toolbox in two builds.** `matlab/package_toolbox.m` makes `bartmachine-X.Y.Z-full.mltbx` (the MEX files of Linux, Windows, macOS on Apple
+      silicon and Intel inside; it fails if one is missing) and `-sources-only.mltbx` (for File Exchange), with one toolbox identifier. `release-matlab.yml`
+      builds both, installs the full one on the four platforms and tests it without compiling, and attaches both to the release instead of the zips of
+      MEX files. A missing MEX file, or one that does not load, gives an error that says to run `make`. Checked: run 51168562278 on GitHub (R2023b) passes the 70
+      tests with the installed full build, nothing compiled, on all four platforms, and with the sources-only one on Linux; R2026b on Linux passes
+      them with the installed full build too (`matlab/TESTED.md`).
+- [x] **Defects of the toolbox found on the way**: `make` failed in the read-only folder where R2026b installs a toolbox; the Linux MEX file built with
+      R2023b asked for an executable stack, which glibc 2.41 and later refuse; the zip of the Windows MEX file lacked its folder;
+      the Octave package was tested with the checkout's `.m` files in front of its own on the path, now with a copy of the tests alone.
+- [x] **CI on the last pushed commit** (4ab55c4, 2026-12-22, before the languages' parity with R was merged): `languages.yml` passes in full, Julia on macOS
+      included (run 51190879922), and so do Julia's manual (51190879888), `R-tests` (51190879893), `native-libraries` and every release rehearsal.
+      `R CMD check` passes on 0833557 (51180173774). The last complete run of `language-vignettes.yml`, Swift and Stata included, is on e940c76 (51170713873).
+
+### Models of log(y) (`response_transform`)
+
+- [x] **`response_transform = "log"`** in `bartMachine()` and `build_bart_machine()` (e2505b9; `R/bart_package_response_transform.R`): the model is one of log(y);
+      `predict()`, the posterior draws, the intervals and the errors of `k_fold_cv()` are on the scale of y, with E(y | x) = exp(f(x) + sigma^2 / 2) computed
+      per draw. Off by default. Not with censoring. Tests: `tests/testthat/test-response-transform.R`.
+- [x] **`response_transform` in the C and C++ interfaces, the model file and the 13 languages** (c11ee5b, 6b8270b): an option of fitting, `k_fold_cv()` and `bartMachineCV()` in every package;
+      such a model is saved as kind 36, which `bart_machine_save()` / `bart_machine_load()` and every language read. Evidence: R's reference models `bindings/reference/extended/of_log*`, which
+      each package's tests reproduce bit for bit; no cell of `bindings/parity.csv` for it says `missing`. On GitHub (`languages.yml`, run 51304270462, 84a3c1d) none of the tests that
+      fail is one of these. The MCP servers do not offer it yet (ROADMAP.md, 2.4.0).
+
+### Before the CRAN release
+
+- [x] **The reverse dependencies against 2.3.0** (commit 6717f94, 2026-12-22): `scripts/revdep/direct_checks.R` with 1.4.4 (CRAN), 1.4.5 and 2.3.0, and
+      `scripts/revdep/check_packages.sh` with 1.4.4 and 2.3.0, whose results are the same for all 8 packages. bartMan's `extractTreeData()` and what
+      is built on it fail with 2.x. bartXViz's `barps()` gives intervals of 0 with 2.3.0; they are right with 1.4.5 (and 0 with 1.4.4). Everything else that was run
+      works. The table in `bartMachine/cran-comments.md` is renewed.
+- [x] **Patches for bartMan 0.2.1 and bartXViz 1.0.11** (`metadata/maintainer_notes/*.patch`, not in the repository). They work with 1.4.4, 1.4.5 and
+      2.3.0: with the first two, bartMan's tree data are identical to those without the patch; with all three, bartXViz's bounds equal those of
+      `calc_credible_intervals()`.
+- [x] **The sources and terms of the data sets in the package.** `benchmark_datasets` said only "See vignette for details", and the vignette did not say. Each data set was
+      compared with public copies value by value (2026-12-23), and all were identified. `automobile`, `triazine`, `wine.red` and `wine.white` are under CC BY 4.0
+      (stated on their UCI pages): they stay, with the attribution in the help pages and `inst/COPYRIGHTS`. Taken out, as the maintainer decided: `boston`, `ozone` and `pole`
+      (no terms stated), `ankara` (from Weather Underground: personal, non-commercial use, no distribution), `baseball` (Journal of Statistics Education: the
+      contributor's consent is needed for published material) and `compactiv` (Delve's notice: non-commercial purposes only; whether it covers the data is not said; in
+      294 of its 8192 rows the last four columns also hold the values of other variables). No example, test, vignette, language package or MCP server used them. The three
+      scripts that did (`bart_package_paper/appB.R`, `calibration/java_vs_cpp/cases.R`, `calibration/stationarity/change_any_node_accuracy.R`) read the same data from
+      `datasets/` through `datasets/benchmark_datasets_removed.R`, which gives data frames with the same values and types.
+- [x] **Five unused data files deleted from `datasets/`** (maintainer's decision, 2026-12-23), for their terms: `r_cars.csv` (Journal of Statistics Education),
+      `r_bbb.csv` (from the R package caret, GPL) and three smaller versions of `r_boston.csv`. No file in the repository used them. They stay in the git history.
+- [x] **The six data sets left `datasets/`** (maintainer's decision, 2026-12-23): `r_ankara`, `r_baseballsalary`, `r_boston`, `r_compactiv`, `r_ozone` and `r_pole` are
+      downloaded by `datasets/download_data.R` when a script needs them (KEEL, the Journal of Statistics Education, OpenML, and the CRAN packages spData and gss), and are
+      git-ignored. Each download is the former file byte for byte, checked by its MD5, so earlier results stay comparable. `calibration/run_study.R`, `scripts/speed/run_bench.R`
+      and the other scripts that read them call `ensure_datasets()`; the four workflows cache the files. The former copies stay in the git history.
 
 ## 2.5.0: GPU backend and other languages
 
@@ -2889,3 +3068,15 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
 - [x] **Versions, before the first release on a registry**: `scripts/sync_version.py` copies the version of `bartMachine/DESCRIPTION` into every
       package's manifest, and `--check` (part of `scripts/dev/run checks`) fails if one differs; every package went from 0.1.0 to 2.3.0, where its
       `CHANGELOG.md` starts; Go's module path is `github.com/kapelner/bartMachine/go/v2`; every binding's public API was reviewed (above).
+- [x] **Independent Shapiro-Wilk test and rounding to significant digits** (`bindings/cpp/bart_plot.cpp`, `bindings/cpp/bart_wrapper_models.cpp`):
+      `shapiro_wilk()` and `text_signif()` named R's source files (GPL) in their comments, and the packages are MIT. Both are replaced by new
+      implementations, written without reading the old ones, R's sources or ports of them. The test follows Royston (1992, *Statistics and
+      Computing* 2, 117-119; 1995, *Applied Statistics* 44, 547-551); its constants were compared with the description in L. Retzer's diploma
+      thesis (TU Wien, 2025, section 4 and Table 4.1). 1 - W is computed as the squared length of what the projection on the weights leaves, so it
+      keeps its digits when W is near 1. Evidence: `cpp_tests/test_bindings.cpp` (numbers of R 4.7.0), and 4,114 samples of 3 to 5000 numbers against
+      `shapiro.test()`: from n = 4, W within 6e-11 and p within 8e-10 (relative; p down to 9e-96), these largest differences being for numbers
+      near 1e6 with n = 5. For n = 3 p agrees to 1.1e-9 but at the two ends, where the
+      new value is the closer to the exact one: p below 5e-6 (R has an absolute error of about 5e-15) and W within 1e-13 of 1 (R's p, near 1, is
+      up to 4e-8 off). No p-value differs at 5 decimals. `text_signif()` prints the same as `signif()` for 349,032 numbers
+      at 4 digits, ties included (100.35 and 100.45 both give 100.4), but for 224 above 1e189 or below 1e-189, where R prints
+      9.70000000000001e+203 for 9.7e+203 at 15 digits (and at the largest double, which rounds up to infinity).

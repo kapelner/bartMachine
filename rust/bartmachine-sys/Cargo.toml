@@ -5,8 +5,9 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-# the engine; the headers of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (CC0) in it keep their licenses: see engine/LICENSES
-license = "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0"
+# the engine; the headers of Eigen (MPL 2.0; parts BSD and Apache 2.0), Boost (BSL 1.0) and xoshiro (CC0) and the font of the plots (Bitstream Vera) in it
+# keep their licenses: see engine/LICENSES
+license = "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0 AND BSD-3-Clause AND Apache-2.0 AND Bitstream-Vera"
 repository.workspace = true
 homepage.workspace = true
 keywords = ["bart", "bayesian", "ffi"]

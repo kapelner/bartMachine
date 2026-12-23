@@ -6,6 +6,12 @@
 the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
 on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
 
+## Models of the logarithm of the response, 2026-12-23
+
+`scripts/dev/run test-lang rust` (a copy of the tree of branch `log-response`, cargo 1.93.1, `--all-features`): **ok**, and the recipes ran. New in `tests/extended.rs`:
+the files (kind 36), numbers and texts of `of_log` and `of_log_mixed` of `bindings/reference/extended` with `==`, `of_log_cv.txt` (cross-validation and the
+cross-validated fit), and what is refused; `bart_fit_extended_cv()` and the new members in the layout test.
+
 ## R's names, 2026-12-23
 
 `scripts/dev/run test-lang rust` (a copy of the tree of branch `lang-parity`, cargo 1.93.1, g++ 15 with OpenMP, `--all-features`): **ok**, 70 tests and 40 documentation tests, and the program of

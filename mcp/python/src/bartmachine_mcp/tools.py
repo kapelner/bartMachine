@@ -23,18 +23,17 @@ from .data import Table, ToolError, column_of, histories_of, is_missing, is_text
 DEFINITIONS: list[dict[str, Any]] = json.loads(files(__package__).joinpath("tools.json").read_text(encoding="utf-8"))
 
 R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")'
-#: What only the R server has: tools, and arguments of tools
-NOT_HERE = frozenset({"check_assumption_homoskedasticity", "check_assumption_independence"})
-R_ARGUMENTS = {
-    "fit_model": {
-        "ordered_levels": "ordinal models", "ordinal_link": "ordinal models", "censored_column": "censored regression", "upper_column": "censored regression",
-        "heteroskedastic": "heteroskedastic noise", "linear_covariates": "a linear part", "random_intercepts": "random intercepts",
-    },
-    "predict": {"times": "survival curves of a censored regression", "log_scale": "survival curves of a censored regression"},
-    "load_model": {"allow_rds": "reading RDS files"},
-}
-R_VALUES = {("fit_causal", "method", "bcf"): "the Bayesian causal forest", ("save_model", "format", "rds"): "the format rds"}
+#: What only the R server has: arguments, and tools for ordinal models
+R_ARGUMENTS = {"load_model": {"allow_rds": "reading RDS files"}}
+R_VALUES = {("save_model", "format", "rds"): "the format rds"}
+ORDINAL_IN_R = ("variable_importance", "variable_selection", "importance_test")
 
+#: What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
+NOT_FOR_BCF = ("sparse", "use_missing_data", "missing_indicators")
+#: The names by which R's server takes a text column for true
+TRUE_TEXTS = ("TRUE", "true", "1", "yes")
+#: The arguments of fit_model that make the sampler do more than the trees
+ADDITIONS = ("censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts")
 BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed", "k", "alpha", "beta", "q", "nu", "sparse", "use_missing_data", "missing_indicators")
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 #: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
@@ -58,6 +57,23 @@ class Fitted:
     y: Any = None
     settings: dict[str, Any] = field(default_factory=dict)
     fit_errors: dict[str, Any] = field(default_factory=dict)  # of the training data
+    multiclass: dict[str, Any] = field(default_factory=dict)  # the options of a multiclass model besides the settings
+    conf_level: float = 0.95  # of the intervals of a Bayesian causal forest
+
+    @property
+    def extended(self) -> bool:
+        """Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response"""
+        return isinstance(self.model, bm.ExtendedModel)
+
+    @property
+    def trees(self) -> Any:
+        """The trees as a plain model"""
+        return self.model.trees if self.extended else self.model
+
+    def fitted(self, threads: dict[str, Any]) -> Any:
+        """The predictions of the training response"""
+        p = self.model.predict(self.X, **threads)
+        return p["mean"] if self.extended else p
 
 
 @dataclass
@@ -137,10 +153,12 @@ def checked(tool: str, given: Any) -> Arguments:
         types = wanted["type"] if isinstance(wanted["type"], list) else [wanted["type"]]
         if not any(TYPES[t](value) for t in types):
             raise ToolError(f"{name} must be of type {' or '.join(types)}")
-        if types == ["array"] and wanted["items"]["type"] == "string":
+        items = wanted.get("items", {})
+        if types == ["array"] and items.get("type") == "string":
             value = [v if isinstance(v, str) else text(v) for v in value]
-        if "enum" in wanted and value not in wanted["enum"]:
-            raise ToolError(f"{name} must be one of {', '.join(wanted['enum'])}")
+        choices = wanted.get("enum") or items.get("enum")
+        if choices and any(v not in choices for v in (value if types == ["array"] else [value])):
+            raise ToolError(f"{name} must be {'among' if types == ['array'] else 'one of'} {', '.join(choices)}")
         out[name] = int(value) if types == ["integer"] else value
     lacking = [name for name in schema.get("required", []) if name not in out]
     if lacking:
@@ -242,8 +260,6 @@ class Session:
         self.tools: dict[str, Callable[[Arguments], Any]] = {d["name"]: getattr(self, d["name"]) for d in DEFINITIONS}
 
     def call(self, name: str, arguments: Any) -> Any:
-        if name in NOT_HERE:
-            raise ToolError(f"{name} is not available in this server; {R_SERVER}")
         return self.tools[name](checked(name, arguments))
 
     # ---- Models
@@ -270,6 +286,16 @@ class Session:
             raise ToolError(f"{tool} needs the training data, which a loaded model does not have: fit the model again")
         return fitted
 
+    def _get_plain(self, a: Arguments, tool: str, kinds: tuple[str, ...]) -> Fitted:
+        """A model that its data and settings give again, for the tools that fit more of them"""
+        fitted = self._get(a)
+        if fitted.kind == "ordinal" and tool in ORDINAL_IN_R:
+            raise ToolError(f"{tool} of an ordinal model is not available in this server; {R_SERVER}")
+        fitted = self._get_with_data(a, tool, kinds)
+        if fitted.extended:
+            raise ToolError(f"{tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise")
+        return fitted
+
     @staticmethod
     def _without_trees(fitted: Fitted) -> dict[str, Any]:
         """The settings for the functions that fit more models of the same data with numbers of trees of their own"""
@@ -283,23 +309,36 @@ class Session:
     def _summary(self, id: str, f: Fitted) -> dict[str, Any]:
         m = f.model
         s: dict[str, Any] = {"model_id": id, "kind": f.kind}
-        if f.kind in ("regression", "classification", "multiclass"):
+        if f.kind in ("regression", "classification", "multiclass", "ordinal"):
             s |= {
-                "task": f.kind, "n": None if f.X is None else num_rows(f.X), "num_predictors": len(m.columns), "predictors": list(m.columns), "num_trees": m.num_trees,
+                "task": f.kind, "n": None if f.X is None else num_rows(f.X), "num_predictors": len(m.columns), "predictors": list(m.columns), "num_trees": f.trees.num_trees,
                 "num_burn_in": f.settings.get("num_burn_in", 250) if f.X is not None else None, "num_samples": m.num_samples,
                 "num_chains": f.settings.get("num_chains"),
             }
             if f.kind == "regression":
                 s["training_rmse"], s["training_pseudo_r2"] = f.fit_errors.get("rmse"), f.fit_errors.get("PseudoRsq")
-                s["sigma_estimate"] = math.sqrt(float(np.mean(m.get_sigsqs())))
+                s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
+                if f.extended and m.censored:
+                    s["censored"] = True
             else:
                 if f.kind == "multiclass":
                     s["classes"], s["multiclass_method"] = [text(c) for c in m.classes], m.method
+                elif f.kind == "ordinal":
+                    s["classes"] = m.classes
                 else:
                     s["target_level"] = f.labels[0]
                 s["training_misclassification"] = f.fit_errors.get("misclassification_error")
             return {name: value for name, value in s.items() if value is not None}
         numbers = m.summary_values()
+        if isinstance(m, bm.BcfModel):
+            covariates = {"covariates": list(m.columns)}
+            if f.kind == "causal":
+                return {**s, "num_samples": m.num_samples, "method": "bcf", "estimates": table_rows(**m.estimates),
+                        "num_flagged": int(numbers["num_flagged"].ravel()[0]), "conf_level": f.conf_level, **covariates}
+            draws = numbers["ate_draws"].ravel()
+            lower, upper = np.quantile(draws, (0.025, 0.975))
+            return {**s, "num_samples": m.num_samples, "ate": draws.mean(), "ate_lower": lower, "ate_upper": upper, "num_trees": m.num_trees,
+                    "num_effect_trees": m.num_effect_trees, **covariates}
         one = {name: values.ravel()[0].item() for name, values in numbers.items() if values.size == 1}
         s["num_samples"] = m.num_samples
         if f.kind == "causal":
@@ -346,7 +385,7 @@ class Session:
     def fit_model(self, a: Arguments) -> Any:
         table = self._frame(a)
         column = column_of(table, a["response"], "response")
-        X = predictors_of(table, a.get("predictors"), [a["response"]])
+        X = predictors_of(table, a.get("predictors"), [a["response"], a.get("censored_column"), a.get("upper_column")])
         task = a.get("task", "auto")
         if any(is_missing(v) for v in column):
             raise ToolError("the response has missing values: drop those rows first")
@@ -358,17 +397,30 @@ class Session:
         elif "k_folds" in a:
             raise ToolError("k_folds is for tune: set tune to true, or use cross_validate")
         multiclass: dict[str, Any] = {name: a[name] for name in ("multiclass_method", "class_order", "reference_class") if name in a}
+        parts = self._parts(a, table, X)
+        if "ordered_levels" in a:
+            self._no_options_of_classes(multiclass, a)
+            return self._add(self._fit_ordinal(X, column, parts, settings, a))
+        if "ordinal_link" in a:
+            raise ToolError("ordinal_link is for an ordinal model: give ordered_levels, the levels of the response from lowest to highest")
+        if parts and a.get("tune"):
+            raise ToolError(f"tune does not take models with {', '.join(name for name in ADDITIONS if name in a)}: fit without tune")
         rule = float(a.get("prob_rule_class", 0.5))
         if task == "regression" or (task == "auto" and not self._labelled(a, column)):
             if is_text(column):
                 raise ToolError(f'regression needs a numeric response; "{a["response"]}" is not')
             self._no_options_of_classes(multiclass, a)
-            return self._add(self._fit_plain(X, column, "regression", [], rule, settings, a))
+            return self._add(self._fit_plain(X, column, "regression", [], rule, settings, a, parts))
+        only_regression = [name for name in ("censored_column", "upper_column", "heteroskedastic") if a.get(name)]
+        if only_regression:
+            raise ToolError(f"{', '.join(only_regression)}: only for a regression")
         y, classes = self._classification(column)
+        if parts and len(classes) > 2:
+            raise ToolError(f"{', '.join(name for name in ADDITIONS if name in a)}: not for a response of more than two classes, unless ordered_levels makes the model ordinal")
         if len(classes) == 2:
             self._no_options_of_classes(multiclass, {})
             labels = self._labels(classes)
-            return self._add(self._fit_plain(X, [text(v) for v in y], "classification", labels, rule, settings, a))
+            return self._add(self._fit_plain(X, [text(v) for v in y], "classification", labels, rule, settings, a, parts))
         if "prob_rule_class" in a:
             raise ToolError("prob_rule_class is for a response of two classes")
         by_text = {text(c): c for c in classes}
@@ -383,7 +435,52 @@ class Session:
             settings |= self._tune_multiclass(X, y, classes, {**settings, **multiclass}, a.get("k_folds", 5))
         model = bm.bart_machine_multiclass(X, self._array(y), **settings, **multiclass, **self.threads)
         error = float(model.fit_results()["misclassified"].ravel()[0])
-        return self._add(Fitted(model, "multiclass", X=X, y=y, settings=settings, fit_errors={"misclassification_error": error}))
+        return self._add(Fitted(model, "multiclass", X=X, y=y, settings=settings, fit_errors={"misclassification_error": error}, multiclass=multiclass))
+
+    @staticmethod
+    def _parts(a: Arguments, table: Table, X: Table) -> dict[str, Any]:
+        """The additions to the sampler that the call asks for, as the package takes them"""
+        out: dict[str, Any] = {}
+        if "censored_column" in a and "upper_column" in a:
+            raise ToolError("give censored_column or upper_column, not both")
+        if "censored_column" in a:
+            flags = column_of(table, a["censored_column"], "censored_column")
+            if any(is_missing(v) for v in flags):
+                raise ToolError("censored_column: the column has missing values: drop those rows first")
+            out["censored"] = [v in TRUE_TEXTS if isinstance(v, str) else v != 0 for v in flags]
+        if "upper_column" in a:
+            out["y_upper"] = numbers_of(table, a["upper_column"], "upper_column")
+        if a.get("heteroskedastic"):
+            out["heteroskedastic"] = True
+        linear = a.get("linear_covariates") or []
+        for argument, names in (("linear_covariates", linear), ("random_intercepts", [a["random_intercepts"]] if "random_intercepts" in a else [])):
+            unknown = [name for name in names if name not in X]
+            if unknown:
+                raise ToolError(f"{argument}: no predictor {', '.join(unknown)}; the predictors are {', '.join(X)}")
+        if linear:
+            out["linear_covariates"] = linear
+        if "random_intercepts" in a:
+            name = out["random_intercepts"] = a["random_intercepts"]
+            X[name] = [None if is_missing(v) else text(v) for v in X[name]]  # numbers are labels of groups here
+        return out
+
+    def _fit_ordinal(self, X: Table, column: Any, parts: dict[str, Any], settings: dict[str, Any], a: Arguments) -> Fitted:
+        levels = a["ordered_levels"]
+        if a.get("tune"):
+            raise ToolError(f"tune of an ordinal model is not available in this server; {R_SERVER}")
+        for name in ("censored_column", "upper_column", "heteroskedastic"):
+            if a.get(name):
+                raise ToolError(f"{name}: only for a regression")
+        if len(levels) < 3 or len(set(levels)) < len(levels):
+            raise ToolError("ordered_levels must be three or more different levels; a response of two is a classification without it")
+        y = [text(v) for v in column]
+        unlisted = [v for v in dict.fromkeys(y) if v not in levels]
+        if unlisted:
+            raise ToolError(f"ordered_levels: the response has values not listed: {', '.join(unlisted)}")
+        link = {"ordinal_link": a["ordinal_link"]} if "ordinal_link" in a else {}
+        model = bm.bart_machine_ordinal(X, y, levels, **link, **parts, **settings, **self.threads)
+        error = float(model.fit_results()["misclassification_error"].ravel()[0])
+        return Fitted(model, "ordinal", X=X, y=y, settings=settings, fit_errors={"misclassification_error": error})
 
     @staticmethod
     def _no_options_of_classes(multiclass: dict[str, Any], a: Arguments) -> None:
@@ -396,12 +493,17 @@ class Session:
     def _array(y: list[Any]) -> Any:
         return np.array(y, dtype=object) if any(isinstance(v, str) for v in y) else np.array(y)
 
-    def _fit_plain(self, X: Table, y: Any, kind: str, labels: list[str], rule: float, settings: dict[str, Any], a: Arguments) -> Fitted:
+    def _fit_plain(self, X: Table, y: Any, kind: str, labels: list[str], rule: float, settings: dict[str, Any], a: Arguments,
+                   parts: dict[str, Any]) -> Fitted:
         fitted = Fitted(None, kind, labels, rule, X, self._array(y), settings)
         if a.get("tune"):
             settings |= self._tune(fitted, a.get("k_folds", 5))
-        fitted.model = bm.bart_machine(X, fitted.y, **self._response(fitted), **settings, **self.threads)
-        fitted.fit_errors = self._errors(fitted, fitted.model.predict(X, **self.threads))
+        if parts:
+            given = {**parts, **({"prob_rule_class": rule} if kind == "classification" else {})}
+            fitted.model = bm.bart_machine_extended(X, fitted.y, **self._response(fitted), **given, **settings, **self.threads)
+        else:
+            fitted.model = bm.bart_machine(X, fitted.y, **self._response(fitted), **settings, **self.threads)
+        fitted.fit_errors = self._errors(fitted, fitted.fitted(self.threads))
         return fitted
 
     def _errors(self, f: Fitted, prediction: Any) -> dict[str, Any]:
@@ -459,6 +561,8 @@ class Session:
         groups = classes_of(list(treated))
         if len(groups) != 2:
             raise ToolError(f"treatment: the column must have two values, for control and treated; it has {len(groups)}")
+        if a.get("method") == "bcf":
+            return self._fit_bcf(a, X, [float(v == groups[1]) for v in treated], column)
         given: dict[str, Any] = {name: a[name] for name in ("propensity", "exclude_flagged") if name in a}
         y: Any
         if is_text(column):
@@ -476,6 +580,19 @@ class Session:
             y = column
         model = bm.bart_machine_causal(X, [float(v == groups[1]) for v in treated], y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads)
         return self._add(Fitted(model, "causal"))
+
+    def _fit_bcf(self, a: Arguments, X: Table, treated: list[float], y: Any) -> Any:
+        if is_text(y) or "event_level" in a:
+            raise ToolError("method bcf fits a numeric response; use method s_learner for a binary one")
+        if a.get("propensity") is False:
+            raise ToolError("method bcf needs the propensity score, which it estimates: leave propensity out")
+        others = [name for name in NOT_FOR_BCF if name in a]
+        if others:
+            raise ToolError(f"method bcf does not take {', '.join(others)}")
+        level = conf_level_of(a)
+        given = {"exclude_flagged": a["exclude_flagged"]} if "exclude_flagged" in a else {}
+        model = bm.bart_machine_bcf(X, treated, y, conf_level=level, **given, **bart_settings(a), **self.threads)
+        return self._add(Fitted(model, "causal", conf_level=level))
 
     def _grid(self, a: Arguments) -> dict[str, Any]:
         points = {"num_time_points": a["num_time_points"]} if "num_time_points" in a else {}
@@ -515,37 +632,61 @@ class Session:
         table = self._frame(a)
         X, warnings = new_predictors(m.columns, table)
         extra: dict[str, Any] = {"warnings": warnings} if warnings else {}
-        kinds_of = {"intervals": ("regression",), "type": ("classification", "multiclass"), "rmst_horizon": ("survival", "competing_risks"),
-                    "propensity_column": ("causal",), "end_time": ("recurrent",), "event_times": ("recurrent",), "event_times_column": ("recurrent",)}
+        kinds_of = {"intervals": ("regression",), "type": ("classification", "multiclass", "ordinal"), "propensity_column": ("causal", "bcf"),
+                    "rmst_horizon": ("survival", "competing_risks", *(("regression",) if "times" in a else ())),
+                     "end_time": ("recurrent",), "event_times": ("recurrent",), "event_times_column": ("recurrent",)}
         for name, kinds in kinds_of.items():
             if name in a and f.kind not in kinds and a[name] != "none":
                 raise ToolError(f"{name} is for {' or '.join(kinds)} models; this one is {f.kind}")
+        if "times" in a:
+            if not (f.extended and m.censored):
+                raise ToolError("times: only a censored regression model (fit_model with censored_column) gives survival curves")
+            if a.get("intervals", "none") != "none":
+                raise ToolError("intervals: the survival curves have their own; leave it out with times")
+            r = m.bart_machine_aft_survival(X, a["times"], log_scale=a.get("log_scale", True), rmst_horizon=a.get("rmst_horizon"), conf_level=conf_level_of(a), **self.threads)
+            return self._curves(f, a, X, extra, r, "survival curves of an accelerated failure time model")
+        if "log_scale" in a:
+            raise ToolError("log_scale is for the survival curves of a censored regression: give times too")
         rows: Rows
+        if f.extended and f.kind != "ordinal":
+            r = m.predict(X, conf_level=conf_level_of(a), **self.threads)
         if f.kind == "regression":
-            columns = {"prediction": m.predict(X, **self.threads)}
+            columns = {"prediction": r["mean"] if f.extended else m.predict(X, **self.threads)}
             intervals = a.get("intervals", "none")
-            if intervals != "none":
+            if intervals != "none" and f.extended:
+                prefix, of = ("ci", "") if intervals == "credible" else ("pi", "prediction_")
+                columns |= {f"{prefix}_lower": r[f"{of}lower"], f"{prefix}_upper": r[f"{of}upper"]}
+            elif intervals != "none":
                 find, prefix = (m.calc_credible_intervals, "ci") if intervals == "credible" else (m.calc_prediction_intervals, "pi")
                 ends = find(X, conf_level=conf_level_of(a), **self.threads)
                 columns |= {f"{prefix}_lower": ends[:, 0], f"{prefix}_upper": ends[:, 1]}
             rows, note = table_rows(**columns), "posterior mean of f(x)"
         elif f.kind == "classification":
-            p = m.predict(X, **self.threads)
+            p = r["mean"] if f.extended else m.predict(X, **self.threads)
             if a.get("type", "prob") == "prob":
                 rows, note = table_rows(prediction=p), f'probability of "{f.labels[0]}"'
             else:
                 rows, note = [{"prediction": f.labels[0 if v > f.prob_rule else 1]} for v in p], "predicted class"
-        elif f.kind == "multiclass":
+        elif f.kind in ("multiclass", "ordinal"):
             p, classes = m.predict(X, **self.threads), [text(c) for c in m.classes]
+            p = p["class_probs"] if f.kind == "ordinal" else p
             if a.get("type", "prob") == "prob":
                 rows, note = [dict(zip(classes, row)) for row in p.tolist()], "probability of each class (one column per class)"
             else:
                 rows, note = [{"prediction": classes[j]} for j in p.argmax(axis=1)], "predicted class (the most probable)"
         elif f.kind == "causal":
             scores = numbers_of(table, a["propensity_column"], "propensity_column") if "propensity_column" in a else None
-            r = m.predict(X, new_propensity=scores, conf_level=conf_level_of(a), **self.threads)
+            if isinstance(m, bm.BcfModel):
+                r = m.bcf_effects(X, propensity=scores, conf_level=conf_level_of(a), **self.threads)
+            else:
+                r = m.predict(X, new_propensity=scores, conf_level=conf_level_of(a), **self.threads)
             rows = [{**row, "mu_0": mu_0, "mu_1": mu_1} for row, mu_0, mu_1 in zip(summary_rows(r, "cate"), r["mu_0"].tolist(), r["mu_1"].tolist())]
             note = "conditional average treatment effect at each row (estimate, sd, interval), and the predicted outcome without (mu_0) and with (mu_1) treatment"
+        elif f.kind == "bcf":
+            scores = numbers_of(table, a["propensity_column"], "propensity_column") if "propensity_column" in a else None
+            r = m.bcf_effects(X, propensity=scores, conf_level=conf_level_of(a), **self.threads)
+            rows, extra["ate"] = table_rows(cate=r["cate_mean"], lower=r["cate_lower"], upper=r["cate_upper"]), float(r["ate_draws"].mean())
+            note = "treatment effect b(x) at each row with its credible interval; ate is their mean"
         elif f.kind == "recurrent":
             if "end_time" not in a:
                 raise ToolError("end_time: recurrent-event predictions need the column of the new rows' end of follow-up")
@@ -562,19 +703,19 @@ class Session:
                               prob_zero=r["prob_zero"], positive_mean=r["positive_mean"])
             note = "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)"
         else:
-            return self._curves(f, a, X, extra)
+            r = m.predict(X, rmst_horizon=a.get("rmst_horizon"), conf_level=conf_level_of(a), **self.threads)
+            return self._curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row")
         if "output_csv_path" in a:
             write_csv(a["output_csv_path"], rows)
             extra.pop("records", None)
             return {"rows": len(rows), "columns": list(rows[0]), "written_to": a["output_csv_path"], "prediction_is": note, **extra}
         return {"prediction_is": note, "predictions": rows, **extra}
 
-    def _curves(self, f: Fitted, a: Arguments, X: Table, extra: dict[str, Any]) -> Any:
-        """Predictions of survival and competing risks"""
-        r = f.model.predict(X, rmst_horizon=a.get("rmst_horizon"), conf_level=conf_level_of(a), **self.threads)
+    def _curves(self, f: Fitted, a: Arguments, X: Table, extra: dict[str, Any], r: Any, note: str) -> Any:
+        """Predictions of survival, competing risks and censored regressions"""
         times, n = r["times"], num_rows(X)
         out: dict[str, Any] = {
-            "prediction_is": "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row",
+            "prediction_is": note,
             "times": times, "survival": r["survival_mean"].T, "survival_lower": r["survival_lower"].T, "survival_upper": r["survival_upper"].T,
         }
         average = r["average_survival_mean"], r["average_survival_lower"], r["average_survival_upper"]
@@ -594,7 +735,7 @@ class Session:
                      **{f"incidence_cause_{c + 1}": r["incidence_mean"][j, c * n + i] for c in range(f.model.num_events) if f.kind == "competing_risks"}}
                     for i in range(n) for j, t in enumerate(times)]
             write_csv(a["output_csv_path"], [{k: v if isinstance(v, int) else float(v) for k, v in row.items()} for row in rows])
-            return {"rows": len(rows), "columns": list(rows[0]), "written_to": a["output_csv_path"], "prediction_is": "survival curves, a line per row and grid time",
+            return {"rows": len(rows), "columns": list(rows[0]), "written_to": a["output_csv_path"], "prediction_is": "survival curves, a line per row and time" if f.extended else "survival curves, a line per row and grid time",
                     **{name: out[name] for name in ("median_survival", "rmst", "rmst_horizon")}, **extra}
         return {**out, **extra}
 
@@ -613,7 +754,7 @@ class Session:
     # ---- What is in a model
 
     def _printed(self, f: Fitted) -> str:
-        return str(f.model.summary(labels=f.labels, prob_rule_class=f.prob_rule) if f.kind == "classification" else f.model)
+        return str(f.model.summary(labels=f.labels, prob_rule_class=f.prob_rule) if f.kind == "classification" and not f.extended else f.model)
 
     def summarize_model(self, a: Arguments) -> Any:
         f = self._get(a)
@@ -622,7 +763,10 @@ class Session:
                 raise ToolError(f"plot: the plot of the fitted against the actual values is for regression models; this one is {f.kind}")
             self._get_with_data(a, "the plot of the fitted against the actual values", ("regression",))
         m, s, printed = f.model, self._summary(a["model_id"], f), self._printed(f)
-        if f.kind in ("regression", "classification"):
+        if f.extended:
+            t = m.tidy()
+            s |= {"summary": {**m.summary_values(), **f.fit_errors}, "inclusion": table_rows(**t)[:20]}
+        elif f.kind in ("regression", "classification"):
             c = m.convergence()
             numbers: dict[str, Any] = {
                 "version": bm.engine_version(), "pred_type": f.kind, "n": s.get("n"), "p": len(m.features), "num_trees": m.num_trees, "num_burn_in": s.get("num_burn_in"),
@@ -640,13 +784,18 @@ class Session:
         return with_plot(a, {**s, "printed_summary": printed.rstrip()}, lambda: bm.plots.plot_y_vs_yhat(m, f.X, f.y, **self.threads), 700, 700)
 
     def variable_importance(self, a: Arguments) -> Any:
-        f = self._get_with_data(a, "variable_importance", ("regression", "classification"))
+        if self._get(a).kind == "multiclass":  # of the model's own forests, as in R: no other models, so no sd
+            f = self._get(a)
+            shares = f.model.investigate_var_importance()
+            rows = table_rows(predictor=shares.features, inclusion_proportion=list(shares.mean.values()))
+            return with_plot(a, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}, shares.figure, width_for(f))
+        f = self._get_plain(a, "variable_importance", ("regression", "classification", "multiclass"))
         imp = bm.investigate_var_importance(f.X, f.y, num_replicates=a.get("num_replicates", 5), **self._response(f), **self._without_trees(f), **self.threads)
         rows = table_rows(predictor=imp.features, inclusion_proportion=list(imp.mean.values()), sd=list(imp.sd.values()))
         return with_plot(a, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}, imp.figure, width_for(f))
 
     def variable_selection(self, a: Arguments) -> Any:
-        f = self._get_with_data(a, "variable_selection", ("regression", "classification"))
+        f = self._get_plain(a, "variable_selection", ("regression", "classification"))
         permutations = a.get("num_permutations", 50)
         options: Any = {**self._without_trees(f), **({"num_chains": 1} if f.kind == "regression" else {})}  # as in R
         found = bm.var_selection_by_permute(f.X, f.y, num_permutations=permutations, num_replicates=a.get("num_replicates", 5), **self._response(f),
@@ -658,24 +807,29 @@ class Session:
         return with_plot(a, answer, found.figure, width_for(f), 800)
 
     def importance_test(self, a: Arguments) -> Any:
-        f = self._get_with_data(a, "importance_test", ("regression", "classification"))
+        f = self._get_plain(a, "importance_test", ("regression", "classification", "multiclass"))
         tested = a.get("predictors") or None
         unknown = [name for name in tested or [] if name not in f.model.columns]
         if unknown:
             raise ToolError(f"predictors: the model has no predictor {', '.join(unknown)}; it has {', '.join(f.model.columns)}")
         if f.prob_rule != 0.5:
             raise ToolError("importance_test compares classes at a probability of 0.5: fit the model without prob_rule_class")
-        t = bm.cov_importance_test(f.X, f.y, tested, num_permutations=a.get("num_permutations", 100), **self._response(f), **f.settings, **self.threads)
+        of_classes = f.kind == "multiclass"
+        y, response = (self._array(f.y), {"classification": True}) if of_classes else (f.y, self._response(f))
+        t = bm.cov_importance_test(f.X, y, tested, num_permutations=a.get("num_permutations", 100), **response, **f.settings, **f.multiclass, **self.threads)
         shares = (0, 0.05, 0.5, 0.95, 1)
         answer = {"pval": t.p_value, "observed_error_estimate": t.fit,
                   "permuted_error": dict(zip(("0%", "5%", "50%", "95%", "100%"), np.quantile(t.permuted_fits, shares).tolist())),
                   "tested": tested or "all predictors (omnibus)",
-                  "note": "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter"}
+                  "note": f"the error is {'the multiclass Brier score' if of_classes else 'the pseudo-R^2 for regression and the misclassification error for classification'}; "
+                          "a small pval means the predictors matter"}
         return with_plot(a, answer, t.figure)
 
     def error_assumptions(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "error_assumptions", ("regression",))
-        fitted = f.model.predict(f.X, **self.threads)
+        if f.extended and a.get("plot"):
+            raise ToolError("plot: not for models with linear_covariates, random_intercepts, censoring or heteroskedastic noise; call the tool without plot for the numbers")
+        fitted = f.fitted(self.threads)
         residuals = f.y - fitted
         fitted = np.array([float(f"{v:.12g}") for v in fitted])  # rows with the same trees, whose sums can differ in the last bit, share a bin
         ends = np.unique(np.quantile(fitted, np.linspace(0, 1, 11)))
@@ -687,23 +841,83 @@ class Session:
                 low, high = ends[b], ends[min(b + 1, len(ends) - 1)]
                 spread.append({"fitted_decile": f"{'[' if b == 0 else '('}{low:.3g},{high:.3g}]", "mean_fitted": float(fitted[bins == b].mean()),
                                "residual_sd": float(inside.std(ddof=1)) if len(inside) > 1 else None, "n": len(inside)})
-        answer = {"normality_pval": printed_number(self._printed(f), "normality of residuals:"), "residual_sd": float(residuals.std(ddof=1)), "residual_sd_by_fitted": spread,
-                  "note": "a small normality_pval (Shapiro-Wilk, to 5 decimals) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity"}
+        normality = undrawn(lambda: f.model.check_assumption_error_normality(plot=bool(a.get("plot"))))
+        answer = {"normality_pval": normality.p_values["shapiro_wilk"], "residual_sd": float(residuals.std(ddof=1)), "residual_sd_by_fitted": spread,
+                  "note": "a small normality_pval (Shapiro-Wilk) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity"}
 
         def figure() -> Stacked:  # the plots of the package's two checks; the test that is not shown is the quickest
-            normality = undrawn(lambda: f.model.check_assumption_error_normality())
             spread_check = undrawn(lambda: f.model.check_assumption_homoskedasticity(f.X, tests="white", **self.threads))
             return Stacked(normality.figure, spread_check.figure)
 
         return with_plot(a, answer, figure, 700, 900)
 
+    def check_assumption_homoskedasticity(self, a: Arguments) -> Any:
+        f = self._get_plain(a, "check_assumption_homoskedasticity", ("regression",))
+        check = undrawn(lambda: f.model.check_assumption_homoskedasticity(
+            f.X, tests=a.get("tests") or None, num_permutations=a.get("num_permutations", 50), seed=a.get("seed", 1), plot=bool(a.get("plot")), **self.threads))
+        answer = {"tests": table_rows(**check.table),
+                  "note": "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart"}
+        return with_plot(a, answer, lambda: check.figure)
+
+    def check_assumption_independence(self, a: Arguments) -> Any:
+        f = self._get_plain(a, "check_assumption_independence", ("regression",))
+        assert f.X is not None
+        X, n = f.X, len(f.y)
+
+        def values_of(argument: str) -> Any:
+            """A column of the training data by its name, or a value per training row"""
+            given = a[argument]
+            if isinstance(given, list) and len(given) == 1 and n != 1:
+                given = given[0]
+            if isinstance(given, str):
+                if given not in X:
+                    raise ToolError(f'{argument} names no column of the training data: "{given}"; they are {", ".join(X)}')
+                return X[given]
+            return table_of({argument: given}, None)[argument]
+
+        structures: dict[str, Any] = {}
+        if "order" in a:
+            structures["order"] = values_of("order")
+            if is_text(structures["order"]):
+                raise ToolError("order must be numeric (a time or a sequence number)")
+        if "groups" in a:
+            structures["groups"] = values_of("groups")
+        if "coordinates" in a:
+            given = a["coordinates"]
+            if given and all(isinstance(v, str) for v in given):
+                unknown = [name for name in given if name not in X]
+                if unknown:
+                    raise ToolError(f"coordinates names columns that the training data do not have: {', '.join(unknown)}")
+                points = [list(point) for point in zip(*(X[name] for name in given))]
+            else:
+                points = [point if isinstance(point, list) else [point] for point in given]
+            if len(points) != n or len({len(point) for point in points}) != 1 or any(isinstance(v, bool) or not isinstance(v, (int, float)) for point in points for v in point):
+                raise ToolError(f"coordinates must be numeric, without missing values, with a row for each of the {n} training rows")
+            structures["coordinates"] = points
+        if not structures:
+            raise ToolError("give the structure along which rows could be dependent: order, groups or coordinates")
+        for name, values in structures.items():
+            if len(values) != n:
+                raise ToolError(f"{name} must have a value for each of the {n} training rows; it has {len(values)}")
+            if any(is_missing(v) for value in values for v in (value if isinstance(value, list) else [value])):
+                raise ToolError(f"{name} must not have missing values")
+        if "groups" in structures and len(set(structures["groups"])) < 2:
+            raise ToolError("groups must have at least two groups")
+        neighbors = a.get("k_neighbors", 8)
+        if "coordinates" in structures and neighbors >= n:
+            raise ToolError(f"k_neighbors must be less than the number of rows, {n}")
+        check = f.model.check_assumption_independence(**structures, max_lag=a.get("max_lag"), k_neighbors=neighbors, seed=a.get("seed", 1), **self.threads)
+        return {"tests": table_rows(**check.table), "note": "a small p_value: the noise is not independent along that structure"}
+
     def convergence_diagnostics(self, a: Arguments) -> Any:
-        f = self._get(a, "convergence_diagnostics", ("regression", "classification"))
+        f = self._get(a, "convergence_diagnostics", ("regression", "classification", "ordinal"))
         if f.X is None:
             raise ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence")
         if f.settings["num_chains"] == 1:
             raise ToolError("this model has one chain: refit with num_chains = 4 to check convergence")
-        r = f.model.bart_machine_convergence_diagnostics(f.X, **self.threads).results
+        if f.extended and (f.model.linear_covariates or f.model.random_intercepts):  # the trees are not all of f(x)
+            raise ToolError("convergence_diagnostics does not take models with linear_covariates or random_intercepts")
+        r = f.trees.bart_machine_convergence_diagnostics(f.X, **self.threads).results
         one = {name: float(np.ravel(r[name])[0]) for name in ("converged", "max_rhat", "rhat_threshold", "num_chains", "draws_per_chain")}
         table = table_rows(
             quantity=[f"f(x_{int(row) + 1})" if code == 3 else QUANTITIES[int(code)] for code, row in zip(r["quantity"], r["row"])],
@@ -712,10 +926,10 @@ class Session:
         good = None if math.isnan(one["converged"]) else one["converged"] == 1
         answer = {**one, "converged": good, "diagnostics": table[:MAX_DIAGNOSTICS],
                   "advice": "converged" if good else "not converged: refit with larger num_burn_in and num_samples"}
-        return with_plot(a, answer, lambda: bm.plots.plot_convergence_diagnostics(f.model), 1000, 750)
+        return with_plot(a, answer, lambda: bm.plots.plot_convergence_diagnostics(f.trees), 1000, 750)
 
     def partial_dependence(self, a: Arguments) -> Any:
-        f = self._get_with_data(a, "partial_dependence", ("regression", "classification"))
+        f = self._get_plain(a, "partial_dependence", ("regression", "classification"))
         name, level = a["predictor"], conf_level_of(a)
         assert f.X is not None
         columns = f.model.columns
@@ -773,7 +987,9 @@ class Session:
         f, path = self._get(a), a["path"]
         f.model.bart_machine_save(path)
         out: dict[str, Any] = {"saved": path, "format": "bart"}
-        if f.kind == "classification":
+        if f.kind == "causal" and isinstance(f.model, bm.BcfModel):
+            out["note"] = "a causal model of method bcf is saved as its Bayesian causal forest: it loads as a model of kind bcf"
+        if f.kind == "classification" and not f.extended:  # the file of a model with additions has its labels
             out["class_labels"] = f.labels
             self.saved_labels[os.path.realpath(path)] = f.labels
         return out
@@ -788,10 +1004,8 @@ class Session:
             raise ToolError(f"the file is not a bartMachine model file; if it is an RDS file, {R_SERVER.replace('has it', 'reads it')}")
         try:
             model = bm.from_bytes(data)
-            if isinstance(model, (bm.BcfModel, bm.ExtendedModel)):  # the package has them, the tools of this server do not yet
-                raise ValueError(f"its kind is {model.kind}")
         except (ValueError, RuntimeError) as e:
-            raise ToolError(f"the model cannot be loaded here: {e}. Models that only R fits (Bayesian causal forests, ordinal, censored, ...) load in the R server") from None
+            raise ToolError(f"the model cannot be loaded: {e}") from None
         given = a.get("class_labels")
         if isinstance(model, bm.BartMachine):
             if not model.classification:
@@ -802,6 +1016,9 @@ class Session:
                     raise ToolError("class_labels must be the two labels, the one whose probability the model predicts first")
                 out = self._add(Fitted(model, "classification", labels or ["1", "0"]))
                 return out if labels else {**out, "note": "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others"}
+        elif isinstance(model, bm.ExtendedModel):
+            labels = [text(c) for c in reversed(model.classes or [])] if model.classification else []
+            f = Fitted(model, "ordinal" if model.ordinal else "classification" if model.classification else "regression", labels)
         else:
             f = Fitted(model, "multiclass" if isinstance(model, bm.MulticlassModel) else model.kind)
         if given is not None:

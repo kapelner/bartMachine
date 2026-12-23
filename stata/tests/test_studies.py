@@ -403,6 +403,15 @@ def test_print_tree_illustrations(stata, tmp_path, monkeypatch):
     assert list(written()) == names[:2]
     stata.ok("fit_cv", **variables(ref), options="num_trees_cvs(2) k_cvs(2) k_folds(2)" + few)
     assert list(written()) == names[:2]
+    # with response_transform(log), by the fit and by the cross-validation: once
+    stata.set_data({**ref.columns, "y": [v - min(ref.columns["y"]) + 1 for v in ref.columns["y"]]})
+    stata.ok("fit", **variables(ref), options=options + " response_transform(log) print_tree_illustrations")
+    of_log = [tuple(int(v) for v in line.split("\t")[3:]) for line in (REFERENCE / "illustrations" / "layouts.txt").read_text().splitlines()
+              if line.startswith("size\tsmall_log\t")]
+    assert written() == dict(zip(names, of_log, strict=True))
+    result = stata.ok("fit_cv", **variables(ref), options="num_trees_cvs(2) k_cvs(2) k_folds(2) response_transform(log) verbose" + few)
+    assert result.shown.count("printing the illustrations of the trees of 2 posterior samples") == 1
+    assert list(written()) == names[:2]
     stata.set_data({**ref.columns, "y": [0.0 if v < 5 else 1.0 if v < 9 else 2.0 for v in ref.columns["y"]]})
     stata.ok("fit", **variables(ref), options="num_trees(2) ordinal" + few)
     assert list(written()) == names[:2]

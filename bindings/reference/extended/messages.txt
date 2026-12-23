@@ -164,6 +164,66 @@ split R-hat for sigsq: NA (too few draws per chain)
 
 no in-sample information available (a model file does not keep it)
 
+== of_log.fit
+bartMachine v2.3.0 for regression
+
+Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
+training data size: n = 80 and p = 5 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 1.226 
+avg sigsq estimate after burn-in: 1.22735 
+split R-hat for sigsq: 1.009 (2 chains) 
+
+in-sample statistics:
+ L1 = 63.89 
+ L2 = 84.48 
+ rmse = 1.03 
+ Pseudo-Rsq = 0.205
+p-val for shapiro-wilk test of normality of residuals: 0.00844 
+p-val for zero-mean noise: 0.87893 
+
+== of_log.loaded
+bartMachine v2.3.0 for regression
+
+Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
+training data size: n = unknown (loaded from a model file) and p = 5 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 1.22735 
+split R-hat for sigsq: 1.009 (2 chains) 
+
+no in-sample information available (a model file does not keep it)
+
+== of_log_mixed.fit
+bartMachine v2.3.0 for regression
+
+Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
+training data size: n = 80 and p = 1 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 1.263 
+avg sigsq estimate after burn-in: 35.05354 
+split R-hat for sigsq: NA (too few draws per chain) 
+
+in-sample statistics:
+ L1 = 63.96 
+ L2 = 86.64 
+ rmse = 1.04 
+ Pseudo-Rsq = 0.1846
+p-val for shapiro-wilk test of normality of residuals: 0.0022 
+p-val for zero-mean noise: 0.939 
+
+== of_log_mixed.loaded
+bartMachine v2.3.0 for regression
+
+Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
+training data size: n = unknown (loaded from a model file) and p = 1 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 35.05354 
+split R-hat for sigsq: NA (too few draws per chain) 
+
+no in-sample information available (a model file does not keep it)
+
 == bcf.fit
 Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effect b(x)
 training rows: 80  treated: 34 

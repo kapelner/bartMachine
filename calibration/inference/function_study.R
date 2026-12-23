@@ -4,8 +4,8 @@
 #   cov-importance-regression, -classification, -multiclass, -ordinal   cov_importance_test(): size (covariates without
 #                     effect, and the omnibus test on a response without signal) and power (covariates with a weak and a strong
 #                     effect), at the package's defaults as users run it (50 trees, 100 permutations). Multiclass and ordinal
-#                     responses have three levels. Their permuted models are built one after another (a multiclass test took 3
-#                     minutes on 4 threads, a binary one 7 seconds), so they have one n, 250, and half the data sets; a component
+#                     responses have three levels. Their permuted models are built one after another (on GitHub's runners a
+#                     multiclass test takes 82 seconds and an ordinal one 10), so they have one n, 250, and half the data sets; a component
 #                     named with -<k>of<m> runs every m-th data set, and the report joins the parts
 #   partial-dependence  pd_plot(): the partial dependence of f on x1, x3 and x4 of Friedman's function and its 95% band against
 #                     the truth (f averaged over the training rows with x_j set), against dbarts::pdbart and BayesTree::pdbart
@@ -415,7 +415,7 @@ run_kfold_cv <- function(cores) {
     seed <- 3700000L + 1000L * (n == 1000L) + r; set.seed(seed)
     X <- unif_data(n + 5000L, 10); y <- friedman(as.matrix(X)) + rnorm(n + 5000L)
     tr <- seq_len(n); te <- n + seq_len(5000L)
-    m <- metered(bartMachine::k_fold_cv(X[tr, ], y[tr], k_folds = 5, verbose = FALSE)$rmse)
+    m <- metered(bartMachine::k_fold_cv(X[tr, ], y[tr], k_folds = 5, seed = seed, verbose = FALSE)$rmse)
     full <- bartMachine::bartMachine(X[tr, ], y[tr], seed = seed, verbose = FALSE)
     test_rmse <- sqrt(mean((predict(full, X[te, ]) - y[te])^2))
     note("friedman-10", n, r, list(cv_rmse = m$value, test_rmse = test_rmse, rel_bias = m$value / test_rmse - 1, secs = m$secs, cpu = m$cpu))

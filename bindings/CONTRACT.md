@@ -34,6 +34,8 @@ What a language's rules or types forbid is the only reason to differ, and its do
 - **MATLAB's class** is `BartModel`: a class BartMachine and a function bartMachine would be one file where the file system ignores case.
 - **Stata** allows 32 characters: `check_assumption` with a subcommand, `bart_machine_convergence`, `node_prediction_training_data`. What Stata's users expect of `predict` are options of it (intervals, draws). Commands
   that have no function of R's behind them begin with `bartmachine_`.
+- **Drawing helpers**, which draw a result or numbers that one has already, are named after the R function whose plot they draw: `Plots.covImportanceTest(result)`, `plot::cov_importance_test`,
+  `plot_cov_importance_test` where functions stand alone, `bartmachine_graph cov_importance_test` in Stata. Python, JavaScript, Ruby, MATLAB and Go's results have a method for it (`result.plot()`).
 - A language's own protocols stay beside R's names: scikit-learn's estimators, `StatsAPI.fit`, `MarshalBinary`, `to_bytes` / `from_bytes`. So do helpers that R does not have (`regression_errors`).
 - Arguments and options have R's names too, wherever R's function has them (`k_folds`, `folds_vec`, `covariates`, `rmst_horizon`, `prob_rule_class`, `j` of `pd_plot`). Not: the data where a language has a convention of its
   own (`X`, `x`, `data`), threads, seeds and callbacks, the grid of `pd_plot` (`values`, as R's `levs` are quantiles), and `propensity_scores` beside `propensity` where one argument cannot have three types.
@@ -128,6 +130,9 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     order are given. The model gives predictions, credible and (regression) prediction intervals, the posterior of the noise's standard deviation (`bart_machine_get_sd_posterior`), the class
     probabilities and classes (ordinal), all with their draws on request; `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`;
     its trees as a plain model; save and load (one `bart_machine_load` for every kind of file, by `bart_kind_of()`); R's `summary()` text; the warning of item 11.
+    The common option `response_transform` ("none" or "log") makes a model of log(y) of this kind too, alone or with the other parts but censoring. Its predictions, their draws and intervals are on
+    the scale of y and all else on that of log(y); an accessor says so (`bart_extended_is_log_response()`). `k_fold_cv` takes the option, and `bart_machine_cv` gives such a model
+    (`bart_fit_extended_cv()`), by a function of its own (`bart_machine_extended_cv`) where the type of the model must be known when the program is compiled. Whatever else takes the options refuses it.
 
 15. Bayesian causal forests (`bart_fit_bcf()`, `bart_bcf_*()`; `bart::BcfModel`), named `bcf` as in R's `bart_machine_bcf()`: the options of mu with the defaults of
     `bart_bcf_options_default()`, those of the effect forest, given or estimated propensity scores, the overlap options; the draws of the average effect, the

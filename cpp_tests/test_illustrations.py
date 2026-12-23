@@ -106,7 +106,7 @@ models = {}
 for name in ("regression", "classification"):
     models[name] = ptr()
     check(lib.bart_load(str(reference / name / "model.bart").encode(), c.byref(models[name])))
-for name in ("mixed", "mixed_class", "censored", "ordinal", "heteroskedastic"):
+for name in ("mixed", "mixed_class", "censored", "ordinal", "heteroskedastic", "of_log", "of_log_mixed"):
     whole = ptr()
     check(lib.bart_extended_load(str(reference / "extended" / (name + ".bart")).encode(), c.byref(whole)))
     models[name] = ptr()
@@ -125,6 +125,12 @@ def fit(columns, y, **given):
 
 
 models["small"] = fit(columns, y, num_trees=3, num_burn_in=50, num_samples=4)
+# a model of log(y): the trees of an extended model, whose leaf values are on the scale of log(y)
+whole = ptr()
+o = options_default(num_chains=1, has_seed=1, seed=5, num_trees=3, num_burn_in=50, num_samples=4, response_transform=1)
+check(lib.bart_fit_extended(table_of(columns, n), array(f64, [v - min(y) + 1 for v in y]), None, c.byref(o), None, 2, None, None, c.byref(whole)))
+models["small_log"] = ptr()
+check(lib.bart_extended_trees(whole, c.byref(models["small_log"])))
 models["stump"] = fit(columns, y, num_trees=1, num_burn_in=0, num_samples=2, alpha=1e-6)
 models["deep"] = fit({"x1": columns["x1"], "x2": [1e-5 * v for v in columns["x2"]]}, [1e6 * v for v in y], num_trees=2, num_burn_in=200, num_samples=2, alpha=0.99, beta=0.1)
 models["many"] = fit(columns, y, num_trees=200, num_burn_in=50, num_samples=1)

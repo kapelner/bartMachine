@@ -62,6 +62,9 @@ The out-of-fold error is the root mean squared error or, for a classification, t
 errors of some settings come from shorter chains; only settings with full chains are chosen.
 
 {pstd}
+With {opt response_transform(log)} the errors are those of the logarithm of the response, as in R, and the model predicts on the scale of the response.
+
+{pstd}
 A response of three or more classes has a grid of {opt num_trees_cvs()}, {opt k_cvs()} and {opt alpha_cvs()} only, and no search.
 
 {pstd}

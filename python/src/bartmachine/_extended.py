@@ -25,7 +25,7 @@ Ints = NDArray[np.int32]
 LINKS = ("probit", "cloglog")
 #: The options of these models besides those of :class:`bartmachine.Options`, which :func:`bartmachine.bart_machine` takes too
 EXTENDED_OPTIONS = ("linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "num_variance_trees", "ordinal_link")
-_EXTENDED_KINDS = (30, 31, 32, 33, 35)
+_EXTENDED_KINDS = (30, 31, 32, 33, 35, 36)
 _BCF_KIND = 34
 
 
@@ -107,7 +107,7 @@ class ExtendedModel:
 
     @property
     def kind(self) -> str:
-        """The most specific part: ``"ordinal"``, ``"heteroskedastic"``, ``"random_intercepts"``, ``"linear_part"`` or ``"censored"``, in this order. The parts
+        """The most specific part: ``"log_response"``, ``"ordinal"``, ``"heteroskedastic"``, ``"random_intercepts"``, ``"linear_part"`` or ``"censored"``, in this order. The parts
         can be combined: see the other properties."""
         return _core.kind_name(self._core.kind)
 
@@ -127,6 +127,12 @@ class ExtendedModel:
     @property
     def heteroskedastic(self) -> bool:
         return self._core.heteroskedastic
+
+    @property
+    def log_response(self) -> bool:
+        """Whether it is a model of log(y) (``response_transform="log"``): the predictions, their draws and the intervals are on the scale of y; the standard deviation of
+        the noise, the linear part, :attr:`trees`, the summary and the checks of the noise are on that of log(y)."""
+        return self._core.log_response
 
     @property
     def num_samples(self) -> int:
@@ -307,7 +313,7 @@ def bart_machine_extended(
 ) -> ExtendedModel:
     """R's ``bartMachine()`` with a linear part, random intercepts, a censored response or heteroskedastic noise. The parts can be combined, but censoring
     and heteroskedastic noise need a regression. :func:`bartmachine.bart_machine` calls it when it is given one of these options; an ordinal response is
-    :func:`bart_machine_ordinal`'s. At least one part must be given.
+    :func:`bart_machine_ordinal`'s. At least one part must be given, or ``response_transform="log"``, which combines with all but censoring.
 
     :param linear_covariates: names of numeric columns that enter linearly; the trees do not split on them.
     :param random_intercepts: the name of a factor (texts or a categorical) whose levels have random intercepts; the trees do not split on it either.
@@ -341,7 +347,8 @@ def bart_machine_extended(
         extended["labels"] = [_label(problem.classes[1]), _label(problem.classes[0])]
     if verbose:
         table, y_values, classes, given = problem.args
-        _say(_core.ExtendedModel.fit_messages(table, len(y_values), classes, given, extended, False, problem.target_level, problem.integer_response))
+        _say(_core.ExtendedModel.fit_messages(table, len(y_values), classes, given, extended, False, problem.target_level,
+                                              problem.integer_response and given.get("response_transform") != "log"))
     core = _core.ExtendedModel.fit(*problem.args, extended, _threads(num_threads), progress)
     _illustrate(core.trees(), print_tree_illustrations, verbose)
     return ExtendedModel(core, problem.classes, problem.names)

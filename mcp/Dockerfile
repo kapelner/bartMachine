@@ -6,7 +6,7 @@ FROM rocker/r-ver:4.5.2
 LABEL io.modelcontextprotocol.server.name="io.github.kapelner/bartmachine"
 LABEL org.opencontainers.image.source="https://github.com/kapelner/bartMachine"
 LABEL org.opencontainers.image.description="MCP server for bartMachine: Bayesian additive regression trees with uncertainty"
-LABEL org.opencontainers.image.licenses="MIT"
+# no label org.opencontainers.image.licenses: bartMachine is MIT, but the image also holds R (GPL), its packages and a Linux distribution (README.md)
 RUN install2.r --error --skipinstalled Rcpp RcppEigen dqrng BH ggplot2 checkmate matrixStats jsonlite
 COPY bartMachine /tmp/bartMachine
 RUN rm -rf /tmp/bartMachine/vignettes && sed -i '/^VignetteBuilder/d' /tmp/bartMachine/DESCRIPTION \

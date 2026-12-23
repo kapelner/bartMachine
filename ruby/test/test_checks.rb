@@ -304,6 +304,20 @@ class TestChecks < Minitest::Test
           assert_equal two, Dir.children(".").sort
           FileUtils.rm(two)
         end
+        # with response_transform: "log", by bart_machine and by the cross-validation: once
+        positive = y.map { |v| v - y.min + 1 }
+        assert_instance_of BartMachine::ExtendedModel, BartMachine.bart_machine(x, positive, response_transform: "log", print_tree_illustrations: true, **fit)
+        of_log = File.readlines(File.join(Reference::FOLDER, "illustrations", "layouts.txt"), chomp: true).map { |line| line.split("\t") }
+                     .select { |what, model| what == "size" && model == "small_log" }.map { |fields| fields.last(2).map { |v| Integer(v) } }
+        assert_equal of_log, Dir.children(".").sort.map { |name| File.binread(name)[16, 8].unpack("N2") }
+        FileUtils.rm(Dir.children("."))
+        out, = capture_io do
+          tuned = BartMachine.bart_machine_cv(x, positive, num_trees_cvs: [2], k_cvs: [2], k_folds: 2, response_transform: "log", verbose: true, **few)
+          assert_instance_of BartMachine::ExtendedModel, tuned.model
+        end
+        assert_equal 1, out.scan("printing the illustrations of the trees of 2 posterior samples").size
+        assert_equal two, Dir.children(".").sort
+        FileUtils.rm(two)
         [-> { BartMachine.bart_machine(x, thirds, **few) }, -> { BartMachine.bart_machine_cv(x, thirds, **few) },
          -> { BartMachine.bart_machine_hurdle(x, y.map(&:abs), **few) }, -> { BartMachine.bart_machine_arr(x, y, 2, **few) }].each do |refused|
           assert_match(/print_tree_illustrations/, assert_raises(ArgumentError) { refused.call }.message)

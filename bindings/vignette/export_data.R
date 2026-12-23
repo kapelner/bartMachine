@@ -18,6 +18,23 @@ data("automobile", package = "bartMachine")
 write(automobile, "automobile.csv")                        # all 201 rows, with the missing values; Sections 4.1 and 4.10 use na.omit() of it
 # Pima.te of the R package MASS (GPL) is not copied into this repository (MIT): each vignette downloads it when it runs (README.md)
 
+# Section 4.3.3, independence of the rows: scores of students of 30 schools; noise that is autocorrelated; plots of land in space. R's vignette fits
+# and checks models in between, whose seeds leave R's random numbers alone. The schools are labels here (s01, ..., s30), so that they are read as text and
+# sort as R's numbers 1, ..., 30 do: the order of the groups decides which permutations the tests draw.
+set.seed(7)
+school <- rep(1 : 30, each = 10)
+X_students <- data.frame(hours = runif(300), prior = runif(300))
+score <- 10 * X_students$hours + 5 * X_students$prior + rnorm(30, 0, 2)[school] + rnorm(300)
+write(cbind(X_students, school = sprintf("s%02d", school), score = score), "independence_groups.csv")
+set.seed(8)
+X_days <- data.frame(temperature = runif(200), wind = runif(200))
+ozone <- 10 * X_days$temperature + 5 * X_days$wind + as.numeric(arima.sim(list(ar = 0.6), 200))
+write(cbind(X_days, ozone = ozone), "independence_order.csv")
+place <- data.frame(east = runif(200), north = runif(200))
+X_land <- data.frame(rain = runif(200), slope = runif(200))
+yield <- 10 * X_land$rain + 5 * X_land$slope + 2 * sin(2 * pi * place$east) * cos(2 * pi * place$north) + rnorm(200)
+write(cbind(X_land, place, yield = yield), "independence_coordinates.csv")
+
 # Section 4.3, multiple chains
 set.seed(12)
 X_fr <- data.frame(matrix(runif(500 * 10), ncol = 10))

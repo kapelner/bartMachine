@@ -81,7 +81,7 @@ Returns `(; model, cv_stats, folds, cv_trials)`: the model, like any other; the 
 their errors, the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest), `alpha`, `num_cuts` (`NaN`: the values of the
 data) and `share` (of the length of the chains that the error is from); the fold of every row; and the trials of a search in their order, a table
 too (`nothing` for a grid). The `cv_stats` of a multiclass model are `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
-`oos_error` and `percent_diff`.
+`oos_error` and `percent_diff`. With `response_transform = :log` the model is a [`BartExtendedModel`](@ref), and the errors are those of log(y), as in R.
 """
 function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothing, alpha_cvs = nothing, num_cuts_cvs = nothing, k_folds = nothing,
         folds_vec = nothing, loss_function::Symbol = :brier, prob_rule_class = nothing, search::Symbol = :grid, search_budget = nothing, cv_chain_share = nothing,
@@ -90,7 +90,8 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
     is_multiclass(y, target) && print_tree_illustrations && no_illustrations()
     is_multiclass(y, target) && return fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
     o = merged(options)
-    whole_numbers = nonmissingtype(eltype(y)) <: Integer
+    of_log = o.response_transform === :log
+    whole_numbers = !of_log && nonmissingtype(eltype(y)) <: Integer
     data, response = problem(X, y, target)
     out, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
     with_problem(data, response, o) do table, y, c, threads
@@ -99,11 +100,11 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
                 (Ref{COptions}, Ref{CCvOptions}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), c, c_cv, r, buffer, size)))
             messages(C_NULL)
             engine(; progress, stop) do progress, user
-                ccall(sym(:bart_fit_cv), Int32,
+                ccall(sym(of_log ? :bart_fit_extended_cv : :bart_fit_cv), Int32,
                     (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CCvOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
                     table, y, c, c_cv, threads, progress, user, out, stats)
             end
-            result = cv_result(BartModel(out[], response.classes, threads), first(results_after(messages, stats[])))
+            result = cv_result(of_log ? BartExtendedModel(out[], threads) : BartModel(out[], response.classes, threads), first(results_after(messages, stats[])))
             if verbose  # then what R prints of the model that is built with the chosen setting
                 cuts = result.cv_stats.num_cuts[1]
                 best = merge(o, (; num_trees = Int(result.cv_stats.num_trees[1]), num_cuts = isnan(cuts) ? 0 : Int(cuts)))
@@ -111,7 +112,7 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
                     show_message(fit_messages(table, chosen, response.classes, whole_numbers))
                 end
             end
-            print_tree_illustrations && illustrate(result.model, stop, verbose)
+            print_tree_illustrations && illustrate(of_log ? tree_model(result.model) : result.model, stop, verbose)
             result
         end
     end

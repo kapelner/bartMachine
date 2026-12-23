@@ -281,7 +281,25 @@ public static unsafe class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         MulticlassModel.FitCv(data, response, options, multiclassOptions, cvOptions, numThreads, progress, cancellationToken, verbose);
 
-    /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>.</summary>
+    /// <summary><see cref="BartMachineCV"/> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>. The errors of the settings are those of
+    /// log(y), as in R; the predictions of the model are on the scale of y. The parts of <see cref="ExtendedOptions"/> are not cross-validated.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">Numbers above 0, one per row.</param>
+    /// <param name="options">The settings that the cross-validation does not choose, with <see cref="ResponseTransform.Log"/>.</param>
+    /// <param name="cvOptions">The settings to try, the folds and the search; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side, as <see cref="BartMachineExtended"/> does.</param>
+    /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
+    public static CvFit<ExtendedModel> BartMachineExtendedCV(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null,
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
+        ExtendedModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
+
+    /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>, or with <see cref="ResponseTransform.Log"/> in the
+    /// options, which combines with all of them but censoring.</summary>
     /// <param name="data">The predictors, with the linear covariates and the groups among them.</param>
     /// <param name="response">Numbers or two classes, one value per row.</param>
     /// <param name="options">The settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null for the
@@ -465,7 +483,7 @@ public static unsafe class Bart
         ModelKind.Regression or ModelKind.Classification => BartModel.FromBytes(bytes),
         ModelKind.MulticlassSequential or ModelKind.MulticlassProbitIndependent or ModelKind.MulticlassProbit => MulticlassModel.FromBytes(bytes),
         ModelKind.Causal or ModelKind.Survival or ModelKind.CompetingRisks or ModelKind.Recurrent or ModelKind.Hurdle => WrapperModel.FromBytes(bytes),
-        ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored =>
+        ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored or ModelKind.LogResponse =>
             ExtendedModel.FromBytes(bytes),
         ModelKind.Bcf => BcfModel.FromBytes(bytes),
         ModelKind other => throw new ArgumentException($"the model is of kind {(int)other} ({KindName(other)}), which this version of the package does not know"),

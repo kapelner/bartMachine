@@ -865,6 +865,36 @@ EffectPosterior treatment_effects(const ForestView& effect_forest, const Respons
   return out;
 }
 
+std::vector<double> log_of_response(const double* y, int n) {
+  std::vector<double> out;
+  out.reserve(static_cast<std::size_t>(n));
+  int not_positive = 0;
+  for (int i = 0; i < n; i++) {
+    not_positive += y[i] <= 0;
+    out.push_back(y[i] > 0 && y[i] < INF ? portable_log(y[i]) : y[i]);
+  }
+  if (not_positive > 0) {
+    throw std::invalid_argument("response_transform = \"log\" needs y > 0, but " + std::to_string(not_positive) + " of the " + std::to_string(n) +
+                                " values are not");
+  }
+  return out;
+}
+
+void to_response_means(double* draws, int n, int num_samples, const double* variances, bool one_per_sample) {
+  for (int s = 0; s < num_samples; s++) {
+    for (int i = 0; i < n; i++) {
+      const std::size_t at = static_cast<std::size_t>(s) * n + i;
+      draws[at] = portable_exp(draws[at] + variances[one_per_sample ? static_cast<std::size_t>(s) : at] / 2);
+    }
+  }
+}
+
+void exp_in_place(double* values, std::size_t size) {
+  for (std::size_t i = 0; i < size; i++) {
+    values[i] = portable_exp(values[i]);
+  }
+}
+
 void store_augmented_fit(const AugmentedFit& fit, StoredModel& model) {
   model.numbers["num_samples"] = {static_cast<double>(fit.num_samples)};
   model.numbers["num_linear"] = {static_cast<double>(fit.num_linear)};
@@ -909,13 +939,15 @@ AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role)
   fit.heteroskedastic = one("heteroskedastic") == 1;
   fit.variance_base = one("variance_base");
   fit.has_effect_forest = one("has_effect_forest") == 1;
+  fit.log_response = model.kind == ModelKind::log_response;
   fit.draws = all("draws");
   fit.kept_sigsqs = all("kept_sigsqs");
   return fit;
 }
 
 ModelKind augmented_kind(const AugmentedFit& fit) {
-  return fit.has_effect_forest ? ModelKind::bcf
+  return fit.log_response ? ModelKind::log_response
+         : fit.has_effect_forest ? ModelKind::bcf
          : fit.num_levels > 0 ? ModelKind::ordinal
          : fit.heteroskedastic ? ModelKind::heteroskedastic
          : fit.num_groups > 0 ? ModelKind::random_intercepts

@@ -28,6 +28,14 @@ void for_each_simple_option(bart::FitOptions& o, F&& f) {
   f("missing_indicators", o.missing_indicators);
 }
 
+// response_transform as R names its values
+inline void set_response_transform(bart::FitOptions& o, const std::string& value) {
+  if (value != "none" && value != "log") {
+    throw std::invalid_argument("response_transform must be \"none\" or \"log\"");
+  }
+  o.log_response = value == "log";
+}
+
 // s_sq_y as R names its values
 inline void set_s_sq_y(bart::FitOptions& o, const std::string& value) {
   if (value != "mse" && value != "var") {

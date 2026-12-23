@@ -17,7 +17,7 @@ class TestExtended < Minitest::Test
   NINE = X.transform_values { |v| v.first(9) }.freeze
   OPTIONS = { num_trees: 10, num_burn_in: 50, num_samples: 100, num_chains: 2, seed: 7 }.freeze
   LEVELS = Y.map { |v| v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high" }
-  LOG_TIME = DATA["time"].map { |t| Math.log(t) }
+  LOG_TIME = File.read(File.join(FOLDER, "censored_response.txt")).split.drop(1).map { |v| Float(v) }.freeze
 
   MODELS = {
     "mixed" => ["random_intercepts", ->(**o) { BartMachine.bart_machine_extended(X, Y, linear_covariates: ["x2"], random_intercepts: "g", **o) }],
@@ -28,7 +28,12 @@ class TestExtended < Minitest::Test
     end],
     "ordinal" => ["ordinal", ->(**o) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid high], linear_covariates: ["x2"], **o) }],
     "ordinal_cloglog" => ["ordinal", ->(**o) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "cloglog", **o) }],
-    "heteroskedastic" => ["heteroskedastic", ->(**o) { BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, **o) }]
+    "heteroskedastic" => ["heteroskedastic", ->(**o) { BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, **o) }],
+    "of_log" => ["log_response", ->(**o) { BartMachine.bart_machine(X, DATA["time"], response_transform: "log", **o) }],
+    "of_log_mixed" => ["log_response", lambda do |**o|
+      BartMachine.bart_machine_extended(X, DATA["time"], response_transform: :log, linear_covariates: ["x2"], random_intercepts: "g", heteroskedastic: true,
+                                                         num_variance_trees: 5, **o)
+    end]
   }.freeze
 
   def self.numbers(name)
@@ -58,6 +63,7 @@ class TestExtended < Minitest::Test
       assert_equal bytes, loaded.to_bytes
       { "fit" => model, "loaded" => loaded }.each do |state, m|
         assert_instance_of BartMachine::ExtendedModel, m
+        assert_equal name.start_with?("of_log"), m.log_response?
         assert_equal [kind, 100, X.keys.sort], [m.kind, m.num_samples, m.columns.keys.sort]
         seen = compare(m, want, m.random_intercepts ? NEW_GROUP : NEW)
         same_text("#{name}.#{state}", m.summary)
@@ -71,7 +77,9 @@ class TestExtended < Minitest::Test
       end
       assert_empty loaded.fit_results
       in_sample = model.predict(X)["mean"]
-      model.fit_results["in_sample_mean"].zip(in_sample) { |a, b| assert_in_delta a, b, 1e-12 * a.abs }
+      unless model.log_response? # there it is on the scale of log(y)
+        model.fit_results["in_sample_mean"].zip(in_sample) { |a, b| assert_in_delta a, b, 1e-12 * a.abs }
+      end
       copy = Marshal.load(Marshal.dump(model))
       assert_equal [bytes, model.classes], [copy.to_bytes, copy.classes]
       assert_raises(BartMachine::Interrupted) { fit.call(progress: ->(_) { false }, **OPTIONS) }
@@ -111,6 +119,35 @@ class TestExtended < Minitest::Test
       seen += aft
     end
     seen
+  end
+
+  def test_models_of_log_y
+    want = TestExtended.numbers("of_log_cv")
+    time = DATA["time"]
+    folds = Array.new(N) { |i| i % 3 }
+    cv = BartMachine.k_fold_cv(X, time, k_folds: 3, folds_vec: folds, response_transform: "log", **OPTIONS)
+    same(want, "cv.y_hat", cv.predictions)
+    %w[L1_err L2_err rmse PseudoRsq].each { |what| same(want, "cv.#{what}", cv.errors[what]) }
+    tuned = BartMachine.bart_machine_cv(X, time, num_trees_cvs: [5, 10], k_cvs: [2, 3], nu_q_cvs: [[3, 0.9]], k_folds: 3, folds_vec: folds,
+                                                 response_transform: "log", **OPTIONS.except(:num_trees))
+    same(want, "tuned.stats", tuned.cv_stats.values_at("k", "nu", "q", "num_trees", "oos_error", "alpha").flatten.map(&:to_f))
+    assert_instance_of BartMachine::ExtendedModel, tuned.model
+    assert_predicate tuned.model, :log_response?
+    same(want, "tuned.mean", tuned.model.predict(NINE)["mean"])
+
+    of_log = BartMachine.bart_machine(X, LOG_TIME, **OPTIONS)
+    half = of_log.get_sigsqs.map { |s| s / 2 }
+    by_hand = of_log.bart_machine_get_posterior(X).map { |row| row.zip(half).sum { |f, h| Math.exp(f + h) } / row.size }
+    MODELS["of_log"][1].call(**OPTIONS).predict(X)["mean"].zip(by_hand) { |a, b| assert_in_delta a, b, 1e-10 * b }
+    assert_instance_of BartMachine::Model, BartMachine.bart_machine(X, time, response_transform: "none", **OPTIONS)
+    refusal = ->(y, **o) { assert_raises(ArgumentError) { BartMachine.bart_machine(X, y, **OPTIONS, **o) }.message }
+    assert_match(/needs y > 0/, refusal.call(time.map { |t| t - time.min }, response_transform: "log"))
+    assert_match(/for regression/, refusal.call(DATA["event"].map(&:to_s), response_transform: "log"))
+    assert_match(/"none" or "log"/, refusal.call(time, response_transform: "sqrt"))
+    censored = assert_raises(ArgumentError) { BartMachine.bart_machine_extended(X, time, censored: DATA["event"].map(&:zero?), response_transform: "log", **OPTIONS) }
+    assert_match(/censored/, censored.message)
+    refused = assert_raises(ArgumentError) { BartMachine.cov_importance_test(X, time, num_permutations: 2, response_transform: "log", **OPTIONS) }
+    assert_match(/response_transform/, refused.message)
   end
 
   def test_what_the_models_hold

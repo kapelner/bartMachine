@@ -11,7 +11,7 @@ VARIABLES = ["oof1", "yhat_cv", "ci_lo", "ci_hi", "pi_lo", "pi_hi", "covered", "
              "rmst_lo", "rmst_hi", "yhat", "pzero", "pmean", "cate"] + [f"s{j}" for j in range(1, 7)]
 E_NAMES = ["rhat", "ess_bulk", "ess_tail", "num_treated", "num_flagged", "estimates", "times", "sigsq_mean", "N", "num_classes"]
 R_NAMES = ["p", "importance", "selection", "cv", "best_loss", "N", "filelen", "L1_err", "L2_err", "rmse", "PseudoRsq", "misclassification_error",
-           "brier_score", "log_loss", "counts", "best_options"]
+           "brier_score", "log_loss", "counts", "best_options", "tests"]
 LOCALS = ["best", "new"]
 MATRICES = ["PD"]
 
@@ -109,8 +109,10 @@ def after_line(block, encoded):
     if line.startswith("bart_predict_for_test_data"):
         STATE["errors"] = snapshot("r", R_NAMES)
         STATE["last_rmse"] = STATE["errors"]["rmse"]
+        if block == "1120":
+            STATE["held_out_rmse"] = STATE.get("held_out_rmse", []) + [STATE["errors"]["rmse"]]
         STATE["brier"], STATE["logloss"] = STATE["errors"]["brier_score"], STATE["errors"]["log_loss"]
-    if line.startswith("cov_importance_test") and block == "1600":
+    if line.startswith("cov_importance_test") and block == "1740":
         STATE["permtest_p"] = STATE.get("permtest_p", []) + [returned("r", "p")]
     if line.startswith("predict lo_m hi_m"):
         lo, hi = variable("lo_m"), variable("hi_m")

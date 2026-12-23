@@ -30,10 +30,13 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 2.3.0 | CRAN release (1.4.5 is followed directly by 2.3.0 or later): CI on the pushed branch, notes to the maintainers, CRAN; bartMachineJARs is archived before 2.4.0 starts | Yes | Days, plus two weeks of notice | Low |
+| 2.4.0 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.4.0 | Yes, no engine change | Not estimated | Medium |
 | 2.4.0 | Log-linear multinomial and count regression (Murray 2021), if both multiclass methods of 2.3.0 disappoint | Leaf family changes (log-linear) | 1-2 months | Medium |
+| 2.4.0 | A default prior that does not overfit in long chains | Yes, only defaults | Not estimated | Not assessed |
+| 2.4.0 | Quantile BART and nonparametric errors, on the weights and offsets per record of 2.3.0 | Yes | Not estimated | Not assessed |
 | 2.4.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
 | 2.5.0 | GPU backend in CUDA, translated from the removed TornadoVM kernels (prediction first; training only if a feasibility test shows a gain at large n), with AdaptiveCpp tried for AMD and Intel GPUs | Yes for prediction; training may need a depth limit and binned predictors | 1-2 months for prediction; training not estimated | High |
-| 2.5.0 | Bindings of the C++ core for other languages: Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift | Yes, no engine change | Weeks for the C interface and Python, then days to weeks per language; upkeep of each | Medium |
+| 2.5.0 | First releases of the packages for the 13 other languages (written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
 tessellations, monotone BART, generalized BART, density regression, multivariate responses,
@@ -50,23 +53,25 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - Julia on macOS, the only job that failed in the last complete run of `languages.yml` (51105156701, on e676449): its Ctrl+C test. A fix of the test
-        is in the working tree, not committed.
+      - Fix what fails on 84a3c1d and ab89ff4 (2026-12-23): `release-matlab.yml` (3 of 124 tests, one of them the comparison of censored models in
+        `testExtended`), `release-js.yml` (the addon does not compile on macOS) and `language-vignettes.yml` (nine languages and the job `source`; the
+        vignettes have changed since). `languages.yml` fails on 84a3c1d too (run 51304270462): censored models give other bits than R's on macOS (Java) as in MATLAB,
+        and causal forests with estimated scores on macOS (Go) and Windows (Rust), against the rule of the same bits everywhere; and Java on Windows in the
+        messages of `StudiesTest`. Then push, and get these, `languages.yml` and `R-CMD-check` to pass on the last commit.
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
-      Then merge the branch into `master`.
-- [ ] Finish the vignettes with the new sampler of `k` and the 1,500 draws of binary classification. On e676449 (run 51105156611) the vignettes
-      of ten languages equal R's numbers and the job `source` passes. Open:
-      - Swift and Stata, still running then.
-      - Julia's manual (run 51105156793 fails): its checks name R's outputs by line numbers that have moved. New numbers are in the working tree, not
-        committed.
-      - A check that the R vignette and its copy under docs/articles are rebuilt from the same outputs.
-- [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
-      in `calibration/inference/README.md`.
-- [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them
-      (written for 2.1.0, in `metadata/maintainer_notes/`, not in the repository), at least two weeks before the submission. bartMan needs a new version: its
-      `extractTreeData()` calls the Java object of 1.x. bartXViz's `barps()` reads the old names of the interval columns.
-- [ ] Fill in the TODOs of `bartMachine/cran-comments.md` (now for 2.3.0; its reverse-dependency table is still of 2.1.0) and submit to CRAN, only
+      Then merge the branch into `master`, which has commits that this branch lacks (workflows, badges, the presentation of 1.4.5).
+- [ ] The R vignette's new text and prebuilt files are committed (ab89ff4). Open: check that it and its copy under docs/articles are rebuilt from the same outputs.
+- [ ] Merge the entries of `changes/` (more than 50 files) into NEWS.md and FINISHED.md with `scripts/dev/merge_changes.sh`, once the branches still open are in;
+      `changes/licence-audit.md` replaces the entries of `changes/font-licence.md`, and the "Calibration to do" line of `changes/independence-tests.md` is done.
+- [ ] Send the notes to the maintainers of the seven packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
+      (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
+      bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `bartMachine/cran-comments.md`.
+- [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since):
+      with 1.4.5 as the old version of `scripts/revdep/check_packages.sh` (1.4.4 was used), and `R CMD check` of the patched bartMan and bartXViz.
+      tidytreatment, the eighth reverse dependency (`Enhances`), is not called by `scripts/revdep/direct_checks.R` and has no note; its `epred_draws()`,
+      `predicted_draws()` and `residual_draws()` were not run.
+- [ ] Fill in the TODOs of `bartMachine/cran-comments.md` (the date of the notes, the remote checks, the repeated reverse-dependency check) and submit to CRAN, only
       once 1.4.5 is there: users need its `bart_machine_export()` to convert their saved models, and the vignette sends them to the
       CRAN archive for it.
 
@@ -83,99 +88,58 @@ each needs from the maintainer (accounts, secrets, environments, the split repos
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
-version branches they run as a rehearsal, without publishing. Passed so far: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
-Go, MATLAB, Stata, the MCP servers and Julia's manual (which fails again since: see the CRAN section).
+version branches they run as a rehearsal, without publishing. All pass on 4ab55c4: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
+Go, MATLAB, Stata, the MCP servers and Julia's manual.
 
-- [ ] **Julia**: `julia-tagbot.yml` and the step in `pkgdown.yaml` run only from `master`, so they are not tested yet. Put the commit of the
-      release into the Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) before its pull request.
-
-- [ ] **`libgomp.so.1` on minimal Linux images** (`*-slim`, distroless), which the prebuilt Linux libraries need: the READMEs of Java, C# and PHP say so;
-      JavaScript's does not. Say it there, or link it statically.
+What is left for Julia is in `foreign_language_releases/julia.md`, "To do for the first release".
 
 ### The other languages: what R does that they don't yet
 
-Found by a survey of R's exports against `bindings/c/bart.h` and the packages (December 2026). Done in the languages since (FINISHED.md, 2.3.0):
-the printed summaries of every kind of model, the full convergence diagnostics, `linearity_test`, `stop_alpha`, the node functions,
-`dummify_data` and the native Stata package. Most of the rest is already in the engine and only needs the C interface and a wrapper per language.
+Every function of R's has its counterpart, under R's name, in the 13 languages (FINISHED.md, 2.3.0). What is still missing is the `missing` cells of
+`bindings/parity.csv`; `scripts/check_parity.py` (in `scripts/dev/run checks`) fails when such a cell has no item in this file.
 
-Messages, cross-validation, the searches, tree counts, multiclass diagnostics, and the C interface of causal forests and the sampler additions are
-written on the branch `lang-parity`, which is not merged; the items below stay open until it is.
-
-The goal is parity: every language offers every function of R's, or says why not. The list below is the known gaps; the first five items
-make the list complete and keep it so.
-
-- [ ] **The rule**, in `bindings/CONTRACT.md` and AGENTS.md: every function that R's bartMachine exports has a counterpart in every language,
-      or a row in `bindings/LANGUAGES.md`'s "What only R has" with the reason and the version that will close it. A new R export comes with
-      its counterparts or with that row, in the same change.
-- [ ] **A parity manifest**, `bindings/parity.csv`: a row per export of R's NAMESPACE, a column per language, each cell the language's name for
-      the function or `missing` (with an R-only reason in a last column). It replaces the hand-kept "What only R has" and "Where the 13 differ"
-      lists of LANGUAGES.md, which are generated from it, and the name map there.
-- [ ] **A check** in `scripts/dev/run checks`: it fails when NAMESPACE exports a function the manifest lacks, when the manifest names a function
-      a language's package does not have (each package lists its public names: `__all__`, `export`, the module's exports, ...), and when a
-      `missing` cell has no row in the list below. Parity is then done when no cell says `missing`.
-- [ ] **Gaps of 2.3.0 not yet listed here**, found when the manifest is first filled: `check_assumption_homoskedasticity` and
-      `check_assumption_independence` (their engine functions need the C interface first), quiet mode (`bartMachine.verbose`), the list that
-      `summary()` returns, `tidy()` / `glance()` of plain models, and the ordinal models' gaps in R itself (no tuning, importance, partial
-      dependence or covariate tests for them).
-- [ ] **The gap list reorganised around the manifest**: once it exists, every item below names the `missing` cells it fills, items with no
-      cell left are moved to FINISHED.md, and parity is done when no cell of `bindings/parity.csv` says `missing`.
-
-- [ ] **R's messages during a fit and its warnings**, which the other languages don't print. Examples: "Now building bartMachine for
-      classification where "No" is considered the target level…" and "Missing data feature ON"; too few permutations for the chosen alpha;
-      extra columns ignored, and rows dropped for missing values. Make them shared text from the options, shown behind a verbose flag.
-- [ ] **Cross-validation that behaves the same everywhere**: C#, Java, PHP, Swift and Stata pick the best grid point, but Python, Julia,
-      JavaScript, MATLAB, Ruby, Rust, Go and Erlang only return the out-of-fold predictions. Every language should return R's `k_fold_cv`
-      error metrics (rmse, L1, L2, pseudo R^2, or the confusion matrix), and `bartMachineCV`'s best point and refit.
-- [ ] **Cross-validated hyperparameter search** (random, halving, Bayesian optimization) and **`var_selection_by_permute_cv`**: both
-      already in the engine.
-- [ ] **Smaller gaps found while writing the vignettes** (each vignette says where it leaves one out): inclusion counted by trees for a
-      fitted model (`count_splits(..., true)`) and the split probabilities of the sparse prior.
-- [ ] **What is left of the diagnostics and the nodes**: the multiclass model's convergence diagnostics (the leaves of every forest and the
-      class probabilities at the rows) and `regression_kludge` of `get_projection_weights` (a slope from R's `lm()`) are R only; Stata has
-      no command for the leaves shared by rows (`node_prediction_training_data_indices`) or for `dummify_data` (its own `xi` and `i.` make
-      indicators).
-- [ ] **Recipes for the other ten languages** in `skills/bartmachine/references/` (Python, Julia and JavaScript have them), each run by
-      `scripts/dev/run test-lang`.
-- [ ] **Stata's leftovers from the native package**: run `stata/tests/run_in_stata.py` in Stata 14 to 18, on Windows and on macOS (only
-      StataNow 19.5 on Linux was tried).
-- [ ] **The largest pieces: Bayesian causal forests, then the sampler additions** (the engine saves them, model file code 30: a linear part
-      and random intercepts, censored and ordinal responses, heteroskedastic BART). The vignettes leave their subsections out with a
-      sentence each. Stata does not offer recurrent events or the competing risks' cumulative incidence.
-
-- [ ] **The vignettes after the merge of `lang-parity`**: their text about what the packages lack goes out of date, the Pima text that calls `errors`
-      the misclassification rate needs new wording (or `loss = misclassification`), since the Brier score chooses by default, and calls without
-      `num_chains` print new numbers. One pass over `bindings/vignette/vignette.src.md` and a rerun of every language
-      (`changes/vignette-one-source.md`).
+- [ ] **Ordinal models in the other languages: cross-validation, importance, partial dependence, the covariate test and variable selection**: `k_fold_cv()`,
+      `bartMachineCV()`, `cov_importance_test()`, `pd_plot()`, `investigate_var_importance()` and `var_selection_by_permute()` take (ordinal) models in R and
+      are missing in every language. First their loops move from `R/bart_package_ordinal.R` into the engine (as `multiclass_cross_validate()` and
+      `multiclass_permuted_losses()` are), then into the C and C++ interfaces with reference numbers made by R, then into the 13 packages. The ranked
+      probability score (`loss_function = "RPS"`) is the default loss and the statistic of the test; `pd_plot()` gives every level's probability and the
+      latent mean.
+- [ ] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)`, which draws every tree of the posterior to PNG files, is in every
+      language missing. `extract_raw_node_data` has the numbers.
+- [ ] **The parity check on GitHub**: `scripts/check_parity.py` in `.github/workflows/cpp-checks.yaml` beside the other checks, with a trigger on the
+      language folders and `bindings/` (`scripts/test_checks.py`, which that workflow runs, includes it, but the workflow does not run when only a
+      language changes).
+- [ ] **The languages' vignettes with R's names**: the code and the numbers are renewed and merged (716852b). Open: `language-vignettes.yml` passes on them on GitHub.
 
 ### Smaller items
 
-- [ ] The power of the seven tests of `check_assumption_independence()` on weaker dependence (AR coefficient 0.2, intraclass correlation 0.05): the
-      designs of `calibration/independence/` are too strong to rank them.
-- [ ] A hook in `scripts/` that refreshes the graft index.
+- [ ] **Ordinal models in R, what is left**: `var_selection_by_permute_cv()` and `interaction_investigator()`; searches other than the grid in `bartMachineCV()`;
+      and ordinal models with a linear part or random intercepts in the functions that tune and test them.
 
 ### The MCP server without R or a clone of the repository
 
 The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python and JavaScript (`mcp/python`, `mcp/javascript`), so MCP clients
-can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents"):
+can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents").
+How to publish them, and what they still lack, is in `mcp_releases/mcp_r.md`, `mcp_python.md` and `mcp_javascript.md`.
 
-- [ ] **Publish the container image** `ghcr.io/kapelner/bartmachine-mcp` (no R and no clone, but Docker), after the GitHub release of 2.3.0: run the
-      `mcp-image` workflow by hand with `push = true` on the release tag (`gh workflow run mcp-image.yml --ref <tag> -f push=true`; its file must be
-      on `master` first), make the package public in its settings on GitHub (new packages start private), then run `mcp-publisher login github` and
-      `mcp-publisher publish` in `mcp/` (MCP registry). Until then the workflow only builds and smoke-tests the image.
-- [ ] **Publish the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`; built and tested, also by `release-mcp` on GitHub): do the
-      setup in that workflow's header, then push the tag `mcp-v0.2.0`. The Python one after `bartmachine` is on PyPI; the JavaScript one needs
-      nothing first. Then add the three packages to `mcp/server.json` and publish it (`mcp/README.md`, "Publishing"). Not tried yet: publishing, and
-      the extensions in Claude Desktop.
-- [ ] **Plots returned as images** by the MCP servers' tools.
+### Before starting 2.4.0: archive bartMachineJARs
 
-### Last: the R package moves to `R/`
+- [ ] Once 2.x is on CRAN and users have had time to convert their models, ask CRAN to archive bartMachineJARs. Its source is no
+      longer in this branch; it stays in the tag `v1.4.4`, for anyone pinned to 1.x.
 
-Not before the CRAN submission, which is far off (the user, 2026-12-22): the other work of 2.3.0 does not wait for it.
+## 2.4.0: new models that change the core assumption
+
+Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
+the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
+
+### First: the R package moves to `R/`
+
+After the CRAN release of 2.3.0 and before the other work of 2.4.0.
 
 Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
 `bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes
 `bartMachine_<version>.tar.gz`; its R code is then in `R/R/`).
-Done after all the 2.3.0 work in worktrees is merged, since it touches every path of the engine, and before the release.
+Done when no other work is open in worktrees, since it touches every path of the engine.
 
 - [ ] One commit that only moves the folder (`git mv bartMachine R`) and changes every reference: the CI workflows, `scripts/` (the toolbox,
       `copy_package.sh`, the hooks, the release and check scripts), `cmake/`, `cpp_tests/`, `bindings/` (`vendor.py`, the CMake files) and the
@@ -185,16 +149,6 @@ Done after all the 2.3.0 work in worktrees is merged, since it touches every pat
       and CI on the pushed branch.
 - [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
       subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
-
-### Before starting 2.4.0: archive bartMachineJARs
-
-- [ ] Once 2.x is on CRAN and users have had time to convert their models, ask CRAN to archive bartMachineJARs. Keep its repository
-      read-only for anyone pinned to 1.x.
-
-## 2.4.0: new models that change the core assumption
-
-Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
-the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
 
 ### Log-linear multinomial and count regression (Murray 2021)
 
@@ -227,6 +181,10 @@ left forest_fires under-covering (skewness, not variance), which argues for quan
 - [ ] Quantile BART: asymmetric-Laplace errors as a scale mixture of normals (a GIG draw of each record's weight), with an exact check of
       the latent-weight step.
 - [ ] DPMBART-style errors: a Dirichlet-process mixture giving each record a cluster mean and variance, with an exact check.
+
+### `response_transform` in the MCP servers
+
+- [ ] The three MCP servers offer `response_transform = "log"` in `fit_model`. R, the 13 languages, the model file and the skill have it (FINISHED.md, 2.3.0).
 
 ### Soft splits (bartisan-style), research project
 
@@ -370,7 +328,6 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 - [ ] Class labels in the model file of a binary classification model (multiclass files hold them since 2.3.0); until then every package lets
       the user set them after loading.
 - [ ] An MLJ interface for Julia: its model types must live in the package itself, not in an extension.
-
 
 ## Not planned
 

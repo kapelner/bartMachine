@@ -327,6 +327,7 @@ export function createWasmApi(module, io) {
     },
     k_fold_cv: (...args) => job(() => module.k_fold_cv(...args)),
     fit_cv: (...args) => chosen(job(() => module.fit_cv(...args)), CoreModel),
+    fit_extended_cv: (...args) => chosen(job(() => module.fit_extended_cv(...args)), CoreExtended),
     fit_multiclass_cv: (...args) => chosen(job(() => module.fit_multiclass_cv(...args)), CoreMulticlass),
     select_variables_cv: (...args) => job(() => module.select_variables_cv(...args)),
     fit_messages: (...args) => unwrap(module.fit_messages(...args)),

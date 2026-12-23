@@ -175,7 +175,7 @@ export function suite(name, bart, { threaded }) {
       assert.deepEqual([...(await bart.bartMachine(missing, Y, { ...SMALL, useMissingData: true, missingIndicators: true })).features], ["x1", "x2", "x3", "M_x2"]);
       const levels = { x: X.map((row) => row[0]), f: X.map((_, i) => `level ${i % 7}`) };
       assert.deepEqual([...(await bart.bartMachine(levels, Y, { ...SMALL, factorOrders: 3 })).features], ["x", "f_order_1", "f_order_2", "f_order_3"]);
-      assert.deepEqual(Object.keys(bart.defaultOptions()).sort(), [...Object.keys(changes), "useMissingData", "missingIndicators", "factorOrders", "keepLeafYAvg"].sort());
+      assert.deepEqual(Object.keys(bart.defaultOptions()).sort(), [...Object.keys(changes), "useMissingData", "missingIndicators", "factorOrders", "keepLeafYAvg", "responseTransform"].sort());
       // keepLeafYAvg keeps the averages of the leaves in memory only (for extractRawNodeData): the model's bytes are the same
       assert.ok(Buffer.from((await bart.bartMachine(X, Y, { ...SMALL, keepLeafYAvg: true })).toBytes()).equals(bytes));
     });

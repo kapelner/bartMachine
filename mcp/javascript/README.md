@@ -30,11 +30,11 @@ WebAssembly works on one thread. For large data or many refits, the Python serve
 ## Tools
 
 `fit_model`, `fit_causal`, `fit_survival`, `fit_recurrent`, `fit_hurdle`, `predict`, `hazard_ratio`, `summarize_model`, `variable_importance`,
-`variable_selection`, `importance_test`, `linearity_test`, `error_assumptions`, `convergence_diagnostics`, `partial_dependence`, `cross_validate`, `save_model`,
-`load_model`, `list_models`: [what each does](https://github.com/kapelner/bartMachine/tree/master/mcp#tools). Data are given inline or as the path
+`variable_selection`, `importance_test`, `linearity_test`, `error_assumptions`, `check_assumption_homoskedasticity`,
+`check_assumption_independence`, `convergence_diagnostics`, `partial_dependence`, `cross_validate`, `save_model`, `load_model`, `list_models`: [what each does](https://github.com/kapelner/bartMachine/tree/master/mcp#tools). Data are given inline or as the path
 of a CSV file. The server reads and writes the files that the assistant names, with your permissions.
 The tools that have a plot return it as an image too when asked to (`plot: true`).
 
 They are the tools of bartMachine's R server, on the same engine, and model files pass between the two. Only the R server
-(`Rscript -e "bartMachine::mcp_serve()"`) has `check_assumption_homoskedasticity`, `check_assumption_independence`, Bayesian causal forests, ordinal and
-censored regression, heteroskedastic noise, linear parts, random intercepts and RDS files; asked for one of these, this server says so.
+(`Rscript -e "bartMachine::mcp_serve()"`) tunes ordinal models, has `variable_importance`, `variable_selection` and `importance_test` for
+them, and reads and writes RDS files; asked for one of these, this server says so.

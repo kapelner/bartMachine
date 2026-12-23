@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
-	"math/big"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,25 +24,6 @@ func extendedTexts(t *testing.T) map[string]string {
 		texts[name] = strings.TrimRight(text, "\n")
 	}
 	return texts
-}
-
-// exactLog is the natural logarithm rounded correctly, as R's log() gives it here: math.Log can differ from it in the last bit, and then so does the model.
-func exactLog(x float64) float64 {
-	number := func(v float64) *big.Float { return new(big.Float).SetPrec(200).SetFloat64(v) }
-	twiceAtanh := func(z *big.Float) *big.Float { // 2 (z + z^3 / 3 + z^5 / 5 + ...)
-		sum, power, square := number(0), number(2), number(0).Mul(z, z)
-		power.Mul(power, z)
-		for k := 1.0; k < 400; k += 2 {
-			sum.Add(sum, number(0).Quo(power, number(k)))
-			power.Mul(power, square)
-		}
-		return sum
-	}
-	fraction, exponent := math.Frexp(x)
-	log := twiceAtanh(number(0).Quo(number(0).Sub(number(fraction), number(1)), number(0).Add(number(fraction), number(1))))
-	log.Add(log, number(0).Mul(number(float64(exponent)), twiceAtanh(number(0).Quo(number(1), number(3)))))
-	value, _ := log.Float64()
-	return value
 }
 
 var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs`)
@@ -95,12 +75,83 @@ func extendedReference(t *testing.T, name string) *studyReference {
 	return &studyReference{t: t, names: names, values: values, compared: map[string]bool{}}
 }
 
+// ofLog is a fit of log(y)
+func ofLog(fit func(o *Options) (*ExtendedModel, error)) func(o *Options) (*ExtendedModel, error) {
+	return func(o *Options) (*ExtendedModel, error) {
+		o.ResponseTransform = LogTransform
+		return fit(o)
+	}
+}
+
+func TestModelsOfLogYAreRs(t *testing.T) {
+	_, d := readColumns(t, "wrappers", "data.csv")
+	n := len(d["y"])
+	x, y, r := firstOf(t, d, n), floats(t, d["time"]), extendedReference(t, "of_log_cv")
+	fold := make([]int32, n)
+	for i := range fold {
+		fold[i] = int32(i % 3)
+	}
+	log := func(threads int) *Options {
+		o := smallExtended(threads)
+		o.ResponseTransform = LogTransform
+		return o
+	}
+	if DefaultOptions().ResponseTransform != NoTransform {
+		t.Error("log(y) is modelled by default")
+	}
+	for _, threads := range []int{1, 3} {
+		cv := must(KFoldCv(background, x, Values(y), log(threads), nil, Folds{FoldsVec: fold, KFolds: 3}))(t)
+		r.same("cv.y_hat", cv.Data...)
+		e := cv.RegressionErrors[0]
+		r.same("cv.L1_err", e.L1)
+		r.same("cv.L2_err", e.L2)
+		r.same("cv.rmse", e.RMSE)
+		r.same("cv.PseudoRsq", e.PseudoRsq)
+	}
+	grid := DefaultCVOptions()
+	grid.NumTreesCVs, grid.KCVs, grid.NuQCVs, grid.Folds = []int{5, 10}, []float64{2, 3}, [][2]float64{{3, 0.9}}, Folds{FoldsVec: fold, KFolds: 3}
+	tuned := must(BartMachineExtendedCV(background, x, Values(y), log(2), grid))(t)
+	var stats []float64
+	for _, name := range []string{"k", "nu", "q", "num_trees", "oos_error", "alpha"} {
+		stats = append(stats, tuned.CVStats.Values(name)...)
+	}
+	r.same("tuned.stats", stats...)
+	r.same("tuned.mean", must(tuned.Model.Predict(background, firstOf(t, d, 9), 0.95, false))(t).Values("mean")...)
+	if !tuned.Model.IsLogResponse() || !slices.Equal(tuned.Folds, fold) {
+		t.Error(tuned.Model.Kind(), tuned.Folds)
+	}
+	r.nothingIsLeft()
+
+	refused := func(part string, y Response, change func(e *ExtendedOptions)) {
+		t.Helper()
+		e := DefaultExtendedOptions()
+		change(e)
+		_, err := BartMachineExtended(background, x, y, log(1), e)
+		wantError(t, err, part)
+	}
+	withZero := slices.Clone(y)
+	withZero[0] = 0
+	refused("needs y > 0", Values(withZero), func(*ExtendedOptions) {})
+	refused("for regression", Classes(d["event"]), func(*ExtendedOptions) {})
+	refused("does not support censored", Values(y), func(e *ExtendedOptions) { e.Censored = make([]bool, n) })
+	_, err := BartMachine(background, x, Values(y), log(1))
+	wantError(t, err, "bart_machine_extended")
+	_, err = BartMachineCV(background, x, Values(y), log(1), grid)
+	wantError(t, err, "bart_machine_extended")
+	_, err = BartMachineExtendedCV(background, x, Values(y), smallExtended(1), grid)
+	wantError(t, err, "response_transform")
+	unknown := smallExtended(1)
+	unknown.ResponseTransform = 7
+	_, err = BartMachineExtended(background, x, Values(y), unknown, nil)
+	wantError(t, err, "response_transform")
+}
+
 func TestExtendedModelsAreRs(t *testing.T) {
 	_, d := readColumns(t, "wrappers", "data.csv")
 	n := len(d["y"])
 	x, y, texts := firstOf(t, d, n), floats(t, d["y"]), extendedTexts(t)
 	levels, labels := []string{"low", "mid", "high"}, make([]string, n)
-	logTime, censored, upper := floats(t, d["time"]), make([]bool, n), slices.Clone(y)
+	logTime, censored, upper := extendedReference(t, "censored_response").values["log_time"], make([]bool, n), slices.Clone(y)
 	for i := range n {
 		labels[i] = levels[2]
 		if y[i] <= 0.8 {
@@ -108,7 +159,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 		} else if y[i] <= 1.6 {
 			labels[i] = levels[1]
 		}
-		logTime[i], censored[i] = exactLog(logTime[i]), floats(t, d["event"][i:i+1])[0] == 0
+		censored[i] = floats(t, d["event"][i:i+1])[0] == 0
 		if i%3 == 0 {
 			upper[i] += 0.5
 		}
@@ -142,6 +193,10 @@ func TestExtendedModelsAreRs(t *testing.T) {
 		{"ordinal", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.LinearCovariates = x2 })},
 		{"ordinal_cloglog", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.OrdinalLink = CloglogLink })},
 		{"heteroskedastic", KindHeteroskedastic, nil, extended(Values(y), func(e *ExtendedOptions) { e.Heteroskedastic, e.NumVarianceTrees = true, 5 })},
+		{"of_log", KindLogResponse, nil, ofLog(extended(Values(floats(t, d["time"])), func(*ExtendedOptions) {}))},
+		{"of_log_mixed", KindLogResponse, nil, ofLog(extended(Values(floats(t, d["time"])), func(e *ExtendedOptions) {
+			e.LinearCovariates, e.RandomIntercepts, e.Heteroskedastic, e.NumVarianceTrees = x2, "g", true, 5
+		}))},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, file := extendedReference(t, c.name), referenceFile(t, "extended", c.name+".bart")
@@ -186,7 +241,8 @@ func TestExtendedModelsAreRs(t *testing.T) {
 					t.Error("there are draws that were not asked for")
 				}
 				sd, err := m.BartMachineGetSdPosterior(background, rows)
-				if c.name == "heteroskedastic" {
+				heteroskedastic := c.name == "heteroskedastic" || c.name == "of_log_mixed"
+				if heteroskedastic {
 					r.same("sd_draws", must(sd, err)(t).Data...)
 				} else {
 					wantError(t, err, "This model was not built with Heteroskedastic = true.")
@@ -219,8 +275,8 @@ func TestExtendedModelsAreRs(t *testing.T) {
 						}
 					}
 				}
-				if m.IsCensored() != (c.name == "censored" || c.name == "interval") || m.IsHeteroskedastic() != (c.name == "heteroskedastic") {
-					t.Error(m.IsCensored(), m.IsHeteroskedastic())
+				if m.IsCensored() != (c.name == "censored" || c.name == "interval") || m.IsHeteroskedastic() != heteroskedastic || m.IsLogResponse() != (c.kind == KindLogResponse) {
+					t.Error(m.IsCensored(), m.IsHeteroskedastic(), m.IsLogResponse())
 				}
 				if c.name == "censored" {
 					o := DefaultAFTOptions()
@@ -254,7 +310,11 @@ func TestExtendedModelsAreRs(t *testing.T) {
 			r.nothingIsLeft()
 			fitted, inSample := must(model.FitResults())(t).Values("in_sample_mean"), must(model.Predict(background, x, 0.95, false))(t).Values("mean")
 			for i := range inSample {
-				if math.Abs(fitted[i]-inSample[i]) > 1e-12*math.Abs(fitted[i]) {
+				if c.kind == KindLogResponse { // that of the fit is on the scale of log(y), and the mean of y is above exp() of it
+					if len(fitted) != n || inSample[i] <= math.Exp(fitted[i]) {
+						t.Error(i, fitted[i], inSample[i])
+					}
+				} else if math.Abs(fitted[i]-inSample[i]) > 1e-12*math.Abs(fitted[i]) {
 					t.Error(i, fitted[i], inSample[i])
 				}
 			}
@@ -362,7 +422,7 @@ func TestCausalForestsAreRs(t *testing.T) {
 	}
 	scores := floats(t, d["x1"])
 	for i := range scores {
-		scores[i] = 0.3 + 0.4*scores[i]
+		scores[i] = 0.3 + float64(0.4*scores[i]) // float64: no fused multiply-add (arm64), as in R
 	}
 	for name, given := range map[string][]float64{"bcf": nil, "bcf_given": scores} {
 		t.Run(name, func(t *testing.T) {
@@ -505,7 +565,7 @@ func TestMessagesOfTheOptionsOfAnExtendedFit(t *testing.T) {
 
 func TestNamesOfTheExtendedKinds(t *testing.T) {
 	for kind, name := range map[Kind]string{KindLinearPart: "linear_part", KindRandomIntercepts: "random_intercepts", KindOrdinal: "ordinal",
-		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored"} {
+		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored", KindLogResponse: "log_response"} {
 		if kind.String() != name {
 			t.Errorf("%d is %q, not %q", int(kind), kind, name)
 		}

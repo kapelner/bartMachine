@@ -422,7 +422,7 @@ public final class MulticlassModel implements SavedModel {
      */
     public MulticlassPartialDependence pdPlot(DataTable data, String j, double[] values, double confLevel, boolean plot, int numThreads) {
         Map<String, Matrix> averages = averages(data, j, values, numThreads);
-        return new MulticlassPartialDependence(values.clone(), averages, plot ? Plots.multiclassPartialDependence(values, averages, confLevel, j) : null);
+        return new MulticlassPartialDependence(values.clone(), averages, plot ? Plots.pdPlotMulticlass(values, averages, confLevel, j) : null);
     }
 
     /** By class, a row per value and a column per posterior draw. */

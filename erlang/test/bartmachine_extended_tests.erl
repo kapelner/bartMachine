@@ -71,10 +71,14 @@ fit(Name, More) ->
     {ok, M} = case Name of
         mixed -> bartmachine:bart_machine_extended(X, Y, With(#{linear_covariates => [x2], random_intercepts => g}));
         mixed_class -> bartmachine:bart_machine_extended(X, Event, With(#{random_intercepts => <<"g">>}));
-        censored -> bartmachine:bart_machine_extended(X, [math:log(T) || T <- Time], With(#{censored => [E =:= <<"0">> || E <- Event]}));
+        censored -> bartmachine:bart_machine_extended(X, maps:get(log_time, expected(censored_response)), With(#{censored => [E =:= <<"0">> || E <- Event]}));
         interval ->
             Upper = [case I rem 3 of 0 -> V + 0.5; _ -> V end || {I, V} <- lists:zip(lists:seq(0, length(Y) - 1), Y)],
             bartmachine:bart_machine_extended(X, Y, With(#{y_upper => Upper, linear_covariates => [x2]}));
+        of_log -> bartmachine:bart_machine(X, Time, With(#{response_transform => log}));
+        of_log_mixed ->
+            bartmachine:bart_machine_extended(X, Time, With(#{response_transform => log, linear_covariates => [x2], random_intercepts => g,
+                                                              heteroskedastic => true, num_variance_trees => 5}));
         ordinal -> bartmachine:bart_machine_ordinal(X, Level, [low, mid, high], With(#{linear_covariates => [x2]}));
         ordinal_cloglog -> bartmachine:bart_machine_ordinal(X, Level, [low, mid, high], With(#{ordinal_link => cloglog}));
         heteroskedastic -> bartmachine:bart_machine_extended(X, Y, With(#{heteroskedastic => true, num_variance_trees => 5}))
@@ -97,7 +101,7 @@ has({error, {invalid, Message}}, Part) -> ?assertNotEqual({Part, Message, nomatc
 
 extended_test_() ->
     [?T(extended(Name, Kind)) || {Name, Kind} <- [{mixed, random_intercepts}, {mixed_class, random_intercepts}, {censored, censored}, {interval, linear_part},
-                                                  {ordinal, ordinal}, {ordinal_cloglog, ordinal}, {heteroskedastic, heteroskedastic}]].
+                                                  {ordinal, ordinal}, {ordinal_cloglog, ordinal}, {heteroskedastic, heteroskedastic}, {of_log, log_response}, {of_log_mixed, log_response}]].
 
 extended(Name, Kind) ->
     Want = expected(Name),
@@ -122,15 +126,18 @@ extended(Name, Kind) ->
     {ok, #{in_sample_mean := InSample} = OfFit} = bartmachine:extended_fit_results(Fitted),
     {ok, #{mean := Mean} = Predicted} = bartmachine:predict(Fitted, X, #{}),
     Tolerance = case Want of #{beta := _} -> 1.0e-12; _ -> 0 end,
-    ?assertEqual([], [{A, B} || {A, B} <- lists:zip(InSample, Mean), abs(A - B) > Tolerance * abs(A)]),
+    %% the fitted values of a model of the logarithm are on its scale
+    Kind =:= log_response orelse ?assertEqual([], [{A, B} || {A, B} <- lists:zip(InSample, Mean), abs(A - B) > Tolerance * abs(A)]),
+    ?assertEqual(length(InSample), length(Mean)),
     Kind =:= ordinal andalso ?assertEqual(maps:get(class, OfFit), maps:get(class, Predicted)),
     ?assertEqual({ok, #{}}, bartmachine:extended_fit_results(Loaded)).
 
 check_extended(Name, Kind, State, M, Want, Known, New) ->
-    {ok, #{kind := Kind, num_samples := 100, labels := Labels, classification := Classification, censored := Censored, heteroskedastic := Heteroskedastic,
+    {ok, #{kind := Kind, num_samples := 100, labels := Labels, classification := Classification, censored := Censored, heteroskedastic := Heteroskedastic, log_response := OfLog,
            linear_covariates := Linear, random_intercepts := Group}} = bartmachine:extended_info(M),
     ?assertEqual(Kind, bartmachine:kind(M)),
-    ?assertEqual({lists:member(Name, [censored, interval]), Name =:= heteroskedastic, Name =:= mixed_class}, {Censored, Heteroskedastic, Classification}),
+    ?assertEqual(Kind =:= log_response, OfLog),
+    ?assertEqual({lists:member(Name, [censored, interval]), lists:member(Name, [heteroskedastic, of_log_mixed]), Name =:= mixed_class}, {Censored, Heteroskedastic, Classification}),
     {ok, R} = bartmachine:predict(M, New, #{keep_draws => true}),
     [begin
          ?assertEqual({Key, is_map_key(Key, Want)}, {Key, is_map_key(Key, R)}),
@@ -192,6 +199,35 @@ check_extended(Name, Kind, State, M, Want, Known, New) ->
     ?assertNotEqual(nomatch, string:find(Warning, "    extra\n")),
     {[], {ok, _}} = warned(fun() -> bartmachine:predict(M, Extra, #{}) end),
     {[], {ok, _}} = warned(fun() -> bartmachine:predict(M, Known, #{verbose => true}) end).
+
+%% models of the logarithm of the response: cross-validation, and what refuses them
+log_response_test_() ->
+    ?T(begin
+           #{x := X, time := Time, event := Event} = data(),
+           #{response_transform := none} = bartmachine:default_options(),
+           Want = expected(of_log_cv),
+           Folds = [1 + I rem 3 || I <- lists:seq(0, length(Time) - 1)],
+           O = fun(Threads) -> (options(Threads))#{response_transform => log} end,
+           [begin
+                {ok, Cv} = bartmachine:k_fold_cv(X, Time, (O(Threads))#{folds_vec => Folds}),
+                [same(Key, Want, maps:get(Name, Cv)) || {Key, Name} <- [{'cv.y_hat', predictions}, {'cv.L1_err', l1}, {'cv.L2_err', l2}, {'cv.rmse', rmse},
+                                                                       {'cv.PseudoRsq', pseudo_rsq}]]
+            end || Threads <- [1, 3]],
+           Tries = maps:remove(num_trees, (O(2))#{folds_vec => Folds, num_trees_cvs => [5, 10], k_cvs => [2, 3], nu_q_cvs => [{3, 0.9}]}),
+           {ok, #{model := Tuned, cv_stats := Stats}} = bartmachine:bart_machine_cv(X, Time, Tries),
+           same('tuned.stats', Want, lists:append([maps:get(Key, Stats) || Key <- [k, nu, q, num_trees, oos_error, alpha]])),
+           {ok, #{mean := Mean}} = bartmachine:predict(Tuned, [{Name, lists:sublist(Values, 9)} || {Name, Values} <- X], #{}),
+           same('tuned.mean', Want, Mean),
+           ?assertEqual(log_response, bartmachine:kind(Tuned)),
+           WithZero = [0 | tl(Time)],
+           has(bartmachine:bart_machine(X, WithZero, O(1)), "needs y > 0"),
+           has(bartmachine:k_fold_cv(X, WithZero, O(1)), "needs y > 0"),
+           has(bartmachine:bart_machine(X, Event, O(1)), "for regression"),
+           has(bartmachine:bart_machine_extended(X, Time, (O(1))#{censored => [E =:= <<"0">> || E <- Event]}), "does not support censored"),
+           has(bartmachine:cov_importance_test(X, Time, (O(1))#{num_permutations => 2}), "response_transform"),
+           has(bartmachine:replicates(X, Time, 1, O(1)), "response_transform"),
+           {error, {invalid, _}} = bartmachine:bart_machine(X, Time, (O(1))#{response_transform => sqrt})
+       end).
 
 refusals_test_() ->
     ?T(begin

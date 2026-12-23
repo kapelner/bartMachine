@@ -221,6 +221,13 @@ for name in ("predict, of", "bart_machine_causal, the", "get_projection_weights,
     if f"has no public {name}\n" not in result.stdout:
         failures += 1
         print(f"check_parity.py takes Stata's {name}:\n{result.stdout}{result.stderr}")
+# the MCP servers: programs outside the packages, of another name, in the folder of another language, or in none
+for names in ({"python": "bartmachine-mpc (mcp/python)", "javascript": "bartmachine-mpc (mcp/javascript)"}, {"python": "bartmachine-mcp (mcp/javascript)", "javascript": "bartmachine-mcp (mcp/python)"},
+              {"python": "bartmachine-mcp (mcp/pyhton)", "ruby": "bartmachine-mcp (mcp/ruby)"}):
+    result = parity({MANIFEST: with_cell("mcp_serve", None, None, **names)}, "--write")
+    if any(f"has no public {name}\n" not in result.stdout for name in names.values()):
+        failures += 1
+        print(f"check_parity.py takes an MCP server that is not there:\n{result.stdout}{result.stderr}")
 # a name of another kind of model than the row's
 others = {"python": "CausalModel.tidy", "julia": "tidy(::BartWrapperModel)", "erlang": "tidy(wrapper)", "java": "WrapperModel.tidy", "go": "WrapperModel.Tidy", "ruby": "Model#tidy"}
 for names in (others, {"julia": "tidy", "erlang": "tidy"}):

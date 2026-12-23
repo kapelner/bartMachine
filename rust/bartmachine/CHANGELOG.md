@@ -23,7 +23,7 @@ Added since the first draft:
   standard deviation of unequal noise.
 - Multiclass models: `MulticlassModel::pd_plot` (R's `pd_plot()`), `MulticlassModel::investigate_var_importance` (`investigate_var_importance()`; a
   `MulticlassImportance`) and `Options::cov_importance_test_multiclass` (`cov_importance_test()`, also on `Run`), with the figure of `pd_plot`,
-  `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `ExtendedModel::check_assumption_error_normality`.
+  `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `ExtendedModel::check_assumption_error_normality`.
 - R's checks of the assumptions about the noise: `Model::check_assumption_homoskedasticity`, `Model::check_assumption_independence` and
   `Model::check_assumption_error_normality`, with `HomoskedasticityOptions`, `IndependenceOptions` and `NormalityOptions`, which give `AssumptionChecks`.
   The first and the last draw R's plot (`AssumptionChecks::figure`) unless the option `plot` is false.
@@ -34,6 +34,9 @@ Added since the first draft:
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `num_variance_trees`, `ordinal_link`) give an `ExtendedModel` with `predict`,
   `predict_class`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival` (R's `bart_machine_aft_survival()`), `trees` (the trees as a `Model`), `fit_results`,
   `summary` (R's text), saving and loading.
+- The option `response_transform` (R's): `ResponseTransform::Log` makes `Options::bart_machine_extended` fit the logarithm of a response above 0 and predict on the scale
+  of the response; `Options::k_fold_cv` takes it too, and `Options::bart_machine_extended_cv` is `bart_machine_cv` for it. `ExtendedModel::is_log_response`
+  and `Kind::LogResponse`.
 - Bayesian causal forests (R's `bart_machine_bcf()`): `Options::bart_machine_bcf` with `BcfOptions` and given or estimated propensity scores, `Options::for_bcf` (the
   defaults of mu, which are not those of `Options::new`), and `BcfModel` with `summary_values`, `fit_results`, `bcf_effects`, `summary` (R's text).
 - `bart_machine_load` and `from_bytes` also read the files of these models: `AnyModel::Extended`, `AnyModel::Bcf` and six more of `Kind`.

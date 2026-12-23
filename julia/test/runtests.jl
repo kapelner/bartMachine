@@ -135,7 +135,7 @@ end
     buffer = zeros(UInt8, 1024)
     ccall(BartMachine.sym(:bart_options_default), Cvoid, (Ptr{UInt8}, Csize_t), buffer, length(buffer))
     @test reinterpret(Csize_t, buffer[1:sizeof(Csize_t)])[1] == sizeof(BartMachine.COptions)
-    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Ptr{Cvoid}) == sizeof(BartMachine.COptions)
+    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Int32) == sizeof(BartMachine.COptions)  # response_transform, the last, ends the struct
 end
 
 @testset "a model and what is in it" begin
@@ -183,7 +183,7 @@ end
     end
     @test Set(keys(default_options())) == Set([keys(SMALL)..., :alpha, :beta, :k, :q, :nu, :mh_prob_steps, :thin, :num_cuts, :dispersed_starts, :change_any_node,
         :sample_k, :sparse, :num_warm_start, :factor_orders, :s_sq_y, :sig_sq_est, :use_missing_data, :missing_indicators, :cov_prior_vec, :interaction_constraints,
-        :keep_leaf_y_avg])
+        :keep_leaf_y_avg, :response_transform])
     # keep_leaf_y_avg changes no draw, and the file never holds the averages
     @test default_options().keep_leaf_y_avg === false && bytes(bart_machine(X, Y; SMALL..., keep_leaf_y_avg = true)) == usual
     pairs = interaction_counts(bart_machine(X, Y; SMALL..., interaction_constraints = groups))
@@ -344,7 +344,8 @@ end
     gone = (:fit_cv, :fit_array, :fit_extended, :fit_ordinal, :fit_bcf, :fit_causal, :cross_validate, :permutation_test, :select_variables, :replicate_inclusion,
         :average_prediction, :posterior, :credible_intervals, :prediction_intervals, :partial_dependence, :plot_partial_dependence, :sigsqs, :split_counts,
         :inclusion_proportions, :node_table, :same_leaf, :projection_weights, :model_matrix, :build_info, :load_model, :summary_text, :model_summary, :predict_classes,
-        :plot_sigsqs, :plot_acceptance, :plot_tree_num_nodes, :plot_tree_depths)
+        :plot_sigsqs, :plot_acceptance, :plot_tree_num_nodes, :plot_tree_depths, :plot_var_importance, :plot_interactions, :plot_permutation_test,
+        :plot_variable_selection, :plot_residuals_qq, :plot_residuals, :plot_sigsq_histogram)
     @test !any(isdefined.(Ref(BartMachine), gone))
     @test all(name -> isdefined(BartMachine, name), names(BartMachine))
 end
@@ -458,13 +459,13 @@ end
 
     fitted = predict(model, data)
     residuals = Y .- fitted
-    add("qq", plot_residuals_qq(residuals))
-    add("residuals", plot_residuals(fitted, residuals))
-    add("residuals by response", plot_residuals(Y, residuals; against = :response))
+    add("qq", plot_check_assumption_error_normality(residuals))
+    add("residuals", plot_check_assumption_homoskedasticity(fitted, residuals))
+    add("residuals by response", plot_check_assumption_homoskedasticity(Y, residuals; against = :response))
     test = shapiro_wilk(residuals)
     @test 0.5 < test.w <= 1 && 0 <= test.p_value <= 1
     @test_throws ArgumentError shapiro_wilk([1.0, 2.0])
-    @test_throws ArgumentError plot_residuals(fitted, residuals[2:end])
+    @test_throws ArgumentError plot_check_assumption_homoskedasticity(fitted, residuals[2:end])
 
     diagnostics = plot_convergence_diagnostics(model)
     @test keys(diagnostics) == (:sigsqs, :mh_acceptance, :num_nodes, :tree_depths)
@@ -477,8 +478,8 @@ end
     @test occursin("no plot depths", message(() -> plot_convergence_diagnostics(model; plots = :depths)))
     of_classes = plot_convergence_diagnostics(bart_machine(data, LABELS; options...))
     @test of_classes.sigsqs === nothing && all(f -> f isa Figure, (of_classes.mh_acceptance, of_classes.num_nodes, of_classes.tree_depths))
-    add("histogram", plot_sigsq_histogram(model))
-    add("histogram of sigma", plot_sigsq_histogram(model; sigma = true, conf_level = 0.9))
+    add("histogram", plot_sigsqs_histogram(model))
+    add("histogram of sigma", plot_sigsqs_histogram(model; sigma = true, conf_level = 0.9))
     # the record of the sampler: 40 + 60 / 2 iterations of 2 chains
     @test (num_iterations(model), num_chains(model), num_burn_in(model)) == (70, 2, 40)
     record, kept = sigsq_record(model), get_sigsqs(model)
@@ -499,10 +500,10 @@ end
     inclusion = investigate_var_importance(data, Y; num_replicates = 3, options...)
     @test inclusion.features == ["x1", "x2"] && size(inclusion.shares) == (3, 2) && sum(inclusion.shares[2, :]) ≈ 1 && inclusion.mean[1] > inclusion.mean[2]
     @test investigate_var_importance(data, Y; num_replicates = 3, type = :trees, options...).shares != inclusion.shares
-    add("importance", plot_var_importance(inclusion))
+    add("importance", plot_investigate_var_importance(inclusion))
     pairs = interaction_investigator(data, Y; num_replicates = 3, options...)
     @test pairs.mean[1, 2] >= 0 && isnan(pairs.mean[2, 1])
-    add("interactions", plot_interactions(pairs))
+    add("interactions", plot_interaction_investigator(pairs))
 
     add("partial dependence", pd_plot(model, data, "x1", [0.1, 0.5, 0.9]).figure)
 
@@ -513,12 +514,12 @@ end
     add("rmse of rows held out", plot_rmse_by_num_trees(held_out))
     @test_throws ArgumentError rmse_by_num_trees(data, Y; options..., num_trees = Int[])
 
-    add("test", plot_permutation_test(cov_importance_test(data, Y; covariates = ["x1"], num_permutations = 19, options...); num_rows = N))
+    add("test", plot_cov_importance_test(cov_importance_test(data, Y; covariates = ["x1"], num_permutations = 19, options...); num_rows = N))
     selected = var_selection_by_permute(data, Y; options..., num_replicates = 2, num_permutations = 19, num_trees = 10)
     @test selected.features[selected.inclusion .> selected.local_cutoffs] == selected.local_names
     @test selected.features[selected.inclusion .> selected.global_max_cutoff] == selected.global_max
     @test selected.features[selected.inclusion .> selected.global_se_cutoffs] == selected.global_se
-    add("selection", plot_variable_selection(selected))
+    add("selection", plot_var_selection_by_permute(selected))
 
     @test length(figures) == 20
     for (name, figure) in figures

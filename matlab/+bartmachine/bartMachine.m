@@ -39,6 +39,8 @@ function model = bartMachine(X, y, varargin)
 %     'MissingIndicators'   with UseMissingData, also add a feature that says where each feature is missing
 %     'SSqY'                the estimate for the prior of sigma^2: 'mse' of a linear regression, or 'var', the variance of y
 %     'SigSqEst'            that estimate itself, on the scale of y
+%     'ResponseTransform'   'none' (the default), or 'log': a regression of log(y), y above 0, whose predictions, intervals and errors of kFoldCv are on the
+%                           scale of y. The model is a bartmachine.ExtendedModel. For bartMachine, bartMachineExtended, bartMachineCV and kFoldCv
 %     'Seed'                of the random numbers; without it every fit differs
 %     'CovPriorVec'         a weight per column of the data: how often it is proposed for a split
 %     'InteractionConstraints'  a cell of groups of columns (names or numbers) that may interact
@@ -64,6 +66,10 @@ elseif bartmachine.internal.isMulticlass(y, varargin)
     return
 end
 [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, struct('PrintTreeIllustrations', false));
+if isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')
+    model = bartmachine.bartMachineExtended(X, y, varargin{:});
+    return
+end
 if call.Verbose, bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y)); end
 model = bartmachine.BartModel(bartmachine.internal.bartmex('fit', columns, numbers, engine), classes);
 if call.PrintTreeIllustrations, bartmachine.internal.illustrate(model, call.Verbose); end

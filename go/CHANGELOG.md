@@ -15,7 +15,7 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
-- `Options.PrintTreeIllustrations`, for `BartMachine`, `BartMachineExtended`, `BartMachineOrdinal` and `BartMachineCV`: R's option of
+- `Options.PrintTreeIllustrations`, for `BartMachine`, `BartMachineExtended`, `BartMachineOrdinal`, `BartMachineCV` and `BartMachineExtendedCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
 - The functions have R's names in Go's style: `BartMachine`, `KFoldCv`, `VarSelectionByPermute`, `Model.CalcCredibleIntervals`, ..., and so have the
@@ -36,6 +36,8 @@ Added since the first draft:
   `RandomIntercepts`, `Censored` or `YUpper`, `Heteroskedastic`, `NumVarianceTrees`, `OrdinalLink`) give an `ExtendedModel` with `Predict`,
   `PredictClass`, `GetLinearPart`, `GetCutpoints`, `BartMachineAftSurvival` (R's `bart_machine_aft_survival()`), `Trees` (the trees as a `Model`), `FitResults`,
   `Summary` (R's text), saving and loading.
+- `Options.ResponseTransform` (R's `response_transform`): with `LogTransform`, `BartMachineExtended` fits a model of log(y), y > 0, that predicts on the scale of y
+  (`ExtendedModel.IsLogResponse`, `KindLogResponse`), `KFoldCv` gives errors on that scale, and `BartMachineExtendedCV` is `BartMachineCV` for such a model.
 - Bayesian causal forests (R's `bart_machine_bcf()`): `BartMachineBcf` with `BCFOptions` and given or estimated propensity scores, `DefaultBCFModelOptions` (the
   defaults of mu, which are not those of `DefaultOptions`), and `BCFModel` with `SummaryValues`, `FitResults`, `BcfEffects` (R's `bcf_effects()`), `Summary` (R's text).
 - `BartMachineLoad` and `UnmarshalAny` also read the files of these models; six more kinds (`KindLinearPart`, ..., `KindBCF`, `KindCensored`).

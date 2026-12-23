@@ -7,7 +7,8 @@ y_rt = exp(1 + 2 * X_rt$x1 + X_rt$x2 + rnorm(n_rt, 0, 0.5))
 new_rt = data.frame(x1 = c(0.1, 0.5, 0.9), x2 = 0.5, g = factor(c("a", "b", "a"), levels = c("a", "b")))
 args_rt = list(num_trees = 20, num_burn_in = 50, num_samples = 100, num_chains = 1, seed = 5, verbose = FALSE)
 fit_rt = function(y, ...) do.call(bartMachine, c(list(X_rt, y), args_rt, list(...)))
-of_log = fit_rt(log(y_rt)) # by hand
+log_y = bartMachine:::bart_log_response_cpp(y_rt) # the engine's log, which can differ from R's in the last bit
+of_log = fit_rt(log_y) # by hand
 logged = fit_rt(y_rt, response_transform = "log")
 
 test_that("the option is off by default and leaves no trace when off", {
@@ -21,7 +22,8 @@ test_that("the option is off by default and leaves no trace when off", {
 
 test_that("the model is that of log(y)", {
 	expect_identical(logged$response_transform, "log")
-	expect_identical(logged$y, log(y_rt))
+	expect_identical(logged$y, log_y)
+	expect_equal(log_y, log(y_rt), tolerance = 1e-14)
 	expect_identical(logged$y_hat_train, of_log$y_hat_train)
 	expect_identical(logged$residuals, of_log$residuals)
 	expect_identical(get_sigsqs(logged, verbose = FALSE), get_sigsqs(of_log, verbose = FALSE))
@@ -57,7 +59,7 @@ test_that("predictions do not depend on how many rows are held in memory", {
 
 test_that("a heteroskedastic model uses the variance of each row", {
 	het = fit_rt(y_rt, response_transform = "log", heteroskedastic = TRUE)
-	by_hand = fit_rt(log(y_rt), heteroskedastic = TRUE)
+	by_hand = fit_rt(log_y, heteroskedastic = TRUE)
 	f = bart_machine_get_posterior(by_hand, new_rt)$y_hat_posterior_samples
 	s = bart_machine_get_sd_posterior(by_hand, new_rt)$sd_posterior_samples
 	expect_equal(predict(het, new_rt), rowMeans(exp(f + s^2 / 2)), tolerance = 1e-10)
@@ -101,15 +103,13 @@ test_that("what it cannot do is an error that says so", {
 	expect_error(fit_rt(y_rt, response_transform = "log", censored = y_rt > 20), "does not support censored")
 	expect_error(fit_rt(y_rt, response_transform = "sqrt"), "response_transform")
 	expect_error(fit_rt(replace(y_rt, 1, NA), response_transform = "log"), "missing values")
-	expect_error(bart_machine_save(logged, tempfile()), "response_transform")
-	expect_error(bart_machine_export(logged, tempfile()), "response_transform")
 })
 
 test_that("transform_response() checks and transforms the response", {
 	transform = bartMachine:::transform_response
 	expect_identical(transform(c(-1, 0, 2), "none", NULL, NULL), c(-1, 0, 2))
-	expect_identical(transform(c(1, exp(2)), "log", NULL, NULL), c(0, 2))
-	expect_identical(transform(1 : 3, "log", NULL, NULL), log(1 : 3)) # integers
+	expect_equal(transform(c(1, exp(2)), "log", NULL, NULL), c(0, 2), tolerance = 1e-14)
+	expect_equal(transform(1 : 3, "log", NULL, NULL), log(1 : 3), tolerance = 1e-14) # integers
 	expect_identical(transform(c(1, NA), "log", NULL, NULL), c(0, NA)) # a missing value is reported later, as for any model
 	expect_error(transform(c(0, -1, 2), "log", NULL, NULL), "2 of the 3 values")
 	expect_error(transform(factor(1 : 2), "log", NULL, NULL), "must be numeric")
@@ -123,7 +123,7 @@ test_that("the scale of a model can be asked for and set aside", {
 	expect_false(bartMachine:::models_log_response(bartMachine:::on_modelled_scale(logged)))
 	expect_identical(predict(bartMachine:::on_modelled_scale(logged), new_rt), predict(of_log, new_rt))
 	expect_equal(bartMachine:::response_on_prediction_scale(logged), y_rt, tolerance = 1e-12)
-	expect_identical(bartMachine:::response_on_prediction_scale(of_log), log(y_rt))
+	expect_identical(bartMachine:::response_on_prediction_scale(of_log), log_y)
 })
 
 test_that("the mean of y is above its median, and predictions are nearer to the truth than exp() of those of log(y)", {
@@ -145,7 +145,7 @@ test_that("a linear part, random intercepts and missing data work with it", {
 	more = list(random_intercepts = "site", linear_covariates = "x2")
 	with_args = function(y, ...) do.call(bartMachine, c(list(X_group, y), args_rt, more, list(...)))
 	a = with_args(y_rt, response_transform = "log")
-	b = with_args(log(y_rt))
+	b = with_args(log_y)
 	post = bartMachine:::additions_posterior(b, bartMachine:::prepare_prediction_data(b, new_group))
 	expect_equal(predict(a, new_group), rowMeans(exp(post$draws + post$noise_variance / 2)), tolerance = 1e-10)
 	expect_equal(calc_prediction_intervals(a, new_group), exp(calc_prediction_intervals(b, new_group)), tolerance = 1e-12)
@@ -171,4 +171,28 @@ test_that("diagnostics and interpretation are those of the model of log(y)", {
 	same(function(m) pd(m)$bart_avg_predictions_by_quantile)
 	expect_identical(pd(logged)$plot$labels$y, "Partial Effect (log y)")
 	expect_identical(pd(of_log)$plot$labels$y, "Partial Effect")
+})
+
+test_that("a saved, loaded, exported or imported model predicts the same, with or without additions to the sampler", {
+	X_group = cbind(X_rt, site = factor(rep(1 : 10, length.out = n_rt)))
+	new_group = cbind(new_rt, site = factor(1 : 3, levels = 1 : 10))
+	models = list(list(logged, new_rt), list(fit_rt(y_rt, response_transform = "log", heteroskedastic = TRUE), new_rt),
+		list(do.call(bartMachine, c(list(X_group, y_rt, random_intercepts = "site", linear_covariates = "x2", response_transform = "log"), args_rt)), new_group))
+	for (m in models){
+		file = tempfile(fileext = ".bart")
+		bart_machine_save(m[[1]], file)
+		loaded = bart_machine_load(file)
+		rds = tempfile(fileext = ".rds")
+		bart_machine_export(m[[1]], rds)
+		for (other in list(loaded, bart_machine_import(rds))){
+			expect_identical(other$response_transform, "log")
+			expect_identical(is.null(other$additions), is.null(m[[1]]$additions))
+			expect_identical(predict(other, m[[2]]), predict(m[[1]], m[[2]]))
+			expect_identical(calc_credible_intervals(other, m[[2]]), calc_credible_intervals(m[[1]], m[[2]]))
+			expect_identical(calc_prediction_intervals(other, m[[2]]), calc_prediction_intervals(m[[1]], m[[2]]))
+		}
+		again = tempfile(fileext = ".bart")
+		bart_machine_save(loaded, again)
+		expect_identical(readBin(again, "raw", 1e7), readBin(file, "raw", 1e7))
+	}
 })

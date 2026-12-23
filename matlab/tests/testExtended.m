@@ -2,7 +2,7 @@ function tests = testExtended()
 %TESTEXTENDED The models with additions to the sampler and Bayesian causal forests against bindings/reference/extended (what R gives:
 %make_extended_reference.R): the same model files (of bcf the MD5 sum), numbers (isequaln) and texts, fitted and loaded. The arguments are those of
 %cpp_tests/test_extended.py.
-tests = {@mixed, @mixedClass, @censored, @interval, @ordinal, @ordinalCloglog, @heteroskedastic, @whatAModelHas, @extendedRefusals, @ordinalLevels, ...
+tests = {@mixed, @mixedClass, @censored, @interval, @ordinal, @ordinalCloglog, @heteroskedastic, @ofLog, @ofLogMixed, @modelsOfLog, @whatAModelHas, @extendedRefusals, @ordinalLevels, ...
          @causalForest, @causalForestWithScores, @causalForestRefusals, @everythingWasCompared};
 end
 
@@ -13,6 +13,8 @@ function interval(), extended('interval', 'linear_part'); end
 function ordinal(), extended('ordinal', 'ordinal'); end
 function ordinalCloglog(), extended('ordinal_cloglog', 'ordinal'); end
 function heteroskedastic(), extended('heteroskedastic', 'heteroskedastic'); end
+function ofLog(), extended('of_log', 'log_response'); end
+function ofLogMixed(), extended('of_log_mixed', 'log_response'); end
 function causalForest(), forest('bcf'); end
 function causalForestWithScores(), forest('bcf_given'); end
 
@@ -116,13 +118,17 @@ o = [options(threads), varargin];
 switch name
     case 'mixed', model = bartmachine.bartMachineExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:});
     case 'mixed_class', model = bartmachine.bartMachineExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:});
-    case 'censored', model = bartmachine.bartMachineExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:});
+    case 'censored', model = bartmachine.bartMachineExtended(d.X, numbersOf('censored_response').log_time, 'Censored', d.event == 0, o{:});
     case 'interval'
         upper = d.y;
         upper(1:3:end) = upper(1:3:end) + 0.5;
         model = bartmachine.bartMachineExtended(d.X, d.y, 'YUpper', upper, 'LinearCovariates', {'x2'}, o{:});
     case 'ordinal', model = bartmachine.bartMachineOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'LinearCovariates', {'x2'}, o{:});
     case 'ordinal_cloglog', model = bartmachine.bartMachineOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'OrdinalLink', 'cloglog', o{:});
+    case 'of_log', model = bartmachine.bartMachine(d.X, d.time, 'ResponseTransform', 'log', o{:});
+    case 'of_log_mixed'
+        model = bartmachine.bartMachineExtended(d.X, d.time, 'ResponseTransform', 'log', 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', ...
+                                                'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:});
     otherwise, model = bartmachine.bartMachineExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, o{:});
 end
 end
@@ -198,7 +204,8 @@ for s = 1:2
     else
         expectError(@() m.bartMachineGetSdPosterior(new), 'not built with', 'bartmachine:invalid');
     end
-    assert(m.Censored == any(strcmp(name, {'censored', 'interval'})) && m.Heteroskedastic == strcmp(name, 'heteroskedastic'));
+    assert(m.Censored == any(strcmp(name, {'censored', 'interval'})) && m.Heteroskedastic == any(strcmp(name, {'heteroskedastic', 'of_log_mixed'})));
+    assert(m.LogResponse == strncmp(name, 'of_log', 6));
     sameText([name '.' states{s}], m.summary());
     assert(strcmp(evalc('disp(m)'), m.summary()));
     trees = m.treeModel();
@@ -212,9 +219,42 @@ end
 % the engine standardizes the linear covariates and turns them back for the in-sample means, which rounds: then not to the last bit
 results = model.fitResults();
 inSample = model.predict(d.X);
-assert(max(abs(results.in_sample_mean - inSample.mean) ./ abs(results.in_sample_mean)) <= 1e-12 * isfield(want, 'beta'));
+% that of a model of log(y) is on the scale of log(y)
+assert(model.LogResponse || max(abs(results.in_sample_mean - inSample.mean) ./ abs(results.in_sample_mean)) <= 1e-12 * isfield(want, 'beta'));
 if model.Ordinal, assert(isequal(results.class, inSample.class)); end
 assert(isempty(fieldnames(loaded.fitResults())));
+end
+
+function modelsOfLog()
+d = data();
+o = options(2);
+name = 'of_log_cv';
+want = numbersOf(name);
+folds = 1 + mod((0:numel(d.time) - 1)', 3);
+cv = bartmachine.kFoldCv(d.X, d.time, [], 'KFolds', 3, 'FoldsVec', folds, 'ResponseTransform', 'log', o{:});
+same(name, want, 'cv_y_hat', cv.Predictions);
+for field = {'L1_err', 'L2_err', 'rmse', 'PseudoRsq'}, same(name, want, ['cv_' field{1}], cv.(field{1})); end
+[tuned, found] = bartmachine.bartMachineCV(d.X, d.time, 'NumTreesCvs', [5 10], 'KCvs', [2 3], 'NuQCvs', [3 0.9], 'KFolds', 3, 'FoldsVec', folds, ...
+                                           'ResponseTransform', 'log', o{3:end});
+stats = [];
+for field = {'k', 'nu', 'q', 'num_trees', 'oos_error', 'alpha'}, stats = [stats; reshape(found.CvStats.(field{1}), [], 1)]; end %#ok<AGROW>
+same(name, want, 'tuned_stats', stats);
+assert(isa(tuned, 'bartmachine.ExtendedModel') && tuned.LogResponse);
+r = tuned.predict(rowsOf(d.X, 1:9));
+same(name, want, 'tuned_mean', r.mean);
+
+plain = bartmachine.bartMachine(d.X, log(d.time), o{:});
+f = plain.bartMachineGetPosterior(d.X);
+byHand = mean(exp(f + repmat(reshape(plain.getSigsqs(), 1, []) / 2, size(f, 1), 1)), 2);
+r = fitted('of_log', 1).predict(d.X);
+assert(max(abs(r.mean ./ byHand - 1)) < 1e-10);
+assert(isa(bartmachine.bartMachine(d.X, d.time, 'ResponseTransform', 'none', o{:}), 'bartmachine.BartModel'));
+fit = @(y, varargin) bartmachine.bartMachine(d.X, y, o{:}, varargin{:});
+expectError(@() fit(d.time - min(d.time), 'ResponseTransform', 'log'), 'needs y > 0', 'bartmachine:invalid');
+expectError(@() fit(d.event, 'Classification', true, 'ResponseTransform', 'log'), 'for regression', 'bartmachine:invalid');
+expectError(@() fit(d.time, 'ResponseTransform', 'sqrt'), '"none" or "log"', 'bartmachine:invalid');
+expectError(@() bartmachine.bartMachineExtended(d.X, d.time, 'Censored', d.event == 0, 'ResponseTransform', 'log', o{:}), 'censored', 'bartmachine:invalid');
+expectError(@() bartmachine.covImportanceTest(d.X, d.time, 'NumPermutations', 2, 'ResponseTransform', 'log', o{:}), 'response_transform', 'bartmachine:invalid');
 end
 
 function whatAModelHas()
@@ -355,7 +395,7 @@ end
 function everythingWasCompared()
 % runs last: every line of the numbers of the reference was compared by the tests above
 want = {};
-for name = {'mixed', 'mixed_class', 'censored', 'interval', 'ordinal', 'ordinal_cloglog', 'heteroskedastic', 'bcf', 'bcf_given'}
+for name = {'mixed', 'mixed_class', 'censored', 'interval', 'ordinal', 'ordinal_cloglog', 'heteroskedastic', 'of_log', 'of_log_mixed', 'of_log_cv', 'bcf', 'bcf_given'}
     want = [want, cellfun(@(field) [name{1} '/' field], fieldnames(numbersOf(name{1}))', 'UniformOutput', false)]; %#ok<AGROW>
 end
 left = setdiff(want, compared());

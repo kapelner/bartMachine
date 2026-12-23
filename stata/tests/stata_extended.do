@@ -6,7 +6,8 @@ set linesize 255
 local options num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog threads(2)
 
 import delimited using "$BM_REPO/bindings/reference/wrappers/data.csv", clear
-generate logtime = ln(time)
+generate double logtime = .
+python: sfi.Data.store("logtime", None, h.reference_values("extended/censored_response.txt")["log_time"])
 generate byte cens = 1 - event
 generate upper = y + cond(mod(_n, 3) == 1, 0.5, 0)
 generate byte level = cond(y <= 0.8, 1, cond(y <= 1.6, 2, 3))
@@ -23,7 +24,9 @@ local interval y x1 x2 g, linear_covariates(x2) y_upper(upper)
 local ordinal level x1 x2 g, ordinal linear_covariates(x2)
 local ordinal_cloglog level x1 x2 g, ordinal ordinal_link(cloglog)
 local heteroskedastic y x1 x2 g, heteroskedastic num_variance_trees(5)
-foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic {
+local of_log time x1 x2 g, response_transform(log)
+local of_log_mixed time x1 x2 g, response_transform(log) linear_covariates(x2) random_intercepts(g) heteroskedastic num_variance_trees(5)
+foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic of_log of_log_mixed {
     use extended_data, clear
     log using "fit_`name'.txt", text replace name(said)
     bart_machine ``name'' `options'
@@ -39,7 +42,7 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
     * the ten rows of the reference: the first nine, and the first again, where g has random intercepts with a new level
     keep in 1/9
     expand 2 in 1
-    if inlist("`name'", "mixed", "mixed_class") {
+    if inlist("`name'", "mixed", "mixed_class", "of_log_mixed") {
         replace g = "d" in 10
     }
     predict m, mean
@@ -67,7 +70,7 @@ foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog hete
         predict sd_, sddraws
         python: h.equal_to_values(["sd_%d" % j for j in range(1, 101)], "extended/`name'.txt", "sd_draws")
     }
-    if inlist("`name'", "mixed", "interval", "ordinal") {
+    if inlist("`name'", "mixed", "interval", "ordinal", "of_log_mixed") {
         get_linear_part using linear, replace
         python: h.csv_equals("linear.csv", "beta_x2", "extended/`name'.txt", "beta")
     }
@@ -233,10 +236,10 @@ encode y, generate(class)
 bart_machine class x1 x2 g, classification multiclass_method(probit_independent) num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog
 investigate_var_importance
 assert colsof(r(importance)) == 4
-bartmachine_graph importance
+bartmachine_graph investigate_var_importance
 cov_importance_test g, num_permutations(7) nolog
 python: h.scalar_equals("r(p)", "checks/multiclass.txt", "test_g_probit_independent.p_value")
 python: h.scalar_equals("r(fit)", "checks/multiclass.txt", "test_g_probit_independent.fit")
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 pd_plot x1, values(0.1 0.5 0.9)
 assert rowsof(r(pd)) == 9 & colsof(r(pd)) == 5

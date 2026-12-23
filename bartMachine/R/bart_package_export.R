@@ -151,7 +151,9 @@ bart_machine_export = function(bart_machine, file){
 		return(invisible(export))
 	}
 	check_model(bart_machine, multiclass_ok = TRUE)
-	stop_if_response_transformed(bart_machine, "bart_machine_export()")
+	if (models_log_response(bart_machine)){
+		bart_machine = with_additions(bart_machine)
+	}
 	export = if (identical(bart_machine$pred_type, "multiclass")) export_list_multiclass(bart_machine) else export_list(bart_machine)
 	saveRDS(export, file, version = 3)
 	invisible(export)
@@ -271,7 +273,8 @@ export_list = function(bart_machine){
 		export$format_version = 2L
 		export$additions = list(
 			description = c(bart_machine$additions[intersect(c("ordinal", "ordinal_link", "heteroskedastic", "num_variance_trees", "linear", "group"), names(bart_machine$additions))],
-				list(censored = !is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored))),
+				list(censored = !is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored)),
+				if (models_log_response(bart_machine)) list(response_transform = "log")),
 			fit = bart_machine$fit$augmented
 		)
 		second = bart_machine$fit$second_forest
@@ -529,6 +532,17 @@ bart_machine_import = function(file){
 		}
 		bart_machine$additions = exported$additions$description
 		bart_machine$fit$augmented = exported$additions$fit
+		if (!is.null(bart_machine$additions$response_transform)){
+			if (!identical(bart_machine$additions$response_transform, "log")){
+				stop("The model has the response_transform \"", bart_machine$additions$response_transform, "\", which this version of bartMachine does not know.", call. = FALSE)
+			}
+			bart_machine$response_transform = "log"
+			bart_machine$additions$response_transform = NULL
+			if (censoring_only(bart_machine$additions)){ #no additions: it predicts from its trees and sigma^2 alone
+				bart_machine$additions = NULL
+				bart_machine$fit$augmented = NULL
+			}
+		}
 		second = exported$additions$second_trees
 		if (!is.null(second)){
 			leaf = second$nodes$split_attribute < 0L

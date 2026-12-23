@@ -92,6 +92,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 | `use_missing_data` | let the trees send missing values left or right; without it they are an error |
 | `missing_indicators` | with `use_missing_data`, also add a feature that says where each feature is missing |
 | `s_sq_y` | the estimate for the prior of sigma^2: `"mse"` of a linear regression, or `"var"`, the variance of y |
+| `response_transform` | `"none"`, or `"log"`: a regression of log(y), y above 0, whose predictions, intervals and errors of `k_fold_cv` are on the scale of y; for `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, and an error elsewhere |
 | `sig_sq_est` | that estimate itself, on the scale of y |
 | `seed` | of the random numbers; without it every fit differs |
 | `cov_prior_vec` | a weight per column of the data: how often it is proposed for a split |

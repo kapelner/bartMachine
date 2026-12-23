@@ -1,7 +1,8 @@
 //! `print_tree_illustrations`: the trees drawn to files in the working directory, which this program, with one test, changes
 
-use bartmachine::{CvOptions, ExtendedOptions, MulticlassOptions, Options, Response, Table, WrapperOptions};
+use bartmachine::{CvOptions, ExtendedOptions, MulticlassOptions, Options, Response, ResponseTransform, Table, WrapperOptions};
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::Path;
 
 fn names() -> Vec<String> {
@@ -38,13 +39,16 @@ fn trees_are_drawn_to_files() {
     let table = Table::new().numbers("x1", &x1).unwrap().numbers("x2", &x2).unwrap().factor("group", &group).unwrap();
     // the sizes of R's files
     let layouts = fs::read_to_string(reference.join("illustrations/layouts.txt")).unwrap();
-    let sizes: Vec<(usize, usize)> = layouts
-        .lines()
-        .filter_map(|line| line.strip_prefix("size\tsmall\t"))
-        .map(|line| line.split('\t').skip(1).map(|v| v.parse().unwrap()).collect::<Vec<usize>>())
-        .map(|v| (v[0], v[1]))
-        .collect();
-    assert_eq!(sizes.len(), 4);
+    let sizes_of = |model: &str| -> Vec<(usize, usize)> {
+        layouts
+            .lines()
+            .filter_map(|line| line.strip_prefix(&format!("size\t{model}\t")))
+            .map(|line| line.split('\t').skip(1).map(|v| v.parse().unwrap()).collect::<Vec<usize>>())
+            .map(|v| (v[0], v[1]))
+            .collect()
+    };
+    let (sizes, sizes_of_log) = (sizes_of("small"), sizes_of("small_log"));
+    assert_eq!((sizes.len(), sizes_of_log.len()), (4, 4));
 
     let folder = std::env::temp_dir().join(format!("bartmachine-illustrations-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
@@ -69,6 +73,27 @@ fn trees_are_drawn_to_files() {
     clear();
     let cv = CvOptions::new().num_trees_cvs([2]).k_cvs([2.0]).folds(bartmachine::Folds::KFolds(2));
     few.bart_machine_cv(&table, &y, &cv).unwrap();
+    assert_eq!(names(), two);
+    clear();
+
+    // with a response_transform, by bart_machine_extended() and by the cross-validation: once, as the progress of the drawing starts once
+    let lowest = y.iter().copied().fold(f64::INFINITY, f64::min);
+    let positive: Vec<f64> = y.iter().map(|v| v - lowest + 1.0).collect();
+    let log = options.clone().response_transform(ResponseTransform::Log).print_tree_illustrations(true);
+    log.bart_machine_extended(&table, &positive, &ExtendedOptions::new()).unwrap();
+    assert_eq!(names().len(), 4);
+    assert_eq!(names().iter().map(|f| size(f)).collect::<Vec<_>>(), sizes_of_log);
+    clear();
+    let mut halves = 0;
+    let few_of_log = few.clone().response_transform(ResponseTransform::Log);
+    few_of_log
+        .progress(|share| {
+            halves += usize::from(share == 0.5 && !names().is_empty()); // after the first of two files
+            ControlFlow::Continue(())
+        })
+        .bart_machine_extended_cv(&table, &positive, &cv)
+        .unwrap();
+    assert_eq!(halves, 1);
     assert_eq!(names(), two);
     clear();
 

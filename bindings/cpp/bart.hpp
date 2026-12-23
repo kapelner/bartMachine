@@ -38,6 +38,9 @@ struct FitOptions : Options {
   bool classification = false;  // the response is 1 for the class whose probability is predicted and 0 for the other
   bool use_missing_data = false, missing_indicators = false;
   std::vector<double> column_weights;  // cov_prior_vec, one per column of the table; a factor's columns share its weight
+  // R's response_transform = "log": a regression of log(y), y > 0, that predicts on the scale of y. For ExtendedModel::fit(), fit_extended_cv() and
+  // k_fold_cv(); everything else refuses it
+  bool log_response = false;
 };
 
 // Gets the share of the work that is done; returns whether to go on

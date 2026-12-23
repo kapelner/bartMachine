@@ -379,7 +379,7 @@ fmt.Println(Must(bartMachine.Summary()))
 bartMachine v2.3.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -395,7 +395,7 @@ p-val for zero-mean noise: 0.98717
 
 
 ```
-<!-- R: 633 -->
+<!-- R: 631 -->
 
 Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
 the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based,
@@ -404,9 +404,9 @@ above 1.01 suggest that the chains have not converged to the same distribution (
 of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
 relies on the normality of the noise, such as prediction intervals.
 
-Out-of-sample statistics show how much a model overfits. `KFoldCv` gives the out-of-fold predictions of $k$-fold cross-validation; R's
-`k_fold_cv` adds the errors, which `ErrorsOfRegression` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of
-the folds have one chain each, as in R:
+Out-of-sample statistics show how much a model overfits. `KFoldCv` gives the out-of-fold predictions of $k$-fold cross-validation; R's `k_fold_cv`
+adds the errors, which `ErrorsOfRegression` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of the folds
+have one chain each, as in R:
 
 <!-- helper -->
 ```go
@@ -426,7 +426,7 @@ L2_err 2.656846
 rmse 0.1288615
 PseudoRsq 0.9141678
 ```
-<!-- R: 685 -->
+<!-- R: 683 -->
 
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
 
@@ -444,10 +444,10 @@ In R's figure the error falls quickly up to about $m = 50$ and only slowly after
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `KFoldCv` takes the points of the
-grid; the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the first point. The models of the folds have one
-chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose draws are reweighted by the ratio of the
-priors of $\sigma^2$, as in R:
+default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `KFoldCv` takes the points of the grid; the
+rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the first point. The models of the folds have one chain, the
+final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose draws are reweighted by the ratio of the priors of
+$\sigma^2$, as in R:
 
 <!-- helper -->
 ```go
@@ -495,7 +495,7 @@ fmt.Printf("bartMachine CV win: k: %v nu, q: %v, %v m: %v\n", best.K, best.Nu, b
 ```text
 bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
-<!-- R: 771 -->
+<!-- R: 769 -->
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
 with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):
@@ -510,7 +510,7 @@ L2_err 2.38429
 rmse 0.122073
 PseudoRsq 0.922973
 ```
-<!-- R: 795 -->
+<!-- R: 793 -->
 
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
@@ -527,10 +527,11 @@ fmt.Printf("      0.5      0.95\n%s\n", RVector([]float64{lowest[0.5], lowest[0.
       0.5      0.95
 0.1362750 0.1283312
 ```
-<!-- R: 810 -->
+<!-- R: 808 -->
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
-`sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The package has the option `SampleK`, but not the searches.
+`sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The package has the option `SampleK`, and `BartMachineCV` has
+the searches.
 
 Predictions are made with `Predict`. For the first seven automobiles (`RVector` writes them as R does):
 
@@ -559,21 +560,22 @@ fmt.Println(RVector(Must(bartMachineCV.Model.Predict(ctx, firstSeven))))
 ```text
 9.487417 9.773217 9.801512 10.050428 9.673369 9.693852 9.908260
 ```
-<!-- R: 862 -->
+<!-- R: 860 -->
 
 ## Assumption checking
 
 BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
-Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
-`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics` (see *Convergence of the sampler* below). This section takes them
-in turn on the model of the automobile data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of
-BART: see *Is a linear model enough?*, in *Tests*.)
+Gibbs sampler that has converged. The package has a check for each assumption about the noise, with R's names: `CheckAssumptionErrorNormality`,
+`CheckAssumptionHomoskedasticity` and `CheckAssumptionIndependence`. For the sampler see *Convergence of the sampler* below. This section takes the
+three in turn on the model of the automobile data. (Whether a linear model would have been enough is a question about the linear model, not an
+assumption of BART: see *Is a linear model enough?*, in *Tests*.)
 
 ### Mean-zero and normal noise
 
-Whether the noise has mean zero is the $t$-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a
-plot of the residuals against the fitted values; the title of the first has the $p$ value of the Shapiro-Wilk test. The figures of the package are
-drawn by the engine, as those of R; here they are saved as PNG files beside this page (in `docs/vignette`):
+`CheckAssumptionErrorNormality` tests the residuals in two ways: the Shapiro-Wilk test of normality, and the $t$-test of a mean of zero, which is the
+one in the model's summary. Its result has the tests and, as `figure`, the normal QQ-plot of the residuals, which the engine draws. Here it is saved
+as a PNG file beside this page (in `docs/vignette`). The helper before the check prints the tests, with the digits that R prints; `NA` is a test
+without degrees of freedom.
 
 <!-- helper -->
 ```go
@@ -588,44 +590,257 @@ func SavePNG(name string, figure *bartmachine.Figure, err error, width, height i
 		panic(err)
 	}
 }
+
+// columnOfTests writes numbers as R prints a column of a data frame: with the same decimals for all, as many as one of them needs for 7 significant
+// digits, or all as powers of ten if that takes more than 10 decimals.
+func columnOfTests(values []float64) []string {
+	decimals := 0
+	for _, v := range values {
+		if v == 0 || math.IsNaN(v) {
+			continue
+		}
+		if digits := 6 - int(math.Floor(math.Log10(math.Abs(v)))); digits > 0 {
+			decimals = max(decimals, len(strings.TrimRight(strings.Split(strconv.FormatFloat(v, 'f', digits, 64), ".")[1], "0")))
+		}
+	}
+	var out []string
+	for _, v := range values {
+		if math.IsNaN(v) {
+			out = append(out, "NA")
+		} else if decimals > 10 {
+			out = append(out, strconv.FormatFloat(v, 'e', 6, 64))
+		} else {
+			out = append(out, strconv.FormatFloat(v, 'f', decimals, 64))
+		}
+	}
+	return out
+}
+
+// PrintTests prints the tests of a check, their numbers as R prints them.
+func PrintTests(checks *bartmachine.AssumptionChecks) {
+	var statistic, df, pValue []float64
+	for _, t := range checks.Tests {
+		statistic, df, pValue = append(statistic, t.Statistic), append(df, t.DF), append(pValue, t.PValue)
+	}
+	s, d, p := columnOfTests(statistic), columnOfTests(df), columnOfTests(pValue)
+	fmt.Printf("%16s %13s %3s %12s %4s\n", "test", "statistic", "df", "p_value", "n")
+	for i, t := range checks.Tests {
+		fmt.Printf("%16s %13s %3s %12s %4d\n", t.Test, s[i], d[i], p[i], t.N)
+	}
+}
 ```
 
 ```go
-fittedCV := Must(bartMachineCV.Model.Predict(ctx, x))
-residuals := make([]float64, len(y))
-for i := range y {
-	residuals[i] = y[i] - fittedCV[i]
-}
-figure, err := bartmachine.PlotResidualsQQ(residuals)
-SavePNG("residuals_qq.png", figure, err, 800, 600)
-figure, err = bartmachine.PlotResiduals(fittedCV, residuals, true)
-SavePNG("residuals.png", figure, err, 800, 600)
+normality := Must(bartMachineCV.Model.CheckAssumptionErrorNormality(nil))
+PrintTests(normality)
+SavePNG("residuals_qq.png", normality.Figure, nil, 800, 600)
 ```
+```text
+            test     statistic  df      p_value    n
+    shapiro_wilk    0.98316047  NA   0.04885482  160
+t_test_mean_zero   -0.02000836  NA   0.98406179  160
+```
+<!-- R: 891 -->
 
-![QQ-plot of the residuals](vignette/residuals_qq.png) ![Residuals against the fitted values](vignette/residuals.png)
+![Normal QQ-plot of the residuals](vignette/residuals_qq.png)
 
-The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.049$); the QQ-plot shows a mild departure, mostly in the lower tail. R's
-`check_assumption_error_normality` returns the Shapiro-Wilk test and the $t$-test of mean zero as a data frame. (Before 2.3.0, R's
-`check_bart_error_assumptions` drew both plots; it was removed in 2.3.0.)
+The mean of the residuals is not significantly different from zero, and the Shapiro-Wilk test just rejects normality at the 5% level; the QQ-plot
+shows a mild departure, mostly in the lower tail. Its dashed line passes through the quartiles, as that of R's `qqline` does.
 
 ### Constant variance
 
-The spread of the residuals should not change with the fitted values, and in the second plot it does not visibly. A plot shows a fan plainly, but not
-every kind of non-constant variance. R's `check_assumption_homoskedasticity` draws that plot and tests constant variance in three ways, each looking
-for a different kind: Koenker's studentized form of the Breusch-Pagan test (the least-squares regression of the squared residuals on the predictors),
-the special form of White's test (the same with the fitted values and their squares in place of the predictors), and a permutation test of a BART
-model of the squared residuals on the predictors, which sees variance that depends on the predictors in any way. On the automobile data none of them
-finds evidence against constant variance in R's vignette ($p = 0.071$, $0.56$ and $0.49$). The package does not have these tests yet.
+`CheckAssumptionHomoskedasticity` takes the training data, which a model does not keep, and tests in three ways whether the noise has the same
+variance everywhere. Its figure shows the residuals against the fitted values:
+
+```go
+constant := bartmachine.DefaultHomoskedasticityOptions()
+constant.Seed = bartmachine.Seed(1)
+variance := Must(bartMachineCV.Model.CheckAssumptionHomoskedasticity(ctx, x, constant))
+PrintTests(variance)
+SavePNG("residuals.png", variance.Figure, nil, 800, 600)
+```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    45.5803200  33   0.07127775  160
+           white     1.1537656   2   0.56164641  160
+            bart     0.2003305  NA   0.49019608  160
+```
+<!-- R: 951 -->
+
+![Residuals against the fitted values](vignette/residuals.png)
+
+`df` is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
+residuals should not change with the fitted values, and here it does not visibly. A plot shows a fan plainly, but not every kind of non-constant
+variance. The three tests each look for a different kind:
+
+- `breusch_pagan`, Koenker's (1981) studentized form of the Breusch-Pagan test: $nR^2$ of the least-squares regression of the squared residuals on the
+  predictors, which has a $\chi^2$ distribution with as many degrees of freedom as linearly independent predictors under constant variance. It sees
+  variance that changes linearly with the predictors, and is robust to non-normal noise.
+- `white`, the special form of White's (1980) test: the same with the fitted values and their squares in place of the predictors. It sees variance
+  that follows the mean, as a fan does.
+- `bart`, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-$R^2$, with the same model fitted to
+  permuted squared residuals, as the test of all covariates does (see *Does a variable matter?*). It sees variance that depends on the predictors in
+  any way, also on a predictor that is not in the mean, at the cost of `NumPermutations` short fits.
+
+On the automobile data none of them finds evidence against constant variance at the 5% level, in agreement with the plot.
+
+The tests use the model's in-sample residuals. Residuals of models of the other folds, `Residuals: "out_of_fold"`, seem the better choice, as those in
+the sample are shrunk toward zero, but a study of the error rates (`calibration/heteroskedasticity/` in the repository) showed the opposite: under
+constant variance the in-sample residuals keep the tests at their level, while the out-of-fold ones reject too often with few records. The models of
+the folds predict worse at the edges of the data, so that the variance of their residuals changes with the predictors even when the noise's does not.
+The same study, run in R on the same engine, measured how often each test finds four kinds of non-constant variance: Breusch-Pagan and White find
+variance that changes linearly or with the mean, and only the BART test finds a variance that depends on a predictor that is not in the mean.
+
+| Standard deviation of the noise | Rows | Breusch-Pagan | White | BART |
+|---|---|---|---|---|
+| constant (should be about 5%), in-sample residuals | 200 | 5.5% | 5.0% | 4.0% |
+| | 500 | 3.0% | 4.0% | 2.5% |
+| constant, out-of-fold residuals | 200 | 9.5% | 8.0% | 12.5% |
+| | 500 | 5.0% | 6.0% | 5.5% |
+| a fan, `0.05 + 2.5 * x1^2` | 200 | 100% | 99% | 90% |
+| | 500 | 100% | 100% | 100% |
+| linear in `x1`, `0.5 + x1` | 200 | 97% | 87% | 47% |
+| | 500 | 100% | 100% | 61% |
+| U-shaped in `x1`, `0.2 + 2 * abs(x1 - 0.5)` | 200 | 10% | 74% | 59% |
+| | 500 | 8% | 98% | 89% |
+| U-shaped in `x3`, which is not in the mean, `0.2 + 2 * abs(x3 - 0.5)` | 200 | 10% | 4% | 69% |
+| | 500 | 7% | 4% | 89% |
+
+These are the shares of rejections at the 5% level. The mean of these data is $5x_1 + 3x_2$ with $x_1, x_2, x_3$ uniform, the models have the default
+settings and one chain, and the BART test has 39 permutations. There were 200 data sets for each $n$ under constant variance, and 100 for each design
+and $n$ otherwise; the other designs have in-sample residuals.
+
+Choosing `Heteroskedastic: true` because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a moderate
+heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever prediction intervals
+matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the two models' intervals differ.
 
 ### Independence of the rows
 
 BART assumes that the noise of different rows is independent. That cannot be tested in general: it needs the structure along which rows could depend
-on each other, which only the user knows. R's `check_assumption_independence` takes three kinds: an order (the Ljung-Box test of the autocorrelation
-of the residuals and the Durbin-Watson statistic), groups (the intraclass correlation of the residuals) and coordinates (Moran's I on the nearest
-neighbours of each row), and for each also compares a BART model of the residuals on that structure with models of permuted residuals. The automobile
-data have no order, but cars of the same body style could share something that the predictors miss; with the body style as the groups, R's vignette
-finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores of students of 30 schools, on which both tests reject, and a random
-intercept for each school predicts much better. The package does not have these tests yet.
+on each other, which only the user knows. `CheckAssumptionIndependence` takes three kinds, each with a value per training row:
+
+- `Order`, a time or a sequence number: the Ljung-Box test of the autocorrelation of the residuals in that order (Ljung and Box 1978) and the
+  Durbin-Watson statistic (Durbin and Watson 1950);
+- `Groups`, rows that share something unmeasured: repeated measures of a person, the students of a school, a batch, a site, a family. The statistic is
+  the intraclass correlation of the residuals, whether residuals of one group are more alike than residuals of different groups. The groups are given
+  as text and sorted as text, so pad numbers with zeros ("01", "02", ..., "10"): R sorts numeric labels as numbers, and in another order the test with
+  a BART model can give other numbers;
+- `Coordinates`, rows near each other in space: Moran's I on the nearest neighbours of each row (Moran 1950).
+
+For each structure it also fits a BART model of the residuals on it (the time, the group, the coordinates) and compares it with the same model fitted
+to permuted residuals, which finds dependence of any shape: a drift in time, groups that differ, a smooth surface in space. The tests other than
+Ljung-Box are permutation tests, exact under independence, since the residuals are then exchangeable along any structure. In a study
+(`calibration/independence/` in the repository) all seven kept their level on independent noise, and found strong dependence of each kind in 94 to
+100% of the data sets. Weaker dependence is often missed, that within groups even with 500 records, so a test that does not reject does not rule it
+out.
+
+R's function also draws a plot for each structure: the autocorrelations by lag, the mean residual of each group with a 95% interval, or each residual
+against those of its neighbours. The package draws nothing here: `CheckAssumptionIndependence` gives the tests and the residuals.
+
+The automobile data have no order, but cars of the same body style could share something that the predictors miss:
+
+```go
+byBodyStyle := bartmachine.DefaultIndependenceOptions()
+byBodyStyle.Groups, byBodyStyle.Seed = automobile.Rows(complete).Column("body_style").Labels, bartmachine.Seed(1)
+PrintTests(Must(bartMachineCV.Model.CheckAssumptionIndependence(ctx, byBodyStyle)))
+```
+```text
+            test     statistic  df      p_value    n
+          groups  -0.000748279  NA        0.390  160
+     bart_groups   0.019265876  NA        0.575  160
+```
+<!-- R: 1084 -->
+
+There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
+for each school (drawn by R and read from the file that R wrote, as the other simulated data of this section). The schools are given only to the test:
+
+```go
+schools := ReadCSV(filepath.Join(data, "independence_groups.csv"))
+xStudents, scores := schools.Without("school", "score").Table(), schools.Column("score").Numbers
+students := Must(bartmachine.BartMachine(ctx, xStudents, bartmachine.Values(scores), options(7, 1)))
+bySchool := bartmachine.DefaultIndependenceOptions()
+bySchool.Groups, bySchool.Seed = schools.Column("school").Labels, bartmachine.Seed(7)
+PrintTests(Must(students.CheckAssumptionIndependence(ctx, bySchool)))
+```
+```text
+            test     statistic  df      p_value    n
+          groups     0.7593042  NA        0.005  300
+     bart_groups     0.7672892  NA        0.025  300
+```
+<!-- R: 1098 -->
+
+Both tests reject, each with the smallest $p$ value its permutations allow. The remedy is a random intercept for each school (`RandomIntercepts`),
+which needs the school as a column of the training data. On every fifth student, held out, it predicts much better:
+
+```go
+var heldIn, heldOut []int
+for i := range schools.NumRows() {
+	if i%5 == 4 {
+		heldOut = append(heldOut, i)
+	} else {
+		heldIn = append(heldIn, i)
+	}
+}
+training, newStudents := schools.Rows(heldIn), schools.Rows(heldOut)
+trainingScores, newScores := bartmachine.Values(training.Column("score").Numbers), newStudents.Column("score").Numbers
+plainS := Must(bartmachine.BartMachine(ctx, training.Without("school", "score").Table(), trainingScores, options(7, 1)))
+perSchool := bartmachine.DefaultExtendedOptions()
+perSchool.RandomIntercepts = "school"
+interceptS := Must(bartmachine.BartMachineExtended(ctx, training.Without("score").Table(), trainingScores, options(7, 1), perSchool))
+plainMean := Must(plainS.Predict(ctx, newStudents.Without("school", "score").Table()))
+interceptMean := Must(interceptS.Predict(ctx, newStudents.Without("score").Table(), 0.95, false)).Values("mean")
+fmt.Printf("out-of-sample RMSE: plain %.3f, random intercepts %.3f\n", Must(bartmachine.ErrorsOfRegression(newScores, plainMean)).RMSE,
+	Must(bartmachine.ErrorsOfRegression(newScores, interceptMean)).RMSE)
+```
+```text
+out-of-sample RMSE: plain 2.616, random intercepts 1.234
+```
+<!-- R: 1120 -->
+
+The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
+
+```go
+readings := ReadCSV(filepath.Join(data, "independence_order.csv"))
+ozone := bartmachine.Values(readings.Column("ozone").Numbers)
+dayModel := Must(bartmachine.BartMachine(ctx, readings.Without("ozone").Table(), ozone, options(8, 1)))
+byDay := bartmachine.DefaultIndependenceOptions()
+byDay.Seed = bartmachine.Seed(8)
+for day := range readings.NumRows() {
+	byDay.Order = append(byDay.Order, float64(day+1))
+}
+PrintTests(Must(dayModel.CheckAssumptionIndependence(ctx, byDay)))
+```
+```text
+            test     statistic  df      p_value    n
+       ljung_box   101.7917255  10 2.385169e-17  200
+   durbin_watson     1.0913357  NA 5.000000e-03  200
+      bart_order     0.4101098  NA 2.500000e-02  200
+```
+<!-- R: 1141 -->
+
+And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:
+
+```go
+landPlots := ReadCSV(filepath.Join(data, "independence_coordinates.csv"))
+xLand, yields := landPlots.Without("east", "north", "yield").Table(), bartmachine.Values(landPlots.Column("yield").Numbers)
+land := Must(bartmachine.BartMachine(ctx, xLand, yields, options(8, 1)))
+byPlace := bartmachine.DefaultIndependenceOptions()
+byPlace.Seed = bartmachine.Seed(8)
+byPlace.Coordinates = &bartmachine.Matrix[float64]{Rows: landPlots.NumRows(), Cols: 2, // column by column
+	Data: slices.Concat(landPlots.Column("east").Numbers, landPlots.Column("north").Numbers)}
+PrintTests(Must(land.CheckAssumptionIndependence(ctx, byPlace)))
+```
+```text
+            test     statistic  df      p_value    n
+        morans_i     0.3904200  NA        0.005  200
+bart_coordinates     0.5680455  NA        0.025  200
+```
+<!-- R: 1156 -->
+
+Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and
+the residuals rise with those of their neighbours. For an order or coordinates, adding the time or the coordinates as predictors lets the model follow
+a drift or a surface; bartMachine has no model of autocorrelated noise.
+
 
 ## Convergence of the sampler
 
@@ -670,12 +885,12 @@ fmt.Printf("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n", c.RHat, c.ESSBul
 ```text
 sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
-<!-- R: 1146 -->
+<!-- R: 1286 -->
 
-`BartMachineConvergenceDiagnostics`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each iteration
-and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep), and for each
-quantity the largest Geweke $|z|$ over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the mean of its
-last 50%, and so works even with a single chain. Its text is R's `print()` of them:
+`BartMachineConvergenceDiagnostics`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in
+each iteration and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep),
+and for each quantity the largest Geweke $|z|$ over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with
+the mean of its last 50%, and so works even with a single chain. Its text is R's `print()` of them:
 
 ```go
 diagnosticsFr := Must(bartMachineFr.BartMachineConvergenceDiagnostics(ctx, xFr, nil))
@@ -693,7 +908,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
 WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
 ```
-<!-- R: 1146 -->
+<!-- R: 1286 -->
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
 above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
@@ -718,7 +933,7 @@ fmt.Printf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f\n", c.RHat, c.ESSBulk
 ```text
 sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
 ```
-<!-- R: 1260 -->
+<!-- R: 1400 -->
 
 The first two rows of its `BartMachineConvergenceDiagnostics`, as R's vignette shows them:
 
@@ -735,7 +950,7 @@ for i := range 2 {
 1 1.17 16.20 68.51
 2 1.05 63.85 596.95
 ```
-<!-- R: 1260 -->
+<!-- R: 1400 -->
 
 The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
 1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
@@ -798,7 +1013,7 @@ fmt.Println(Ends(Must(bartMachineCV.Model.CalcCredibleIntervals(ctx, row100, 0.9
 ```text
 8.75 8.99
 ```
-<!-- R: 1310 -->
+<!-- R: 1450 -->
 
 ```go
 fmt.Println(Ends(Must(bartMachineCV.Model.CalcPredictionIntervals(ctx, row100, 0.95, 0)), 2))
@@ -806,10 +1021,10 @@ fmt.Println(Ends(Must(bartMachineCV.Model.CalcPredictionIntervals(ctx, row100, 0
 ```text
 8.66 9.07
 ```
-<!-- R: 1318 -->
+<!-- R: 1458 -->
 
-The prediction interval is wider, as it has the noise too. `BartMachineGetPosterior` returns the draws themselves, a row per row of the data and a column per draw,
-from which any posterior summary can be computed.
+The prediction interval is wider, as it has the noise too. `BartMachineGetPosterior` returns the draws themselves, a row per row of the data and a
+column per draw, from which any posterior summary can be computed.
 
 How often do the intervals contain their target? When $f$ is known this can be checked: a credible interval should be compared with the true
 $f(\mathbf{x})$, a prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and
@@ -833,7 +1048,7 @@ fmt.Println(covered(ci, fTest))
 ```text
 0.9733
 ```
-<!-- R: 1356 -->
+<!-- R: 1496 -->
 
 ```go
 pred := Must(bartMachineFr.CalcPredictionIntervals(ctx, xTest, 0.95, 0))
@@ -842,7 +1057,7 @@ fmt.Println(covered(pred, yTest))
 ```text
 0.9705
 ```
-<!-- R: 1363 -->
+<!-- R: 1503 -->
 
 The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
 response for 97.05%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$; a blue dot is a value inside its
@@ -850,7 +1065,7 @@ interval, a red cross one outside:
 
 ```go
 yHatTest := Must(bartMachineFr.Predict(ctx, xTest))
-figure, err = bartmachine.PlotYVsYhat(fTest[:500], yHatTest[:500], ci[:500], bartmachine.CredibleIntervals, 0.95, false)
+figure, err := bartmachine.PlotYVsYhat(fTest[:500], yHatTest[:500], ci[:500], bartmachine.CredibleIntervals, 0.95, false)
 SavePNG("y_vs_yhat_credible.png", figure, err, 800, 600)
 figure, err = bartmachine.PlotYVsYhat(yTest[:500], yHatTest[:500], pred[:500], bartmachine.PredictionIntervals, 0.95, false)
 SavePNG("y_vs_yhat_prediction.png", figure, err, 800, 600)
@@ -873,8 +1088,8 @@ depend on them.
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
-trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot` draws the averages with
-95% confidence intervals:
+trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot` draws the averages
+with 95% confidence intervals:
 
 ```go
 twentyTrees := func(o *bartmachine.Options) { cvSettings(o); o.NumTrees = 20 }
@@ -905,7 +1120,7 @@ fmt.Println(strings.Join(shares, " "))
 horsepower curb_weight width city_mpg length
 0.089 0.089 0.074 0.067 0.061
 ```
-<!-- R: 1490 -->
+<!-- R: 1630 -->
 
 `GetVarCountsOverChain` gives the number of splits on each feature in each posterior draw, and `GetVarPropsOverChain` their shares.
 
@@ -942,7 +1157,7 @@ p_val =  0.5247525
 p_val =  0.02970297
 p_val =  0.00990099
 ```
-<!-- R: 1600 -->
+<!-- R: 1740 -->
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.52$) has a significant effect at
 the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
@@ -967,8 +1182,7 @@ SavePNG("cov_test_omnibus.png", figure, err, 800, 600)
 ![All covariates](vignette/cov_test_omnibus.png)
 
 R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more (the sequential $p$ value of Besag and Clifford
-1991); without an effect this saves most of the time. So can `CovImportanceTest`. The tests above build all the null models, as R's vignette
-does.
+1991); without an effect this saves most of the time. So can `CovImportanceTest`. The tests above build all the null models, as R's vignette does.
 
 ### Is a linear model enough?
 
@@ -983,7 +1197,7 @@ fmt.Println("p_val = ", R7(linearity.PValue))
 ```text
 p_val =  0.00990099
 ```
-<!-- R: 1676 -->
+<!-- R: 1816 -->
 
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
 value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
@@ -1063,7 +1277,7 @@ bartMachine v2.3.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -1079,7 +1293,7 @@ p-val for zero-mean noise: 0.94426
 
 
 ```
-<!-- R: 1794 -->
+<!-- R: 1934 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
 value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -1110,7 +1324,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 ```text
 8.62 8.9
 ```
-<!-- R: 1859 -->
+<!-- R: 1999 -->
 
 ```go
 for j := range xStar {
@@ -1123,7 +1337,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 ```text
 8.61 9.31
 ```
-<!-- R: 1867 -->
+<!-- R: 2007 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -1175,7 +1389,8 @@ implementation (the same procedure run with the models of the R package dbarts f
 which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
+cross-validation, and here it chooses the local rule. The package has it as `VarSelectionByPermuteCv`, with R's results; it repeats the selection in
+every fold, so this page does not run it.
 
 # Priors and interactions
 
@@ -1222,7 +1437,7 @@ fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 1.570589
 1.247462
 ```
-<!-- R: 2053 2062 -->
+<!-- R: 2193 2202 -->
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
 informed prior improves the predictions substantially. Which predictors matter is often unknown; with `Sparse` the weights are parameters with the
@@ -1237,7 +1452,7 @@ fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 ```text
 1.230399
 ```
-<!-- R: 2080 -->
+<!-- R: 2220 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
 and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the package does not return them. By default the weights of the
@@ -1286,7 +1501,7 @@ fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 1.218388
 1.181743
 ```
-<!-- R: 2202 2213 -->
+<!-- R: 2342 2353 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -1312,7 +1527,7 @@ fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest))
 42.26121
 36.35189
 ```
-<!-- R: 2239 2255 -->
+<!-- R: 2379 2395 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -1321,7 +1536,8 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 
 Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
 noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
-of R's vignette). The package does not wrap them yet, so they are left out here; several models can be averaged, as R's last subsection here does.
+of R's vignette). The package has them too: `BartMachineExtended` gives models with these additions, with R's numbers. Their examples are in R's
+vignette; here several models are averaged, as in R's last subsection.
 
 ## Averaging several models
 
@@ -1338,7 +1554,7 @@ fmt.Println(R7(RMSE(yHatArr, yTest)))
 ```text
 1.187795
 ```
-<!-- R: 2555 -->
+<!-- R: 2747 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
@@ -1348,9 +1564,9 @@ This section saves a model and reads it back, also in another language, and gets
 
 ## Model persistence across sessions and languages
 
-A model is written to a file (`BartMachineSave`), or turned into bytes (`MarshalBinary`), in the engine's own format, which the packages for every language read
-alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not in the file,
-nor the names of the two classes of a classification model (give them with `SetClasses` after loading).
+A model is written to a file (`BartMachineSave`), or turned into bytes (`MarshalBinary`), in the engine's own format, which the packages for every
+language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not
+in the file, nor the names of the two classes of a classification model (give them with `SetClasses` after loading).
 
 ```go
 bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4)))
@@ -1366,7 +1582,7 @@ fmt.Println(slices.Equal(Must(Must(bartmachine.BartMachineLoad(demo)).(*bartmach
 1.29143
 true
 ```
-<!-- R: 2670 -->
+<!-- R: 2862 -->
 
 In a new program:
 
@@ -1378,9 +1594,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 ```text
 11.793451 22.800002 17.371068 4.943553
 ```
-<!-- R: 2593 -->
-
-
+<!-- R: 2785 -->
 
 The functions that need the training data, such as `KFoldCv` and `CovImportanceTest`, take it as an argument, so they work with a model that was
 loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the
@@ -1405,8 +1619,8 @@ true
 ```
 
 The seed also decides every random step of the functions that use it: the folds of `KFoldCv`, the permutations of `CovImportanceTest` and
-`VarSelectionByPermute`, and the models of `InvestigateVarImportance` and `InteractionInvestigator`. Calling one of them twice gives the same result; to see
-how much a result varies, use another seed. Without a seed, models differ from run to run.
+`VarSelectionByPermute`, and the models of `InvestigateVarImportance` and `InteractionInvestigator`. Calling one of them twice gives the same result;
+to see how much a result varies, use another seed. Without a seed, models differ from run to run.
 
 # Features for classification
 
@@ -1492,7 +1706,7 @@ fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 ```text
 bartMachine CV win: k: 2 m: 200
 ```
-<!-- R: 2754 -->
+<!-- R: 2998 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
 training data, with the error rates of the rows and of the columns. `ConfusionMatrix` makes the same table of other predictions (the out-of-fold ones
@@ -1531,7 +1745,7 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.6 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
@@ -1544,7 +1758,7 @@ use errors        0.154         0.165        0.157
 
 
 ```
-<!-- R: 2817 -->
+<!-- R: 3009 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
@@ -1559,7 +1773,7 @@ for _, g := range order {
 2 200 0.1577
 2 50 0.1580
 ```
-<!-- R: 2844 -->
+<!-- R: 3036 -->
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
 
@@ -1577,7 +1791,7 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
@@ -1590,7 +1804,7 @@ use errors        0.064         0.326        0.178
 
 
 ```
-<!-- R: 2884 -->
+<!-- R: 3076 -->
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
@@ -1610,7 +1824,7 @@ use errors         0.199          0.302          0.226
 brier_score 0.148596
 log_loss 0.4595751
 ```
-<!-- R: 2914 2924 -->
+<!-- R: 3106 3116 -->
 
 Probabilities of "No" and class labels:
 
@@ -1625,7 +1839,7 @@ fmt.Println(strings.Join(probabilitiesOfNo, " "))
 ```text
 0.363 0.902
 ```
-<!-- R: 2945 -->
+<!-- R: 3137 -->
 
 ```go
 fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
@@ -1646,7 +1860,7 @@ SavePNG("cov_test_age.png", figure, err, 800, 600)
 ```text
 p_val =  0.07920792
 ```
-<!-- R: 2974 -->
+<!-- R: 3166 -->
 
 ![The test of age](vignette/cov_test_age.png)
 
@@ -1670,7 +1884,7 @@ fmt.Println(Ends(Must(model.CalcCredibleIntervals(ctx, firstTwo, 0.95)), 3))
 0.106 0.697
 0.698 0.990
 ```
-<!-- R: 3022 -->
+<!-- R: 3214 -->
 
 `BartMachineGetPosterior` returns the draws of the probabilities.
 
@@ -1682,7 +1896,7 @@ classification (`BartMachineMulticlass`, `BartMachineClasses`), but this example
 ## Ordinal responses
 
 R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
-are drawn with the trees. The package does not wrap it yet, so it is left out.
+are drawn with the trees. The package fits it by `BartMachineOrdinal`; for the example see R's vignette.
 
 # Models built on the fits
 
@@ -1758,7 +1972,7 @@ overlap rule "sd" flags 11 units
       ATT     1.303    0.1133     1.080     1.522       263
       ATC     1.265    0.1114     1.050     1.477       237
 ```
-<!-- R: 3253 -->
+<!-- R: 3439 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
@@ -1773,7 +1987,7 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
       ATT  1.302571 0.1133435  1.079901  1.521823       263
       ATC  1.265386 0.1114281  1.050448  1.477195       237
 ```
-<!-- R: 3286 -->
+<!-- R: 3472 -->
 
 `PredictCausal` gives the individual effects at new rows, and `FitResults` those at the training rows (`cate_mean`, `cate_lower`, ...).
 
@@ -1785,7 +1999,7 @@ its factual prediction. Units are flagged by the rules of Hill and Su (2013), as
 
 R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
 part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
-package does not wrap it yet, so it is left out.
+package fits it by `BartMachineBcf`, with R's draws; for the example see R's vignette.
 
 ## Survival times
 
@@ -1858,7 +2072,7 @@ for i := range 2 {
 [1,] 0.937 0.880 0.824 0.771 0.722 0.677
 [2,] 0.969 0.938 0.907 0.877 0.849 0.822
 ```
-<!-- R: 3377 -->
+<!-- R: 3563 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -1872,7 +2086,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", Format(curves.
         1       284       210       363
         2       457       301       624
 ```
-<!-- R: 3392 -->
+<!-- R: 3578 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
@@ -1886,7 +2100,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", RColumn(curves
         1     256.0      15.2     224.5     286.2
         2     300.7      15.4     267.9     327.9
 ```
-<!-- R: 3400 -->
+<!-- R: 3586 -->
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
@@ -1906,7 +2120,7 @@ fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower")
 ```text
 21 average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
-<!-- R: 3419 -->
+<!-- R: 3605 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -1961,7 +2175,7 @@ for c := range 2 {
 [2,] 0.267 0.531 0.700
 
 ```
-<!-- R: 3441 -->
+<!-- R: 3627 -->
 
 ### Recurrent events
 
@@ -1995,7 +2209,7 @@ fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects
         2     0.808        29         2     3.651     0.377     2.955     4.391
         3     0.385        42         1     2.121     0.393     1.281     2.857
 ```
-<!-- R: 3478 -->
+<!-- R: 3664 -->
 
 ## Responses with many zeros
 
@@ -2024,7 +2238,7 @@ fmt.Println(TableText([]string{"1", "2"}, hurdleColumns...))
         1     1.379     0.589     2.453         0     9.013     0.745     5.417
         2     3.309     2.354     4.550         0     9.544     0.192     4.102
 ```
-<!-- R: 3512 -->
+<!-- R: 3698 -->
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
 rows. The probability of a zero falls from 0.745 to 0.192 between the two rows.
@@ -2062,7 +2276,7 @@ fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate
     2 ATT  1.476154 0.1073488  1.269804  1.679612       247
     3 ATC  1.476154 0.1073488  1.269804  1.679612       253
 ```
-<!-- R: 3555 -->
+<!-- R: 3741 -->
 
 The individual effects are all the same:
 
@@ -2073,7 +2287,7 @@ fmt.Println(R7(slices.Min(cate)), R7(slices.Max(cate)))
 ```text
 1.476154 1.476154
 ```
-<!-- R: 3573 -->
+<!-- R: 3759 -->
 
 # Calibration and other packages
 
@@ -2112,25 +2326,22 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
 ```text
 11.786411 22.810381 17.655042 4.929971
 ```
-<!-- R: 3746 -->
+<!-- R: 4437 -->
 
 # Discussion
 
 The package brings the engine of the R package to Go, with the same models, the same numbers and the same files. What R adds on top of the engine is
-mostly a few lines of Go, as this page shows; what the package does not have yet are the searches for hyperparameters, the cross-validated choice of a
-variable selection rule, the posterior weights of the sparse prior, the tests of constant variance and of independence of R's
-`check_assumption_homoskedasticity` and `check_assumption_independence`, the prior's estimate of $\sigma^2$, and the additions to the sampler of R's
-version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests).
+mostly a few lines of Go, as this page shows. Every function of R's package has a counterpart in the package, under R's name in the style of Go;
+`bindings/LANGUAGES.md` in the repository lists them, and the few things that only R has, such as drawing every tree to a file and the plots of
+`check_assumption_independence`.
 
 ## Future work
 
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
-project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple, and to bring to the package most of what it lacks of
-R's, listed above: the additions to the sampler, printed summaries of the models built on the fits, the full convergence diagnostics and the searches
-for hyperparameters. Most of these are computed by the engine already and need only the interface to Go. The labels of a model of two classes will
-also be stored in the model file.
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple. The labels of a model of two classes will also be
+stored in the model file.
 
 <!-- theory.md: appendix (copied by docs/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
 # Sampling to Modify Tree Structure

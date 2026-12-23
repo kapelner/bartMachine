@@ -183,7 +183,7 @@ end
             @test order .- 1 == want["$(name)_$method.term"] && r.forests == forests && r.features == feature_names(model)
             @test r.mean[order] == want["$(name)_$method.mean"] && vec(r.by_forest[:, order]) == want["$(name)_$method.by_forest"]
         end
-        @test occursin("average over the forests", description(plot_var_importance(investigate_var_importance(model); num_var_plot = 2))["panels"][1]["y_label"])
+        @test occursin("average over the forests", description(plot_investigate_var_importance(investigate_var_importance(model); num_var_plot = 2))["panels"][1]["y_label"])
         values = want["pd_$method.values"]
         shown = pd_plot(model, X, :x1, values; conf_level = 0.9)
         draws = shown.averages
@@ -195,7 +195,7 @@ end
             for num_threads in (1, 2)
                 t = cov_importance_test(X, d["y"]; covariates, num_permutations = 7, options..., num_threads)
                 @test t.fit == only(want["$(name)_$method.fit"]) && t.p_value == only(want["$(name)_$method.p_value"])
-                @test t.permuted_fits == want["$(name)_$method.permuted_fits"] && occursin(title, description(plot_permutation_test(t))["panels"][1]["title"])
+                @test t.permuted_fits == want["$(name)_$method.permuted_fits"] && occursin(title, description(plot_cov_importance_test(t))["panels"][1]["title"])
             end
         end
         @test occursin("stop_alpha", message(() -> cov_importance_test(X, d["y"]; covariates = "g", stop_alpha = 0.1, options...)))
@@ -255,6 +255,17 @@ end
                 @test readdir() == names[1:2]
                 foreach(rm, readdir())
             end
+            # with response_transform = :log, by bart_machine() and by the cross-validation: once
+            positive = y .- minimum(y) .+ 1
+            of_log = bart_machine(X, positive; response_transform = :log, print_tree_illustrations = true, small...)
+            @test of_log isa BartExtendedModel && readdir() == names
+            @test png_size.(names) == [(parse(Int, r[4]), parse(Int, r[5])) for r in rows if r[1] == "size" && r[2] == "small_log"]
+            foreach(rm, names)
+            said, tuned = printed(() -> bart_machine_cv(X, positive; num_trees_cvs = [2], k_cvs = [2], k_folds = 2, response_transform = :log,
+                print_tree_illustrations = true, verbose = true, tiny...))
+            @test tuned.model isa BartExtendedModel && count("printing the illustrations of the trees of 2 posterior samples", said) == 1
+            @test readdir() == names[1:2]
+            foreach(rm, readdir())
             @test_throws "not available" bart_machine(X, thirds; print_tree_illustrations = true, tiny...)
             @test_throws "not available" bart_machine_cv(X, thirds; print_tree_illustrations = true, tiny...)
             @test_throws ArgumentError bart_machine_hurdle(X, abs.(y); print_tree_illustrations = true, tiny...)

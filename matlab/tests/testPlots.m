@@ -163,6 +163,7 @@ function treeIllustrations()
 ref = reference('regression');
 fit = {'NumTrees', 3, 'NumBurnIn', 50, 'NumSamples', 4, 'NumChains', 1, 'Seed', 5};
 lines = regexp(fileread(fullfile(referenceFolder('illustrations'), 'layouts.txt')), '\n', 'split');
+ofLog = lines(strncmp(lines, sprintf('size\tsmall_log\t'), 15));
 lines = lines(strncmp(lines, sprintf('size\tsmall\t'), 11));
 sizes = cellfun(@(line) sscanf(line, 'size\tsmall\t%d\t%d\t%d')', lines, 'UniformOutput', false);
 sizes = vertcat(sizes{:});
@@ -195,6 +196,22 @@ assert(numel(pictures()) == 2);
 delete('BART_sample_*.png');
 bartmachine.bartMachineCV(X, y, few{:}, 'NumTreesCvs', 2, 'KCvs', 2, 'KFolds', 2);
 assert(numel(pictures()) == 2);
+delete('BART_sample_*.png');
+% with a response transform, by bartMachine and by the cross-validation: once
+ofLog = cellfun(@(line) sscanf(line, 'size\tsmall_log\t%d\t%d\t%d')', ofLog, 'UniformOutput', false);
+ofLog = vertcat(ofLog{:});
+positive = ref.y - min(ref.y) + 1;
+model = bartmachine.bartMachine(ref.X, positive, fit{:}, 'ResponseTransform', 'log', 'PrintTreeIllustrations', true);
+assert(isa(model, 'bartmachine.ExtendedModel') && numel(pictures()) == 4 && size(ofLog, 1) == 4);
+for g = 1:4
+    pixels = imread(sprintf('BART_sample_%05d.png', g));
+    assert(isequal([size(pixels, 1) size(pixels, 2)], [ofLog(g, 3) ofLog(g, 2)]));
+end
+delete('BART_sample_*.png');
+cv = [few, {'NumTreesCvs', 2, 'KCvs', 2, 'KFolds', 2, 'ResponseTransform', 'log', 'Verbose', true}]; %#ok<NASGU>
+said = evalc('tuned = bartmachine.bartMachineCV(ref.X, positive, cv{:});');
+assert(isa(tuned, 'bartmachine.ExtendedModel') && numel(pictures()) == 2);
+assert(numel(strfind(said, 'printing the illustrations of the trees of 2 posterior samples')) == 1);
 delete('BART_sample_*.png');
 expectError(@() bartmachine.bartMachine(X, thirds, few{:}, 'Classification', true), 'not available');
 expectError(@() bartmachine.bartMachineCV(X, thirds, few{:}, 'Classification', true), 'not available');

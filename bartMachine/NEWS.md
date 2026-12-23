@@ -2,7 +2,8 @@
 
 In development. New models built on the existing fits, and saved models a fraction of their former size, in a file that every
 language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TRUE` for binary classification, so **every seeded result changes**
-(see "Changes in results"). `check_bart_error_assumptions()` is removed (see "Changes that break code").
+(see "Changes in results"). `check_bart_error_assumptions()` and six data sets of
+`benchmark_datasets` are removed (see "Changes that break code").
 
 ## Changes that break code
 
@@ -13,6 +14,8 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * `summary()` of a `bartMachine` model returns, invisibly, a list of the numbers it prints (`rmse`, `PseudoRsq`, `sigsq_mean`, `rhat`,
   `confusion_matrix`, ...; see `?summary.bartMachine`) instead of the model, so code that goes on with its value as the model must use the
   model itself. `print()` still returns the model. The printed text is unchanged.
+* `benchmark_datasets` no longer has `ankara`, `baseball`, `boston`, `compactiv`, `ozone` and `pole`, whose terms conflict with the package's license or are not stated.
+  `triazine`, `wine.red` and `wine.white` stay. `Boston` is in the package MASS.
 
 ## New functions
 
@@ -54,6 +57,11 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   (`bartMachine`, `build_bart_machine`, `bartMachineCV`, `bart_machine_bcf`), predicting, `set_bart_machine_num_cores`,
   `cov_importance_test`, `linearity_test` and variable selection. It is the default of their `verbose` argument, which still wins when
   given; printed output that is asked for (`print`, `summary`, the diagnostics, plots) is unchanged. Results do not depend on it.
+* `response_transform = "log"` in `bartMachine()` models `log(y)` for a positive response and predicts on the scale of `y`: `predict()` gives the
+  posterior mean of `E(y | x) = exp(f(x) + sigma^2 / 2)`, and the credible and prediction intervals, `bart_machine_get_posterior()` and the errors of
+  `k_fold_cv()` are on the scale of `y` too. The checks of the assumptions, tests, variable importance and partial dependence are about `log(y)`. It
+  works with `heteroskedastic = TRUE`, `linear_covariates` and `random_intercepts`, not with censoring. Off by default. `bart_machine_save()` writes such a
+  model as a kind of its own (36), and the packages of the other languages have the option too.
 
 ## Smaller models
 
@@ -77,6 +85,12 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   intervals use the noise variance of each row, and `bart_machine_get_sd_posterior()` returns the posterior of s(x).
 * `bart_machine_bcf()` fits Bayesian causal forests (Hahn, Murray & Carvalho 2020) with a second, more strongly shrunk forest for the
   treatment effect; `bcf_effects()` returns the effects at new data.
+* Ordinal models (an ordered factor with three or more levels, with either link) work with more functions. `k_fold_cv()` gives their out-of-fold
+  class probabilities and errors, and `bartMachineCV()` tunes the number of trees, `k`, `alpha` and `num_cuts` on a grid, by the new
+  `loss_function = "RPS"`, the ranked probability score, which is their default; `"Brier"`, `"Log"` and `"misclassification"` can be chosen.
+  `investigate_var_importance()` and `var_selection_by_permute()` work as for binary classification, `cov_importance_test()` compares
+  in-sample ranked probability scores, and `pd_plot()` shows the partial dependence of every level's probability and returns that of the latent mean.
+  Models that also have `linear_covariates` or `random_intercepts` still stop with a message.
 
 ## Multiclass classification
 
@@ -161,6 +175,41 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   whose sd rises threefold along a predictor, 7% and 8% were rejected. Power against the Friedman function at n = 100 doubled, from 20% to
   41%. With `lin_mod`, the projection uses `lin_mod`'s model matrix at `X`. The C interface has a new function, `bart_linearity_test()`.
   The C++ interface has `bart::linearity_test()`. Every language's linearity test now calls them.
+* `var_selection_by_permute()` and `var_selection_by_permute_cv()` build their models (on the data and on permuted responses) with
+  uniform split probabilities, whatever the prior of the model they are given. With the sparse prior, the default since 2.3.0, they
+  found almost nothing: on Friedman's function with 500 rows, the local rule found 1 or 2 of the 5 useful predictors and the global
+  rules none, because the sparse prior piles the splits of every model, permuted ones included, onto a few predictors and so raises the
+  null cutoffs. The engine now builds the selection models with uniform split probabilities (`bart_refits.cpp`), so the variable selection of every
+  language's package is corrected too. Results change only for models fit with `sparse = TRUE`.
+
+## Other
+
+* Clearer error messages: about thirty messages of building, cross-validation, prediction and plots now name the argument to change and
+  say how (`y has 39 values but X has 40 rows`, `new_y has levels the model was not trained on: z`, `Give both new_data and new_y`, ...).
+* The help of `check_assumption_homoskedasticity()` and `check_assumption_error_normality()` says what to try when a check fails
+  (`heteroskedastic = TRUE`; a model of `log(y)` for a positive, right-skewed response), how to compare the models on the scale of `y`,
+  and how to get the conditional mean of `y` from a model of `log(y)`.
+* The help pages of `automobile` and `benchmark_datasets` give the source, the terms (CC BY 4.0) and the changes of every data set.
+* The packages for the other 13 languages offer what R's bartMachine offers: also Bayesian causal forests, linear parts, random intercepts, censored and ordinal responses, heteroskedastic
+  noise, `bartMachineCV()` with its searches, variable selection by cross-validation, the checks of the assumptions about the noise, `tidy()`, `glance()` and R's messages.
+  Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.
+  Not there yet: `print_tree_illustrations`, and tuning, tests, importance and partial dependence of ordinal models.
+  `bindings/LANGUAGES.md` has the table, and what only R has, with the reason.
+* `bindings/LANGUAGES.md` says how to install bartMachine in each of its 14 languages, what each can do compared with R, and what each
+  calls R's functions and arguments. `llms.txt` lists the 13 packages, every language's README has a section for coding agents, and the
+  Agent Skill has tested recipes in all 14 languages.
+* The packages for the other languages carry the full text of every license of the code in them: bartMachine's own, those of Eigen, Boost and the plotting font, and
+  those of the runtime libraries in the compiled files. Their license fields name all of these. In Stata: `help bartmachine_licenses`.
+* The MCP server (`mcp_serve()`) fits, tunes, summarizes, tests, saves and loads the models of 2.3.0, and returns plots as images with `plot: true`. It
+  writes the engine's model file by default, which every language of bartMachine reads and which cannot run code; RDS files are written with
+  `format: "rds"` and read only with `allow_rds: true`. The server also comes in Python and JavaScript (`mcp/python`, `mcp/javascript`), for machines
+  without R, and as extensions for Claude Desktop. These two have the same tools, give the same numbers and read each other's and R's model files. Ordinal
+  models are tuned, and their predictors ranked, selected and tested, only by R's server, which also alone reads RDS files.
+* bartMachine for Stata (`stata/`) does not need the Python package: the engine is in a plugin, which `net install` chooses for the computer. It needs
+  Stata 14.1 or later and nothing else.
+* The MATLAB toolbox comes in two files: `bartmachine-X.Y.Z-full.mltbx`, with the compiled MEX files for Windows, Linux and macOS inside, so that nothing
+  needs compiling, and `bartmachine-X.Y.Z-sources-only.mltbx`, which is compiled with `make`. It takes tables
+  and categoricals in releases such as R2023b too, and on Linux `make` links GCC's C++ runtime statically, so that those releases load the MEX file.
 
 # bartMachine 2.2.0
 

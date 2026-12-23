@@ -18,6 +18,16 @@ const (
 	Variance VarianceEstimate = C.BART_VARIANCE
 )
 
+// A ResponseTransform is what a regression models: the response or its logarithm.
+type ResponseTransform int
+
+const (
+	// NoTransform models the response as it is.
+	NoTransform ResponseTransform = C.BART_TRANSFORM_NONE
+	// LogTransform models log(y), for a response above 0, and predicts on the scale of y.
+	LogTransform ResponseTransform = C.BART_TRANSFORM_LOG
+)
+
 // Options are the settings of a model. Start from DefaultOptions, which asks the engine, and change fields; the zero value is not valid. Where a
 // function takes a *Options, nil means the defaults.
 //
@@ -77,12 +87,16 @@ type Options struct {
 	// KeepLeafYAvg: the kept trees also hold the average response of the training rows in every leaf (R's keep_leaf_y_avg); it changes no draw,
 	// and the model file never holds them.
 	KeepLeafYAvg bool
+	// ResponseTransform (R's response_transform) is NoTransform, the default, or LogTransform: a regression of log(y), y > 0, whose predictions, intervals and
+	// errors of KFoldCv are on the scale of y. For BartMachineExtended, BartMachineExtendedCV and KFoldCv; everything else refuses it: give it log(y) as the
+	// response.
+	ResponseTransform ResponseTransform
 	// Verbose prints what R prints with verbose = TRUE: the messages of BartMachine, BartMachineMulticlass (FitMessages), BartMachineExtended, BartMachineOrdinal, BartMachineBcf and BartMachineCV to the standard output, and
 	// R's warnings to the standard error: when variables cannot be selected with so few permutations, and, by predictions of the models made with it,
 	// of features of new data that the training data did not have, which are ignored. Off by default. Progress reports what R prints of the
 	// iterations. The models built on the fits (BartMachineCausal, ...) print nothing when they are fitted, as R.
 	Verbose bool
-	// PrintTreeIllustrations also draws the trees of the model that BartMachine, BartMachineCV, BartMachineExtended or BartMachineOrdinal builds to PNG files in the working
+	// PrintTreeIllustrations also draws the trees of the model that BartMachine, BartMachineCV, BartMachineExtended, BartMachineExtendedCV or BartMachineOrdinal builds to PNG files in the working
 	// directory, a file per posterior sample with its trees side by side: BART_sample_00001.png, BART_sample_00002.png, ... (R's print_tree_illustrations).
 	// At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as samples: use it with few trees
 	// and samples. As in R, models of three or more classes and those built on the fits (BartMachineCausal, ...) refuse it; what builds no model for the user
@@ -116,7 +130,7 @@ func optionsOf(c *C.bart_options) *Options {
 		NumWarmStart: int(c.num_warm_start), FactorOrders: int(c.factor_orders),
 		UseMissingData: c.use_missing_data != 0, MissingIndicators: c.missing_indicators != 0,
 		SSqY: VarianceEstimate(c.s_sq_y), SigSqEst: float64(c.sig_sq_est),
-		NumThreads: runtime.GOMAXPROCS(0), KeepLeafYAvg: c.keep_leaf_y_avg != 0,
+		NumThreads: runtime.GOMAXPROCS(0), KeepLeafYAvg: c.keep_leaf_y_avg != 0, ResponseTransform: ResponseTransform(c.response_transform),
 	}
 	for i, p := range c.mh_prob_steps {
 		o.MHProbSteps[i] = float64(p)
@@ -155,6 +169,7 @@ func (s *session) optionsAdding(o *Options, t *Table, classification bool, added
 		{"NumTrees", o.NumTrees, &c.num_trees}, {"NumBurnIn", o.NumBurnIn, &c.num_burn_in}, {"NumSamples", o.NumSamples, &c.num_samples},
 		{"NumChains", o.NumChains, &c.num_chains}, {"Thin", o.Thin, &c.thin}, {"NumCuts", o.NumCuts, &c.num_cuts},
 		{"NumWarmStart", o.NumWarmStart, &c.num_warm_start}, {"FactorOrders", o.FactorOrders, &c.factor_orders}, {"SSqY", int(o.SSqY), &c.s_sq_y},
+		{"ResponseTransform", int(o.ResponseTransform), &c.response_transform},
 	} {
 		var err error
 		if *v.to, err = int32Of(v.name, v.from); err != nil {

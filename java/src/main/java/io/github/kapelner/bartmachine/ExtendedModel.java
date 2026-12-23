@@ -27,6 +27,7 @@ public final class ExtendedModel implements SavedModel {
     private final boolean classification;
     private final boolean censored;
     private final boolean heteroskedastic;
+    private final boolean logResponse;
     private final int numDraws;
     private final List<String> labels;
     private final List<String> linearCovariates;
@@ -40,6 +41,7 @@ public final class ExtendedModel implements SavedModel {
         classification = Native.get(() -> (int) Native.EXTENDED_IS_CLASSIFICATION.invokeExact(model)) != 0;
         censored = Native.get(() -> (int) Native.EXTENDED_IS_CENSORED.invokeExact(model)) != 0;
         heteroskedastic = Native.get(() -> (int) Native.EXTENDED_IS_HETEROSKEDASTIC.invokeExact(model)) != 0;
+        logResponse = Native.get(() -> (int) Native.EXTENDED_IS_LOG_RESPONSE.invokeExact(model)) != 0;
         numDraws = Native.get(() -> (int) Native.EXTENDED_NUM_SAMPLES.invokeExact(model));
         labels = texts(Native.get(() -> (int) Native.EXTENDED_NUM_LABELS.invokeExact(model)),
                 i -> Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_LABEL.invokeExact(model, i))));
@@ -70,6 +72,39 @@ public final class ExtendedModel implements SavedModel {
             model[0] = out.get(ADDRESS, 0);
         });
         return new ExtendedModel(model[0]).illustrated(run);
+    }
+
+    /** {@link Bart#bartMachineExtendedCV}. */
+    static CvFit<ExtendedModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        List<CvFit<ExtendedModel>> result = new ArrayList<>();
+        Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment cv = cvOptions.forCall(data.rows(), arena);
+            if (run.verbose()) {
+                Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, MemorySegment.NULL, buffer, size));
+            }
+            MemorySegment out = arena.allocate(ADDRESS);
+            MemorySegment stats = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_EXTENDED_CV.invokeExact(table, y, o, cv, run.numThreads(), stub, MemorySegment.NULL, out, stats), progress);
+            MemorySegment found = stats.get(ADDRESS, 0);
+            ExtendedModel model;
+            Results copied;
+            try {
+                model = new ExtendedModel(out.get(ADDRESS, 0));
+                if (run.verbose()) {
+                    Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, found, buffer, size));
+                }
+            } finally {
+                copied = Results.take(found);
+            }
+            CvFit<ExtendedModel> fit = CvFit.of(model, copied);
+            if (run.verbose()) { // R's order: the settings, the chosen one, the messages of its model
+                BartOptions.setBest(o, fit.cvStats(), true);
+                Native.message((buffer, size) -> (int) Native.FIT_MESSAGES.invokeExact(table, o, MemorySegment.NULL, 0, buffer, size));
+            }
+            model.illustrated(run);
+            result.add(fit);
+        });
+        return result.get(0);
     }
 
     /** {@link Bart#bartMachineOrdinal}. */
@@ -161,7 +196,7 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
-     * Which kind of model it is, the first that applies of ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+     * Which kind of model it is, the first that applies of a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
      *
      * @return the kind
      */
@@ -195,6 +230,17 @@ public final class ExtendedModel implements SavedModel {
      */
     public boolean isHeteroskedastic() {
         return heteroskedastic;
+    }
+
+    /**
+     * Whether it is a model of log(y) ({@link BartOptions.ResponseTransform#LOG}): {@code mean}, {@code lower}, {@code upper}, {@code draws} and the prediction interval
+     * of {@link #predict} are on the scale of y; the standard deviation of the noise, the linear part, {@link #trees()}, {@link #summary()}, {@link #fitResults()} and the
+     * check of normality on that of log(y).
+     *
+     * @return yes or no
+     */
+    public boolean isLogResponse() {
+        return logResponse;
     }
 
     /**

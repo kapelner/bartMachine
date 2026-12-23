@@ -21,6 +21,7 @@ N = len(ROWS)
 OF = {name: np.array([float(r[name]) for r in ROWS]) for name in ROWS[0] if name != "g"}
 X = {"x1": OF["x1"].tolist(), "x2": OF["x2"].tolist(), "g": [r["g"] for r in ROWS]}
 Y = OF["y"]
+LOG_TIME = np.array(values_file(FOLDER / "censored_response.txt")["log_time"])
 LEVEL = np.where(Y <= 0.8, "low", np.where(Y <= 1.6, "mid", "high"))
 LEVELS = ["low", "mid", "high"]
 OPTIONS = dict(num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, seed=7)
@@ -29,14 +30,17 @@ NEW = {name: values[:9] + values[:1] for name, values in X.items()}
 MODELS = {
     "mixed": lambda **o: bartmachine.bart_machine(X, Y, linear_covariates="x2", random_intercepts="g", **o),
     "mixed_class": lambda **o: bartmachine.bart_machine(X, OF["event"], classification=True, random_intercepts="g", **o),
-    "censored": lambda **o: bartmachine.bart_machine_extended(X, np.log(OF["time"]), censored=OF["event"] == 0, **o),
+    "censored": lambda **o: bartmachine.bart_machine_extended(X, LOG_TIME, censored=OF["event"] == 0, **o),
     "interval": lambda **o: bartmachine.bart_machine_extended(X, Y, y_upper=Y + np.where(np.arange(N) % 3 == 0, 0.5, 0), linear_covariates=["x2"], **o),
     "ordinal": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL, LEVELS, linear_covariates=["x2"], **o),
     "ordinal_cloglog": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL.tolist(), LEVELS, ordinal_link="cloglog", **o),
     "heteroskedastic": lambda **o: bartmachine.bart_machine(X, Y, heteroskedastic=True, num_variance_trees=5, **o),
+    "of_log": lambda **o: bartmachine.bart_machine(X, OF["time"], response_transform="log", **o),
+    "of_log_mixed": lambda **o: bartmachine.bart_machine_extended(X, OF["time"], linear_covariates="x2", random_intercepts="g", heteroskedastic=True,
+                                                               num_variance_trees=5, response_transform="log", **o),
 }
 KINDS = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "censored": "censored", "interval": "linear_part", "ordinal": "ordinal",
-         "ordinal_cloglog": "ordinal", "heteroskedastic": "heteroskedastic"}
+         "ordinal_cloglog": "ordinal", "heteroskedastic": "heteroskedastic", "of_log": "log_response", "of_log_mixed": "log_response"}
 
 
 def texts_file():
@@ -73,7 +77,7 @@ def test_the_models_are_rs(name, fitted, tmp_path):
     fitted.bart_machine_save(tmp_path / "m.bart")
     loaded = bartmachine.bart_machine_load(tmp_path / "m.bart")
     assert isinstance(loaded, bartmachine.ExtendedModel) and loaded.to_bytes() == file
-    new = {**NEW, "g": [*NEW["g"][:9], "d"]} if name.startswith("mixed") else NEW  # the reference's tenth row: a new group
+    new = {**NEW, "g": [*NEW["g"][:9], "d"]} if "mixed" in name else NEW  # the reference's tenth row: a new group
     for model, state in ((fitted, "fit"), (loaded, "loaded")):
         compared = set()
 
@@ -84,7 +88,8 @@ def test_the_models_are_rs(name, fitted, tmp_path):
                     compared.add(prefix + key)
 
         assert model.kind == KINDS[name] and model.num_samples == 100 and set(model.columns) == set(X)
-        assert model.censored == (name in ("censored", "interval")) and model.heteroskedastic == (name == "heteroskedastic")
+        assert model.censored == (name in ("censored", "interval")) and model.heteroskedastic == (name in ("heteroskedastic", "of_log_mixed"))
+        assert model.log_response == name.startswith("of_log")
         predictions = model.predict(new, keep_draws=True, num_threads=2)
         check("", predictions)
         assert set(predictions) - set(want) <= {"class_draws"}
@@ -118,7 +123,8 @@ def test_the_models_are_rs(name, fitted, tmp_path):
         assert len(trees.columns) == 3 - len(model.linear_covariates) - (model.random_intercepts is not None)
     results = fitted.fit_results()
     assert loaded.fit_results() == {} and len(results["in_sample_mean"]) == N
-    assert np.allclose(results["in_sample_mean"], fitted.predict(X)["mean"], rtol=1e-12, atol=0)
+    if not fitted.log_response:  # there it is on the scale of log(y)
+        assert np.allclose(results["in_sample_mean"], fitted.predict(X)["mean"], rtol=1e-12, atol=0)
     copy = pickle.loads(pickle.dumps(fitted))
     assert copy.to_bytes() == file and copy.classes == fitted.classes
 
@@ -276,3 +282,34 @@ def test_refusals_of_causal_forests():
     # the defaults are those of R's bart_machine_bcf() (the engine's), not those of a plain model
     small = bartmachine.bart_machine_bcf(X, OF["treatment"], Y, propensity=SCORES, num_burn_in=5, num_samples=10, num_chains=1, seed=1)
     assert (small.num_trees, small.num_effect_trees) == (200, 50)
+
+
+def test_models_of_log_y():
+    """``response_transform="log"``: cross-validation against R's, and what it refuses"""
+    want = values_file(FOLDER / "of_log_cv.txt")
+    time, folds = OF["time"], np.arange(N) % 3
+    cv = bartmachine.k_fold_cv(X, time, k_folds=3, folds_vec=folds, response_transform="log", **OPTIONS)
+    assert same(cv.predictions, want["cv.y_hat"])
+    for name in ("L1_err", "L2_err", "rmse", "PseudoRsq"):
+        assert same(cv.errors[name], want[f"cv.{name}"])
+    given = {name: value for name, value in OPTIONS.items() if name != "num_trees"}
+    tuned = bartmachine.bart_machine_cv(X, time, num_trees_cvs=[5, 10], k_cvs=[2, 3], nu_q_cvs=[(3, 0.9)], k_folds=3, folds_vec=folds, response_transform="log", **given)
+    assert same(np.concatenate([tuned.cv_stats[name] for name in ("k", "nu", "q", "num_trees", "oos_error", "alpha")]), want["tuned.stats"])
+    assert isinstance(tuned.model, bartmachine.ExtendedModel) and tuned.model.log_response
+    assert same(tuned.model.predict({name: values[:9] for name, values in X.items()})["mean"], want["tuned.mean"])
+
+    model = MODELS["of_log"](**OPTIONS)
+    assert model.log_response and not MODELS["heteroskedastic"](**OPTIONS).log_response
+    assert not hasattr(bartmachine.bart_machine(X, time, response_transform="none", **OPTIONS), "log_response")
+    of_log = bartmachine.bart_machine(X, np.log(time), **OPTIONS)
+    np.testing.assert_allclose(model.predict(X)["mean"], np.exp(of_log.bart_machine_get_posterior(X) + of_log.get_sigsqs() / 2).mean(axis=1), rtol=1e-10)
+    with pytest.raises(ValueError, match="needs y > 0"):
+        bartmachine.bart_machine(X, time - time.min(), response_transform="log", **OPTIONS)
+    with pytest.raises(ValueError, match="for regression"):
+        bartmachine.bart_machine(X, LEVEL == "low", response_transform="log", **OPTIONS)
+    with pytest.raises(ValueError, match="censored"):
+        bartmachine.bart_machine(X, time, censored=OF["event"] == 0, response_transform="log", **OPTIONS)
+    with pytest.raises(ValueError, match='"none" or "log"'):
+        bartmachine.bart_machine(X, time, response_transform="sqrt", **OPTIONS)
+    with pytest.raises(ValueError, match="response_transform"):  # what would ignore it refuses it
+        bartmachine.cov_importance_test(X, time, num_permutations=2, response_transform="log", **OPTIONS)

@@ -72,7 +72,7 @@ public record RunOptions(int numThreads, Progress progress, boolean verbose, boo
 
     /**
      * The same with or without what R's {@code print_tree_illustrations = TRUE} does: the trees of the model that {@link Bart#bartMachine}, {@link Bart#bartMachineCV},
-     * {@link Bart#bartMachineExtended} or {@link Bart#bartMachineOrdinal} builds are drawn to PNG files in the working directory, a file per posterior sample with its trees
+     * {@link Bart#bartMachineExtended}, {@link Bart#bartMachineExtendedCV} or {@link Bart#bartMachineOrdinal} builds are drawn to PNG files in the working directory, a file per posterior sample with its trees
      * side by side: {@code BART_sample_00001.png}, {@code BART_sample_00002.png}, ... At a split is its rule, which sends a row to the left, at a leaf its
      * value. This is slow, and there are as many files as samples: use it with few trees and samples. As in R, models of three or more classes and those
      * built on the fits (causal effects, survival, ...) refuse it; calls that build no model for the user draw nothing.

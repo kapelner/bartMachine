@@ -14,6 +14,9 @@ if (isa(y, 'categorical') && isordinal(y) && numel(categories(y)) > 2) || bartma
     error('bartmachine:value', 'an array of models is for regressions and classifications of two classes');
 end
 [columns, numbers, engine, ~, classes] = bartmachine.internal.problem(X, y, varargin, struct());
+if isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')
+    error('bartmachine:value', 'an array of models is not for ResponseTransform: give the logarithm of y');
+end
 models = {bartmachine.bartMachine(X, y, varargin{:})};
 if numModels > 1
     ids = bartmachine.internal.bartmex('replicates', columns, numbers, engine, numModels - 1);

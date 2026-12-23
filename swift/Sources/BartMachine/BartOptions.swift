@@ -19,6 +19,15 @@ public struct BartOptions: Sendable {
         case variance = 1
     }
 
+    /// What a regression is fitted to (R's `response_transform`).
+    public enum ResponseTransform: Int32, Sendable {
+        /// The response as it is.
+        case none = 0
+        /// The logarithm of a response above 0. The predictions and their intervals are on the scale of the response all the same: a draw of its mean is
+        /// exp(f(x) + sigma^2 / 2).
+        case log = 1
+    }
+
     /// The number of trees.
     public var numTrees: Int
     /// The number of iterations of each chain that are thrown away at its start.
@@ -65,6 +74,11 @@ public struct BartOptions: Sendable {
     /// Whether the kept trees also hold the average response of the training rows in every leaf, for `y_avg` and the posterior moments of
     /// ``BartModel/extractRawNodeData(training:g:)``. It changes no draw, and the model file never holds them. Off by default.
     public var keepLeafYAvg: Bool
+    /// `.log`: a regression of the logarithm of the response, for ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts,
+    /// ``Bart/bartMachineExtendedCV(_:_:options:cvOptions:run:)`` and
+    /// ``Bart/kFoldCv(_:_:options:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are on the scale of the response. All other functions
+    /// refuse it: give them the logarithm as the response.
+    public var responseTransform: ResponseTransform
     /// From what the rough estimate of the error variance is computed. Regression only.
     public var varianceEstimate: VarianceEstimate
     /// The rough estimate of the error variance, on the scale of the response squared. `nil`: it is computed. Regression only.
@@ -106,6 +120,7 @@ public struct BartOptions: Sendable {
         useMissingData = o.use_missing_data != 0
         missingIndicators = o.missing_indicators != 0
         keepLeafYAvg = o.keep_leaf_y_avg != 0
+        responseTransform = ResponseTransform(rawValue: o.response_transform) ?? .none
         varianceEstimate = VarianceEstimate(rawValue: o.s_sq_y) ?? .ols
         sigSqEst = o.sig_sq_est.isNaN ? nil : o.sig_sq_est
         covPriorVec = nil
@@ -161,6 +176,7 @@ public struct BartOptions: Sendable {
         o.use_missing_data = useMissingData ? 1 : 0
         o.missing_indicators = missingIndicators ? 1 : 0
         o.keep_leaf_y_avg = keepLeafYAvg ? 1 : 0
+        o.response_transform = responseTransform.rawValue
         o.s_sq_y = varianceEstimate.rawValue
         o.sig_sq_est = sigSqEst ?? .nan
         if let weights = covPriorVec, weights.count != data.names.count {
@@ -250,7 +266,7 @@ public struct RunOptions {
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
     public var verbose: Bool
     /// Whether the trees of the model that ``Bart/bartMachine(_:_:options:run:)``, ``Bart/bartMachineCV(_:_:options:cvOptions:run:)``,
-    /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG
+    /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, ``Bart/bartMachineExtendedCV(_:_:options:cvOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG
     /// files in the working directory, a file per posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... (R's
     /// `print_tree_illustrations`). At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as
     /// samples: use it with few trees and samples. As in R, models of three or more classes and those built on the fits (causal effects, survival, ...)

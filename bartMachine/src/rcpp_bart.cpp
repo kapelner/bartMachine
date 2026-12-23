@@ -1493,6 +1493,38 @@ Rcpp::NumericMatrix bart_mixture_intervals_cpp(Rcpp::NumericMatrix means, Rcpp::
   return matrix(out, means.nrow(), 2);
 }
 
+// Models of log(y) (response_transform = "log"), with the engine's log and exp, which give the same bits everywhere: the response they are fitted to,
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_log_response_cpp(Rcpp::NumericVector y) {
+  return Rcpp::wrap(bart::log_of_response(y.begin(), static_cast<int>(y.size())));
+}
+
+// the draws of E(y | x) from those of f(x), a row per record; variances: of every draw (as many as f has), or one per column
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_response_means_cpp(Rcpp::NumericMatrix f, Rcpp::NumericVector variances) {
+  const bool one_per_sample = variances.size() != f.size();
+  if (one_per_sample && variances.size() != f.ncol()) {
+    Rcpp::stop("there must be a variance for every draw or for every sample");
+  }
+  Rcpp::NumericMatrix out = Rcpp::clone(f);
+  for (int s = 0; s < f.ncol(); s++) {
+    if (s % 64 == 0) {
+      bart::check_for_interrupt();
+    }
+    bart::to_response_means(out.begin() + static_cast<R_xlen_t>(s) * f.nrow(), f.nrow(), 1, variances.begin() + static_cast<R_xlen_t>(s) * (one_per_sample ? 1 : f.nrow()),
+                            one_per_sample);
+  }
+  return out;
+}
+
+// and exp() of an interval's ends or of the response (with its dimensions)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_exp_cpp(Rcpp::NumericVector x) {
+  Rcpp::NumericVector out = Rcpp::clone(x);
+  bart::exp_in_place(out.begin(), static_cast<std::size_t>(out.size()));
+  return out;
+}
+
 // The draws of the linear part and the random intercepts on the scale of the response (see bart::linear_part_draws)
 // [[Rcpp::export]]
 Rcpp::List bart_linear_part_cpp(Rcpp::List forest, Rcpp::List augmented) {

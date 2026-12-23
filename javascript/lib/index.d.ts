@@ -91,6 +91,11 @@ export interface ModelOptions {
   missingIndicators?: boolean | null;
   /** The estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y */
   sSqY?: "mse" | "var" | null;
+  /**
+   * "log": a regression of log(y), y above 0, whose predictions, intervals and errors of {@link kFoldCv} are on the scale of y. For {@link bartMachine},
+   * {@link bartMachineExtended}, {@link bartMachineCV} and {@link kFoldCv}; an error elsewhere. "none" (the default): a model of y
+   */
+  responseTransform?: "none" | "log" | null;
   /** That estimate itself, on the scale of y */
   sigSqEst?: number | null;
   /** Of the random numbers; without it every fit differs */
@@ -543,6 +548,8 @@ export function classificationErrors(
 ): { counts: [[number, number], [number, number]]; misclassification_error: number; brier_score: number; log_loss: number };
 /** The options of a model with their defaults, as the engine has them. null: not set. */
 export function defaultOptions(): Required<ModelOptions>;
+/** With `responseTransform: "log"`, {@link bartMachine} makes an {@link ExtendedModel} of log(y), as {@link bartMachineExtended}. */
+export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { responseTransform: "log" }): Promise<ExtendedModel>;
 /**
  * Fits a BART model. y: numbers for a regression; strings or booleans with two values for a classification. With `seed` and `numChains` the model is the same
  * on every machine and for any number of threads.
@@ -915,7 +922,7 @@ export interface CvOptions {
   shareModels?: boolean;
 }
 /** What {@link bartMachineCV} gives: the model, and how its setting was chosen */
-export interface CvFit<M = BartMachine | MulticlassModel> {
+export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
   /** Of all rows with the best setting: a model like any other */
   model: M;
   /**
@@ -935,8 +942,13 @@ export interface CvFit<M = BartMachine | MulticlassModel> {
 /**
  * R's `bartMachineCV()`: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. The other options are
  * those of {@link bartMachine}, but for numTrees, k, nu and q, which are chosen here. A y of three or more classes gives a multiclass model (whose options it then
- * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only.
+ * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only. `responseTransform: "log"` gives an {@link ExtendedModel}; the errors are then those of log(y), as in R.
  */
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & { responseTransform: "log" },
+): Promise<CvFit<ExtendedModel>>;
 export function bartMachineCV(x: Data, y: ArrayLike<number>, options?: CvFitOptions & CvOptions & IllustrationOptions): Promise<CvFit<BartMachine>>;
 export function bartMachineCV(
   x: Data,
@@ -1231,12 +1243,17 @@ export class ExtendedModel {
   private constructor();
   static fromBytes(bytes: Uint8Array): ExtendedModel;
   /** The most specific part, in this order; the parts can be combined: see the other properties */
-  readonly kind: "ordinal" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
+  readonly kind: "log_response" | "ordinal" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
   /** Whether the response has two classes; an ordinal model is none */
   readonly classification: boolean;
   readonly ordinal: boolean;
   readonly censored: boolean;
   readonly heteroskedastic: boolean;
+  /**
+   * Whether it is a model of log(y) (`responseTransform: "log"`): the predictions, their draws and the intervals are on the scale of y; the standard deviation of the
+   * noise, the linear part, {@link trees}, the in-sample mean and the summary are on that of log(y)
+   */
+  readonly logResponse: boolean;
   /** The number of posterior draws */
   readonly numSamples: number;
   /**

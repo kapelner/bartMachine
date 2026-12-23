@@ -26,7 +26,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `ExtendedModel#check_assumption_error_normality`: that test also for the regressions with additions to the sampler.
 - `Plots.plot_y_vs_yhat` also takes a regression that is an `ExtendedModel`.
 - `verbose: true` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines too.
-- `BartMachine.bart_machine_load` and `from_bytes` also read the files of these models (kinds 30 to 35 of version 3).
+- `BartMachine.bart_machine_load` and `from_bytes` also read the files of these models (kinds 30 to 36 of version 3).
+- `response_transform: "log"` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on
+  the scale of y. It is an `ExtendedModel` (`log_response?`).
 - `bart_machine_cv` with `verbose: true` also prints the messages of the model that it builds, after the chosen setting, as R.
 - R's messages and warnings: `verbose: true` (off by default) of `bart_machine`, `bart_machine_multiclass`, `bart_machine_arr` and `bart_machine_cv` prints R's lines before a model is
   built to `$stdout`; of the predictions of every kind of model it warns (`warn`) of columns and levels that the training data did not have; of

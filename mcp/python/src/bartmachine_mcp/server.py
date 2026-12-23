@@ -12,14 +12,14 @@ import bartmachine
 
 from . import __version__
 from .data import ToolError, for_json
-from .tools import DEFINITIONS, NOT_HERE, Drawn, Session
+from .tools import DEFINITIONS, Drawn, Session
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
     "Fit BART models (bartMachine) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival, fit_recurrent, fit_hurdle), then use its "
     "model_id with predict, summarize_model, variable_importance, partial_dependence or convergence_diagnostics. save_model writes a file every language of "
-    "bartMachine reads. Not in this server, but in R's (bartMachine::mcp_serve()): check_assumption_homoskedasticity, check_assumption_independence, Bayesian causal forests, ordinal and censored regression, "
-    "heteroskedastic noise, random intercepts. bartMachine "
+    "bartMachine reads. Not in this server, but in R's (bartMachine::mcp_serve()): tuning, importance, selection and covariate tests of ordinal "
+    "models, RDS files. bartMachine "
 )
 
 
@@ -59,7 +59,7 @@ class Server:
 
     def _call(self, number: Any, params: dict[str, Any]) -> dict[str, Any]:
         name = params.get("name")
-        if name not in self.session.tools and name not in NOT_HERE:
+        if name not in self.session.tools:
             return _failure(number, -32602, f"unknown tool: {name}")
         images: list[dict[str, str]] = []
         try:

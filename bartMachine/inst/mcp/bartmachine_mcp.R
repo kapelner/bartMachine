@@ -102,15 +102,21 @@ need_kind <- function(fit, kinds, tool) {
   k
 }
 
+# The columns a model of bartMachine() needs of new data. fit$X has only those of the trees, without the linear part and the groups.
+predictor_names <- function(fit) unique(c(colnames(fit$X), fit$additions$linear$names, fit$additions$group$name))
+
+# The covariates of the other kinds. A Bayesian causal forest keeps its propensity scores in X as a column of its own.
+covariate_names <- function(fit) if (inherits(fit, "bartMachineBCF")) setdiff(names(fit$X), "propensity") else names(fit$X)
+
 predictors_of <- function(fit, df) {
-  names_needed <- colnames(fit$X)
+  names_needed <- predictor_names(fit)
   missing <- setdiff(names_needed, names(df))
   if (length(missing)) stop("the data lack the predictor column(s) ", paste(missing, collapse = ", "), " that the model was fit with")
   df[, names_needed, drop = FALSE]
 }
 
 wrapper_predictors <- function(fit, df) {
-  names_needed <- names(fit$X)
+  names_needed <- covariate_names(fit)
   if (is.null(names_needed)) return(df)
   missing <- setdiff(names_needed, names(df))
   if (length(missing)) stop("the data lack the covariate column(s) ", paste(missing, collapse = ", "), " that the model was fit with")
@@ -180,7 +186,7 @@ model_summary <- function(id, fit) {
   kind <- kind_of(fit)
   s <- list(model_id = id, kind = kind)
   if (inherits(fit, "bartMachine")) {
-    s <- c(s, list(task = fit$pred_type, n = fit$n, num_predictors = ncol(fit$X), predictors = I(colnames(fit$X)),
+    s <- c(s, list(task = fit$pred_type, n = fit$n, num_predictors = length(predictor_names(fit)), predictors = I(predictor_names(fit)),
                    num_trees = fit$num_trees, num_burn_in = fit$num_burn_in, num_samples = fit$num_iterations_after_burn_in,
                    num_chains = fit$num_chains))
     if (fit$pred_type == "regression") {
@@ -202,7 +208,7 @@ model_summary <- function(id, fit) {
   } else if (kind == "bcf") {
     s <- c(s, list(ate = mean(fit$ate_draws), ate_lower = unname(stats::quantile(fit$ate_draws, 0.025)),
                    ate_upper = unname(stats::quantile(fit$ate_draws, 0.975)), num_trees = fit$num_trees,
-                   num_effect_trees = fit$num_effect_trees, covariates = I(names(fit$X))))
+                   num_effect_trees = fit$num_effect_trees, covariates = I(covariate_names(fit))))
   } else if (kind %in% c("survival", "competing_risks", "recurrent")) {
     s <- c(s, list(counts = fit$counts, num_grid_times = length(fit$times), first_time = min(fit$times), last_time = max(fit$times),
                    num_event_types = length(fit$models), conf_level = fit$conf_level, covariates = I(names(fit$X))))
@@ -586,8 +592,9 @@ TOOLS <- list(
       list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
            permuted_error = as.list(stats::quantile(t$permutation_samples_of_error, c(0, 0.05, 0.5, 0.95, 1))),
            tested = if (is.null(covs)) "all predictors (omnibus)" else I(covs),
-           note = if (kind_of(fit) == "ordinal") "the error is the ranked probability score; a small pval means the predictors matter" else
-             "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter")
+           note = paste0("the error is ", switch(kind_of(fit), ordinal = "the ranked probability score", multiclass = "the multiclass Brier score",
+                                                 "the pseudo-R^2 for regression and the misclassification error for classification"),
+                         "; a small pval means the predictors matter"))
     }),
 
   linearity_test = list(
@@ -685,6 +692,9 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "ordinal"), "convergence_diagnostics")
+      if (!is.null(fit$additions$linear) || !is.null(fit$additions$group)) {   # the trees are not all of f(x)
+        stop("convergence_diagnostics does not take models with linear_covariates or random_intercepts")
+      }
       if (is.null(fit$num_chains) || fit$num_chains < 2) stop("this model has one chain: refit with num_chains = 4 to check convergence")
       if (wants_plot(a)) drawing(TRUE, quietly(plot_convergence_diagnostics(fit)), 1000, 750)
       d <- quietly(bart_machine_convergence_diagnostics(fit, verbose = FALSE))

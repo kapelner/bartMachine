@@ -19,6 +19,7 @@ LONG = {
     "bart_posterior_mean_cpp": ["predict"],
     "bart_average_prediction_cpp": ["average_prediction"],
     "bart_draws_mean_cpp": ["bart_draws_mean_cpp"],
+    "bart_response_means_cpp": ["bart_response_means_cpp"],
     "bart_credible_intervals_cpp": ["credible_intervals"],
     "bart_prediction_intervals_cpp": ["prediction_intervals"],
     "bart_partial_dependence_cpp": ["partial_dependence"],
@@ -73,6 +74,8 @@ LONG = {
     "bart_model_load_cpp": ["read_tree_codes", "ForestView::validate", "write_tree_codes"],
 }
 FAST = {
+    "bart_log_response_cpp": "one pass over the response",
+    "bart_exp_cpp": "one pass over the ends of intervals or the response",
     "bart_errors_cpp": "one pass over the responses",
     "bart_heteroskedasticity_cpp": "one least-squares fit of n rows and p + 1 columns (QR), and one of 3 columns",
     "bart_multiclass_errors_cpp": "one pass over the probabilities",

@@ -363,6 +363,12 @@ type CVFit struct {
 	CVResults
 }
 
+// An ExtendedCVFit is the result of BartMachineExtendedCV.
+type ExtendedCVFit struct {
+	Model *ExtendedModel
+	CVResults
+}
+
 // A MulticlassCVFit is the result of BartMachineMulticlassCV.
 type MulticlassCVFit struct {
 	Model *MulticlassModel
@@ -399,23 +405,74 @@ func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buff
 // BartMachineCV is R's bartMachineCV(): it tries settings by cross-validation, on a grid or by a Search, and builds the model of all rows with the best one.
 // Contexts and Options.Progress work as for BartMachine.
 func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*CVFit, error) {
+	var out *CVFit
+	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
+		var model *C.bart_model
+		status := C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
+		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
+			m := newModel(model, opts.NumThreads)
+			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
+			if draw {
+				if err := s.illustrate(opts, model); err != nil {
+					m.Close()
+					return err
+				}
+			}
+			out = &CVFit{Model: m, CVResults: results}
+			return nil
+		}
+	})
+	return out, err
+}
+
+// BartMachineExtendedCV is BartMachineCV for a model of log(y), with LogTransform as Options.ResponseTransform. The errors of the settings are those of log(y), as
+// in R; the predictions of the model are on the scale of y. The other parts of extended models are not cross-validated.
+func BartMachineExtendedCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*ExtendedCVFit, error) {
+	var out *ExtendedCVFit
+	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
+		var model *C.bart_extended
+		status := C.bart_fit_extended_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
+		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
+			m := newExtendedModel(model, opts.NumThreads, opts.Verbose)
+			if draw {
+				var err error
+				if m, err = s.illustratedExtended(opts, m); err != nil {
+					return err
+				}
+			}
+			out = &ExtendedCVFit{Model: m, CVResults: results}
+			return nil
+		}
+	})
+	return out, err
+}
+
+// useModel takes the model that a search has built; with draw also as drawings of its trees, if the options ask for them.
+type useModel func(s *session, results CVResults, opts *Options, draw bool) error
+
+// tune is BartMachineCV and BartMachineExtendedCV: fit calls the engine and returns what to do with the model that it has built, if its status is good.
+func tune(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions,
+	fit func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel)) error {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
 	if cv == nil {
 		cv = DefaultCVOptions()
 	}
-	var out *CVFit
-	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
+	return problem(ctx, x, y, opts, func(s *session, p *data) error {
 		c, err := s.cvOptions(cv, x.numRows)
 		if err != nil {
 			return err
 		}
-		var model *C.bart_model
+		var keep useModel
 		stats, err := s.fitCV(opts, func(stats *C.bart_results, buffer *C.char, size *C.size_t) C.bart_status {
 			return C.bart_cv_messages(p.options, c, stats, buffer, size)
 		}, func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status {
-			return C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
+			status, use := fit(p, c, progress, user, stats)
+			if status == C.BART_OK {
+				keep = use
+			}
+			return status
 		}, func(stats Results) func(buffer *C.char, size *C.size_t) C.bart_status {
 			best := func(name string) C.double { return C.double(stats.Values(name)[0]) }
 			chosen := *p
@@ -427,20 +484,13 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 			chosen.options = &o
 			return s.fitMessages(&chosen, y)
 		})
-		if model != nil {
-			m := newModel(model, opts.NumThreads)
-			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
-			out = &CVFit{Model: m, CVResults: cvResults(stats)}
-			if err == nil {
-				if err = s.illustrate(opts, model); err != nil {
-					m.Close()
-					out = nil
-				}
+		if keep != nil {
+			if failed := keep(s, cvResults(stats), opts, err == nil); failed != nil {
+				return failed
 			}
 		}
 		return err
 	})
-	return out, err
 }
 
 // BartMachineMulticlassCV is BartMachineCV for labels of three or more classes: a grid of NumTreesCVs, KCVs and AlphaCVs only.

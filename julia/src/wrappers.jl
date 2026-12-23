@@ -408,7 +408,7 @@ wtext(model::BartWrapperModel, name::Symbol, i) =
 wtext(model::BartWrapperModel, name::Symbol, i, j) =
     GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32, Int32), handle(model), i, j))
 
-"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent`, `:multiclass_probit`, `:linear_part`, `:random_intercepts`, `:ordinal`, `:heteroskedastic`, `:censored` or `:bcf`."
+"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent`, `:multiclass_probit`, `:linear_part`, `:random_intercepts`, `:ordinal`, `:heteroskedastic`, `:censored`, `:log_response` or `:bcf`."
 kind(model::BartWrapperModel) = KINDS[wnumber(model, :bart_wrapper_kind)]
 kind(model::BartModel) = is_classification(model) ? :classification : :regression
 num_samples(model::BartWrapperModel) = wnumber(model, :bart_wrapper_num_samples)
@@ -488,7 +488,7 @@ function bart_machine_load(data::AbstractVector{UInt8})
     k in (:regression, :classification) && return BartModel(data)
     startswith(String(k), "multiclass") && return BartMulticlassModel(data)
     k === :bcf && return BartBcfModel(data)
-    k in (:linear_part, :random_intercepts, :ordinal, :heteroskedastic, :censored) && return BartExtendedModel(data)
+    k in (:linear_part, :random_intercepts, :ordinal, :heteroskedastic, :censored, :log_response) && return BartExtendedModel(data)
     return BartWrapperModel(data)
 end
 
@@ -757,7 +757,7 @@ end
 The share of every feature among the splits (`type = :trees`: among the trees that use it) of every forest of the model, and the average over the forests, as
 R's `investigate_var_importance()` of a multiclass model. R fits no other models here, unlike for a response of two classes or a regression, so there is no standard
 deviation. Returns `(; features, forests, by_forest, mean)`: `by_forest` has a row per forest and a column per feature, and `forests` the class of each
-(for the sequential method "<class> vs later"). [`plot_var_importance`](@ref) draws it.
+(for the sequential method "<class> vs later"). [`plot_investigate_var_importance`](@ref) draws it.
 """
 function investigate_var_importance(model::BartMulticlassModel; type::Symbol = :splits)
     count_trees = count_trees_of(type)

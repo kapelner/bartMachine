@@ -8,6 +8,7 @@ function model = bartMachineExtended(X, y, varargin)
 %     'YUpper'            the response of a row lies between y and YUpper (equal: observed exactly; Inf: right censored)
 %     'Heteroskedastic'   true: the standard deviation of the noise depends on the predictors, by a forest of 'NumVarianceTrees' (50) trees
 %     'ProbRuleClass'     classification: the cut-off of the confusion matrix of the summary (0.5)
+%   or 'ResponseTransform', 'log', a model of log(y), which combines with all but censoring,
 %   and the options of bartmachine.bartMachine; 'Verbose', true prints what R prints before the sampler starts, and
 %   'PrintTreeIllustrations', true draws the trees of f(x), without the other parts of the model, as there.
 %
@@ -39,7 +40,7 @@ if ~isempty(classes), o.labels = {bartmachine.internal.labelText(classes(2)), ba
 if call.Verbose
     target = '1';
     if ~isempty(classes), target = o.labels{1}; end
-    whole = isempty(classes) && isinteger(y);
+    whole = isempty(classes) && isinteger(y) && ~(isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log'));
     bartmachine.internal.printText(bartmachine.internal.bartmex('xfit_messages', columns, engine, o, false, target, whole));
 end
 model = bartmachine.ExtendedModel(bartmachine.internal.bartmex('xfit', columns, numbers, engine, o), classes);

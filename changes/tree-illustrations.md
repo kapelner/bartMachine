@@ -9,7 +9,7 @@
       `print_tree_illustrations()` in `bindings/cpp/bart_plot.cpp`) and four functions of the C interface (`bart_print_tree_illustrations()`, `bart_tree_illustration()`, `bart_tree_layout_json()`,
       `bart_tree_illustrations_message()`). As R: a file per posterior sample in the working directory (`BART_sample_00001.png`, ...), of `bartMachine()` with any response but one of three or more
       classes, the additions to the sampler included, and of the model that `bartMachineCV()` builds; multiclass models and those built on the fits refuse it, before anything is built. R keeps its
-      own drawing. The files are compressed (R writes one per sample, and so do these): about the size of R's. Evidence: `bindings/reference/illustrations/` (what R draws of 12 models, 23 pictures:
+      own drawing. The files are compressed (R writes one per sample, and so do these): about the size of R's. Evidence: `bindings/reference/illustrations/` (what R draws of 14 models, 31 pictures, models of log(y) among them, whose leaves are on that scale:
       stumps, trees of depth 5, 200 trees in the widest picture, labels in scientific notation, every kind with additions) and `cpp_tests/test_illustrations.py`: every place, label and picture size with `==`,
       the names, that each file decodes and has its lines and values where the layout says; the same drawing in `plot_gallery` under the address and undefined-behaviour sanitizers; a test in each
       package: names and sizes of R's files, the message, the same bytes of the model with it on and off, nothing written by default, the refusals.

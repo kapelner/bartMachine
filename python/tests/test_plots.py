@@ -277,3 +277,25 @@ def test_tree_illustrations_of_other_models(data, tmp_path, monkeypatch):
     with pytest.raises(TypeError, match="print_tree_illustrations"):
         bartmachine.bart_machine_hurdle(X, np.abs(y), print_tree_illustrations=True)
     assert written(tmp_path) == []
+
+
+def test_tree_illustrations_of_the_logarithm(regression, tmp_path, monkeypatch, capsys):
+    y = regression.y - regression.y.min() + 1
+    monkeypatch.chdir(tmp_path)
+    from matplotlib.image import imread
+
+    drawn = bartmachine.bart_machine(regression.X, y, num_trees=3, num_burn_in=50, num_samples=4, num_chains=1, seed=5, response_transform="log",
+                                     print_tree_illustrations=True)
+    assert isinstance(drawn, bartmachine.ExtendedModel)
+    sizes = reference_sizes("small_log")
+    assert len(sizes) == 4
+    assert written(tmp_path) == [f"BART_sample_{g:05d}.png" for g in range(1, 5)]
+    assert [imread(tmp_path / name).shape[1::-1] for name in written(tmp_path)] == sizes
+    for file in tmp_path.iterdir():
+        file.unlink()
+    capsys.readouterr()
+    fit = bartmachine.bart_machine_cv(regression.X, y, num_trees_cvs=[2], k_cvs=[2], k_folds=2, num_burn_in=5, num_samples=2, num_chains=1, seed=1,
+                                      response_transform="log", print_tree_illustrations=True, verbose=True)
+    assert isinstance(fit.model, bartmachine.ExtendedModel)
+    assert capsys.readouterr().out.count("printing the illustrations of the trees of 2 posterior samples") == 1
+    assert written(tmp_path) == ["BART_sample_00001.png", "BART_sample_00002.png"]

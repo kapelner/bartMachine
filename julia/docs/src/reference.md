@@ -90,6 +90,7 @@ linear_covariates
 random_intercepts
 is_censored
 is_heteroskedastic
+is_log_response
 ```
 
 ## Bayesian causal forests
@@ -184,14 +185,14 @@ png_bytes
 pixels
 description
 shapiro_wilk
-plot_residuals_qq
-plot_residuals
+plot_check_assumption_error_normality
+plot_check_assumption_homoskedasticity
 plot_y_vs_yhat
 plot_convergence_diagnostics
-plot_sigsq_histogram
-plot_var_importance
-plot_interactions
+plot_sigsqs_histogram
+plot_investigate_var_importance
+plot_interaction_investigator
 plot_rmse_by_num_trees
-plot_permutation_test
-plot_variable_selection
+plot_cov_importance_test
+plot_var_selection_by_permute
 ```
