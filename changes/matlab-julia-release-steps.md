@@ -9,5 +9,5 @@
 
 ## ROADMAP
 - 2.3.0, "Releasing the other languages: the work done once": remove the decision on `kapelner/bartmachine-matlab` from the item **MATLAB** (and the item, if
-  nothing else is left in it). In **Julia**, replace "Put the commit of the release into the Yggdrasil recipe" by: run `ready_releases.sh julia` on
-  the release commit and submit the recipe it leaves.
+  nothing else is left in it). Remove the item **Julia**: what is left is in
+  `foreign_language_releases/julia.md`.

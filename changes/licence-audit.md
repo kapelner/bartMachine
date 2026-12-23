@@ -19,10 +19,10 @@
 ## ROADMAP
 - `changes/font-licence.md`: its NEWS bullet and FINISHED entry are superseded by these (LICENSES now has the font's license, `bartmachine_font_license.sthlp` is gone);
   the pull request to Yggdrasil must name a commit that has `bindings/LICENSES`.
-- 2.3.0, "Releasing the other languages", new, for the maintainer to decide:
-  - the Linux wheels carry `libgomp.so` (GPL 3 with the exception), so the GPL asks that its source stays available: keep the links of `LICENSES_WHEELS`, attach
-    the source packages to the GitHub release, or link `libgomp` statically, so that no separate copy is shipped;
-  - the license expressions leave out BSD-3-Clause, Apache-2.0 and the font (Python, npm, RubyGems, crates.io, Hex, Packagist), and Maven Central and NuGet
-    say MIT alone for a jar and a package with compiled Eigen;
-  - StataCorp's `stplugin.c`, compiled into the Stata plugins, states no license: ask StataCorp or keep relying on its page, which speaks of distributing plugins;
-  - the sources and terms of the data sets of `benchmark_datasets`, whose help page says only "See vignette for details", and of `datasets/`.
+- Done since (2026-12-23): the license fields of Python, npm, RubyGems, crates.io, Hex, Packagist and Octave name every license of the engine, Maven Central lists them, and NuGet takes the
+  file `LICENSES`; and `release-python.yml` attaches the exact sources of the GCC libraries in the Linux wheels to every GitHub release of the Python package
+  (`scripts/collect_gcc_sources.py`).
+- Decided by the maintainer (2026-12-23), nothing left to do: `msvcp140.dll` and `vcomp140.dll` stay in the Windows wheels (the Visual Studio license allows to distribute them unmodified
+  with an application whose users agree to terms that protect them; `LICENSES_WHEELS` says so); StataCorp's `stplugin.c` stays (it is not in the repository: the build downloads it
+  from https://www.stata.com/plugins/, whose instructions are to compile it unchanged, and which says that compiled plugins may be distributed); the image of the MCP server has no MIT
+  label any more, and `mcp/README.md` says which licenses it holds.

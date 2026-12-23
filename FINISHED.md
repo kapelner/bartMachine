@@ -2894,8 +2894,11 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 
 - [x] **`response_transform = "log"`** in `bartMachine()` and `build_bart_machine()` (e2505b9; `R/bart_package_response_transform.R`): the model is one of log(y);
       `predict()`, the posterior draws, the intervals and the errors of `k_fold_cv()` are on the scale of y, with E(y | x) = exp(f(x) + sigma^2 / 2) computed
-      per draw. Off by default. Not with censoring, `bart_machine_save()` or `bart_machine_export()`. Tests: `tests/testthat/test-response-transform.R`.
-      R only: the other languages are in ROADMAP.md, 2.4.0.
+      per draw. Off by default. Not with censoring. Tests: `tests/testthat/test-response-transform.R`.
+- [x] **`response_transform` in the C and C++ interfaces, the model file and the 13 languages** (c11ee5b, 6b8270b): an option of fitting, `k_fold_cv()` and `bartMachineCV()` in every package;
+      such a model is saved as kind 36, which `bart_machine_save()` / `bart_machine_load()` and every language read. Evidence: R's reference models `bindings/reference/extended/of_log*`, which
+      each package's tests reproduce bit for bit; no cell of `bindings/parity.csv` for it says `missing`. On GitHub (`languages.yml`, run 51304270462, 84a3c1d) none of the tests that
+      fail is one of these. The MCP servers do not offer it yet (ROADMAP.md, 2.4.0).
 
 ### Before the CRAN release
 
