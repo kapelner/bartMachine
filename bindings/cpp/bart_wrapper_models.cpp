@@ -222,102 +222,77 @@ std::vector<std::string> with(std::vector<std::string> features, std::initialize
 }
 
 
-// ---- R's formatting of numbers, for the printed summaries (R's src/main/format.c, with scipen 0) ----
+// ---- numbers as R prints them, for the printed summaries (from the description in ?format, ?print.default and ?options, with scipen 0) ----
 
-// R's scientific(): the sign, the power of 10 and the significant digits (at most digits) of x, and whether rounding to them widens it. R counts
-// them in long double, whose results depend on the C library and on the x87 precision, which a host program may lower (in MATLAB on Intel Macs,
-// 53 bits, 95 was "95.0000000000000"); printf rounds the decimal expansion exactly.
-void text_scientific(double x, int digits, bool* neg, int* kpower, int* nsig, bool* rounding_widens) {
-  static const double powers[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
-                                  1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
-  *neg = x < 0;
-  const double alpha = std::fabs(x);
-  char text[64];
-  std::snprintf(text, sizeof text, "%.*e", digits - 1, alpha);  // d.ddde+xx
-  *kpower = x == 0 ? 0 : std::atoi(std::strchr(text, 'e') + 1);
-  *nsig = 1;
-  for (int j = 2; j <= digits; j++) {
-    if (text[j] != '0') {
-      *nsig = j;
-    }
+// printf's text of a number in the given conversion ("%.*f" or "%.*e"), with a point as the decimal mark in every locale. printf rounds the
+// exact decimal expansion of the double, so the text depends neither on the C library's long double nor on the x87 precision that a host
+// program may have lowered.
+std::string text_printf(const char* conversion, int decimals, double x) {
+  std::string out(static_cast<std::size_t>(std::snprintf(nullptr, 0, conversion, decimals, x)) + 1, ' ');
+  std::snprintf(&out[0], out.size(), conversion, decimals, x);
+  out.pop_back();
+  if (decimals > 0) {  // the mark of a locale can be several bytes long: all that stands between the digits before it and those after it
+    const char* const digits = "0123456789";
+    const std::size_t mark = out.find_first_not_of(digits, std::signbit(x) ? 1 : 0);
+    out.replace(mark, out.find_first_of(digits, mark) - mark, ".");
   }
-  // does rounding to digits make the number need a digit more on the left (9.9999 -> 10.000)?
-  *rounding_widens = false;
-  if (*kpower > 0 && *kpower <= 22) {
-    std::snprintf(text, sizeof text, "%.*f", std::max(0, digits - *kpower), alpha);
-    *rounding_widens = std::strtod(text, nullptr) < powers[*kpower];
-  }
+  return out;
 }
 
-// R's format(x, digits = digits) of a vector: a common width, fixed or scientific notation, as print() and format() write numbers (cat()
-// formats each number alone, with digits 7; as.character() and paste() with 15)
+// What x needs to show its first `digits` significant digits, zeros at the end left out: decimals in scientific notation (of the mantissa) and in
+// fixed notation, and the digits before the point in fixed notation with these decimals
+struct PlacesNeeded {
+  int scientific = 0, fixed = 0, whole = 1;
+
+  PlacesNeeded(double x, int digits) {
+    if (x == 0) {
+      return;
+    }
+    const std::string text = text_printf("%.*e", digits - 1, std::abs(x));
+    const std::size_t e = text.find('e');
+    const std::size_t last = text.find_last_not_of("0.", e - 1);  // of the mantissa, which starts with a digit that is not 0
+    scientific = last == 0 ? 0 : static_cast<int>(last) - 1;
+    fixed = std::max(0, scientific - std::atoi(text.c_str() + e + 1));
+    const std::string alone = text_printf("%.*f", fixed, std::abs(x));
+    whole = static_cast<int>(std::min(alone.find('.'), alone.size()));
+  }
+};
+
+// R's format(x, digits = digits) of a vector: a common width and number of decimals, fixed notation unless it is wider than the scientific one,
+// as print() and format() write numbers (cat() formats each number alone, with digits 7; as.character() and paste() with 15)
 std::vector<std::string> text_format(const std::vector<double>& x, int digits) {
-  bool any_neg = false, any_nan = false, pos_inf = false, neg_inf = false;
-  int rgt = INT_MIN, mxsl = INT_MIN, mxns = INT_MIN, mxl = INT_MIN, mnl = INT_MAX;
+  int decimals_scientific = 0, decimals_fixed = 0;
+  std::size_t width_fixed = 0, width_scientific = 0;  // of the numbers
   for (double v : x) {
-    if (std::isnan(v)) {
-      any_nan = true;
-    } else if (std::isinf(v)) {
-      (v > 0 ? pos_inf : neg_inf) = true;
-    } else {
-      bool neg, widens;
-      int kpower, nsig;
-      text_scientific(v, digits, &neg, &kpower, &nsig, &widens);
-      int left = kpower + 1;
-      if (widens) {
-        left--;
-      }
-      const int sleft = (neg ? 1 : 0) + (left <= 0 ? 1 : left);
-      const int right = nsig - left;
-      any_neg = any_neg || neg;
-      rgt = std::max(rgt, right);
-      mxl = std::max(mxl, left);
-      mnl = std::min(mnl, left);
-      mxsl = std::max(mxsl, sleft);
-      mxns = std::max(mxns, nsig);
+    if (std::isfinite(v)) {
+      const PlacesNeeded needed(v, std::max(digits, 1));
+      decimals_scientific = std::max(decimals_scientific, needed.scientific);
+      decimals_fixed = std::max(decimals_fixed, needed.fixed);
+      // R reserves the whole digits that each number has alone: 9.9996 is "10" with 4 digits, also where others need decimals that show it as 9.99960
+      width_fixed = std::max(width_fixed, static_cast<std::size_t>(needed.whole + (v < 0 ? 1 : 0)));
     }
   }
-  if (mxl < 0) {
-    mxsl = 1 + (any_neg ? 1 : 0);
-  }
-  if (rgt < 0) {
-    rgt = 0;
-  }
-  const int fixed_width = mxsl + rgt + (rgt != 0);
-  int e = (mxl > 100 || mnl <= -99) ? 2 : 1, d = 0, w = 0;
-  if (mxns != INT_MIN) {
-    d = mxns - 1;
-    w = (any_neg ? 1 : 0) + (d > 0) + d + 4 + e;
-    if (fixed_width <= w) {
-      e = 0;
-      d = rgt;
-      w = fixed_width;
+  width_fixed += decimals_fixed > 0 ? 1 + decimals_fixed : 0;
+  // in scientific notation every number leaves a column for a sign if one of them is negative
+  const bool any_negative = std::any_of(x.begin(), x.end(), [](double v) { return std::isfinite(v) && v < 0; });
+  for (double v : x) {
+    if (std::isfinite(v)) {
+      width_scientific = std::max(width_scientific, text_printf("%.*e", decimals_scientific, std::abs(v)).size() + (any_negative ? 1 : 0));
     }
-  } else {
-    e = 0;
   }
-  if (any_nan) {
-    w = std::max(w, 3);
-  }
-  if (pos_inf) {
-    w = std::max(w, 3);
-  }
-  if (neg_inf) {
-    w = std::max(w, 4);
-  }
+  const bool use_fixed = width_fixed <= width_scientific;
+  std::size_t width = use_fixed ? width_fixed : width_scientific;
   std::vector<std::string> out;
   for (double v : x) {
-    char buffer[512];
-    if (std::isnan(v)) {
-      std::snprintf(buffer, sizeof buffer, "%*s", w, "NaN");
-    } else if (std::isinf(v)) {
-      std::snprintf(buffer, sizeof buffer, "%*s", w, v > 0 ? "Inf" : "-Inf");
-    } else if (e != 0) {
-      std::snprintf(buffer, sizeof buffer, d > 0 ? "%#*.*e" : "%*.*e", w, d, v);
+    if (std::isfinite(v)) {  // -0 keeps its sign in scientific notation only, where the common width does not count it
+      out.push_back(use_fixed ? text_printf("%.*f", decimals_fixed, v == 0 ? 0 : v) : text_printf("%.*e", decimals_scientific, v));
     } else {
-      std::snprintf(buffer, sizeof buffer, "%*.*f", w, d, v == 0 ? 0.0 : v);
+      out.push_back(std::isnan(v) ? "NaN" : v > 0 ? "Inf" : "-Inf");
+      width = std::max(width, out.back().size());
     }
-    out.emplace_back(buffer);
+  }
+  for (std::string& text : out) {
+    text.insert(0, width > text.size() ? width - text.size() : 0, ' ');
   }
   return out;
 }

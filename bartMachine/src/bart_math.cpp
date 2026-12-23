@@ -19,50 +19,30 @@ double sample_variance(const double* x, int n) {
 
 namespace {
 
-double pnorm_cody(double x) {
+// The lower tail of the standard normal distribution for any x but NaN: the rational approximations of Cody 1969 (bart_elementary.h), one for the
+// centre and one each for the middle and the far part of a tail. normal_cdfs (bart_kernels_vector.h) does the same with vectors.
+double normal_lower_tail(double x) {
   const double y = std::fabs(x);
-  double xsq, xnum, xden, temp;
-  if (y <= 0.67448975) {
-    xnum = xden = 0;
-    if (y > 1.11e-16) {
-      xsq = x * x;
-      xnum = CODY_A[4] * xsq;
-      xden = xsq;
-      for (int i = 0; i < 3; i++) {
-        xnum = (xnum + CODY_A[i]) * xsq;
-        xden = (xden + CODY_B[i]) * xsq;
-      }
-    }
-    temp = x * (xnum + CODY_A[3]) / (xden + CODY_B[3]);
-    return 0.5 + temp;
+  if (y <= NORMAL_UPPER_QUARTILE) {
+    // Below 1.11e-16 the constant terms alone would do. The polynomials need no branch for that: their other terms are far below half a unit in
+    // the last place of the constant ones there, so the sums are the constant terms exactly.
+    const double z = x * x;
+    return 0.5 + (x * horner(CODY_A, z)) / horner(CODY_B, z);
   }
-  double head;
+  if (y > 50) {
+    return x > 0 ? 1 : 0;
+  }
+  double ratio;  // of the tail's area to exp(-y^2 / 2)
   if (y <= SQRT_32) {
-    xnum = CODY_C[8] * y;
-    xden = y;
-    for (int i = 0; i < 7; i++) {
-      xnum = (xnum + CODY_C[i]) * y;
-      xden = (xden + CODY_D[i]) * y;
-    }
-    temp = (xnum + CODY_C[7]) / (xden + CODY_D[7]);
+    ratio = horner(CODY_C, y) / horner(CODY_D, y);
   } else {
-    if (y > 50) {  // the probability is exactly 0 or 1 long before
-      return x > 0 ? 1 : 0;
-    }
-    xsq = 1.0 / (x * x);
-    xnum = CODY_P[5] * xsq;
-    xden = xsq;
-    for (int i = 0; i < 4; i++) {
-      xnum = (xnum + CODY_P[i]) * xsq;
-      xden = (xden + CODY_Q[i]) * xsq;
-    }
-    temp = xsq * (xnum + CODY_P[4]) / (xden + CODY_Q[4]);
-    temp = (ONE_OVER_SQRT_2PI - temp) / y;
+    const double z = 1 / (x * x);
+    ratio = (ONE_OVER_SQRT_2PI - (z * horner(CODY_P, z)) / horner(CODY_Q, z)) / y;
   }
-  head = std::trunc(y * 16) / 16.0;
-  const double del = (y - head) * (y + head);
-  const double cum = portable_exp(-head * head * 0.5) * portable_exp(-del * 0.5) * temp;
-  return x > 0 ? 1 - cum : cum;
+  // y^2 = h^2 + (y - h) (y + h), where h^2 and y - h are exact as h is y cut down to a multiple of 1/16
+  const double h = static_cast<int>(y * 16) / 16.0;
+  const double area = portable_exp(-h * h / 2) * portable_exp(-(y - h) * (y + h) / 2) * ratio;
+  return x > 0 ? 1 - area : area;
 }
 
 }  // namespace
@@ -71,7 +51,7 @@ double normal_cdf(double x) {
   if (std::isnan(x)) {
     return NaN;
   }
-  const double p = pnorm_cody(x);
+  const double p = normal_lower_tail(x);
   if (p < 1e-14) {
     return 1e-14;
   }
@@ -88,7 +68,7 @@ double normal_cdf_unclamped(double x) {
   if (std::isinf(x)) {
     return x > 0 ? 1 : 0;
   }
-  return pnorm_cody(x);
+  return normal_lower_tail(x);
 }
 
 double normal_quantile(double p) {
@@ -132,7 +112,7 @@ double normal_quantile_exact(double p) {
   const double tail = std::min(p, 1 - p);  // the lower one, where the distribution function has its full precision
   double x = normal_quantile(std::max(tail, 1e-300));
   // one step of Halley's method, which triples the number of correct digits: from a relative error of 1e-9 to one below that of a double
-  const double error = (pnorm_cody(x) - tail) * std::sqrt(2 * 3.14159265358979323846) * portable_exp(x * x / 2);
+  const double error = (normal_lower_tail(x) - tail) * std::sqrt(2 * 3.14159265358979323846) * portable_exp(x * x / 2);
   x -= error / (1 + x * error / 2);
   return p <= 0.5 ? x : -x;
 }

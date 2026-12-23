@@ -85,58 +85,60 @@ void subtract_multiples_4(double* __restrict y, const double* factors, const dou
   }
 }
 
+// The polynomial of bart_elementary.h for 4 numbers. Not one template for both: here it is compiled for the instructions of this namespace only.
+// It and exp_4 are always inlined, which GCC does not do by itself at -O2: normal_cdfs is a fifth faster with it.
+template <std::size_t... I>
+__attribute__((always_inline)) inline Numbers4 horner_4(const double* coefficients, const Numbers4& x, std::index_sequence<I...>) {
+  Numbers4 p = Numbers4::of(coefficients[0], coefficients[0], coefficients[0], coefficients[0]);
+  ((p = p * x + Numbers4::of(coefficients[I + 1], coefficients[I + 1], coefficients[I + 1], coefficients[I + 1])), ...);
+  return p;
+}
+template <std::size_t N>
+__attribute__((always_inline)) inline Numbers4 horner_4(const double (&coefficients)[N], const Numbers4& x) {
+  return horner_4(coefficients, x, std::make_index_sequence<N - 1>());
+}
+
 // exp_in_range of bart_elementary.h
-Numbers4 exp_4(const Numbers4& x) {
+__attribute__((always_inline)) inline Numbers4 exp_4(const Numbers4& x) {
   const auto all = [](double v) { return Numbers4::of(v, v, v, v); };
   const Numbers4 shifted = x * all(ONE_OVER_LN2) + all(EXP_ROUND);
   const Numbers4 k = shifted - all(EXP_ROUND);
   const Numbers4 hi = x - k * all(LN2_HI), lo = k * all(LN2_LO);
   const Numbers4 r = hi - lo;
-  Numbers4 p = all(EXP_TAYLOR[0]);
-  for (int i = 1; i < 12; i++) {
-    p = p * r + all(EXP_TAYLOR[i]);
-  }
+  const Numbers4 p = horner_4(EXP_TAYLOR, r);
   const Numbers4 e = all(1) + (r + (r * r * p + ((hi - r) - lo)));
   return e.add_to_exponent(shifted);
 }
 
-// The operations of pnorm_cody (bart_math.cpp) for |x| <= sqrt(32), where nothing has to be clamped. Others are left to the scalar function.
+// The operations of normal_lower_tail (bart_math.cpp, Cody 1969) for |x| <= sqrt(32), where nothing has to be clamped. Groups with other numbers
+// or NaN are left to the scalar function. Very small |x| need no care: the polynomials are their constant terms exactly, as they are there.
 void normal_cdfs(const double* x, double* out, int n) {
   const auto all = [](double v) { return Numbers4::of(v, v, v, v); };
-  const Numbers4 zero = all(0), one = all(1), most = all(SQRT_32);
-  int i = 0;
-  for (; i + 4 <= n; i += 4) {
-    const Numbers4 v = Numbers4::load(x + i);
-    const Numbers4 y = Numbers4::choose(v.above(zero), v, zero - v);
-    if (!y.at_most(most).all()) {
-      for (int l = i; l < i + 4; l++) {
-        out[l] = normal_cdf(x[l]);
+  const std::int64_t lowest = std::numeric_limits<std::int64_t>::min(), signs[4] = {lowest, lowest, lowest, lowest};
+  const Bits4 sign = Bits4::load(signs);
+  const int end = n - n % 4;
+  for (int i = 0; i < end; i += 4) {
+    const Numbers4 at = Numbers4::load(x + i), y = at.where_not(sign);
+    if (!y.at_most(all(SQRT_32)).all()) {
+      for (int j = i; j < i + 4; j++) {
+        out[j] = normal_cdf(x[j]);
       }
       continue;
     }
-    const Numbers4 xsq = v * v;
-    Numbers4 num = all(CODY_A[4]) * xsq, den = xsq;
-    for (int l = 0; l < 3; l++) {
-      num = (num + all(CODY_A[l])) * xsq;
-      den = (den + all(CODY_B[l])) * xsq;
-    }
-    const Numbers4 center = all(0.5) + v * (num + all(CODY_A[3])) / (den + all(CODY_B[3]));
-    num = all(CODY_C[8]) * y;
-    den = y;
-    for (int l = 0; l < 7; l++) {
-      num = (num + all(CODY_C[l])) * y;
-      den = (den + all(CODY_D[l])) * y;
-    }
-    const Numbers4 ratio = (num + all(CODY_C[7])) / (den + all(CODY_D[7]));
-    // the whole part of 16 y: rounded to the nearest whole number, and one less if that is above
-    const Numbers4 scaled = y * all(16), nearest = (scaled + all(4503599627370496.0)) - all(4503599627370496.0);
-    const Numbers4 head = (nearest - one.where(nearest.above(scaled))) * all(0.0625);
-    const Numbers4 del = (y - head) * (y + head);
-    const Numbers4 tail = exp_4((zero - head) * head * all(0.5)) * exp_4((zero - del) * all(0.5)) * ratio;
-    const Numbers4 side = Numbers4::choose(v.above(zero), one - tail, tail);
-    Numbers4::choose(y.at_most(all(0.67448975)), center, side).store(out + i);
+    // the centre and the middle, sharing the division
+    const Bits4 central = y.at_most(all(NORMAL_UPPER_QUARTILE));
+    const Numbers4 z = at * at;
+    const Numbers4 ratio = Numbers4::choose(central, at * horner_4(CODY_A, z), horner_4(CODY_C, y)) /
+                           Numbers4::choose(central, horner_4(CODY_B, z), horner_4(CODY_D, y));
+    // y cut down to a multiple of 1/16, exactly: next to 2^48 doubles are 1/16 apart, so adding it rounds y to the nearest multiple, and
+    // subtracting it is exact; where that went up, one step back
+    const Numbers4 nearest = (y + all(SIXTEENTHS_ROUND)) - all(SIXTEENTHS_ROUND);
+    const Numbers4 h = nearest - all(0.0625).where(nearest.above(y));
+    const Numbers4 area = exp_4(all(-0.5) * (h * h)) * exp_4(all(-0.5) * ((y - h) * (y + h))) * ratio;
+    const Numbers4 outside = Numbers4::choose(at.above(all(0)), all(1) - area, area);
+    Numbers4::choose(central, all(0.5) + ratio, outside).store(out + i);
   }
-  for (; i < n; i++) {
+  for (int i = end; i < n; i++) {
     out[i] = normal_cdf(x[i]);
   }
 }
