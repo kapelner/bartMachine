@@ -151,6 +151,7 @@ bart_machine_export = function(bart_machine, file){
 		return(invisible(export))
 	}
 	check_model(bart_machine, multiclass_ok = TRUE)
+	stop_if_response_transformed(bart_machine, "bart_machine_export()")
 	export = if (identical(bart_machine$pred_type, "multiclass")) export_list_multiclass(bart_machine) else export_list(bart_machine)
 	saveRDS(export, file, version = 3)
 	invisible(export)

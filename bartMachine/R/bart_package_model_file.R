@@ -152,6 +152,7 @@ stored_model = function(object){
 	}
 	if (inherits(object, "bartMachine")){
 		check_model(object)
+		stop_if_response_transformed(object, "bart_machine_save()")
 		if (!is.null(object$x_j_bar)){
 			stop("This model, built by bartMachine 1.x, replaces missing values with column means, which the model file cannot hold.", call. = FALSE)
 		}

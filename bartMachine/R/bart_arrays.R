@@ -129,5 +129,8 @@ predict_bartMachineArr = function(object, new_data, ...){
 	}
 	#the models were built from the same data, so they take new data in the same form
 	new_data = prepare_prediction_data(object[[1]], new_data)
+	if (models_log_response(object[[1]])){ #the average of the models' E(y | x)
+		return(bart_draws_mean_cpp(vapply(object, posterior_mean, double(nrow(new_data)), new_data = new_data) |> matrix(nrow(new_data))))
+	}
 	bart_average_prediction_cpp(lapply(object, function(bart_machine) bart_machine$fit$forest), new_data, as.integer(bart_machine_num_cores()))
 }

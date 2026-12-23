@@ -106,7 +106,7 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 		if (is.null(new_data)){
 			new_data = bart_machine$X
 		}
-		yhats = predict(bart_machine, new_data)
+		yhats = predict(on_modelled_scale(bart_machine), new_data)
 	}
 	x_train = training_predictors(bart_machine)
 	x_star = if (is.null(new_data)) x_train else prepare_prediction_data(bart_machine, new_data)

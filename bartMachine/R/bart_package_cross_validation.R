@@ -92,6 +92,12 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 		}
 		return(out_of_fold_results_ordinal(cv$template, y, cv$probabilities[[1]], folds_vec))
 	}
+	if (!is.null(args$response_transform)){
+		assert_choice(args$response_transform, RESPONSE_TRANSFORMS, .var.name = "response_transform")
+		if (args$response_transform != "none"){
+			return(k_fold_cv_transformed(X, y, folds_vec, args, verbose))
+		}
+	}
 	#one point of a grid: the hyperparameters given, or the defaults of bartMachine
 	cv = cross_validate_grid(X, y, folds_vec, NULL, args, verbose)
 	if (verbose){

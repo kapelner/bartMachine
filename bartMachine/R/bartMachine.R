@@ -187,6 +187,15 @@
 #'   up to version 2.2.0, so that \code{\link{extract_raw_node_data}} gives \code{y_avg} and \code{posterior_mean}. The draws are the same
 #'   either way. Default \code{FALSE} (since 2.3.0): models are about half the size. \code{\link{bart_machine_export}} keeps the averages,
 #'   \code{\link{bart_machine_save}} does not (the engine's model file, shared with the other languages, never holds them).
+#' @param response_transform For regression: \code{"none"} (the default), or \code{"log"} to model \eqn{\log(y) = f(x) + \epsilon} for a
+#'   response \eqn{y > 0}. Predictions and intervals are on the scale of \code{y}: \code{\link{predict.bartMachine}} gives the posterior mean of
+#'   \eqn{E(y | x) = \exp(f(x) + \sigma^2 / 2)} (with \eqn{s^2(x)} for a heteroskedastic model), \code{\link{calc_credible_intervals}} its
+#'   credible intervals and \code{\link{calc_prediction_intervals}} intervals for a new \code{y}; \code{\link{k_fold_cv}} gives errors on the scale of
+#'   \code{y}, comparable with those of a model of \code{y}. Everything else is about \eqn{\log(y)}: \code{sig_sq_est}, the components
+#'   \code{y}, \code{y_hat_train} and \code{residuals} and the in-sample statistics of the model, \code{\link{get_sigsqs}}, the checks of the
+#'   assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
+#'   multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
+#'   be combined with censoring, nor (yet) saved with \code{\link{bart_machine_save}} or \code{\link{bart_machine_export}}; \code{saveRDS} works.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -198,7 +207,7 @@
 #'     package's functions rather than these fields, whose layout can change.}
 #'   \item{train_data_features}{The names of the variables used in the training data.}
 #'   \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{missing_indicators = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
-#'   \item{y}{The values of the response for the training data.}
+#'   \item{y}{The values of the response for the training data (their logarithms with \code{response_transform = "log"}).}
 #'   \item{y_levels}{The levels of the response (for classification only).}
 #'   \item{pred_type}{The type of model: \code{"regression"}, \code{"classification"} (a factor with two levels), \code{"ordinal"} (an
 #'     ordered factor with three or more levels) or \code{"multiclass"} (an unordered factor with more than two levels, see
@@ -421,6 +430,7 @@ bartMachine = function(
 	class_order = NULL,
 	reference_class = NULL,
 	keep_leaf_y_avg = FALSE,
+	response_transform = "none",
 		...,
 		num_iterations_after_burn_in){ #the old name of num_samples: bartXViz looks for it in the list of arguments
   accept_old_names(c(list(...), if (!missing(num_iterations_after_burn_in)) list(num_iterations_after_burn_in = num_iterations_after_burn_in)))
@@ -513,7 +523,8 @@ bartMachine = function(
 			multiclass_method = multiclass_method,
 			class_order = class_order,
 			reference_class = reference_class,
-			keep_leaf_y_avg = keep_leaf_y_avg
+			keep_leaf_y_avg = keep_leaf_y_avg,
+			response_transform = response_transform
 	   )
 }
 
