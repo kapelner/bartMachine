@@ -17,7 +17,7 @@ class TestExtended < Minitest::Test
   NINE = X.transform_values { |v| v.first(9) }.freeze
   OPTIONS = { num_trees: 10, num_burn_in: 50, num_samples: 100, num_chains: 2, seed: 7 }.freeze
   LEVELS = Y.map { |v| v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high" }
-  LOG_TIME = DATA["time"].map { |t| Math.log(t) }
+  LOG_TIME = File.read(File.join(FOLDER, "censored_response.txt")).split.drop(1).map { |v| Float(v) }.freeze
 
   MODELS = {
     "mixed" => ["random_intercepts", ->(**o) { BartMachine.bart_machine_extended(X, Y, linear_covariates: ["x2"], random_intercepts: "g", **o) }],

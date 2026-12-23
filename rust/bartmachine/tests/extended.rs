@@ -210,7 +210,7 @@ fn a_linear_part_and_random_intercepts() {
 fn censored_responses() {
     let data = Data::new();
     let (x, y) = (data.first(data.n), data.numbers("y"));
-    let times: Vec<f64> = data.numbers("time").iter().map(|t| t.ln()).collect();
+    let times = Expected::new("censored_response").values["log_time"].clone();
     let censored: Vec<bool> = data.numbers("event").iter().map(|&e| e == 0.0).collect();
     extended("censored", Kind::Censored, |run| run.bart_machine_extended(&x, &times, &ExtendedOptions::new().censored(censored.clone())));
     let upper: Vec<f64> = y.iter().enumerate().map(|(i, v)| if i % 3 == 0 { v + 0.5 } else { *v }).collect();
@@ -334,7 +334,8 @@ fn causal_forest(name: &'static str, scores: Option<Vec<f64>>) {
     } else {
         let path = std::env::temp_dir().join(format!("bcf_{}.bart", std::process::id()));
         model.bart_machine_save(&path).unwrap();
-        match Command::new("md5sum").arg(&path).output() {
+        // from standard input: before the sum of a file whose path has a backslash, as on Windows, md5sum writes a backslash
+        match Command::new("md5sum").stdin(fs::File::open(&path).unwrap()).output() {
             Ok(output) => assert!(String::from_utf8(output.stdout).unwrap().starts_with(&texts["bcf.md5"]), "bcf: the file differs from R's"),
             Err(_) => eprintln!("SKIPPED: there is no md5sum to compare the file of bcf with"),
         }

@@ -180,8 +180,8 @@ lib.bart_extended_free(m)
 m = extended("mixed_class", of["event"], extended_options(random_intercepts=b"g"), 31, classification=1)
 assert lib.bart_extended_is_classification(m) == 1 and [lib.bart_extended_label(m, i) for i in range(2)] == [b"1", b"0"]
 lib.bart_extended_free(m)
-censored = extended_options(y_upper=array(f64, [math.log(t) if e else math.inf for t, e in zip(of["time"], of["event"])]))
-logs = [math.log(t) for t in of["time"]]
+logs = [float(v) for v in (folder / "censored_response.txt").read_text().split()[1:]]
+censored = extended_options(y_upper=array(f64, [t if e else math.inf for t, e in zip(logs, of["event"])]))
 lib.bart_extended_free(extended("censored", logs, censored, 35))
 upper = extended_options(linear_covariates=[b"x2"], y_upper=array(f64, [v + (0.5 if i % 3 == 0 else 0) for i, v in enumerate(y)]))
 lib.bart_extended_free(extended("interval", y, upper, 30))

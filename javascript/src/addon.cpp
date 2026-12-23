@@ -2112,10 +2112,11 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("multiclass_permutation_test", Napi::Function::New(env, multiclass_permutation_test));
   exports.Set("multiclass_errors", Napi::Function::New(env, multiclass_errors));
   exports.Set("convergence_text", Napi::Function::New(env, convergence_text));
-  for (const auto& [name, f] : {std::pair{"extended_fit_messages", extended_fit_messages}, std::pair{"bcf_fit_messages", bcf_fit_messages},
-                                std::pair{"assumption_tests", assumption_tests}, std::pair{"summarize_draws", summarize_draws}, std::pair{"build_info", build_info}}) {
-    exports.Set(name, Napi::Function::New(env, f));
-  }
+  exports.Set("extended_fit_messages", Napi::Function::New(env, extended_fit_messages));
+  exports.Set("bcf_fit_messages", Napi::Function::New(env, bcf_fit_messages));
+  exports.Set("assumption_tests", Napi::Function::New(env, assumption_tests));
+  exports.Set("summarize_draws", Napi::Function::New(env, summarize_draws));
+  exports.Set("build_info", Napi::Function::New(env, build_info));
   exports.Set("ols_residuals", Napi::Function::New(env, ols_residuals));
   exports.Set("model_matrix", Napi::Function::New(env, model_matrix));
   exports.Set("permutation_stop_after", Napi::Function::New(env, permutation_stop_after));

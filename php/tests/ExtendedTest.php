@@ -88,7 +88,7 @@ final class ExtendedTest extends TestCase
         return match ($name) {
             'mixed' => $of(self::$y, new ExtendedOptions(linearCovariates: ['x2'], randomIntercepts: 'g')),
             'mixed_class' => $of(Response::classes(self::$columns['event']), new ExtendedOptions(randomIntercepts: 'g')),
-            'censored' => $of(array_map(log(...), self::numbers('time')), new ExtendedOptions(censored: self::censored())),
+            'censored' => $of(NodesTest::numbersOf(self::$folder . '/censored_response.txt')['log_time'], new ExtendedOptions(censored: self::censored())),
             'interval' => $of(self::$y, new ExtendedOptions(linearCovariates: ['x2'],
                 yUpper: array_map(static fn (float $v, int $i): float => $v + ($i % 3 === 0 ? 0.5 : 0), self::$y, array_keys(self::$y)))),
             'ordinal' => $ordinal(new ExtendedOptions(linearCovariates: ['x2'])),

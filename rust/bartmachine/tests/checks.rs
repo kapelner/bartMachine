@@ -269,7 +269,8 @@ fn extended(name: &str, verbose: bool) -> ExtendedModel {
         "mixed" => options.bart_machine_extended(&x, &y, &parts.linear_covariates(["x2"]).random_intercepts("g")),
         "mixed_class" => options.bart_machine_extended(&x, Response::classes(&d["event"]).unwrap(), &parts.random_intercepts("g")),
         "censored" => {
-            let times: Vec<f64> = numbers(&d["time"]).iter().map(|t| t.ln()).collect();
+            let text = fs::read_to_string(folder("extended").join("censored_response.txt")).unwrap();
+            let times: Vec<f64> = text.split_whitespace().skip(1).map(|v| v.parse().unwrap()).collect();
             options.bart_machine_extended(&x, &times, &parts.censored(d["event"].iter().map(|e| e == "0").collect::<Vec<_>>()))
         }
         "ordinal" => {

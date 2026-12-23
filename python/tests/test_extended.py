@@ -21,6 +21,7 @@ N = len(ROWS)
 OF = {name: np.array([float(r[name]) for r in ROWS]) for name in ROWS[0] if name != "g"}
 X = {"x1": OF["x1"].tolist(), "x2": OF["x2"].tolist(), "g": [r["g"] for r in ROWS]}
 Y = OF["y"]
+LOG_TIME = np.array(values_file(FOLDER / "censored_response.txt")["log_time"])
 LEVEL = np.where(Y <= 0.8, "low", np.where(Y <= 1.6, "mid", "high"))
 LEVELS = ["low", "mid", "high"]
 OPTIONS = dict(num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, seed=7)
@@ -29,7 +30,7 @@ NEW = {name: values[:9] + values[:1] for name, values in X.items()}
 MODELS = {
     "mixed": lambda **o: bartmachine.bart_machine(X, Y, linear_covariates="x2", random_intercepts="g", **o),
     "mixed_class": lambda **o: bartmachine.bart_machine(X, OF["event"], classification=True, random_intercepts="g", **o),
-    "censored": lambda **o: bartmachine.bart_machine_extended(X, np.log(OF["time"]), censored=OF["event"] == 0, **o),
+    "censored": lambda **o: bartmachine.bart_machine_extended(X, LOG_TIME, censored=OF["event"] == 0, **o),
     "interval": lambda **o: bartmachine.bart_machine_extended(X, Y, y_upper=Y + np.where(np.arange(N) % 3 == 0, 0.5, 0), linear_covariates=["x2"], **o),
     "ordinal": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL, LEVELS, linear_covariates=["x2"], **o),
     "ordinal_cloglog": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL.tolist(), LEVELS, ordinal_link="cloglog", **o),
