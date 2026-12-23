@@ -14,6 +14,9 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- `print_tree_illustrations => true` of `bart_machine/3`, `bart_machine_extended/3`, `bart_machine_ordinal/4` and `bart_machine_cv/3`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - Multiclass models: `pd_plot/4,5` (R's `pd_plot()`), `investigate_var_importance/1,2` (`investigate_var_importance()`) and `cov_importance_test/3`
   (`cov_importance_test()`, for a response of more than two classes), with their plots. `check_assumption_error_normality/1` also of a regression of `bart_machine_extended/3`.
 - R's checks of the assumptions about the noise: `check_assumption_homoskedasticity/2,3`, `check_assumption_independence/2` and

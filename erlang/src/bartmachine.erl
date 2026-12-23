@@ -201,12 +201,18 @@ two different ones. The model then predicts the probability of the option `targe
 (`<<"yes">>`, `true`). More than two classes (and no `target`) give a multiclass model, as R's `bartMachine()` does: see `bart_machine_multiclass/3`.
 
 Options: those of `default_options/0`, and `target`, `progress`, `stop` and `verbose` (`true` prints what R's `bartMachine(verbose = TRUE)` prints before
-the sampler starts).
+the sampler starts); and `print_tree_illustrations`: `true` also draws the trees to PNG files in the working directory (`file:get_cwd/0`), a file per
+posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... At a split is its rule, which sends a row to the left, at a
+leaf its value. This is slow, and there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
 """.
 -spec bart_machine(table(), response(), options()) -> result(model() | multiclass()).
 bart_machine(X, Y, Opts) ->
     case is_multiclass(Y, Opts) of
-        true -> bart_machine_multiclass(X, Y, Opts);
+        true ->
+            guarded(fun() ->
+                refuse_illustrations(Opts),
+                bart_machine_multiclass(X, Y, maps:remove(print_tree_illustrations, Opts))
+            end);
         false -> fit_two(X, Y, Opts)
     end.
 
@@ -217,15 +223,30 @@ is_multiclass(_, _) -> false.
 
 fit_two(X, Y, Opts) ->
     guarded(fun() ->
-        {Table, Response, Options} = Problem = problem(X, Y, Opts, [target]),
+        {Table, Response, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations]),
+        Draw = flag(print_tree_illustrations, Opts, false),
         {Columns, N, _} = Table,
         {YBin, _, Classes} = Response,
         verbose(Opts) andalso message(fit_messages(Problem, Y, Opts)),
         case bartmachine_nif:fit(Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)) of
-            {ok, Ref} -> {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
+            {ok, Ref} ->
+                Draw andalso illustrate(Ref, Opts),
+                {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
             Error -> Error
         end
     end).
+
+%% print_tree_illustrations => true: the trees of a model that was just built, to files in Erlang's working directory
+illustrate(Ref, Opts) ->
+    verbose(Opts) andalso message(bartmachine_nif:tree_illustrations(Ref, message, caller_flag(), undefined)),
+    {ok, Folder} = file:get_cwd(),
+    case bartmachine_nif:tree_illustrations(Ref, unicode:characters_to_binary(Folder), caller_flag(), user_flag(Opts)) of
+        ok -> true;
+        Error -> throw_error(Error)
+    end.
+
+refuse_illustrations(Opts) ->
+    flag(print_tree_illustrations, Opts, false) andalso invalid("print_tree_illustrations is not available for models of more than two classes").
 
 %% What R prints before it builds a model. The target level is the class whose probability is predicted.
 fit_messages({_, {_, _, Classes}, _} = Problem, Y, Opts) ->
@@ -262,6 +283,7 @@ R's `bartMachineArr(Model, R = NumModels)`: the model of `bart_machine/3` and `N
 bart_machine_arr(X, Y, NumModels, Opts) ->
     guarded(fun() ->
         is_integer(NumModels) andalso NumModels >= 1 orelse invalid("there must be at least one model"),
+        is_map(Opts) andalso is_map_key(print_tree_illustrations, Opts) andalso invalid("print_tree_illustrations is not available for arrays of models"),
         First = case bart_machine(X, Y, Opts) of
                     {ok, {bartmachine_model, _, _, _} = M} -> M;
                     {ok, _} -> invalid("an array is of models for regression or two classes");
@@ -916,7 +938,8 @@ what is not given has R's default:
   values, with the work of `search_budget` settings (by default the size of the grid);
 - `cv_chain_share`: the share of the burn-in and the samples that the models of the folds have (1);
 - `share_models`: whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`);
-- `verbose`: print R's lines about the settings tried, the one chosen and the model built with it.
+- `verbose`: print R's lines about the settings tried, the one chosen and the model built with it;
+- `print_tree_illustrations`: draw the trees of the model that is built, as in `bart_machine/3`.
 
 Returns `#{model, cv_stats, folds, cv_trials}`: the model, like any other; the settings tried as a map of columns (lists), in the order of their errors,
 the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest), `alpha`, `num_cuts` (`nan`: the values of the data) and
@@ -934,21 +957,28 @@ bart_machine_cv(X, Y, Opts) ->
         is_map(Opts) orelse invalid("the options must be a map"),
         case is_multiclass(Y, Opts) of
             true ->
-                multiclass_problem(X, Y, Opts, ?CV_OPTIONS, fun(Call, N, Threads) ->
+                refuse_illustrations(Opts),
+                multiclass_problem(X, Y, maps:remove(print_tree_illustrations, Opts), ?CV_OPTIONS, fun(Call, N, Threads) ->
                     Cv = cv_options(Opts, N),
                     verbose(Opts) andalso message(Call({cv_messages, Cv})),
                     cv_result(Call({fit_cv, Cv}), fun(Ref) -> {bartmachine_multiclass, Ref, Threads} end, Opts, fun(_) -> Call(fit_messages) end)
                 end);
             false ->
-                {{_, N, _}, {_, _, Classes}, Options} = Problem = problem(X, Y, Opts, [target | ?CV_OPTIONS]),
+                {{_, N, _}, {_, _, Classes}, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations | ?CV_OPTIONS]),
+                Draw = flag(print_tree_illustrations, Opts, false),
                 Cv = cv_options(Opts, N),
                 verbose(Opts) andalso message(study({cv_messages, Cv}, Problem, quiet(Opts))),
                 Messages = fun(#{num_trees := [Trees | _], num_cuts := [Cuts | _]}) ->
                                Best = Options#{num_trees => round(Trees), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end},
                                fit_messages(setelement(3, Problem, Best), Y, Opts)
                            end,
-                cv_result(study({fit_cv, Cv}, Problem, Opts), fun(Ref) -> {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} end, Opts,
-                          Messages)
+                case cv_result(study({fit_cv, Cv}, Problem, Opts), fun(Ref) -> {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} end, Opts,
+                               Messages) of
+                    {ok, #{model := {bartmachine_model, Ref, _, _}}} = Fit ->
+                        Draw andalso illustrate(Ref, Opts),
+                        Fit;
+                    Error -> Error
+                end
         end
     end).
 
@@ -2223,13 +2253,13 @@ of the parts must be used, and they can be combined; censoring and heteroskedast
 - `heteroskedastic`: `true` if the standard deviation of the noise depends on the predictors, by a forest of `num_variance_trees` (50) trees;
 - `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
-`verbose` prints what R prints before it builds such a model. An ordinal response has `bart_machine_ordinal/4`.
+`verbose` prints what R prints before it builds such a model, and `print_tree_illustrations` draws the trees of f(x), without the other parts of the model. An ordinal response has `bart_machine_ordinal/4`.
 """.
 -spec bart_machine_extended(table(), response(), options()) -> result(extended()).
 bart_machine_extended(X, Y, Opts) ->
     guarded(fun() ->
         {{Columns, N, _}, {YBin, _, Classes}, Options} =
-            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, prob_rule_class | ?PARTS]),
+            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, prob_rule_class, print_tree_illustrations | ?PARTS]),
         is_map_key(censored, Opts) andalso is_map_key(y_upper, Opts) andalso invalid("give censored or y_upper, not both"),
         Upper = case Opts of
                     #{y_upper := U} -> #{y_upper => rows_of(y_upper, U, N)};
@@ -2258,7 +2288,7 @@ highest, at least three, each of which occurs. A latent variable is cut at point
 bart_machine_ordinal(X, Y, Levels, Opts) ->
     guarded(fun() ->
         is_map(Opts) orelse invalid("the options must be a map"),
-        check_keys(Opts, maps:keys(default_options()) ++ [ordinal_link | ?PARTS] ++ ?CALL),
+        check_keys(Opts, maps:keys(default_options()) ++ [ordinal_link, print_tree_illustrations | ?PARTS] ++ ?CALL),
         {Columns, N, Names} = table(X),
         is_list(Y) andalso length(Y) =:= N orelse invalid(io_lib:format("the response must have ~b rows, as the data", [N])),
         is_list(Levels) orelse invalid("the levels must be a list"),
@@ -2280,12 +2310,18 @@ parts_of(Opts) ->
     end.
 
 extended_model({What, Integers}, {Columns, N}, Y, Options, Extended, Opts) ->
+    Draw = flag(print_tree_illustrations, Opts, false),
     verbose(Opts) andalso begin
         Target = case Extended of #{labels := [T, _]} when What =:= extended -> T; _ -> <<>> end,
         message(bartmachine_nif:fit_extended({fit_messages, What, Target, Integers}, Columns, N, Y, Options, Extended, undefined, caller_flag(), undefined))
     end,
     case bartmachine_nif:fit_extended(What, Columns, N, Y, Options, Extended, progress(Opts), caller_flag(), user_flag(Opts)) of
-        {ok, Ref} -> {ok, {bartmachine_extended, Ref, maps:get(num_threads, Options)}};
+        {ok, Ref} ->
+            Draw andalso begin
+                {ok, Trees} = bartmachine_nif:extended_call(Ref, trees, maps:get(num_threads, Options), caller_flag(), undefined),
+                illustrate(Trees, Opts)
+            end,
+            {ok, {bartmachine_extended, Ref, maps:get(num_threads, Options)}};
         Error -> Error
     end.
 

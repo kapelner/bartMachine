@@ -1434,9 +1434,28 @@ export function createApi(core, io) {
     return out;
   }
 
+  // printTreeIllustrations, R's print_tree_illustrations = TRUE: refused before a model is built where there are no files, or (several) for three or more classes
+  function illustrationsAsked(options, several = false) {
+    const asked = options.printTreeIllustrations ?? false;
+    if (typeof asked !== "boolean") throw new TypeError("printTreeIllustrations must be a boolean");
+    if (asked && several) throw invalid("printTreeIllustrations is not available for models of three or more classes");
+    if (asked && !io.files) throw invalid("printTreeIllustrations writes files to the working directory, and a browser has none");
+    return asked;
+  }
+  // the trees of every posterior sample of a model that was just built (in its class here), to files in the working directory
+  async function illustrate(model, options) {
+    const trees = model[CORE](), { numSamples } = model;
+    if (options.verbose) say(trees.tree_illustrations_message());
+    for (let g = 0; g < numSamples; g++) {
+      options.signal?.throwIfAborted();
+      await io.write(`BART_sample_${String(g + 1).padStart(5, "0")}.png`, guardedCore(() => trees.tree_illustration(g)));
+    }
+  }
+
   // R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic
   async function bartMachineExtended(x, y, options = {}) {
-    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRuleClass"];
+    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRuleClass", "printTreeIllustrations"];
+    const drawn = illustrationsAsked(options);
     const p = problem(x, y, options, own);
     const extended = parts(options, p.names);
     const response = p.args[1];
@@ -1455,7 +1474,9 @@ export function createApi(core, io) {
     }
     if (p.classes !== null) extended.labels = [String(p.classes[1]), String(p.classes[0])];
     if (options.verbose) say(guardedCore(() => core.extended_fit_messages(p.args[0], p.rows, p.classes !== null, p.engine, extended, false, p.target, p.whole)));
-    return new ExtendedModel(await run(options, (report) => core.fit_extended(...p.args, report, extended)), p.classes, p.names);
+    const model = new ExtendedModel(await run(options, (report) => core.fit_extended(...p.args, report, extended)), p.classes, p.names);
+    if (drawn) await illustrate(model.trees(), options);
+    return model;
   }
 
   // R's bartMachine() with an ordered factor of three or more levels: levels, from the lowest to the highest, each of which occurs in y
@@ -1470,11 +1491,14 @@ export function createApi(core, io) {
     const [table, rows] = trainingTable(x);
     if (rows !== codes.length) throw invalid(`the data have ${rows} rows and the response ${codes.length} values`);
     const names = table.map((c) => c[0]);
-    const engine = engineOptions(options, names, ["linearCovariates", "randomIntercepts", "ordinalLink"]);
+    const engine = engineOptions(options, names, ["linearCovariates", "randomIntercepts", "ordinalLink", "printTreeIllustrations"]);
+    const drawn = illustrationsAsked(options);
     const extended = { ...parts(options, names), ordinal_link: oneOf(options.ordinalLink ?? "probit", LINKS, "ordinalLink"), labels: levels.map(String) };
     if (options.verbose) say(guardedCore(() => core.extended_fit_messages(table, rows, false, engine, extended, true, "1", false)));
     const coreModel = await run(options, (report) => core.fit_ordinal(table, rows, codes, engine, extended, threads(options), report));
-    return new ExtendedModel(coreModel, levels, names);
+    const model = new ExtendedModel(coreModel, levels, names);
+    if (drawn) await illustrate(model.trees(), options);
+    return model;
   }
 
   class BcfModel {
@@ -1609,14 +1633,17 @@ export function createApi(core, io) {
   }
 
   async function bartMachine(x, y, options = {}) {
-    if (multiclassLabels(y, options.classification, options.positiveClass)) {
-      const { classification, ...rest } = options;
+    const several = multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
+    if (several) {
+      const { classification, printTreeIllustrations, ...rest } = options;
       return bartMachineMulticlass(x, y, rest);
     }
     refuseMulticlassOptions(options);
-    const p = problem(x, y, options);
+    const p = problem(x, y, options, ["printTreeIllustrations"]);
     if (options.verbose) say(guardedCore(() => core.fit_messages(p.args[0], p.rows, p.args[2], p.engine, p.target, p.whole)));
-    return new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
+    const model = new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
+    if (drawn) await illustrate(model, options);
+    return model;
   }
 
   // R's bartMachineArr(bartMachine(x, y, ...), R = numModels): the model that bartMachine() gives and numModels - 1 more of the same data and options with other
@@ -1625,9 +1652,9 @@ export function createApi(core, io) {
   async function bartMachineArr(x, y, numModels = 10, options = {}) {
     if (!(Number.isInteger(numModels) && numModels >= 1)) throw invalid("numModels must be an integer of at least 1");
     if (multiclassLabels(y, options.classification, options.positiveClass)) throw invalid("an array of models is for regressions and classifications of two classes");
+    const p = problem(x, y, options);
     const first = await bartMachine(x, y, options);
     if (numModels === 1) return [first];
-    const p = problem(x, y, options);
     const more = await run(options, (report) => core.replicates(...p.args, report, numModels - 1));
     return [first, ...Array.from(more, (m) => new BartMachine(m, p.classes))];
   }
@@ -1713,27 +1740,30 @@ export function createApi(core, io) {
       if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is chosen by the cross-validation: give its values as ${instead}`);
     }
     const cv = cvOptions(options);
+    const several = multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
     let tried, fitted, make;
-    if (multiclassLabels(y, options.classification, options.positiveClass)) {
-      const p = multiclassProblem(x, y, options, CV_OPTIONS);
+    if (several) {
+      const p = multiclassProblem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations"]);
       tried = () => core.multiclass_cv_try_messages(p.engine, p.multiclass, cv);
       fitted = (report) => core.fit_multiclass_cv(...p.args, report, cv);
       make = (model) => new MulticlassModel(model, p.labels);
     } else {
       refuseMulticlassOptions(options);
-      const p = problem(x, y, options, [...CV_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
+      const p = problem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", ...Object.keys(MULTICLASS_OPTIONS)]);
       tried = () => core.cv_try_messages(p.args[2], p.engine, cv);
       fitted = (report) => core.fit_cv(...p.args, report, cv, p.target, p.whole);
       make = (model) => new BartMachine(model, p.classes);
     }
     if (options.verbose) say(guardedCore(tried));
-    const [model, entries, said] = await run(options, fitted);
+    const [coreModel, entries, said] = await run(options, fitted);
     if (options.verbose) say(said);
+    const model = make(coreModel);
+    if (drawn) await illustrate(model, options);
     const [folds, all] = withoutFolds(entries);
     const isTrial = ([name]) => name.startsWith("trial_");
     const trials = Object.entries(all).filter(isTrial).map(([name, values]) => [name.slice("trial_".length), values]);
     return {
-      model: make(model),
+      model,
       cvStats: Object.fromEntries(Object.entries(all).filter((entry) => !isTrial(entry))),
       folds,
       cvTrials: trials.length === 0 ? null : Object.fromEntries(trials),

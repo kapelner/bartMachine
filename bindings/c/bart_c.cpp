@@ -1095,6 +1095,25 @@ bart_status bart_plot_variable_selection(const char* const* features, int32_t nu
   });
 }
 
+bart_status bart_print_tree_illustrations(const bart_model* model, const char* directory, bart_progress progress, void* user) {
+  return guarded([&] { bart::plot::print_tree_illustrations(checked(model, model), directory == nullptr ? "." : directory, share_done(progress, user)); });
+}
+
+bart_status bart_tree_illustration(const bart_model* model, int32_t sample, uint8_t* buffer, size_t* size) {
+  return guarded([&] {
+    const std::vector<std::uint8_t> png = bart::plot::tree_illustration(checked(model, size), sample);
+    put_bytes(png, buffer, size);
+  });
+}
+
+bart_status bart_tree_layout_json(const bart_model* model, int32_t sample, char* buffer, size_t* size) {
+  return guarded([&] { put_text(bart::plot::tree_layout(checked(model, size), sample).to_json(), buffer, size); });
+}
+
+bart_status bart_tree_illustrations_message(const bart_model* model, char* buffer, size_t* size) {
+  return guarded([&] { put_text(bart::plot::tree_illustrations_message(checked(model, size)), buffer, size); });
+}
+
 bart_status bart_shapiro_wilk(const double* x, int32_t n, double* w, double* p_value) {
   return guarded([&] {
     const bart::plot::ShapiroWilk sw = bart::plot::shapiro_wilk(vec(x, n));

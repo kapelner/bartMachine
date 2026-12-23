@@ -181,6 +181,7 @@ public final class MulticlassModel implements SavedModel {
     }
 
     private static void build(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run, Build build) {
+        run.refuseTreeIllustrations("models of three or more classes");
         if (!response.isMulticlass()) {
             throw new IllegalArgumentException("a multiclass model needs three or more classes; use BartModel for two");
         }

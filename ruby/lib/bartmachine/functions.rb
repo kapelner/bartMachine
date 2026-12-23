@@ -133,16 +133,22 @@ module BartMachine
     # @param num_threads [Integer, nil] by default as many as there are processors
     # @param progress [#call, nil] called now and then with the share of the work that is done. If it returns `false`, {Interrupted} is raised.
     # @param verbose [Boolean] print what R's bartMachine(verbose = TRUE) prints before the sampler starts, to $stdout
+    # @param print_tree_illustrations [Boolean] also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+    #   side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+    #   there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
     # @return [Model, MulticlassModel] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes)
-    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, **options)
+    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
       if multiclass?(y, classification, positive_class)
+        refuse_illustrations if print_tree_illustrations
         return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
       end
 
       arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
       say(fit_messages_of(arguments[0], arguments[2], arguments[3], classes, y)) if verbose
-      Model.new(Core::Model.fit(*arguments, threads(num_threads), progress), classes)
+      core = Core::Model.fit(*arguments, threads(num_threads), progress)
+      illustrate(core, verbose) if print_tree_illustrations
+      Model.new(core, classes)
     end
 
     # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {bart_machine} gives and num_models - 1 more of the same data and options with
@@ -154,11 +160,11 @@ module BartMachine
       raise ArgumentError, "num_models must be at least 1" if num_models < 1
       raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
 
+      arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
       first = bart_machine(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
                                  verbose: verbose, **options)
       return [first] if num_models == 1
 
-      arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
       [first] + Core::Model.replicates(*arguments, num_models - 1, threads(num_threads), progress).map { |core| Model.new(core, classes) }
     end
 
@@ -333,6 +339,14 @@ module BartMachine
     end
 
     private
+
+    # print_tree_illustrations: true: the trees of a model that was just built, to files in the working directory
+    def illustrate(core, verbose)
+      say(core.tree_illustrations_message) if verbose
+      core.print_tree_illustrations
+    end
+
+    def refuse_illustrations = raise(ArgumentError, "print_tree_illustrations is not available for models of three or more classes")
 
     # Prints a text of the engine, of whole lines
     def say(text) = $stdout.print(text.end_with?("\n") ? text : "#{text}\n")

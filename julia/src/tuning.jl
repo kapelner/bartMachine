@@ -56,7 +56,7 @@ end
 
 """
     bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function = :brier, prob_rule_class, search = :grid, search_budget,
-           cv_chain_share, share_models, target, progress, stop, verbose = false, options...)
+           cv_chain_share, share_models, target, progress, stop, verbose = false, print_tree_illustrations = false, options...)
 
 R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one. What is not given has R's default.
 
@@ -73,7 +73,7 @@ R's `bartMachineCV()`: tries settings by cross-validation and builds the model o
 | `share_models` | whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`) |
 
 The other keywords are those of [`bart_machine`](@ref); `verbose` prints R's lines about the settings tried, the one chosen and the model
-built with it. A response of more than two
+built with it, whose trees `print_tree_illustrations` draws. A response of more than two
 classes gives a [`BartMulticlassModel`](@ref), from a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only, and `options` may then name those of
 [`default_multiclass_options`](@ref).
 
@@ -85,8 +85,9 @@ too (`nothing` for a grid). The `cv_stats` of a multiclass model are `k`, `num_t
 """
 function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothing, alpha_cvs = nothing, num_cuts_cvs = nothing, k_folds = nothing,
         folds_vec = nothing, loss_function::Symbol = :brier, prob_rule_class = nothing, search::Symbol = :grid, search_budget = nothing, cv_chain_share = nothing,
-        share_models = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
+        share_models = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false, options...)
     cv = (; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share, share_models)
+    is_multiclass(y, target) && print_tree_illustrations && no_illustrations()
     is_multiclass(y, target) && return fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
     o = merged(options)
     whole_numbers = nonmissingtype(eltype(y)) <: Integer
@@ -110,6 +111,7 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
                     show_message(fit_messages(table, chosen, response.classes, whole_numbers))
                 end
             end
+            print_tree_illustrations && illustrate(result.model, stop, verbose)
             result
         end
     end

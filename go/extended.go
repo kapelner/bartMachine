@@ -149,11 +149,29 @@ func BartMachineExtended(ctx context.Context, x *Table, y Response, opts *Option
 			return C.bart_fit_extended(p.table, p.y, labels, p.options, c, p.numThreads, progress, user, &model)
 		})
 		if err == nil {
-			m = newExtendedModel(model, opts.NumThreads, opts.Verbose)
+			m, err = s.illustratedExtended(opts, newExtendedModel(model, opts.NumThreads, opts.Verbose))
 		}
 		return err
 	})
 	return m, err
+}
+
+// illustratedExtended draws the trees of f(x) of a new model, if the options ask for it.
+func (s *session) illustratedExtended(opts *Options, m *ExtendedModel) (*ExtendedModel, error) {
+	if !opts.PrintTreeIllustrations {
+		return m, nil
+	}
+	var trees *C.bart_model
+	err := s.check(C.bart_extended_trees(m.model, &trees))
+	if err == nil {
+		err = s.illustrate(opts, trees)
+		C.bart_free(trees)
+	}
+	if err != nil {
+		m.Close()
+		return nil, err
+	}
+	return m, nil
 }
 
 // BartMachineOrdinal builds a model of an ordinal response (R's bartMachine() with an ordered factor of three or more levels): a cumulative probit or cloglog
@@ -201,7 +219,7 @@ func BartMachineOrdinal(ctx context.Context, x *Table, labels, levels []string, 
 			return C.bart_fit_ordinal(table, s.integers(codes), s.names(levels), C.int32_t(len(levels)), o, c, threads, progress, user, &model)
 		})
 		if err == nil {
-			m = newExtendedModel(model, opts.NumThreads, opts.Verbose)
+			m, err = s.illustratedExtended(opts, newExtendedModel(model, opts.NumThreads, opts.Verbose))
 		}
 		return err
 	})
@@ -617,6 +635,9 @@ func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts 
 	}
 	if b == nil {
 		b = DefaultBCFOptions()
+	}
+	if err := opts.noIllustrations("Bayesian causal forests"); err != nil {
+		return nil, err
 	}
 	if err := sameRows("treatment", len(treatment), x); err != nil {
 		return nil, err

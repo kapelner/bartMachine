@@ -157,6 +157,8 @@ final class Native {
             JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SELECT_VARIABLES_WITH_CUTOFFS = returnsInt("bart_select_variables_with_cutoffs", ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
             JAVA_INT, JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle PRINT_TREE_ILLUSTRATIONS = returnsInt("bart_print_tree_illustrations", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle TREE_ILLUSTRATIONS_MESSAGE = returnsInt("bart_tree_illustrations_message", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SHAPIRO_WILK = returnsInt("bart_shapiro_wilk", ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
     static final MethodHandle FIGURE_FREE = function("bart_figure_free", FunctionDescriptor.ofVoid(ADDRESS));
     static final MethodHandle FIGURE_RENDER = returnsInt("bart_figure_render", ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE, ADDRESS);

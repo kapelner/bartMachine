@@ -1,3 +1,6 @@
+require "fileutils"
+require "tmpdir"
+require "zlib"
 require_relative "helper"
 require_relative "test_extended"
 require_relative "test_studies"
@@ -266,6 +269,48 @@ class TestChecks < Minitest::Test
     assert_equal TEXTS["bcf"].chomp, out.chomp
     assert_equal ["", ""], capture_io { BartMachine.bart_machine_bcf(x, z, y, propensity: [0.5] * y.size, num_effect_trees: 2, verbose: true, **small) }
     assert_equal ["", ""], capture_io { BartMachine.bart_machine_bcf(x, z, y, num_effect_trees: 2, **small) }
+  end
+
+  # The trees drawn to files, with the sizes of R's (bindings/reference/illustrations)
+  def test_tree_illustrations
+    x, y = REFERENCES["regression"].then { |r| [r.x, r.y] }
+    fit = { num_trees: 3, num_burn_in: 50, num_samples: 4, num_chains: 1, seed: 5 }
+    sizes = File.readlines(File.join(Reference::FOLDER, "illustrations", "layouts.txt"), chomp: true).map { |line| line.split("\t") }
+                .select { |what, model| what == "size" && model == "small" }.map { |fields| fields.last(2).map { |v| Integer(v) } }
+    assert_equal 4, sizes.size
+    two = %w[BART_sample_00001.png BART_sample_00002.png]
+    Dir.mktmpdir do |folder|
+      Dir.chdir(folder) do
+        plain = BartMachine.bart_machine(x, y, **fit)
+        assert_empty Dir.children(".")
+        drawn = nil
+        out, = capture_io { drawn = BartMachine.bart_machine(x, y, verbose: true, print_tree_illustrations: true, **fit) }
+        assert out.end_with?("printing the illustrations of the trees of 4 posterior samples, which is slow...\n"), out
+        assert_equal plain.to_bytes, drawn.to_bytes
+        assert_equal two + %w[BART_sample_00003.png BART_sample_00004.png], Dir.children(".").sort
+        Dir.children(".").sort.zip(sizes) do |name, (width, height)|
+          file = File.binread(name)
+          assert_equal "\x89PNG\r\n\x1A\n".b, file[0, 8]
+          assert_equal [width, height], file[16, 8].unpack("N2")
+          assert_equal height * (width + 1), Zlib::Inflate.inflate(file[821, file[813, 4].unpack1("N")]).bytesize
+        end
+        FileUtils.rm(Dir.children("."))
+        few = { num_burn_in: 5, num_samples: 2, num_chains: 1, seed: 1, print_tree_illustrations: true }
+        thirds = y.map { |v| v < 5 ? "a" : v < 9 ? "b" : "c" }
+        [-> { BartMachine.bart_machine_extended(x, y, num_trees: 2, heteroskedastic: true, **few) },
+         -> { BartMachine.bart_machine_ordinal(x, thirds, %w[a b c], num_trees: 2, **few) },
+         -> { BartMachine.bart_machine_cv(x, y, num_trees_cvs: [2], k_cvs: [2], k_folds: 2, **few) }].each do |other|
+          other.call
+          assert_equal two, Dir.children(".").sort
+          FileUtils.rm(two)
+        end
+        [-> { BartMachine.bart_machine(x, thirds, **few) }, -> { BartMachine.bart_machine_cv(x, thirds, **few) },
+         -> { BartMachine.bart_machine_hurdle(x, y.map(&:abs), **few) }, -> { BartMachine.bart_machine_arr(x, y, 2, **few) }].each do |refused|
+          assert_match(/print_tree_illustrations/, assert_raises(ArgumentError) { refused.call }.message)
+        end
+        assert_empty Dir.children(".")
+      end
+    end
   end
 
   def test_build_info

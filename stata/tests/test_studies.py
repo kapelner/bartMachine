@@ -3,6 +3,7 @@ multiclass models against what R gives (bindings/reference/studies, make_studies
 but the scaled weights to 1e-10, and texts line for line. The leaves and the model matrix against bindings/reference/nodes."""
 import csv
 import re
+import zlib
 
 import pytest
 
@@ -361,3 +362,51 @@ def test_multiclass_fit_cv_is_rs(stata):
         assert [v for j in (1, 2, 3) for v in stata.column(f"p{j}")[:9]] == expected["cv.prediction"]
     result = stata.call("fit_cv", depvar="y", indepvars="x1 x2 g", factorvars="g", options=options + " search(random)")
     assert result.rc == 198 and "grid" in result.error
+
+
+# ---- the trees drawn to files
+
+
+def png_size(path):
+    """The width and the height of a PNG file, which must decode"""
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[37:41] == b"PLTE" and data[817:821] == b"IDAT"
+    width, height, size = (int.from_bytes(data[at:at + 4], "big") for at in (16, 20, 813))
+    assert len(zlib.decompress(data[821:821 + size])) == height * (width + 1)
+    return width, height
+
+
+def test_print_tree_illustrations(stata, tmp_path, monkeypatch):
+    ref = reference("regression")
+    sizes = [tuple(int(v) for v in line.split("\t")[3:]) for line in (REFERENCE / "illustrations" / "layouts.txt").read_text().splitlines()
+             if line.startswith("size\tsmall\t")]
+    assert len(sizes) == 4
+    monkeypatch.chdir(tmp_path)
+    names = [f"BART_sample_{g:05d}.png" for g in range(1, 5)]
+
+    def written():
+        out = sorted(p.name for p in tmp_path.iterdir())
+        found = {name: png_size(tmp_path / name) for name in out}
+        for name in out:
+            (tmp_path / name).unlink()
+        return found
+
+    stata.set_data(ref.columns)
+    options = "num_trees(3) num_burn_in(50) num_samples(4) num_chains(1) seed(5) nolog"
+    stata.ok("fit", **variables(ref), options=options)
+    assert written() == {}
+    result = stata.ok("fit", **variables(ref), options=options + " print_tree_illustrations verbose")
+    assert result.shown.endswith("printing the illustrations of the trees of 4 posterior samples, which is slow...\n")
+    assert written() == dict(zip(names, sizes))
+    few = " num_burn_in(5) num_samples(2) num_chains(1) seed(1) nolog print_tree_illustrations"
+    stata.ok("fit", **variables(ref), options="num_trees(2) heteroskedastic" + few)
+    assert list(written()) == names[:2]
+    stata.ok("fit_cv", **variables(ref), options="num_trees_cvs(2) k_cvs(2) k_folds(2)" + few)
+    assert list(written()) == names[:2]
+    stata.set_data({**ref.columns, "y": [0.0 if v < 5 else 1.0 if v < 9 else 2.0 for v in ref.columns["y"]]})
+    stata.ok("fit", **variables(ref), options="num_trees(2) ordinal" + few)
+    assert list(written()) == names[:2]
+    for command in ("fit", "fit_cv"):
+        refused = stata.call(command, **variables(ref), options="classification" + few)
+        assert refused.rc == 198 and "print_tree_illustrations" in refused.error
+    assert written() == {}

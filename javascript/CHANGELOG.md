@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `printTreeIllustrations: true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values. A browser has no files and refuses it.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(x)`, `checkAssumptionIndependence({ order, groups, coordinates })` and `checkAssumptionErrorNormality()` of a fitted
   regression (R's `check_assumption_*()`). The first and the last have R's plot as `figure`, unless `plot: false`: that of
   `checkAssumptionHomoskedasticity` shows the residuals that were tested.

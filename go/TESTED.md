@@ -1,5 +1,11 @@
 # What was run
 
+## The trees drawn to files, 2026-12-23
+
+**The trees drawn to files** (`Options.PrintTreeIllustrations`, 2026-12-23), `scripts/dev/run test-lang go`: **ok**: `plot_test.go` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 ## R's names, 2026-12-23
 
 `scripts/dev/run test-lang go` (a copy of the tree of branch `lang-parity`, Go 1.26.8, g++ 15 with OpenMP): **ok**, 36 s for the tests with the examples, and the program of

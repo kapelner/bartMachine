@@ -493,6 +493,17 @@ void say_fit_messages(const Table& table, const EngineOptions& engine, const std
   });
 }
 
+// The option print_tree_illustrations: the trees of a model that was just built, a PNG file per posterior sample in Stata's working directory
+void illustrate(const Options& options, const bart_model* trees) {
+  if (!options.has("print_tree_illustrations")) {
+    return;
+  }
+  if (options.has("verbose")) {
+    say_text([&](char* buffer, std::size_t* bytes) { return bart_tree_illustrations_message(trees, buffer, bytes); });
+  }
+  check(bart_print_tree_illustrations(trees, nullptr, nullptr, nullptr));
+}
+
 // R's warning when no variable can be selected
 void say_permutations(const Options& options, int permutations, double alpha) {
   if (options.has("verbose")) {
@@ -838,6 +849,9 @@ ResponseClasses response_classes(const std::string& depvar, const std::vector<in
 }
 
 void fit_multiclass(const Options& options, bool by_cv, const std::string& name, const Predictors& x, const Numbers& y, const std::vector<int>& rows) {
+  if (options.has("print_tree_illustrations")) {
+    throw Fail(198, "option print_tree_illustrations is not available for responses of three or more classes");
+  }
   Session& s = session();
   const std::string depvar = s.get("depvar");
   auto fitted = std::make_shared<Fitted>();
@@ -1058,6 +1072,7 @@ void fit_extended(const Options& options, const std::string& name, const Texts& 
   }
   fitted->extended.reset(out);
   take_trees(*fitted);
+  illustrate(options, fitted->extended_trees.get());
   fitted->depvar = depvar;
   fitted->indepvars = s.words("indepvars");
   fitted->factorvars = factorvars;
@@ -1075,7 +1090,7 @@ void fit_model(bool by_cv) {
   const Texts indepvars = s.words("indepvars");
   Texts factorvars = s.words("factorvars");
   Kinds own = with({{"classification", "flag"}, {"positive", "real"}, {"name", "word"}, {"multiclass_method", "word"}, {"class_order", "reals"},
-                    {"reference_class", "real"}, {"verbose", "flag"}}, COMMON);
+                    {"reference_class", "real"}, {"verbose", "flag"}, {"print_tree_illustrations", "flag"}}, COMMON);
   if (by_cv) {
     own = with(own, {{"num_trees_cvs", "ints"}, {"k_cvs", "reals"}, {"nu_q_cvs", "reals"}, {"alpha_cvs", "reals"}, {"num_cuts_cvs", "ints"}, {"k_folds", "int"},
                      {"folds_vec", "word"}, {"genfolds", "word"}, {"loss_function", "word"}, {"prob_rule_class", "real"}, {"search", "word"}, {"search_budget", "int"},
@@ -1194,6 +1209,7 @@ void fit_model(bool by_cv) {
     check(bart_fit(table.get(), engine_y.data(), engine.get(), threads, &Progress::report, &progress, &first));
     fitted->model.reset(first);
   }
+  illustrate(options, fitted->model.get());
   fitted->depvar = depvar;
   fitted->indepvars = indepvars;
   fitted->factorvars = factorvars;

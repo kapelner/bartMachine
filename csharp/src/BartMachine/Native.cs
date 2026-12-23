@@ -219,6 +219,8 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_replicate_interactions(TableHandle data, double* y, Options* options, int numReplicates, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* mean, double* sd);
     [LibraryImport(Library)] internal static partial int bart_rmse_by_num_trees(TableHandle data, double* y, Options* options, int* treeCounts, int numTreeCounts, int numReplicates, int inSample, double holdoutShare, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
     [LibraryImport(Library)] internal static partial int bart_select_variables_with_cutoffs(TableHandle data, double* y, Options* options, int numReplicates, int numPermutations, int numTrees, double alpha, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* inclusion, int* chosen, double* localCutoffs, double* globalMaxCutoff, double* globalSeCutoffs);
+    [LibraryImport(Library)] internal static partial int bart_print_tree_illustrations(ModelHandle model, byte* directory, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user);
+    [LibraryImport(Library)] internal static partial int bart_tree_illustrations_message(ModelHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_shapiro_wilk(double* x, int n, double* w, double* pValue);
     [LibraryImport(Library)] internal static partial void bart_figure_free(nint figure);
     [LibraryImport(Library)] internal static partial int bart_figure_render(FigureHandle figure, int width, int height, double scale, byte* result);

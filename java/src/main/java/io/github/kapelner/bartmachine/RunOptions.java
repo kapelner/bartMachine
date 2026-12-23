@@ -8,8 +8,9 @@ import java.util.Objects;
  * @param numThreads the most threads the engine uses
  * @param progress is told how much is done, or {@code null}; predictions do not use it
  * @param verbose whether R's messages and warnings are printed; see {@link #withVerbose}
+ * @param printTreeIllustrations whether the trees of a model that is built are drawn to files; see {@link #withPrintTreeIllustrations}
  */
-public record RunOptions(int numThreads, Progress progress, boolean verbose) {
+public record RunOptions(int numThreads, Progress progress, boolean verbose, boolean printTreeIllustrations) {
     /** Checks the number of threads. */
     public RunOptions {
         if (numThreads < 1) {
@@ -24,7 +25,7 @@ public record RunOptions(int numThreads, Progress progress, boolean verbose) {
      * @param progress is told how much is done, or {@code null}
      */
     public RunOptions(int numThreads, Progress progress) {
-        this(numThreads, progress, false);
+        this(numThreads, progress, false, false);
     }
 
     /**
@@ -53,7 +54,7 @@ public record RunOptions(int numThreads, Progress progress, boolean verbose) {
      * @return the options
      */
     public RunOptions withProgress(Progress progress) {
-        return new RunOptions(numThreads, Objects.requireNonNull(progress), verbose);
+        return new RunOptions(numThreads, Objects.requireNonNull(progress), verbose, printTreeIllustrations);
     }
 
     /**
@@ -66,6 +67,27 @@ public record RunOptions(int numThreads, Progress progress, boolean verbose) {
      * @return the options
      */
     public RunOptions withVerbose(boolean verbose) {
-        return new RunOptions(numThreads, progress, verbose);
+        return new RunOptions(numThreads, progress, verbose, printTreeIllustrations);
+    }
+
+    /**
+     * The same with or without what R's {@code print_tree_illustrations = TRUE} does: the trees of the model that {@link Bart#bartMachine}, {@link Bart#bartMachineCV},
+     * {@link Bart#bartMachineExtended} or {@link Bart#bartMachineOrdinal} builds are drawn to PNG files in the working directory, a file per posterior sample with its trees
+     * side by side: {@code BART_sample_00001.png}, {@code BART_sample_00002.png}, ... At a split is its rule, which sends a row to the left, at a leaf its
+     * value. This is slow, and there are as many files as samples: use it with few trees and samples. As in R, models of three or more classes and those
+     * built on the fits (causal effects, survival, ...) refuse it; calls that build no model for the user draw nothing.
+     *
+     * @param printTreeIllustrations whether to draw them; off by default
+     * @return the options
+     */
+    public RunOptions withPrintTreeIllustrations(boolean printTreeIllustrations) {
+        return new RunOptions(numThreads, progress, verbose, printTreeIllustrations);
+    }
+
+    /** For the models that R does not draw. */
+    void refuseTreeIllustrations(String models) {
+        if (printTreeIllustrations) {
+            throw new IllegalArgumentException("printTreeIllustrations is not available for " + models);
+        }
     }
 }

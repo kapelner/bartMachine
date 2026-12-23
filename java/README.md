@@ -78,6 +78,8 @@ try (CvFit<BartModel> tuned = Bart.bartMachineCV(x, Response.numeric(y), options
 
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `RunOptions.withVerbose(true)` prints R's messages and warnings; without it nothing is printed.
+`RunOptions.withPrintTreeIllustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior
+sample.
 
 ## The assumptions about the noise, and a model as numbers
 

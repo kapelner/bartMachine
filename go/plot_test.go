@@ -6,7 +6,9 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -204,4 +206,97 @@ func TestPlots(t *testing.T) {
 	if _, err := new(SelectedVariables).Plot(2); err == nil {
 		t.Error("an empty selection can be drawn")
 	}
+}
+
+// The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations)
+func TestPrintTreeIllustrations(t *testing.T) {
+	x := referenceTable(t, "regression")
+	_, y := referenceProblem(t, "regression", 1)
+	_, columns := readColumns(t, "regression", "data.csv")
+	numbers := floats(t, columns["y"])
+	var sizes []image.Rectangle
+	for _, line := range strings.Split(string(referenceFile(t, "illustrations", "layouts.txt")), "\n") {
+		if rest, ok := strings.CutPrefix(line, "size\tsmall\t"); ok {
+			size := floats(t, strings.Split(rest, "\t"))
+			sizes = append(sizes, image.Rect(0, 0, int(size[1]), int(size[2])))
+		}
+	}
+	if len(sizes) != 4 {
+		t.Fatal(sizes)
+	}
+	t.Chdir(t.TempDir())
+	files := func(want ...string) {
+		t.Helper()
+		var names []string
+		for _, file := range must(os.ReadDir("."))(t) {
+			names = append(names, file.Name())
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("the files are %v, not %v", names, want)
+		}
+	}
+	clear := func() {
+		for _, file := range must(os.ReadDir("."))(t) {
+			if err := os.Remove(file.Name()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	opts := DefaultOptions()
+	opts.NumTrees, opts.NumBurnIn, opts.NumSamples, opts.NumChains, opts.Seed, opts.NumThreads = 3, 50, 4, 1, Seed(5), 1
+	plain := must(must(BartMachine(background, x, y, opts))(t).MarshalBinary())(t)
+	files()
+	opts.PrintTreeIllustrations, opts.Verbose = true, true
+	var drawn *Model
+	out, _ := said(t, func() (err error) { drawn, err = BartMachine(background, x, y, opts); return err })
+	if !strings.HasSuffix(out, "printing the illustrations of the trees of 4 posterior samples, which is slow...\n") {
+		t.Error(out)
+	}
+	if !bytes.Equal(must(drawn.MarshalBinary())(t), plain) {
+		t.Error("the drawing changes the model")
+	}
+	names := []string{"BART_sample_00001.png", "BART_sample_00002.png", "BART_sample_00003.png", "BART_sample_00004.png"}
+	files(names...)
+	for g, name := range names {
+		picture, err := png.Decode(bytes.NewReader(must(os.ReadFile(name))(t)))
+		if err != nil || picture.Bounds() != sizes[g] {
+			t.Errorf("%s: %v, %v", name, picture, err)
+		}
+	}
+	clear()
+
+	opts.NumTrees, opts.NumBurnIn, opts.NumSamples, opts.Verbose = 2, 5, 2, false
+	e := DefaultExtendedOptions()
+	e.Heteroskedastic = true
+	must(BartMachineExtended(background, x, y, opts, e))(t).Close()
+	files(names[:2]...)
+	clear()
+	thirds := make([]string, len(numbers))
+	for i, v := range numbers {
+		thirds[i] = "b"
+		if v < 5 {
+			thirds[i] = "a"
+		} else if v >= 9 {
+			thirds[i] = "c"
+		}
+	}
+	must(BartMachineOrdinal(background, x, thirds, []string{"a", "b", "c"}, opts, nil))(t).Close()
+	files(names[:2]...)
+	clear()
+	cv := DefaultCVOptions()
+	cv.NumTreesCVs, cv.KCVs, cv.Folds = []int{2}, []float64{2}, Folds{KFolds: 2}
+	must(BartMachineCV(background, x, y, opts, cv))(t).Model.Close()
+	files(names[:2]...)
+	clear()
+
+	_, multiclass := BartMachineMulticlass(background, x, thirds, opts, nil)
+	_, multiclassCV := BartMachineMulticlassCV(background, x, thirds, opts, nil, cv)
+	_, hurdle := BartMachineHurdle(background, x, numbers, opts, nil)
+	_, several := BartMachineArr(background, x, y, opts, 2)
+	for _, err := range []error{multiclass, multiclassCV, hurdle, several} {
+		if err == nil || !strings.Contains(err.Error(), "PrintTreeIllustrations") {
+			t.Error(err)
+		}
+	}
+	files()
 }

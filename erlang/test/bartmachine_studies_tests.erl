@@ -1,7 +1,7 @@
 -module(bartmachine_studies_tests).
 -include_lib("eunit/include/eunit.hrl").
 -export([log/2]).  % a handler of logger
--export([printed/1]).  % for bartmachine_checks_tests
+-export([printed/1, data/1]).  % for bartmachine_checks_tests
 
 %% R's messages and warnings, cross-validation, the search for hyperparameters, the selection of variables by cross-validation, counts and shares by
 %% trees, the split probabilities, the scaled projection weights and the diagnostics of multiclass models, against bindings/reference/studies (what

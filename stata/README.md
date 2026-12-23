@@ -138,6 +138,8 @@ lets the plugin fill them. [plugin/host.hpp](plugin/host.hpp) describes the call
 - **Graphs** are translated from the engine's description of each figure (`bindings/plot/README.md`) into `twoway` commands, so they are Stata
   graphs that can be edited and exported.
 - **Statistics**: the package computes none itself.
+- **The trees drawn to files**: `print_tree_illustrations` of `bart_machine` and `bart_machine_cv` draws the trees of the new model to PNG files in the working
+  directory, one per posterior draw.
 - **Messages**: `verbose` shows what R's `verbose = TRUE` prints (`bart_machine`, `bart_machine_cv`) and R's warnings (`predict`: levels that the
   training data did not have; `var_selection_by_permute`, `var_selection_by_permute_cv`: too few permutations). It is off by default.
 - **Threads**: `threads(#)`, else the environment variable `BARTMACHINE_THREADS`, else all processors. Results do not depend on the number.

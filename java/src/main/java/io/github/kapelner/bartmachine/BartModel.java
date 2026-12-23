@@ -130,7 +130,32 @@ public final class BartModel implements SavedModel {
             Native.call(() -> (int) Native.FIT.invokeExact(table, y, o, run.numThreads(), stub, MemorySegment.NULL, out), progress);
             model[0] = out.get(ADDRESS, 0);
         });
-        return new BartModel(model[0], response.classLabels());
+        BartModel built = new BartModel(model[0], response.classLabels());
+        built.printTreeIllustrations(run, built);
+        return built;
+    }
+
+    /** Draws the trees of a model that was just built to files in the working directory, if {@code run} asks for it. A failure closes the model that would be returned. */
+    void printTreeIllustrations(RunOptions run, AutoCloseable built) {
+        if (!run.printTreeIllustrations()) {
+            return;
+        }
+        try {
+            use(model -> {
+                if (run.verbose()) {
+                    Native.message((buffer, size) -> (int) Native.TREE_ILLUSTRATIONS_MESSAGE.invokeExact(model, buffer, size));
+                }
+                Native.call(() -> (int) Native.PRINT_TREE_ILLUSTRATIONS.invokeExact(model, MemorySegment.NULL, MemorySegment.NULL, MemorySegment.NULL));
+                return null;
+            });
+        } catch (RuntimeException e) {
+            try {
+                built.close();
+            } catch (Exception closing) {
+                e.addSuppressed(closing);
+            }
+            throw e;
+        }
     }
 
     /** {@link Bart#bartMachineCV}. */
@@ -163,6 +188,7 @@ public final class BartModel implements SavedModel {
                 BartOptions.setBest(o, fit.cvStats(), !response.isClassification());
                 printFitMessages(table, o, response, run, arena);
             }
+            model.printTreeIllustrations(run, model);
             result.add(fit);
         });
         return result.get(0);

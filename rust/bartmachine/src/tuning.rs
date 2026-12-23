@@ -555,6 +555,7 @@ impl Run<'_> {
             chosen.num_cuts = best("num_cuts") as i32; // NaN, the values of the data, is 0
             say(&messages_of_fit(&table, &chosen, &response)?);
         }
+        self.illustrate(&fit.model)?;
         Ok(fit)
     }
 
@@ -565,6 +566,7 @@ impl Run<'_> {
         multiclass: &MulticlassOptions,
         cv: &CvOptions,
     ) -> Result<CvFit<MulticlassModel>> {
+        self.options.refuse_illustrations("models of three or more classes")?;
         let classes = RawClasses::new(data, labels)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, false)?;

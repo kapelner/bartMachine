@@ -1855,6 +1855,68 @@ each posterior draw) for use in custom plots. For large data sets, the
 argument \code{prop\_data} computes the PDP from a random share of the
 observations.
 
+\subsection{Drawing the Trees}\label{subsec:drawing_trees}
+
+The previous sections summarize a model over all its trees. The trees
+themselves can be drawn: with \code{print\_tree\_illustrations = TRUE},
+\code{bartMachine} draws, after it has built the model, the trees of
+every posterior sample side by side into a PNG file in the working
+directory. The files are called \code{BART\_sample\_{}00001.png},
+\code{BART\_sample\_{}00002.png}, and so on, one for each of the
+\code{num\_samples} posterior samples, and replace files of these names.
+A default model would write 1,000 pictures of 50 trees, and a picture
+grows wider with every leaf (up to 30,000 pixels), so the option is meant for few
+trees and few samples. Here is a model of the automobile data with
+three trees and four posterior samples:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> bart_machine_trees <- bartMachine(X, y, num_trees = 3, num_samples = 4,
++    num_chains = 1, seed = 10, print_tree_illustrations = TRUE)
+R> list.files(pattern = "^BART_sample")
+\end{CodeInput}
+\begin{CodeOutput}
+[1] "BART_sample_00001.png" "BART_sample_00002.png" "BART_sample_00003.png"
+[4] "BART_sample_00004.png"
+\end{CodeOutput}
+\end{CodeChunk}
+
+%R> tree_bm <- bartMachine(auto_X, auto_y, num_trees = 3, num_samples = 4, num_chains = 1, seed = 10, verbose = FALSE)
+%R> # what print_tree_illustrations draws for sample 1, in the size and resolution of a printed figure
+%R> trees <- bartMachine:::tree_layouts(tree_bm, 1)
+%R> fig("tree_illustrations_5", bartMachine:::draw_trees(trees, vapply(trees, function(t) max(t$x) + 1, 0), max(vapply(trees, function(t) max(t$depth), 0)), 1),
+%R>   width = 7.5, height = 3.6)
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.98\textwidth]{tree_illustrations_5.png}
+\caption{The three trees of the first posterior sample of
+  \code{bart\_machine\_trees}, as in \code{BART\_sample\_{}00001.png}. At a
+  split (black) is its rule, at a leaf (blue) its value.}
+\label{fig:tree_illustrations}
+\end{figure}
+%
+Figure~\ref{fig:tree_illustrations} shows the first of the four. A
+record starts at the top of each tree. At a split it goes to the left if it satisfies the
+rule and to the right otherwise, until it reaches a leaf. A nominal
+predictor is split through the indicators of its levels, so \code{wheel\_drive\_fwd <= 0}
+sends the cars without front-wheel drive to the left. For regression, the value
+of a leaf is on the scale of the response (here the logarithm of the
+price), as if its tree were the whole model; it is rounded to three significant digits. The prediction of the sample is the
+sum of the three values that a record reaches less twice
+($m - 1$ times) the middle of the range of $\y$, around which every tree is
+centered. For classification the values are those of the trees on the probit scale. For a model
+that was built with \code{use\_missing\_data = TRUE}, the picture does not show the side
+to which a split sends missing values; \code{extract\_raw\_node\_data}
+returns it, with everything else about the nodes.
+
+The option works for regression, for two classes, for the ordinal
+responses of Section~\ref{subsec:ordinal} and for the models of
+Section~\ref{sec:extensions}, whose picture has the trees of $f$ only,
+and \code{bartMachineCV} takes it for the
+model it finally builds. Models of more than two classes
+(Section~\ref{subsec:multiclass}) and those of
+Section~\ref{sec:wrappers} do not have it and stop with an error.
+
 \section{Missing Data and Variable Selection}\label{sec:missing_and_selection}
 
 This section fits models to data with missing values (the method is in Section~\ref{subsec:missing_data}) and selects the predictors that matter (the method is in Section~\ref{subsec:variable_selection}).

@@ -462,6 +462,7 @@ impl Run<'_> {
         wrapper: &WrapperOptions,
         call: impl FnOnce(*const ffi::bart_table, &ffi::bart_options, &ffi::bart_wrapper_options, i32, ffi::bart_progress, *mut std::ffi::c_void, *mut *mut ffi::bart_wrapper) -> ffi::bart_status,
     ) -> Result<WrapperModel> {
+        self.options.refuse_illustrations("the models built on the fits")?;
         let table = RawTable::new(covariates)?;
         let o = RawOptions::with_added_columns(self.options, covariates, false, added_columns(kind, wrapper))?;
         let w = RawWrapperOptions::new(wrapper)?;

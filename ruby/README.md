@@ -51,6 +51,7 @@ The functions have the names of R's, with R's arguments.
 | `Model#summary_values`, `#tidy`, `#glance`, `CausalModel#tidy`, `#augment`, `BartMachine.bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()` and `augment()` |
 | `Model#leaves`, `#node_prediction_training_data_indices`, `#get_projection_weights`, `#extract_raw_node_data` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
+| `print_tree_illustrations: true` of the functions that fit | the trees of the new model as PNG files in the working directory, one per posterior sample |
 | `BartMachine.bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
 | `BartMachine.bart_machine_extended`, `.bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, unequal noise (below) |
 | `BartMachine.bart_machine_bcf`, `BcfModel` | Bayesian causal forests |

@@ -65,6 +65,7 @@ pip install ./python
 | `summary_values`, `tidy`, `glance`, `CausalModel.tidy`, `CausalModel.augment`, `bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()`, `augment()` |
 | `leaves`, `node_prediction_training_data_indices`, `get_projection_weights`, `extract_raw_node_data`, `dummify_data`, `ols_residuals` | the nodes of the trees and the data the trees see (R's functions of these names) |
 | `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
+| `print_tree_illustrations=True` of the functions that fit | the trees of the new model as PNG files in the working directory, one per posterior sample |
 | `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |
 | `bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
 | `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` | the models built on the fits (below) |

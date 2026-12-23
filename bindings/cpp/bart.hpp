@@ -220,6 +220,9 @@ class BartModel {
   void scaled_projection_weights(const Table& training, const double* y, const Table* new_data, int num_threads, double* weights) const;
   // R's extract_raw_node_data(g = sample + 1) as a table (NodeTable); training may be null (no numbers of records, no posterior moments)
   NodeTable node_table(const Table* training, int sample) const;
+  // The range of the response, which the leaf values of a regression are scaled to: leaf_value v is (v + 1/2) (y_max - y_min) + y_min on its scale
+  double y_min() const;
+  double y_max() const;
 
   // R's warning when new data have features that the training data did not (extra columns, or levels of a factor), which predictions ignore; "": none
   std::string new_data_warning(const Table& data) const;

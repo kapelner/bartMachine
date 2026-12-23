@@ -69,7 +69,7 @@ public final class ExtendedModel implements SavedModel {
             Native.call(() -> (int) Native.FIT_EXTENDED.invokeExact(table, y, given, o, e, run.numThreads(), stub, MemorySegment.NULL, out), progress);
             model[0] = out.get(ADDRESS, 0);
         });
-        return new ExtendedModel(model[0]);
+        return new ExtendedModel(model[0]).illustrated(run);
     }
 
     /** {@link Bart#bartMachineOrdinal}. */
@@ -100,7 +100,16 @@ public final class ExtendedModel implements SavedModel {
                     progress);
             model[0] = out.get(ADDRESS, 0);
         });
-        return new ExtendedModel(model[0]);
+        return new ExtendedModel(model[0]).illustrated(run);
+    }
+
+    private ExtendedModel illustrated(RunOptions run) {
+        if (run.printTreeIllustrations()) {
+            try (BartModel trees = trees()) {
+                trees.printTreeIllustrations(run, this);
+            }
+        }
+        return this;
     }
 
     private static void printFitMessages(MemorySegment table, MemorySegment options, MemorySegment extendedOptions, int ordinal, String target,

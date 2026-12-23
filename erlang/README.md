@@ -69,6 +69,7 @@ or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 | `plot_convergence_diagnostics()` | `plot_convergence_diagnostics/1`: the four figures |
 | `bart_machine_build_info()` | `bart_machine_build_info/0` |
 | `verbose = TRUE` | `verbose => true` prints R's messages; R's warnings, such as unknown features of new data, go to `logger`. Off by default |
+| `print_tree_illustrations = TRUE` | `print_tree_illustrations => true` draws the trees of a new model to PNG files in the working directory, one per posterior sample. Off by default |
 
 ## Indexing
 

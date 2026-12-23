@@ -431,6 +431,12 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 			m := newModel(model, opts.NumThreads)
 			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
 			out = &CVFit{Model: m, CVResults: cvResults(stats)}
+			if err == nil {
+				if err = s.illustrate(opts, model); err != nil {
+					m.Close()
+					out = nil
+				}
+			}
 		}
 		return err
 	})
@@ -444,6 +450,9 @@ func BartMachineMulticlassCV(ctx context.Context, x *Table, labels []string, opt
 	}
 	if cv == nil {
 		cv = DefaultCVOptions()
+	}
+	if err := opts.noIllustrations("models of three or more classes"); err != nil {
+		return nil, err
 	}
 	var out *MulticlassCVFit
 	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {

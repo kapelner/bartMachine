@@ -132,6 +132,16 @@ export interface VerboseOptions {
   verbose?: boolean;
 }
 
+/** Of {@link bartMachine}, {@link bartMachineExtended}, {@link bartMachineOrdinal} and {@link bartMachineCV} (of the model that it builds) */
+export interface IllustrationOptions {
+  /**
+   * Also draw the trees, to PNG files in the working directory, a file per posterior sample with its trees side by side: `BART_sample_00001.png`,
+   * `BART_sample_00002.png`, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as
+   * samples: use it with few trees and samples. Not for three or more classes, as in R, and not in a browser, which has no files. The default is false.
+   */
+  printTreeIllustrations?: boolean;
+}
+
 export interface WorkOptions extends CallOptions, VerboseOptions {
   /** Whether numbers in y are classes. By default the type of y decides: strings and booleans are classes. */
   classification?: boolean;
@@ -537,7 +547,7 @@ export function defaultOptions(): Required<ModelOptions>;
  * Fits a BART model. y: numbers for a regression; strings or booleans with two values for a classification. With `seed` and `numChains` the model is the same
  * on every machine and for any number of threads.
  */
-export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions): Promise<BartMachine>;
+export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions & IllustrationOptions): Promise<BartMachine>;
 /** With more than two classes in y, {@link bartMachine} makes a {@link MulticlassModel}, as {@link bartMachineMulticlass}, and takes its options. */
 export function bartMachine(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<BartMachine | MulticlassModel>;
 /** A model of any kind: what {@link bartMachineLoad} and {@link fromBytes} give; `instanceof` tells which. */
@@ -927,11 +937,11 @@ export interface CvFit<M = BartMachine | MulticlassModel> {
  * those of {@link bartMachine}, but for numTrees, k, nu and q, which are chosen here. A y of three or more classes gives a multiclass model (whose options it then
  * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only.
  */
-export function bartMachineCV(x: Data, y: ArrayLike<number>, options?: CvFitOptions & CvOptions): Promise<CvFit<BartMachine>>;
+export function bartMachineCV(x: Data, y: ArrayLike<number>, options?: CvFitOptions & CvOptions & IllustrationOptions): Promise<CvFit<BartMachine>>;
 export function bartMachineCV(
   x: Data,
   y: ArrayLike<Label>,
-  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions,
+  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions & IllustrationOptions,
 ): Promise<CvFit>;
 /** The options of {@link bartMachine} that {@link bartMachineCV} does not choose */
 export type CvFitOptions = Omit<FitOptions, "numTrees" | "k" | "nu" | "q">;
@@ -1186,7 +1196,7 @@ export interface PartOptions {
   randomIntercepts?: string;
 }
 /** Of {@link bartMachineExtended} */
-export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptions {
+export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptions, IllustrationOptions {
   /** Whether the response of each row is right censored: it is then at least y */
   censored?: ArrayLike<boolean | number>;
   /** Instead, the response of each row lies between y and this: equal where it is observed exactly, Infinity where it is right censored */
@@ -1199,7 +1209,7 @@ export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptio
   probRuleClass?: number;
 }
 /** Of {@link bartMachineOrdinal} */
-export interface OrdinalFitOptions extends ModelOptions, CallOptions, VerboseOptions, PartOptions {
+export interface OrdinalFitOptions extends ModelOptions, CallOptions, VerboseOptions, PartOptions, IllustrationOptions {
   onProgress?: (share: number) => boolean | void;
   /** "probit" (the default), or the cumulative complementary log-log link, which takes neither a linear part nor random intercepts */
   ordinalLink?: "probit" | "cloglog";

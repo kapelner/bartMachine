@@ -285,6 +285,9 @@ func fitWrapper(ctx context.Context, x *Table, kind Kind, opts *Options, w *Wrap
 	if w == nil {
 		w = DefaultWrapperOptions()
 	}
+	if err := opts.noIllustrations("the models built on the fits"); err != nil {
+		return nil, err
+	}
 	var m *WrapperModel
 	err := run(ctx, func(s *session) error {
 		table, err := s.table(x)

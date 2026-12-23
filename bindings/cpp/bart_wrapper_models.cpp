@@ -389,6 +389,8 @@ std::string text_table(const std::vector<std::string>& row_names, const std::vec
 }
 }  // namespace
 
+std::string internal::r_signif(double x, int digits) { return text_number(text_signif(x, digits), 15); }
+
 struct WrapperModel::Data {
   StoredModel stored;
   std::vector<TrainingColumn> columns;

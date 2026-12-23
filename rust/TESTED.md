@@ -1,5 +1,11 @@
 # What was run
 
+## The trees drawn to files, 2026-12-23
+
+**The trees drawn to files** (`Options::print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang rust` (all tests passed): `tests/illustrations.rs` checks the names of the files in the working directory and that the header of each has the width and height of R's file (`bindings/reference/illustrations`), that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 ## R's names, 2026-12-23
 
 `scripts/dev/run test-lang rust` (a copy of the tree of branch `lang-parity`, cargo 1.93.1, g++ 15 with OpenMP, `--all-features`): **ok**, 70 tests and 40 documentation tests, and the program of

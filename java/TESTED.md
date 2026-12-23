@@ -10,6 +10,10 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**The trees drawn to files (2026-12-23).** `RunOptions.withPrintTreeIllustrations`, `scripts/dev/run test-lang java` (all tests passed): `PlotsTest` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 **The names round (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
 (branch `lang-parity`), `scripts/dev/run test-lang java`: `mvn test` with OpenJDK 25: all tests passed. New, in `ChecksTest` and beside the tests they extend: `bartPredictForTestData`
 (the errors of `summary()` in `bindings/reference/checks` to 1e-9, those of the multiclass reference), `bartMachineGetSdPosterior` (every draw of `heteroskedastic.txt`

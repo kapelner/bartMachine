@@ -307,6 +307,7 @@ public final class WrapperModel: @unchecked Sendable {
                             added: [String], propensityCode: Int32? = nil,
                             _ body: (OpaquePointer, UnsafePointer<bart_options>, UnsafePointer<bart_wrapper_options>, bart_progress?,
                                      UnsafeMutableRawPointer?, inout OpaquePointer?) throws -> Void) throws -> WrapperModel {
+        try run.refuseTreeIllustrations("the models built on the fits")
         guard count == covariates.rowCount else {
             throw BartError.invalidArgument("the response has \(count) values, the covariates \(covariates.rowCount) rows")
         }

@@ -196,6 +196,7 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineBcf(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BcfModel.defaultOptions,
                            bcfOptions: BcfOptions = BcfOptions(), run: RunOptions = RunOptions()) throws -> BcfModel {
+        try run.refuseTreeIllustrations("Bayesian causal forests")
         guard treatment.count == y.count else {
             throw BartError.invalidArgument("the treatment has \(treatment.count) values, the response \(y.count)")
         }

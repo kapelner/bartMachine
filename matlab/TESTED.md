@@ -2,6 +2,12 @@
 
 Nothing here is called tested that was not run. Last run: 2026-12-23.
 
+## The trees drawn to files, 2026-12-23
+
+**The trees drawn to files** (`'PrintTreeIllustrations'`, 2026-12-23), `scripts/dev/run test-lang matlab` (Octave; all tests passed): `testPlots.m` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages. MATLAB itself was not run for it.
+
 ## R's names (2026-12-23)
 
 The functions and options have R's names (`bartmachine.bartMachine`, `calcCredibleIntervals`, `'KFolds'`, ...). The sections below are of runs before that; where they

@@ -20,6 +20,7 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %     'CvChainShare'  the share of the burn-in and the samples that the models of the folds have (1)
 %     'ShareModels'   whether settings that differ in Nu and Q only share their models where that is accurate (true)
 %     'Verbose'       true prints R's lines about the settings tried, the one chosen and the model built with it
+%     'PrintTreeIllustrations'  true draws the trees of the model that is built, as in bartmachine.bartMachine
 %
 %   If y has more than two classes, model is a bartmachine.MulticlassModel, from a grid of 'NumTreesCvs', 'KCvs' and 'AlphaCvs' only; the options of
 %   bartmachine.bartMachineMulticlass may be given too, and CvStats has k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error
@@ -30,9 +31,10 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %
 %   See also bartmachine.kFoldCv, bartmachine.bartMachine.
 own = struct('NumTreesCvs', [], 'KCvs', [], 'NuQCvs', [], 'AlphaCvs', [], 'NumCutsCvs', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
-             'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', []);
+             'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', [], 'PrintTreeIllustrations', false);
 if bartmachine.internal.isMulticlass(y, varargin)
     [columns, codes, texts, labels, engine, m, call] = bartmachine.internal.multiclassProblem(X, y, varargin, own);
+    if call.PrintTreeIllustrations, bartmachine.internal.fail('PrintTreeIllustrations is not available for models of three or more classes'); end
     options = cvOptions(call);
     messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('mcv_messages', engine, m, options, r));
     if call.Verbose, messages([]); end
@@ -58,6 +60,7 @@ if call.Verbose
         bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y));
     end
 end
+if call.PrintTreeIllustrations, bartmachine.internal.illustrate(model, call.Verbose); end
 names = fieldnames(r);
 trial = names(strncmp(names, 'trial_', 6));
 trials = struct();

@@ -98,6 +98,17 @@ def _say(text: str) -> None:
     print(text, end="", flush=True)
 
 
+NO_ILLUSTRATIONS = "print_tree_illustrations is not available for models of three or more classes"
+
+
+def _illustrate(core: _core.BartModel, wanted: bool, verbose: bool) -> None:
+    """Draws the trees of a model that was just built, for ``print_tree_illustrations=True``"""
+    if wanted:
+        if verbose:
+            _say(_core.tree_illustrations_message(core))
+        _core.print_tree_illustrations(core)
+
+
 def _warn_of_new_data(core: Any, X: Any) -> None:
     """R's warning about features of new data that the training data did not have (``verbose`` of the predictions)"""
     given = given_table(X, core.columns)
@@ -708,6 +719,7 @@ def bart_machine(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    print_tree_illustrations: bool = False,
     **options: Unpack[Options],
 ) -> Any:
     """Fits a BART model: a :class:`BartMachine` or, if y has more than two classes, a :class:`MulticlassModel` (as :func:`bart_machine_multiclass`, whose
@@ -725,6 +737,9 @@ def bart_machine(
     :param num_threads: by default as many as there are processors.
     :param progress: called now and then with the share of the work that is done; if it returns False, :class:`Interrupted` is raised.
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints before the sampler starts (the settings, and warnings about the data).
+    :param print_tree_illustrations: also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by side:
+        ``BART_sample_00001.png``, ``BART_sample_00002.png``, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+        there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
     :param options: see :class:`Options`.
 
     Ctrl+C stops the fit, as every long call of this package, with KeyboardInterrupt. The same data, options, ``seed`` and ``num_chains`` give the same model
@@ -739,13 +754,16 @@ def bart_machine(
         for name in extended:
             if name not in ("linear_covariates", "random_intercepts", "ordinal_link"):
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
-        return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **extended, **given)
+        return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose,
+                                    print_tree_illustrations=print_tree_illustrations, **extended, **given)
     if extended:
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
         return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
-                            **extended, **given)
+                            print_tree_illustrations=print_tree_illustrations, **extended, **given)
     if is_multiclass(y, classification, positive_class):
+        if print_tree_illustrations:
+            raise ValueError(NO_ILLUSTRATIONS)
         return bart_machine_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **given)
     for name in MULTICLASS_OPTIONS:
         if given.get(name) is not None:
@@ -754,7 +772,9 @@ def bart_machine(
     problem = _Problem(X, y, classification, positive_class, given)
     if verbose:
         _say(problem.messages())
-    return BartMachine(_core.BartModel.fit(*problem.args, _threads(num_threads), progress), problem.classes)
+    core = _core.BartModel.fit(*problem.args, _threads(num_threads), progress)
+    _illustrate(core, print_tree_illustrations, verbose)
+    return BartMachine(core, problem.classes)
 
 
 def bart_machine_arr(
@@ -934,6 +954,7 @@ def bart_machine_cv(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    print_tree_illustrations: bool = False,
     **options: Unpack[Options],
 ) -> CvFit:
     """R's ``bartMachineCV()``: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. What is
@@ -955,6 +976,7 @@ def bart_machine_cv(
     :param share_models: settings that differ in (nu, q) only share their models where that is accurate (True).
     :param progress: as in :func:`bart_machine`, for the folds and the final model together.
     :param verbose: print what R's ``bartMachineCV(verbose = TRUE)`` prints of the settings and of the final model.
+    :param print_tree_illustrations: as in :func:`bart_machine`, for the final model.
     :param options: as in :func:`bart_machine`, but for ``num_trees``, ``k``, ``nu`` and ``q``, which are chosen here.
 
     A y of three or more classes gives a multiclass model (whose options it then takes too), with a grid of ``num_trees_cvs``, ``k_cvs`` and
@@ -994,6 +1016,8 @@ def bart_machine_cv(
         if value is not None:
             cv[name] = value
     if is_multiclass(y, classification, positive_class):
+        if print_tree_illustrations:
+            raise ValueError(NO_ILLUSTRATIONS)
         several = _MulticlassProblem(X, y, **given)
         if verbose:
             _say(_core.multiclass_cv_try_messages(several.options, several.multiclass, cv))
@@ -1010,6 +1034,8 @@ def bart_machine_cv(
         model = BartMachine(core, problem.classes)
     if verbose:
         _say(said)
+    if print_tree_illustrations:
+        _illustrate(core, True, verbose)
     return _cv_fit(model, dict(results))
 
 

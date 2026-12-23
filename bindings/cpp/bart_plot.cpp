@@ -3,7 +3,9 @@
 #include "bart_plot.hpp"
 
 #include "bart_font.h"
+#include "bart_internal.hpp"
 #include "bart_math.h"
+#include "bart_parallel.h"
 #include "bart_summaries.h"
 
 #include <algorithm>
@@ -11,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <memory>
 #include <numeric>
 #include <sstream>
 
@@ -1769,6 +1772,321 @@ Figure variable_selection(const SelectedVariables& s, int num_plot) {
   }
   global.layers.push_back(global_pts);
   return {{local, global}};
+}
+
+// ---- The trees of a posterior sample (bartMachine(print_tree_illustrations = TRUE)) ----------------------------------------------------
+
+namespace {
+
+// zlib's format with deflate's fixed codes and matches found at the last place of the same three bytes and a row above: small code, and enough for
+// pictures that are mostly white. Bytes come in parts, each compressed by itself.
+class Deflater {
+ public:
+  explicit Deflater(std::size_t row) : row_(row), out_{0x78, 0x01} {}  // row: bytes per row
+
+  void add(const std::vector<std::uint8_t>& in) {
+    for (std::uint8_t v : in) {
+      a_ = (a_ + v) % 65521;
+      b_ = (b_ + a_) % 65521;
+    }
+    bits(0, 1);  // not the last block
+    bits(1, 2);  // fixed codes
+    std::vector<std::ptrdiff_t> last(1 << 15, -1);
+    const auto slot = [&](std::size_t i) { return ((in[i] | (in[i + 1] << 8) | (std::uint32_t(in[i + 2]) << 16)) * 2654435761u) >> 17; };
+    const std::size_t n = in.size();
+    for (std::size_t i = 0; i < n;) {
+      std::size_t length = 0, distance = 0;
+      if (i + 3 <= n) {
+        const std::size_t most = std::min<std::size_t>(258, n - i);
+        const auto try_distance = [&](std::size_t d) {
+          std::size_t l = 0;
+          while (l < most && in[i + l] == in[i + l - d]) {
+            l++;
+          }
+          if (l > length) {
+            length = l;
+            distance = d;
+          }
+        };
+        std::ptrdiff_t& place = last[slot(i)];
+        if (place >= 0 && i - static_cast<std::size_t>(place) <= 32768) {
+          try_distance(i - static_cast<std::size_t>(place));
+        }
+        if (length < most && row_ <= 32768 && i >= row_) {
+          try_distance(row_);
+        }
+        place = static_cast<std::ptrdiff_t>(i);
+      }
+      if (length < 3) {
+        literal(in[i++]);
+        continue;
+      }
+      match(static_cast<int>(length), static_cast<int>(distance));
+      i += length;
+      if (i + 2 <= n) {
+        last[slot(i - 1)] = static_cast<std::ptrdiff_t>(i - 1);  // so that a run goes on at once
+      }
+    }
+    literal(256);  // the end of the block
+  }
+
+  std::vector<std::uint8_t> finish() {
+    bits(1, 1);  // the last block, an empty one
+    bits(1, 2);
+    literal(256);
+    if (num_held_ > 0) {
+      bits(0, 8 - num_held_);
+    }
+    put32(out_, (b_ << 16) | a_);
+    return std::move(out_);
+  }
+
+ private:
+  void bits(std::uint32_t value, int count) {  // the lowest first
+    held_ |= value << num_held_;
+    for (num_held_ += count; num_held_ >= 8; num_held_ -= 8) {
+      out_.push_back(static_cast<std::uint8_t>(held_ & 255));
+      held_ >>= 8;
+    }
+  }
+  void code(std::uint32_t value, int count) {  // a Huffman code: the highest bit first
+    for (int k = count - 1; k >= 0; k--) {
+      bits((value >> k) & 1, 1);
+    }
+  }
+  void literal(int v) {
+    if (v < 144) {
+      code(static_cast<std::uint32_t>(0x30 + v), 8);
+    } else if (v < 256) {
+      code(static_cast<std::uint32_t>(0x190 + v - 144), 9);
+    } else if (v < 280) {
+      code(static_cast<std::uint32_t>(v - 256), 7);
+    } else {
+      code(static_cast<std::uint32_t>(0xC0 + v - 280), 8);
+    }
+  }
+  void match(int length, int distance) {
+    if (length == 258) {
+      literal(285);
+    } else {  // eight lengths without extra bits, then four codes for each number of extra bits
+      const int l = length - 3;
+      int extra = 0;
+      while (l >> (extra + 3) != 0) {
+        extra++;
+      }
+      literal(257 + (extra == 0 ? l : 4 * extra + (l >> extra)));
+      bits(static_cast<std::uint32_t>(l & ((1 << extra) - 1)), extra);
+    }
+    const int d = distance - 1;  // likewise, four without and two codes for each number
+    int extra = 0;
+    while (d >> (extra + 2) != 0) {
+      extra++;
+    }
+    code(static_cast<std::uint32_t>(extra == 0 ? d : 2 * extra + (d >> extra)), 5);
+    bits(static_cast<std::uint32_t>(d & ((1 << extra) - 1)), extra);
+  }
+
+  std::size_t row_;
+  std::vector<std::uint8_t> out_;
+  std::uint32_t held_ = 0, a_ = 1, b_ = 0;
+  int num_held_ = 0;
+};
+
+constexpr int TREE_UNIT = 90, WIDEST = 30000;  // R's: pixels per leaf and per level, and at most in a picture
+
+void require_sample(const BartModel& model, int sample) { require(sample >= 0 && sample < model.num_samples(), "there is no such sample"); }
+
+}  // namespace
+
+TreeLayout tree_layout(const BartModel& model, int sample) {
+  require_sample(model, sample);
+  const NodeTable nodes = model.node_table(nullptr, sample);
+  const std::vector<std::string>& features = model.features();
+  const double lowest = model.y_min(), range = model.y_max() - model.y_min();
+  TreeLayout out;
+  const std::size_t n = nodes.tree.size();
+  out.x.assign(n, 0);
+  long long total_width = 0;
+  for (std::size_t start = 0; start < n;) {
+    std::size_t end = start;
+    int num_leaves = 0;
+    for (; end < n && nodes.tree[end] == nodes.tree[start]; end++) {
+      const bool leaf = nodes.is_leaf[end] != 0;
+      num_leaves += leaf ? 1 : 0;
+      out.tree.push_back(static_cast<int>(nodes.tree[end]));
+      out.node.push_back(static_cast<int>(nodes.node[end]));
+      out.depth.push_back(static_cast<int>(nodes.depth[end]));
+      out.left.push_back(leaf ? -1 : static_cast<int>(nodes.left[end]));
+      if (leaf) {
+        const double value = nodes.leaf_value[end];
+        out.label.push_back(internal::r_signif(model.classification() ? value : (value + 0.5) * range + lowest, 3));
+      } else {
+        out.label.push_back(features[static_cast<std::size_t>(nodes.split_feature[end])] + " <= " + internal::r_signif(nodes.split_value[end], 3));
+      }
+      out.deepest = std::max(out.deepest, out.depth.back());
+    }
+    // the leaves from left to right: a walk that goes left first, with the nodes still to visit on a stack
+    std::vector<std::size_t> waiting = {start};
+    double next = 0;
+    while (!waiting.empty()) {
+      const std::size_t i = waiting.back();
+      waiting.pop_back();
+      if (out.left[i] < 0) {
+        out.x[i] = ++next;
+      } else {
+        const std::size_t left = start + static_cast<std::size_t>(out.left[i]);
+        waiting.push_back(left + 1);
+        waiting.push_back(left);
+      }
+    }
+    for (std::size_t i = end; i-- > start;) {  // daughters come after their node
+      if (out.left[i] >= 0) {
+        const std::size_t left = start + static_cast<std::size_t>(out.left[i]);
+        out.x[i] = (out.x[left] + out.x[left + 1]) / 2;
+      }
+    }
+    total_width += num_leaves + 1;
+    out.num_trees++;
+    start = end;
+  }
+  out.width = static_cast<int>(std::min<long long>(WIDEST, TREE_UNIT * total_width));
+  out.height = TREE_UNIT * (out.deepest + 2);
+  return out;
+}
+
+std::string TreeLayout::to_json() const {
+  Json j;
+  j.raw("{\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) + ",\"trees\":[");
+  for (std::size_t start = 0, end; start < tree.size(); start = end) {
+    for (end = start; end < tree.size() && tree[end] == tree[start]; end++) {
+    }
+    j.raw(start == 0 ? "{\"x\":" : ",{\"x\":");
+    const auto part = [&](const auto& v) { return std::vector<double>(v.begin() + static_cast<std::ptrdiff_t>(start), v.begin() + static_cast<std::ptrdiff_t>(end)); };
+    j.numbers(part(x));
+    j.raw(",\"depth\":");
+    j.numbers(part(depth));
+    j.raw(",\"left\":");
+    j.numbers(part(left));
+    j.raw(",\"label\":[");
+    for (std::size_t i = start; i < end; i++) {
+      if (i > start) {
+        j.raw(",");
+      }
+      j.text(label[i]);
+    }
+    j.raw("]}");
+  }
+  j.raw("]}");
+  return j.str();
+}
+
+std::vector<std::uint8_t> tree_illustration(const BartModel& model, int sample) {
+  const TreeLayout t = tree_layout(model, sample);
+  const std::size_t n = t.tree.size();
+  // the width of a leaf: 90 pixels, or less if all trees would not fit in the widest picture
+  std::vector<double> origin(static_cast<std::size_t>(t.num_trees) + 1, 0);  // of the trees, in leaves
+  for (std::size_t i = 0; i < n; i++) {
+    double& end = origin[static_cast<std::size_t>(t.tree[i]) + 1];
+    end = std::max(end, t.x[i] + 1);
+  }
+  std::partial_sum(origin.begin(), origin.end(), origin.begin());
+  const double unit = t.width / origin.back(), line_width = 0.75;  // R's lwd 1 (1/96 inch) at 72 pixels per inch
+  const font::Size& f = Canvas::size_of(9);
+  constexpr std::uint32_t FRAME = 0xCCCCCC, TITLE = 0x666666;  // gray80, gray40
+
+  std::vector<std::uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+  std::vector<std::uint8_t> header;
+  put32(header, static_cast<std::uint32_t>(t.width));
+  put32(header, static_cast<std::uint32_t>(t.height));
+  header.insert(header.end(), {8, 3, 0, 0, 0});  // 8 bits, palette, deflate, no filter, no interlace
+  chunk(out, "IHDR", header);
+  // white, grays, black and blue have as much red as green: 16 steps of these by 16 of blue are a palette with every color of the drawing, and enough for
+  // smooth edges
+  std::vector<std::uint8_t> palette;
+  for (int color = 0; color < 256; color++) {
+    const auto level = [](int step) { return static_cast<std::uint8_t>(17 * step); };
+    palette.insert(palette.end(), {level(color / 16), level(color / 16), level(color % 16)});
+  }
+  chunk(out, "PLTE", palette);
+  Deflater deflater(static_cast<std::size_t>(t.width) + 1);
+  // level by level, as the widest pictures would need a gigabyte at once
+  for (int top = 0; top < t.height; top += TREE_UNIT) {
+    check_for_interrupt();
+    Canvas c(t.width, TREE_UNIT);
+    const auto reaches = [&](double y0, double y1) { return y1 >= top - 20 && y0 <= top + TREE_UNIT + 20; };
+    const auto centered = [&](double x, double y, const std::string& s, std::uint32_t color) {
+      if (reaches(y, y)) {
+        c.text(std::round(x - Canvas::width_of(s, f) / 2), std::round(y - top - (f.ascent + f.descent) / 2.0), s, f, color);
+      }
+    };
+    for (int m = 0; m < t.num_trees; m++) {
+      const std::size_t k = static_cast<std::size_t>(m);
+      const double x0 = origin[k] * unit, x1 = origin[k + 1] * unit;
+      for (double x : {x0, x1}) {
+        c.segment(x, -1, x, TREE_UNIT + 1, line_width, FRAME);
+      }
+      for (double y : {0.0, static_cast<double>(t.height)}) {
+        if (reaches(y, y)) {
+          c.segment(x0, y - top, x1, y - top, line_width, FRAME);
+        }
+      }
+      centered((x0 + x1) / 2, 0.3 * TREE_UNIT, "sample " + std::to_string(sample + 1) + ", tree " + std::to_string(m + 1), TITLE);
+    }
+    const auto X = [&](std::size_t i) { return (origin[static_cast<std::size_t>(t.tree[i])] + t.x[i]) * unit; };
+    const auto Y = [&](std::size_t i) { return static_cast<double>(TREE_UNIT) * (t.depth[i] + 1); };
+    for (std::size_t i = 0; i < n; i++) {
+      if (t.left[i] < 0 || !reaches(Y(i), Y(i) + TREE_UNIT)) {
+        continue;
+      }
+      const std::size_t left = i - static_cast<std::size_t>(t.node[i]) + static_cast<std::size_t>(t.left[i]);
+      for (std::size_t d : {left, left + 1}) {
+        c.segment(X(i), Y(i) - top, X(d), Y(i) - top, line_width, BLACK);
+        c.segment(X(d), Y(i) - top, X(d), Y(d) - top, line_width, BLACK);
+      }
+    }
+    for (std::size_t i = 0; i < n; i++) {  // a rule above its line, the value of a leaf below its end
+      centered(X(i), Y(i) + (t.left[i] >= 0 ? -7 : 7), t.label[i], t.left[i] >= 0 ? BLACK : BLUE);
+    }
+    const std::vector<std::uint8_t> pixels = c.rgba();
+    std::vector<std::uint8_t> rows;
+    rows.reserve((static_cast<std::size_t>(t.width) + 1) * TREE_UNIT);
+    for (std::size_t i = 0; i < pixels.size(); i += 4) {
+      if (i % (static_cast<std::size_t>(t.width) * 4) == 0) {
+        rows.push_back(0);  // the filter of the row: none
+      }
+      rows.push_back(static_cast<std::uint8_t>((pixels[i] + 8) / 17 * 16 + (pixels[i + 2] + 8) / 17));
+    }
+    deflater.add(rows);
+  }
+  chunk(out, "IDAT", deflater.finish());
+  chunk(out, "IEND", {});
+  return out;
+}
+
+std::string tree_illustration_name(int sample) {
+  char name[64];
+  std::snprintf(name, sizeof name, "BART_sample_%05d.png", sample + 1);
+  return name;
+}
+
+void print_tree_illustrations(const BartModel& model, const std::string& directory, const ShareDone& progress) {
+  const int num_samples = model.num_samples();
+  for (int g = 0; g < num_samples; g++) {
+    check_for_interrupt();
+    const std::vector<std::uint8_t> bytes = tree_illustration(model, g);
+    const std::string path = (directory.empty() ? "." : directory) + "/" + tree_illustration_name(g);
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> file(std::fopen(path.c_str(), "wb"), std::fclose);
+    if (!file || std::fwrite(bytes.data(), 1, bytes.size(), file.get()) != bytes.size() || std::fclose(file.release()) != 0) {
+      throw std::runtime_error("cannot write the file " + path);
+    }
+    if (progress && !progress(static_cast<double>(g + 1) / num_samples)) {
+      throw Interrupted();
+    }
+  }
+}
+
+std::string tree_illustrations_message(const BartModel& model) {
+  return "printing the illustrations of the trees of " + std::to_string(model.num_samples()) + " posterior samples, which is slow...\n";
 }
 
 }  // namespace plot

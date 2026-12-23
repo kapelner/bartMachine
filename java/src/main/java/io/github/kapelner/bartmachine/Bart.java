@@ -103,6 +103,7 @@ public final class Bart {
      * @return the models, each to be closed
      */
     public static List<BartModel> bartMachineArr(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
+        run.refuseTreeIllustrations("arrays of models");
         List<BartModel> models = new ArrayList<>();
         models.add(Bart.bartMachine(data, response, options, run));
         models.addAll(replicates(data, response, options, numModels - 1, run));

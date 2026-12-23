@@ -16,7 +16,7 @@ from . import _core
 from . import plots as _plots
 from ._checks import AssumptionCheck, error_normality, glance_of, summary_values_of
 from ._data import Table, _is_frame, _pandas, new_table, training_table
-from ._model import BartMachine, Options, Progress, _label, _options, _Problem, _say, _threads, _warn_of_new_data
+from ._model import BartMachine, Options, Progress, _illustrate, _label, _options, _Problem, _say, _threads, _warn_of_new_data
 from ._wrappers import Results, _vector, augment_effects, tidy_effects
 
 Floats = NDArray[np.float64]
@@ -302,6 +302,7 @@ def bart_machine_extended(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    print_tree_illustrations: bool = False,
     **options: Unpack[Options],
 ) -> ExtendedModel:
     """R's ``bartMachine()`` with a linear part, random intercepts, a censored response or heteroskedastic noise. The parts can be combined, but censoring
@@ -316,6 +317,7 @@ def bart_machine_extended(
     :param num_variance_trees: the trees of that forest (50).
     :param prob_rule_class: for two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5).
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints before the sampler starts.
+    :param print_tree_illustrations: as for :func:`bartmachine.bart_machine`: the trees of f(x), without the other parts of the model.
     :param options: those of :func:`bartmachine.bart_machine`. ``cov_prior_vec`` and ``interaction_constraints`` are on all columns of X; the constraints must not
         name one that the trees do not split on."""
     problem = _Problem(X, y, classification, positive_class, options)
@@ -341,6 +343,7 @@ def bart_machine_extended(
         table, y_values, classes, given = problem.args
         _say(_core.ExtendedModel.fit_messages(table, len(y_values), classes, given, extended, False, problem.target_level, problem.integer_response))
     core = _core.ExtendedModel.fit(*problem.args, extended, _threads(num_threads), progress)
+    _illustrate(core.trees(), print_tree_illustrations, verbose)
     return ExtendedModel(core, problem.classes, problem.names)
 
 
@@ -355,6 +358,7 @@ def bart_machine_ordinal(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    print_tree_illustrations: bool = False,
     **options: Unpack[Options],
 ) -> ExtendedModel:
     """A model of an ordinal response with three or more levels (R's ``bartMachine()`` with an ordered factor). :func:`bartmachine.bart_machine` calls it when y is an
@@ -365,6 +369,7 @@ def bart_machine_ordinal(
     :param linear_covariates: as for :func:`bart_machine_extended`.
     :param random_intercepts: as for :func:`bart_machine_extended`.
     :param verbose: as for :func:`bart_machine_extended`.
+    :param print_tree_illustrations: as for :func:`bart_machine_extended`.
     :param options: those of :func:`bartmachine.bart_machine`."""
     if levels is None:
         levels = ordered_levels(y)
@@ -392,6 +397,7 @@ def bart_machine_ordinal(
     if verbose:
         _say(_core.ExtendedModel.fit_messages(table, rows, False, given, extended, True, "1", False))
     core = _core.ExtendedModel.fit_ordinal(table, codes, given, extended, _threads(num_threads), progress)
+    _illustrate(core.trees(), print_tree_illustrations, verbose)
     return ExtendedModel(core, labels, names)
 
 

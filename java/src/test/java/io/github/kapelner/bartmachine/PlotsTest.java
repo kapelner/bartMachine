@@ -234,6 +234,68 @@ class PlotsTest {
         assertThrows(IllegalArgumentException.class, () -> Plots.residualsQq(new double[0]));
     }
 
+    /** The pictures of trees in the working directory, sorted. */
+    private static List<Path> illustrations() throws IOException {
+        try (var files = Files.list(Path.of(""))) {
+            return files.filter(f -> f.getFileName().toString().startsWith("BART_sample_")).sorted().toList();
+        }
+    }
+
+    /** Deletes the pictures and says how many there were. */
+    private static int cleared() throws IOException {
+        List<Path> found = illustrations();
+        for (Path file : found) {
+            Files.delete(file);
+        }
+        return found.size();
+    }
+
+    @Test
+    void treesAreDrawnToFiles() throws IOException {
+        cleared();
+        BartOptions options = BartOptions.builder().numTrees(3).numBurnIn(50).numSamples(4).numChains(1).seed(5).build();
+        List<int[]> sizes = Files.readAllLines(Reference.DIRECTORY.resolve("illustrations").resolve("layouts.txt")).stream()
+                .filter(line -> line.startsWith("size\tsmall\t")).map(line -> line.split("\t")).map(f -> new int[] {Integer.parseInt(f[3]), Integer.parseInt(f[4])}).toList();
+        assertEquals(4, sizes.size());
+        byte[] plain;
+        try (BartModel m = Bart.bartMachine(regression.data, regression.response, options, RUN)) {
+            plain = m.toBytes();
+        }
+        assertEquals(List.of(), illustrations());
+        RunOptions drawing = RUN.withPrintTreeIllustrations(true);
+        try {
+            String[] said = StudiesTest.printed(() -> {
+                try (BartModel m = Bart.bartMachine(regression.data, regression.response, options, drawing.withVerbose(true))) {
+                    assertArrayEquals(plain, m.toBytes());
+                }
+            });
+            assertTrue(said[0].endsWith("printing the illustrations of the trees of 4 posterior samples, which is slow...\n"), said[0]);
+            List<Path> files = illustrations();
+            assertEquals(List.of("BART_sample_00001.png", "BART_sample_00002.png", "BART_sample_00003.png", "BART_sample_00004.png"),
+                    files.stream().map(Path::toString).toList());
+            for (int g = 0; g < 4; g++) {
+                BufferedImage picture = ImageIO.read(files.get(g).toFile());
+                assertArrayEquals(sizes.get(g), new int[] {picture.getWidth(), picture.getHeight()});
+            }
+            assertEquals(4, cleared());
+            BartOptions few = BartOptions.builder().numTrees(2).numBurnIn(5).numSamples(2).numChains(1).seed(1).build();
+            Bart.bartMachineExtended(regression.data, regression.response, few, ExtendedOptions.builder().heteroskedastic(true).build(), drawing).close();
+            assertEquals(2, cleared());
+            String[] thirds = Arrays.stream(y).mapToObj(v -> v < 5 ? "a" : v < 9 ? "b" : "c").toArray(String[]::new);
+            Bart.bartMachineOrdinal(regression.data, thirds, List.of("a", "b", "c"), few, ExtendedOptions.defaults(), drawing).close();
+            assertEquals(2, cleared());
+            Bart.bartMachineCV(regression.data, regression.response, few, CvOptions.builder().numTreesCvs(2).kCvs(2).kFolds(2).build(), drawing).model().close();
+            assertEquals(2, cleared());
+            assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineClasses(regression.data, Response.classes(thirds), few, drawing));
+            assertThrows(IllegalArgumentException.class,
+                    () -> Bart.bartMachineHurdle(regression.data, Arrays.stream(y).map(Math::abs).toArray(), few, WrapperOptions.defaults(), drawing));
+            assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineArr(regression.data, regression.response, few, 2, drawing));
+            assertEquals(List.of(), illustrations());
+        } finally {
+            cleared();
+        }
+    }
+
     /** The figures of the gallery in the scratch space of the session, for a look at them; not a part of the package. */
     @Test
     void writeAGallery() throws IOException {

@@ -1,0 +1,48 @@
+# Every function of R's bartMachine has a counterpart in each of the 13 languages, or a reason or an open item why not (bindings/CONTRACT.md):
+# scripts/check_parity.py holds bindings/parity.csv against bartMachine/NAMESPACE, the packages' sources, ROADMAP.md and changes/. It reads
+# sources only and takes a second. A workflow of its own, not a step of cpp-checks.yaml: a change to one language runs this check and not that
+# workflow's engine matrix, sanitizers and fuzzing. (The tests of the check itself, scripts/test_checks.py, are in cpp-checks.yaml.)
+name: parity
+
+on:
+  push:
+    branches: [master, 'v[0-9]*']
+    paths: &paths
+      - 'python/**'
+      - 'javascript/**'
+      - 'matlab/**'
+      - 'julia/**'
+      - 'java/**'
+      - 'ruby/**'
+      - 'csharp/**'
+      - 'rust/**'
+      - 'go/**'
+      - 'php/**'
+      - 'stata/**'
+      - 'erlang/**'
+      - 'swift/**'
+      - 'bindings/**'
+      - 'bartMachine/NAMESPACE'
+      - 'ROADMAP.md'
+      - 'changes/**'
+      - 'scripts/check_parity.py'
+      - '.github/workflows/parity.yml'
+  pull_request:
+    branches: [master]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/check_parity.py

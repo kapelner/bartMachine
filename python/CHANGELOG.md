@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `print_tree_illustrations=True` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - The models whose sampler does more than the trees: `bart_machine` takes R's `linear_covariates`, `random_intercepts`, `censored`, `y_upper`, `heteroskedastic`,
   `num_variance_trees` and `ordinal_link`, as do `bart_machine_extended` and `bart_machine_ordinal`. They give an `ExtendedModel` with `predict` (intervals, the
   standard deviation of the noise, class probabilities, draws), `predict_class`, `bart_machine_get_sd_posterior`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `trees`, R's `summary()`,

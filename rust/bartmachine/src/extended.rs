@@ -263,7 +263,11 @@ impl Run<'_> {
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_fit_extended(table.as_ptr(), response.y.as_ptr(), labels, &o.options, &e.options, o.num_threads, progress, user, &mut model)
         })?;
-        ExtendedModel::from_raw(model, self.options.num_threads, self.options.verbose)
+        let model = ExtendedModel::from_raw(model, self.options.num_threads, self.options.verbose)?;
+        if self.options.print_tree_illustrations {
+            self.illustrate(&model.trees()?)?;
+        }
+        Ok(model)
     }
 
     pub fn bart_machine_ordinal<S: AsRef<str>, L: AsRef<str>>(
@@ -292,7 +296,11 @@ impl Run<'_> {
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_fit_ordinal(table.as_ptr(), codes.as_ptr(), names.as_ptr(), count, &o.options, &e.options, o.num_threads, progress, user, &mut model)
         })?;
-        ExtendedModel::from_raw(model, self.options.num_threads, self.options.verbose)
+        let model = ExtendedModel::from_raw(model, self.options.num_threads, self.options.verbose)?;
+        if self.options.print_tree_illustrations {
+            self.illustrate(&model.trees()?)?;
+        }
+        Ok(model)
     }
 
     pub fn bart_machine_bcf(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], bcf: &BcfOptions) -> Result<BcfModel> {
@@ -302,6 +310,7 @@ impl Run<'_> {
             }
             invalid(format!("{name} has {n} rows and the data have {}", covariates.num_rows()))
         };
+        self.options.refuse_illustrations("Bayesian causal forests")?;
         rows("treatment", treatment.len())?;
         rows("y", y.len())?;
         let table = RawTable::new(covariates)?;

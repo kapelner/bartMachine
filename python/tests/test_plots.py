@@ -3,7 +3,7 @@ import json
 
 import numpy as np
 import pytest
-from conftest import SMALL, THREADS
+from conftest import REFERENCE, SMALL, THREADS
 
 import bartmachine
 from bartmachine import plots
@@ -228,3 +228,52 @@ def test_what_cannot_be_plotted(data, model, classifier):
         plots.plot_convergence_diagnostics(classifier, ["sigsqs"])
     with pytest.raises(ValueError, match="intervals must be"):
         plots.plot_y_vs_yhat(model, X, y, intervals="both")
+
+
+# ---- bartMachine(print_tree_illustrations = TRUE): files in the working directory
+
+def reference_sizes(name):
+    """The sizes of the pictures of a model in bindings/reference/illustrations, which are those of R's files"""
+    rows = [row.split("\t") for row in (REFERENCE / "illustrations" / "layouts.txt").read_text().splitlines()]
+    return [(int(r[3]), int(r[4])) for r in rows if r[:2] == ["size", name]]
+
+
+def written(folder):
+    return sorted(p.name for p in folder.iterdir())
+
+
+def test_tree_illustrations(regression, tmp_path, monkeypatch, capsys):
+    from matplotlib.image import imread
+
+    monkeypatch.chdir(tmp_path)
+    options = dict(num_trees=3, num_burn_in=50, num_samples=4, num_chains=1, seed=5)
+    plain = bartmachine.bart_machine(regression.X, regression.y, **options)
+    assert written(tmp_path) == []
+    drawn = bartmachine.bart_machine(regression.X, regression.y, print_tree_illustrations=True, verbose=True, **options)
+    assert capsys.readouterr().out.endswith("printing the illustrations of the trees of 4 posterior samples, which is slow...\n")
+    assert drawn.to_bytes() == plain.to_bytes()
+    names = [f"BART_sample_{g:05d}.png" for g in range(1, 5)]
+    assert written(tmp_path) == names
+    sizes = reference_sizes("small")
+    assert len(sizes) == 4
+    for name, (width, height) in zip(names, sizes):
+        assert imread(tmp_path / name).shape[:2] == (height, width)
+
+
+def test_tree_illustrations_of_other_models(data, tmp_path, monkeypatch):
+    X, y = data
+    monkeypatch.chdir(tmp_path)
+    options = dict(num_burn_in=5, num_samples=2, num_chains=1, seed=1)
+    for fit in (lambda: bartmachine.bart_machine(X, y, num_trees=2, heteroskedastic=True, print_tree_illustrations=True, **options),
+                lambda: bartmachine.bart_machine_ordinal(X, np.digitize(y, np.quantile(y, [0.3, 0.6])), [0, 1, 2], num_trees=2, print_tree_illustrations=True, **options),
+                lambda: bartmachine.bart_machine_cv(X, y, num_trees_cvs=[2], k_cvs=[2], k_folds=2, print_tree_illustrations=True, **options)):
+        fit()
+        assert written(tmp_path) == ["BART_sample_00001.png", "BART_sample_00002.png"]
+        for file in tmp_path.iterdir():
+            file.unlink()
+    for fit in (bartmachine.bart_machine, bartmachine.bart_machine_cv):
+        with pytest.raises(ValueError, match="not available"):
+            fit(X, np.digitize(y, np.quantile(y, [0.3, 0.6])).astype(str), print_tree_illustrations=True, **options)
+    with pytest.raises(TypeError, match="print_tree_illustrations"):
+        bartmachine.bart_machine_hurdle(X, np.abs(y), print_tree_illustrations=True)
+    assert written(tmp_path) == []

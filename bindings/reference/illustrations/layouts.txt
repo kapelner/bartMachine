@@ -1,0 +1,1509 @@
+size	regression	1	3870	450
+node	regression	1	1	3.75	0	1	x2 <= 0.748
+node	regression	1	1	2.25	1	3	group_blue <= 0
+node	regression	1	1	5.25	1	5	x1 <= 0.705
+node	regression	1	1	1.5	2	7	x2 <= 0.453
+node	regression	1	1	3	2	-1	4.22
+node	regression	1	1	4.5	2	9	x1 <= 0.119
+node	regression	1	1	6	2	-1	4.45
+node	regression	1	1	1	3	-1	4.89
+node	regression	1	1	2	3	-1	6.51
+node	regression	1	1	4	3	-1	6
+node	regression	1	1	5	3	-1	5.57
+node	regression	1	2	1.75	0	1	x1 <= 0.292
+node	regression	1	2	1	1	-1	4.44
+node	regression	1	2	2.5	1	3	x1 <= 0.34
+node	regression	1	2	2	2	-1	5.03
+node	regression	1	2	3	2	-1	7.48
+node	regression	1	3	1.875	0	1	x1 <= 0.502
+node	regression	1	3	1	1	-1	6.43
+node	regression	1	3	2.75	1	3	x2 <= 0.469
+node	regression	1	3	2	2	-1	7.25
+node	regression	1	3	3.5	2	5	x1 <= 0.73
+node	regression	1	3	3	3	-1	7.89
+node	regression	1	3	4	3	-1	6.1
+node	regression	1	4	1.5	0	1	group_blue <= 0
+node	regression	1	4	1	1	-1	7.86
+node	regression	1	4	2	1	-1	6.45
+node	regression	1	5	1.5	0	1	x2 <= 0.808
+node	regression	1	5	1	1	-1	5.64
+node	regression	1	5	2	1	-1	6.26
+node	regression	1	6	1.75	0	1	group_green <= 0
+node	regression	1	6	1	1	-1	7.93
+node	regression	1	6	2.5	1	3	x1 <= 0.0247
+node	regression	1	6	2	2	-1	4.58
+node	regression	1	6	3	2	-1	4.99
+node	regression	1	7	1.875	0	1	x1 <= 0.111
+node	regression	1	7	1	1	-1	4.87
+node	regression	1	7	2.75	1	3	x2 <= 0.014
+node	regression	1	7	2	2	-1	6.58
+node	regression	1	7	3.5	2	5	x2 <= 0.486
+node	regression	1	7	3	3	-1	6.32
+node	regression	1	7	4	3	-1	6.76
+node	regression	1	8	1.5	0	1	x1 <= 0.805
+node	regression	1	8	1	1	-1	4.23
+node	regression	1	8	2	1	-1	4.38
+node	regression	1	9	2.125	0	1	x2 <= 0.103
+node	regression	1	9	1	1	-1	4.05
+node	regression	1	9	3.25	1	3	x1 <= 0.73
+node	regression	1	9	2.5	2	5	x2 <= 0.689
+node	regression	1	9	4	2	-1	8.79
+node	regression	1	9	2	3	-1	6.58
+node	regression	1	9	3	3	-1	6.97
+node	regression	1	10	1.75	0	1	x1 <= 0.223
+node	regression	1	10	1	1	-1	5.43
+node	regression	1	10	2.5	1	3	x2 <= 0.515
+node	regression	1	10	2	2	-1	6.63
+node	regression	1	10	3	2	-1	7.27
+size	regression	40	3600	450
+node	regression	40	1	1.75	0	1	x2 <= 0.748
+node	regression	40	1	1	1	-1	6.06
+node	regression	40	1	2.5	1	3	x1 <= 0.705
+node	regression	40	1	2	2	-1	7.94
+node	regression	40	1	3	2	-1	4.15
+node	regression	40	2	1.5	0	1	x1 <= 0.292
+node	regression	40	2	1	1	-1	5.1
+node	regression	40	2	2	1	-1	6.91
+node	regression	40	3	1.5	0	1	x1 <= 0.502
+node	regression	40	3	1	1	-1	4.94
+node	regression	40	3	2	1	-1	6.03
+node	regression	40	4	2.25	0	1	group_blue <= 0
+node	regression	40	4	1.5	1	3	x2 <= 0.689
+node	regression	40	4	3	1	-1	3.92
+node	regression	40	4	1	2	-1	7.51
+node	regression	40	4	2	2	-1	6.8
+node	regression	40	5	1.5	0	1	x1 <= 0.711
+node	regression	40	5	1	1	-1	6.09
+node	regression	40	5	2	1	-1	7.16
+node	regression	40	6	1.5	0	1	group_green <= 0
+node	regression	40	6	1	1	-1	8.37
+node	regression	40	6	2	1	-1	5.7
+node	regression	40	7	2.125	0	1	x1 <= 0.111
+node	regression	40	7	1	1	-1	5.24
+node	regression	40	7	3.25	1	3	x2 <= 0.014
+node	regression	40	7	2.5	2	5	x1 <= 0.129
+node	regression	40	7	4	2	-1	7.2
+node	regression	40	7	2	3	-1	7.26
+node	regression	40	7	3	3	-1	6.97
+node	regression	40	8	2.25	0	1	x2 <= 0.546
+node	regression	40	8	1.5	1	3	x2 <= 0.103
+node	regression	40	8	3	1	-1	5.91
+node	regression	40	8	1	2	-1	3.39
+node	regression	40	8	2	2	-1	5.02
+node	regression	40	9	2.5	0	1	x2 <= 0.0984
+node	regression	40	9	1.5	1	3	x1 <= 0.422
+node	regression	40	9	3.5	1	5	group_green <= 0
+node	regression	40	9	1	2	-1	6.19
+node	regression	40	9	2	2	-1	4.5
+node	regression	40	9	3	2	-1	6.99
+node	regression	40	9	4	2	-1	5.5
+node	regression	40	10	2.25	0	1	x1 <= 0.223
+node	regression	40	10	1	1	-1	4.05
+node	regression	40	10	3.5	1	3	x2 <= 0.433
+node	regression	40	10	2.5	2	5	x2 <= 0.308
+node	regression	40	10	4.5	2	7	x1 <= 0.705
+node	regression	40	10	2	3	-1	4.36
+node	regression	40	10	3	3	-1	6.55
+node	regression	40	10	4	3	-1	7.18
+node	regression	40	10	5	3	-1	7.69
+size	classification	1	3150	450
+node	classification	1	1	1.5	0	1	x2 <= 0.433
+node	classification	1	1	1	1	-1	-16.3
+node	classification	1	1	2	1	-1	-3.95
+node	classification	1	2	1.5	0	1	x2 <= 0.917
+node	classification	1	2	1	1	-1	3.69
+node	classification	1	2	2	1	-1	3.92
+node	classification	1	3	1.5	0	1	x1 <= 0.224
+node	classification	1	3	1	1	-1	-5.28
+node	classification	1	3	2	1	-1	9.88
+node	classification	1	4	1.5	0	1	x2 <= 0.103
+node	classification	1	4	1	1	-1	-11
+node	classification	1	4	2	1	-1	9.49
+node	classification	1	5	2.25	0	1	x2 <= 0.826
+node	classification	1	5	1.5	1	3	group_red <= 0
+node	classification	1	5	3	1	-1	-3.4
+node	classification	1	5	1	2	-1	-5.29
+node	classification	1	5	2	2	-1	-1.35
+node	classification	1	6	1.875	0	1	x2 <= 0.511
+node	classification	1	6	1	1	-1	-1.21
+node	classification	1	6	2.75	1	3	x2 <= 0.965
+node	classification	1	6	2	2	-1	8.38
+node	classification	1	6	3.5	2	5	x2 <= 0.967
+node	classification	1	6	3	3	-1	-2.48
+node	classification	1	6	4	3	-1	-0.719
+node	classification	1	7	1.5	0	1	x2 <= 0.433
+node	classification	1	7	1	1	-1	-3.92
+node	classification	1	7	2	1	-1	1.55
+node	classification	1	8	2.875	0	1	x1 <= 0.399
+node	classification	1	8	1.75	1	3	x2 <= 0.8
+node	classification	1	8	4	1	-1	4.13
+node	classification	1	8	1	2	-1	-8.74
+node	classification	1	8	2.5	2	5	x2 <= 0.917
+node	classification	1	8	2	3	-1	3.34
+node	classification	1	8	3	3	-1	-5.24
+node	classification	1	9	1.5	0	1	x2 <= 0.511
+node	classification	1	9	1	1	-1	1.99
+node	classification	1	9	2	1	-1	-5.08
+node	classification	1	10	1.5	0	1	x2 <= 0.458
+node	classification	1	10	1	1	-1	-1.18
+node	classification	1	10	2	1	-1	-9.75
+size	classification	40	2880	360
+node	classification	40	1	1.75	0	1	x2 <= 0.831
+node	classification	40	1	1	1	-1	-0.246
+node	classification	40	1	2.5	1	3	x2 <= 0.922
+node	classification	40	1	2	2	-1	-1.02
+node	classification	40	1	3	2	-1	1.59
+node	classification	40	2	1	0	-1	-0.579
+node	classification	40	3	1.5	0	1	x1 <= 0.224
+node	classification	40	3	1	1	-1	-1.7
+node	classification	40	3	2	1	-1	-0.269
+node	classification	40	4	1.5	0	1	x2 <= 0.103
+node	classification	40	4	1	1	-1	-0.596
+node	classification	40	4	2	1	-1	0.772
+node	classification	40	5	2.5	0	1	x2 <= 0.826
+node	classification	40	5	1.5	1	3	group_red <= 0
+node	classification	40	5	3.5	1	5	x2 <= 0.884
+node	classification	40	5	1	2	-1	-0.434
+node	classification	40	5	2	2	-1	2.74
+node	classification	40	5	3	2	-1	0.287
+node	classification	40	5	4	2	-1	2.01
+node	classification	40	6	1.5	0	1	group_red <= 0
+node	classification	40	6	1	1	-1	0.45
+node	classification	40	6	2	1	-1	-0.145
+node	classification	40	7	1.5	0	1	x2 <= 0.433
+node	classification	40	7	1	1	-1	0.124
+node	classification	40	7	2	1	-1	1.67
+node	classification	40	8	1.5	0	1	x1 <= 0.42
+node	classification	40	8	1	1	-1	-2.24
+node	classification	40	8	2	1	-1	0.364
+node	classification	40	9	1.5	0	1	x2 <= 0.93
+node	classification	40	9	1	1	-1	0.0501
+node	classification	40	9	2	1	-1	0.248
+node	classification	40	10	1.5	0	1	x2 <= 0.0643
+node	classification	40	10	1	1	-1	-0.944
+node	classification	40	10	2	1	-1	0.331
+size	mixed	1	3420	450
+node	mixed	1	1	1.75	0	1	x1 <= 0.614
+node	mixed	1	1	1	1	-1	1.18
+node	mixed	1	1	2.5	1	3	x1 <= 0.876
+node	mixed	1	1	2	2	-1	1.6
+node	mixed	1	1	3	2	-1	1.66
+node	mixed	1	2	2.875	0	1	x1 <= 0.577
+node	mixed	1	2	1.75	1	3	x1 <= 0.0247
+node	mixed	1	2	4	1	-1	1.84
+node	mixed	1	2	1	2	-1	1.73
+node	mixed	1	2	2.5	2	5	x1 <= 0.116
+node	mixed	1	2	2	3	-1	1.9
+node	mixed	1	2	3	3	-1	2.15
+node	mixed	1	3	1.5	0	1	x1 <= 0.252
+node	mixed	1	3	1	1	-1	1.46
+node	mixed	1	3	2	1	-1	1.69
+node	mixed	1	4	3.125	0	1	x1 <= 0.67
+node	mixed	1	4	2.25	1	3	x1 <= 0.364
+node	mixed	1	4	4	1	-1	1.85
+node	mixed	1	4	1.5	2	5	x1 <= 0.24
+node	mixed	1	4	3	2	-1	1.21
+node	mixed	1	4	1	3	-1	1.74
+node	mixed	1	4	2	3	-1	1.56
+node	mixed	1	5	1.5	0	1	x1 <= 0.884
+node	mixed	1	5	1	1	-1	1.64
+node	mixed	1	5	2	1	-1	0.971
+node	mixed	1	6	2.25	0	1	x1 <= 0.876
+node	mixed	1	6	1.5	1	3	x1 <= 0.292
+node	mixed	1	6	3	1	-1	2.08
+node	mixed	1	6	1	2	-1	1.32
+node	mixed	1	6	2	2	-1	1.69
+node	mixed	1	7	2.25	0	1	x1 <= 0.0763
+node	mixed	1	7	1.5	1	3	x1 <= 0.0254
+node	mixed	1	7	3	1	-1	1.72
+node	mixed	1	7	1	2	-1	1.93
+node	mixed	1	7	2	2	-1	1.73
+node	mixed	1	8	2.25	0	1	x1 <= 0.103
+node	mixed	1	8	1.5	1	3	x1 <= 0.0489
+node	mixed	1	8	3	1	-1	1.86
+node	mixed	1	8	1	2	-1	1.39
+node	mixed	1	8	2	2	-1	1.78
+node	mixed	1	9	1.75	0	1	x1 <= 0.502
+node	mixed	1	9	1	1	-1	1.5
+node	mixed	1	9	2.5	1	3	x1 <= 0.705
+node	mixed	1	9	2	2	-1	1.75
+node	mixed	1	9	3	2	-1	1.61
+node	mixed	1	10	1	0	-1	1.8
+size	mixed	40	2880	360
+node	mixed	40	1	1.5	0	1	x1 <= 0.805
+node	mixed	40	1	1	1	-1	1.85
+node	mixed	40	1	2	1	-1	1.74
+node	mixed	40	2	1.75	0	1	x1 <= 0.502
+node	mixed	40	2	1	1	-1	1.59
+node	mixed	40	2	2.5	1	3	x1 <= 0.884
+node	mixed	40	2	2	2	-1	1.74
+node	mixed	40	2	3	2	-1	1.32
+node	mixed	40	3	1.5	0	1	x1 <= 0.73
+node	mixed	40	3	1	1	-1	1.57
+node	mixed	40	3	2	1	-1	1.56
+node	mixed	40	4	1.5	0	1	x1 <= 0.457
+node	mixed	40	4	1	1	-1	2.02
+node	mixed	40	4	2	1	-1	1.48
+node	mixed	40	5	1.5	0	1	x1 <= 0.815
+node	mixed	40	5	1	1	-1	0.928
+node	mixed	40	5	2	1	-1	1.36
+node	mixed	40	6	1.5	0	1	x1 <= 0.73
+node	mixed	40	6	1	1	-1	1.38
+node	mixed	40	6	2	1	-1	1.48
+node	mixed	40	7	1.5	0	1	x1 <= 0.67
+node	mixed	40	7	1	1	-1	1.47
+node	mixed	40	7	2	1	-1	1.65
+node	mixed	40	8	1.5	0	1	x1 <= 0.259
+node	mixed	40	8	1	1	-1	1.35
+node	mixed	40	8	2	1	-1	1.73
+node	mixed	40	9	2.25	0	1	x1 <= 0.422
+node	mixed	40	9	1.5	1	3	x1 <= 0.0489
+node	mixed	40	9	3	1	-1	2.07
+node	mixed	40	9	1	2	-1	2.12
+node	mixed	40	9	2	2	-1	1.8
+node	mixed	40	10	1.5	0	1	x1 <= 0.116
+node	mixed	40	10	1	1	-1	1.58
+node	mixed	40	10	2	1	-1	1.8
+size	mixed_class	1	2970	360
+node	mixed_class	1	1	1	0	-1	-0.581
+node	mixed_class	1	2	1.5	0	1	x2 <= 0.0643
+node	mixed_class	1	2	1	1	-1	0.147
+node	mixed_class	1	2	2	1	-1	0.356
+node	mixed_class	1	3	2.25	0	1	x2 <= 0.453
+node	mixed_class	1	3	1.5	1	3	x2 <= 0.313
+node	mixed_class	1	3	3	1	-1	0.411
+node	mixed_class	1	3	1	2	-1	-0.558
+node	mixed_class	1	3	2	2	-1	-0.196
+node	mixed_class	1	4	2.25	0	1	x2 <= 0.597
+node	mixed_class	1	4	1.5	1	3	x2 <= 0.266
+node	mixed_class	1	4	3	1	-1	0.289
+node	mixed_class	1	4	1	2	-1	-0.0973
+node	mixed_class	1	4	2	2	-1	-0.2
+node	mixed_class	1	5	1.75	0	1	x2 <= 0.77
+node	mixed_class	1	5	1	1	-1	-0.0597
+node	mixed_class	1	5	2.5	1	3	x2 <= 0.95
+node	mixed_class	1	5	2	2	-1	0.327
+node	mixed_class	1	5	3	2	-1	-0.15
+node	mixed_class	1	6	1.5	0	1	x2 <= 0.0831
+node	mixed_class	1	6	1	1	-1	-0.309
+node	mixed_class	1	6	2	1	-1	0.337
+node	mixed_class	1	7	1.5	0	1	x2 <= 0.558
+node	mixed_class	1	7	1	1	-1	0.312
+node	mixed_class	1	7	2	1	-1	0.248
+node	mixed_class	1	8	2.25	0	1	x2 <= 0.523
+node	mixed_class	1	8	1.5	1	3	x2 <= 0.453
+node	mixed_class	1	8	3	1	-1	0.109
+node	mixed_class	1	8	1	2	-1	0.0968
+node	mixed_class	1	8	2	2	-1	0.147
+node	mixed_class	1	9	1.5	0	1	x2 <= 0.317
+node	mixed_class	1	9	1	1	-1	0.518
+node	mixed_class	1	9	2	1	-1	0.0632
+node	mixed_class	1	10	1.5	0	1	x2 <= 0.72
+node	mixed_class	1	10	1	1	-1	-0.041
+node	mixed_class	1	10	2	1	-1	-0.0522
+size	mixed_class	40	2970	450
+node	mixed_class	40	1	1.5	0	1	x2 <= 2e-04
+node	mixed_class	40	1	1	1	-1	0.307
+node	mixed_class	40	1	2	1	-1	0.0252
+node	mixed_class	40	2	2.25	0	1	x2 <= 0.511
+node	mixed_class	40	2	1.5	1	3	x2 <= 0.492
+node	mixed_class	40	2	3	1	-1	0.0822
+node	mixed_class	40	2	1	2	-1	0.0931
+node	mixed_class	40	2	2	2	-1	-0.226
+node	mixed_class	40	3	1.5	0	1	x2 <= 0.0331
+node	mixed_class	40	3	1	1	-1	-0.23
+node	mixed_class	40	3	2	1	-1	0.21
+node	mixed_class	40	4	1.5	0	1	x2 <= 0.748
+node	mixed_class	40	4	1	1	-1	0.486
+node	mixed_class	40	4	2	1	-1	-0.298
+node	mixed_class	40	5	1.5	0	1	x2 <= 0.498
+node	mixed_class	40	5	1	1	-1	-0.0681
+node	mixed_class	40	5	2	1	-1	-0.307
+node	mixed_class	40	6	1.5	0	1	x2 <= 0.689
+node	mixed_class	40	6	1	1	-1	-0.535
+node	mixed_class	40	6	2	1	-1	0.238
+node	mixed_class	40	7	1.75	0	1	x2 <= 0.558
+node	mixed_class	40	7	1	1	-1	-0.165
+node	mixed_class	40	7	2.5	1	3	x2 <= 0.922
+node	mixed_class	40	7	2	2	-1	0.308
+node	mixed_class	40	7	3	2	-1	0.105
+node	mixed_class	40	8	2.125	0	1	x2 <= 0.956
+node	mixed_class	40	8	1	1	-1	-0.373
+node	mixed_class	40	8	3.25	1	3	x2 <= 0.965
+node	mixed_class	40	8	2.5	2	5	x2 <= 0.958
+node	mixed_class	40	8	4	2	-1	0.216
+node	mixed_class	40	8	2	3	-1	0.285
+node	mixed_class	40	8	3	3	-1	0.226
+node	mixed_class	40	9	1.5	0	1	x2 <= 0.449
+node	mixed_class	40	9	1	1	-1	0.546
+node	mixed_class	40	9	2	1	-1	0.168
+node	mixed_class	40	10	1	0	-1	0.0902
+size	censored	1	3510	450
+node	censored	1	1	1.5	0	1	x2 <= 0.0643
+node	censored	1	1	1	1	-1	-1.67
+node	censored	1	1	2	1	-1	-2.26
+node	censored	1	2	3.75	0	1	x2 <= 0.294
+node	censored	1	2	2.5	1	3	g_b <= 0
+node	censored	1	2	5	1	-1	-1.64
+node	censored	1	2	1.5	2	5	g_c <= 0
+node	censored	1	2	3.5	2	7	x1 <= 0.93
+node	censored	1	2	1	3	-1	-1.58
+node	censored	1	2	2	3	-1	-1.73
+node	censored	1	2	3	3	-1	-1.55
+node	censored	1	2	4	3	-1	-1.71
+node	censored	1	3	1	0	-1	-2.02
+node	censored	1	4	2.5	0	1	g_c <= 0
+node	censored	1	4	1.5	1	3	g_a <= 0
+node	censored	1	4	3.5	1	5	x1 <= 0.815
+node	censored	1	4	1	2	-1	-1.02
+node	censored	1	4	2	2	-1	-0.747
+node	censored	1	4	3	2	-1	-1.5
+node	censored	1	4	4	2	-1	-1.08
+node	censored	1	5	1.5	0	1	x2 <= 0.0643
+node	censored	1	5	1	1	-1	-0.755
+node	censored	1	5	2	1	-1	-1.74
+node	censored	1	6	1.5	0	1	x2 <= 0.26
+node	censored	1	6	1	1	-1	-1.73
+node	censored	1	6	2	1	-1	-0.703
+node	censored	1	7	1.5	0	1	x2 <= 0.294
+node	censored	1	7	1	1	-1	-0.308
+node	censored	1	7	2	1	-1	-1
+node	censored	1	8	2.25	0	1	g_c <= 0
+node	censored	1	8	1.5	1	3	x1 <= 0.129
+node	censored	1	8	3	1	-1	-1.09
+node	censored	1	8	1	2	-1	-1.37
+node	censored	1	8	2	2	-1	-1.53
+node	censored	1	9	2.125	0	1	g_b <= 0
+node	censored	1	9	1	1	-1	-1.4
+node	censored	1	9	3.25	1	3	x2 <= 0.669
+node	censored	1	9	2.5	2	5	x1 <= 0.614
+node	censored	1	9	4	2	-1	-1.91
+node	censored	1	9	2	3	-1	-1.22
+node	censored	1	9	3	3	-1	-0.878
+node	censored	1	10	1.875	0	1	g_c <= 0
+node	censored	1	10	1	1	-1	-1.63
+node	censored	1	10	2.75	1	3	x1 <= 0.111
+node	censored	1	10	2	2	-1	-1.44
+node	censored	1	10	3.5	2	5	x1 <= 0.56
+node	censored	1	10	3	3	-1	-0.783
+node	censored	1	10	4	3	-1	-2.21
+size	censored	40	2700	360
+node	censored	40	1	1	0	-1	-1.46
+node	censored	40	2	1.5	0	1	x2 <= 0.752
+node	censored	40	2	1	1	-1	-1.26
+node	censored	40	2	2	1	-1	-1.36
+node	censored	40	3	1.5	0	1	x2 <= 0.479
+node	censored	40	3	1	1	-1	-1.95
+node	censored	40	3	2	1	-1	-1.68
+node	censored	40	4	2.25	0	1	x1 <= 0.783
+node	censored	40	4	1.5	1	3	x2 <= 0.581
+node	censored	40	4	3	1	-1	-1.48
+node	censored	40	4	1	2	-1	-0.722
+node	censored	40	4	2	2	-1	-1.47
+node	censored	40	5	1.5	0	1	x2 <= 0.915
+node	censored	40	5	1	1	-1	-1.73
+node	censored	40	5	2	1	-1	-1.38
+node	censored	40	6	1.5	0	1	x2 <= 0.492
+node	censored	40	6	1	1	-1	-1.81
+node	censored	40	6	2	1	-1	-1.94
+node	censored	40	7	1.5	0	1	x2 <= 0.965
+node	censored	40	7	1	1	-1	-1.13
+node	censored	40	7	2	1	-1	-1.65
+node	censored	40	8	1.5	0	1	x2 <= 0.935
+node	censored	40	8	1	1	-1	-1.28
+node	censored	40	8	2	1	-1	-1.91
+node	censored	40	9	1.5	0	1	x2 <= 0.269
+node	censored	40	9	1	1	-1	-1.9
+node	censored	40	9	2	1	-1	-2.09
+node	censored	40	10	1.5	0	1	x2 <= 0.558
+node	censored	40	10	1	1	-1	-0.858
+node	censored	40	10	2	1	-1	-1.16
+size	ordinal	1	2970	450
+node	ordinal	1	1	1.5	0	1	g_b <= 0
+node	ordinal	1	1	1	1	-1	-0.19
+node	ordinal	1	1	2	1	-1	-0.335
+node	ordinal	1	2	1.5	0	1	g_c <= 0
+node	ordinal	1	2	1	1	-1	-0.525
+node	ordinal	1	2	2	1	-1	0.384
+node	ordinal	1	3	1.5	0	1	g_c <= 0
+node	ordinal	1	3	1	1	-1	-0.224
+node	ordinal	1	3	2	1	-1	0.104
+node	ordinal	1	4	1.5	0	1	x1 <= 0.56
+node	ordinal	1	4	1	1	-1	-0.57
+node	ordinal	1	4	2	1	-1	-0.194
+node	ordinal	1	5	1.5	0	1	g_c <= 0
+node	ordinal	1	5	1	1	-1	0.128
+node	ordinal	1	5	2	1	-1	0.0799
+node	ordinal	1	6	1.5	0	1	g_b <= 0
+node	ordinal	1	6	1	1	-1	0.461
+node	ordinal	1	6	2	1	-1	0.693
+node	ordinal	1	7	1.75	0	1	g_b <= 0
+node	ordinal	1	7	1	1	-1	-0.187
+node	ordinal	1	7	2.5	1	3	x1 <= 0.482
+node	ordinal	1	7	2	2	-1	0.484
+node	ordinal	1	7	3	2	-1	-0.00627
+node	ordinal	1	8	1	0	-1	1.1
+node	ordinal	1	9	1.5	0	1	x1 <= 0.705
+node	ordinal	1	9	1	1	-1	-0.00367
+node	ordinal	1	9	2	1	-1	0.505
+node	ordinal	1	10	3.375	0	1	g_b <= 0
+node	ordinal	1	10	2.25	1	3	g_c <= 0
+node	ordinal	1	10	4.5	1	5	x1 <= 0.224
+node	ordinal	1	10	1.5	2	7	x1 <= 0.627
+node	ordinal	1	10	3	2	-1	-1.08
+node	ordinal	1	10	4	2	-1	0.501
+node	ordinal	1	10	5	2	-1	0.174
+node	ordinal	1	10	1	3	-1	0.621
+node	ordinal	1	10	2	3	-1	0.365
+size	ordinal	40	3240	360
+node	ordinal	40	1	1.75	0	1	g_b <= 0
+node	ordinal	40	1	1	1	-1	0.569
+node	ordinal	40	1	2.5	1	3	x1 <= 0.457
+node	ordinal	40	1	2	2	-1	0.484
+node	ordinal	40	1	3	2	-1	-0.104
+node	ordinal	40	2	1.5	0	1	g_b <= 0
+node	ordinal	40	2	1	1	-1	-0.323
+node	ordinal	40	2	2	1	-1	-0.214
+node	ordinal	40	3	1.75	0	1	g_b <= 0
+node	ordinal	40	3	1	1	-1	-0.227
+node	ordinal	40	3	2.5	1	3	x1 <= 0.457
+node	ordinal	40	3	2	2	-1	-0.785
+node	ordinal	40	3	3	2	-1	0.395
+node	ordinal	40	4	1.5	0	1	g_b <= 0
+node	ordinal	40	4	1	1	-1	0.361
+node	ordinal	40	4	2	1	-1	0.737
+node	ordinal	40	5	1.5	0	1	g_b <= 0
+node	ordinal	40	5	1	1	-1	-0.131
+node	ordinal	40	5	2	1	-1	0.758
+node	ordinal	40	6	1.75	0	1	x1 <= 0.73
+node	ordinal	40	6	1	1	-1	-0.742
+node	ordinal	40	6	2.5	1	3	g_a <= 0
+node	ordinal	40	6	2	2	-1	0.619
+node	ordinal	40	6	3	2	-1	-0.688
+node	ordinal	40	7	2.25	0	1	g_c <= 0
+node	ordinal	40	7	1.5	1	3	g_a <= 0
+node	ordinal	40	7	3	1	-1	-0.341
+node	ordinal	40	7	1	2	-1	0.472
+node	ordinal	40	7	2	2	-1	0.222
+node	ordinal	40	8	1.5	0	1	g_a <= 0
+node	ordinal	40	8	1	1	-1	0.0017
+node	ordinal	40	8	2	1	-1	0.451
+node	ordinal	40	9	1.75	0	1	g_b <= 0
+node	ordinal	40	9	1	1	-1	0.578
+node	ordinal	40	9	2.5	1	3	x1 <= 0.512
+node	ordinal	40	9	2	2	-1	0.645
+node	ordinal	40	9	3	2	-1	0.061
+node	ordinal	40	10	2.25	0	1	g_a <= 0
+node	ordinal	40	10	1.5	1	3	g_b <= 0
+node	ordinal	40	10	3	1	-1	-0.0667
+node	ordinal	40	10	1	2	-1	0.938
+node	ordinal	40	10	2	2	-1	-0.486
+size	heteroskedastic	1	3510	450
+node	heteroskedastic	1	1	1.5	0	1	x1 <= 0.586
+node	heteroskedastic	1	1	1	1	-1	2.01
+node	heteroskedastic	1	1	2	1	-1	1.91
+node	heteroskedastic	1	2	1.5	0	1	x2 <= 0.411
+node	heteroskedastic	1	2	1	1	-1	2.04
+node	heteroskedastic	1	2	2	1	-1	1.85
+node	heteroskedastic	1	3	1.75	0	1	g_b <= 0
+node	heteroskedastic	1	3	1	1	-1	1.09
+node	heteroskedastic	1	3	2.5	1	3	x2 <= 0.269
+node	heteroskedastic	1	3	2	2	-1	1.22
+node	heteroskedastic	1	3	3	2	-1	1.34
+node	heteroskedastic	1	4	1.875	0	1	g_c <= 0
+node	heteroskedastic	1	4	1	1	-1	1.78
+node	heteroskedastic	1	4	2.75	1	3	x2 <= 0.155
+node	heteroskedastic	1	4	2	2	-1	1.55
+node	heteroskedastic	1	4	3.5	2	5	x1 <= 0.506
+node	heteroskedastic	1	4	3	3	-1	1.49
+node	heteroskedastic	1	4	4	3	-1	2.93
+node	heteroskedastic	1	5	2.25	0	1	x1 <= 0.498
+node	heteroskedastic	1	5	1.5	1	3	x1 <= 0.399
+node	heteroskedastic	1	5	3	1	-1	1.11
+node	heteroskedastic	1	5	1	2	-1	1.37
+node	heteroskedastic	1	5	2	2	-1	1.46
+node	heteroskedastic	1	6	1.75	0	1	x1 <= 0.252
+node	heteroskedastic	1	6	1	1	-1	1.53
+node	heteroskedastic	1	6	2.5	1	3	x2 <= 0.0514
+node	heteroskedastic	1	6	2	2	-1	1.91
+node	heteroskedastic	1	6	3	2	-1	1.76
+node	heteroskedastic	1	7	1.75	0	1	x1 <= 0.0247
+node	heteroskedastic	1	7	1	1	-1	1.58
+node	heteroskedastic	1	7	2.5	1	3	x2 <= 0.597
+node	heteroskedastic	1	7	2	2	-1	1.31
+node	heteroskedastic	1	7	3	2	-1	2.27
+node	heteroskedastic	1	8	2.625	0	1	x2 <= 0.785
+node	heteroskedastic	1	8	1.5	1	3	g_b <= 0
+node	heteroskedastic	1	8	3.75	1	5	x2 <= 0.935
+node	heteroskedastic	1	8	1	2	-1	1.46
+node	heteroskedastic	1	8	2	2	-1	1.25
+node	heteroskedastic	1	8	3	2	-1	1.57
+node	heteroskedastic	1	8	4.5	2	7	x1 <= 0.926
+node	heteroskedastic	1	8	4	3	-1	1.43
+node	heteroskedastic	1	8	5	3	-1	2.11
+node	heteroskedastic	1	9	1.5	0	1	x2 <= 0.266
+node	heteroskedastic	1	9	1	1	-1	1.77
+node	heteroskedastic	1	9	2	1	-1	2.12
+node	heteroskedastic	1	10	1.5	0	1	x1 <= 0.886
+node	heteroskedastic	1	10	1	1	-1	1.55
+node	heteroskedastic	1	10	2	1	-1	1.74
+size	heteroskedastic	40	3150	450
+node	heteroskedastic	40	1	2.875	0	1	x2 <= 0.597
+node	heteroskedastic	40	1	1.75	1	3	x1 <= 0.479
+node	heteroskedastic	40	1	4	1	-1	2.15
+node	heteroskedastic	40	1	1	2	-1	1.88
+node	heteroskedastic	40	1	2.5	2	5	x2 <= 0.523
+node	heteroskedastic	40	1	2	3	-1	1.72
+node	heteroskedastic	40	1	3	3	-1	1.78
+node	heteroskedastic	40	2	1.75	0	1	g_c <= 0
+node	heteroskedastic	40	2	1	1	-1	1.37
+node	heteroskedastic	40	2	2.5	1	3	x2 <= 0.453
+node	heteroskedastic	40	2	2	2	-1	1.86
+node	heteroskedastic	40	2	3	2	-1	2.07
+node	heteroskedastic	40	3	1.5	0	1	x2 <= 0.0258
+node	heteroskedastic	40	3	1	1	-1	1.23
+node	heteroskedastic	40	3	2	1	-1	1.8
+node	heteroskedastic	40	4	1.875	0	1	g_c <= 0
+node	heteroskedastic	40	4	1	1	-1	1.8
+node	heteroskedastic	40	4	2.75	1	3	x2 <= 0.155
+node	heteroskedastic	40	4	2	2	-1	1.39
+node	heteroskedastic	40	4	3.5	2	5	x1 <= 0.506
+node	heteroskedastic	40	4	3	3	-1	1.06
+node	heteroskedastic	40	4	4	3	-1	2.24
+node	heteroskedastic	40	5	1.5	0	1	g_b <= 0
+node	heteroskedastic	40	5	1	1	-1	1.91
+node	heteroskedastic	40	5	2	1	-1	1.65
+node	heteroskedastic	40	6	1.5	0	1	x2 <= 0.669
+node	heteroskedastic	40	6	1	1	-1	1.56
+node	heteroskedastic	40	6	2	1	-1	1.95
+node	heteroskedastic	40	7	1.5	0	1	x1 <= 0.704
+node	heteroskedastic	40	7	1	1	-1	1.31
+node	heteroskedastic	40	7	2	1	-1	1.46
+node	heteroskedastic	40	8	1.5	0	1	g_b <= 0
+node	heteroskedastic	40	8	1	1	-1	1.21
+node	heteroskedastic	40	8	2	1	-1	1.44
+node	heteroskedastic	40	9	1.5	0	1	x1 <= 0.751
+node	heteroskedastic	40	9	1	1	-1	1.36
+node	heteroskedastic	40	9	2	1	-1	1.89
+node	heteroskedastic	40	10	1.5	0	1	x2 <= 0.317
+node	heteroskedastic	40	10	1	1	-1	1.35
+node	heteroskedastic	40	10	2	1	-1	2.13
+size	small	1	1080	360
+node	small	1	1	1.5	0	1	group_red <= 0
+node	small	1	1	1	1	-1	5.38
+node	small	1	1	2	1	-1	8.82
+node	small	1	2	2.25	0	1	x2 <= 0.482
+node	small	1	2	1.5	1	3	x2 <= 0.229
+node	small	1	2	3	1	-1	6.38
+node	small	1	2	1	2	-1	5.33
+node	small	1	2	2	2	-1	6.04
+node	small	1	3	2.5	0	1	x1 <= 0.399
+node	small	1	3	1.5	1	3	x1 <= 0.34
+node	small	1	3	3.5	1	5	x2 <= 0.294
+node	small	1	3	1	2	-1	2.74
+node	small	1	3	2	2	-1	8.73
+node	small	1	3	3	2	-1	3.81
+node	small	1	3	4	2	-1	9
+size	small	2	1080	360
+node	small	2	1	1.5	0	1	group_red <= 0
+node	small	2	1	1	1	-1	5.71
+node	small	2	1	2	1	-1	8.75
+node	small	2	2	2.25	0	1	x2 <= 0.482
+node	small	2	2	1.5	1	3	x2 <= 0.229
+node	small	2	2	3	1	-1	6.35
+node	small	2	2	1	2	-1	5.11
+node	small	2	2	2	2	-1	5.8
+node	small	2	3	2.5	0	1	x1 <= 0.399
+node	small	2	3	1.5	1	3	x1 <= 0.34
+node	small	2	3	3.5	1	5	x2 <= 0.294
+node	small	2	3	1	2	-1	2.09
+node	small	2	3	2	2	-1	8
+node	small	2	3	3	2	-1	3.94
+node	small	2	3	4	2	-1	8.73
+size	small	3	1080	360
+node	small	3	1	1.5	0	1	group_red <= 0
+node	small	3	1	1	1	-1	5.82
+node	small	3	1	2	1	-1	9.23
+node	small	3	2	2.25	0	1	x2 <= 0.482
+node	small	3	2	1.5	1	3	x2 <= 0.26
+node	small	3	2	3	1	-1	6.46
+node	small	3	2	1	2	-1	4.5
+node	small	3	2	2	2	-1	5.53
+node	small	3	3	2.5	0	1	x1 <= 0.399
+node	small	3	3	1.5	1	3	x1 <= 0.34
+node	small	3	3	3.5	1	5	x2 <= 0.294
+node	small	3	3	1	2	-1	2.84
+node	small	3	3	2	2	-1	8.32
+node	small	3	3	3	2	-1	4.08
+node	small	3	3	4	2	-1	8.54
+size	small	4	1080	360
+node	small	4	1	1.5	0	1	group_red <= 0
+node	small	4	1	1	1	-1	6.04
+node	small	4	1	2	1	-1	9.11
+node	small	4	2	2.25	0	1	x2 <= 0.482
+node	small	4	2	1.5	1	3	x2 <= 0.26
+node	small	4	2	3	1	-1	6.12
+node	small	4	2	1	2	-1	4.87
+node	small	4	2	2	2	-1	5.08
+node	small	4	3	2.5	0	1	x1 <= 0.399
+node	small	4	3	1.5	1	3	x1 <= 0.34
+node	small	4	3	3.5	1	5	x2 <= 0.294
+node	small	4	3	1	2	-1	2.53
+node	small	4	3	2	2	-1	9.3
+node	small	4	3	3	2	-1	4.91
+node	small	4	3	4	2	-1	9.11
+size	stump	1	180	180
+node	stump	1	1	1	0	-1	6.24
+size	stump	2	270	270
+node	stump	2	1	1.5	0	1	x2 <= 0.479
+node	stump	2	1	1	1	-1	4.42
+node	stump	2	1	2	1	-1	8.81
+size	deep	1	1080	630
+node	deep	1	1	1.5	0	1	x2 <= 5.23e-06
+node	deep	1	1	1	1	-1	5550000
+node	deep	1	1	2	1	-1	6510000
+node	deep	1	2	3.09375	0	1	x1 <= 0.364
+node	deep	1	2	1.5	1	3	x1 <= 0.21
+node	deep	1	2	4.6875	1	5	x2 <= 9.84e-07
+node	deep	1	2	1	2	-1	1750000
+node	deep	1	2	2	2	-1	4470000
+node	deep	1	2	3	2	-1	2340000
+node	deep	1	2	6.375	2	7	x2 <= 6.22e-06
+node	deep	1	2	5.25	3	9	x2 <= 2.94e-06
+node	deep	1	2	7.5	3	11	x2 <= 9.67e-06
+node	deep	1	2	4.5	4	13	x2 <= 1.03e-06
+node	deep	1	2	6	4	-1	9550000
+node	deep	1	2	7	4	-1	8960000
+node	deep	1	2	8	4	-1	6960000
+node	deep	1	2	4	5	-1	3720000
+node	deep	1	2	5	5	-1	9190000
+size	deep	2	1170	630
+node	deep	2	1	1.5	0	1	x2 <= 5.23e-06
+node	deep	2	1	1	1	-1	5270000
+node	deep	2	1	2	1	-1	7720000
+node	deep	2	2	3.1875	0	1	x1 <= 0.364
+node	deep	2	2	1.5	1	3	x1 <= 0.21
+node	deep	2	2	4.875	1	5	x2 <= 9.84e-07
+node	deep	2	2	1	2	-1	2290000
+node	deep	2	2	2	2	-1	3810000
+node	deep	2	2	3	2	-1	5700000
+node	deep	2	2	6.75	2	7	x2 <= 6.22e-06
+node	deep	2	2	5.25	3	9	x2 <= 2.94e-06
+node	deep	2	2	8.25	3	11	x2 <= 9.67e-06
+node	deep	2	2	4.5	4	13	x2 <= 1.03e-06
+node	deep	2	2	6	4	-1	9560000
+node	deep	2	2	7.5	4	15	x2 <= 6.56e-06
+node	deep	2	2	9	4	-1	7330000
+node	deep	2	2	4	5	-1	3970000
+node	deep	2	2	5	5	-1	6090000
+node	deep	2	2	7	5	-1	7050000
+node	deep	2	2	8	5	-1	9240000
+size	many	1	30000	540
+node	many	1	1	1.5	0	1	x1 <= 0.711
+node	many	1	1	1	1	-1	6.42
+node	many	1	1	2	1	-1	6.15
+node	many	1	2	1	0	-1	6.12
+node	many	1	3	1.5	0	1	x2 <= 0.93
+node	many	1	3	1	1	-1	5.99
+node	many	1	3	2	1	-1	6
+node	many	1	4	2.25	0	1	group_red <= 0
+node	many	1	4	1.5	1	3	x2 <= 0.269
+node	many	1	4	3	1	-1	6.26
+node	many	1	4	1	2	-1	6.21
+node	many	1	4	2	2	-1	6.49
+node	many	1	5	1.75	0	1	x2 <= 0.785
+node	many	1	5	1	1	-1	6.14
+node	many	1	5	2.5	1	3	x2 <= 0.917
+node	many	1	5	2	2	-1	6.48
+node	many	1	5	3	2	-1	5.56
+node	many	1	6	2.25	0	1	x1 <= 0.586
+node	many	1	6	1.5	1	3	x1 <= 0.21
+node	many	1	6	3	1	-1	6.03
+node	many	1	6	1	2	-1	5.83
+node	many	1	6	2	2	-1	6.39
+node	many	1	7	2.25	0	1	x1 <= 0.502
+node	many	1	7	1.5	1	3	x2 <= 0.266
+node	many	1	7	3	1	-1	6.32
+node	many	1	7	1	2	-1	6.47
+node	many	1	7	2	2	-1	6.43
+node	many	1	8	3.125	0	1	x1 <= 0.86
+node	many	1	8	1.75	1	3	x2 <= 0.886
+node	many	1	8	4.5	1	5	x1 <= 0.98
+node	many	1	8	1	2	-1	6.14
+node	many	1	8	2.5	2	7	x1 <= 0.75
+node	many	1	8	4	2	-1	5.99
+node	many	1	8	5	2	-1	6.6
+node	many	1	8	2	3	-1	5.94
+node	many	1	8	3	3	-1	6.16
+node	many	1	9	2.5	0	1	x2 <= 0.0643
+node	many	1	9	1.5	1	3	x2 <= 0.014
+node	many	1	9	3.5	1	5	x1 <= 0.512
+node	many	1	9	1	2	-1	6.37
+node	many	1	9	2	2	-1	6.03
+node	many	1	9	3	2	-1	6.47
+node	many	1	9	4	2	-1	6.68
+node	many	1	10	1.75	0	1	x2 <= 0.656
+node	many	1	10	1	1	-1	6.31
+node	many	1	10	2.5	1	3	group_red <= 0
+node	many	1	10	2	2	-1	6.24
+node	many	1	10	3	2	-1	6.09
+node	many	1	11	2.25	0	1	group_red <= 0
+node	many	1	11	1.5	1	3	x1 <= 0.457
+node	many	1	11	3	1	-1	6.25
+node	many	1	11	1	2	-1	6.44
+node	many	1	11	2	2	-1	6.46
+node	many	1	12	1.5	0	1	group_red <= 0
+node	many	1	12	1	1	-1	6.23
+node	many	1	12	2	1	-1	6.34
+node	many	1	13	1.75	0	1	group_blue <= 0
+node	many	1	13	1	1	-1	6.34
+node	many	1	13	2.5	1	3	x1 <= 0.21
+node	many	1	13	2	2	-1	6.17
+node	many	1	13	3	2	-1	6.62
+node	many	1	14	1.5	0	1	x2 <= 0.294
+node	many	1	14	1	1	-1	6.39
+node	many	1	14	2	1	-1	6.69
+node	many	1	15	1.5	0	1	x1 <= 0.24
+node	many	1	15	1	1	-1	6.54
+node	many	1	15	2	1	-1	6.25
+node	many	1	16	2.25	0	1	x1 <= 0.502
+node	many	1	16	1.5	1	3	x1 <= 0.259
+node	many	1	16	3	1	-1	6.39
+node	many	1	16	1	2	-1	6.11
+node	many	1	16	2	2	-1	6.27
+node	many	1	17	1.5	0	1	x2 <= 0.269
+node	many	1	17	1	1	-1	5.86
+node	many	1	17	2	1	-1	6.36
+node	many	1	18	1.5	0	1	group_blue <= 0
+node	many	1	18	1	1	-1	6.51
+node	many	1	18	2	1	-1	6.08
+node	many	1	19	1.5	0	1	group_red <= 0
+node	many	1	19	1	1	-1	5.72
+node	many	1	19	2	1	-1	6.16
+node	many	1	20	1.75	0	1	x1 <= 0.704
+node	many	1	20	1	1	-1	6.07
+node	many	1	20	2.5	1	3	group_red <= 0
+node	many	1	20	2	2	-1	6.42
+node	many	1	20	3	2	-1	6
+node	many	1	21	1.75	0	1	group_blue <= 0
+node	many	1	21	1	1	-1	6.5
+node	many	1	21	2.5	1	3	x1 <= 0.0489
+node	many	1	21	2	2	-1	6.18
+node	many	1	21	3	2	-1	6.13
+node	many	1	22	1.75	0	1	group_red <= 0
+node	many	1	22	1	1	-1	6.14
+node	many	1	22	2.5	1	3	x2 <= 0.689
+node	many	1	22	2	2	-1	6.13
+node	many	1	22	3	2	-1	6.53
+node	many	1	23	1.5	0	1	group_green <= 0
+node	many	1	23	1	1	-1	6.34
+node	many	1	23	2	1	-1	6.48
+node	many	1	24	2.25	0	1	group_red <= 0
+node	many	1	24	1.5	1	3	group_green <= 0
+node	many	1	24	3	1	-1	6.01
+node	many	1	24	1	2	-1	6.26
+node	many	1	24	2	2	-1	6.4
+node	many	1	25	1.5	0	1	x1 <= 0.479
+node	many	1	25	1	1	-1	6.36
+node	many	1	25	2	1	-1	6.22
+node	many	1	26	2.5	0	1	x2 <= 0.887
+node	many	1	26	1.5	1	3	x1 <= 0.422
+node	many	1	26	3.5	1	5	x1 <= 0.73
+node	many	1	26	1	2	-1	6.32
+node	many	1	26	2	2	-1	6.21
+node	many	1	26	3	2	-1	6.46
+node	many	1	26	4	2	-1	5.99
+node	many	1	27	2.125	0	1	group_blue <= 0
+node	many	1	27	1	1	-1	6.5
+node	many	1	27	3.25	1	3	x2 <= 0.269
+node	many	1	27	2.5	2	5	x1 <= 0.223
+node	many	1	27	4	2	-1	6.06
+node	many	1	27	2	3	-1	6.07
+node	many	1	27	3	3	-1	6.01
+node	many	1	28	2.25	0	1	x2 <= 0.785
+node	many	1	28	1.5	1	3	x2 <= 0.269
+node	many	1	28	3	1	-1	6.56
+node	many	1	28	1	2	-1	6.14
+node	many	1	28	2	2	-1	6.39
+node	many	1	29	1.5	0	1	group_red <= 0
+node	many	1	29	1	1	-1	6.55
+node	many	1	29	2	1	-1	6.17
+node	many	1	30	1.5	0	1	x2 <= 0.656
+node	many	1	30	1	1	-1	6.22
+node	many	1	30	2	1	-1	6.03
+node	many	1	31	3	0	1	x1 <= 0.224
+node	many	1	31	1.5	1	3	x2 <= 0.887
+node	many	1	31	4.5	1	5	x1 <= 0.422
+node	many	1	31	1	2	-1	6.28
+node	many	1	31	2	2	-1	6.38
+node	many	1	31	3.5	2	7	x2 <= 0.67
+node	many	1	31	5.5	2	9	group_red <= 0
+node	many	1	31	3	3	-1	5.88
+node	many	1	31	4	3	-1	6.03
+node	many	1	31	5	3	-1	6.22
+node	many	1	31	6	3	-1	6.2
+node	many	1	32	1.5	0	1	x2 <= 0.479
+node	many	1	32	1	1	-1	6.75
+node	many	1	32	2	1	-1	6.4
+node	many	1	33	1.5	0	1	group_blue <= 0
+node	many	1	33	1	1	-1	6.08
+node	many	1	33	2	1	-1	6.43
+node	many	1	34	1.5	0	1	x1 <= 0.42
+node	many	1	34	1	1	-1	6.36
+node	many	1	34	2	1	-1	6.21
+node	many	1	35	1.5	0	1	x2 <= 0.266
+node	many	1	35	1	1	-1	6.59
+node	many	1	35	2	1	-1	6.36
+node	many	1	36	1.5	0	1	x2 <= 0.842
+node	many	1	36	1	1	-1	6.12
+node	many	1	36	2	1	-1	6.22
+node	many	1	37	1.5	0	1	x1 <= 0.768
+node	many	1	37	1	1	-1	6.11
+node	many	1	37	2	1	-1	6.06
+node	many	1	38	1.5	0	1	x1 <= 0.98
+node	many	1	38	1	1	-1	6.19
+node	many	1	38	2	1	-1	6.45
+node	many	1	39	2.125	0	1	group_blue <= 0
+node	many	1	39	1	1	-1	6.2
+node	many	1	39	3.25	1	3	x2 <= 0.498
+node	many	1	39	2.5	2	5	x1 <= 0.685
+node	many	1	39	4	2	-1	6.39
+node	many	1	39	2	3	-1	6.39
+node	many	1	39	3	3	-1	6.24
+node	many	1	40	1.5	0	1	x1 <= 0.917
+node	many	1	40	1	1	-1	6.01
+node	many	1	40	2	1	-1	6.46
+node	many	1	41	2.125	0	1	x1 <= 0.768
+node	many	1	41	1	1	-1	6.09
+node	many	1	41	3.25	1	3	x2 <= 0.808
+node	many	1	41	2.5	2	5	group_red <= 0
+node	many	1	41	4	2	-1	5.94
+node	many	1	41	2	3	-1	5.99
+node	many	1	41	3	3	-1	6.36
+node	many	1	42	1.5	0	1	x1 <= 0.876
+node	many	1	42	1	1	-1	6.24
+node	many	1	42	2	1	-1	5.86
+node	many	1	43	1.5	0	1	group_blue <= 0
+node	many	1	43	1	1	-1	6.51
+node	many	1	43	2	1	-1	6.24
+node	many	1	44	1	0	-1	6.29
+node	many	1	45	1.5	0	1	x1 <= 0.223
+node	many	1	45	1	1	-1	5.91
+node	many	1	45	2	1	-1	6.36
+node	many	1	46	1.5	0	1	x1 <= 0.34
+node	many	1	46	1	1	-1	6.31
+node	many	1	46	2	1	-1	6.22
+node	many	1	47	1.5	0	1	x2 <= 0.0984
+node	many	1	47	1	1	-1	6.39
+node	many	1	47	2	1	-1	5.94
+node	many	1	48	1.5	0	1	x1 <= 0.768
+node	many	1	48	1	1	-1	5.99
+node	many	1	48	2	1	-1	6.02
+node	many	1	49	1.5	0	1	x1 <= 0.548
+node	many	1	49	1	1	-1	6.11
+node	many	1	49	2	1	-1	6.36
+node	many	1	50	1.5	0	1	x1 <= 0.42
+node	many	1	50	1	1	-1	6.46
+node	many	1	50	2	1	-1	6.19
+node	many	1	51	1.5	0	1	x2 <= 2e-04
+node	many	1	51	1	1	-1	6.01
+node	many	1	51	2	1	-1	6.5
+node	many	1	52	1.5	0	1	x2 <= 0.317
+node	many	1	52	1	1	-1	5.98
+node	many	1	52	2	1	-1	6.19
+node	many	1	53	3.9375	0	1	x1 <= 0.805
+node	many	1	53	2.875	1	3	x2 <= 0.67
+node	many	1	53	5	1	-1	5.96
+node	many	1	53	1.75	2	5	group_red <= 0
+node	many	1	53	4	2	-1	6.5
+node	many	1	53	1	3	-1	6.11
+node	many	1	53	2.5	3	7	x2 <= 0.294
+node	many	1	53	2	4	-1	6.19
+node	many	1	53	3	4	-1	6.34
+node	many	1	54	2.25	0	1	group_red <= 0
+node	many	1	54	1.5	1	3	x2 <= 0.831
+node	many	1	54	3	1	-1	6.38
+node	many	1	54	1	2	-1	6.44
+node	many	1	54	2	2	-1	6.26
+node	many	1	55	1.75	0	1	x1 <= 0.711
+node	many	1	55	1	1	-1	6.45
+node	many	1	55	2.5	1	3	group_green <= 0
+node	many	1	55	2	2	-1	6.08
+node	many	1	55	3	2	-1	5.86
+node	many	1	56	2.5	0	1	x2 <= 0.842
+node	many	1	56	1.5	1	3	x2 <= 0.317
+node	many	1	56	3.5	1	5	group_red <= 0
+node	many	1	56	1	2	-1	6.58
+node	many	1	56	2	2	-1	6.32
+node	many	1	56	3	2	-1	6.16
+node	many	1	56	4	2	-1	6.68
+node	many	1	57	1.5	0	1	x1 <= 0.116
+node	many	1	57	1	1	-1	6.19
+node	many	1	57	2	1	-1	5.91
+node	many	1	58	1.5	0	1	x1 <= 0.98
+node	many	1	58	1	1	-1	6.49
+node	many	1	58	2	1	-1	6.42
+node	many	1	59	1.5	0	1	x1 <= 0.45
+node	many	1	59	1	1	-1	6.38
+node	many	1	59	2	1	-1	6.55
+node	many	1	60	1.5	0	1	x2 <= 0.229
+node	many	1	60	1	1	-1	6.38
+node	many	1	60	2	1	-1	6.37
+node	many	1	61	1.75	0	1	x1 <= 0.21
+node	many	1	61	1	1	-1	5.97
+node	many	1	61	2.5	1	3	x2 <= 0.317
+node	many	1	61	2	2	-1	6.43
+node	many	1	61	3	2	-1	6.73
+node	many	1	62	1.5	0	1	x1 <= 0.259
+node	many	1	62	1	1	-1	6.14
+node	many	1	62	2	1	-1	6.07
+node	many	1	63	2.5	0	1	group_blue <= 0
+node	many	1	63	1.5	1	3	group_red <= 0
+node	many	1	63	3.5	1	5	x2 <= 0.627
+node	many	1	63	1	2	-1	6.14
+node	many	1	63	2	2	-1	6.03
+node	many	1	63	3	2	-1	5.63
+node	many	1	63	4	2	-1	6.63
+node	many	1	64	1.5	0	1	group_red <= 0
+node	many	1	64	1	1	-1	6.6
+node	many	1	64	2	1	-1	6.51
+node	many	1	65	1.5	0	1	x1 <= 0.0489
+node	many	1	65	1	1	-1	6.55
+node	many	1	65	2	1	-1	6.28
+node	many	1	66	1.5	0	1	x1 <= 0.223
+node	many	1	66	1	1	-1	6.09
+node	many	1	66	2	1	-1	6.28
+node	many	1	67	1.5	0	1	x1 <= 0.24
+node	many	1	67	1	1	-1	6.07
+node	many	1	67	2	1	-1	6.01
+node	many	1	68	1.5	0	1	group_red <= 0
+node	many	1	68	1	1	-1	6.01
+node	many	1	68	2	1	-1	6.34
+node	many	1	69	1.5	0	1	x2 <= 0.546
+node	many	1	69	1	1	-1	6.28
+node	many	1	69	2	1	-1	6.25
+node	many	1	70	1.5	0	1	x1 <= 0.479
+node	many	1	70	1	1	-1	6.01
+node	many	1	70	2	1	-1	5.97
+node	many	1	71	1.5	0	1	x1 <= 0.586
+node	many	1	71	1	1	-1	6.29
+node	many	1	71	2	1	-1	6.4
+node	many	1	72	1.5	0	1	x2 <= 0.831
+node	many	1	72	1	1	-1	6.33
+node	many	1	72	2	1	-1	6.52
+node	many	1	73	1.5	0	1	x2 <= 0.581
+node	many	1	73	1	1	-1	6.12
+node	many	1	73	2	1	-1	6.24
+node	many	1	74	1.5	0	1	group_red <= 0
+node	many	1	74	1	1	-1	5.87
+node	many	1	74	2	1	-1	5.98
+node	many	1	75	1.5	0	1	x2 <= 0.917
+node	many	1	75	1	1	-1	6.05
+node	many	1	75	2	1	-1	5.96
+node	many	1	76	2.25	0	1	x2 <= 0.482
+node	many	1	76	1.5	1	3	x1 <= 0.502
+node	many	1	76	3	1	-1	6.31
+node	many	1	76	1	2	-1	6.21
+node	many	1	76	2	2	-1	6.29
+node	many	1	77	1.5	0	1	x1 <= 0.586
+node	many	1	77	1	1	-1	6.17
+node	many	1	77	2	1	-1	6.4
+node	many	1	78	1.5	0	1	group_green <= 0
+node	many	1	78	1	1	-1	6.2
+node	many	1	78	2	1	-1	6.18
+node	many	1	79	2.25	0	1	group_blue <= 0
+node	many	1	79	1.5	1	3	group_green <= 0
+node	many	1	79	3	1	-1	6.35
+node	many	1	79	1	2	-1	6.53
+node	many	1	79	2	2	-1	6.37
+node	many	1	80	2.25	0	1	x1 <= 0.223
+node	many	1	80	1.5	1	3	x2 <= 0.887
+node	many	1	80	3	1	-1	6.79
+node	many	1	80	1	2	-1	6.66
+node	many	1	80	2	2	-1	6.35
+node	many	1	81	2.625	0	1	group_green <= 0
+node	many	1	81	1.5	1	3	x1 <= 0.751
+node	many	1	81	3.75	1	5	x2 <= 0.453
+node	many	1	81	1	2	-1	6.03
+node	many	1	81	2	2	-1	6.7
+node	many	1	81	3	2	-1	6.13
+node	many	1	81	4.5	2	7	x1 <= 0.0247
+node	many	1	81	4	3	-1	6.54
+node	many	1	81	5	3	-1	6.57
+node	many	1	82	2.25	0	1	x2 <= 0.266
+node	many	1	82	1.5	1	3	x2 <= 0.0643
+node	many	1	82	3	1	-1	6.15
+node	many	1	82	1	2	-1	6.57
+node	many	1	82	2	2	-1	6.32
+node	many	1	83	1.5	0	1	x2 <= 0.689
+node	many	1	83	1	1	-1	6.22
+node	many	1	83	2	1	-1	6.01
+node	many	1	84	1.75	0	1	x2 <= 0.479
+node	many	1	84	1	1	-1	6.29
+node	many	1	84	2.5	1	3	group_red <= 0
+node	many	1	84	2	2	-1	6.21
+node	many	1	84	3	2	-1	6.33
+node	many	1	85	1.5	0	1	group_blue <= 0
+node	many	1	85	1	1	-1	6.41
+node	many	1	85	2	1	-1	6.12
+node	many	1	86	1.5	0	1	group_green <= 0
+node	many	1	86	1	1	-1	6.25
+node	many	1	86	2	1	-1	6.22
+node	many	1	87	3.5625	0	1	x2 <= 0.656
+node	many	1	87	2.125	1	3	x1 <= 0.224
+node	many	1	87	5	1	-1	6.36
+node	many	1	87	1	2	-1	6.14
+node	many	1	87	3.25	2	5	x2 <= 0.411
+node	many	1	87	2.5	3	7	x1 <= 0.614
+node	many	1	87	4	3	-1	6.41
+node	many	1	87	2	4	-1	6.32
+node	many	1	87	3	4	-1	6.15
+node	many	1	88	1.5	0	1	x2 <= 0.515
+node	many	1	88	1	1	-1	5.84
+node	many	1	88	2	1	-1	6.18
+node	many	1	89	1.5	0	1	x1 <= 0.6
+node	many	1	89	1	1	-1	6.21
+node	many	1	89	2	1	-1	5.93
+node	many	1	90	1.5	0	1	group_green <= 0
+node	many	1	90	1	1	-1	6.06
+node	many	1	90	2	1	-1	5.94
+node	many	1	91	2.25	0	1	x1 <= 0.711
+node	many	1	91	1.5	1	3	x2 <= 0.67
+node	many	1	91	3	1	-1	6.13
+node	many	1	91	1	2	-1	6.11
+node	many	1	91	2	2	-1	6.3
+node	many	1	92	1	0	-1	6.03
+node	many	1	93	1.5	0	1	x1 <= 0.705
+node	many	1	93	1	1	-1	6.24
+node	many	1	93	2	1	-1	6.2
+node	many	1	94	1.5	0	1	x2 <= 0.479
+node	many	1	94	1	1	-1	6.29
+node	many	1	94	2	1	-1	6.09
+node	many	1	95	1.5	0	1	x2 <= 0.486
+node	many	1	95	1	1	-1	6.22
+node	many	1	95	2	1	-1	6.15
+node	many	1	96	1.75	0	1	group_red <= 0
+node	many	1	96	1	1	-1	6.75
+node	many	1	96	2.5	1	3	x1 <= 0.498
+node	many	1	96	2	2	-1	6.29
+node	many	1	96	3	2	-1	6.71
+node	many	1	97	2.25	0	1	x2 <= 0.014
+node	many	1	97	1.5	1	3	x2 <= 2e-04
+node	many	1	97	3	1	-1	6.54
+node	many	1	97	1	2	-1	5.91
+node	many	1	97	2	2	-1	6.36
+node	many	1	98	1.5	0	1	group_blue <= 0
+node	many	1	98	1	1	-1	6.22
+node	many	1	98	2	1	-1	6.26
+node	many	1	99	1.5	0	1	x2 <= 0.886
+node	many	1	99	1	1	-1	5.96
+node	many	1	99	2	1	-1	5.71
+node	many	1	100	1.5	0	1	x1 <= 0.75
+node	many	1	100	1	1	-1	5.98
+node	many	1	100	2	1	-1	6.36
+node	many	1	101	1.5	0	1	x2 <= 0.449
+node	many	1	101	1	1	-1	6.06
+node	many	1	101	2	1	-1	6.27
+node	many	1	102	2.5	0	1	group_red <= 0
+node	many	1	102	1.5	1	3	x2 <= 0.479
+node	many	1	102	3.5	1	5	x1 <= 0.586
+node	many	1	102	1	2	-1	5.97
+node	many	1	102	2	2	-1	5.97
+node	many	1	102	3	2	-1	6.93
+node	many	1	102	4	2	-1	6.3
+node	many	1	103	1.5	0	1	x1 <= 0.292
+node	many	1	103	1	1	-1	6.32
+node	many	1	103	2	1	-1	6.47
+node	many	1	104	3.125	0	1	group_red <= 0
+node	many	1	104	2.25	1	3	x2 <= 0.502
+node	many	1	104	4	1	-1	6.02
+node	many	1	104	1.5	2	5	group_blue <= 0
+node	many	1	104	3	2	-1	6.54
+node	many	1	104	1	3	-1	5.96
+node	many	1	104	2	3	-1	5.99
+node	many	1	105	2.625	0	1	x2 <= 0.831
+node	many	1	105	1.5	1	3	x2 <= 0.308
+node	many	1	105	3.75	1	5	x1 <= 0.506
+node	many	1	105	1	2	-1	5.86
+node	many	1	105	2	2	-1	6.26
+node	many	1	105	3	2	-1	6.11
+node	many	1	105	4.5	2	7	x1 <= 0.768
+node	many	1	105	4	3	-1	5.95
+node	many	1	105	5	3	-1	6.23
+node	many	1	106	1.5	0	1	group_red <= 0
+node	many	1	106	1	1	-1	5.89
+node	many	1	106	2	1	-1	6.29
+node	many	1	107	1.75	0	1	x2 <= 0.229
+node	many	1	107	1	1	-1	5.82
+node	many	1	107	2.5	1	3	x2 <= 0.56
+node	many	1	107	2	2	-1	6.64
+node	many	1	107	3	2	-1	5.99
+node	many	1	108	1.5	0	1	x1 <= 0.6
+node	many	1	108	1	1	-1	6.52
+node	many	1	108	2	1	-1	6.56
+node	many	1	109	1.75	0	1	x2 <= 0.515
+node	many	1	109	1	1	-1	6.34
+node	many	1	109	2.5	1	3	x1 <= 0.111
+node	many	1	109	2	2	-1	5.9
+node	many	1	109	3	2	-1	6
+node	many	1	110	1.5	0	1	x2 <= 0.785
+node	many	1	110	1	1	-1	6.22
+node	many	1	110	2	1	-1	5.9
+node	many	1	111	1.5	0	1	x2 <= 0.457
+node	many	1	111	1	1	-1	6.37
+node	many	1	111	2	1	-1	6.76
+node	many	1	112	1.5	0	1	x1 <= 0.557
+node	many	1	112	1	1	-1	6.49
+node	many	1	112	2	1	-1	6.29
+node	many	1	113	1.5	0	1	group_green <= 0
+node	many	1	113	1	1	-1	6.83
+node	many	1	113	2	1	-1	6.05
+node	many	1	114	1.5	0	1	x2 <= 0.317
+node	many	1	114	1	1	-1	6.03
+node	many	1	114	2	1	-1	6.15
+node	many	1	115	1.5	0	1	x1 <= 0.119
+node	many	1	115	1	1	-1	6.04
+node	many	1	115	2	1	-1	6.42
+node	many	1	116	1.5	0	1	x2 <= 0.581
+node	many	1	116	1	1	-1	6.24
+node	many	1	116	2	1	-1	5.99
+node	many	1	117	2.5	0	1	x1 <= 0.422
+node	many	1	117	1.5	1	3	x1 <= 0.21
+node	many	1	117	3.5	1	5	x2 <= 0.748
+node	many	1	117	1	2	-1	6.13
+node	many	1	117	2	2	-1	6.08
+node	many	1	117	3	2	-1	6.5
+node	many	1	117	4	2	-1	6.17
+node	many	1	118	2.25	0	1	x1 <= 0.498
+node	many	1	118	1.5	1	3	x2 <= 0.498
+node	many	1	118	3	1	-1	6.6
+node	many	1	118	1	2	-1	5.89
+node	many	1	118	2	2	-1	5.96
+node	many	1	119	1.5	0	1	group_blue <= 0
+node	many	1	119	1	1	-1	5.96
+node	many	1	119	2	1	-1	6.18
+node	many	1	120	1.5	0	1	x1 <= 0.506
+node	many	1	120	1	1	-1	6.14
+node	many	1	120	2	1	-1	6.07
+node	many	1	121	1.5	0	1	group_blue <= 0
+node	many	1	121	1	1	-1	6.1
+node	many	1	121	2	1	-1	6.57
+node	many	1	122	2.25	0	1	x2 <= 0.47
+node	many	1	122	1.5	1	3	x2 <= 2e-04
+node	many	1	122	3	1	-1	6.63
+node	many	1	122	1	2	-1	6.29
+node	many	1	122	2	2	-1	5.97
+node	many	1	123	1.5	0	1	group_blue <= 0
+node	many	1	123	1	1	-1	6.17
+node	many	1	123	2	1	-1	6.27
+node	many	1	124	2.25	0	1	group_red <= 0
+node	many	1	124	1.5	1	3	x2 <= 0.317
+node	many	1	124	3	1	-1	6.46
+node	many	1	124	1	2	-1	6.08
+node	many	1	124	2	2	-1	6.6
+node	many	1	125	2.25	0	1	x2 <= 0.917
+node	many	1	125	1.5	1	3	group_blue <= 0
+node	many	1	125	3	1	-1	6.57
+node	many	1	125	1	2	-1	6.47
+node	many	1	125	2	2	-1	6.35
+node	many	1	126	1.5	0	1	x1 <= 0.685
+node	many	1	126	1	1	-1	6.06
+node	many	1	126	2	1	-1	6.42
+node	many	1	127	2.25	0	1	group_red <= 0
+node	many	1	127	1.5	1	3	x2 <= 0.26
+node	many	1	127	3	1	-1	5.93
+node	many	1	127	1	2	-1	6.1
+node	many	1	127	2	2	-1	5.93
+node	many	1	128	1	0	-1	6.33
+node	many	1	129	1.75	0	1	x1 <= 0.815
+node	many	1	129	1	1	-1	5.82
+node	many	1	129	2.5	1	3	x1 <= 0.817
+node	many	1	129	2	2	-1	5.93
+node	many	1	129	3	2	-1	6.17
+node	many	1	130	1.75	0	1	group_blue <= 0
+node	many	1	130	1	1	-1	5.99
+node	many	1	130	2.5	1	3	x2 <= 0.627
+node	many	1	130	2	2	-1	6.45
+node	many	1	130	3	2	-1	6.16
+node	many	1	131	1.5	0	1	group_blue <= 0
+node	many	1	131	1	1	-1	6.64
+node	many	1	131	2	1	-1	6.23
+node	many	1	132	1.5	0	1	x1 <= 0.457
+node	many	1	132	1	1	-1	5.93
+node	many	1	132	2	1	-1	6.14
+node	many	1	133	1.5	0	1	group_green <= 0
+node	many	1	133	1	1	-1	6.14
+node	many	1	133	2	1	-1	5.72
+node	many	1	134	1.5	0	1	x1 <= 0.45
+node	many	1	134	1	1	-1	6.08
+node	many	1	134	2	1	-1	5.93
+node	many	1	135	1.75	0	1	group_red <= 0
+node	many	1	135	1	1	-1	5.9
+node	many	1	135	2.5	1	3	x2 <= 0.689
+node	many	1	135	2	2	-1	6.17
+node	many	1	135	3	2	-1	6.38
+node	many	1	136	2.875	0	1	x1 <= 0.6
+node	many	1	136	1.75	1	3	x2 <= 0.482
+node	many	1	136	4	1	-1	6.35
+node	many	1	136	1	2	-1	5.9
+node	many	1	136	2.5	2	5	x1 <= 0.0247
+node	many	1	136	2	3	-1	5.77
+node	many	1	136	3	3	-1	6.35
+node	many	1	137	1.5	0	1	x1 <= 0.917
+node	many	1	137	1	1	-1	6.27
+node	many	1	137	2	1	-1	6.51
+node	many	1	138	1.5	0	1	x2 <= 0.229
+node	many	1	138	1	1	-1	5.71
+node	many	1	138	2	1	-1	6.1
+node	many	1	139	1.875	0	1	group_green <= 0
+node	many	1	139	1	1	-1	5.91
+node	many	1	139	2.75	1	3	x1 <= 0.783
+node	many	1	139	2	2	-1	6.19
+node	many	1	139	3.5	2	5	x2 <= 0.0967
+node	many	1	139	3	3	-1	5.91
+node	many	1	139	4	3	-1	6.59
+node	many	1	140	1.75	0	1	x1 <= 0.783
+node	many	1	140	1	1	-1	6.32
+node	many	1	140	2.5	1	3	x1 <= 0.917
+node	many	1	140	2	2	-1	5.73
+node	many	1	140	3	2	-1	6.29
+node	many	1	141	2.125	0	1	x2 <= 0.887
+node	many	1	141	1	1	-1	6.44
+node	many	1	141	3.25	1	3	x1 <= 0.705
+node	many	1	141	2.5	2	5	x2 <= 0.932
+node	many	1	141	4	2	-1	6.1
+node	many	1	141	2	3	-1	5.93
+node	many	1	141	3	3	-1	6.72
+node	many	1	142	1.5	0	1	x1 <= 0.292
+node	many	1	142	1	1	-1	5.65
+node	many	1	142	2	1	-1	6.24
+node	many	1	143	1.75	0	1	x1 <= 0.111
+node	many	1	143	1	1	-1	6.34
+node	many	1	143	2.5	1	3	x2 <= 0.656
+node	many	1	143	2	2	-1	6.61
+node	many	1	143	3	2	-1	6.9
+node	many	1	144	1.5	0	1	x1 <= 0.817
+node	many	1	144	1	1	-1	6.23
+node	many	1	144	2	1	-1	5.88
+node	many	1	145	1.5	0	1	group_blue <= 0
+node	many	1	145	1	1	-1	6.24
+node	many	1	145	2	1	-1	6.39
+node	many	1	146	1.5	0	1	x1 <= 0.75
+node	many	1	146	1	1	-1	6.46
+node	many	1	146	2	1	-1	6.19
+node	many	1	147	1.5	0	1	x1 <= 0.42
+node	many	1	147	1	1	-1	6.11
+node	many	1	147	2	1	-1	6.31
+node	many	1	148	1.5	0	1	x1 <= 0.364
+node	many	1	148	1	1	-1	5.98
+node	many	1	148	2	1	-1	6.47
+node	many	1	149	1.5	0	1	x2 <= 0.457
+node	many	1	149	1	1	-1	5.77
+node	many	1	149	2	1	-1	6.02
+node	many	1	150	1.5	0	1	x2 <= 0.886
+node	many	1	150	1	1	-1	6.69
+node	many	1	150	2	1	-1	6.56
+node	many	1	151	1.75	0	1	x1 <= 0.815
+node	many	1	151	1	1	-1	6.35
+node	many	1	151	2.5	1	3	x1 <= 0.926
+node	many	1	151	2	2	-1	5.91
+node	many	1	151	3	2	-1	6.34
+node	many	1	152	2.25	0	1	group_red <= 0
+node	many	1	152	1.5	1	3	x1 <= 0.0763
+node	many	1	152	3	1	-1	6.17
+node	many	1	152	1	2	-1	6.55
+node	many	1	152	2	2	-1	6.06
+node	many	1	153	1.5	0	1	x1 <= 0.223
+node	many	1	153	1	1	-1	6.01
+node	many	1	153	2	1	-1	6.31
+node	many	1	154	1.5	0	1	x1 <= 0.679
+node	many	1	154	1	1	-1	6.27
+node	many	1	154	2	1	-1	6.12
+node	many	1	155	1.5	0	1	x2 <= 0.47
+node	many	1	155	1	1	-1	6.16
+node	many	1	155	2	1	-1	5.98
+node	many	1	156	1.5	0	1	x1 <= 0.98
+node	many	1	156	1	1	-1	6.03
+node	many	1	156	2	1	-1	6.02
+node	many	1	157	1.5	0	1	group_red <= 0
+node	many	1	157	1	1	-1	6.17
+node	many	1	157	2	1	-1	6.19
+node	many	1	158	1.5	0	1	x2 <= 0.887
+node	many	1	158	1	1	-1	6.35
+node	many	1	158	2	1	-1	6.6
+node	many	1	159	1.5	0	1	x2 <= 0.014
+node	many	1	159	1	1	-1	6.09
+node	many	1	159	2	1	-1	6.4
+node	many	1	160	2.25	0	1	x1 <= 0.73
+node	many	1	160	1	1	-1	6.4
+node	many	1	160	3.5	1	3	group_blue <= 0
+node	many	1	160	2.5	2	5	group_green <= 0
+node	many	1	160	4.5	2	7	x1 <= 0.929
+node	many	1	160	2	3	-1	6.28
+node	many	1	160	3	3	-1	6.2
+node	many	1	160	4	3	-1	6.05
+node	many	1	160	5	3	-1	6.17
+node	many	1	161	1.5	0	1	group_blue <= 0
+node	many	1	161	1	1	-1	6.02
+node	many	1	161	2	1	-1	6.23
+node	many	1	162	1.5	0	1	x2 <= 0.884
+node	many	1	162	1	1	-1	6.13
+node	many	1	162	2	1	-1	6.41
+node	many	1	163	2.25	0	1	x2 <= 0.622
+node	many	1	163	1.5	1	3	group_blue <= 0
+node	many	1	163	3	1	-1	6.21
+node	many	1	163	1	2	-1	5.97
+node	many	1	163	2	2	-1	6.51
+node	many	1	164	2.5	0	1	x2 <= 0.842
+node	many	1	164	1.5	1	3	x2 <= 0.0331
+node	many	1	164	3.5	1	5	x1 <= 0.364
+node	many	1	164	1	2	-1	6.37
+node	many	1	164	2	2	-1	6.51
+node	many	1	164	3	2	-1	5.99
+node	many	1	164	4	2	-1	6.29
+node	many	1	165	1.5	0	1	group_blue <= 0
+node	many	1	165	1	1	-1	6.06
+node	many	1	165	2	1	-1	6.22
+node	many	1	166	2.125	0	1	x2 <= 0.453
+node	many	1	166	1	1	-1	6.12
+node	many	1	166	3.25	1	3	x1 <= 0.24
+node	many	1	166	2.5	2	5	group_green <= 0
+node	many	1	166	4	2	-1	6.34
+node	many	1	166	2	3	-1	6.06
+node	many	1	166	3	3	-1	6.67
+node	many	1	167	1.5	0	1	x1 <= 0.614
+node	many	1	167	1	1	-1	5.77
+node	many	1	167	2	1	-1	6.76
+node	many	1	168	1.5	0	1	group_red <= 0
+node	many	1	168	1	1	-1	6.27
+node	many	1	168	2	1	-1	6.3
+node	many	1	169	1.5	0	1	group_red <= 0
+node	many	1	169	1	1	-1	6.02
+node	many	1	169	2	1	-1	6.13
+node	many	1	170	2.25	0	1	x1 <= 0.45
+node	many	1	170	1.5	1	3	x2 <= 0.266
+node	many	1	170	3	1	-1	6.3
+node	many	1	170	1	2	-1	6.31
+node	many	1	170	2	2	-1	5.93
+node	many	1	171	1.5	0	1	group_red <= 0
+node	many	1	171	1	1	-1	6.04
+node	many	1	171	2	1	-1	6.39
+node	many	1	172	2.25	0	1	x2 <= 0.831
+node	many	1	172	1.5	1	3	x1 <= 0.518
+node	many	1	172	3	1	-1	6.28
+node	many	1	172	1	2	-1	6.04
+node	many	1	172	2	2	-1	6.01
+node	many	1	173	1.75	0	1	group_green <= 0
+node	many	1	173	1	1	-1	6.14
+node	many	1	173	2.5	1	3	x2 <= 0.656
+node	many	1	173	2	2	-1	6.19
+node	many	1	173	3	2	-1	6.21
+node	many	1	174	2.25	0	1	x2 <= 0.26
+node	many	1	174	1.5	1	3	x1 <= 0.252
+node	many	1	174	3	1	-1	6.44
+node	many	1	174	1	2	-1	6.67
+node	many	1	174	2	2	-1	6.14
+node	many	1	175	2.25	0	1	x2 <= 0.0331
+node	many	1	175	1.5	1	3	x2 <= 0.014
+node	many	1	175	3	1	-1	6.29
+node	many	1	175	1	2	-1	6.39
+node	many	1	175	2	2	-1	6.7
+node	many	1	176	1.5	0	1	group_red <= 0
+node	many	1	176	1	1	-1	6.14
+node	many	1	176	2	1	-1	6.26
+node	many	1	177	1.5	0	1	x2 <= 0.597
+node	many	1	177	1	1	-1	6.81
+node	many	1	177	2	1	-1	6.21
+node	many	1	178	2.25	0	1	x1 <= 0.498
+node	many	1	178	1.5	1	3	x2 <= 0.266
+node	many	1	178	3	1	-1	6.38
+node	many	1	178	1	2	-1	6.38
+node	many	1	178	2	2	-1	6.36
+node	many	1	179	1.875	0	1	x1 <= 0.0254
+node	many	1	179	1	1	-1	5.51
+node	many	1	179	2.75	1	3	group_red <= 0
+node	many	1	179	2	2	-1	6.02
+node	many	1	179	3.5	2	5	x1 <= 0.805
+node	many	1	179	3	3	-1	6.03
+node	many	1	179	4	3	-1	6.18
+node	many	1	180	2.25	0	1	group_blue <= 0
+node	many	1	180	1.5	1	3	x1 <= 0.129
+node	many	1	180	3	1	-1	5.75
+node	many	1	180	1	2	-1	6.18
+node	many	1	180	2	2	-1	6.51
+node	many	1	181	1.5	0	1	group_green <= 0
+node	many	1	181	1	1	-1	6.45
+node	many	1	181	2	1	-1	6.18
+node	many	1	182	1.5	0	1	group_green <= 0
+node	many	1	182	1	1	-1	6.06
+node	many	1	182	2	1	-1	6.29
+node	many	1	183	1.5	0	1	x1 <= 0.498
+node	many	1	183	1	1	-1	6.06
+node	many	1	183	2	1	-1	6.51
+node	many	1	184	1.5	0	1	group_blue <= 0
+node	many	1	184	1	1	-1	6.35
+node	many	1	184	2	1	-1	5.96
+node	many	1	185	2.25	0	1	x1 <= 0.518
+node	many	1	185	1.5	1	3	x2 <= 0.269
+node	many	1	185	3	1	-1	6.05
+node	many	1	185	1	2	-1	6.86
+node	many	1	185	2	2	-1	5.98
+node	many	1	186	1.5	0	1	x1 <= 0.479
+node	many	1	186	1	1	-1	6.29
+node	many	1	186	2	1	-1	6.33
+node	many	1	187	1.5	0	1	group_red <= 0
+node	many	1	187	1	1	-1	6.25
+node	many	1	187	2	1	-1	6.23
+node	many	1	188	1	0	-1	6.04
+node	many	1	189	1.5	0	1	x2 <= 0.965
+node	many	1	189	1	1	-1	6.36
+node	many	1	189	2	1	-1	6.36
+node	many	1	190	2.6875	0	1	x1 <= 0.0763
+node	many	1	190	1.5	1	3	x1 <= 0.0489
+node	many	1	190	3.875	1	5	x2 <= 0.887
+node	many	1	190	1	2	-1	6.17
+node	many	1	190	2	2	-1	6.63
+node	many	1	190	3	2	-1	6.31
+node	many	1	190	4.75	2	7	x1 <= 0.73
+node	many	1	190	4	3	-1	6.59
+node	many	1	190	5.5	3	9	x2 <= 0.967
+node	many	1	190	5	4	-1	6.15
+node	many	1	190	6	4	-1	6.46
+node	many	1	191	2.25	0	1	group_red <= 0
+node	many	1	191	1.5	1	3	x1 <= 0.586
+node	many	1	191	3	1	-1	6.46
+node	many	1	191	1	2	-1	5.82
+node	many	1	191	2	2	-1	6.05
+node	many	1	192	1.5	0	1	x1 <= 0.614
+node	many	1	192	1	1	-1	6.42
+node	many	1	192	2	1	-1	6.06
+node	many	1	193	1.5	0	1	group_blue <= 0
+node	many	1	193	1	1	-1	5.89
+node	many	1	193	2	1	-1	6.55
+node	many	1	194	1.75	0	1	group_green <= 0
+node	many	1	194	1	1	-1	6.33
+node	many	1	194	2.5	1	3	x1 <= 0.129
+node	many	1	194	2	2	-1	6.43
+node	many	1	194	3	2	-1	6.5
+node	many	1	195	1.75	0	1	group_red <= 0
+node	many	1	195	1	1	-1	5.96
+node	many	1	195	2.5	1	3	x2 <= 0.748
+node	many	1	195	2	2	-1	6.49
+node	many	1	195	3	2	-1	6.29
+node	many	1	196	1.75	0	1	group_red <= 0
+node	many	1	196	1	1	-1	5.95
+node	many	1	196	2.5	1	3	x2 <= 0.748
+node	many	1	196	2	2	-1	6.44
+node	many	1	196	3	2	-1	6.03
+node	many	1	197	1.5	0	1	x2 <= 0.622
+node	many	1	197	1	1	-1	5.83
+node	many	1	197	2	1	-1	6.79
+node	many	1	198	1.5	0	1	x1 <= 0.917
+node	many	1	198	1	1	-1	6.33
+node	many	1	198	2	1	-1	6.58
+node	many	1	199	1.5	0	1	group_green <= 0
+node	many	1	199	1	1	-1	5.89
+node	many	1	199	2	1	-1	6.16
+node	many	1	200	1.5	0	1	x1 <= 0.86
+node	many	1	200	1	1	-1	6.14
+node	many	1	200	2	1	-1	6.25

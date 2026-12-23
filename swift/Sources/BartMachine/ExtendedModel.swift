@@ -302,7 +302,9 @@ extension Bart {
                 }
             }
         }
-        return try ExtendedModel(model!)
+        let built = try ExtendedModel(model!)
+        if run.printTreeIllustrations { _ = try built.trees().illustrated(run) }
+        return built
     }
 
     /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.
@@ -336,6 +338,8 @@ extension Bart {
                 }
             }
         }
-        return try ExtendedModel(model!)
+        let built = try ExtendedModel(model!)
+        if run.printTreeIllustrations { _ = try built.trees().illustrated(run) }
+        return built
     }
 }

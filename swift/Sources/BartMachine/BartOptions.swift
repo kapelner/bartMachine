@@ -249,17 +249,33 @@ public struct RunOptions {
     /// ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
     public var verbose: Bool
+    /// Whether the trees of the model that ``Bart/bartMachine(_:_:options:run:)``, ``Bart/bartMachineCV(_:_:options:cvOptions:run:)``,
+    /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG
+    /// files in the working directory, a file per posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... (R's
+    /// `print_tree_illustrations`). At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as
+    /// samples: use it with few trees and samples. As in R, models of three or more classes and those built on the fits (causal effects, survival, ...)
+    /// refuse it; calls that build no model for the user draw nothing.
+    public var printTreeIllustrations: Bool
 
     /// - Parameters:
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - progress: is told the share of the work that is done and returns whether to go on
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print what R prints with `verbose = TRUE`
-    public init(threads: Int? = nil, progress: ((Double) -> Bool)? = nil, stop: StopFlag? = nil, verbose: Bool = false) {
+    ///   - printTreeIllustrations: whether to draw the trees of the model to files
+    public init(threads: Int? = nil, progress: ((Double) -> Bool)? = nil, stop: StopFlag? = nil, verbose: Bool = false, printTreeIllustrations: Bool = false) {
         self.threads = threads ?? ProcessInfo.processInfo.activeProcessorCount
         self.progress = progress
         self.stop = stop
         self.verbose = verbose
+        self.printTreeIllustrations = printTreeIllustrations
+    }
+
+    /// For the models that R does not draw
+    func refuseTreeIllustrations(_ models: String) throws {
+        if printTreeIllustrations {
+            throw BartError.invalidArgument("printTreeIllustrations is not available for \(models)")
+        }
     }
 
     private final class Box {

@@ -377,6 +377,64 @@ public class ChecksTests
         Assert.Equal(["hi", "lo", "mid"], summary.Classes);
     }
 
+    /// <summary>The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations). Here, as this collection runs alone.</summary>
+    [Fact]
+    public void TreesAreDrawnToFiles()
+    {
+        var regression = new Reference("regression");
+        var options = new BartOptions { NumTrees = 3, NumBurnIn = 50, NumSamples = 4, NumChains = 1, Seed = 5 };
+        int[][] sizes = File.ReadLines(Path.Combine(Reference.Root(), "illustrations", "layouts.txt")).Where(line => line.StartsWith("size\tsmall\t", StringComparison.Ordinal))
+            .Select(line => line.Split('\t').Skip(3).Select(int.Parse).ToArray()).ToArray();
+        Assert.Equal(4, sizes.Length);
+        string before = Directory.GetCurrentDirectory();
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("illustrations");
+        string[] Names() => folder.GetFiles().Select(f => f.Name).Order(StringComparer.Ordinal).ToArray();
+        void Two(IDisposable fitted)
+        {
+            fitted.Dispose();
+            Assert.Equal(["BART_sample_00001.png", "BART_sample_00002.png"], Names());
+            Array.ForEach(folder.GetFiles(), f => f.Delete());
+        }
+        Directory.SetCurrentDirectory(folder.FullName);
+        try
+        {
+            using BartModel plain = Bart.BartMachine(regression.Data, regression.Response, options, 1);
+            Assert.Empty(Names());
+            BartModel? drawn = null;
+            (string said, _) = StudiesTests.Printed(() => drawn = Bart.BartMachine(regression.Data, regression.Response, options, 1, verbose: true, printTreeIllustrations: true));
+            Assert.EndsWith("printing the illustrations of the trees of 4 posterior samples, which is slow...\n", said);
+            Assert.Equal(plain.ToBytes(), drawn!.ToBytes());
+            drawn.Dispose();
+            Assert.Equal(["BART_sample_00001.png", "BART_sample_00002.png", "BART_sample_00003.png", "BART_sample_00004.png"], Names());
+            for (int g = 0; g < 4; g++)
+            {
+                byte[] file = File.ReadAllBytes($"BART_sample_0000{g + 1}.png");
+                Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10 }, file[..8]);
+                int At(int i) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(i));
+                Assert.Equal(sizes[g], new[] { At(16), At(20) });
+                using var pixels = new System.IO.Compression.ZLibStream(new MemoryStream(file, 821, At(813)), System.IO.Compression.CompressionMode.Decompress);
+                using var rows = new MemoryStream();
+                pixels.CopyTo(rows);
+                Assert.Equal((sizes[g][0] + 1L) * sizes[g][1], rows.Length);
+            }
+            Array.ForEach(folder.GetFiles(), f => f.Delete());
+            var few = new BartOptions { NumTrees = 2, NumBurnIn = 5, NumSamples = 2, NumChains = 1, Seed = 1 };
+            double[] y = regression.Column("data.csv", "y");
+            string[] thirds = y.Select(v => v < 5 ? "a" : v < 9 ? "b" : "c").ToArray();
+            Two(Bart.BartMachineExtended(regression.Data, regression.Response, few, new ExtendedOptions { Heteroskedastic = true }, 1, printTreeIllustrations: true));
+            Two(Bart.BartMachineOrdinal(regression.Data, thirds, ["a", "b", "c"], few, numThreads: 1, printTreeIllustrations: true));
+            Two(Bart.BartMachineClassesCV(regression.Data, regression.Response, few, new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, printTreeIllustrations: true));
+            Refused("three or more classes", () => Bart.BartMachineClasses(regression.Data, Response.Classes(thirds), few, 1, printTreeIllustrations: true));
+            Refused("three or more classes", () => Bart.BartMachineClassesCV(regression.Data, Response.Classes(thirds), few, null, 1, printTreeIllustrations: true));
+            Assert.Empty(Names());
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+            folder.Delete(true);
+        }
+    }
+
     [Fact]
     public void TheBuildOfTheLibrary()
     {

@@ -386,3 +386,56 @@ multiclass_test_() ->
 build_info_test() ->
     #{version := Version, compiler := _, openmp := _, kernels := _, fast_math := <<"false">>} = bartmachine:bart_machine_build_info(),
     ?assertEqual(bartmachine:engine_version(), Version).
+
+%% The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations)
+illustrations_test_() ->
+    ?T(begin
+           {X, Y} = bartmachine_studies_tests:data("regression"),
+           {ok, Layouts} = file:read_file(filename:join([?REFERENCE, "illustrations", "layouts.txt"])),
+           Sizes = [{binary_to_integer(W), binary_to_integer(H)}
+                    || Line <- binary:split(Layouts, <<"\n">>, [global]), [<<"size">>, <<"small">>, _, W, H] <- [binary:split(Line, <<"\t">>, [global])]],
+           ?assertEqual(4, length(Sizes)),
+           Names = [lists:flatten(io_lib:format("BART_sample_~5..0b.png", [G])) || G <- [1, 2, 3, 4]],
+           Files = fun() -> {ok, F} = file:list_dir("."), lists:sort(F) end,
+           Clear = fun() -> [ok = file:delete(F) || F <- Files()] end,
+           {ok, Before} = file:get_cwd(),
+           Folder = filename:join(os:getenv("TMPDIR", "/tmp"), "illustrations-" ++ integer_to_list(erlang:unique_integer([positive])) ++ os:getpid()),
+           ok = file:make_dir(Folder),
+           ok = file:set_cwd(Folder),
+           try
+               Fit = #{num_trees => 3, num_burn_in => 50, num_samples => 4, num_chains => 1, seed => 5, num_threads => 1},
+               {ok, Plain} = bartmachine:bart_machine(X, Y, Fit),
+               ?assertEqual([], Files()),
+               {Said, {ok, Drawn}} = bartmachine_studies_tests:printed(fun() ->
+                   bartmachine:bart_machine(X, Y, Fit#{verbose => true, print_tree_illustrations => true})
+               end),
+               Last = <<"printing the illustrations of the trees of 4 posterior samples, which is slow...\n">>,
+               ?assertEqual(Last, binary:part(Said, byte_size(Said), -byte_size(Last))),
+               ?assertEqual(bartmachine:to_binary(Plain), bartmachine:to_binary(Drawn)),
+               ?assertEqual(Names, Files()),
+               [begin
+                    {ok, <<137, "PNG\r\n", 26, "\n", 13:32, "IHDR", W:32, H:32, _:9/binary, 768:32, "PLTE", _:772/binary, Size:32, "IDAT", Data:Size/binary, _/binary>>} = file:read_file(Name),
+                    ?assertEqual(H * (W + 1), byte_size(zlib:uncompress(Data)))
+                end || {Name, {W, H}} <- lists:zip(Names, Sizes)],
+               Clear(),
+               Few = #{num_trees => 2, num_burn_in => 5, num_samples => 2, num_chains => 1, seed => 1, print_tree_illustrations => true},
+               Thirds = [if V < 5 -> a; V < 9 -> b; true -> c end || V <- Y],
+               [begin
+                    {ok, _} = Call(),
+                    ?assertEqual(lists:sublist(Names, 2), Files()),
+                    Clear()
+                end || Call <- [fun() -> bartmachine:bart_machine_extended(X, Y, Few#{heteroskedastic => true}) end,
+                                fun() -> bartmachine:bart_machine_ordinal(X, Thirds, [a, b, c], Few) end,
+                                fun() -> bartmachine:bart_machine_cv(X, Y, (maps:remove(num_trees, Few))#{num_trees_cvs => [2], k_cvs => [2], k_folds => 2}) end]],
+               [begin
+                    {error, {invalid, Message}} = Call(),
+                    ?assertMatch({_, _}, binary:match(Message, <<"print_tree_illustrations">>))
+                end || Call <- [fun() -> bartmachine:bart_machine(X, Thirds, Few) end, fun() -> bartmachine:bart_machine_cv(X, Thirds, maps:remove(num_trees, Few)) end,
+                                fun() -> bartmachine:bart_machine_hurdle(X, Y, Few) end, fun() -> bartmachine:bart_machine_arr(X, Y, 2, Few) end]],
+               ?assertEqual([], Files())
+           after
+               Clear(),
+               ok = file:set_cwd(Before),
+               ok = file:del_dir(Folder)
+           end
+       end).
