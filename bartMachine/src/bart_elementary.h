@@ -4,6 +4,7 @@
 #include "bart_core.h"
 
 #include <cstring>
+#include <utility>
 
 namespace bart {
 
@@ -155,19 +156,37 @@ inline double exact_fma(double a, double b, double c) {
 #endif
 }
 
-// The coefficients of Cody's (1969) approximation of the normal distribution function (bart_math.cpp, and with vectors in bart_kernels_vector.h)
-constexpr double CODY_A[] = {2.2352520354606839287, 161.02823106855587881, 1067.6894854603709582, 18154.981253343561249,
-                         0.065682337918207449113};
-constexpr double CODY_B[] = {47.20258190468824187, 976.09855173777669322, 10260.932208618978205, 45507.789335026729956};
-constexpr double CODY_C[] = {0.39894151208813466764, 8.8831497943883759412, 93.506656132177855979, 597.27027639480026226,
-                         2494.5375852903726711,  6848.1904505362823326, 11602.651437647350124, 9842.7148383839780218,
-                         1.0765576773720192317e-8};
-constexpr double CODY_D[] = {22.266688044328115691, 235.38790178262499861, 1519.377599407554805,  6485.558298266760755,
-                         18615.571640885098091, 34900.952721145977266, 38912.003286093271411, 19685.429676859990727};
-constexpr double CODY_P[] = {0.21589853405795699,     0.1274011611602473639,  0.022235277870649807,
-                         0.001421619193227893466, 2.9112874951168792e-5,  0.02307344176494017303};
-constexpr double CODY_Q[] = {1.28426009614491121, 0.468238212480865118, 0.0659881378689285515, 0.00378239633202758244,
-                         7.29751555083966205e-5};
+// The polynomial with these coefficients, highest power first, by Horner's rule. The fold writes the steps out, without a loop, at every
+// optimization level. bart_kernels_vector.h has the same for vectors.
+template <std::size_t... I>
+inline double horner(const double* coefficients, double x, std::index_sequence<I...>) {
+  double p = coefficients[0];
+  ((p = p * x + coefficients[I + 1]), ...);
+  return p;
+}
+template <std::size_t N>
+inline double horner(const double (&coefficients)[N], double x) {
+  return horner(coefficients, x, std::make_index_sequence<N - 1>());
+}
+
+// The normal distribution function (normal_lower_tail in bart_math.cpp, and with vectors cdf_of in bart_kernels_vector.h) by the rational
+// approximations of W. J. Cody (1969), "Rational Chebyshev approximations for the error function", Mathematics of Computation 23, 631-637.
+// Numerators and denominators, highest power first: A / B in x^2 up to the upper quartile, C / D in |x| up to sqrt(32), P / Q in 1 / x^2 above
+constexpr double CODY_A[] = {0.065682337918207449113, 2.2352520354606839287, 161.02823106855587881, 1067.6894854603709582,
+                             18154.981253343561249};
+constexpr double CODY_B[] = {1, 47.20258190468824187, 976.09855173777669322, 10260.932208618978205, 45507.789335026729956};
+constexpr double CODY_C[] = {1.0765576773720192317e-8, 0.39894151208813466764, 8.8831497943883759412,
+                             93.506656132177855979,    597.27027639480026226,  2494.5375852903726711,
+                             6848.1904505362823326,    11602.651437647350124,  9842.7148383839780218};
+constexpr double CODY_D[] = {1,                     22.266688044328115691, 235.38790178262499861,
+                             1519.377599407554805,  6485.558298266760755,  18615.571640885098091,
+                             34900.952721145977266, 38912.003286093271411, 19685.429676859990727};
+constexpr double CODY_P[] = {0.02307344176494017303, 0.21589853405795699,     0.1274011611602473639,
+                             0.022235277870649807,   0.001421619193227893466, 2.9112874951168792e-5};
+constexpr double CODY_Q[] = {1, 1.28426009614491121, 0.468238212480865118, 0.0659881378689285515, 0.00378239633202758244,
+                             7.29751555083966205e-5};
+constexpr double NORMAL_UPPER_QUARTILE = 0.67448975;
+constexpr double SIXTEENTHS_ROUND = 281474976710656.0;  // 2^48: adding it leaves a multiple of 1/16
 constexpr double SQRT_32 = 5.656854249492380195206754896838;
 constexpr double ONE_OVER_SQRT_2PI = 0.398942280401432677939946059934;
 
