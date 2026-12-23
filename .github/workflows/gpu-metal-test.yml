@@ -1,0 +1,30 @@
+name: GPU kernels on Metal (AdaptiveCpp)
+on:
+  push:
+    branches: [gpu-metal-test]
+permissions: {contents: read}
+jobs:
+  metal:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+    - run: brew install llvm@20 lld@20 libomp boost ninja
+    - name: Build AdaptiveCpp 26.10.0
+      run: |
+        git clone --depth 1 --branch v26.10.0 --recurse-submodules https://github.com/AdaptiveCpp/AdaptiveCpp "$RUNNER_TEMP/acpp"
+        L=$(brew --prefix llvm@20); D=$(brew --prefix lld@20); O=$(brew --prefix libomp)
+        cmake -S "$RUNNER_TEMP/acpp" -B "$RUNNER_TEMP/build" -GNinja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+          -DCLANG_EXECUTABLE_PATH=$L/bin/clang++ -DLLVM_DIR=$L/lib/cmake/llvm \
+          -DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)" -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/install" \
+          -DWITH_OPENCL_BACKEND=OFF -DWITH_METAL_BACKEND=ON -DACPP_COMPILER_FEATURE_PROFILE=full \
+          -DACPP_LLD_PATH=$D/bin/ld64.lld -DSEQUENTIAL_LINK_LINE=$O/lib/libomp.dylib \
+          "-DOMP_LINK_LINE=-fopenmp $O/lib/libomp.dylib -L$O/lib/" \
+          "-DOMP_CXX_FLAGS=-fopenmp -D_ENABLE_EXTENDED_ALIGNED_STORAGE -I$O/include"
+        ninja -C "$RUNNER_TEMP/build" install
+    - name: Run the prediction kernel on the Apple GPU
+      run: |
+        "$RUNNER_TEMP/install/bin/acpp-info" -l
+        "$RUNNER_TEMP/install/bin/acpp" --acpp-targets=generic --acpp-pcuda -O3 -DNO_DOUBLE -x c++ gpu-test/forest.cu -o forest
+        ACPP_VISIBILITY_MASK=metal DYLD_LIBRARY_PATH="$RUNNER_TEMP/install/lib" ./forest 5000 100
