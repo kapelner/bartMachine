@@ -74,7 +74,8 @@ tool_definitions = {t["name"]: t for t in call("tools/list")["result"]["tools"]}
 names = set(tool_definitions)
 check({"fit_model", "predict", "variable_importance", "variable_selection", "convergence_diagnostics", "partial_dependence",
        "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle",
-       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "linearity_test"} <= names, "tools/list has every tool")
+       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "linearity_test",
+       "check_assumption_homoskedasticity", "check_assumption_independence"} <= names, "tools/list has every tool")
 # only R reads RDS files, whatever else the other servers get
 R_SERVER = "allow_rds" in tool_definitions["load_model"]["inputSchema"]["properties"]
 
@@ -116,18 +117,26 @@ with tempfile.TemporaryDirectory() as d:
 err, s = tool("summarize_model", model_id=fit["model_id"])
 check(not err and s["kind"] == "regression" and len(s["printed_summary"]) > 0 and s["summary"]["rmse"] == fit["training_rmse"]
       and s["inclusion"][0]["term"] == "x1", "summarize_model")
-if R_SERVER:
-    err, ht = tool("check_assumption_homoskedasticity", model_id=fit["model_id"], num_permutations=9)
-    check(not err and [t["test"] for t in ht["tests"]] == ["breusch_pagan", "white", "bart"] and all(0 < t["p_value"] <= 1 for t in ht["tests"]),
-          "check_assumption_homoskedasticity")
-else:
-    only_in_r("check_assumption_homoskedasticity", "check_assumption_homoskedasticity", model_id=fit["model_id"])
-if R_SERVER:   # groups of 6 rows given as labels, and an order
-    err, it = tool("check_assumption_independence", model_id=fit["model_id"], groups=[i // 6 for i in range(60)], order=list(range(60)))
-    check(not err and {t["structure"] for t in it["tests"]} == {"order", "groups"} and all(0 < t["p_value"] <= 1 for t in it["tests"]),
-          "check_assumption_independence")
-else:
-    only_in_r("check_assumption_independence", "check_assumption_independence", model_id=fit["model_id"], order=list(range(60)))
+err, ht = tool("check_assumption_homoskedasticity", model_id=fit["model_id"], num_permutations=9)
+check(not err and [t["test"] for t in ht["tests"]] == ["breusch_pagan", "white", "bart"] and all(0 < t["p_value"] <= 1 for t in ht["tests"]),
+      "check_assumption_homoskedasticity")
+err, ht = tool("check_assumption_homoskedasticity", model_id=fit["model_id"], tests=["white"])
+check(not err and [t["test"] for t in ht["tests"]] == ["white"], "check_assumption_homoskedasticity with one test")
+err, msg = tool("check_assumption_homoskedasticity", model_id=fit["model_id"], tests=["levene"])
+check(err and "breusch_pagan" in msg, "an unknown test is an error that names the ones there are")
+# groups of 6 rows given as labels, and an order
+err, it = tool("check_assumption_independence", model_id=fit["model_id"], groups=[i // 6 for i in range(60)], order=list(range(60)))
+check(not err and {t["structure"] for t in it["tests"]} == {"order", "groups"} and all(0 < t["p_value"] <= 1 for t in it["tests"]),
+      "check_assumption_independence")
+err, it = tool("check_assumption_independence", model_id=fit["model_id"], order="x2", groups="g", coordinates=["x1", "x2"], max_lag=3, k_neighbors=4)
+check(not err and [t["test"] for t in it["tests"]] == ["ljung_box", "durbin_watson", "bart_order", "groups", "bart_groups", "morans_i", "bart_coordinates"]
+      and it["tests"][0]["df"] == 3, "check_assumption_independence along columns of the training data")
+err, it = tool("check_assumption_independence", model_id=fit["model_id"], coordinates=[[r["x1"], r["x2"]] for r in rows], k_neighbors=4)
+check(not err and it["tests"][0]["test"] == "morans_i", "check_assumption_independence with a place per row")
+for what, wrong, says in (("no structure", {}, "order, groups or coordinates"), ("an unknown column", dict(order="nope"), "nope"), ("an order of texts", dict(order="g"), "numeric"),
+                          ("too few values", dict(groups=[1, 2]), "60"), ("too many neighbours", dict(coordinates=["x1"], k_neighbors=60), "k_neighbors")):
+    err, msg = tool("check_assumption_independence", model_id=fit["model_id"], **wrong)
+    check(err and says in msg, f"check_assumption_independence with {what} is an error that says so")
 err, ea = tool("error_assumptions", model_id=fit["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and len(ea["residual_sd_by_fitted"]) > 1, "error_assumptions")
 err, it = tool("importance_test", model_id=fit["model_id"], predictors=["x1"], num_permutations=5)
@@ -169,9 +178,8 @@ PLOTS = {
     "convergence_diagnostics": ({}, (1000, 750)),
     "partial_dependence": (dict(predictor="x1"), (800, 600)),
     "linearity_test": (dict(data=regression, response="y", predictors=["x1", "x2"], num_permutations=5), (800, 600)),
+    "check_assumption_homoskedasticity": (dict(tests=["breusch_pagan"]), (800, 600)),
 }
-if R_SERVER:
-    PLOTS["check_assumption_homoskedasticity"] = (dict(tests=["breusch_pagan"]), (800, 600))
 check({name for name, t in tool_definitions.items() if "plot" in t["inputSchema"]["properties"]} == set(PLOTS), "the tools that draw have the argument plot")
 for name, (arguments, size) in PLOTS.items():
     if name != "linearity_test":
@@ -223,11 +231,20 @@ err, cz = tool("fit_causal", data=causal_rows, response="y", treatment="z", num_
 check(not err and cz["kind"] == "causal" and len(cz["estimates"]) == 3, "fit_causal gives ATE, ATT and ATC")
 err, p = tool("predict", model_id=cz["model_id"], data=[{k: r[k] for k in ("x1", "x2")} for r in causal_rows[:4]])
 check(not err and len(p["predictions"]) == 4 and "estimate" in p["predictions"][0], "predict a causal model: effects at new rows")
-if R_SERVER:
-    err, bz = tool("fit_causal", data=causal_rows, response="y", treatment="z", method="bcf", num_trees=10, num_burn_in=50, num_samples=200)
-    check(not err and bz["method"] == "bcf", "fit_causal with method bcf")
-else:
-    only_in_r("fit_causal", "Bayesian causal forests", data=causal_rows, response="y", treatment="z", method="bcf")
+err, bz = tool("fit_causal", data=causal_rows, response="y", treatment="z", method="bcf", num_trees=10, num_burn_in=50, num_samples=200)
+check(not err and bz["kind"] == "causal" and bz["method"] == "bcf" and [e["estimand"] for e in bz["estimates"]] == ["ATE", "ATT", "ATC"], "fit_causal with method bcf")
+new_units = [{k: r[k] for k in ("x1", "x2")} for r in causal_rows[:4]]
+err, p = tool("predict", model_id=bz["model_id"], data=new_units)
+check(not err and all(q["lower"] < q["estimate"] < q["upper"] and "mu_1" in q for q in p["predictions"]), "predict a Bayesian causal forest")
+err, msg = tool("fit_causal", data=causal_rows, response="y", treatment="z", method="bcf", propensity=False)
+check(err and "propensity" in msg, "a Bayesian causal forest needs the propensity score")
+with tempfile.TemporaryDirectory() as d:
+    err, s = tool("save_model", model_id=bz["model_id"], path=os.path.join(d, "bcf.bart"))
+    err2, back = tool("load_model", path=os.path.join(d, "bcf.bart"))
+    check(not err and "kind bcf" in s["note"] and not err2 and back["kind"] == "bcf" and back["ate_lower"] < back["ate"] < back["ate_upper"], "a Bayesian causal forest through its file")
+    err, p2 = tool("predict", model_id=back["model_id"], data=new_units)  # without a column of propensity scores, which the model estimates
+    check(not err and [q["cate"] for q in p2["predictions"]] == [q["estimate"] for q in p["predictions"]] and "ate" in p2, "a loaded Bayesian causal forest predicts the same")
+    check(back["covariates"] == ["x1", "x2"], "the propensity score is no covariate of a loaded Bayesian causal forest")
 surv_rows = []
 for r in rows:
     t = 1 + int(random.expovariate(0.1 + 0.3 * r["x1"]) * 3)
@@ -277,22 +294,69 @@ for r in rows:
     log_t, log_c = 1 + r["x1"] + random.gauss(0, 0.3), random.uniform(0.5, 2.5)
     aft_rows.append({"x1": r["x1"], "x2": r["x2"], "log_time": min(log_t, log_c), "cens": log_t > log_c})
 ordinal = [{"x1": r["x1"], "x2": r["x2"], "grade": ("C", "B", "A")[min(2, int(3 * r["x1"]))]} for r in rows]
+SMALL = dict(num_trees=10, num_burn_in=50, num_samples=200)
+err, af = tool("fit_model", data=aft_rows, response="log_time", censored_column="cens", **SMALL)
+err2, p = tool("predict", model_id=af["model_id"], data=new_x, times=[1, 2, 4, 8])
+check(not err and af.get("censored") and not err2 and len(p["survival"][0]) == 4 and all(a >= b for s in p["survival"] for a, b in zip(s, s[1:])), "censored regression and survival curves")
+err, p = tool("predict", model_id=af["model_id"], data=new_x, times=[1, 2, 4], rmst_horizon=3, conf_level=0.8)
+check(not err and p["rmst_horizon"] == 3 and all(q["estimate"] <= 3 for q in p["rmst"]), "survival curves with a horizon")
+err, msg = tool("predict", model_id=fit["model_id"], data=regression[:1], times=[1, 2])
+check(err and "censored" in msg, "survival curves need a censored regression")
+upper = [dict(r, up=r["log_time"] + (0.5 if r["cens"] else 0)) for r in aft_rows]
+err, uf = tool("fit_model", data=[{k: r[k] for k in ("x1", "x2", "log_time", "up")} for r in upper], response="log_time", upper_column="up", **SMALL)
+check(not err and uf.get("censored") and uf["predictors"] == ["x1", "x2"], "interval censoring, whose column is no predictor")
+err, msg = tool("fit_model", data=upper, response="log_time", upper_column="up", censored_column="cens", **SMALL)
+check(err, "censored_column and upper_column together are an error")
+err, vf = tool("fit_model", data=regression, response="y", heteroskedastic=True, **SMALL)
+err2, p = tool("predict", model_id=vf["model_id"], data=regression[:5], intervals="prediction")
+check(not err and not err2 and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] for q in p["predictions"]), "heteroskedastic noise")
+err, ea = tool("error_assumptions", model_id=vf["model_id"])
+err2, msg = tool("check_assumption_homoskedasticity", model_id=vf["model_id"])
+check(not err and 0 <= ea["normality_pval"] <= 1 and err2 and "heteroskedastic" in msg, "which checks a model with heteroskedastic noise has")
+err, lf = tool("fit_model", data=regression, response="y", linear_covariates=["x2"], random_intercepts="g", **SMALL)
+err2, s = tool("summarize_model", model_id=lf["model_id"])
+check(not err and lf["kind"] == "regression" and not err2 and s["summary"]["num_trees"] == 10 and s["inclusion"], "a linear part and random intercepts")
+check({"x2", "g"} <= set(lf["predictors"]) and lf["num_predictors"] == len(lf["predictors"]), "the columns of the linear part and of the groups are listed")
+err, p = tool("predict", model_id=lf["model_id"], data=regression[:5], intervals="credible")
+check(not err and all(q["ci_lower"] < q["prediction"] < q["ci_upper"] for q in p["predictions"]), "predict with a linear part and random intercepts")
+err, msg = tool("predict", model_id=lf["model_id"], data=[{k: v for k, v in r.items() if k != "g"} for r in regression[:5]])
+check(err and "g" in msg, "new data without the column of the groups are an error")
+err, msg = tool("convergence_diagnostics", model_id=tool("fit_model", data=regression, response="y", linear_covariates=["x2"], num_chains=2, **SMALL)[1]["model_id"])
+check(err and "linear_covariates" in msg, "no convergence diagnostics of a model whose trees are not all of f(x)")
+err, p = tool("fit_model", data=[dict(r, g=i % 12) for i, r in enumerate(regression)], response="y", random_intercepts="g", **SMALL)
+err2, q = tool("predict", model_id=p["model_id"], data=[dict(regression[0], g=11), dict(regression[0], g=99)])
+check(not err and not err2 and len(q["predictions"]) == 2 and (R_SERVER or "99" in q["warnings"][0]),  # R's server writes its warnings to its log
+      "numbers can be the groups of random intercepts, also one that is not in the training data")
+err, msg = tool("fit_model", data=regression, response="y", linear_covariates=["x2"], tune=True)
+check(err, "tune refuses a linear part")
+err, of = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], **SMALL)
+err2, p = tool("predict", model_id=of["model_id"], data=ordinal[:3])
+err3, q = tool("predict", model_id=of["model_id"], data=ordinal[:3], type="class")
+check(not err and of["task"] == "ordinal" and of["classes"] == ["C", "B", "A"] and not err2 and list(p["predictions"][0]) == ["C", "B", "A"]
+      and not err3 and all(max(r, key=r.get) == c["prediction"] for r, c in zip(p["predictions"], q["predictions"])), "ordinal model")
+err, cl = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], ordinal_link="cloglog", **SMALL)
+check(not err and cl["task"] == "ordinal", "ordinal model with the link cloglog")
+err, msg = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B"], **SMALL)
+check(err and "A" in msg or not R_SERVER and "three" in msg, "levels that are not listed are an error")
+with tempfile.TemporaryDirectory() as d:
+    ok = True
+    for m, kind in ((af, "regression"), (vf, "regression"), (lf, "regression"), (of, "ordinal")):
+        path = os.path.join(d, m["model_id"] + ".bart")
+        e1, _ = tool("save_model", model_id=m["model_id"], path=path)
+        e2, back = tool("load_model", path=path)
+        ok = ok and not e1 and not e2 and back["kind"] == kind and back.get("censored") == m.get("censored")
+        new = regression[:3]
+        ok = ok and tool("predict", model_id=m["model_id"], data=new) == tool("predict", model_id=back["model_id"], data=new)
+    check(ok, "models with additions to the sampler through the engine's file")
 if R_SERVER:
-    err, af = tool("fit_model", data=aft_rows, response="log_time", censored_column="cens", num_trees=10, num_burn_in=50, num_samples=200)
-    err2, p = tool("predict", model_id=af["model_id"], data=new_x, times=[1, 2, 4, 8])
-    check(not err and af.get("censored") and not err2 and len(p["survival"][0]) == 4, "censored regression and survival curves")
-    err, of = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], num_trees=10, num_burn_in=50, num_samples=200)
-    err2, p = tool("predict", model_id=of["model_id"], data=ordinal[:3])
-    check(not err and of["task"] == "ordinal" and of["classes"] == ["C", "B", "A"] and not err2 and len(p["predictions"][0]) == 3,
-          "ordinal model")
     err, t = tool("importance_test", model_id=of["model_id"], predictors=["x1"], num_permutations=9)
     err2, tuned = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], num_trees=5, num_burn_in=20, num_samples=50,
                        tune=True, k_folds=2)
     check(not err and t["pval"] == 0.1 and not err2 and tuned["task"] == "ordinal", "importance test and tuning of ordinal models")
 else:
-    only_in_r("fit_model", "censored regression", data=aft_rows, response="log_time", censored_column="cens")
-    only_in_r("fit_model", "ordinal models", data=ordinal, response="grade", ordered_levels=["C", "B", "A"])
-    only_in_r("predict", "their survival curves", model_id=fit["model_id"], data=regression[:1], times=[1, 2])
+    only_in_r("fit_model", "tuning of ordinal models", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], tune=True)
+    for name in ("importance_test", "variable_importance", "variable_selection"):
+        only_in_r(name, f"{name} of ordinal models", model_id=of["model_id"])
     # the servers in Python and JavaScript check the arguments, which R's leaves to the functions of the package
     err, msg = tool("fit_model", data=regression, response="y", trees=10)
     check(err and "trees" in msg and "num_trees" in msg, "an unknown argument is an error that names the ones there are")
@@ -340,8 +404,9 @@ err, cv = tool("cross_validate", data=three, response="kind", k_folds=2, num_tre
 check(("fit_model" in cv) if err else ("misclassification_error" in cv and "rmse" not in cv), "cross_validate with three classes: errors of classes, or a refusal")
 err, one = tool("fit_model", data=[{"x1": r["x1"], "kind": r["kind"]} for r in three], response="kind", num_trees=10, num_burn_in=50, num_samples=50)
 err2, imp = tool("variable_importance", model_id=one["model_id"])
-check(not err and (imp["importance"][0]["predictor"] == "x1" if not err2 else not R_SERVER and "multiclass" in imp),
-      "variable_importance of a multiclass model with one predictor (only R has it)")
+check(not err and not err2 and imp["importance"] == [{"predictor": "x1", "inclusion_proportion": 1}], "variable_importance of a multiclass model with one predictor")
+err, it = tool("importance_test", model_id=mfit["model_id"], predictors=["x1"], num_permutations=9)
+check(not err and it["pval"] == 0.1 and it["tested"] == ["x1"] and "Brier" in it["note"], "importance_test of a multiclass model, whose error is the Brier score")
 
 if R_SERVER:  # a plot that cannot be written, here for want of the temporary folder, is a tool error; the server goes on, and leaves no files
     main_process = proc
@@ -378,10 +443,14 @@ SEEDED = [
     ("fit_hurdle", dict(data=hurdle_rows, response="spend", **size)),
     ("predict", dict(model_id="m5", data=hurdle_rows[:3])),
     ("linearity_test", dict(data=regression, response="y", num_permutations=5)),
-] + ([
     ("check_assumption_homoskedasticity", dict(model_id="m1", num_permutations=5)),
     ("check_assumption_independence", dict(model_id="m1", order=list(range(60)), groups=[i // 6 for i in range(60)])),
-] if R_SERVER else [])
+    ("fit_causal", dict(data=causal_rows, response="y", treatment="z", method="bcf", **size)),
+    ("fit_model", dict(data=ordinal, response="grade", ordered_levels=["C", "B", "A"], **size)),
+    ("fit_model", dict(data=aft_rows, response="log_time", censored_column="cens", heteroskedastic=True, **size)),
+    ("fit_model", dict(data=three, response="kind", **size)),
+    ("importance_test", dict(model_id="m9", num_permutations=5)),
+]
 
 def seeded(threads):
     """The answers of a new server with so many threads"""
