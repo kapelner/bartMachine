@@ -49,6 +49,9 @@ class Options(TypedDict, total=False):
     missing_indicators: bool | None  #: with use_missing_data, also add a column that says where each column is missing
     s_sq_y: str | None  #: the estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y
     sig_sq_est: float | None  #: that estimate itself, on the scale of y
+    #: ``"none"`` (the default), or ``"log"``: a regression of log(y), y > 0, whose predictions, intervals and errors of :func:`k_fold_cv` are on the scale of y. For
+    #: :func:`bart_machine`, :func:`bart_machine_extended`, :func:`bart_machine_cv` and :func:`k_fold_cv`; elsewhere give log(y) as the response
+    response_transform: str | None
     seed: int | None  #: of the random numbers; without it every fit differs
     cov_prior_vec: Sequence[float] | None  #: a weight per column of the data: how often it is proposed for a split
     interaction_constraints: Sequence[Sequence[int | str]] | None  #: groups of columns (names or numbers from 0) that may interact
@@ -715,7 +718,7 @@ def bart_machine(
 
     As R's ``bartMachine()``, it also makes the models whose sampler does more than the trees, of class :class:`ExtendedModel`: of an ordered pandas categorical
     with three or more categories (:func:`bart_machine_ordinal`), and with ``linear_covariates``, ``random_intercepts``, ``censored`` or ``y_upper``, or
-    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too.
+    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too, and models of log(y) with ``response_transform="log"``.
 
     :param X: the predictors: a numeric matrix, whose columns are then called x1, x2, ..., a pandas DataFrame, or a dict of columns. Columns of
         texts and categoricals are factors. NaN, None and pandas's NA are missing values, which need ``use_missing_data=True``.
@@ -740,7 +743,7 @@ def bart_machine(
             if name not in ("linear_covariates", "random_intercepts", "ordinal_link"):
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
         return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **extended, **given)
-    if extended:
+    if extended or given.get("response_transform") == "log":
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
         return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
@@ -894,7 +897,7 @@ def k_fold_cv(
 class CvFit:
     """What :func:`bart_machine_cv` gives: the model, and how its setting was chosen."""
 
-    model: Any  #: of all rows with the best setting: a :class:`BartMachine`, or a :class:`MulticlassModel` for three or more classes
+    model: Any  #: of all rows with the best setting: a :class:`BartMachine`, a :class:`MulticlassModel` for three or more classes, or an :class:`ExtendedModel` of log(y)
     #: the settings tried, in the order of their errors, the chosen one first (R's ``cv_stats``), as columns: ``k``, ``nu``, ``q``, ``num_trees``,
     #: ``oos_error``, ``percent_diff`` (from the lowest), ``alpha``, ``num_cuts`` (NaN: the values of the data), ``share`` (of the length of the chains
     #: that the error is from; only settings with 1 are chosen). Of several classes: ``k``, ``num_trees``, ``alpha``, ``brier_score``, ``log_loss``,
@@ -958,8 +961,8 @@ def bart_machine_cv(
     :param options: as in :func:`bart_machine`, but for ``num_trees``, ``k``, ``nu`` and ``q``, which are chosen here.
 
     A y of three or more classes gives a multiclass model (whose options it then takes too), with a grid of ``num_trees_cvs``, ``k_cvs`` and
-    ``alpha_cvs`` only."""
-    from ._extended import ordered_levels
+    ``alpha_cvs`` only. With ``response_transform="log"`` the model is an :class:`ExtendedModel`, and the errors are those of log(y), as in R."""
+    from ._extended import ExtendedModel, ordered_levels
     from ._multiclass import MULTICLASS_OPTIONS, MulticlassModel, _MulticlassProblem, is_multiclass
 
     if ordered_levels(y) is not None:
@@ -1004,10 +1007,15 @@ def bart_machine_cv(
             if given.pop(name, None) is not None:
                 raise TypeError(f"{name} is an option of models of three or more classes, and y has fewer")
         problem = _Problem(X, y, classification, positive_class, given)
+        of_log = given.get("response_transform") == "log"
         if verbose:
             _say(_core.cv_try_messages(problem.classes is not None, problem.options, cv))
-        core, results, said = _core.fit_cv(*problem.args, cv, _threads(num_threads), progress, problem.target_level, problem.integer_response)
-        model = BartMachine(core, problem.classes)
+        if of_log:
+            log_core, results, said = _core.fit_extended_cv(*problem.args, cv, _threads(num_threads), progress)
+            model = ExtendedModel(log_core, None, problem.names)
+        else:
+            core, results, said = _core.fit_cv(*problem.args, cv, _threads(num_threads), progress, problem.target_level, problem.integer_response)
+            model = BartMachine(core, problem.classes)
     if verbose:
         _say(said)
     return _cv_fit(model, dict(results))

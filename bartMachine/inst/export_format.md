@@ -209,7 +209,7 @@ model wrongly. Version 2 has every component of version 1 and one more, `additio
 
 | Field | Type | Content |
 |---|---|---|
-| `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes) |
+| `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes), and `response_transform` = `"log"` for a model of `log(y)` (absent otherwise; see below) |
 | `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs`, and `ordinal_link` = 1 for an ordinal model with the cloglog link (absent for the probit link) |
 | `second_trees` | list or absent | The variance forest: `num_trees`, `tree_start` and `nodes` as in "Trees" |
 
@@ -226,6 +226,9 @@ regression maps `eta` as in "Response"; an ordinal model gives the class probabi
 is `kept_sigsqs[g]`, or with `heteroskedastic` `variance_base * exp(sum of the variance trees of sample g) * (y_max - y_min)^2`, plus
 `tau^2 (y_max - y_min)^2` for a new group. Censoring changes only how the model was fit (`bart_machine_aft_survival()` reads
 `censored`).
+
+**A model of `log(y)`** (`response_transform = "log"`, 2.3.0) is written this way too, also if it has none of the additions. Everything in the file is on the scale of `log(y)`. A draw of
+`E(y | x)` is `exp(f + v / 2)`, where `f` is the draw of the regression and `v` its noise variance as above; the ends of a prediction interval are `exp()` of those of `log(y)`.
 
 **Bayesian causal forests** (`bart_machine_bcf`, 2.3.0) are version 2 with `additions` too: the model (`trees`, `samples`,
 `features`) is the mu forest, a regression whose last model-matrix column is `propensity` (a numeric training column); `additions` has

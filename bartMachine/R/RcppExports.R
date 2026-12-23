@@ -233,6 +233,18 @@ bart_mixture_intervals_cpp <- function(means, variances, conf, num_cores) {
     .Call(`_bartMachine_bart_mixture_intervals_cpp`, means, variances, conf, num_cores)
 }
 
+bart_log_response_cpp <- function(y) {
+    .Call(`_bartMachine_bart_log_response_cpp`, y)
+}
+
+bart_response_means_cpp <- function(f, variances) {
+    .Call(`_bartMachine_bart_response_means_cpp`, f, variances)
+}
+
+bart_exp_cpp <- function(x) {
+    .Call(`_bartMachine_bart_exp_cpp`, x)
+}
+
 bart_linear_part_cpp <- function(forest, augmented) {
     .Call(`_bartMachine_bart_linear_part_cpp`, forest, augmented)
 }

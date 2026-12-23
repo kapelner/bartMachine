@@ -116,6 +116,7 @@ def extended(name, y, extended_options, kind, level=None, labels=None, classific
     check(lib.bart_extended_deserialize(file, c.c_size_t(len(file)), c.byref(loaded)))
     assert bytes_of(lib.bart_extended_serialize, loaded) == file
     for m, state in ((model, "fit"), (loaded, "loaded")):
+        assert lib.bart_extended_is_log_response(m) == (kind == 36)
         assert lib.bart_extended_kind(m) == kind and lib.bart_extended_num_samples(m) == 100
         got = call(lib.bart_extended_predict, m, rows_at, f64(0.95), 1, 2)
         for key in ("mean", "lower", "upper", "draws", "prediction_lower", "prediction_upper", "sd_mean", "sd_draws", "class_probs", "class"):
@@ -152,6 +153,11 @@ def extended(name, y, extended_options, kind, level=None, labels=None, classific
         assert sum(split) > 0
         lib.bart_free(trees)
     fitted = call(lib.bart_extended_fit_results, model)
+    if kind == 36:  # on the logarithmic scale
+        assert abs(sum(fitted["in_sample_mean"]) - sum(map(math.log, y))) < 0.05 * n
+        assert not call(lib.bart_extended_fit_results, loaded)
+        lib.bart_extended_free(loaded)
+        return model
     assert len(fitted["in_sample_mean"]) == n and not call(lib.bart_extended_fit_results, loaded)
     in_sample = call(lib.bart_extended_predict, model, data, f64(0.95), 0, 2)
     # the engine standardizes the linear covariates and turns them back for the in-sample means, which rounds: then not to the last bit
@@ -163,7 +169,7 @@ def extended(name, y, extended_options, kind, level=None, labels=None, classific
 
 
 lib.bart_kind_name.restype = c.c_char_p
-assert [lib.bart_kind_name(kind).decode() for kind in range(30, 37)] == ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "unknown"]
+assert [lib.bart_kind_name(kind).decode() for kind in range(30, 38)] == ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "unknown"]
 y = of["y"]
 m = extended("mixed", y, extended_options(linear_covariates=[b"x2"], random_intercepts=b"g"), 31)
 assert [lib.bart_extended_group(m, i) for i in range(4)] == [b"a", b"b", b"c", None] and lib.bart_extended_linear_covariate(m, 0) == b"x2"
@@ -185,6 +191,38 @@ assert [lib.bart_extended_label(m, i) for i in range(3)] == labels
 lib.bart_extended_free(m)
 lib.bart_extended_free(extended("ordinal_cloglog", None, extended_options(ordinal_link=1), 32, level=level, labels=labels))
 lib.bart_extended_free(extended("heteroskedastic", y, extended_options(heteroskedastic=1, num_variance_trees=5), 33))
+
+# models of log(y) (response_transform)
+o.response_transform = 1
+lib.bart_extended_free(extended("of_log", of["time"], extended_options(), 36))
+lib.bart_extended_free(extended("of_log_mixed", of["time"], extended_options(linear_covariates=[b"x2"], random_intercepts=b"g", heteroskedastic=1, num_variance_trees=5), 36))
+want, current, times = numbers_in(folder / "of_log_cv.txt"), "of_log_cv", array(f64, of["time"])
+folds = array(i32, [1 + i % 3 for i in range(n)])
+for threads in (1, 3):
+    shares = []
+    got = call(lambda r: lib.bart_k_fold_cv(data, times, c.byref(o), None, folds, 3, 0, f64(0.5), threads, Progress(lambda share, user: shares.append(share) or 0), None, r))
+    assert shares == sorted(shares) and 0 < shares[-1] <= 1
+    for key in ("y_hat", "L1_err", "L2_err", "rmse", "PseudoRsq"):
+        same(want, "cv." + key, got[key])
+cv = CvOptions()
+lib.bart_cv_options_default(c.byref(cv), c.c_size_t(c.sizeof(cv)))
+cv.num_trees_cvs, cv.num_num_trees_cvs, cv.k_cvs, cv.num_k_cvs = c.cast(array(i32, [5, 10]), ptr), 2, c.cast(array(f64, [2, 3]), ptr), 2
+cv.nu_cvs, cv.q_cvs, cv.num_nu_q_cvs, cv.folds, cv.num_folds = c.cast(array(f64, [3]), ptr), c.cast(array(f64, [0.9]), ptr), 1, c.cast(folds, ptr), 3
+model, stats = ptr(), ptr()
+check(lib.bart_fit_extended_cv(data, times, c.byref(o), c.byref(cv), 2, None, None, c.byref(model), c.byref(stats)))
+got = results(stats)
+same(want, "tuned.stats", [v for key in ("k", "nu", "q", "num_trees", "oos_error", "alpha") for v in got[key]])
+same(want, "tuned.mean", call(lib.bart_extended_predict, model, table_of(columns, 9), f64(0.95), 0, 1)["mean"])
+assert lib.bart_extended_kind(model) == 36
+lib.bart_results_free(stats)
+lib.bart_extended_free(model)
+refused(lib.bart_fit_extended(data, array(f64, [0.0] + of["time"][1:]), None, c.byref(o), None, 1, None, None, c.byref(model)), "needs y > 0")
+refused(lib.bart_fit_extended(data, times, None, c.byref(o), c.byref(censored), 1, None, None, c.byref(model)), "does not support censored")
+refused(lib.bart_fit(data, times, c.byref(o), 1, None, None, c.byref(ptr())), "response_transform")
+o.classification = 1
+refused(lib.bart_fit_extended(data, array(f64, of["event"]), None, c.byref(o), None, 1, None, None, c.byref(model)), "for regression")
+o.classification, o.response_transform = 0, 0
+refused(lib.bart_fit_extended_cv(data, times, c.byref(o), None, 1, None, None, c.byref(model), None), "response_transform")
 
 # refusals
 model, ys = ptr(), array(f64, y)
@@ -255,4 +293,4 @@ for failure in failures:
     print(*failure, sep="\n  ")
 if failures:
     sys.exit(f"{len(failures)} of {num_compared} results and texts differ from R's")
-print(f"{num_compared} results, texts and the files of 9 models are as in R")
+print(f"{num_compared} results, texts and the files of 11 models are as in R")

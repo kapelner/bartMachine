@@ -10,12 +10,17 @@
 #   ordinal          y cut at 0.8 and 1.6 into low < mid < high, linear_covariates = "x2"
 #   ordinal_cloglog  the same response with ordinal_link = "cloglog" and no linear part
 #   heteroskedastic  y, heteroskedastic = TRUE
+#   of_log              time, response_transform = "log"
+#   of_log_mixed        the same with linear_covariates = "x2", random_intercepts = "g" and heteroskedastic = TRUE
 #   bcf, bcf_given   bart_machine_bcf(X, treatment, y); the second with propensity = 0.3 + 0.4 x1
 # extended/<name>.txt: one line per result, "<name>" and its numbers (%.17g, "nan" for NA), column-major, at the first 9 rows of the data, the tenth being a new
 # row like the first but, where g is a group, with the new group "d":
 #   mean, lower, upper, draws; prediction_lower, prediction_upper, sd_mean, sd_draws (regression); class_probs, class (ordinal; from 0)
 #   beta, random_intercepts, tau_sq (get_linear_part()); cutpoints (get_cutpoints()); aft.<what> (censored: bart_machine_aft_survival(times = c(0.5, 1, 2)))
 #   bcf: ate_draws and cate, cate_draws, lower, upper (bcf_effects() at the 9 rows), and causal.<what> (bart_machine_causal(method = "bcf"))
+#   of of_log and of_log_mixed mean, lower, upper, draws and the prediction interval are on the scale of the response, all else on that of its logarithm
+# extended/of_log_cv.txt: k_fold_cv() of the model of_log in the folds 1, 2, 3, 1, ... (cv.<what>), and bartMachineCV() with num_trees_cvs = c(5, 10), k_cvs = c(2, 3),
+#   nu_q_cvs = list(c(3, 0.9)) in the same folds: tuned.stats (cv_stats without "% diff with lowest", column-major) and tuned.mean, predict() at the 9 rows
 # extended/messages.txt: summary() or print() of every model, fitted and loaded, each after a line "== <name>.fit" or "== <name>.loaded" (the build time is masked)
 suppressMessages(library(bartMachine))
 here = local({ a = commandArgs(FALSE); f = sub("^--file=", "", a[grep("^--file=", a)]); if (length(f)) dirname(normalizePath(f)) else "." })
@@ -46,7 +51,9 @@ build = function(name, y, ...) {
 	model = bartMachine(X, y, ..., num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, verbose = FALSE)
 	new = new_rows
 	if (!is.null(model$additions$group)) new$g = factor(c(as.character(new$g[1:9]), "d"))
-	post = bartMachine:::additions_posterior(model, bartMachine:::prepare_prediction_data(model, new))
+	whole = if (name == "of_log") bartMachine:::with_additions(model) else model
+	post = bartMachine:::additions_posterior(whole, bartMachine:::prepare_prediction_data(whole, new))
+	if (startsWith(name, "of_log")) post[c("mean", "draws")] = bart_machine_get_posterior(model, new)[c("y_hat", "y_hat_posterior_samples")]
 	ends = calc_credible_intervals(model, new)
 	lines = c(line("mean", post$mean), line("lower", ends[, 1]), line("upper", ends[, 2]), line("draws", post$draws))
 	if (model$pred_type == "regression") {
@@ -80,6 +87,15 @@ build("interval", y, y_upper = y + ifelse(seq_along(y) %% 3 == 1, 0.5, 0), linea
 build("ordinal", level, linear_covariates = "x2")
 build("ordinal_cloglog", level, ordinal_link = "cloglog")
 build("heteroskedastic", y, heteroskedastic = TRUE, num_variance_trees = 5)
+build("of_log", d$time, response_transform = "log")
+build("of_log_mixed", d$time, response_transform = "log", linear_covariates = "x2", random_intercepts = "g", heteroskedastic = TRUE, num_variance_trees = 5)
+folds = rep(1:3, length.out = nrow(X))
+cv = k_fold_cv(X, d$time, folds_vec = folds, response_transform = "log", num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
+tuned = bartMachineCV(X, d$time, num_trees_cvs = c(5, 10), k_cvs = c(2, 3), nu_q_cvs = list(c(3, 0.9)), folds_vec = folds, response_transform = "log",
+	num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, verbose = FALSE)
+writeLines(c(unlist(lapply(c("y_hat", "L1_err", "L2_err", "rmse", "PseudoRsq"), function(what) line(paste0("cv.", what), cv[[what]]))),
+	line("tuned.stats", tuned$cv_stats[, colnames(tuned$cv_stats) != "% diff with lowest"]), line("tuned.mean", predict(tuned, X[1:9, ]))),
+	file.path(here, "extended", "of_log_cv.txt"), useBytes = TRUE)
 build_bcf = function(name, propensity, new_propensity) {
 	settings = list(num_trees = 10, num_effect_trees = 5, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
 	model = do.call(bart_machine_bcf, c(list(X, d$treatment, y, propensity = propensity, verbose = FALSE), settings))

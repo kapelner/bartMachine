@@ -398,6 +398,7 @@ void check_stored_kind(const StoredModel& m) {
     case ModelKind::ordinal:
     case ModelKind::heteroskedastic:
     case ModelKind::censored:
+    case ModelKind::log_response:
     case ModelKind::bcf: {
       // the AugmentedFit (bart_augment.h, store_augmented_fit): its draws fit its dimensions and the forests
       const bool bcf = m.kind == ModelKind::bcf;
@@ -423,6 +424,11 @@ void check_stored_kind(const StoredModel& m) {
                          "the additions of the model file do not fit its forests");
       if (heteroskedastic) {
         model_file_require(m.forest("variance").num_samples == num_samples, "the variance forest has other samples than the model");
+      }
+      if (m.kind == ModelKind::log_response) {
+        const auto censored = m.numbers.find("censored");
+        model_file_require(num_levels == 0 && !m.forest(main).classification && (censored == m.numbers.end() || censored->second == std::vector<double>{0}),
+                           "a model of log(y) must be a regression without censoring");
       }
       if (bcf) {
         needs("effect");
@@ -492,6 +498,7 @@ bool known_kind(std::int64_t code) {
     case ModelKind::multiclass_probit_independent:
     case ModelKind::multiclass_probit:
     case ModelKind::linear_part:
+    case ModelKind::log_response:
     case ModelKind::random_intercepts:
     case ModelKind::ordinal:
     case ModelKind::heteroskedastic:

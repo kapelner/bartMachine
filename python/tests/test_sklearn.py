@@ -51,7 +51,7 @@ def test_in_tools_of_scikit_learn(data):
     classifier = clone(BartClassifier(**SMALL)).fit(X, labels)
     assert classifier.classes_.tolist() == ["no", "yes"] and classifier.score(X, labels) > 0.85
     assert BartRegressor(**SMALL).fit(X, y).calc_prediction_intervals(X, conf_level=0.9).shape == (len(X), 2)
-    assert bartmachine.default_options().keys() - {"seed", "keep_leaf_y_avg"} == BartRegressor().get_params().keys() - {"random_state", "n_jobs"}
+    assert bartmachine.default_options().keys() - {"seed", "keep_leaf_y_avg", "response_transform"} == BartRegressor().get_params().keys() - {"random_state", "n_jobs"}
 
 
 def test_factor_orders_importances():

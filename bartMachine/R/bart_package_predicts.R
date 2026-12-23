@@ -557,11 +557,11 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
 	if (!is.null(bart_machine$additions)){ #the noise variance can depend on the row: quantiles of the mixture computed in R
 		intervals = additions_prediction_intervals(bart_machine, new_data, conf_level)
 		colnames(intervals) = c("pi_lower", "pi_upper")
-		return(if (models_log_response(bart_machine)) exp(intervals) else intervals)
+		return(if (models_log_response(bart_machine)) bart_exp_cpp(intervals) else intervals)
 	}
 	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
 	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$forest, new_data, bart_machine$fit$kept_sigsqs, as.double(conf_level),
 		if (is.null(num_draws_per_row)) 0L else as.integer(num_draws_per_row), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))
 	colnames(intervals) = c("pi_lower", "pi_upper")
-	if (models_log_response(bart_machine)) exp(intervals) else intervals #quantiles, so exp of those of log(y)
+	if (models_log_response(bart_machine)) bart_exp_cpp(intervals) else intervals #quantiles, so exp of those of log(y)
 }
