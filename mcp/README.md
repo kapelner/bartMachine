@@ -155,23 +155,5 @@ bartMachine in the image is under the MIT license; R, the R packages and the Lin
 
 ## Publishing (maintainer)
 
-- MCP registry: `server.json` describes the server and its container image (`ghcr.io/kapelner/bartmachine-mcp`). The
-  `mcp-image` workflow builds and smoke-tests the image on releases and by hand, and pushes it only when run by hand with
-  `push = true` (`gh workflow run mcp-image.yml --ref <tag> -f push=true`). The first time, make the package public in its settings
-  on GitHub. Then run `mcp-publisher login github` and `mcp-publisher publish` in this folder. Not before 2.3.0 is released
-  (ROADMAP.md, "CRAN release of 2.3.0 or later"), so that the image holds a released version.
-- Raise `version` in `server.json`, the image tag and `SERVER_VERSION` in `bartMachine/inst/mcp/bartmachine_mcp.R` together.
-- Python and JavaScript: the workflow `release-mcp` builds and tests the PyPI package, the npm package and the `.mcpb` extensions, and publishes
-  them for a tag `mcp-vX.Y.Z` (its header has the setup needed once). The PyPI package needs `bartmachine` on PyPI first; the npm package and the
-  JavaScript extension need nothing. Raise the version in `python/src/bartmachine_mcp/__init__.py`, `javascript/package.json` and both
-  `manifest.json` together.
-- Then add the packages to `packages` in `server.json`, raise its `version` (a published version of the registry cannot change) and run
-  `mcp-publisher publish` again. The registry refuses a package that is not published yet, so they are not in the file now. It checks the owner by
-  `mcp-name` in `python/README.md` and `mcpName` in `javascript/package.json`, which are there:
-
-  ```json
-  { "registryType": "pypi", "identifier": "bartmachine-mcp", "version": "0.2.0", "runtimeHint": "uvx", "transport": { "type": "stdio" } },
-  { "registryType": "npm", "identifier": "bartmachine-mcp", "version": "0.2.0", "runtimeHint": "npx", "transport": { "type": "stdio" } },
-  { "registryType": "mcpb", "identifier": "https://github.com/kapelner/bartMachine/releases/download/mcp-v0.2.0/bartmachine-javascript-0.2.0.mcpb",
-    "fileSha256": "<sha256sum of the file>", "transport": { "type": "stdio" } }
-  ```
+The steps are in `mcp_releases/`: [`mcp_r.md`](../mcp_releases/mcp_r.md) (the container image and the MCP registry, which the three servers share),
+[`mcp_python.md`](../mcp_releases/mcp_python.md) and [`mcp_javascript.md`](../mcp_releases/mcp_javascript.md).
