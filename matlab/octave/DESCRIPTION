@@ -6,6 +6,6 @@ Maintainer: Adam Kapelner
 Title: Bayesian additive regression trees (BART)
 Description: Bayesian additive regression trees for regression and classification, with the C++ engine of the R package bartMachine.
 Depends: octave (>= 6.0.0)
-License: MIT, MPL-2.0, BSL-1.0, CC0-1.0
+License: MIT, MPL-2.0, BSL-1.0, CC0-1.0, BSD-3-Clause, Apache-2.0, Bitstream-Vera
 Url: https://github.com/kapelner/bartMachine
 Categories: Machine learning, Statistics

@@ -4,7 +4,7 @@
     "type": "library",
     "keywords": ["bart", "bayesian", "machine learning", "regression", "classification", "trees", "ffi"],
     "homepage": "https://github.com/kapelner/bartMachine",
-    "license": "(MIT and MPL-2.0 and BSL-1.0 and CC0-1.0)",
+    "license": "(MIT and MPL-2.0 and BSL-1.0 and CC0-1.0 and BSD-3-Clause and Apache-2.0 and Bitstream-Vera and ZPL-2.1 and (GPL-3.0-or-later WITH GCC-exception-3.1))",
     "authors": [{"name": "Adam Kapelner", "homepage": "https://github.com/kapelner"}],
     "support": {"issues": "https://github.com/kapelner/bartMachine/issues"},
     "require": {

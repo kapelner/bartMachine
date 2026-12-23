@@ -134,7 +134,7 @@ Validation and indexing usually take under 15 minutes; until then the version is
 ### What reviewers check
 
 Nobody reviews by hand. nuget.org scans for viruses and validates the package (and the signature of the repository). What users see on the
-package's page comes from the project file, all present: the README (`PackageReadmeFile`), the license expression `MIT`, the project and
+package's page comes from the project file, all present: the README (`PackageReadmeFile`), the license file `LICENSES` (`PackageLicenseFile`: all the licenses), the project and
 repository URLs, tags. An icon (`PackageIcon`, PNG 128x128) is missing: optional.
 ([best practices](https://learn.microsoft.com/en-us/nuget/create-packages/package-authoring-best-practices))
 

@@ -16,7 +16,8 @@
     <Authors>Adam Kapelner</Authors>
     <Description>Bayesian Additive Regression Trees (BART) for regression and classification, with intervals, variable importance and missing values, by the C++ engine of bartMachine.</Description>
     <PackageTags>bart;bayesian;machine-learning;regression;classification;trees;mcmc</PackageTags>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <!-- all the licenses of what is in the package, bartMachine's MIT first. Not an expression: nuget.org takes only licenses that OSI or the FSF approved there -->
+    <PackageLicenseFile>LICENSES</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/kapelner/bartMachine</PackageProjectUrl>
     <RepositoryUrl>https://github.com/kapelner/bartMachine</RepositoryUrl>

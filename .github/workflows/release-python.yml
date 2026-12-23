@@ -3,7 +3,8 @@
 # no token): TestPyPI first, then PyPI after the approval that the `pypi` environment asks for.
 #
 #   tag python-vX.Y.Z    build, check the tag against python/pyproject.toml (and its major.minor against bartMachine/DESCRIPTION), test every
-#                        wheel against the reference models, publish to TestPyPI, then to PyPI
+#                        wheel against the reference models, attach the source code of the GCC libraries in the Linux wheels to a GitHub release,
+#                        publish to TestPyPI, then to PyPI
 #   workflow_dispatch    build only; with "testpypi" ticked, also publish to TestPyPI (a version can be uploaded only once there too)
 #
 # Maintainer setup, once (foreign_language_releases/python.md, sections 1 and 4): the environments `testpypi` and `pypi` in the repository
@@ -27,6 +28,7 @@ on:
       - 'python/pyproject.toml'
       - 'python/CMakeLists.txt'
       - 'bindings/vendor.py'
+      - 'scripts/collect_gcc_sources.py'
   workflow_dispatch:
     inputs:
       testpypi:
@@ -170,9 +172,63 @@ jobs:
           path: wheelhouse/*.whl
           if-no-files-found: error
 
+  # The Linux wheels carry copies of GCC's runtime libraries (GPL 3 with the GCC Runtime Library Exception), so their source goes with every release: this job
+  # collects it for the versions that the wheels' SBOMs name, on rehearsals too, and nothing is published without it
+  gcc-sources:
+    name: source code of the GCC libraries in the wheels
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-wheels-linux-*
+          path: wheelhouse
+          merge-multiple: true
+      - run: python3 scripts/collect_gcc_sources.py wheelhouse gcc-sources
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gcc-sources
+          path: gcc-sources
+          if-no-files-found: error
+          compression-level: 0
+
+  github-release:
+    name: GitHub release with the GCC sources
+    needs: [sdist, gcc-sources]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/python-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.sdist.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: gcc-sources
+          path: assets
+      - name: Create the release, or complete it when the job runs again
+        run: |
+          {
+            echo "bartmachine $VERSION for Python: \`pip install bartmachine==$VERSION\`."
+            echo
+            echo "The files here are the source code of the GCC runtime libraries (libgomp, libstdc++, libgcc_s) that the Linux wheels of this version carry"
+            echo "in \`bartmachine.libs\`. They are under the GNU GPL 3 with the GCC Runtime Library Exception 3.1; the texts are in \`LICENSES_WHEELS\` in"
+            echo "every wheel. Nobody needs them to use bartmachine."
+          } > "$RUNNER_TEMP/notes.md"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag --latest=false --title "bartmachine $VERSION for Python" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
   testpypi:
     name: publish to TestPyPI
-    needs: [sdist, wheels]
+    needs: [sdist, wheels, gcc-sources]
     if: startsWith(github.ref, 'refs/tags/python-v') || inputs.testpypi
     runs-on: ubuntu-latest
     environment:
@@ -193,7 +249,7 @@ jobs:
 
   pypi:
     name: publish to PyPI
-    needs: [sdist, testpypi]
+    needs: [sdist, testpypi, github-release]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/python-v')
     runs-on: ubuntu-latest
     environment:

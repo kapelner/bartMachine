@@ -83,6 +83,21 @@ jobs:
             local::., any::randomForest, any::ranger, any::jsonlite, any::foreign
           dependencies: '"hard"'
 
+      # the data sets that the repository does not hold: datasets/download_data.R. All six at once, so that every job can share the cache
+      - uses: actions/cache@v5
+        with:
+          path: |
+            datasets/r_ankara.csv
+            datasets/r_baseballsalary.csv
+            datasets/r_boston.csv
+            datasets/r_compactiv.csv
+            datasets/r_ozone.csv
+            datasets/r_pole.csv
+          key: datasets-${{ hashFiles('datasets/download_data.R') }}
+
+      - name: Download the data sets
+        run: Rscript datasets/download_data.R
+
       - name: Run ${{ matrix.component }} (${{ matrix.part.name }}, burn-in ${{ matrix.burn_in }}, dispersed ${{ matrix.dispersed }})
         run: |
           bash calibration/defaults_study.sh \

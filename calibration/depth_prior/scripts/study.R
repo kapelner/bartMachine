@@ -137,6 +137,7 @@ if (task$kind == "sim") {
   seed <- 700000L + 1000L * match(task$what, c(REAL_REG, REAL_CLS)) + task$rep
   set.seed(seed)
   if (task$what %in% REAL_REG) {
+    source(file.path(W, "datasets", "download_data.R"), local = TRUE); ensure_datasets(task$what, file.path(W, "datasets"))
     d <- read.csv(file.path(W, "datasets", paste0(task$what, ".csv")), check.names = TRUE)
     d <- d[complete.cases(d), ]
     d[] <- lapply(d, function(col) if (is.character(col)) factor(col) else col)

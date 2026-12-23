@@ -39,6 +39,7 @@ LICENSE_HASHES = {
     "LLVM's exceptions to the Apache License 2.0": "da3d4038196f6143",
     "LLVM's libc++, libc++abi, libunwind and compiler-rt: their older licenses": "1c485e746602dcc5",
     "MinGW-w64 runtime": "9d0b36786e6181ce",
+    "GCC Runtime Library Exception 3.1": "5303f8f10d5f395d",
     "winpthreads": "90259f31ea04b2f9",
     "pybind11: BSD 3-clause": "2afba0ce475b7faa",
     "node-addon-api: MIT": "3ebe8ad61b8f5557",
