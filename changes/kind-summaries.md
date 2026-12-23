@@ -2,10 +2,10 @@
 
 ## FINISHED: 2.5.0: GPU backend and other languages / Bindings for the major languages
 - [x] **Printed summaries of the other model kinds in every language**: R's `print()` of causal, survival, competing risks, recurrent events
-      and hurdle models (`bart_wrapper_summary_text()`) as `summary_text` in the language's casing (`summary` already gave the numbers), and R's
+      and hurdle models (`bart_wrapper_summary_text()`) as `summary` (the numbers are `summary_values`), and R's
       `summary()` of a multiclass model (`bart_multiclass_summary()`) as `summary`; Erlang's `summary/1` and `print/1` take every kind.
-      `print` / `puts` / `disp` / the Julia REPL show it, and Stata after a fit, `bartmachine_use` and the replay of three or more classes (Stata
-      has no recurrent-event models). Evidence: each package's tests compare the text of the fitted and the loaded model with
+      `print` / `puts` / `disp` / the Julia REPL show it, and Stata after a fit, `bart_machine_load` and the replay of three or more classes.
+      Evidence: each package's tests compare the text of the fitted and the loaded model with
       `bindings/reference/{wrappers,multiclass}/summary_*.txt`, whole, only the build time of a fitted multiclass model masked;
       `scripts/dev/run test-lang` for each language, and also WebAssembly, MATLAB R2026b (59 tests) and real Stata (`stata_wrappers.do`).
 

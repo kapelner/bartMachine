@@ -221,7 +221,7 @@ def test_the_main_help_file_documents_everything():
     for path in ADOS:
         if path.stem != "bartmachine_p":
             assert f"{{helpb {path.stem}}}" in overview, path.stem
-    assert "{cmd:bart_machine}" in overview.split("{title:Title}")[1].split("{title:")[1]  # the first section says what the command is called
+    assert "{cmd:bart_machine}" in overview.split("{title:Title}")[1].split("{title:")[0]  # the first section says what the command is called
     for title in ("Syntax", "Description", "Options", "Examples", "Stored results"):
         assert f"{{title:{title}" in text, title
     for title in ("Description", "Postestimation", "Examples", "Methods", "References", "How to cite"):

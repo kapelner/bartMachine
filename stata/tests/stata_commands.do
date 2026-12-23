@@ -59,11 +59,17 @@ get_var_counts_over_chain using draws_splits, replace
 get_var_counts_over_chain using draws_trees, type(trees) replace
 
 * ---- the graphs, each exported to a file
-plot_convergence_diagnostics, name(g_convergence)
-plot_y_vs_yhat, name(g_yvsyhat)
-pd_plot weight, values(2000 3000 4000) name(g_pd)
-assert rowsof(r(pd)) == 3
 foreach kind in convergence yvsyhat pd {
+    if "`kind'" == "convergence" {
+        plot_convergence_diagnostics, name(g_convergence)
+    }
+    else if "`kind'" == "yvsyhat" {
+        plot_y_vs_yhat, name(g_yvsyhat)
+    }
+    else {
+        pd_plot weight, values(2000 3000 4000) name(g_pd)
+        assert rowsof(r(pd)) == 3
+    }
     graph export "graph_`kind'.png", name(g_`kind') replace width(600)
     confirm file "graph_`kind'.png"
 }

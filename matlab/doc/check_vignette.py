@@ -241,7 +241,7 @@ def rebuild_page():
             print("rebuilt the published page with MATLAB, html/Vignette.html")
             return
         print("MATLAB could not publish the vignette: trying Octave")
-    result = subprocess.run(["octave", "--no-gui", "--quiet", "--eval", publish], cwd=HERE, env=env)
+    result = subprocess.run(["octave", "--norc", "--no-gui", "--quiet", "--eval", publish], cwd=HERE, env=env)
     print("rebuilt the published page with Octave (no figures), html/Vignette.html" if result.returncode == 0
           else "could not rebuild the published page (publish failed)")
 
@@ -256,7 +256,7 @@ def main():
         # does not (the setting does nothing without MKL)
         env = dict(os.environ, BARTMACHINE_VIGNETTE_NUMBERS=str(NUMBERS), MKL_THREADING_LAYER=os.environ.get("MKL_THREADING_LAYER", "GNU"))
         script = "set(0, 'DefaultFigureVisible', 'off'); addpath(fileparts(pwd)); run('Vignette.m');"
-        subprocess.run(["octave", "--no-gui", "--quiet", "--eval", script], check=True, env=env, cwd=HERE)
+        subprocess.run(["octave", "--norc", "--no-gui", "--quiet", "--eval", script], check=True, env=env, cwd=HERE)
         rebuild_page()
     numbers = json.loads(numbers_file.read_text())
     # MATLAB's jsonencode: keys L590, scalars not in lists

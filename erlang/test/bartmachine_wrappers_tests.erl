@@ -186,7 +186,8 @@ versions_test_() ->
              ?assertEqual(Name, atom_to_list(bartmachine:kind(Any)))
          end || Name <- ["regression", "classification"]],
         {ok, Reg} = file:read_file(file(["regression", "model.bart"])),
-        ?assertMatch({error, _}, bartmachine:from_binary(bytes(hurdle))),
+        ?assertMatch({error, _}, bartmachine:from_binary(<<"something else">>)),
+        ?assertMatch({error, _}, bartmachine:from_binary(not_a_binary)),
         ?assertMatch({error, _}, bartmachine:kind_of(<<"something else">>)),
         ?assertMatch({ok, _}, bartmachine:from_binary(Reg))
     end}.

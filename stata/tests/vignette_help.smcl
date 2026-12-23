@@ -104,7 +104,6 @@ were set.{p_end}
 The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.{p_end}
 
 
-
 {pstd}
 The data of R's vignette are in the repository as CSV files ({cmd:bindings/vignette/data}, written by {cmd:export_data.R} with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has.
@@ -335,12 +334,6 @@ The 95% credible intervals contain the true f(x) for 97.33% of the new observati
 of the Friedman function, 95% credible intervals from one chain contained the true f(x) only 89% of the time for n = 250 and 85% for n = 1,000; with
 four chains and the same number of draws, 97% for both. In R a model has one chain per core unless {cmd:num_chains} is set; in this package one per
 thread. Set {cmd:num_chains(4)} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.{p_end}
-
-{title:Understanding a model}
-
-{pstd}
-This section explores the model of the automobile data built above: which predictors it uses, tests of hypotheses about them, and how its predictions
-depend on them.{p_end}
 
 {title:Understanding a model}
 
@@ -696,11 +689,6 @@ table:{p_end}
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause ({cmd:overlap_rule(sd)} or {cmd:overlap_rule(chisq)}), and are
 left out of the averages with {cmd:exclude_flagged}.{p_end}
-
-{pstd}
-{bf:Bayesian causal forests.} R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
-part and another for the effect of the treatment, in one Gibbs sampler (R's {cmd:bart_machine_bcf}, and {cmd:bart_machine_causal(method = "bcf")}). The
-package does not wrap it yet, so it is left out.{p_end}
 
 {pstd}
 {bf:Bayesian causal forests.} R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic

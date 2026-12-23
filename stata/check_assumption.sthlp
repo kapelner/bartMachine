@@ -42,7 +42,7 @@ report what fails, and what works, at
 {synopt:{opt k_neighbors(#)}}the nearest neighbours of an observation, for Moran's I; default 8{p_end}
 {synopt:{opt num_permutations(#)}}of the Durbin-Watson, the group and Moran's I tests; default 199{p_end}
 {synopt:{opt bart_permutations(#)}}the permuted fits of each of the tests with BART; default 39{p_end}
-{syntab:homoskedasticity and normality}
+{syntab:error_normality and homoskedasticity}
 {synopt:{opt noplot}}no plot of the residuals{p_end}
 {synopt:{opt name(name)}}name of the graph; default {cmd:bartmachine}{p_end}
 {syntab:all}
@@ -73,7 +73,7 @@ option {opt heteroskedastic} of {helpb bart_machine} models the variance. It dra
 {cmd:bart_groups}; for {opt coordinates()} {cmd:morans_i} and {cmd:bart_coordinates}. If groups differ, refit with {opt random_intercepts()}.
 
 {pstd}
-{cmd:normality} gives the tests of R's {cmd:check_assumption_error_normality()}: Shapiro and Wilk's ({cmd:shapiro_wilk}) and the t-test of a mean of zero
+{cmd:error_normality} gives the tests of R's {cmd:check_assumption_error_normality()}: Shapiro and Wilk's ({cmd:shapiro_wilk}) and the t-test of a mean of zero
 ({cmd:t_test_mean_zero}). It draws the normal QQ plot of the residuals. This test alone also takes the regressions with more than trees ({opt linear_covariates()}, {opt heteroskedastic}, ...).
 
 

@@ -2244,7 +2244,8 @@ bart_machine_extended(X, Y, Opts) ->
                               [{num_variance_trees, int(num_variance_trees, V)} || #{num_variance_trees := V} <- [Opts]] ++
                               [{prob_rule, number(prob_rule_class, V)} || #{prob_rule_class := V} <- [Opts]]),
         Extended = lists:foldl(fun maps:merge/2, parts_of(Opts), [Upper, Labels, More]),
-        extended_model(extended, {Columns, N}, YBin, Options, Extended, Opts)
+        Integers = Classes =:= undefined andalso lists:all(fun is_integer/1, Y),  % of which R warns
+        extended_model({extended, Integers}, {Columns, N}, YBin, Options, Extended, Opts)
     end).
 
 -doc """
@@ -2265,7 +2266,7 @@ bart_machine_ordinal(X, Y, Levels, Opts) ->
         length(lists:usort(Texts)) =:= length(Texts) orelse invalid("the levels must be different"),
         Codes = [case index_of(V, Texts) of undefined -> invalid(["\"", V, "\" is not one of the levels"]); I -> I end || V <- [text(V) || V <- Y]],
         Extended = (parts_of(Opts))#{labels => Texts, ordinal_link => choice(ordinal_link, maps:get(ordinal_link, Opts, probit), [probit, cloglog])},
-        extended_model(ordinal, {Columns, N}, int32s(levels, Codes), engine_options(Opts, Names, false, []), Extended, Opts)
+        extended_model({ordinal, false}, {Columns, N}, int32s(levels, Codes), engine_options(Opts, Names, false, []), Extended, Opts)
     end).
 
 parts_of(Opts) ->
@@ -2278,10 +2279,10 @@ parts_of(Opts) ->
         Name -> Linear#{random_intercepts => text(Name)}
     end.
 
-extended_model(What, {Columns, N}, Y, Options, Extended, Opts) ->
+extended_model({What, Integers}, {Columns, N}, Y, Options, Extended, Opts) ->
     verbose(Opts) andalso begin
         Target = case Extended of #{labels := [T, _]} when What =:= extended -> T; _ -> <<>> end,
-        message(bartmachine_nif:fit_extended({fit_messages, What, Target, false}, Columns, N, Y, Options, Extended, undefined, caller_flag(), undefined))
+        message(bartmachine_nif:fit_extended({fit_messages, What, Target, Integers}, Columns, N, Y, Options, Extended, undefined, caller_flag(), undefined))
     end,
     case bartmachine_nif:fit_extended(What, Columns, N, Y, Options, Extended, progress(Opts), caller_flag(), user_flag(Opts)) of
         {ok, Ref} -> {ok, {bartmachine_extended, Ref, maps:get(num_threads, Options)}};

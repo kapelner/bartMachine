@@ -186,7 +186,8 @@ class Interpreter:
     def call(self, command, **macros):
         s = state()
         s.locals = {"bm_" + k: str(v) for k, v in macros.items()}
-        for j, name in enumerate(("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_results", "m_counts", "m_tests")):
+        for j, name in enumerate(("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_results", "m_counts", "m_tests",
+                                   "m_errors", "m_confusion")):
             s.locals.setdefault("bm_" + name, f"__00000{j}")
         s.displayed, s.errors = [], []
         host.run(command)
@@ -876,9 +877,9 @@ def record_all(interp, block, numbers, data=None):
     elif block in ("771", "2754"):
         best = dict(re.findall(r"(\w+)\(([^)]*)\)", interp.locals["best"]))
         if block == "771":
-            check(block, k=float(best["k"]), nu=float(best["nu"]), q=float(best["q"]), num_trees=float(best["trees"]))
+            check(block, k=float(best["k"]), nu=float(best["nu"]), q=float(best["q"]), num_trees=float(best["num_trees"]))
         else:
-            check(block, k=float(best["k"]), num_trees=float(best["trees"]))
+            check(block, k=float(best["k"]), num_trees=float(best["num_trees"]))
             cv = interp.cv_classification
             order = sorted(range(len(cv["values"])), key=lambda j: cv["values"][j][-1])
             check(2844, table=[[cv["values"][j][0], cv["values"][j][1], cv["values"][j][2]] for j in order])

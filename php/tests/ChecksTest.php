@@ -10,6 +10,7 @@ use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\BcfModel;
 use Kapelner\BartMachine\CountType;
 use Kapelner\BartMachine\ExtendedModel;
+use Kapelner\BartMachine\ExtendedOptions;
 use Kapelner\BartMachine\FeatureUse;
 use Kapelner\BartMachine\InterruptedException;
 use Kapelner\BartMachine\Intervals;
@@ -278,6 +279,14 @@ final class ChecksTest extends TestCase
             self::assertSame([], $warnings);
             self::assertSame(['', []], StudiesTest::printed(static fn () => ExtendedTest::fit($name, 2)));
         }
+        // the options that have a message, and a response of integers
+        $options = new Options(numTrees: 7, numBurnIn: 5, numSamples: 10, numChains: 2, seed: 7, dispersedStarts: true, thin: 2, numCuts: 20, sigSqEst: 2.0,
+            useMissingData: true, missingIndicators: true);
+        $y = array_map(static fn (float $v): int => (int) round(10 * $v), ExtendedTest::numbers('y'));
+        [$text, $warnings] = StudiesTest::printed(static fn () => Bart::bartMachineExtended(ExtendedTest::everyRow(), $y, $options,
+            new ExtendedOptions(randomIntercepts: 'g'), 2, verbose: true));
+        self::assertSame($texts['mixed_options'], explode("\n", rtrim($text, "\n")));
+        self::assertSame([], $warnings);
     }
 
     public function testMulticlassSummariesAreRs(): void

@@ -212,7 +212,7 @@ octave_() {  # the Octave package (pkg install) from the MATLAB sources: matlab/
             "pkg install $T/octave/out/bartmachine-$version.tar.gz" "pkg load bartmachine" \
             "addpath('$w/tests')" "exit(runTests() != 0)" > "$w/try.m"
         (cd "$w" && BARTMACHINE_REFERENCE="$REPO/bindings/reference" MKL_THREADING_LAYER=${MKL_THREADING_LAYER:-GNU} \
-            "$SLOT" octave-cli --no-gui --quiet try.m)
+            "$SLOT" octave-cli --norc --no-gui --quiet try.m)
         rm -rf "$w"
     fi
 }

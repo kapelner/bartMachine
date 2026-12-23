@@ -144,7 +144,7 @@ def test_three_classes_give_the_bytes_of_the_reference(stata, method, tmp_path):
     if note:
         name, _, value = note.partition(" ")
         numbers = " ".join(str(int(codes[label.strip()])) for label in value.split(","))
-        options += f" {name.replace('_', '')}({numbers})"
+        options += f" {name}({numbers})"
     result = stata.ok("fit", depvar="y", indepvars="x1 x2 g", factorvars="g", options=options)
     assert result.macros["num_classes"] == "3" and result.macros["method"] == method and result.macros["classes"] == "hi lo mid"
     mask = lambda text: re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)  # noqa: E731

@@ -10,6 +10,13 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**The names round (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
+(branch `lang-parity`), `scripts/dev/run test-lang java`: `mvn test` with OpenJDK 25: all tests passed. New, in `ChecksTest` and beside the tests they extend: `bartPredictForTestData`
+(the errors of `summary()` in `bindings/reference/checks` to 1e-9, those of the multiclass reference), `bartMachineGetSdPosterior` (every draw of `heteroskedastic.txt`
+with `==`), `pdPlot` and `plotConvergenceDiagnostics` with their figures, the homoskedasticity plot (it shows the residuals that were tested, in-sample and out-of-fold), and that no
+function has its earlier name. The 16 blocks of `skills/bartmachine/references/recipes_java.md` ran. The guide's blocks ran, and its outputs are what they printed. The vignette was not
+run: it is generated from `bindings/vignette`, which still has the earlier names.
+
 **The parity round, second part (2026-12-22).** Against the engine and the C interface of the working tree of that day (branch `lang-parity`),
 `scripts/dev/test_lang.sh java`: `mvn test` with OpenJDK 25: all tests passed. New since the first part: `ExtendedTest`, every number of `bindings/reference/extended`
 with `==` and its files byte for byte (linear part, random intercepts, censored, interval, ordinal with both links, heteroskedastic, causal forests with

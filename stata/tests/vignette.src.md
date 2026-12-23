@@ -294,8 +294,8 @@ sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record t
 second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983).
 
 ```stata
-quietly bart_machine log_price `predictors', seed(1) num_chains(4) threads(`threads') name(linearity) nolog
-linearity_test, nolog
+estimates restore default
+linearity_test, threads(`threads') nolog
 estimates restore cv
 ```
 <!-- R: 1676 -->

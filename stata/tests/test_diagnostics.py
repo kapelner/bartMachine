@@ -63,15 +63,15 @@ def test_convergence_needs_the_observations_of_the_fit(stata):
 
 def test_nodes_and_weights_are_rs(stata, ref):
     expected = values_file(REFERENCE / "nodes" / f"{ref.kind}.txt")
-    fit(stata, ref, "keepleafyavg")
+    fit(stata, ref, "keep_leaf_y_avg")
     for sample in (1, 40):
-        result = stata.ok("nodes", model="bartmachine", options=f"sample({sample})")
+        result = stata.ok("nodes", model="bartmachine", options=f"g({sample})")
         values, _, cols = stata.matrix("m_nodes")
         assert cols == [name.split(".", 1)[1] for name in expected if name.startswith(f"nodes_{sample}.")]
         for j, name in enumerate(cols):
             assert same(column_of(values, j), expected[f"nodes_{sample}.{name}"]), name
         assert result.macros["with_data"] == "1"
-    assert stata.call("nodes", model="bartmachine", options="sample(0)").rc == 198
+    assert stata.call("nodes", model="bartmachine", options="g(0)").rc == 198
     # the projection weights at the first 9 observations, of the estimation sample
     n = len(ref.columns["y"])
     columns = {**ref.columns, "es": [1.0] * n}

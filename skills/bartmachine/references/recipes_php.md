@@ -59,7 +59,7 @@ $multi = Bart::bartMachineMulticlass($train, $level, $options->with(numTrees: 20
 $check(abs(array_sum($multi->predict($test)->row(0)) - 1) < 1e-9);
 $check($multi->pdPlot($train, 'x1', [0.1, 0.5, 0.9])->averages['low']->rows === 3);   // its figure has a panel per class
 $check(count($multi->investigateVarImportance()->mean) === count($multi->featureNames));     // the average share over the forests
-$check(Bart::covImportanceTest($train, $level, $options, ['x1'], 4, numThreads: 2)->pValue > 0);
+$check(Bart::covImportanceTest($train, Response::classes($level), $options, ['x1'], 4, numThreads: 2)->pValue > 0);
 ```
 
 ## 3. Tuning by cross-validation

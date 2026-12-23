@@ -17,7 +17,7 @@ FEATURES = ["a", "b", "g_u", "g_v", "g_w"]
 def test_options_are_split_and_converted(stata, tmp_path):
     """The options reach the engine under its names: they are in the file beside the model"""
     stata.set_data(small_data())
-    text = ("TREES(10) num_burn_in(5) num_samples(10) num_chains(1) seed(3) use_missing_data nosparse mh_prob_steps(1 2 3), k( 2.5 ) threads(1) s_sq_y(var) "
+    text = ("NUM_TREES(10) num_burn_in(5) num_samples(10) num_chains(1) seed(3) use_missing_data nosparse mh_prob_steps(1 2 3), k( 2.5 ) threads(1) s_sq_y(var) "
             'interaction_constraints(a b, g) cov_prior_vec(1/3) sig_sq_est(1e-2) name("m1") nolog')
     stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=text)
     stata.ok("save", model="m1", file=str(tmp_path / "m"), options="")
@@ -36,7 +36,7 @@ def test_options_are_split_and_converted(stata, tmp_path):
 @pytest.mark.parametrize(
     "text, message",
     [
-        ("trees(10)", "option num_trees() not allowed"),
+        ("trees(10)", "option trees() not allowed"),
         ("num_trees(ten)", "takes an integer"),
         ("num_trees(2.5)", "takes an integer"),
         ("num_trees", "needs a value"),
@@ -385,7 +385,7 @@ def test_cross_validation(regression):
 
     result = regression.ok("cv", model="bartmachine", options=f"k_cvs(1 3) num_trees_cvs(5 10) k_folds(3) generate(oof) {REFIT}")
     values, rows, cols = regression.matrix("m_cv")
-    assert cols == ["k", "trees", "rmse"] and rows == ["point1", "point2", "point3", "point4"]
+    assert cols == ["k", "num_trees", "rmse"] and rows == ["point1", "point2", "point3", "point4"]
     assert [v[:2] for v in values] == [[1, 5], [1, 10], [3, 5], [3, 10]]
     import bartmachine
 
@@ -485,7 +485,7 @@ def test_cross_validation_with_pairs_of_nu_and_q(regression):
 
     result = regression.ok("cv", model="bartmachine", options=f"k_cvs(1 3) nu_q_cvs(3 0.9 10 0.75) num_trees_cvs(5 10) k_folds(3) {REFIT}")
     values, rows, cols = regression.matrix("m_cv")
-    assert cols == ["k", "nu", "q", "trees", "rmse"] and len(rows) == 8
+    assert cols == ["k", "nu", "q", "num_trees", "rmse"] and len(rows) == 8
     assert [v[:4] for v in values] == [[k, nu, q, m] for k in (1, 3) for nu, q in ((3, 0.9), (10, 0.75)) for m in (5, 10)]
     assert result.macros["best_options"].startswith("k(") and " nu(" in result.macros["best_options"] and " q(" in result.macros["best_options"]
     # the same out-of-fold errors as the Python package with these points
@@ -527,8 +527,8 @@ def test_rmse_by_number_of_trees(regression):
     assert (result.macros["treecounts"], result.macros["insample"]) == ("5 10", "0")
     result = regression.ok("rmse", model="bartmachine", options=f"num_trees(5) num_replicates(2) in_sample {REFIT}")
     assert result.macros["insample"] == "1"
-    result = regression.call("rmse", model="bartmachine", options=f"num_trees(5) {REFIT}")
-    assert result.rc == 198 and "num_trees()" in result.error
+    result = regression.call("rmse", model="bartmachine", options=f"trees(5) {REFIT}")
+    assert result.rc == 198 and "option trees() not allowed" in result.error
     regression.ok("fit", depvar="c", indepvars="a b g", factorvars="g", options="classification name(cls) " + SMALL)
     assert regression.call("rmse", model="cls", options=REFIT).rc == 198
 

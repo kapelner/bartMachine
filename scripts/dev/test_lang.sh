@@ -94,9 +94,10 @@ matlab_() {
     recipes "$w" matlab m matlab sh -c 'matlab -batch "run(\"$0\")"'
   else
     have octave || { echo "no octave"; return 77; }
-    (cd "$w/matlab" && "$slot" octave --no-gui --no-window-system --eval "make") || return 1
-    (cd "$w/matlab/tests" && "$slot" octave --no-gui --no-window-system --eval "runTests") || return 1
-    recipes "$w" matlab m matlab octave --no-gui --no-window-system
+    # --norc: ~/.octaverc may put another checkout's matlab/ on the path (savepath does), whose functions would be tested instead of these
+    (cd "$w/matlab" && "$slot" octave --norc --no-gui --no-window-system --eval "make") || return 1
+    (cd "$w/matlab/tests" && "$slot" octave --norc --no-gui --no-window-system --eval "runTests") || return 1
+    recipes "$w" matlab m matlab octave --norc --no-gui --no-window-system
   fi
 }
 java_() {

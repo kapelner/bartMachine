@@ -25,12 +25,13 @@ these sessions only for the tests, to compare numbers.
 | `example` | `bartmachine_example.do` from start to end |
 | `vignette` | `bartmachine_vignette.do` from start to end, its numbers compared with R's by `vignette_run.py --compare-dump` |
 
-All pass in the three editions of that Stata: MP, SE and BE. The vignette runs to its end in each, and all 72 compared numbers equal R's. It downloads a data
-set. `scripts/dev/run test-lang stata` runs all of them, on a machine with Stata. `check_assumption`, `bartmachine_summary` and `generate()` of `bart_machine_causal` are
+All pass in Stata MP, last run on 2026-12-23, with the commands and options under R's names. The vignette runs to its end, and all 72 compared numbers equal R's. It
+downloads a data set. `scripts/dev/run test-lang stata` runs all of them, on a machine with Stata. `check_assumption`, `bartmachine_summary` and `generate()` of `bart_machine_causal` are
 compared with `bindings/reference/checks` without Stata (`test_checks.py`); in Stata the first two run in `example` and `recipes`.
 
-They also pass (but for `vignette`, not run so) with the ado files told that they run in Stata 14.1, in StataNow 19.5: what they do differently before
-Stata 15 (no colors with opacity) and before Stata 16 (`set matsize` is raised for large results) works there. That is not a run in Stata 14.
+Before the commands got these names (2026-12-22), the tests also passed in the editions SE and BE; they have not run there since. They also passed then (but for
+`vignette`, not run so) with the ado files told that they run in Stata 14.1, in StataNow 19.5: what they do differently before
+Stata 15 (no colors with opacity) and before Stata 16 (`set matsize` is raised for large results) worked there. That is not a run in Stata 14.
 
 ## Running them in Stata for Windows
 
@@ -70,15 +71,15 @@ Python for Windows, not in WSL, because the tests call Python inside Stata, whic
 
 `python -m pytest stata/tests`: the compiled plugin against a stand-in for Stata, `tests/host.py`, which fills the table of functions that Stata gives a
 plugin (`ST_plugin` of `stplugin.h`) and plays the part of `_bartmachine_run.ado`. So the plugin that is shipped is tested, but not Stata's side:
-that is what the runs above are for. 255 tests, with those of the do-files above: the options and their errors, every command, the reference models exactly (every kind, with factors as
+that is what the runs above are for. 378 tests on 2026-12-23, with those of the do-files above: the options and their errors, every command, the reference models exactly (every kind, with factors as
 strings and as value labels, with 1 and 4 threads), every result of `bindings/reference/studies` (`test_studies.py`), the graph commands of every figure, the Break key (the flag that Stata raises ends a long fit with
 return code 1), and static checks of the ado files, help files and package files.
 
 ## Not tested
 
 - **Other Stata versions and platforms:** Stata 14 to 18 (the oldest claimed is 14.1, the first with version 3.0 of the plugin interface), Windows and
-  macOS. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS (Apple Silicon and Intel), and all tests without Stata pass
-  with them there.
+  macOS. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS (Apple Silicon and Intel); all tests without Stata passed
+  with them there before the commands got their present names, and have not run there since.
 - **Stata 14 before its update of March 2016** changes [j,i] too when a plugin stores [i,j] of a symmetric matrix (`help whatsnew14`).
   `_bartmachine_run.ado` avoids it: it never lets the plugin fill a square matrix. The fix was run in StataNow 19.5 only, which does not have the bug.
 - **macOS's Gatekeeper** with a plugin that `net install` wrote.

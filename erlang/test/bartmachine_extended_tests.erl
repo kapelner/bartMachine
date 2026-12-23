@@ -223,8 +223,7 @@ refusals_test_() ->
            {ok, Mixed} = bartmachine:from_binary(file(mixed)),
            {ok, #{linear_covariates := [<<"x2">>], random_intercepts := <<"g">>, groups := [<<"a">>, <<"b">>, <<"c">>], labels := []}} =
                bartmachine:extended_info(Mixed),
-           {error, {invalid, _}} = bartmachine:extended_info(3),
-           {error, {invalid, _}} = bartmachine:from_binary(file(mixed))
+           {error, {invalid, _}} = bartmachine:extended_info(3)
        end).
 
 %% ---- Bayesian causal forests

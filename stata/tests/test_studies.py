@@ -40,7 +40,7 @@ def by_columns(values):
 
 
 def options_of(ref, extra="", trees=False, threads=THREADS):
-    options = ref.options if trees else re.sub(r"\btrees\(\d+\) ?", "", ref.options)
+    options = ref.options if trees else re.sub(r"\bnum_trees\(\d+\) ?", "", ref.options)
     return f"{options} threads({threads}) nolog {extra}"
 
 

@@ -1,5 +1,18 @@
 # What was run
 
+## R's names, 2026-12-23
+
+After the functions and options took R's names, `scripts/dev/run test-lang erlang` (a copy of the tree of branch `lang-parity` at 34c6529 with uncommitted changes,
+Erlang/OTP, rebar3, g++ 15.2.0 with OpenMP): **all 87 tests passed**, and the 16 blocks of `skills/bartmachine/references/recipes_erlang.md` ran. New in the tests:
+
+- `predict/3`, `predict_class/3`, `bart_machine_get_posterior/3`, `calc_credible_intervals/3`, `summary_values/1` and `bart_machine_load/1` of every kind of model that has them;
+- `pd_plot/4,5` with its figure, `plot_convergence_diagnostics/1,2` (also of a model from a file, with the option `plots`), `bart_predict_for_test_data/3,4` (errors equal to
+  those of R's summary of the training rows), `bart_machine_get_sd_posterior/2` against `sd_draws`;
+- the plot of `check_assumption_homoskedasticity/3` with the residuals that were tested, in-sample and out-of-fold; what a verbose fit of `bart_machine_extended/3` prints of a
+  response of integers.
+
+Not run: the vignette, `rebar3 ex_doc`, the hex steps, the Elixir calls. The sections below name the functions as they were called on their days.
+
 ## Models with additions to the sampler, causal forests, the checks of the noise and R's summary as numbers, 2026-12-22
 
 `scripts/dev/test_lang.sh erlang` (a copy of the tree of branch `lang-parity`, Erlang/OTP 27, rebar3, g++ 15.2.0 with OpenMP): **ok**, and the program of

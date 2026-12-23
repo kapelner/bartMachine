@@ -51,11 +51,11 @@
       Swift 47 tests pass), and the vignettes print R's four summary blocks through the package, equal to R's text. Their vignette builds
       also rebuild the C# DocFX site and the Swift DocC archive (not on CI).
       Python, Ruby, JavaScript (Node and WebAssembly), MATLAB/Octave and Stata: `summary()` (Python `print(model)`, Ruby `puts model`,
-      MATLAB `disp(model)`; Stata prints it at the end of `bartmachine`, its replay and `bartmachine_use`), with the binary model's own
+      MATLAB `disp(model)`; Stata prints it at the end of `bart_machine`, its replay and `bart_machine_load`), with the binary model's own
       class labels by default; the reference tests equal R's files and the vignettes' four summary blocks equal R's text (Python 299, Ruby
       68, Node 68 and wasm 67, Octave and MATLAB R2026b 59 each, Stata 167 tests pass). Their vignette builds also rebuild Sphinx, YARD,
       typedoc and the Octave-published vignette page (not on CI).
-      Rust (`summary`, `summary_with`), Go (`Summary`, `SummaryWith`, and a one-line `String()`, which it lacked), Julia (`summary_text`;
+      Rust (`summary`, `summary_with`), Go (`Summary`, `SummaryWith`, and a one-line `String()`, which it lacked), Julia (`summary`;
       the REPL shows the summary through `show(io, MIME"text/plain", model)`) and Erlang (`summary/1,2`, `print/1`), with `num_rows`; the
       reference tests equal R's files and the vignettes' summary blocks equal R's text (Rust 39 + 28 doc tests, Go 28 + 14 examples, Julia
       856 checks, Erlang 33 of 34: `dying_caller_test` failed by time only while the slots were busy, and passes alone). Erlang's vignette

@@ -10,6 +10,14 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**R's names (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
+(branch `lang-parity` at 34c6529 with uncommitted changes), `scripts/dev/run test-lang php`: `vendor/bin/phpunit` with PHP 8.5.4: **116 tests, 7662 assertions**.
+New: `pdPlot()` with its figure, `bartPredictForTestData()` of a regression, two classes and three (errors equal to those of R's summary of the training
+rows), `plotConvergenceDiagnostics()` with its argument `$plots`, also of a loaded model, `bartMachineGetSdPosterior()` against `sd_draws`, the plot of
+`checkAssumptionHomoskedasticity()` with the residuals that were tested, in-sample and out-of-fold, and R's messages of a verbose fit with many options
+(`mixed_options`). The 16 blocks of `skills/bartmachine/references/recipes_php.md` ran. The guide and the vignette were not run again. The paragraphs below
+name the functions as they were called on their days.
+
 **The parity round, second part (2026-12-22).** Against the engine and the C interface of the working tree of that day (branch `lang-parity`),
 `scripts/dev/test_lang.sh php`: `vendor/bin/phpunit` with PHP 8.5.4: all tests passed. New since the first part: `ExtendedTest`, every number of `bindings/reference/extended`
 with `==` and its files byte for byte (linear part, random intercepts, censored, interval, ordinal with both links, heteroskedastic, causal forests with

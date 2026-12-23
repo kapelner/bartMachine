@@ -10,6 +10,13 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## Run, and passed
 
+**The names round (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
+(branch `lang-parity`), `scripts/dev/run test-lang csharp`: `dotnet test` on .NET 10: **125 passed**. New, in `ChecksTests` and beside the tests they extend: `BartPredictForTestData`
+(the errors of `summary()` in `bindings/reference/checks` to 1e-9, those of the multiclass reference), `BartMachineGetSdPosterior` (every draw of `heteroskedastic.txt`
+with `==`), `PdPlot` and `PlotConvergenceDiagnostics` with their figures, the homoskedasticity plot (it shows the residuals that were tested, in-sample and out-of-fold), and that no
+function has its earlier name. The 16 blocks of `skills/bartmachine/references/recipes_csharp.md` ran. The guide's blocks ran, and its outputs are what they printed. The vignette was not
+run: it is generated from `bindings/vignette`, which still has the earlier names.
+
 **The parity round, second part (2026-12-22).** Against the engine and the C interface of the working tree of that day (branch `lang-parity`),
 `scripts/dev/test_lang.sh csharp`: `dotnet test` on .NET 10: all tests passed. New since the first part: `ExtendedTests`, every number of `bindings/reference/extended`
 with `==` and its files byte for byte (linear part, random intercepts, censored, interval, ordinal with both links, heteroskedastic, causal forests with

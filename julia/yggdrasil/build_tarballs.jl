@@ -9,7 +9,7 @@ name = "bartmachine"
 version = v"2.3.0"
 
 sources = [
-    GitSource("https://github.com/kapelner/bartMachine.git", "08335579157dff34f5693b788e19a26a33a0b982"),
+    GitSource("https://github.com/kapelner/bartMachine.git", "4ab55c48713d932d0f9cc18e8640c1d465d2a8f8"),
     # dqrng 0.4.1, from CRAN's mirror on GitHub (CRAN moves a tarball to Archive/ at the next version, so neither of its URLs lasts). Only
     # xoshiro.h is used, which its authors dedicated to the public domain; the rest of dqrng is under the AGPL and is not copied
     GitSource("https://github.com/cran/dqrng.git", "f0c4a6e47712250375610caa3df50d3215588884"),

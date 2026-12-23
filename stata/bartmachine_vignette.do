@@ -35,10 +35,6 @@ local features_complete `e(features)'
 estimates store default
 
 * ==> 633 R's print(bart_machine): the summary of the model, line for line, from the engine; bart_machine without a varlist shows it again
-* (the factors as numbers, for the least squares of the linearity test below)
-foreach v of varlist fuel_type aspiration body_style wheel_drive engine_location engine_type fuel_system {
-    encode `v', generate(`v'_n)
-}
 estimates restore default
 bart_machine
 
@@ -82,9 +78,9 @@ list yhat_cv in 1/7
 check_assumption error_normality
 check_assumption homoskedasticity, tests(white) name(variance)
 
-* ==> 1676 R's linearity_test: a model of the residuals of least squares, and the permutation test of all its predictors
-quietly bart_machine log_price `predictors', seed(1) num_chains(4) threads(`threads') name(linearity) nolog
-linearity_test, nolog
+* ==> 1676 R's linearity_test(X, y, seed = 1): a model of the default settings of the residuals of least squares, against sign-flip null draws
+estimates restore default
+linearity_test, threads(`threads') nolog
 estimates restore cv
 
 * ==> 1085 The plots of convergence

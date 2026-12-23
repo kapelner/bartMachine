@@ -46,8 +46,12 @@
       `bindings/reference/extended/` (R's files, predictions and printed text), `cpp_tests/test_extended.py` and each package's tests of these models: the same bytes and numbers.
 - [x] **Recipes for the other languages** in `skills/bartmachine/references/recipes_<language>.md`, one file for each of the 13.
 
-**For the integrator, before merging this section**: `changes/bindings-2.3.0-kinds.md` and `changes/kind-summaries.md` still say `summary_text`, `bartmachine_use` and other names from before R's names were taken; correct them when they are merged. Then put the RESULT lines of the last `scripts/dev/run test-lang all` here. When this was written, the packages were still being changed (multiclass functions, the
-checks' names and plots) and had not all passed on their final sources; "each package's tests" above holds only once they have.
+- [x] **R's names in every language**: every function has the name of R's function in the language's case style, the same in all 13 (`calc_credible_intervals`, `calcCredibleIntervals`,
+      `CalcCredibleIntervals`), and the arguments have R's names; what cannot follow R is listed in `bindings/CONTRACT.md`, "Names" (asked by the user, 2026-12-22).
+
+Evidence for this section: `scripts/dev/run test-lang` of each of the 13 languages on 2026-12-23, on 34c6529 (this work with v2.3.0's 4ab55c4 merged in) and the few files committed after it: ok for python, julia,
+javascript (WebAssembly too), matlab (in Octave 11.1; not in MATLAB itself since the names changed), java, csharp, ruby, rust, go, php, swift, erlang and stata (in Stata MP 19.5), none skipped; `test-cpp` and `sanitize address` and `thread` ok.
+The Octave tests now start with `--norc`, since a `~/.octaverc` can put another checkout's toolbox on the path.
 
 ## ROADMAP
 In the section "The other languages: what R does that they don't yet": remove the paragraphs above the list and its items (done: the entries above) but "Stata's leftovers from the native

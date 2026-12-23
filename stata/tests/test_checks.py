@@ -269,7 +269,7 @@ def test_the_draws_of_effects_and_of_hurdle_models(stata, tmp_path):
     for command, extra in (("causal", ""), ("bcf", "num_effect_trees(5)")):
         stata.ok(command, options=f"{extra} {OPTIONS}", **given)
         model = host.model()
-        assert predicted(stata, "bartmachine", "draws", draws=True) == model.predict(X)["cate_draws"].ravel(order="F").tolist()
+        assert predicted(stata, "bartmachine", "draws", draws=True) == (model.bcf_effects(X) if command == "bcf" else model.predict(X))["cate_draws"].ravel(order="F").tolist()
         header, numbers = draws_file(stata, "bartmachine", "effects", tmp_path / f"{command}.csv")
         assert header == ["ate", "att", "atc"] and numbers[:100] == model.summary_values()["ate_draws"].ravel().tolist()
         stata.ok("summary_values", model="bartmachine", options="")
