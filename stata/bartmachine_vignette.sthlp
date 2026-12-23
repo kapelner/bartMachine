@@ -242,7 +242,7 @@ and 200 random splits of the data, which takes about an hour on ten cores. The p
 {helpb rmse_by_num_trees}; this page runs it with its defaults (up to 200 trees, 4 replicates):{p_end}
 
 {p 8 12 2}{cmd:. rmse_by_num_trees, nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph rmse}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph rmse_by_num_trees}{p_end}
 
     RMSE of each replicate (rows) by number of trees (columns)
                      trees5     trees10     trees20     trees30     trees40     trees50    trees100    trees150    trees200
@@ -660,7 +660,7 @@ depend on them.{p_end}
 {bf:Variable importance.} Which variables are most important? The {it:inclusion proportion} of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's {cmd:investigate_var_importance} averages it over 20 models (here with 20
 trees each and the other settings of the cross-validated model). {helpb investigate_var_importance} builds those models, and
-{cmd:bartmachine_graph importance} draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so the
+{cmd:bartmachine_graph investigate_var_importance} draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so the
 model is fitted again on these data (the same seed gives the same model):{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/automobile.csv", clear}{p_end}
@@ -669,7 +669,7 @@ model is fitted again on these data (the same seed gives the same model):{p_end}
 {p 8 12 2}{cmd:. drop nmiss}{p_end}
 {p 8 12 2}{cmd:. bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog}{p_end}
 {p 8 12 2}{cmd:. investigate_var_importance, num_replicates(20) num_trees(20) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph importance}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph investigate_var_importance}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      160
     Response: log_price
@@ -849,17 +849,17 @@ any relationship between xⱼ and y, build a model of the permuted data and reco
 models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is never
 zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of their
 columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of the
-null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and {cmd:bartmachine_graph permtest} shows
+null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and {cmd:bartmachine_graph cov_importance_test} shows
 the null samples and the model:{p_end}
 
 {p 8 12 2}{cmd:. cov_importance_test width, nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph cov_importance_test}{p_end}
 {p 8 12 2}{cmd:. cov_importance_test body_style, nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph cov_importance_test}{p_end}
 {p 8 12 2}{cmd:. cov_importance_test width curb_weight city_mpg length horsepower body_style engine_size highway_mpg peak_rpm wheel_base, nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph cov_importance_test}{p_end}
 {p 8 12 2}{cmd:. cov_importance_test, nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph cov_importance_test}{p_end}
 
     Permutation test of width
       pseudo R-squared of the model: 0.9818
@@ -1052,10 +1052,10 @@ proportions, and the {it:global SE} one by a threshold from the mean and standar
 predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. {helpb var_selection_by_permute} applies them, and
-{cmd:bartmachine_graph select} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:{p_end}
+{cmd:bartmachine_graph var_selection_by_permute} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:{p_end}
 
 {p 8 12 2}{cmd:. var_selection_by_permute, num_chains(1) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph select}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph var_selection_by_permute}{p_end}
 
     Variables selected (features of the model: a factor has one per level)
       local rule:      wheel_base width curb_weight horsepower city_mpg body_style_convertible engine_type_l engine_type_ohc
@@ -1217,7 +1217,7 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
 {p 8 12 2}{cmd:. bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(fr10) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store fr10}{p_end}
 {p 8 12 2}{cmd:. interaction_investigator, num_replicates(25) num_trees(20) nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph interactions, num_var_plot(10)}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph interaction_investigator, num_var_plot(10)}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
@@ -1814,7 +1814,7 @@ In the permutation tests of {it:Does a variable matter?}, the share of misclassi
 of samples, again counting the model itself, with a {it:lower or equal} error. For {cmd:age}:{p_end}
 
 {p 8 12 2}{cmd:. cov_importance_test age, nolog}{p_end}
-{p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
+{p 8 12 2}{cmd:. bartmachine_graph cov_importance_test}{p_end}
 
     Permutation test of age
       share misclassified of the model: 0.1566

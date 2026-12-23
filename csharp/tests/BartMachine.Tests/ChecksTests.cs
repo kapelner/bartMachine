@@ -77,11 +77,11 @@ public class ChecksTests
             // the plot shows the residuals that were tested, against their fitted values or the response
             foreach (AssumptionChecks checks in new[] { h, folds })
             {
-                using Figure figure = checks.Figure!, same = Plots.ResidualsVs(checks.Fitted!, checks.Residuals);
+                using Figure figure = checks.Figure!, same = Plots.CheckAssumptionHomoskedasticity(checks.Fitted!, checks.Residuals);
                 Assert.Equal(same.Json(), figure.Json());
             }
             using Figure ys = model.CheckAssumptionHomoskedasticity(r.Data, outOfFold with { Tests = ["white"], HeteroPlot = "ys" }, threads).Figure!,
-                actual = Plots.ResidualsVs(folds.Fitted!.Zip(folds.Residuals, (a, b) => a + b).ToArray(), folds.Residuals, false);
+                actual = Plots.CheckAssumptionHomoskedasticity(folds.Fitted!.Zip(folds.Residuals, (a, b) => a + b).ToArray(), folds.Residuals, false);
             Assert.Equal(actual.Json(), ys.Json());
             Same(want, "independence", model.CheckAssumptionIndependence(independence, threads));
             Assert.NotEmpty(shares.All);
@@ -127,12 +127,12 @@ public class ChecksTests
             "CrossValidate", "SelectVariables", "SelectVariablesCv", "ModelMatrix", "BuildInfo", "Load", "Save", "Probabilities", "ProbabilityDraws", "Classify",
             "CausalEffects", "EventCurves", "Recurrent", "Hurdle", "HazardRatio", "Posterior", "CredibleIntervals", "PredictionIntervals", "PartialDependence", "Sigsqs",
             "SplitCounts", "InclusionProportions", "LinearPart", "Cutpoints", "AftSurvival", "NodeTable", "SameLeaf", "ProjectionWeights", "ScaledProjectionWeights",
-            "ConvergenceDiagnostics", "Acceptance", "YVsYhat", "SummaryText", "Results", "Residuals", "CheckHomoskedasticity", "CheckIndependence", "CheckErrorNormality"];
+            "ConvergenceDiagnostics", "Acceptance", "YVsYhat", "SummaryText", "Results", "Residuals", "CheckHomoskedasticity", "CheckIndependence", "CheckErrorNormality",
+            "ResidualsQq", "ResidualsVs", "SigsqHistogram", "VariableImportance", "Interactions", "PermutationTest", "MulticlassPermutationTest", "VariableSelection"];
         Type[] models = [typeof(BartModel), typeof(MulticlassModel), typeof(ExtendedModel), typeof(WrapperModel), typeof(BcfModel)];
         Assert.Empty(models.Append(typeof(Bart)).Append(typeof(Plots)).SelectMany(t => t.GetMethods()).Select(m => m.Name).Intersect(old));
-        // BartModel.FitAsync is gone, WrapperModel.FitAsync, which starts any fit, is not; these stay as names of plots of given numbers
-        string[] others = ["FitAsync", "VariableImportance", "Interactions", "PermutationTest"];
-        Assert.Empty(new[] { typeof(Bart), typeof(BartModel), typeof(MulticlassModel) }.SelectMany(t => t.GetMethods()).Select(m => m.Name).Intersect(others));
+        // BartModel.FitAsync is gone, WrapperModel.FitAsync, which starts any fit, is not
+        Assert.DoesNotContain("FitAsync", new[] { typeof(Bart), typeof(BartModel), typeof(MulticlassModel) }.SelectMany(t => t.GetMethods()).Select(m => m.Name));
     }
 
     /// <summary>bart_predict_for_test_data() of the training data has the errors of summary().</summary>
@@ -342,7 +342,7 @@ public class ChecksTests
                     "probit" => ["hi", "mid"],
                     _ => new[] { "hi", "lo", "mid" },
                 }, importance.Forests);
-                PlotsTests.Check(Plots.VariableImportance(importance, 2), importance.FeatureNames[order[0]]);
+                PlotsTests.Check(Plots.InvestigateVarImportance(importance, 2), importance.FeatureNames[order[0]]);
             }
         }
         Refused("no feature", () => model.PdPlot(data, "x9", values));
@@ -360,7 +360,7 @@ public class ChecksTests
             SameTest("test_g", Bart.CovImportanceTest(data, response, MulticlassTests.Options, ["g"], 7, 2));
             Refused("early stop", () => Bart.CovImportanceTest(data, response, MulticlassTests.Options, ["g"], 7, 2, stopAlpha: 0.05));
         }
-        PlotsTests.Check(Plots.MulticlassPermutationTest(one, "a test of g"), "a test of g");
+        PlotsTests.Check(Plots.CovImportanceTestMulticlass(one, "a test of g"), "a test of g");
     }
 
     [Theory]

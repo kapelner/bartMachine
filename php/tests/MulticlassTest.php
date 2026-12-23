@@ -205,7 +205,7 @@ final class MulticlassTest extends TestCase
                     NodesTest::same($want, "$name.mean", array_map(static fn (int $j): float => $importance->mean[$j], $order));
                     NodesTest::same($want, "$name.by_forest", array_merge(...array_map($importance->byForest->column(...), $order)));
                     self::assertSame($forests, $importance->forests);
-                    PlotsTest::check(Plots::variableImportance($importance, 2), $importance->featureNames[$order[0]]);
+                    PlotsTest::check(Plots::investigateVarImportance($importance, 2), $importance->featureNames[$order[0]]);
                 }
             }
             self::assertNull($model->pdPlot($data, 'x1', $values, plot: false)->figure);
@@ -219,7 +219,7 @@ final class MulticlassTest extends TestCase
             StudiesTest::refused('newY has 1 values', static fn () => $model->bartPredictForTestData($data, ['hi']));
             StudiesTest::refused('new_y has levels the model was not trained on: x', static fn () => $model->bartPredictForTestData($data, array_fill(0, count($y), 'x')));
             StudiesTest::refused('no feature', static fn () => $model->pdPlot($data, 'x9', $values));
-            StudiesTest::refused('a row of averages', static fn () => Plots::multiclassPartialDependence([1.0], $pd->averages, 'x1'));
+            StudiesTest::refused('a row of averages', static fn () => Plots::pdPlotMulticlass([1.0], $pd->averages, 'x1'));
             $sameTest = static function (string $name, PermutationTest $got) use ($want): void {
                 NodesTest::same($want, "$name.fit", [$got->fit]);
                 NodesTest::same($want, "$name.permuted_fits", $got->permutedFits);
@@ -232,7 +232,7 @@ final class MulticlassTest extends TestCase
                 $sameTest("test_g_$method", Bart::covImportanceTest($data, Response::classes($y), self::$options, ['g'], 7, 2));
                 StudiesTest::refused('early stop', static fn () => Bart::covImportanceTest($data, Response::classes($y), self::$options, ['g'], 7, 2, stopAlpha: 0.05));
             }
-            PlotsTest::check(Plots::multiclassPermutationTest($one, 'a test of g'), 'a test of g');
+            PlotsTest::check(Plots::covImportanceTestMulticlass($one, 'a test of g'), 'a test of g');
         }
     }
 

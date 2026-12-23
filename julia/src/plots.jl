@@ -182,21 +182,21 @@ doubles(x) = convert(Vector{Float64}, vec(collect(x)))
 same_length(a, b) = length(a) == length(b) || throw(ArgumentError("the arguments have $(length(a)) and $(length(b)) rows"))
 
 """
-    plot_residuals_qq(residuals)
+    plot_check_assumption_error_normality(residuals)
 
 The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality. As R's `check_assumption_error_normality()`.
 """
-function plot_residuals_qq(residuals)
+function plot_check_assumption_error_normality(residuals)
     r = doubles(residuals)
     return Figure(out -> ccall(sym(:bart_plot_residuals_qq), Int32, (Ptr{Float64}, Int32, Ref{Ptr{Cvoid}}), r, length(r), out))
 end
 
 """
-    plot_residuals(x, residuals; against = :fitted)
+    plot_check_assumption_homoskedasticity(x, residuals; against = :fitted)
 
 The residuals against the fitted values, or with `against = :response` against the response. As R's `check_assumption_homoskedasticity()`.
 """
-function plot_residuals(x, residuals; against::Symbol = :fitted)
+function plot_check_assumption_homoskedasticity(x, residuals; against::Symbol = :fitted)
     against in (:fitted, :response) || throw(ArgumentError("against must be :fitted or :response"))
     x, r = doubles(x), doubles(residuals)
     same_length(x, r)
@@ -245,21 +245,21 @@ function plot_convergence_diagnostics(model::BartModel; plots = keys(CONVERGENCE
 end
 
 """
-    plot_sigsq_histogram(model; conf_level = 0.95, sigma = false)
+    plot_sigsqs_histogram(model; conf_level = 0.95, sigma = false)
 
 The histogram of the draws of sigma^2, or with `sigma = true` of sigma, with a credible interval (regression), as R's `get_sigsqs(plot_hist = TRUE)`.
 """
-plot_sigsq_histogram(model::BartModel; conf_level::Real = 0.95, sigma::Bool = false) = GC.@preserve model Figure() do out
+plot_sigsqs_histogram(model::BartModel; conf_level::Real = 0.95, sigma::Bool = false) = GC.@preserve model Figure() do out
     ccall(sym(:bart_plot_sigsq_histogram), Int32, (Ptr{Cvoid}, Float64, Int32, Ref{Ptr{Cvoid}}), handle(model), conf_level, sigma, out)
 end
 
 """
-    plot_var_importance(inclusion; num_var_plot = length(inclusion.features))
+    plot_investigate_var_importance(inclusion; num_var_plot = length(inclusion.features))
 
 The mean shares of the splits of the `num_var_plot` most used features, with error bars if there are several models. `inclusion` is the result of
 [`investigate_var_importance`](@ref) of data or of a model of three or more classes. As R's `investigate_var_importance()`.
 """
-function plot_var_importance(inclusion; num_var_plot::Integer = length(inclusion.features))
+function plot_investigate_var_importance(inclusion; num_var_plot::Integer = length(inclusion.features))
     if haskey(inclusion, :by_forest)  # of a multiclass model
         names, means = String.(inclusion.features), doubles(inclusion.mean)
         return Figure() do out
@@ -275,11 +275,11 @@ function plot_var_importance(inclusion; num_var_plot::Integer = length(inclusion
 end
 
 """
-    plot_interactions(interactions; num_var_plot = 20)
+    plot_interaction_investigator(interactions; num_var_plot = 20)
 
 The `num_var_plot` pairs of features that interact most. `interactions` is the result of [`interaction_investigator`](@ref). As R's `interaction_investigator()`.
 """
-function plot_interactions(interactions; num_var_plot::Integer = 20)
+function plot_interaction_investigator(interactions; num_var_plot::Integer = 20)
     features, mean, sd = String.(interactions.features), doubles(interactions.mean), doubles(interactions.sd)
     return Figure() do out
         ccall(sym(:bart_plot_interactions), Int32, (Ptr{Cstring}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
@@ -323,12 +323,12 @@ function plot_rmse_by_num_trees(result)
 end
 
 """
-    plot_permutation_test(test; num_rows, classification = false, title = "bartMachine omnibus test for covariate importance")
+    plot_cov_importance_test(test; num_rows, classification = false, title = "bartMachine omnibus test for covariate importance")
 
 The fits of the permuted models and that of the model itself: `test` is what [`cov_importance_test`](@ref) returned for data with `num_rows` rows. As
 the plot of R's `cov_importance_test()`. The result for three or more classes needs no `num_rows`, and its title names the columns by default.
 """
-function plot_permutation_test(test; num_rows::Union{Integer, Nothing} = nothing, classification::Bool = false, title = nothing)
+function plot_cov_importance_test(test; num_rows::Union{Integer, Nothing} = nothing, classification::Bool = false, title = nothing)
     fits = doubles(test.permuted_fits)
     if haskey(test, :multiclass)
         about = isempty(test.columns) ? "bartMachine omnibus test for covariate importance" :
@@ -348,12 +348,12 @@ function plot_permutation_test(test; num_rows::Union{Integer, Nothing} = nothing
 end
 
 """
-    plot_variable_selection(selected; num_var_plot = length(selected.features))
+    plot_var_selection_by_permute(selected; num_var_plot = length(selected.features))
 
 The local and the global procedures of a variable selection, in two panels, for the `num_var_plot` most used features: `selected` is what
 [`var_selection_by_permute`](@ref) returned. As the plot of R's `var_selection_by_permute()`.
 """
-function plot_variable_selection(selected; num_var_plot::Integer = length(selected.features))
+function plot_var_selection_by_permute(selected; num_var_plot::Integer = length(selected.features))
     features, inclusion, chosen = String.(selected.features), doubles(selected.inclusion), convert(Matrix{Int32}, selected.chosen)
     local_cutoffs, global_se_cutoffs = doubles(selected.local_cutoffs), doubles(selected.global_se_cutoffs)
     size(chosen) == (length(features), 3) && length(inclusion) == length(local_cutoffs) == length(global_se_cutoffs) == length(features) ||

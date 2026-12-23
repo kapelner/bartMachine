@@ -642,9 +642,9 @@ func vignette() {
 	for i := range y {
 		residuals[i] = y[i] - fittedCV[i]
 	}
-	figure, err := bartmachine.PlotResidualsQQ(residuals)
+	figure, err := bartmachine.PlotCheckAssumptionErrorNormality(residuals)
 	SavePNG("residuals_qq.png", figure, err, 800, 600)
-	figure, err = bartmachine.PlotResiduals(fittedCV, residuals, true)
+	figure, err = bartmachine.PlotCheckAssumptionHomoskedasticity(fittedCV, residuals, true)
 	SavePNG("residuals.png", figure, err, 800, 600)
 	endBlock()
 

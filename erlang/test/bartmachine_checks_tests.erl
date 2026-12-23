@@ -121,7 +121,7 @@ noise_test_() ->
            Folds = #{residuals => out_of_fold, k_folds => 4},
            {ok, #{fitted := OwnF, residuals := OwnE}} = UnplottedOk,
            {ok, #{fitted := FoldF, residuals := FoldE}} = bartmachine:check_assumption_homoskedasticity(Model, X, maps:merge(Quick, Folds)),
-           Plotted = fun(At, E, Against) -> {ok, F} = bartmachine:plot_residuals(At, E, Against), {ok, Json} = bartmachine:figure_json(F), Json end,
+           Plotted = fun(At, E, Against) -> {ok, F} = bartmachine:plot_check_assumption_homoskedasticity(At, E, Against), {ok, Json} = bartmachine:figure_json(F), Json end,
            ?assertEqual(Plotted(OwnF, OwnE, fitted), ByFitted),
            ?assertEqual(Plotted(FoldF, FoldE, fitted), Drawn(Folds)),
            ?assertNotEqual(ByFitted, Drawn(Folds)),
@@ -313,7 +313,7 @@ multiclass_features_test_() ->
                       same(Key(What, <<"term">>), Want, [J || {_, J, _} <- Sorted]),
                       same(Key(What, <<"mean">>), Want, [V || {V, _, _} <- Sorted]),
                       same(Key(What, <<"by_forest">>), Want, lists:append([Shares || {_, _, Shares} <- Sorted])),
-                      drawn(bartmachine:plot_var_importance(Got, #{}), <<"average over the forests">>, 1)
+                      drawn(bartmachine:plot_investigate_var_importance(Got, #{}), <<"average over the forests">>, 1)
                   end || {What, ImportanceOpts} <- [{<<"importance">>, #{}}, {<<"importance_trees">>, #{type => trees}}]],
                  {ok, #{values := Values, averages := Averages, figure := Panels}} = bartmachine:pd_plot(M, X, x1, Values, #{conf_level => 0.9}),
                  ?assertEqual([<<"hi">>, <<"lo">>, <<"mid">>], [C || {C, _} <- Averages]),
@@ -329,7 +329,7 @@ multiclass_features_test_() ->
                      bartmachine:cov_importance_test(X, Y, All#{covariates => Columns, num_permutations => 7, num_threads => Threads, progress => Self}),
                  [same(Key(What, Of), Want, Got) || {Of, Got} <- [{<<"fit">>, [Fit]}, {<<"permuted_fits">>, Fits}, {<<"p_value">>, [P]}]],
                  Title = <<"bartMachine omnibus test for covariate importance (multiclass)">>,
-                 drawn(bartmachine:plot_permutation_test(Test, #{multiclass => true, title => Title}), <<"Null Samples of Multiclass Brier Scores">>, 1)
+                 drawn(bartmachine:plot_cov_importance_test(Test, #{multiclass => true, title => Title}), <<"Null Samples of Multiclass Brier Scores">>, 1)
              end || {What, Columns} <- [{<<"test_g">>, [g]}, {<<"test_all">>, []}], Threads <- [1, 2]],
             %% bart_predict_for_test_data() at the training rows: the errors that fitting gave
             {ok, #{y_hat := YHat, p_hat := PHat} = Tested} = bartmachine:bart_predict_for_test_data(Model, X, Y),

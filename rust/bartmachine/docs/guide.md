@@ -366,7 +366,7 @@ assert_eq!(&png[1..4], b"PNG");
 assert_eq!(figure.render(800, 600, 1.0)?.len(), 800 * 600 * 4);
 
 let residuals: Vec<f64> = d.y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
-let (w, p_value) = plot::shapiro_wilk(&residuals)?;   // are the residuals normal? Also in the title of plot::residuals_qq()
+let (w, p_value) = plot::shapiro_wilk(&residuals)?;   // are the residuals normal? Also in the title of plot::check_assumption_error_normality()
 assert!(w > 0.9 && p_value > 0.0);
 let plots = model.plot_convergence_diagnostics(&[])?;    // the chains of sigma^2, the acceptance, the nodes and the depths of the trees
 assert!(plots.sigsqs.is_some());

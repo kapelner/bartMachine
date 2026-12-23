@@ -110,15 +110,15 @@ func sameLength(a, b int) error {
 	return nil
 }
 
-// PlotResidualsQQ draws the QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality.
-func PlotResidualsQQ(residuals []float64) (*Figure, error) {
+// PlotCheckAssumptionErrorNormality draws the QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality.
+func PlotCheckAssumptionErrorNormality(residuals []float64) (*Figure, error) {
 	return newFigure(func(s *session, out **C.bart_figure) error {
 		return s.check(C.bart_plot_residuals_qq(s.numbers(residuals), C.int32_t(len(residuals)), out))
 	})
 }
 
-// PlotResiduals draws the residuals against x: the fitted values (xIsFitted) or the response.
-func PlotResiduals(x, residuals []float64, xIsFitted bool) (*Figure, error) {
+// PlotCheckAssumptionHomoskedasticity draws the residuals against x: the fitted values (xIsFitted) or the response.
+func PlotCheckAssumptionHomoskedasticity(x, residuals []float64, xIsFitted bool) (*Figure, error) {
 	if err := sameLength(len(x), len(residuals)); err != nil {
 		return nil, err
 	}
@@ -205,8 +205,8 @@ func (m *Model) PlotConvergenceDiagnostics(plots ...string) (*ConvergencePlots, 
 	return out, nil
 }
 
-// PlotSigSqHistogram draws the histogram of the draws of sigma^2, or of sigma, with a credible interval (regression).
-func (m *Model) PlotSigSqHistogram(confLevel float64, sigma bool) (*Figure, error) {
+// PlotSigsqsHistogram draws the histogram of the draws of sigma^2, or of sigma, with a credible interval (regression).
+func (m *Model) PlotSigsqsHistogram(confLevel float64, sigma bool) (*Figure, error) {
 	return m.plot(func(out **C.bart_figure) C.bart_status {
 		return C.bart_plot_sigsq_histogram(m.model, C.double(confLevel), flag(sigma), out)
 	})

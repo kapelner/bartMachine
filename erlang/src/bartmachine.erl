@@ -55,9 +55,9 @@ Models are freed by the garbage collector.
 -export([linearity_test/3, permutation_stop_after/2, ols_residuals/2, dummify_data/1, dummify_data/2, bart_machine_convergence_diagnostics/2,
          bart_machine_convergence_diagnostics/3, print_convergence_diagnostics/1, leaves/2, node_prediction_training_data_indices/3,
          get_projection_weights/3, get_projection_weights/4, extract_raw_node_data/3]).
--export([plot_residuals_qq/1, plot_residuals/3, plot_y_vs_yhat/3, plot_convergence_diagnostics/1, plot_convergence_diagnostics/2,
-         plot_sigsq_histogram/2, plot_var_importance/2, plot_interactions/2, plot_rmse_by_num_trees/1, plot_permutation_test/2,
-         plot_variable_selection/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
+-export([plot_check_assumption_error_normality/1, plot_check_assumption_homoskedasticity/3, plot_y_vs_yhat/3, plot_convergence_diagnostics/1, plot_convergence_diagnostics/2,
+         plot_sigsqs_histogram/2, plot_investigate_var_importance/2, plot_interaction_investigator/2, plot_rmse_by_num_trees/1, plot_cov_importance_test/2,
+         plot_var_selection_by_permute/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
 
 -export_type([extended/0, bcf/0, multiclass/0, wrapper/0, results/0, model/0, table/0, response/0, options/0, reason/0, stop/0, figure/0, number_or_missing/0]).
 
@@ -1414,12 +1414,12 @@ rmse_by_num_trees(X, Y, Opts) ->
 %% ---- plots ----------------------------------------------------------------------------------------------------------------------------
 
 -doc "The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality.".
--spec plot_residuals_qq([number()]) -> result(figure()).
-plot_residuals_qq(Residuals) -> figure(fun() -> {residuals_qq, doubles(residuals, Residuals)} end).
+-spec plot_check_assumption_error_normality([number()]) -> result(figure()).
+plot_check_assumption_error_normality(Residuals) -> figure(fun() -> {residuals_qq, doubles(residuals, Residuals)} end).
 
 -doc "The residuals against `X`: the fitted values (`fitted`) or the response (`response`).".
--spec plot_residuals([number()], [number()], fitted | response) -> result(figure()).
-plot_residuals(X, Residuals, Against) when Against =:= fitted; Against =:= response ->
+-spec plot_check_assumption_homoskedasticity([number()], [number()], fitted | response) -> result(figure()).
+plot_check_assumption_homoskedasticity(X, Residuals, Against) when Against =:= fitted; Against =:= response ->
     figure(fun() -> {residuals_vs, doubles(x, X), doubles(residuals, Residuals), Against =:= fitted} end).
 
 -doc """
@@ -1466,29 +1466,29 @@ plot_convergence_diagnostics(Model, Opts) ->
     end).
 
 -doc "The histogram of the draws of sigma^2, or with `sigma => true` of sigma, with a credible interval of `conf_level` (0.95), for regression.".
--spec plot_sigsq_histogram(model(), options()) -> result(figure()).
-plot_sigsq_histogram(Model, Opts) ->
+-spec plot_sigsqs_histogram(model(), options()) -> result(figure()).
+plot_sigsqs_histogram(Model, Opts) ->
     figure(fun() ->
         check_keys(Opts, [conf_level, sigma]),
         {sigsq_histogram, ref(Model), number(conf_level, maps:get(conf_level, Opts, 0.95)), maps:get(sigma, Opts, false) =:= true}
     end).
 
 -doc "The mean shares of the splits of the `num_var_plot` most used features, with error bars if there are several models: of `investigate_var_importance/3`. Or the average shares over the forests of a multiclass model: of `investigate_var_importance/2`.".
--spec plot_var_importance(map(), options()) -> result(figure()).
-plot_var_importance(#{features := Features, by_forest := _, mean := Mean}, Opts) ->
+-spec plot_investigate_var_importance(map(), options()) -> result(figure()).
+plot_investigate_var_importance(#{features := Features, by_forest := _, mean := Mean}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
         {multiclass_var_importance, Features, doubles(mean, Mean), int(num_var_plot, maps:get(num_var_plot, Opts, length(Features)))}
     end);
-plot_var_importance(#{features := Features, shares := Shares, mean := Mean, sd := SD}, Opts) ->
+plot_investigate_var_importance(#{features := Features, shares := Shares, mean := Mean, sd := SD}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
         {var_importance, Features, doubles(mean, Mean), doubles(sd, SD), length(Shares), int(num_var_plot, maps:get(num_var_plot, Opts, length(Features)))}
     end).
 
 -doc "The `num_var_plot` (20) pairs of features that interact most: of `interaction_investigator/3`.".
--spec plot_interactions(map(), options()) -> result(figure()).
-plot_interactions(#{features := Features, num_replicates := Models, mean := Mean, sd := SD}, Opts) ->
+-spec plot_interaction_investigator(map(), options()) -> result(figure()).
+plot_interaction_investigator(#{features := Features, num_replicates := Models, mean := Mean, sd := SD}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
         {interactions, Features, by_columns(mean, Mean), by_columns(sd, SD), Models, int(num_var_plot, maps:get(num_var_plot, Opts, 20))}
@@ -1518,14 +1518,14 @@ plot_rmse_by_num_trees(#{tree_counts := Counts, in_sample := InSample, rmse := R
 The fits of the permuted models and that of the model itself: of `cov_importance_test/3`. Options: `num_rows` (of the data; required), `classification`
 and `title`. For a test of more than two classes `multiclass => true`, which needs no `num_rows`.
 """.
--spec plot_permutation_test(map(), options()) -> result(figure()).
-plot_permutation_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, #{multiclass := true} = Opts) ->
+-spec plot_cov_importance_test(map(), options()) -> result(figure()).
+plot_cov_importance_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, #{multiclass := true} = Opts) ->
     figure(fun() ->
         check_keys(Opts, [multiclass, num_rows, title]),
         {multiclass_permutation_test, Fit, doubles(permuted_fits, Fits), P,
          text(maps:get(title, Opts, <<"bartMachine omnibus test for covariate importance (multiclass)">>))}
     end);
-plot_permutation_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, Opts) ->
+plot_cov_importance_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_rows, classification, title, multiclass]),
         {permutation_test, Fit, doubles(permuted_fits, Fits), P, maps:get(classification, Opts, false) =:= true,
@@ -1533,8 +1533,8 @@ plot_permutation_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, Opts) 
     end).
 
 -doc "The local and the global procedures of a variable selection, in two panels, for the `num_var_plot` most used features: of `var_selection_by_permute/3`.".
--spec plot_variable_selection(map(), options()) -> result(figure()).
-plot_variable_selection(#{features := Features, inclusion := Inclusion, chosen := Chosen, local_cutoffs := Local, global_max_cutoff := Max,
+-spec plot_var_selection_by_permute(map(), options()) -> result(figure()).
+plot_var_selection_by_permute(#{features := Features, inclusion := Inclusion, chosen := Chosen, local_cutoffs := Local, global_max_cutoff := Max,
                           global_se_cutoffs := SE}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
@@ -2176,7 +2176,7 @@ investigate_var_importance(M) -> investigate_var_importance(M, #{}).
 How much the forests of a multiclass model use every feature (R's `investigate_var_importance()` of such a model, which fits no other models):
 `#{features, mean, forests, by_forest}`. `by_forest` is, for every forest, the share of every feature among the splits, or with the option
 `type => trees` among the uses by trees; `mean` their average, by which R sorts the features; `forests` the class of every forest, of the sequential
-method followed by ` vs later`. A model from a file has it too. `plot_var_importance/2` draws it. For other models see `investigate_var_importance/3`.
+method followed by ` vs later`. A model from a file has it too. `plot_investigate_var_importance/2` draws it. For other models see `investigate_var_importance/3`.
 """.
 -spec investigate_var_importance(multiclass(), options()) -> result(#{features := [binary()], mean := [float()], forests := [binary()], by_forest := [[float()]]}).
 investigate_var_importance({bartmachine_multiclass, Ref, Threads} = M, Opts) ->
@@ -2523,8 +2523,8 @@ check_assumption_homoskedasticity(Model, Training, Opts) ->
         case Made of
             {ok, #{residuals := E, fitted := F} = Checks} when Plot ->
                 {ok, Figure} = case Against of
-                    0 -> plot_residuals(F, E, fitted);
-                    1 -> plot_residuals([A + B || {A, B} <- lists:zip(F, E)], E, response)
+                    0 -> plot_check_assumption_homoskedasticity(F, E, fitted);
+                    1 -> plot_check_assumption_homoskedasticity([A + B || {A, B} <- lists:zip(F, E)], E, response)
                 end,
                 {ok, Checks#{figure => Figure}};
             _ -> Made
@@ -2590,7 +2590,7 @@ check_assumption_error_normality(Model, Opts) ->
         Plot = flag(plot, Opts, true),
         case check(Model, normality, #{}) of
             {ok, #{residuals := Residuals} = Checks} when Plot ->
-                {ok, Figure} = plot_residuals_qq(Residuals),
+                {ok, Figure} = plot_check_assumption_error_normality(Residuals),
                 {ok, Checks#{figure => Figure}};
             Made -> Made
         end

@@ -233,10 +233,10 @@ encode y, generate(class)
 bart_machine class x1 x2 g, classification multiclass_method(probit_independent) num_trees(10) num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog
 investigate_var_importance
 assert colsof(r(importance)) == 4
-bartmachine_graph importance
+bartmachine_graph investigate_var_importance
 cov_importance_test g, num_permutations(7) nolog
 python: h.scalar_equals("r(p)", "checks/multiclass.txt", "test_g_probit_independent.p_value")
 python: h.scalar_equals("r(fit)", "checks/multiclass.txt", "test_g_probit_independent.fit")
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 pd_plot x1, values(0.1 0.5 0.9)
 assert rowsof(r(pd)) == 9 & colsof(r(pd)) == 5

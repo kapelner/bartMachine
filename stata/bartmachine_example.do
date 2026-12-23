@@ -42,7 +42,7 @@ check_assumption error_normality
 * Fitted against actual values, with intervals
 plot_y_vs_yhat, intervals(prediction) name(fit)
 * The posterior of sigma^2
-bartmachine_graph sigsq
+bartmachine_graph sigsqs
 get_sigsqs using bm_sigsq, replace
 get_var_counts_over_chain using bm_splits, replace
 get_var_counts_over_chain using bm_trees, type(trees) replace
@@ -51,10 +51,10 @@ bartmachine_draws using bm_concentrations, concentrations replace
 * ---- Which predictors matter
 get_var_props_over_chain, type(trees) splitprobs
 investigate_var_importance, num_replicates(5) num_trees(20)
-bartmachine_graph importance
+bartmachine_graph investigate_var_importance
 interaction_investigator
 interaction_investigator, num_replicates(5) num_trees(20)
-bartmachine_graph interactions, num_var_plot(10)
+bartmachine_graph interaction_investigator, num_var_plot(10)
 
 * Two more models of the same data and options, and the average of the predictions of the three (R's bartMachineArr())
 bart_machine_arr 3
@@ -67,7 +67,7 @@ pd_plot weight, values(2000(500)4500) level(90)
 * A permutation test of weight and length together, and of all predictors
 cov_importance_test weight length, num_permutations(50)
 display r(p)
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test, num_permutations(50)
 
 * Is the price linear in the predictors? (R's linearity_test(), stopped early once it cannot reject)
@@ -87,7 +87,7 @@ matrix list r(leaves)
 * Variable selection by permutation (Bleich et al. 2014)
 var_selection_by_permute, num_replicates(5) num_permutations(40)
 display "`r(local)'"
-bartmachine_graph select
+bartmachine_graph var_selection_by_permute
 * Which of its three rules predicts best
 var_selection_by_permute_cv, k_folds(3) num_replicates(2) num_permutations(20)
 display "`r(best_method)': `r(important_vars)'"
@@ -98,7 +98,7 @@ matrix list r(cv)
 display "`r(best_options)'"
 matrix list r(errors)
 rmse_by_num_trees, num_trees(10 50 100) num_replicates(3)
-bartmachine_graph rmse
+bartmachine_graph rmse_by_num_trees
 * The same choice and the model with the best setting in one command, as R's bartMachineCV(); and a search between the values
 bart_machine_cv price mpg weight length turn i.foreign, k_cvs(2 3) num_trees_cvs(20 50) nu_q_cvs(3 0.9) k_folds(3) seed(1) num_chains(2) name(best)
 matrix list e(cv_stats)

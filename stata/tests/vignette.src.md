@@ -181,7 +181,7 @@ and 200 random splits of the data, which takes about an hour on ten cores. The p
 
 ```stata
 rmse_by_num_trees, nolog
-bartmachine_graph rmse
+bartmachine_graph rmse_by_num_trees
 ```
 <!-- R: 724 -->
 
@@ -437,7 +437,7 @@ depend on them.
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
 trees each and the other settings of the cross-validated model). [`investigate_var_importance`](help:investigate_var_importance) builds those models, and
-`bartmachine_graph importance` draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so the
+`bartmachine_graph investigate_var_importance` draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so the
 model is fitted again on these data (the same seed gives the same model):
 
 ```stata
@@ -447,7 +447,7 @@ drop if nmiss > 0
 drop nmiss
 bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
 investigate_var_importance, num_replicates(20) num_trees(20) nolog
-bartmachine_graph importance
+bartmachine_graph investigate_var_importance
 ```
 <!-- R: 1461 -->
 
@@ -476,18 +476,18 @@ any relationship between xⱼ and y, build a model of the permuted data and reco
 models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is never
 zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of their
 columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of the
-null samples have the settings of the model, including its number of chains. `cov_importance_test` does this, and `bartmachine_graph permtest` shows
+null samples have the settings of the model, including its number of chains. `cov_importance_test` does this, and `bartmachine_graph cov_importance_test` shows
 the null samples and the model:
 
 ```stata
 cov_importance_test width, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test body_style, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test width curb_weight city_mpg length horsepower body_style engine_size highway_mpg peak_rpm wheel_base, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 ```
 <!-- R: 1600 -->
 
@@ -587,11 +587,11 @@ proportions, and the *global SE* one by a threshold from the mean and standard d
 predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. [`var_selection_by_permute`](help:var_selection_by_permute) applies them, and
-`bartmachine_graph select` draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:
+`bartmachine_graph var_selection_by_permute` draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:
 
 ```stata
 var_selection_by_permute, num_chains(1) nolog
-bartmachine_graph select
+bartmachine_graph var_selection_by_permute
 ```
 <!-- R: 1897 -->
 
@@ -668,7 +668,7 @@ import delimited using "`data'/friedman_interactions_train.csv", clear
 bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(fr10) nolog
 estimates store fr10
 interaction_investigator, num_replicates(25) num_trees(20) nolog
-bartmachine_graph interactions, num_var_plot(10)
+bartmachine_graph interaction_investigator, num_var_plot(10)
 ```
 <!-- R: 2139 -->
 
@@ -905,7 +905,7 @@ of samples, again counting the model itself, with a *lower or equal* error. For 
 
 ```stata
 cov_importance_test age, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 ```
 <!-- R: 2974 -->
 

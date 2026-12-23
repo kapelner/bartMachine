@@ -51,7 +51,7 @@ How much the rules find depends on the data, and not always in the expected dire
 {helpb var_selection_by_permute_cv} chooses among the three rules by cross-validation.
 
 {pstd}
-The features are those of the model: a factor has one per level. {cmd:bartmachine_graph select} draws the last result.
+The features are those of the model: a factor has one per level. {cmd:bartmachine_graph var_selection_by_permute} draws the last result.
 
 {pstd}
 This takes long: ({opt num_replicates()} + {opt num_permutations()}) models are fitted.
@@ -64,7 +64,7 @@ Not run in Stata (see the note at the top).{p_end}
 
 {phang2}{cmd:. var_selection_by_permute}{p_end}
 {phang2}{cmd:. var_selection_by_permute, num_replicates(5) num_permutations(50) seed(2)}{p_end}
-{phang2}{cmd:. bartmachine_graph select}{p_end}
+{phang2}{cmd:. bartmachine_graph var_selection_by_permute}{p_end}
 
 
 {title:Stored results}
