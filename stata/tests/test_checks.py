@@ -361,7 +361,7 @@ def test_importance_the_permutation_test_and_partial_dependence_of_three_classes
         assert cols == ["mean"] + [f"class{k}" for k in forests] and rows == result.macros["features"].split()
         assert [values[j][0] for j in terms] == want[f"{key}.mean"]
         assert [v for j in terms for v in values[j][1:]] == want[f"{key}.by_forest"]
-    drawn = stata.draw("importance", "num_var_plot(3)")
+    drawn = stata.draw("investigate_var_importance", "num_var_plot(3)")
     assert drawn.rc == 0 and drawn.commands
     for name, tested in (("test_g", "i.g"), ("test_all", "")):
         for threads in (1, 2):
@@ -370,7 +370,7 @@ def test_importance_the_permutation_test_and_partial_dependence_of_three_classes
             assert [float(result.macros["fit"])] == want[f"{key}.fit"] and [float(result.macros["p"])] == want[f"{key}.p_value"]
             assert column_of(stata.matrix("m_permuted")[0], 0) == want[f"{key}.permuted_fits"]
             assert "multiclass Brier score" in result.shown
-    drawn = stata.draw("permtest")
+    drawn = stata.draw("cov_importance_test")
     assert drawn.rc == 0 and drawn.commands
     at = want[f"pd_{method}.values"]
     stata.ok("pd", feature="x1", model="bartmachine", options=f"values({' '.join(map(str, at))}) level(90) threads(2)", clevel="95")

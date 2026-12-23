@@ -550,7 +550,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
 
     let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
     let inclusion = replicate_options.investigate_var_importance(&x, &y, 20, 20, CountType::Splits)?;
-    std::fs::write("var_importance.png", plot::var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
+    std::fs::write("var_importance.png", plot::investigate_var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
     end_block(&[]);
 
     let by_trees = replicate_options.investigate_var_importance(&x, &y, 5, 20, CountType::Trees)?;
@@ -582,7 +582,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         (&omnibus, "omnibus", "bartMachine omnibus test for covariate importance"),
     ];
     for (test, name, title) in titled {
-        std::fs::write(format!("cov_test_{name}.png"), plot::permutation_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
+        std::fs::write(format!("cov_test_{name}.png"), plot::cov_importance_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
     }
     end_block(&[]);
 
@@ -643,7 +643,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     println!("local: {}", by_inclusion(&vs.local));
     println!("global max: {}", by_inclusion(&vs.global_max));
     println!("global SE: {}", by_inclusion(&vs.global_se));
-    std::fs::write("var_selection.png", plot::variable_selection(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
+    std::fs::write("var_selection.png", plot::var_selection_by_permute(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
     end_block(&[]);
 
     // the RMSE of predictions for a response, as R's bart_predict_for_test_data() computes it
@@ -671,7 +671,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
     let bart_machine = options.clone().seed(1).num_chains(4).bart_machine(&x, &y)?;
     let interactions = options.clone().seed(1).num_chains(4).num_trees(20).interaction_investigator(&x, &y, 25, 20)?;
-    std::fs::write("interactions.png", plot::interactions(&interactions, 10)?.png(1200, 600, 1.0)?)?;
+    std::fs::write("interactions.png", plot::interaction_investigator(&interactions, 10)?.png(1200, 600, 1.0)?)?;
     end_block(&[]);
 
     let test = read_csv(&data.join("friedman_interactions_test.csv"));
@@ -804,7 +804,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
 
     let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).cov_importance_test(&x, y.clone(), &["age"], 100, None)?;
     println!("p_val =  {}", r7(age.p_value));
-    let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
+    let figure = plot::cov_importance_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
     std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
     end_block(&[3166]);
 

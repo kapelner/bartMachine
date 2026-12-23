@@ -64,7 +64,7 @@ or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 | `get_projection_weights(regression_kludge = TRUE)` | `get_projection_weights(Model, X, New, #{regression_kludge => true, y => Y})` |
 | `check_assumption_homoskedasticity()`, `check_assumption_independence()`, `check_assumption_error_normality()` | `check_assumption_homoskedasticity/3`, `check_assumption_independence/2` (`order`, `groups`, `coordinates`), `check_assumption_error_normality/2` (also of `bart_machine_extended/3`); the first and the last give R's plot as `figure`, unless `plot => false` |
 | the list of `summary()`, `glance()`, `tidy()`, `augment()` | `summary_values/1`, `glance/1`, `tidy/2`, `augment/2` |
-| of a multiclass model: `pd_plot()`, `investigate_var_importance()`, `cov_importance_test()` | `pd_plot/5`, `investigate_var_importance/2`, `cov_importance_test/3`, and `plot_var_importance/2`, `plot_permutation_test/2` (`multiclass => true`) |
+| of a multiclass model: `pd_plot()`, `investigate_var_importance()`, `cov_importance_test()` | `pd_plot/5`, `investigate_var_importance/2`, `cov_importance_test/3`, and `plot_investigate_var_importance/2`, `plot_cov_importance_test/2` (`multiclass => true`) |
 | `bart_predict_for_test_data()`, `bart_machine_get_sd_posterior()` | `bart_predict_for_test_data/4`, `bart_machine_get_sd_posterior/2` of a heteroskedastic model |
 | `plot_convergence_diagnostics()` | `plot_convergence_diagnostics/1`: the four figures |
 | `bart_machine_build_info()` | `bart_machine_build_info/0` |

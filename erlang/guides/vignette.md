@@ -855,12 +855,12 @@ depend on them.
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
 trees each and the other settings of the cross-validated model). `bartmachine:investigate_var_importance/3` builds those models, and
-`bartmachine:plot_var_importance/2` draws the averages with 95% confidence intervals:
+`bartmachine:plot_investigate_var_importance/2` draws the averages with 95% confidence intervals:
 
 ```erlang
 TwentyTrees = CVSettings#{num_trees => 20},
 {ok, Inclusion} = bartmachine:investigate_var_importance(X, Y, Options(1, 4, TwentyTrees#{num_replicates => 20})),
-Save("var_importance.png", bartmachine:plot_var_importance(Inclusion, #{}), 1200, 600).
+Save("var_importance.png", bartmachine:plot_investigate_var_importance(Inclusion, #{}), 1200, 600).
 ```
 
 ![Inclusion proportions](vignette/var_importance.png)
@@ -928,7 +928,7 @@ predictors, can even give the trees more ways to fit the training data. A large 
 of all covariates is extremely significant ($p < 0.01$), as it should be. The plots show the null samples and, as a blue line, the model:
 
 ```erlang
-[Save("cov_test_" ++ Name ++ ".png", bartmachine:plot_permutation_test(Test, #{num_rows => length(Y), title => Title}), 800, 600)
+[Save("cov_test_" ++ Name ++ ".png", bartmachine:plot_cov_importance_test(Test, #{num_rows => length(Y), title => Title}), 800, 600)
  || {Test, Name, Title} <- [{Width, "width", <<"bartMachine test for importance of covariate(s): width">>},
                             {BodyStyle, "body_style", <<"bartMachine test for importance of covariate(s): body_style">>},
                             {Top10, "top_10", <<"bartMachine test for importance of 10 covariates">>},
@@ -1090,7 +1090,7 @@ ByInclusion = fun(Names) ->
                                                 [{I, F} || {I, F} <- lists:zip(VSInclusion, VSFeatures), lists:member(F, Names)])])
 end,
 [io:format("~s: ~s~n", [Rule, ByInclusion(maps:get(Key, VS))]) || {Rule, Key} <- [{"local", local}, {"global max", global_max}, {"global SE", global_se}]],
-Save("var_selection.png", bartmachine:plot_variable_selection(VS, #{}), 1200, 900).
+Save("var_selection.png", bartmachine:plot_var_selection_by_permute(VS, #{}), 1200, 900).
 ```
 ```text
 local: horsepower curb_weight city_mpg wheel_base width body_style_convertible engine_type_ohc engine_type_l
@@ -1182,7 +1182,7 @@ InteractionsTrain = ReadCSV(filename:join(Data, "friedman_interactions_train.csv
 {XInt, YInt} = {Without([<<"y">>], InteractionsTrain), Column(<<"y">>, InteractionsTrain)},
 {ok, BartMachineInt} = bartmachine:bart_machine(XInt, YInt, Options(1, 4, #{})),
 {ok, Interactions} = bartmachine:interaction_investigator(XInt, YInt, Options(1, 4, #{num_trees => 20, num_replicates => 25})),
-Save("interactions.png", bartmachine:plot_interactions(Interactions, #{num_var_plot => 10}), 1200, 600).
+Save("interactions.png", bartmachine:plot_interaction_investigator(Interactions, #{num_var_plot => 10}), 1200, 600).
 ```
 
 ![The 10 largest interactions](vignette/interactions.png)
@@ -1494,7 +1494,7 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ```erlang
 {ok, Age} = bartmachine:cov_importance_test(XP, Labels, Options(1, 4, PimaBest#{target => <<"No">>, covariates => [<<"age">>], num_permutations => 100})),
 io:format("p_val =  ~s~n", [Show(R7(maps:get(p_value, Age)))]),
-Save("cov_test_age.png", bartmachine:plot_permutation_test(Age, #{num_rows => length(Labels), classification => true,
+Save("cov_test_age.png", bartmachine:plot_cov_importance_test(Age, #{num_rows => length(Labels), classification => true,
                                                                   title => <<"bartMachine test for importance of covariate(s): age">>}), 800, 600).
 ```
 ```text

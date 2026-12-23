@@ -102,7 +102,7 @@ public enum Plots {
 
     /// The normal QQ plot of residuals, with the p-value of the Shapiro-Wilk test of normality (R's `check_assumption_error_normality()`).
     /// - Parameter residuals: the response less its prediction, per row
-    public static func residualsQq(_ residuals: [Double]) throws -> Figure {
+    public static func checkAssumptionErrorNormality(_ residuals: [Double]) throws -> Figure {
         try build { bart_plot_residuals_qq(residuals + [0], Int32(residuals.count), $0) }
     }
 
@@ -111,7 +111,7 @@ public enum Plots {
     ///   - x: the fitted values or the response, per row
     ///   - residuals: the response less its prediction, per row
     ///   - xIsFitted: whether x are the fitted values, for the label
-    public static func residualsVs(_ x: [Double], residuals: [Double], xIsFitted: Bool = true) throws -> Figure {
+    public static func checkAssumptionHomoskedasticity(_ x: [Double], residuals: [Double], xIsFitted: Bool = true) throws -> Figure {
         try sameLength(x.count, residuals)
         return try build { bart_plot_residuals_vs(x + [0], residuals + [0], Int32(x.count), xIsFitted ? 1 : 0, $0) }
     }
@@ -196,7 +196,7 @@ public enum Plots {
     ///   - model: a regression model
     ///   - confLevel: the probability of the interval
     ///   - sigma: whether to show sigma instead of sigma^2
-    public static func sigsqHistogram(_ model: BartModel, confLevel: Double = 0.95, sigma: Bool = false) throws -> Figure {
+    public static func sigsqsHistogram(_ model: BartModel, confLevel: Double = 0.95, sigma: Bool = false) throws -> Figure {
         try build { bart_plot_sigsq_histogram(model.model, confLevel, sigma ? 1 : 0, $0) }
     }
 
@@ -204,7 +204,7 @@ public enum Plots {
     /// - Parameters:
     ///   - importance: the result of ``Bart/investigateVarImportance(_:_:options:numReplicates:numTrees:type:run:)``
     ///   - numVarPlot: the most features to show, the most important ones; 0 for all
-    public static func variableImportance(_ importance: VariableImportance, numVarPlot: Int = 0) throws -> Figure {
+    public static func investigateVarImportance(_ importance: VariableImportance, numVarPlot: Int = 0) throws -> Figure {
         let p = importance.featureNames.count
         return try withCStrings(importance.featureNames) { names in
             try build {
@@ -218,7 +218,7 @@ public enum Plots {
     /// - Parameters:
     ///   - interactions: the result of ``Bart/interactionInvestigator(_:_:options:numReplicates:numTrees:run:)``
     ///   - numVarPlot: the most pairs to show; 0 for all
-    public static func interactions(_ interactions: Interactions, numVarPlot: Int = 0) throws -> Figure {
+    public static func interactionInvestigator(_ interactions: Interactions, numVarPlot: Int = 0) throws -> Figure {
         let p = interactions.featureNames.count
         return try withCStrings(interactions.featureNames) { names in
             try build {
@@ -251,7 +251,7 @@ public enum Plots {
     ///   - classLabels: the classes
     ///   - feature: the name of the feature, for the label
     ///   - confLevel: the probability of the bands
-    static func multiclassPartialDependence(values: [Double], averages: [Double], numDraws: Int, classLabels: [String], feature: String,
+    static func pdPlotMulticlass(values: [Double], averages: [Double], numDraws: Int, classLabels: [String], feature: String,
                                             confLevel: Double) throws -> Figure {
         try withCStrings(classLabels) { labels in
             try build {
@@ -265,7 +265,7 @@ public enum Plots {
     /// - Parameters:
     ///   - importance: the result of ``MulticlassModel/investigateVarImportance(type:)``
     ///   - numVarPlot: the most features to show, the most important ones; 0 for all
-    public static func variableImportance(_ importance: MulticlassImportance, numVarPlot: Int = 0) throws -> Figure {
+    public static func investigateVarImportance(_ importance: MulticlassImportance, numVarPlot: Int = 0) throws -> Figure {
         let p = importance.featureNames.count
         return try withCStrings(importance.featureNames) { names in
             try build { bart_plot_multiclass_var_importance(names, importance.mean + [0], Int32(p), Int32(clamping: numVarPlot <= 0 ? p : numVarPlot), $0) }
@@ -276,7 +276,7 @@ public enum Plots {
     /// - Parameters:
     ///   - test: the result of ``MulticlassModel/covImportanceTest(_:_:options:multiclassOptions:covariates:numPermutations:run:)``
     ///   - title: the title
-    public static func multiclassPermutationTest(_ test: PermutationTest,
+    public static func covImportanceTestMulticlass(_ test: PermutationTest,
                                                  title: String = "bartMachine omnibus test for covariate importance (multiclass)") throws -> Figure {
         try build { bart_plot_multiclass_permutation_test(test.fit, test.permutedFits + [0], Int32(test.permutedFits.count), test.pValue, title, $0) }
     }
@@ -300,7 +300,7 @@ public enum Plots {
     ///   - classification: whether the models are for classification
     ///   - rowCount: the number of rows of the data
     ///   - title: the title
-    public static func permutationTest(_ test: PermutationTest, classification: Bool, rowCount: Int,
+    public static func covImportanceTest(_ test: PermutationTest, classification: Bool, rowCount: Int,
                                        title: String = "bartMachine omnibus test for covariate importance") throws -> Figure {
         try build {
             bart_plot_permutation_test(test.fit, test.permutedFits + [0], Int32(test.permutedFits.count), test.pValue, classification ? 1 : 0,
@@ -312,7 +312,7 @@ public enum Plots {
     /// - Parameters:
     ///   - selection: the result of ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)``
     ///   - numVarPlot: the most features to show; 0 for all
-    public static func variableSelection(_ selection: VariableSelection, numVarPlot: Int = 0) throws -> Figure {
+    public static func varSelectionByPermute(_ selection: VariableSelection, numVarPlot: Int = 0) throws -> Figure {
         let features = selection.featureNames
         let p = features.count
         // the engine's order of the rules: local, global max, global SE

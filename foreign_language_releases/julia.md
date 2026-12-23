@@ -13,6 +13,19 @@ leaves the recipe for Yggdrasil in `temp_install/julia/out/build_tarballs.jl`, w
 in `julia/dev/lib/`; the script does not rebuild it, so run `julia julia/dev/build.jl` first for the tests to use the release commit's engine.
 The steps start directly.
 
+### To do for the first release (as of 2026-12-23)
+
+The maintainer's part, in this order; the step numbers are those of "Release, step by step" below.
+
+1. Push the release commit, then run `foreign_language_releases/ready_releases.sh julia` on it with a clean `git status` (step 1). The commit must
+   have `bindings/LICENSES`, which the recipe installs.
+2. Open the Yggdrasil pull request with the recipe that it leaves (step 3).
+3. Install the Registrator app, and add the deploy key and its `DOCUMENTER_KEY` secret (step 5). The repository has neither the key nor the secret
+   yet, and TagBot and the manual's deployment both need them.
+
+`julia-tagbot.yml` and the step of `pkgdown.yaml` that adds the manual to the site run only from `master`, so they have not run on GitHub yet: watch their
+first runs.
+
 ## Release, step by step
 
 Two things are released, in this order: the binaries (`bartmachine_jll`, made by BinaryBuilder on Yggdrasil's servers) and then the package
@@ -35,7 +48,9 @@ Two things are released, in this order: the binaries (`bartmachine_jll`, made by
 5. First release only: install the Registrator GitHub app on `kapelner/bartMachine`, and make the documentation's deploy key: the public key of
    `DocumenterTools.genkeys(user = "kapelner", repo = "bartMachine")` as a deploy key with write access, the private one as the secret
    `DOCUMENTER_KEY`.
-6. Comment on the commit to release (on the default branch; another needs `branch=`):
+6. Comment on the commit to release (on the default branch; another needs `branch=`). It must not change a file in `.github/workflows/`, so not the
+   merge of the version branch into `master`, but a later commit, such as that of step 4: GitHub refuses TagBot's release of a commit that does
+   ("Tags and releases: TagBot" below).
 
    ```
    @JuliaRegistrator register subdir=julia
@@ -127,7 +142,9 @@ documentation during the waiting period.
           ssh: ${{ secrets.DOCUMENTER_KEY }}   # so that the tag starts the documentation build (a tag pushed with GITHUB_TOKEN starts no workflow)
 ```
 
-TagBot then creates the tag `BartMachine-vX.Y.Z` and a GitHub release after the registration is merged. This is one of the tag exceptions in
+TagBot then creates the tag `BartMachine-vX.Y.Z` and a GitHub release after the registration is merged. If the tagged commit changes a workflow
+file, `GITHUB_TOKEN` may not make the release (the tag, pushed with the deploy key, still works); TagBot then opens an issue that says how to make
+it by hand, for which the workflow has `issues: write`. This is one of the tag exceptions in
 [README.md](README.md): no `julia-vX.Y.Z` tag is made by hand.
 
 ### Documentation

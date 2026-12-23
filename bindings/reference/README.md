@@ -113,7 +113,8 @@ it then builds, and the engine's interface has the folds' models like the final 
 
 Written by `make_extended_reference.R`, whose header lists the models and results: the model file of each (`<name>.bart`; of `bcf` only its MD5 sum, in
 `messages.txt`), what R predicts with it at 10 rows (`<name>.txt`, in the format of `nodes/`; 9 rows for the causal forests), and in `messages.txt` what R prints of it fitted
-and loaded (with 2 threads; the build time masked). A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
+and loaded (with 2 threads; the build time masked). `censored_response.txt` holds the response of `censored`, the logarithm of `time`, which a test reads and does not compute:
+`log()` differs in the last bit between platforms and languages, and the model with it. A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
 `cpp_tests/test_extended.py` does it through the C interface and shows the arguments of every model.
 
 ## The assumptions about the noise, the list of `summary()`, `tidy()` and `glance()` (`checks/`)

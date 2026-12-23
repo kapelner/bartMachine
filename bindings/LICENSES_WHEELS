@@ -18,7 +18,10 @@ the license of bartmachine. (The licenses of what is inside the module bartmachi
 
   Windows            msvcp140.dll and vcomp140.dll
       Runtime libraries of Microsoft Visual C++, (c) Microsoft Corporation. They are "Distributable Code" of Visual Studio, under the Microsoft Software
-      License Terms of Visual Studio (https://visualstudio.microsoft.com/license-terms/), not under an open source license.
+      License Terms of Visual Studio (https://visualstudio.microsoft.com/license-terms/), not under an open source license and not under bartMachine's MIT
+      license. They are here unmodified, as part of this package and for its use. By using or passing on these two files you agree to terms that
+      protect them at least as much as Microsoft's: among others, you may not modify them, and you may distribute them only with an application, as
+      those terms allow. Installing Microsoft's Visual C++ Redistributable gives the same libraries from Microsoft itself.
 
 
 ============================================================================

@@ -234,7 +234,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	#f(x_i) at a sample of training rows: computed from the kept trees
 	if (length(rows) > 0 && !rows_done){
 		need_training_data(bart_machine, "The check of f(x) at training rows (use num_rows = 0 to leave it out)")
-		f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
+		f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), training_data(bart_machine)[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
 		#for classification on the probit scale, taken by the engine (bart_diagnostics.h: probit_scale), as in every language
 		of_f = diagnose(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], f_layout)), f_layout$chains,
 			probit = bart_machine$pred_type == "classification")

@@ -3815,7 +3815,7 @@ leaf that \pkg{BART} allows.) The data were:
 
 Unless another source is named, the numbers of this section are from the runs of
 December 22, 2026 with a development version of 2.3.0 (commit \texttt{ee7013c}) on
-\proglang{GitHub}'s Linux machines with four cores. Every fit of the study keeps 1{,}000 draws. The default of
+\proglang{GitHub}'s Linux machines with four cores. The runs of December 23 (commit \texttt{ab89ff4}) gave the same tables, except for the times, the memory and the error of \code{k\_fold\_cv}, whose random numbers were not fixed. Every fit of the study keeps 1{,}000 draws. The default of
 \pkg{bartMachine} for binary classification is 1{,}500, so the convergence figures of these models
 are for shorter chains than a user gets.
 
@@ -3869,10 +3869,7 @@ close (Table~\ref{tab:packages}). In the simulations \pkg{flexBART} was slightly
 \pkg{bartMachine}, and on the real data \pkg{bartMachine} was slightly more accurate than each of the others. The small \texttt{cpu} data set,
 whose predictors are heavy-tailed, stands apart: there only \pkg{BART} did worse than
 \pkg{bartMachine}. Split values from a grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}) are worth trying on such data.
-Follow-up experiments (Table~\ref{tab:split_values}) point to the prior of the split values, a part of the model that the settings do not match. \pkg{flexBART} also
-allows splits that leave one side without records, which makes its trees effectively smaller; without such splits its advantage in the
-simulations with 10 predictors disappeared. On six of the real data sets, \pkg{flexBART} and \pkg{dbarts} were as accurate as
-\pkg{bartMachine} once their split values were spread evenly over the ranks of the data, as \pkg{bartMachine}'s are, instead of over the range of
+Follow-up experiments (Table~\ref{tab:split_values}) point to the prior of the split values, a part of the model that the settings do not match. \pkg{flexBART} also allows splits that leave one side without records, which makes its trees effectively smaller; without such splits its advantage in the simulations with 10 predictors disappeared. On six of the real data sets, \pkg{flexBART} and \pkg{dbarts} were as accurate as \pkg{bartMachine} once their split values were spread evenly over the ranks of the data, as \pkg{bartMachine}'s are, instead of over the range of
 the predictor. The simulated predictors are uniform, so there the two are nearly the same. We did not test this explanation for the other packages.
 %
 \begin{table}[!htb]
@@ -3895,12 +3892,15 @@ Coverage of $y$, prediction & 94.7\% & 95.0\% & 94.8\% & 94.9\% & 95.0\% & 95.2\
 $\hat{R}$ of $\sigsq$, simulations & 1.22 & 1.18 & 1.19 & 1.20 & 1.22 & 1.20 \\
 $\hat{R}$ of $f(\x)$, simulations & 1.20 & 1.19 & 1.23 & 1.20 & 1.26 & 1.23 \\
 Seconds per fit, $n = 1{,}000$ & 0.4 & 53.7 & 13.2 & 0.9 & 15.0 & 4.3 \\
+\quad \pkg{bartMachine}: \% faster &  & 99\% & 97\% & 52\% & 97\% & 90\% \\
 CPU seconds per fit, $n = 1{,}000$ & 1.4 & 53.7 & 13.2 & 3.4 & 57.0 & 4.3 \\
+\quad \pkg{bartMachine}: \% faster &  & 97\% & 89\% & 58\% & 97\% & 66\% \\
 Effective draws per CPU second & 9.7 & 0.3 & 1.0 & 4.3 & 0.2 & 3.0 \\
 Peak memory in MB, $n = 1{,}000$ & 42 & 77 & 59 & 102 & 281 & 82 \\
+\quad \pkg{bartMachine}: \% less RAM used &  & 45\% & 28\% & 58\% & 85\% & 48\% \\
 \hline
 \end{tabular}
-\caption{Regression: \pkg{bartMachine} and five other BART packages with the same model and matched settings (for \pkg{bartMachine}: \code{sparse = FALSE, sample\_k = FALSE}). The error ratios are medians over the settings or data sets, and for \texttt{cpu} the mean over five folds. RMSE is against the true $f$ in the simulations (10 data sets per setting) and out-of-sample on the real data (3 to 10 folds). Coverage, times, effective draws of $f(\x)$ and memory are medians over the well-specified regression simulations (the last four with $n = 1{,}000$), and $\hat{R}$ is the median over the fits of all regression simulations; the intervals are at 95\%. The chains of \pkg{BayesTree} and \pkg{BART} were run one after another, so compare their CPU seconds, which add up all threads.}
+\caption{Regression: \pkg{bartMachine} and five other BART packages with the same model and matched settings (for \pkg{bartMachine}: \code{sparse = FALSE, sample\_k = FALSE}). The error ratios are medians over the settings or data sets, and for \texttt{cpu} the mean over five folds. RMSE is against the true $f$ in the simulations (10 data sets per setting) and out-of-sample on the real data (3 to 10 folds). Coverage, times, effective draws of $f(\x)$ and memory are medians over the well-specified regression simulations (the last four with $n = 1{,}000$), and $\hat{R}$ is the median over the fits of all regression simulations; the intervals are at 95\%. The chains of \pkg{BayesTree} and \pkg{BART} were run one after another, so compare their CPU seconds, which add up all threads. \qu{\% faster} and \qu{\% less RAM used} are how much less time or memory \pkg{bartMachine} took, in percent of the package's.}
 \label{tab:packages}
 \end{table}
 %

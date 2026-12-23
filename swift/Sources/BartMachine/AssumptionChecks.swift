@@ -104,7 +104,7 @@ extension BartModel {
         if plot, let fitted = checks.fitted {
             let isFitted = heteroPlot == "yhats" // the response is the sum of the fitted values and the residuals
             let x = isFitted ? fitted : zip(fitted, checks.residuals).map { $0 + $1 }
-            checks.figure = try Plots.residualsVs(x, residuals: checks.residuals, xIsFitted: isFitted)
+            checks.figure = try Plots.checkAssumptionHomoskedasticity(x, residuals: checks.residuals, xIsFitted: isFitted)
         }
         return checks
     }
@@ -163,7 +163,7 @@ extension BartModel {
         var results: OpaquePointer?
         try check(bart_check_error_normality(model, &results))
         var checks = try AssumptionChecks(Results(taking: results!))
-        if plot { checks.figure = try Plots.residualsQq(checks.residuals) }
+        if plot { checks.figure = try Plots.checkAssumptionErrorNormality(checks.residuals) }
         return checks
     }
 }

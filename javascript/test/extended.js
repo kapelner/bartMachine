@@ -21,9 +21,7 @@ export const N = Y.length;
 export const OF = { y: Y, treatment: numbers("treatment"), event: numbers("event") };
 const LEVELS = ["low", "mid", "high"];
 const LEVEL = Y.map((v) => LEVELS[v <= 0.8 ? 0 : v <= 1.6 ? 1 : 2]);
-// V8's Math.log differs from the C library's, with which R made the reference, in the last bit of three of the times
-const C_LOG = new Map([[1.876, 0.629141850584033], [0.158, -1.8451602459551701], [0.39, -0.941608539858445]]);
-const LOG_TIME = numbers("time").map((t) => C_LOG.get(t) ?? Math.log(t));
+const LOG_TIME = readFileSync(join(FOLDER, "censored_response.txt"), "utf8").trim().split(" ").slice(1).map(Number);
 export const OPTIONS = { numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, seed: 7 };
 const NEW = Object.fromEntries(Object.entries(X).map(([name, values]) => [name, [...values.slice(0, 9), values[0]]]));
 const MD5 = "bcf.md5";

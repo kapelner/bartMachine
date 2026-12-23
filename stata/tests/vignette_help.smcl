@@ -435,8 +435,8 @@ depend on them.{p_end}
 {bf:Variable importance.} Which variables are most important? The {it:inclusion proportion} of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's {cmd:investigate_var_importance} averages it over 20 models (here with 20
 trees each and the other settings of the cross-validated model). {helpb investigate_var_importance} builds those models,
-and {cmd:bartmachine_graph importance} draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so
-the model is fitted again on these data (the same seed gives the same model):{p_end}
+and {cmd:bartmachine_graph investigate_var_importance} draws the averages with 95% confidence intervals. The commands that fit models again need the
+estimation sample, so the model is fitted again on these data (the same seed gives the same model):{p_end}
 
 {* block 1601}
 
@@ -461,8 +461,8 @@ any relationship between xⱼ and y, build a model of the permuted data and reco
 models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is never
 zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of their
 columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of the
-null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and {cmd:bartmachine_graph permtest} shows
-the null samples and the model:{p_end}
+null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and
+{cmd:bartmachine_graph cov_importance_test} shows the null samples and the model:{p_end}
 
 {* block 1740}
 
@@ -538,7 +538,8 @@ proportions, and the {it:global SE} one by a threshold from the mean and standar
 predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. {helpb var_selection_by_permute} applies them, and
-{cmd:bartmachine_graph select} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:{p_end}
+{cmd:bartmachine_graph var_selection_by_permute} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one
+chain, as in R:{p_end}
 
 {* block 2037}
 

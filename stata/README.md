@@ -82,7 +82,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `rmse_by_num_trees` | RMSE by number of trees |
 | `bart_predict_for_test_data` | predictions of test data and their errors as R computes them, or the errors of given predictions (L1, L2, RMSE, pseudo R²; misclassification, Brier score, log loss) |
 | `plot_convergence_diagnostics`, `plot_y_vs_yhat` | how the sampler went; fitted against actual values |
-| `bartmachine_graph kind` | the other graphs of the R package: `sigsq`, and the results of the commands above, `importance`, `interactions`, `rmse`, `permtest`, `select` |
+| `bartmachine_graph kind` | the other graphs of the R package: `sigsqs`, and the results of the commands above, by the name of the command: `investigate_var_importance`, `interaction_investigator`, `rmse_by_num_trees`, `cov_importance_test`, `var_selection_by_permute` |
 | `get_sigsqs`, `get_var_counts_over_chain`, `get_linear_part`, `get_cutpoints` | the posterior draws of sigma^2, of the counts of splits or of trees, of the linear part and the random intercepts, and of the cutpoints, as a CSV file |
 | `bartmachine_draws` | the draws of the concentration of the sparse prior, or of average effects, as a CSV file |
 | `bart_machine_build_info` | whether the installation works, and how the engine was compiled |

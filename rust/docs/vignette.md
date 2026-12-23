@@ -943,12 +943,12 @@ depend on them.
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
 trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and
-`plot::var_importance` draws the averages with 95% confidence intervals:
+`plot::investigate_var_importance` draws the averages with 95% confidence intervals:
 
 ```rust
 let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
 let inclusion = replicate_options.investigate_var_importance(&x, &y, 20, 20, CountType::Splits)?;
-std::fs::write("var_importance.png", plot::var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
+std::fs::write("var_importance.png", plot::investigate_var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
 ```
 
 ![Inclusion proportions](vignette/var_importance.png)
@@ -1027,7 +1027,7 @@ let titled = [
     (&omnibus, "omnibus", "bartMachine omnibus test for covariate importance"),
 ];
 for (test, name, title) in titled {
-    std::fs::write(format!("cov_test_{name}.png"), plot::permutation_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
+    std::fs::write(format!("cov_test_{name}.png"), plot::cov_importance_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
 }
 ```
 
@@ -1197,7 +1197,7 @@ let by_inclusion = |rule: &[bool]| {
 println!("local: {}", by_inclusion(&vs.local));
 println!("global max: {}", by_inclusion(&vs.global_max));
 println!("global SE: {}", by_inclusion(&vs.global_se));
-std::fs::write("var_selection.png", plot::variable_selection(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
+std::fs::write("var_selection.png", plot::var_selection_by_permute(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
 ```
 ```text
 local: horsepower curb_weight city_mpg wheel_base width body_style_convertible engine_type_ohc engine_type_l
@@ -1295,7 +1295,7 @@ let train = read_csv(&data.join("friedman_interactions_train.csv"));
 let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
 let bart_machine = options.clone().seed(1).num_chains(4).bart_machine(&x, &y)?;
 let interactions = options.clone().seed(1).num_chains(4).num_trees(20).interaction_investigator(&x, &y, 25, 20)?;
-std::fs::write("interactions.png", plot::interactions(&interactions, 10)?.png(1200, 600, 1.0)?)?;
+std::fs::write("interactions.png", plot::interaction_investigator(&interactions, 10)?.png(1200, 600, 1.0)?)?;
 ```
 
 ![The 10 largest interactions](vignette/interactions.png)
@@ -1638,7 +1638,7 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ```rust
 let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).cov_importance_test(&x, y.clone(), &["age"], 100, None)?;
 println!("p_val =  {}", r7(age.p_value));
-let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
+let figure = plot::cov_importance_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
 std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
 ```
 ```text

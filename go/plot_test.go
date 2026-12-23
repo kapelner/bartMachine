@@ -56,11 +56,11 @@ func TestPlots(t *testing.T) {
 	for i := range residuals {
 		residuals[i] = d.y[i] - fitted[i]
 	}
-	figure, err := PlotResidualsQQ(residuals)
+	figure, err := PlotCheckAssumptionErrorNormality(residuals)
 	check("qq", figure, err)
-	figure, err = PlotResiduals(fitted, residuals, true)
+	figure, err = PlotCheckAssumptionHomoskedasticity(fitted, residuals, true)
 	check("residuals", figure, err)
-	figure, err = PlotResiduals(d.y, residuals, false)
+	figure, err = PlotCheckAssumptionHomoskedasticity(d.y, residuals, false)
 	check("residuals by response", figure, err)
 	if w, p, err := ShapiroWilk(residuals); err != nil || w < 0.5 || w > 1 || p < 0 || p > 1 {
 		t.Error(w, p, err)
@@ -81,9 +81,9 @@ func TestPlots(t *testing.T) {
 	if plots := must(classification.PlotConvergenceDiagnostics())(t); plots.Sigsqs != nil || plots.MhAcceptance == nil || plots.NumNodes == nil || plots.TreeDepths == nil {
 		t.Error("the plots of a classification are", plots)
 	}
-	figure, err = m.PlotSigSqHistogram(0.95, false)
+	figure, err = m.PlotSigsqsHistogram(0.95, false)
 	check("histogram", figure, err)
-	figure, err = m.PlotSigSqHistogram(0.95, true)
+	figure, err = m.PlotSigsqsHistogram(0.95, true)
 	check("histogram of sigma", figure, err)
 
 	if m.NumIterations() != 70 || m.NumChains() != 2 || m.NumBurnIn() != 40 {

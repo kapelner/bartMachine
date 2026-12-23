@@ -39,7 +39,7 @@ fit_extended_reference(name; num_threads = 2, o...) = let (; X, y, time, event) 
     all_options = (; EX_OPTIONS..., num_threads, o...)
     name == "mixed" ? bart_machine_extended(X, y; linear_covariates = ["x2"], random_intercepts = "g", all_options...) :
     name == "mixed_class" ? bart_machine_extended(X, [e == 1 ? "1" : "0" for e in event]; random_intercepts = :g, all_options...) :
-    name == "censored" ? bart_machine_extended(X, log.(time); censored = event .== 0, all_options...) :
+    name == "censored" ? bart_machine_extended(X, Dict(reference_lines("extended", "censored_response.txt"))["log_time"]; censored = event .== 0, all_options...) :
     name == "interval" ? bart_machine_extended(X, y; y_upper = [v + (i % 3 == 1 ? 0.5 : 0) for (i, v) in enumerate(y)], linear_covariates = :x2, all_options...) :
     name == "ordinal" ? bart_machine_ordinal(X, EX_LEVELS, ["low", "mid", "high"]; linear_covariates = ["x2"], all_options...) :
     name == "ordinal_cloglog" ? bart_machine_ordinal(X, Symbol.(EX_LEVELS), [:low, :mid, :high]; ordinal_link = :cloglog, all_options...) :

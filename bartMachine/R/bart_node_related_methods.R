@@ -104,7 +104,7 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 	need_training_data(bart_machine, "get_projection_weights()")
 	if (regression_kludge){
 		if (is.null(new_data)){
-			new_data = bart_machine$X
+			new_data = training_data(bart_machine)
 		}
 		yhats = predict(on_modelled_scale(bart_machine), new_data)
 	}

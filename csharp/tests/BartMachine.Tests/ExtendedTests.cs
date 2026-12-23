@@ -52,7 +52,7 @@ public class ExtendedTests
         {
             "mixed" => Of(Y, new() { LinearCovariates = ["x2"], RandomIntercepts = "g" }),
             "mixed_class" => Of(Response.Classes(Columns["event"]), new() { RandomIntercepts = "g" }),
-            "censored" => Of(Numbers("time").Select(t => Math.Log(t)).ToArray(), new() { Censored = Numbers("event").Select(e => e == 0).ToArray() }),
+            "censored" => Of(NodesTests.NumbersOf(Path.Combine(Folder, "censored_response.txt"))["log_time"], new() { Censored = Numbers("event").Select(e => e == 0).ToArray() }),
             "interval" => Of(Y, new() { LinearCovariates = ["x2"], YUpper = Y.Select((v, i) => v + (i % 3 == 0 ? 0.5 : 0)).ToArray() }),
             "ordinal" => Ordinal(new() { LinearCovariates = ["x2"] }),
             "ordinal_cloglog" => Ordinal(new() { OrdinalLink = OrdinalLink.Cloglog }),

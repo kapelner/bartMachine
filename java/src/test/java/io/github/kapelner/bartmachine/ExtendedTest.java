@@ -72,7 +72,11 @@ class ExtendedTest {
     }
 
     private static double[] logs() {
-        return Arrays.stream(numbers("time")).map(Math::log).toArray();
+        try {
+            return NodesTest.numbersOf(FOLDER.resolve("censored_response.txt")).get("log_time");
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     private static boolean[] censored() {

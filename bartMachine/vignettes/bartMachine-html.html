@@ -24456,7 +24456,7 @@ leaf that <strong>BART</strong> allows.) The data were:</p>
 <h3>12.3 Results</h3>
 <p>Unless another source is named, the numbers of this section are from the runs of
 December 22, 2026 with a development version of 2.3.0 (commit <code>ee7013c</code>) on
-<span class="sans-serif">GitHub</span>’s Linux machines with four cores. Every fit of the study keeps 1<span>,</span>000 draws. The default of
+<span class="sans-serif">GitHub</span>’s Linux machines with four cores. The runs of December 23 (commit <code>ab89ff4</code>) gave the same tables, except for the times, the memory and the error of <code>k_fold_cv</code>, whose random numbers were not fixed. Every fit of the study keeps 1<span>,</span>000 draws. The default of
 <strong>bartMachine</strong> for binary classification is 1<span>,</span>500, so the convergence figures of these models
 are for shorter chains than a user gets.</p>
 <p>In the tables, “repository” is the 28 data sets of the package’s repository, a number in
@@ -24655,14 +24655,11 @@ close (Table <a href="#tab-packages">8</a>). In the simulations <strong>flexBAR
 <strong>bartMachine</strong>, and on the real data <strong>bartMachine</strong> was slightly more accurate than each of the others. The small <code>cpu</code> data set,
 whose predictors are heavy-tailed, stands apart: there only <strong>BART</strong> did worse than
 <strong>bartMachine</strong>. Split values from a grid (<code>num_cuts</code>, Section <a href="#subsec-num_cuts">7.4</a>) are worth trying on such data.
-Follow-up experiments (Table <a href="#tab-split_values">9</a>) point to the prior of the split values, a part of the model that the settings do not match. <strong>flexBART</strong> also
-allows splits that leave one side without records, which makes its trees effectively smaller; without such splits its advantage in the
-simulations with 10 predictors disappeared. On six of the real data sets, <strong>flexBART</strong> and <strong>dbarts</strong> were as accurate as
-<strong>bartMachine</strong> once their split values were spread evenly over the ranks of the data, as <strong>bartMachine</strong>’s are, instead of over the range of
+Follow-up experiments (Table <a href="#tab-split_values">9</a>) point to the prior of the split values, a part of the model that the settings do not match. <strong>flexBART</strong> also allows splits that leave one side without records, which makes its trees effectively smaller; without such splits its advantage in the simulations with 10 predictors disappeared. On six of the real data sets, <strong>flexBART</strong> and <strong>dbarts</strong> were as accurate as <strong>bartMachine</strong> once their split values were spread evenly over the ranks of the data, as <strong>bartMachine</strong>’s are, instead of over the range of
 the predictor. The simulated predictors are uniform, so there the two are nearly the same. We did not test this explanation for the other packages.</p>
 <div id="tab-packages">
 <table>
-<caption><strong>Table 8:</strong> Regression: <strong>bartMachine</strong> and five other BART packages with the same model and matched settings (for <strong>bartMachine</strong>: <code>sparse = FALSE, sample_k = FALSE</code>). The error ratios are medians over the settings or data sets, and for <code>cpu</code> the mean over five folds. RMSE is against the true <span class="math inline">\(f\)</span> in the simulations (10 data sets per setting) and out-of-sample on the real data (3 to 10 folds). Coverage, times, effective draws of <span class="math inline">\(f(\mathbfit{x})\)</span> and memory are medians over the well-specified regression simulations (the last four with <span class="math inline">\(n = 1{,}000\)</span>), and <span class="math inline">\(\hat{R}\)</span> is the median over the fits of all regression simulations; the intervals are at 95%. The chains of <strong>BayesTree</strong> and <strong>BART</strong> were run one after another, so compare their CPU seconds, which add up all threads.</caption>
+<caption><strong>Table 8:</strong> Regression: <strong>bartMachine</strong> and five other BART packages with the same model and matched settings (for <strong>bartMachine</strong>: <code>sparse = FALSE, sample_k = FALSE</code>). The error ratios are medians over the settings or data sets, and for <code>cpu</code> the mean over five folds. RMSE is against the true <span class="math inline">\(f\)</span> in the simulations (10 data sets per setting) and out-of-sample on the real data (3 to 10 folds). Coverage, times, effective draws of <span class="math inline">\(f(\mathbfit{x})\)</span> and memory are medians over the well-specified regression simulations (the last four with <span class="math inline">\(n = 1{,}000\)</span>), and <span class="math inline">\(\hat{R}\)</span> is the median over the fits of all regression simulations; the intervals are at 95%. The chains of <strong>BayesTree</strong> and <strong>BART</strong> were run one after another, so compare their CPU seconds, which add up all threads. “% faster” and “% less RAM used” are how much less time or memory <strong>bartMachine</strong> took, in percent of the package’s.</caption>
 <thead>
 <tr>
 <th style="text-align: left;"></th>
@@ -24772,6 +24769,15 @@ the predictor. The simulated predictors are uniform, so there the two are nearly
 <td style="text-align: right;">4.3</td>
 </tr>
 <tr>
+<td style="text-align: left;"><strong>bartMachine</strong>: % faster</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">99%</td>
+<td style="text-align: right;">97%</td>
+<td style="text-align: right;">52%</td>
+<td style="text-align: right;">97%</td>
+<td style="text-align: right;">90%</td>
+</tr>
+<tr>
 <td style="text-align: left;">CPU seconds per fit, <span class="math inline">\(n = 1{,}000\)</span></td>
 <td style="text-align: right;">1.4</td>
 <td style="text-align: right;">53.7</td>
@@ -24779,6 +24785,15 @@ the predictor. The simulated predictors are uniform, so there the two are nearly
 <td style="text-align: right;">3.4</td>
 <td style="text-align: right;">57.0</td>
 <td style="text-align: right;">4.3</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>bartMachine</strong>: % faster</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">97%</td>
+<td style="text-align: right;">89%</td>
+<td style="text-align: right;">58%</td>
+<td style="text-align: right;">97%</td>
+<td style="text-align: right;">66%</td>
 </tr>
 <tr>
 <td style="text-align: left;">Effective draws per CPU second</td>
@@ -24797,6 +24812,15 @@ the predictor. The simulated predictors are uniform, so there the two are nearly
 <td style="text-align: right;">102</td>
 <td style="text-align: right;">281</td>
 <td style="text-align: right;">82</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>bartMachine</strong>: % less RAM used</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">45%</td>
+<td style="text-align: right;">28%</td>
+<td style="text-align: right;">58%</td>
+<td style="text-align: right;">85%</td>
+<td style="text-align: right;">48%</td>
 </tr>
 </tbody>
 </table>

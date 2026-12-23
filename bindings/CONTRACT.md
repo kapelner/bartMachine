@@ -34,6 +34,8 @@ What a language's rules or types forbid is the only reason to differ, and its do
 - **MATLAB's class** is `BartModel`: a class BartMachine and a function bartMachine would be one file where the file system ignores case.
 - **Stata** allows 32 characters: `check_assumption` with a subcommand, `bart_machine_convergence`, `node_prediction_training_data`. What Stata's users expect of `predict` are options of it (intervals, draws). Commands
   that have no function of R's behind them begin with `bartmachine_`.
+- **Drawing helpers**, which draw a result or numbers that one has already, are named after the R function whose plot they draw: `Plots.covImportanceTest(result)`, `plot::cov_importance_test`,
+  `plot_cov_importance_test` where functions stand alone, `bartmachine_graph cov_importance_test` in Stata. Python, JavaScript, Ruby, MATLAB and Go's results have a method for it (`result.plot()`).
 - A language's own protocols stay beside R's names: scikit-learn's estimators, `StatsAPI.fit`, `MarshalBinary`, `to_bytes` / `from_bytes`. So do helpers that R does not have (`regression_errors`).
 - Arguments and options have R's names too, wherever R's function has them (`k_folds`, `folds_vec`, `covariates`, `rmst_horizon`, `prob_rule_class`, `j` of `pd_plot`). Not: the data where a language has a convention of its
   own (`X`, `x`, `data`), threads, seeds and callbacks, the grid of `pd_plot` (`values`, as R's `levs` are quantiles), and `propensity_scores` beside `propensity` where one argument cannot have three types.

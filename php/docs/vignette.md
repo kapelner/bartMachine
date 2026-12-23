@@ -1017,8 +1017,8 @@ depend on them.
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here the model
-itself and 19 new ones with its settings). `Bart::investigateVarImportance` builds the new ones, and `Plots::variableImportance` draws the averages
-with 95% confidence intervals:
+itself and 19 new ones with its settings). `Bart::investigateVarImportance` builds the new ones, and `Plots::investigateVarImportance` draws the
+averages with 95% confidence intervals:
 
 ```php
 $replicates = Bart::investigateVarImportance($x, $y, $cvOptions, 19, $cvOptions->numTrees, CountType::Splits, $threads);
@@ -1027,7 +1027,7 @@ foreach (range(0, 18) as $r) {
     $shares[] = $replicates->inclusion->row($r);
 }
 $importance = new VariableImportance($replicates->featureNames, Report::matrix($shares));
-Plots::variableImportance($importance)->savePng("$figures/variable_importance.png", 1000, 500);
+Plots::investigateVarImportance($importance)->savePng("$figures/variable_importance.png", 1000, 500);
 ```
 
 ![Inclusion proportions](vignette-figures/variable_importance.png)
@@ -1080,7 +1080,7 @@ $covariateSets = ['width' => ['width'], 'body_style' => ['body_style'], 'top_10'
 foreach ($covariateSets as $title => $covariates) {
     $covTest = Bart::covImportanceTest($x, $y, $cvOptions, $covariates, 100, $threads);
     echo "$title: p = ", Report::signif($covTest->pValue, 7), "\n";
-    Plots::permutationTest($covTest, false, $x->rows, "bartMachine test for importance of $title")->savePng("$figures/cov_test_$title.png", 600, 450);
+    Plots::covImportanceTest($covTest, false, $x->rows, "bartMachine test for importance of $title")->savePng("$figures/cov_test_$title.png", 600, 450);
 }
 ```
 
@@ -1262,7 +1262,7 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 
 ```php
 $vs = Bart::varSelectionByPermute($xAll, $yAll, new Options(numChains: 1, seed: 1, useMissingData: true), 10, 100, 20, 0.05, $threads);
-Plots::variableSelection($vs)->savePng("$figures/variable_selection.png", 1000, 800);
+Plots::varSelectionByPermute($vs)->savePng("$figures/variable_selection.png", 1000, 800);
 $inclusion = array_combine($vs->featureNames, $vs->inclusion);
 $byInclusion = static function (array $features) use ($inclusion): string {
     usort($features, static fn (string $a, string $b): int => $inclusion[$b] <=> $inclusion[$a]);
@@ -1386,7 +1386,7 @@ foreach (range(0, $p - 1) as $i) {
     }
 }
 $interactions = new Interactions($others->featureNames, Report::matrix($mean), Report::matrix($sd), 25);
-Plots::interactions($interactions, 10)->savePng("$figures/interactions.png", 1000, 500);
+Plots::interactionInvestigator($interactions, 10)->savePng("$figures/interactions.png", 1000, 500);
 ```
 
 ![The ten most important interactions](vignette-figures/interactions.png)
@@ -1757,7 +1757,7 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ```php
 $ageTest = Bart::covImportanceTest($xPima, $diabetesResponse, $pimaOptions, ['age'], 100, $threads);
 echo 'p = ', Report::signif($ageTest->pValue, 7), "\n";
-Plots::permutationTest($ageTest, true, $xPima->rows, 'bartMachine test for importance of age')->savePng("$figures/cov_test_age.png", 600, 450);
+Plots::covImportanceTest($ageTest, true, $xPima->rows, 'bartMachine test for importance of age')->savePng("$figures/cov_test_age.png", 600, 450);
 ```
 
 ```text

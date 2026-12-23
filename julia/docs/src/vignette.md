@@ -714,13 +714,13 @@ this package one per thread. Set `num_chains = 4` or more whenever intervals mat
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
-trees each and the other settings of the cross-validated model). The package's `investigate_var_importance` builds those models, and `plot_var_importance`
+trees each and the other settings of the cross-validated model). The package's `investigate_var_importance` builds those models, and `plot_investigate_var_importance`
 draws the averages with 95% confidence intervals:
 
 ```@example vignette
 cv_settings = (k = best.k, nu = best.nu, q = best.q, seed = 1, num_chains = 4, num_threads)
 inclusion = investigate_var_importance(X, y; num_replicates = 20, num_trees = 20, cv_settings...)
-plot_var_importance(inclusion)
+plot_investigate_var_importance(inclusion)
 ```
 
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. With `type = :trees`
@@ -764,19 +764,19 @@ the other predictors, can even give the trees more ways to fit the training data
 useless. The test of all covariates is extremely significant, as it should be. The plots show the null samples and, as a blue line, the model:
 
 ```@example vignette
-plot_permutation_test(width; num_rows = length(y), title = "bartMachine test for importance of covariate(s): width")
+plot_cov_importance_test(width; num_rows = length(y), title = "bartMachine test for importance of covariate(s): width")
 ```
 
 ```@example vignette
-plot_permutation_test(body_style; num_rows = length(y), title = "bartMachine test for importance of covariate(s): body_style")
+plot_cov_importance_test(body_style; num_rows = length(y), title = "bartMachine test for importance of covariate(s): body_style")
 ```
 
 ```@example vignette
-plot_permutation_test(top_10; num_rows = length(y), title = "bartMachine test for importance of 10 covariates")
+plot_cov_importance_test(top_10; num_rows = length(y), title = "bartMachine test for importance of 10 covariates")
 ```
 
 ```@example vignette
-plot_permutation_test(omnibus; num_rows = length(y))
+plot_cov_importance_test(omnibus; num_rows = length(y))
 ```
 
 R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more, and so can
@@ -871,7 +871,7 @@ by_inclusion(names) = sort(names; by = n -> -vs.inclusion[findfirst(==(n), vs.fe
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
 
 ```@example vignette
-plot_variable_selection(vs)
+plot_var_selection_by_permute(vs)
 ```
 
 How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
@@ -943,7 +943,7 @@ train = read_csv(joinpath(data_dir, "friedman_interactions_train.csv"))
 X, y = Base.structdiff(train, NamedTuple{(:y,)}), train.y
 bm = bart_machine(X, y; seed = 1, num_chains = 4, num_threads)
 interactions = interaction_investigator(X, y; num_replicates = 25, num_trees = 20, seed = 1, num_chains = 4, num_threads)
-plot_interactions(interactions; num_var_plot = 10)
+plot_interaction_investigator(interactions; num_var_plot = 10)
 ```
 
 The interaction between $x_1$ and $x_2$ is by far the most important one: the model finds the single true interaction, $\sin(\pi x_1 x_2)$.
@@ -1194,7 +1194,7 @@ r_check(3166, text) # hide
 ```
 
 ```@example vignette
-plot_permutation_test(age; num_rows = length(y), classification = true, title = "bartMachine test for importance of covariate(s): age")
+plot_cov_importance_test(age; num_rows = length(y), classification = true, title = "bartMachine test for importance of covariate(s): age")
 ```
 
 Its p-value is about 0.08, so its effect is not significant at the 5% level. Partial dependence is on the probit scale of the probability of "No", which
