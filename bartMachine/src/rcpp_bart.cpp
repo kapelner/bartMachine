@@ -1309,11 +1309,11 @@ Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool me
 
 // The posterior mean, standard deviation and central interval of each row of a matrix of draws
 // [[Rcpp::export]]
-Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage) {
+Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage, int num_cores) {
   if (!(coverage > 0 && coverage < 1)) {
     Rcpp::stop("the coverage must be in (0, 1)");
   }
-  return summary_to_r(bart::summarize_rows(std::vector<double>(draws.begin(), draws.end()), draws.nrow(), draws.ncol(), coverage));
+  return summary_to_r(bart::summarize_rows(std::vector<double>(draws.begin(), draws.end()), draws.nrow(), draws.ncol(), coverage, num_cores));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1917,13 +1917,14 @@ Rcpp::List bart_bcf_causal_effects_cpp(Rcpp::List mu, Rcpp::List effect, Rcpp::N
 // means, variances: n x G (augmented_posterior's draws and noise_variance); horizon: NA for the last time
 // [[Rcpp::export]]
 Rcpp::List bart_aft_curves_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, Rcpp::NumericVector times, bool log_scale, double horizon,
-                               double coverage) {
+                               double coverage, int num_cores) {
   if (means.nrow() != variances.nrow() || means.ncol() != variances.ncol()) {
     Rcpp::stop("the means and variances must have the same shape");
   }
   const int n = means.nrow(), G = means.ncol(), K = static_cast<int>(times.size());
   const bart::EventCurves e = bart::aft_curves(std::vector<double>(means.begin(), means.end()), std::vector<double>(variances.begin(), variances.end()), n, G,
-                                               std::vector<double>(times.begin(), times.end()), log_scale, std::isnan(horizon) ? bart::NaN : horizon, coverage);
+                                               std::vector<double>(times.begin(), times.end()), log_scale, std::isnan(horizon) ? bart::NaN : horizon, coverage,
+                                               num_cores);
   return Rcpp::List::create(
       Rcpp::Named("survival_mean") = matrix(e.survival_mean, K, n), Rcpp::Named("survival_lower") = matrix(e.survival_lower, K, n),
       Rcpp::Named("survival_upper") = matrix(e.survival_upper, K, n), Rcpp::Named("rmst") = matrix(e.rmst, n, G), Rcpp::Named("median") = matrix(e.median, n, G),

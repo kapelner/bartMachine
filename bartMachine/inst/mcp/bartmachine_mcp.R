@@ -190,6 +190,10 @@ model_summary <- function(id, fit) {
                    num_trees = fit$num_trees, num_burn_in = fit$num_burn_in, num_samples = fit$num_iterations_after_burn_in,
                    num_chains = fit$num_chains))
     if (fit$pred_type == "regression") {
+      if (is_log(fit)) {
+        s$response_transform <- "log"
+        s <- with_scale(fit, s)
+      }
       s$training_rmse <- fit$rmse_train
       s$training_pseudo_r2 <- fit$PseudoRsq
       s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
@@ -221,6 +225,33 @@ model_summary <- function(id, fit) {
 
 # tidy() of a plain model (the share of the splits on each predictor), without needing the generics package.
 generics_tidy <- function(fit) utils::getFromNamespace("tidy.bartMachine", "bartMachine")(fit)
+
+# Models of log(y) (response_transform = "log"): their predictions are on the scale of y, all else is about log(y), and the answers say so.
+is_log <- function(fit) identical(fit$response_transform, "log")
+LOG_SCALE <- "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
+with_scale <- function(fit, answer) if (is_log(fit)) c(answer, list(scale = LOG_SCALE)) else answer
+
+# Whether the call asks for a model of log(y), after checking that the response can have one.
+wants_log <- function(a, y) {
+  transform <- a$response_transform %||% "none"
+  if (!is.character(transform) || length(transform) != 1 || !transform %in% c("none", "log")) stop("response_transform must be one of none, log")
+  if (transform == "none") return(FALSE)
+  if (!is.null(a$censored_column) || !is.null(a$upper_column)) {
+    stop("response_transform log does not take censored_column or upper_column: give the logarithm of the response (and of the upper ends) instead")
+  }
+  if (is.factor(y)) stop("response_transform: only for a regression")
+  not_positive <- sum(y <= 0, na.rm = TRUE)
+  if (not_positive) {
+    stop("response_transform log needs a response above 0, but ", not_positive, " of the ", length(y), " values are not; for a response with zeros use fit_hurdle")
+  }
+  TRUE
+}
+
+# What to try when a check of the noise fails.
+noise_advice <- function(fit) {
+  if (is_log(fit)) "fit_model heteroskedastic true, with response_transform log"
+  else "fit_model heteroskedastic true or, for a positive right-skewed response, response_transform log"
+}
 
 # Drops the posterior draws from a result, which are too large for a tool answer.
 without_draws <- function(x) x[!grepl("_draws$", names(x))]
@@ -271,7 +302,8 @@ TOOLS <- list(
                         "(training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model,",
                         "with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored",
                         "regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear",
-                        "part and random intercepts. For causal effects, survival and zero-inflated responses use fit_causal, fit_survival,",
+                        "part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y",
+                        "(response_transform). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival,",
                         "fit_recurrent and fit_hurdle."),
     inputSchema = schema("response", data_props, predictors_prop, list(
       response = list(type = "string", description = "Name of the response column."),
@@ -284,10 +316,14 @@ TOOLS <- list(
       censored_column = list(type = "string", description = "Regression: a column, true (or 1) where the response is right-censored (known only to be at least its value)."),
       upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
       heteroskedastic = list(type = "boolean", description = "Regression: the noise variance varies with the predictors (a second forest)."),
+      response_transform = list(type = "string", enum = list("none", "log"), description = paste(
+        "Regression with a response above 0: log models log(y) and predicts on the scale of y. Try it when y is positive and right-skewed. It wins",
+        "when effects and noise are multiplicative (they act in percent) and loses when effects are additive, so compare it with none (the default)",
+        "out of sample on the scale of y: cross_validate with the same argument. Not with censoring or classification.")),
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Numeric predictor columns that get a linear part as well."),
       random_intercepts = list(type = "string", description = "A text predictor column whose groups get random intercepts."),
       prob_rule_class = list(type = "number", description = "Binary classification: the probability above which predict type class gives the target level (default 0.5)."),
-      tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass; slower."),
+      tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass; slower. With response_transform log the errors that choose are those of log(y)."),
       k_folds = list(type = "integer", description = "With tune: the number of folds (default 5).")
     ), BART_OPTIONS),
     run = function(a) {
@@ -310,6 +346,7 @@ TOOLS <- list(
       }
       if (anyNA(y)) stop("the response has missing values: drop those rows first")
       args <- c(list(X = X, y = y, verbose = FALSE), bart_args(a))
+      if (wants_log(a, y)) args$response_transform <- "log"
       if (!is.null(a$censored_column)) {
         cen <- column_of(df, a$censored_column, "censored_column")
         args$censored <- if (is.factor(cen)) as.character(cen) %in% c("TRUE", "true", "1", "yes") else as.logical(cen)
@@ -417,7 +454,7 @@ TOOLS <- list(
 
   predict = list(
     description = paste("Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or",
-                        "prediction intervals (for a new y); with times, a censored regression gives survival curves. Classification:",
+                        "prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification:",
                         "probability of the target level, or the class; multiclass: one probability per class, or the class. Causal: the effect",
                         "at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected",
                         "events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean."),
@@ -461,7 +498,7 @@ TOOLS <- list(
           intervals <- a$intervals %||% "none"
           if (intervals == "credible") table <- cbind(table, quietly(calc_credible_intervals(fit, X, conf_level = level)))
           if (intervals == "prediction") table <- cbind(table, quietly(calc_prediction_intervals(fit, X, conf_level = level)))
-          note <- "posterior mean of f(x)"
+          note <- if (is_log(fit)) "posterior mean of E(y | x), on the scale of y (the model is one of log(y))" else "posterior mean of f(x)"
         }
       } else if (kind == "causal") {
         X <- wrapper_predictors(fit, df)
@@ -557,7 +594,7 @@ TOOLS <- list(
       o <- order(-imp$avg_var_props)
       out <- data.frame(predictor = names(imp$avg_var_props)[o], inclusion_proportion = unname(imp$avg_var_props[o]))
       if (!is.null(imp$sd_var_props)) out$sd <- unname(imp$sd_var_props[o])   # multiclass models have no sd over replicates
-      list(importance = out)
+      with_scale(fit, list(importance = out))
     }),
 
   variable_selection = list(
@@ -572,9 +609,9 @@ TOOLS <- list(
       wanted <- wants_plot(a)
       sel <- drawing(wanted, quietly(var_selection_by_permute(fit, num_permutations = a$num_permutations %||% 50L, num_replicates = a$num_replicates %||% 5L,
                                                               plot = wanted, verbose = wanted)), width_for(fit), 800)
-      list(selected_local = I(sel$important_vars_local_names), selected_global_max = I(sel$important_vars_global_max_names),
-           selected_global_se = I(sel$important_vars_global_se_names),
-           note = "local is the most inclusive rule, global_max the most conservative")
+      with_scale(fit, list(selected_local = I(sel$important_vars_local_names), selected_global_max = I(sel$important_vars_global_max_names),
+                           selected_global_se = I(sel$important_vars_global_se_names),
+                           note = "local is the most inclusive rule, global_max the most conservative"))
     }),
 
   importance_test = list(
@@ -591,12 +628,13 @@ TOOLS <- list(
       wanted <- wants_plot(a)
       t <- drawing(wanted, quietly(cov_importance_test(fit, covariates = covs, num_permutations = as.integer(a$num_permutations %||% 100L),
                                                        plot = wanted, verbose = wanted)))
-      list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
-           permuted_error = as.list(stats::quantile(t$permutation_samples_of_error, c(0, 0.05, 0.5, 0.95, 1))),
-           tested = if (is.null(covs)) "all predictors (omnibus)" else I(covs),
-           note = paste0("the error is ", switch(kind_of(fit), ordinal = "the ranked probability score", multiclass = "the multiclass Brier score",
-                                                 "the pseudo-R^2 for regression and the misclassification error for classification"),
-                         "; a small pval means the predictors matter"))
+      with_scale(fit, list(
+        pval = t$pval, observed_error_estimate = t$observed_error_estimate,
+        permuted_error = as.list(stats::quantile(t$permutation_samples_of_error, c(0, 0.05, 0.5, 0.95, 1))),
+        tested = if (is.null(covs)) "all predictors (omnibus)" else I(covs),
+        note = paste0("the error is ", switch(kind_of(fit), ordinal = "the ranked probability score", multiclass = "the multiclass Brier score",
+                                              "the pseudo-R^2 for regression and the misclassification error for classification"),
+                      "; a small pval means the predictors matter")))
     }),
 
   linearity_test = list(
@@ -634,15 +672,18 @@ TOOLS <- list(
       bins <- cut(fit$y_hat, unique(stats::quantile(fit$y_hat, seq(0, 1, 0.1))), include.lowest = TRUE)
       spread <- data.frame(fitted_decile = levels(bins), mean_fitted = as.numeric(tapply(fit$y_hat, bins, mean)),
                            residual_sd = as.numeric(tapply(es, bins, stats::sd)), n = as.integer(table(bins)))
-      list(normality_pval = normal_p, residual_sd = stats::sd(es), residual_sd_by_fitted = spread,
-           note = "a small normality_pval suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity (fit_model heteroskedastic)")
+      with_scale(fit, list(
+        normality_pval = normal_p, residual_sd = stats::sd(es), residual_sd_by_fitted = spread,
+        note = paste0("a small normality_pval suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity: try ",
+                      noise_advice(fit))))
     }),
 
   check_assumption_homoskedasticity = list(
     description = paste("Test whether a regression model's noise has constant variance (check_assumption_homoskedasticity): Koenker's Breusch-Pagan",
                         "test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART",
                         "permutation test (variance that depends on the predictors in any way, also on one that is not in the mean).",
-                        "A small p_value suggests refitting with fit_model heteroskedastic true."),
+                        "A small p_value suggests refitting with fit_model heteroskedastic true or, for a positive right-skewed",
+                        "response, response_transform log."),
     inputSchema = schema("model_id", model_id_prop, list(
       tests = list(type = "array", items = list(type = "string", enum = list("breusch_pagan", "white", "bart")), description = "Default: all three."),
       num_permutations = list(type = "integer", description = "For the bart test. Default 50; its smallest p-value is 1 / (num_permutations + 1)."),
@@ -656,7 +697,10 @@ TOOLS <- list(
       t <- drawing(wanted, quietly(check_assumption_homoskedasticity(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
                                                                      seed = as.integer(a$seed %||% 1L), plot = wanted)))
       attr(t, "residuals") <- NULL
-      list(tests = t, note = "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart")
+      with_scale(fit, list(
+        tests = t,
+        note = paste0("statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart; ",
+                      "after a small p_value try ", noise_advice(fit))))
     }),
 
   check_assumption_independence = list(
@@ -685,7 +729,7 @@ TOOLS <- list(
                                      max_lag = if (is.null(a$max_lag)) NULL else as.integer(a$max_lag),
                                      k_neighbors = as.integer(a$k_neighbors %||% 8L), seed = as.integer(a$seed %||% 1L), plot = FALSE))
       attr(t, "residuals") <- attr(t, "plot") <- NULL
-      list(tests = t, note = "a small p_value: the noise is not independent along that structure")
+      with_scale(fit, list(tests = t, note = "a small p_value: the noise is not independent along that structure"))
     }),
 
   convergence_diagnostics = list(
@@ -700,13 +744,15 @@ TOOLS <- list(
       if (is.null(fit$num_chains) || fit$num_chains < 2) stop("this model has one chain: refit with num_chains = 4 to check convergence")
       if (wants_plot(a)) drawing(TRUE, quietly(plot_convergence_diagnostics(fit)), 1000, 750)
       d <- quietly(bart_machine_convergence_diagnostics(fit, verbose = FALSE))
-      list(converged = d$converged, max_rhat = d$max_rhat, rhat_threshold = d$rhat_threshold, num_chains = d$num_chains,
-           draws_per_chain = d$draws_per_chain, diagnostics = utils::head(d$diagnostics, 20),
-           advice = if (isTRUE(d$converged)) "converged" else "not converged: refit with larger num_burn_in and num_samples")
+      with_scale(fit, list(
+        converged = d$converged, max_rhat = d$max_rhat, rhat_threshold = d$rhat_threshold, num_chains = d$num_chains,
+        draws_per_chain = d$draws_per_chain, diagnostics = utils::head(d$diagnostics, 20),
+        advice = if (isTRUE(d$converged)) "converged" else "not converged: refit with larger num_burn_in and num_samples"))
     }),
 
   partial_dependence = list(
-    description = "Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band.",
+    description = paste("Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band.",
+                        "For classification it is on the probit scale, for a model of log(y) (response_transform log) on that of log(y)."),
     inputSchema = schema(c("model_id", "predictor"), model_id_prop, list(predictor = list(type = "string")), conf_prop,
                          plot_prop("the partial dependence plot")),
     run = function(a) {
@@ -715,14 +761,19 @@ TOOLS <- list(
       grDevices::pdf(NULL); on.exit(grDevices::dev.off())
       wanted <- wants_plot(a)
       pd <- drawing(wanted, quietly(pd_plot(fit, j = a$predictor, conf_level = a$conf_level %||% 0.95, verbose = wanted)))
-      list(predictor = a$predictor, partial_dependence = data.frame(value = pd$x_j_quants, average_prediction = pd$bart_avg_predictions_by_quantile,
-           lower = pd$bart_avg_predictions_lower, upper = pd$bart_avg_predictions_upper))
+      out <- list(predictor = a$predictor, partial_dependence = data.frame(value = pd$x_j_quants, average_prediction = pd$bart_avg_predictions_by_quantile,
+                  lower = pd$bart_avg_predictions_lower, upper = pd$bart_avg_predictions_upper))
+      if (is_log(fit)) out$note <- "the average prediction of log(y): a difference of d between two values multiplies y by exp(d)"
+      with_scale(fit, out)
     }),
 
   cross_validate = list(
     description = "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression, misclassification for classification.",
     inputSchema = schema("response", data_props, list(
       response = list(type = "string"), k_folds = list(type = "integer", description = "Default 5."),
+      response_transform = list(type = "string", enum = list("none", "log"), description = paste(
+        "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of",
+        "none (the default).")),
       num_trees = list(type = "integer", description = "Default 50."), seed = list(type = "integer", description = "Default 1."))),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
@@ -732,9 +783,12 @@ TOOLS <- list(
         y <- droplevels(y)
         if (nlevels(y) > 2) stop("cross_validate supports regression and two classes; for more classes, fit_model with tune true cross-validates the multiclass model")
       }
+      of_log <- wants_log(a, y)
       cv <- quietly(k_fold_cv(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L,
-                              num_trees = a$num_trees %||% 50L, seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE))
+                              num_trees = a$num_trees %||% 50L, seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE,
+                              response_transform = if (of_log) "log" else "none"))
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL
+      if (of_log) cv <- c(cv, list(response_transform = "log", scale = "y: the errors of predictions of y, which compare with those of a model of y"))
       cv
     }),
 

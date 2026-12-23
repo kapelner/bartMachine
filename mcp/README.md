@@ -15,7 +15,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part and random intercepts. With `tune: true` the settings are chosen by cross-validation, multiclass included and, in R, ordinal |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass included and, in R, ordinal |
 | `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
@@ -32,8 +32,26 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2, without a linear part and random intercepts) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
-| `cross_validate` | k-fold out-of-sample error |
+| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
+
+### Models of log(y)
+
+`fit_model` with `response_transform: "log"` models log(y) for a response above 0 and predicts on the scale of y. It wins when effects and noise are
+multiplicative and loses when they are additive: compare the two with `cross_validate`, whose errors are on the scale of y either way.
+
+| Tool | Scale of its numbers for a model of log(y) |
+|---|---|
+| `predict` | y: the posterior mean of E(y \| x), its credible intervals, and prediction intervals for a new y |
+| `cross_validate` with `response_transform: "log"` | y |
+| `summarize_model` with `plot: true` | the plot: y; the numbers: log(y) |
+| the summaries of `fit_model`, `load_model` and `list_models` (training RMSE and pseudo-R^2, sigma) | log(y) |
+| `error_assumptions`, `check_assumption_homoskedasticity`, `check_assumption_independence` | log(y): the noise is that of log(y) |
+| `variable_importance`, `variable_selection`, `importance_test`, `convergence_diagnostics`, `partial_dependence` | log(y) |
+| `fit_model` with `tune: true` | the errors that choose the settings: log(y) |
+
+An answer about log(y) says so in `scale`. A response with values of 0 or below, classes and censoring are refused. With a linear part, random
+intercepts or heteroskedastic noise, a model of log(y) has the tools that a model of y with them has.
 
 ### Plots
 
@@ -137,23 +155,5 @@ bartMachine in the image is under the MIT license; R, the R packages and the Lin
 
 ## Publishing (maintainer)
 
-- MCP registry: `server.json` describes the server and its container image (`ghcr.io/kapelner/bartmachine-mcp`). The
-  `mcp-image` workflow builds and smoke-tests the image on releases and by hand, and pushes it only when run by hand with
-  `push = true` (`gh workflow run mcp-image.yml --ref <tag> -f push=true`). The first time, make the package public in its settings
-  on GitHub. Then run `mcp-publisher login github` and `mcp-publisher publish` in this folder. Not before 2.3.0 is released
-  (ROADMAP.md, "CRAN release of 2.3.0 or later"), so that the image holds a released version.
-- Raise `version` in `server.json`, the image tag and `SERVER_VERSION` in `bartMachine/inst/mcp/bartmachine_mcp.R` together.
-- Python and JavaScript: the workflow `release-mcp` builds and tests the PyPI package, the npm package and the `.mcpb` extensions, and publishes
-  them for a tag `mcp-vX.Y.Z` (its header has the setup needed once). The PyPI package needs `bartmachine` on PyPI first; the npm package and the
-  JavaScript extension need nothing. Raise the version in `python/src/bartmachine_mcp/__init__.py`, `javascript/package.json` and both
-  `manifest.json` together.
-- Then add the packages to `packages` in `server.json`, raise its `version` (a published version of the registry cannot change) and run
-  `mcp-publisher publish` again. The registry refuses a package that is not published yet, so they are not in the file now. It checks the owner by
-  `mcp-name` in `python/README.md` and `mcpName` in `javascript/package.json`, which are there:
-
-  ```json
-  { "registryType": "pypi", "identifier": "bartmachine-mcp", "version": "0.2.0", "runtimeHint": "uvx", "transport": { "type": "stdio" } },
-  { "registryType": "npm", "identifier": "bartmachine-mcp", "version": "0.2.0", "runtimeHint": "npx", "transport": { "type": "stdio" } },
-  { "registryType": "mcpb", "identifier": "https://github.com/kapelner/bartMachine/releases/download/mcp-v0.2.0/bartmachine-javascript-0.2.0.mcpb",
-    "fileSha256": "<sha256sum of the file>", "transport": { "type": "stdio" } }
-  ```
+The steps are in `mcp_releases/`: [`mcp_r.md`](../mcp_releases/mcp_r.md) (the container image and the MCP registry, which the three servers share),
+[`mcp_python.md`](../mcp_releases/mcp_python.md) and [`mcp_javascript.md`](../mcp_releases/mcp_javascript.md).

@@ -2623,11 +2623,11 @@ Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>
   require(std::isnan(horizon) || horizon > 0, "the horizon must be positive");
   const AugmentedPosterior p = extended_posterior(d, data, false, num_threads);
   const int K = static_cast<int>(times.size()), G = p.num_samples;
-  EventCurves c = aft_curves(p.draws, p.noise_variance, p.n, G, times, log_scale, horizon, conf_level);
+  EventCurves c = aft_curves(p.draws, p.noise_variance, p.n, G, times, log_scale, horizon, conf_level, num_threads);
   Results r = {cv_vector("times", times), cv_matrix("survival_mean", c.survival_mean, K), cv_matrix("survival_lower", c.survival_lower, K),
                cv_matrix("survival_upper", c.survival_upper, K), cv_vector("median_estimate", c.median_estimate), cv_vector("median_lower", c.median_lower),
                cv_vector("median_upper", c.median_upper)};
-  push_summary(r, "rmst", summarize_rows(c.rmst, p.n, G, conf_level));
+  push_summary(r, "rmst", summarize_rows(c.rmst, p.n, G, conf_level, num_threads));
   push_summary(r, "average_rmst", summarize_rows(c.average_rmst, 1, G, conf_level));
   r.push_back(cv_vector("rmst_horizon", {std::isnan(horizon) ? times.back() : horizon}));
   const DrawSummary average = summarize_rows(c.average_survival, K, G, conf_level);
@@ -2871,7 +2871,7 @@ Results BcfModel::effects(const Table& covariates, const double* propensity_scor
   // the effects from the effect forest alone, as R's bcf_effects(); as f(x, 1) - f(x, 0), what bart_machine_causal() gives, their last bits differ
   CausalEffects e = bcf_causal_effects(view_of(mu), d.effect_view(), x.data(), n, conf_level, num_threads);
   EffectPosterior b = treatment_effects(d.effect_view(), mu.scale(), x.data(), n, conf_level, num_threads);
-  e.cate.sd = summarize_rows(b.draws, n, mu.num_samples, conf_level).sd;
+  e.cate.sd = summarize_rows(b.draws, n, mu.num_samples, conf_level, num_threads).sd;
   e.cate.mean = std::move(b.mean);
   e.cate.lower.assign(b.intervals.begin(), b.intervals.begin() + n);
   e.cate.upper.assign(b.intervals.begin() + n, b.intervals.end());

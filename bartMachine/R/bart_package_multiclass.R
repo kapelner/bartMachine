@@ -273,7 +273,7 @@ var_importance_multiclass = function(bart_machine, type, plot, num_var_plot, bot
 		out
 	}, numeric(length(features))), nrow = length(props), ncol = length(features), byrow = TRUE, dimnames = list(names(props), features))
 	#the mean over the forests, summed in forest order in the engine (colMeans sums in long double, whose bits differ between platforms)
-	avg_var_props = sort(setNames(bart_summarize_rows_cpp(t(by_forest), 0.95)$mean, features), decreasing = TRUE)
+	avg_var_props = sort(setNames(bart_summarize_rows_cpp(t(by_forest), 0.95, as.integer(bart_machine_num_cores()))$mean, features), decreasing = TRUE)
 	if (num_var_plot == Inf){
 		num_var_plot = length(avg_var_props)
 	}

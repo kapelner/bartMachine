@@ -213,9 +213,11 @@ SHA-256 check ran). Threads: some runs had `OMP_NUM_THREADS=4` inside a compute 
 - **`plot(figure)` with Plots.jl.** The recipe (`ext/BartMachineRecipesBaseExt.jl`) was run through RecipesBase only, which checks that it produces
   series with attributes, not what a backend draws. Colors, sizes, legends and the look next to R's plots are not verified; expect to adjust them.
   Plots.jl was not installed (it is large).
-- **BinaryBuilder** and so `bartmachine_jll`: `yggdrasil/build_tarballs.jl` was written from the documentation and never run; its commit hash and
-  one checksum are placeholders. Until the JLL exists, `Pkg.add` of this package cannot work; the stand-in in `dev/` is what was tested.
-- `dev/build.jl` (compiling the library for the stand-in): written, not run; the library used was built with the same two commands by hand.
+- **`bartmachine_jll`** itself, which does not exist yet. Its recipe, `yggdrasil/build_tarballs.jl`, was built with BinaryBuilder on 2026-12-22 and
+  2026-12-23 for four platforms, and the Linux glibc library reproduces the reference predictions (`yggdrasil/README.md`); the package was not run
+  with those libraries. Until the JLL is registered, `Pkg.add` of this package cannot work; the stand-in in `dev/` is what was tested.
+- `dev/build.jl` (compiling the library for the stand-in) was not run for the results above, whose library was built with the same two commands by hand.
+  The workflow `julia-docs.yml` runs it on GitHub (Linux) and passes.
 - Julia 1.10, the declared minimum (`[sources]` needs 1.11; with 1.10 the stand-in must be added with `Pkg.develop`), and 1.11, 1.12. Any other
   platform.
 - Ctrl+C at the REPL by hand, and Ctrl+C while the call runs in a task that is not the main one: Julia delivers the interrupt to the main task, so

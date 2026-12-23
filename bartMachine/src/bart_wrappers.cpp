@@ -5,6 +5,7 @@
 
 #include "bart_data.h"
 #include "bart_elementary.h"
+#include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_options.h"
 #include "bart_parallel.h"
@@ -231,26 +232,35 @@ ModelView view_of(const StoredForest& model) {
   return {model.view(), model.scale(), model.kept_sigsqs.empty() ? nullptr : model.kept_sigsqs.data()};
 }
 
-DrawSummary summarize_rows(const std::vector<double>& draws, int n, int G, double coverage) {
+DrawSummary summarize_rows(const std::vector<double>& draws, int n, int G, double coverage, int num_threads) {
   DrawSummary out;
   out.mean.resize(n);
   out.sd.resize(n);
   out.lower.resize(n);
   out.upper.resize(n);
-  std::vector<double> values(G), buffer;
-  for (int i = 0; i < n; i++) {
-    check_for_interrupt();
-    for (int g = 0; g < G; g++) {
-      values[g] = draws[at(i, g, n)];
-    }
-    double sum = 0;
-    for (const double v : values) {
-      sum += v;
-    }
-    out.mean[i] = sum / G;
-    out.sd[i] = sample_sd(values, out.mean[i]);
-    summarize(values, coverage, buffer, out.mean[i], out.lower[i], out.upper[i]);
-  }
+  constexpr int ROWS = 16;  // copied together, as the draws of one row are far apart in memory
+  parallel_blocks((n + ROWS - 1) / ROWS, num_threads, [&]() {
+    return [&, rows = std::vector<double>(static_cast<std::size_t>(ROWS) * G), values = std::vector<double>(G), buffer = std::vector<double>()](int b) mutable {
+      const int first = b * ROWS, count = std::min(ROWS, n - first);
+      for (int g = 0; g < G; g++) {
+        const double* column = draws.data() + at(first, g, n);
+        for (int r = 0; r < count; r++) {
+          rows[static_cast<std::size_t>(r) * G + g] = column[r];
+        }
+      }
+      for (int r = 0; r < count; r++) {
+        const int i = first + r;
+        std::copy(rows.begin() + static_cast<std::ptrdiff_t>(r) * G, rows.begin() + static_cast<std::ptrdiff_t>(r + 1) * G, values.begin());
+        double sum = 0;
+        for (const double v : values) {
+          sum += v;
+        }
+        out.mean[i] = sum / G;
+        out.sd[i] = sample_sd(values, out.mean[i]);
+        summarize(values, coverage, buffer, out.mean[i], out.lower[i], out.upper[i]);
+      }
+    };
+  });
   return out;
 }
 
@@ -269,20 +279,21 @@ CausalEffects effects_on(const ModelView& outcome, const ModelMatrix& covariates
     append_column(x_0, "propensity_score", propensity);
     append_column(x_1, "propensity_score", propensity);
   }
-  return effects_from_draws(draws_of(outcome, x_0, num_threads), draws_of(outcome, x_1, num_threads), n, G, coverage);
+  return effects_from_draws(draws_of(outcome, x_0, num_threads), draws_of(outcome, x_1, num_threads), n, G, coverage, num_threads);
 }
 
 }  // namespace
 
-CausalEffects effects_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, double coverage) {
+CausalEffects effects_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, double coverage,
+                                 int num_threads) {
   check_argument(f_0.size() == static_cast<std::size_t>(n) * G && f_1.size() == f_0.size(), "the draws must be n x G");
   CausalEffects out;
   out.cate_draws.resize(f_0.size());
   for (std::size_t k = 0; k < f_0.size(); k++) {
     out.cate_draws[k] = f_1[k] - f_0[k];
   }
-  out.cate = summarize_rows(out.cate_draws, n, G, coverage);
-  const DrawSummary s_0 = summarize_rows(f_0, n, G, coverage), s_1 = summarize_rows(f_1, n, G, coverage);
+  out.cate = summarize_rows(out.cate_draws, n, G, coverage, num_threads);
+  const DrawSummary s_0 = summarize_rows(f_0, n, G, coverage, num_threads), s_1 = summarize_rows(f_1, n, G, coverage, num_threads);
   out.mu_0 = s_0.mean;
   out.sd_0 = s_0.sd;
   out.mu_1 = s_1.mean;
@@ -370,10 +381,11 @@ double causal_checks(int n, const double* treatment, const CausalOptions& o) {
 
 }  // namespace
 
-CausalFit causal_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, const double* treatment, const CausalOptions& o) {
+CausalFit causal_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, const double* treatment, const CausalOptions& o,
+                            int num_threads) {
   const double cut = causal_checks(n, treatment, o);
   CausalFit out;
-  out.effects = effects_from_draws(f_0, f_1, n, G, o.coverage);
+  out.effects = effects_from_draws(f_0, f_1, n, G, o.coverage, num_threads);
   causal_summaries(out, std::vector<double>(treatment, treatment + n), n, G, o, cut);
   return out;
 }
@@ -389,7 +401,7 @@ CausalFit causal_from_bcf(const ModelView& mu, const ForestView& effect, const d
   for (std::size_t k = 0; k < f_0.size(); k++) {
     f_1[k] = f_0[k] + b.draws[k];
   }
-  return causal_from_draws(f_0, f_1, n, G, treatment, o);
+  return causal_from_draws(f_0, f_1, n, G, treatment, o, num_threads);
 }
 
 CausalEffects bcf_causal_effects(const ModelView& mu, const ForestView& effect, const double* x, int n, double coverage, int num_threads) {
@@ -403,7 +415,7 @@ CausalEffects bcf_causal_effects(const ModelView& mu, const ForestView& effect, 
   for (std::size_t k = 0; k < f_0.size(); k++) {
     f_1[k] = f_0[k] + b.draws[k];
   }
-  return effects_from_draws(f_0, f_1, n, G, coverage);
+  return effects_from_draws(f_0, f_1, n, G, coverage, num_threads);
 }
 
 CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const double* treatment, const double* y, const CausalOptions& o,
@@ -619,21 +631,22 @@ double quantile_type1(const std::vector<double>& sorted, double p) {
 }
 
 // the posterior median and central interval of every subject's median survival time
-void median_summaries(EventCurves& out, int n, double coverage) {
+void median_summaries(EventCurves& out, int n, double coverage, int num_threads) {
   const int G = static_cast<int>(out.median.size() / n);
   out.median_estimate.resize(n);
   out.median_lower.resize(n);
   out.median_upper.resize(n);
-  std::vector<double> values(G);
-  for (int i = 0; i < n; i++) {
-    for (int g = 0; g < G; g++) {
-      values[g] = out.median[at(i, g, n)];
-    }
-    std::sort(values.begin(), values.end());
-    out.median_estimate[i] = quantile_type1(values, 0.5);
-    out.median_lower[i] = quantile_type1(values, (1 - coverage) / 2);
-    out.median_upper[i] = quantile_type1(values, (1 + coverage) / 2);
-  }
+  parallel_blocks(n, num_threads, [&]() {
+    return [&, values = std::vector<double>(G)](int i) mutable {
+      for (int g = 0; g < G; g++) {
+        values[g] = out.median[at(i, g, n)];
+      }
+      std::sort(values.begin(), values.end());
+      out.median_estimate[i] = quantile_type1(values, 0.5);
+      out.median_lower[i] = quantile_type1(values, (1 - coverage) / 2);
+      out.median_upper[i] = quantile_type1(values, (1 + coverage) / 2);
+    };
+  });
 }
 
 void averages_of_sums(EventCurves& out, int n) {
@@ -650,64 +663,103 @@ void averages_of_sums(EventCurves& out, int n) {
   }
 }
 
+// How many subjects are worked on together: what is kept of each until it is added to the averages takes numbers_each doubles
+int subjects_at_once(int num_threads, double numbers_each) {
+  return num_threads <= 1 ? 1 : std::max(1, std::min(2 * num_threads, static_cast<int>(std::min(1e6, 2e7 / numbers_each))));
+}
+
+// Row j of a K x G column-major matrix
+void row_of(const double* x, int K, int G, int j, std::vector<double>& row) {
+  for (int g = 0; g < G; g++) {
+    row[g] = x[static_cast<std::size_t>(g) * K + j];
+  }
+}
+
+// Adds the size numbers at numbers_of(0), ..., numbers_of(num - 1), in this order, to sums
+template <class NumbersOf>
+void add_to_averages(int num, std::size_t size, int num_threads, NumbersOf numbers_of, std::vector<double>& sums) {
+  constexpr std::size_t PART = 4096;
+  parallel_blocks(static_cast<int>((size + PART - 1) / PART), num_threads, [&]() {
+    return [&](int b) {
+      const std::size_t from = static_cast<std::size_t>(b) * PART, to = std::min(size, from + PART);
+      double* sum = sums.data();
+      for (int u = 0; u < num; u++) {
+        const double* x = numbers_of(u);
+        for (std::size_t k = from; k < to; k++) {
+          sum[k] += x[k];
+        }
+      }
+    };
+  });
+}
+
 // The curves of the subjects first, ..., first + count - 1 of n_total, whose draws are the records of conditional (count K rows); the
 // averages are summed
 void curves_of_block(const std::vector<const double*>& conditional, int first, int count, int n_total, int K, int G, const double* grid,
-                     double horizon, double coverage, EventCurves& out) {
+                     double horizon, double coverage, int num_threads, EventCurves& out) {
   const int C = static_cast<int>(conditional.size());
   const std::size_t R = static_cast<std::size_t>(count) * K, R_total = static_cast<std::size_t>(n_total) * K;
   const std::size_t KG = static_cast<std::size_t>(K) * G;
-  std::vector<double> survival(KG), incidence(KG * C), values(G), cumulative(C), buffer;
-  for (int b = 0; b < count; b++) {
-    check_for_interrupt();
-    const int i = first + b;
-    for (int g = 0; g < G; g++) {
-      double s = 1, rmst = 0, before = 0;
-      std::fill(cumulative.begin(), cumulative.end(), 0.0);
-      bool median_found = false;
-      for (int j = 0; j < K; j++) {
-        const std::size_t record = static_cast<std::size_t>(b) * K + j;
-        double free = 1;  // the probability of none of the events 1, ..., c - 1 at t_j given at risk
-        for (int c = 0; c < C; c++) {
-          const double q = conditional[c][at(record, g, R)];
-          const double hazard = q * free;
-          cumulative[c] += s * hazard;
-          out.average_hazard[(static_cast<std::size_t>(c) * G + g) * K + j] += hazard;
-          free *= 1 - q;
-        }
-        const double t = grid[j];
-        rmst += s * (std::min(t, horizon) - std::min(before, horizon));  // S is s on [t_{j-1}, t_j)
-        before = t;
-        s *= free;
-        survival[static_cast<std::size_t>(j) * G + g] = s;
-        for (int c = 0; c < C; c++) {
-          incidence[static_cast<std::size_t>(c) * KG + static_cast<std::size_t>(j) * G + g] = cumulative[c];
-        }
-        if (!median_found && s <= 0.5) {
-          median_found = true;
-          out.median[at(i, g, n_total)] = t;
-        }
-      }
-      out.rmst[at(i, g, n_total)] = rmst;
-    }
-    for (int j = 0; j < K; j++) {
-      const std::size_t record = static_cast<std::size_t>(i) * K + j;
-      for (int g = 0; g < G; g++) {
-        values[g] = survival[static_cast<std::size_t>(j) * G + g];
-        out.average_survival[static_cast<std::size_t>(g) * K + j] += values[g];
-      }
-      summarize(values, coverage, buffer, out.survival_mean[record], out.survival_lower[record], out.survival_upper[record]);
-      for (int c = 0; c < C; c++) {
+  struct Subject {
+    std::vector<double> survival, incidence, hazard;  // K x G, and that for every event, as the averages, so that they are added in one pass
+  };
+  std::vector<Subject> subjects(std::min(count, subjects_at_once(num_threads, static_cast<double>(KG) * (1 + 2 * C))));
+  for (Subject& s : subjects) {
+    s.survival.resize(KG);
+    s.incidence.resize(KG * C);
+    s.hazard.resize(KG * C);
+  }
+  for (int start = 0; start < count; start += static_cast<int>(subjects.size())) {
+    const int num = std::min(count - start, static_cast<int>(subjects.size()));
+    parallel_blocks(num, num_threads, [&]() {
+      return [&, values = std::vector<double>(G), cumulative = std::vector<double>(C), buffer = std::vector<double>()](int u) mutable {
+        const int b = start + u, i = first + b;
+        std::vector<double>&survival = subjects[u].survival, &incidence = subjects[u].incidence, &hazards = subjects[u].hazard;
         for (int g = 0; g < G; g++) {
-          values[g] = incidence[static_cast<std::size_t>(c) * KG + static_cast<std::size_t>(j) * G + g];
-          out.average_incidence[(static_cast<std::size_t>(c) * G + g) * K + j] += values[g];
+          double s = 1, rmst = 0, before = 0;
+          std::fill(cumulative.begin(), cumulative.end(), 0.0);
+          bool median_found = false;
+          for (int j = 0; j < K; j++) {
+            const std::size_t record = static_cast<std::size_t>(b) * K + j;
+            double free = 1;  // the probability of none of the events 1, ..., c - 1 at t_j given at risk
+            for (int c = 0; c < C; c++) {
+              const double q = conditional[c][at(record, g, R)];
+              const double hazard = q * free;
+              cumulative[c] += s * hazard;
+              hazards[static_cast<std::size_t>(c) * KG + static_cast<std::size_t>(g) * K + j] = hazard;
+              free *= 1 - q;
+            }
+            const double t = grid[j];
+            rmst += s * (std::min(t, horizon) - std::min(before, horizon));  // S is s on [t_{j-1}, t_j)
+            before = t;
+            s *= free;
+            survival[static_cast<std::size_t>(g) * K + j] = s;
+            for (int c = 0; c < C; c++) {
+              incidence[static_cast<std::size_t>(c) * KG + static_cast<std::size_t>(g) * K + j] = cumulative[c];
+            }
+            if (!median_found && s <= 0.5) {
+              median_found = true;
+              out.median[at(i, g, n_total)] = t;
+            }
+          }
+          out.rmst[at(i, g, n_total)] = rmst;
         }
-        if (C > 1) {
-          const std::size_t r = static_cast<std::size_t>(c) * R_total + record;
-          summarize(values, coverage, buffer, out.incidence_mean[r], out.incidence_lower[r], out.incidence_upper[r]);
+        for (int j = 0; j < K; j++) {
+          const std::size_t record = static_cast<std::size_t>(i) * K + j;
+          row_of(survival.data(), K, G, j, values);
+          summarize(values, coverage, buffer, out.survival_mean[record], out.survival_lower[record], out.survival_upper[record]);
+          for (int c = 0; C > 1 && c < C; c++) {
+            row_of(incidence.data() + static_cast<std::size_t>(c) * KG, K, G, j, values);
+            const std::size_t r = static_cast<std::size_t>(c) * R_total + record;
+            summarize(values, coverage, buffer, out.incidence_mean[r], out.incidence_lower[r], out.incidence_upper[r]);
+          }
         }
-      }
-    }
+      };
+    });
+    // every average by one thread and over the subjects in order, so that it has the same bits for any number of threads
+    add_to_averages(num, KG, num_threads, [&](int u) { return subjects[u].survival.data(); }, out.average_survival);
+    add_to_averages(num, KG * C, num_threads, [&](int u) { return subjects[u].incidence.data(); }, out.average_incidence);
+    add_to_averages(num, KG * C, num_threads, [&](int u) { return subjects[u].hazard.data(); }, out.average_hazard);
   }
 }
 
@@ -755,13 +807,13 @@ EventFit fit_events(const std::vector<DataColumn>& covariates, int n, const doub
 }
 
 EventCurves event_curves(const std::vector<const double*>& conditional, int n, int K, int G, const double* grid, double horizon,
-                         double coverage) {
+                         double coverage, int num_threads) {
   check_argument(!conditional.empty(), "there must be at least one event");
   EventCurves out;
   allocate(out, n, K, G, static_cast<int>(conditional.size()));
-  curves_of_block(conditional, 0, n, n, K, G, grid, horizon, coverage, out);
+  curves_of_block(conditional, 0, n, n, K, G, grid, horizon, coverage, num_threads, out);
   averages_of_sums(out, n);
-  median_summaries(out, n, coverage);
+  median_summaries(out, n, coverage, num_threads);
   return out;
 }
 
@@ -790,15 +842,15 @@ EventCurves event_curves_at(const std::vector<ModelView>& models, const std::vec
       draws.push_back(draws_of(model, records, num_threads));
       conditional.push_back(draws.back().data());
     }
-    curves_of_block(conditional, first, count, n, K, G, times.data(), horizon, coverage, out);
+    curves_of_block(conditional, first, count, n, K, G, times.data(), horizon, coverage, num_threads, out);
   }
   averages_of_sums(out, n);
-  median_summaries(out, n, coverage);
+  median_summaries(out, n, coverage, num_threads);
   return out;
 }
 
 EventCurves aft_curves(const std::vector<double>& means, const std::vector<double>& variances, int n, int G, const std::vector<double>& times,
-                       bool log_scale, double horizon, double coverage) {
+                       bool log_scale, double horizon, double coverage, int num_threads) {
   check_coverage(coverage);
   const std::size_t cells = static_cast<std::size_t>(n) * G;
   check_argument(n >= 1 && G >= 1 && means.size() == cells && variances.size() == cells, "the means and variances must be n x G");
@@ -830,34 +882,48 @@ EventCurves aft_curves(const std::vector<double>& means, const std::vector<doubl
   for (std::size_t k = 0; k < points.size(); k++) {
     h_points[k] = log_scale && points[k] == 0 ? -INF : h(points[k]);
   }
-  std::vector<double> survival(static_cast<std::size_t>(K) * G), values(G), buffer;
-  for (int i = 0; i < n; i++) {
-    check_for_interrupt();
-    for (int g = 0; g < G; g++) {
-      const double m = means[at(i, g, n)], sd = std::sqrt(variances[at(i, g, n)]);
-      for (int j = 0; j < K; j++) {
-        const double s = 1 - normal_cdf_unclamped((h_times[j] - m) / sd);
-        survival[static_cast<std::size_t>(j) * G + g] = s;
-        out.average_survival[static_cast<std::size_t>(g) * K + j] += s / n;
-      }
-      double area = 0, before = 0;
-      for (std::size_t k = 0; k < points.size(); k++) {
-        const double s = std::isinf(h_points[k]) ? 1.0 : 1 - normal_cdf_unclamped((h_points[k] - m) / sd);
-        if (k > 0) {
-          area += (points[k] - points[k - 1]) * (before + s) / 2;
+  const std::size_t KG = static_cast<std::size_t>(K) * G;
+  // the points after 0 are the times from first_time on, and then the horizon, so their survival probabilities are those of the times
+  const int first_time = times[0] > 0 ? 0 : 1, last_point = static_cast<int>(points.size()) - 1;
+  h_times.push_back(h_points.back());
+  std::vector<std::vector<double>> survivals(std::min(n, subjects_at_once(num_threads, static_cast<double>(KG))), std::vector<double>(KG));
+  for (int start = 0; start < n; start += static_cast<int>(survivals.size())) {
+    const int num = std::min(n - start, static_cast<int>(survivals.size()));
+    parallel_blocks(num, num_threads, [&]() {
+      return [&, values = std::vector<double>(G), z = std::vector<double>(K + 1), buffer = std::vector<double>()](int u) mutable {
+        const int i = start + u;
+        std::vector<double>& survival = survivals[u];
+        for (int g = 0; g < G; g++) {
+          const double m = means[at(i, g, n)], sd = std::sqrt(variances[at(i, g, n)]);
+          for (int j = 0; j <= K; j++) {
+            z[j] = (h_times[j] - m) / sd;
+          }
+          kernels().normal_cdfs_unclamped(z.data(), z.data(), K + 1);
+          for (int j = 0; j < K; j++) {
+            survival[static_cast<std::size_t>(g) * K + j] = 1 - z[j];
+          }
+          double area = 0, before = 0;
+          for (int k = 0; k <= last_point; k++) {
+            const double s = k > 0 ? 1 - z[k == last_point ? K : first_time + k - 1] : log_scale ? 1.0 : 1 - normal_cdf_unclamped((h_points[0] - m) / sd);
+            if (k > 0) {
+              area += (points[k] - points[k - 1]) * (before + s) / 2;
+            }
+            before = s;
+          }
+          out.rmst[at(i, g, n)] = area;
+          out.median[at(i, g, n)] = log_scale ? portable_exp(m) : m;
         }
-        before = s;
-      }
-      out.rmst[at(i, g, n)] = area;
-      out.median[at(i, g, n)] = log_scale ? portable_exp(m) : m;
-    }
-    for (int j = 0; j < K; j++) {
-      const std::size_t record = static_cast<std::size_t>(i) * K + j;
-      for (int g = 0; g < G; g++) {
-        values[g] = survival[static_cast<std::size_t>(j) * G + g];
-      }
-      summarize(values, coverage, buffer, out.survival_mean[record], out.survival_lower[record], out.survival_upper[record]);
-    }
+        for (int j = 0; j < K; j++) {
+          const std::size_t record = static_cast<std::size_t>(i) * K + j;
+          row_of(survival.data(), K, G, j, values);
+          summarize(values, coverage, buffer, out.survival_mean[record], out.survival_lower[record], out.survival_upper[record]);
+        }
+        for (double& v : survival) {
+          v /= n;
+        }
+      };
+    });
+    add_to_averages(num, KG, num_threads, [&](int u) { return survivals[u].data(); }, out.average_survival);  // as in curves_of_block
   }
   for (int i = 0; i < n; i++) {  // the subjects in order, so the average has the same bits everywhere
     for (int g = 0; g < G; g++) {
@@ -867,7 +933,7 @@ EventCurves aft_curves(const std::vector<double>& means, const std::vector<doubl
   for (double& x : out.average_rmst) {
     x /= n;
   }
-  median_summaries(out, n, coverage);
+  median_summaries(out, n, coverage, num_threads);
   return out;
 }
 
@@ -890,7 +956,7 @@ HazardRatio hazard_ratio(const std::vector<ModelView>& models, const std::vector
     }
     ratio[at(K, g, K + 1)] = sum_1 / sum_0;
   }
-  const DrawSummary s = summarize_rows(ratio, K + 1, G, coverage);
+  const DrawSummary s = summarize_rows(ratio, K + 1, G, coverage, num_threads);
   HazardRatio out{s.mean, std::vector<double>(K + 1), s.lower, s.upper};
   std::vector<double> values(G);
   for (int j = 0; j <= K; j++) {
@@ -947,27 +1013,27 @@ RecurrentFit fit_recurrent(const std::vector<DataColumn>& covariates, int n, con
   return out;
 }
 
-RunningSums running_sums(const double* draws, int R, int G, const int* offsets, int n, double coverage) {
+RunningSums running_sums(const double* draws, int R, int G, const int* offsets, int n, double coverage, int num_threads) {
   RunningSums out;
   out.mean.resize(R);
   out.lower.resize(R);
   out.upper.resize(R);
   out.total.assign(static_cast<std::size_t>(n) * G, 0.0);
-  std::vector<double> sums(G), values(G), buffer;
-  for (int i = 0; i < n; i++) {
-    check_for_interrupt();
-    std::fill(sums.begin(), sums.end(), 0.0);
-    for (int r = offsets[i]; r < offsets[i + 1]; r++) {
-      for (int g = 0; g < G; g++) {
-        sums[g] += draws[at(r, g, R)];
-        values[g] = sums[g];
+  parallel_blocks(n, num_threads, [&]() {
+    return [&, sums = std::vector<double>(G), values = std::vector<double>(G), buffer = std::vector<double>()](int i) mutable {
+      std::fill(sums.begin(), sums.end(), 0.0);
+      for (int r = offsets[i]; r < offsets[i + 1]; r++) {
+        for (int g = 0; g < G; g++) {
+          sums[g] += draws[at(r, g, R)];
+          values[g] = sums[g];
+        }
+        summarize(values, coverage, buffer, out.mean[r], out.lower[r], out.upper[r]);
       }
-      summarize(values, coverage, buffer, out.mean[r], out.lower[r], out.upper[r]);
-    }
-    for (int g = 0; g < G; g++) {
-      out.total[at(i, g, n)] = sums[g];
-    }
-  }
+      for (int g = 0; g < G; g++) {
+        out.total[at(i, g, n)] = sums[g];
+      }
+    };
+  });
   return out;
 }
 
@@ -980,13 +1046,13 @@ RecurrentPrediction recurrent_at(const ModelView& model, const std::vector<std::
   out.records = expand_recurrent(g.end.data(), g.offsets.data(), g.events.data(), n, times.data());
   const int R = static_cast<int>(out.records.y.size()), G = model.forest.num_samples;
   const std::vector<double> draws = draws_of(model, records_matrix(subjects, out.records, times), num_threads);
-  out.intensity = summarize_rows(draws, R, G, coverage);
+  out.intensity = summarize_rows(draws, R, G, coverage, num_threads);
   std::vector<int> offsets(n + 1, 0);
   for (int i = 0; i < n; i++) {
     offsets[i + 1] = offsets[i] + g.end[i];
   }
-  out.cumulative = running_sums(draws.data(), R, G, offsets.data(), n, coverage);
-  out.expected_events = summarize_rows(out.cumulative.total, n, G, coverage);
+  out.cumulative = running_sums(draws.data(), R, G, offsets.data(), n, coverage, num_threads);
+  out.expected_events = summarize_rows(out.cumulative.total, n, G, coverage, num_threads);
   return out;
 }
 
@@ -1050,28 +1116,28 @@ HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positiv
   const std::vector<double> p = draws_of(zero_model, m, num_threads), mu = draws_of(positive_model, m, num_threads);
   HurdlePrediction out;
   out.draws = hurdle_draws(p.data(), mu.data(), positive_model.kept_sigsqs, n, G, log_transform, seed);
-  out.mean = summarize_rows(out.draws.mean, n, G, coverage);
+  out.mean = summarize_rows(out.draws.mean, n, G, coverage, num_threads);
   out.pi_lower.resize(n);
   out.pi_upper.resize(n);
   out.prob_zero.resize(n);
   out.positive_mean.resize(n);
-  std::vector<double> values(G), buffer;
-  for (int i = 0; i < n; i++) {
-    check_for_interrupt();
-    double sum_p = 0, sum_positive = 0;
-    for (int g = 0; g < G; g++) {
-      const std::size_t k = at(i, g, n);
-      values[g] = out.draws.predictive[k];
-      sum_p += p[k];
-      const double s = positive_model.kept_sigsqs[g];
-      sum_positive += log_transform ? portable_exp(mu[k] + s / 2) : mu[k];
-    }
-    const std::pair<double, double> q = central_quantiles(values, (1 - coverage) / 2, buffer);
-    out.pi_lower[i] = q.first;
-    out.pi_upper[i] = q.second;
-    out.prob_zero[i] = 1 - sum_p / G;
-    out.positive_mean[i] = sum_positive / G;
-  }
+  parallel_blocks(n, num_threads, [&]() {
+    return [&, values = std::vector<double>(G), buffer = std::vector<double>()](int i) mutable {
+      double sum_p = 0, sum_positive = 0;
+      for (int g = 0; g < G; g++) {
+        const std::size_t k = at(i, g, n);
+        values[g] = out.draws.predictive[k];
+        sum_p += p[k];
+        const double s = positive_model.kept_sigsqs[g];
+        sum_positive += log_transform ? portable_exp(mu[k] + s / 2) : mu[k];
+      }
+      const std::pair<double, double> q = central_quantiles(values, (1 - coverage) / 2, buffer);
+      out.pi_lower[i] = q.first;
+      out.pi_upper[i] = q.second;
+      out.prob_zero[i] = 1 - sum_p / G;
+      out.positive_mean[i] = sum_positive / G;
+    };
+  });
   if (!keep_draws) {
     out.draws = HurdleDraws();
   }

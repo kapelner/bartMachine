@@ -13,7 +13,6 @@ in the [MCP registry](https://registry.modelcontextprotocol.io), which all three
 - `.github/workflows/mcp-image.yml` is on `master`: GitHub starts a workflow by hand only if its file is there.
 - `description` in `mcp/server.json` has at most 100 characters, the limit of the registry's schema (it has 96).
 - `mcp-publisher` is installed: `brew install mcp-publisher`, or the binary from <https://github.com/modelcontextprotocol/registry/releases>.
-- Read the licence question of the image in ROADMAP.md ("Licences: what is left of the audit"): it is labelled MIT, but also holds R and a Linux distribution.
 
 ## Step by step
 

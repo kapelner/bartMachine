@@ -1,7 +1,7 @@
 [
 {
  "name": "fit_model",
- "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part and random intercepts. For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle.",
+ "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y (response_transform). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -86,6 +86,14 @@
     "type": "boolean",
     "description": "Regression: the noise variance varies with the predictors (a second forest)."
    },
+   "response_transform": {
+    "type": "string",
+    "enum": [
+     "none",
+     "log"
+    ],
+    "description": "Regression with a response above 0: log models log(y) and predicts on the scale of y. Try it when y is positive and right-skewed. It wins when effects and noise are multiplicative (they act in percent) and loses when effects are additive, so compare it with none (the default) out of sample on the scale of y: cross_validate with the same argument. Not with censoring or classification."
+   },
    "linear_covariates": {
     "type": "array",
     "items": {
@@ -103,7 +111,7 @@
    },
    "tune": {
     "type": "boolean",
-    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass (ordinal models: only in the R server); slower. Leave out k, nu and q then."
+    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass (ordinal models: only in the R server); slower. Leave out k, nu and q then. With response_transform log the errors that choose are those of log(y)."
    },
    "k_folds": {
     "type": "integer",
@@ -582,7 +590,7 @@
 },
 {
  "name": "predict",
- "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
+ "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -840,7 +848,7 @@
 },
 {
  "name": "check_assumption_homoskedasticity",
- "description": "Test whether a regression model's noise has constant variance: Koenker's Breusch-Pagan test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART permutation test (variance that depends on the predictors in any way, also on one that is not in the mean). A small p_value suggests refitting with fit_model heteroskedastic true.",
+ "description": "Test whether a regression model's noise has constant variance: Koenker's Breusch-Pagan test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART permutation test (variance that depends on the predictors in any way, also on one that is not in the mean). A small p_value suggests refitting with fit_model heteroskedastic true or, for a positive right-skewed response, response_transform log.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -946,7 +954,7 @@
 },
 {
  "name": "partial_dependence",
- "description": "Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band. For classification it is on the probit scale.",
+ "description": "Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band. For classification it is on the probit scale, for a model of log(y) (response_transform log) on that of log(y).",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -996,6 +1004,14 @@
    "response": {
     "type": "string",
     "description": "Name of the response column. Text, boolean or 0/1: classification."
+   },
+   "response_transform": {
+    "type": "string",
+    "enum": [
+     "none",
+     "log"
+    ],
+    "description": "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of none (the default)."
    },
    "k_folds": {
     "type": "integer",

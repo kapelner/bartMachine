@@ -7,6 +7,7 @@
 #include "catch_amalgamated.hpp"
 
 #include <functional>
+#include <limits>
 
 namespace {
 
@@ -157,6 +158,12 @@ TEST_CASE("damaged forests are refused") {
   f = good;
   f.a.tree_start[2] = f.a.tree_start[1];
   CHECK(refused(f));
+  // the smallest int: the difference of two starts must not be taken before they are checked (found by the fuzzer, with a file)
+  for (const int start : {std::numeric_limits<int>::min(), -1, std::numeric_limits<int>::max()}) {
+    f = good;
+    f.a.tree_start[2] = start;
+    CHECK(refused(f));
+  }
   f = good;
   f.a.tree_start.back()++;
   CHECK(refused(f));

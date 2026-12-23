@@ -781,7 +781,7 @@ Results WrapperModel::event_curves(const Table& covariates, double horizon, doub
   r.push_back(mat("average_hazard", c.average_hazard, K));
   // the summaries R's predict() gives
   const int G = t->n > 0 ? static_cast<int>(c.rmst.size()) / t->n : 0;
-  add_summary(r, "rmst", summarize_rows(c.rmst, t->n, G, conf_level));
+  add_summary(r, "rmst", summarize_rows(c.rmst, t->n, G, conf_level, num_threads));
   add_summary(r, "average_rmst", summarize_rows(c.average_rmst, 1, G, conf_level));  // the engine averages in subject order
   r.push_back(number("rmst_horizon", std::isnan(horizon) ? times.back() : std::min(horizon, times.back())));
   const DrawSummary average = summarize_rows(c.average_survival, K, G, conf_level);
