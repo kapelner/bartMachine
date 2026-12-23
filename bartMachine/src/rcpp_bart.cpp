@@ -2,6 +2,7 @@
 
 #include "bart_augment.h"
 #include "bart_diagnostics.h"
+#include "bart_gpu.h"
 #include "bart_heteroskedasticity.h"
 #include "bart_independence.h"
 #include "bart_kernels.h"
@@ -435,12 +436,12 @@ Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::RObject draws, Rcpp::List 
   check_columns(f, x);
   const int n = x.nrow(), num_draws = f.view().num_samples;
   Rcpp::NumericMatrix intervals(n, 2), d(0, 0);
-  if (!draws.isNULL()) {
-    d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  if (draws.isNULL()) {
+    bart::forest_credible_intervals(f.view(), response_scale(forest), x.begin(), n, coverage, num_cores, intervals.begin());
+    return intervals;
   }
-  bart::credible_intervals(draws.isNULL() ? bart::draws_of_forest(f.view(), response_scale(forest), x.begin(), n)
-                                          : bart::draws_in_matrix(d.begin(), n, num_draws),
-                           n, num_draws, coverage, num_cores, intervals.begin());
+  d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  bart::credible_intervals(bart::draws_in_matrix(d.begin(), n, num_draws), n, num_draws, coverage, num_cores, intervals.begin());
   return intervals;
 }
 
@@ -455,12 +456,12 @@ Rcpp::NumericMatrix bart_prediction_intervals_cpp(Rcpp::RObject draws, Rcpp::Lis
     Rcpp::stop("there must be one sigma^2 draw per posterior draw");
   }
   Rcpp::NumericMatrix intervals(n, 2), d(0, 0);
-  if (!draws.isNULL()) {
-    d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  if (draws.isNULL()) {
+    bart::forest_prediction_intervals(f.view(), response_scale(forest), x.begin(), n, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores, intervals.begin());
+    return intervals;
   }
-  bart::prediction_intervals(draws.isNULL() ? bart::draws_of_forest(f.view(), response_scale(forest), x.begin(), n)
-                                            : bart::draws_in_matrix(d.begin(), n, num_draws),
-                             n, num_draws, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores,
+  d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  bart::prediction_intervals(bart::draws_in_matrix(d.begin(), n, num_draws), n, num_draws, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores,
                              intervals.begin());
   return intervals;
 }
@@ -1309,11 +1310,11 @@ Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool me
 
 // The posterior mean, standard deviation and central interval of each row of a matrix of draws
 // [[Rcpp::export]]
-Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage) {
+Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage, int num_cores) {
   if (!(coverage > 0 && coverage < 1)) {
     Rcpp::stop("the coverage must be in (0, 1)");
   }
-  return summary_to_r(bart::summarize_rows(std::vector<double>(draws.begin(), draws.end()), draws.nrow(), draws.ncol(), coverage));
+  return summary_to_r(bart::summarize_rows(std::vector<double>(draws.begin(), draws.end()), draws.nrow(), draws.ncol(), coverage, num_cores));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1917,13 +1918,14 @@ Rcpp::List bart_bcf_causal_effects_cpp(Rcpp::List mu, Rcpp::List effect, Rcpp::N
 // means, variances: n x G (augmented_posterior's draws and noise_variance); horizon: NA for the last time
 // [[Rcpp::export]]
 Rcpp::List bart_aft_curves_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, Rcpp::NumericVector times, bool log_scale, double horizon,
-                               double coverage) {
+                               double coverage, int num_cores) {
   if (means.nrow() != variances.nrow() || means.ncol() != variances.ncol()) {
     Rcpp::stop("the means and variances must have the same shape");
   }
   const int n = means.nrow(), G = means.ncol(), K = static_cast<int>(times.size());
   const bart::EventCurves e = bart::aft_curves(std::vector<double>(means.begin(), means.end()), std::vector<double>(variances.begin(), variances.end()), n, G,
-                                               std::vector<double>(times.begin(), times.end()), log_scale, std::isnan(horizon) ? bart::NaN : horizon, coverage);
+                                               std::vector<double>(times.begin(), times.end()), log_scale, std::isnan(horizon) ? bart::NaN : horizon, coverage,
+                                               num_cores);
   return Rcpp::List::create(
       Rcpp::Named("survival_mean") = matrix(e.survival_mean, K, n), Rcpp::Named("survival_lower") = matrix(e.survival_lower, K, n),
       Rcpp::Named("survival_upper") = matrix(e.survival_upper, K, n), Rcpp::Named("rmst") = matrix(e.rmst, n, G), Rcpp::Named("median") = matrix(e.median, n, G),
@@ -2011,4 +2013,31 @@ Rcpp::NumericVector bart_multiclass_partial_dependence_cpp(Rcpp::List model, Rcp
   Rcpp::NumericVector out(pd.begin(), pd.end());
   out.attr("dim") = Rcpp::IntegerVector::create(static_cast<int>(values.size()), v.forests.empty() ? 0 : v.forests[0].num_samples, m.num_classes);
   return out;
+}
+
+// Prediction on a GPU (bart_gpu.h)
+// [[Rcpp::export]]
+void bart_set_gpu_cpp(std::string choice) { bart::use_gpu(choice); }
+
+// [[Rcpp::export]]
+std::string bart_gpu_status_cpp() { return bart::gpu_status(); }
+
+// [[Rcpp::export]]
+Rcpp::List bart_gpu_devices_cpp() {
+  const std::vector<bart::GpuDevice> devices = bart::gpu_devices();
+  const R_xlen_t n = static_cast<R_xlen_t>(devices.size());
+  Rcpp::CharacterVector name(n), vendor(n), backend(n), precision(n);
+  Rcpp::LogicalVector integrated(n);
+  Rcpp::NumericVector memory(n);
+  for (R_xlen_t i = 0; i < n; i++) {
+    const bart::GpuDevice& d = devices[i];
+    name[i] = d.name;
+    vendor[i] = d.vendor;
+    backend[i] = d.backend;
+    precision[i] = d.has_double ? "double" : "single";
+    integrated[i] = d.integrated;
+    memory[i] = d.memory;
+  }
+  return Rcpp::List::create(Rcpp::Named("name") = name, Rcpp::Named("vendor") = vendor, Rcpp::Named("backend") = backend, Rcpp::Named("precision") = precision,
+                            Rcpp::Named("integrated") = integrated, Rcpp::Named("memory") = memory);
 }

@@ -3,6 +3,7 @@
 
 #include "bart_diagnostics.h"
 #include "bart_elementary.h"
+#include "bart_gpu.h"
 #include "bart_least_squares.h"
 #include "bart_math.h"
 #include "bart_options.h"
@@ -57,6 +58,7 @@ int num_misclassified(const std::vector<double>& y, const std::vector<double>& p
 
 std::vector<double> posterior_mean(const ModelResult& r, const ModelSpec& spec, int p, const std::vector<double>& x, int n) {
   std::vector<double> mean(n);
+  const CpuOnly same_bits;  // seeded studies compare these
   predict(r.view(spec, p), r.scale, x.data(), n, 1, nullptr, mean.data());
   return mean;
 }
@@ -528,6 +530,7 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
               return;
             }
             std::vector<double> draws(static_cast<std::size_t>(num_test) * spec.num_samples), mean(num_test), weights;
+            const CpuOnly same_bits;
             predict(r.view(spec, p), r.scale, data_of_fold->x_test.data(), num_test, 1, draws.data(), mean.data());
             store(task.point, mean);
             const double variance = data_of_fold->sample_var_y * (r.scale.y_max - r.scale.y_min) * (r.scale.y_max - r.scale.y_min);

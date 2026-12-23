@@ -76,7 +76,7 @@ mod tuning;
 mod wrappers;
 
 pub use checks::{
-    bart_machine_build_info, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, Residuals, SummaryValues,
+    bart_machine_build_info, bart_machine_gpu_devices, bart_machine_gpu_status, set_bart_machine_gpu, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, GpuDevice, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, Residuals, SummaryValues,
     UnitEffect,
 };
 pub use diagnostics::{dummify_data, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};

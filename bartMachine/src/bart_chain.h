@@ -216,7 +216,8 @@ class Chain {
   double ln_one_minus_split_prob(int depth) const;
   double ln_count(int count) const { return ln_counts_[count]; }
   // with weights or variance leaves (custom_)
-  double ln_leaf(double weight, double sum) const;  // the log marginal likelihood of a leaf, as far as it depends on the tree
+  double ln_leaf(double weight, double sum);  // the log marginal likelihood of a leaf, as far as it depends on the tree
+  double ln_gamma_of_leaf(double weight);  // log Gamma of the shape of a variance or rate leaf of so many records
   void sample_custom_leaf(Tree& tree, Node* node);
   void custom_sums(Node* node);
 
@@ -358,6 +359,8 @@ class Chain {
   std::unique_ptr<ChainExtension> extension_;
   bool custom_ = false;  // weights or variance leaves: the sums of the nodes are made one record at a time
   std::vector<double> weights_;
+  std::vector<double> exps_;            // variance leaves: exp(residuals_); rate leaves: exp(-residuals_)
+  std::vector<double> ln_gammas_;       // of ln_gamma_of_leaf, by the number of records; NaN: not needed yet
   bool fixed_sigsq_ = false;
   double fixed_sigsq_value_ = 1;
   bool kept_now_ = false;

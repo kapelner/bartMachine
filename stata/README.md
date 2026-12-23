@@ -86,6 +86,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `get_sigsqs`, `get_var_counts_over_chain`, `get_linear_part`, `get_cutpoints` | the posterior draws of sigma^2, of the counts of splits or of trees, of the linear part and the random intercepts, and of the cutpoints, as a CSV file |
 | `bartmachine_draws` | the draws of the concentration of the sparse prior, or of average effects, as a CSV file |
 | `bart_machine_build_info` | whether the installation works, and how the engine was compiled |
+| `set_bart_machine_gpu`, `bart_machine_gpu_status`, `bart_machine_gpu_devices` | prediction on a GPU: `auto`, `off` or a vendor; what is used, or why it is the CPU; the GPUs of this computer |
 | `bart_machine_save`, `bart_machine_load` | models in files that every language of bartMachine reads |
 | `bartmachine_drop` | frees models |
 | `bart_machine depvar predictors, classification` with three or more values | a model of three or more classes (`multiclass_method()`, `class_order()`, `reference_class()`); `predict p1 p2 p3, pr` and `predict c, class` |

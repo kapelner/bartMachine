@@ -20,7 +20,7 @@ LONG = {
     "bart_average_prediction_cpp": ["average_prediction"],
     "bart_draws_mean_cpp": ["bart_draws_mean_cpp"],
     "bart_response_means_cpp": ["bart_response_means_cpp"],
-    "bart_credible_intervals_cpp": ["credible_intervals"],
+    "bart_credible_intervals_cpp": ["credible_intervals", "encode_rows", "on_gpu"],
     "bart_prediction_intervals_cpp": ["prediction_intervals"],
     "bart_partial_dependence_cpp": ["partial_dependence"],
     "bart_count_splits_cpp": ["count_splits"],
@@ -87,6 +87,9 @@ FAST = {
     "bart_fresh_id_cpp": "two random numbers",
     "bart_kernels_cpp": "a list of three names",
     "bart_build_info_cpp": "a list of constants",
+    "bart_set_gpu_cpp": "stores the choice",
+    "bart_gpu_status_cpp": "looks for the GPUs, once",
+    "bart_gpu_devices_cpp": "looks for the GPUs, once",
 }
 
 

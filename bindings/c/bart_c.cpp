@@ -2221,6 +2221,21 @@ bart_status bart_build_info(char* buffer, size_t* size) {
   return guarded([&] { give_text(std::string("version=") + BART_VERSION + "\n" + bart::build_info(), buffer, size); });
 }
 
+bart_status bart_set_gpu(const char* choice) {
+  return guarded([&] {
+    require(choice != nullptr, "gpu must be auto, off, nvidia, amd, intel or apple");
+    bart::set_gpu(choice);
+  });
+}
+
+bart_status bart_gpu_status(char* buffer, size_t* size) {
+  return guarded([&] { give_text(bart::gpu_status(), buffer, size); });
+}
+
+bart_status bart_gpu_devices(char* buffer, size_t* size) {
+  return guarded([&] { give_text(bart::gpu_devices_text(), buffer, size); });
+}
+
 const char* bart_assumption_test_name(int32_t test) {
   return test < BART_TEST_BREUSCH_PAGAN || test > BART_TEST_T_TEST_MEAN_ZERO ? nullptr : bart::assumption_test_name(static_cast<bart::AssumptionTest>(test));
 }

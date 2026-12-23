@@ -13,6 +13,26 @@ public static unsafe class Bart
     public static IReadOnlyDictionary<string, string> BartMachineBuildInfo() => Native.TextOf((buffer, size) => Native.bart_build_info(buffer, size))
         .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]);
 
+    /// <summary>Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's set_bart_machine_gpu()).
+    /// It needs the GPU library, whose path is the environment variable BARTMACHINE_GPU_LIBRARY that the process was started with. The CPU does the work whenever a
+    /// GPU cannot: <see cref="BartMachineGpuStatus"/> says why.</summary>
+    /// <param name="gpu">"auto" for the best one there is, "nvidia", "amd", "intel", "apple", or "off", with which a process starts.</param>
+    public static void SetBartMachineGpu(string gpu = "auto")
+    {
+        ArgumentNullException.ThrowIfNull(gpu);
+        Native.Check(Native.bart_set_gpu(gpu));
+    }
+
+    /// <summary>The GPU that predictions use (R's bart_machine_gpu_status()).</summary>
+    /// <returns>The GPU that predicted last, or CPU and why; before the first prediction, what would be used.</returns>
+    public static string BartMachineGpuStatus() => Native.TextOf((buffer, size) => Native.bart_gpu_status(buffer, size));
+
+    /// <summary>The GPUs of this computer (R's bart_machine_gpu_devices()).</summary>
+    /// <returns>The best first; none without the GPU library.</returns>
+    public static IReadOnlyList<GpuDevice> BartMachineGpuDevices() => Native.TextOf((buffer, size) => Native.bart_gpu_devices(buffer, size))
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'))
+        .Select(v => new GpuDevice(v[0], v[1], v[2], v[3], v[4] == "true", long.Parse(v[5], System.Globalization.CultureInfo.InvariantCulture))).ToList();
+
     /// <summary>The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2: a plain sum in order, divided once by the
     /// count (the engine's reduction, the same bits as R on every platform).</summary>
     /// <param name="values">The numbers.</param>

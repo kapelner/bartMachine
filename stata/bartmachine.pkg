@@ -30,6 +30,8 @@ f bart_machine_causal.ado
 f bart_machine_competing_risks.ado
 f bart_machine_convergence.ado
 f bart_machine_cv.ado
+f bart_machine_gpu_devices.ado
+f bart_machine_gpu_status.ado
 f bart_machine_hazard_ratio.ado
 f bart_machine_hurdle.ado
 f bart_machine_load.ado
@@ -63,6 +65,7 @@ f pd_plot.ado
 f plot_convergence_diagnostics.ado
 f plot_y_vs_yhat.ado
 f rmse_by_num_trees.ado
+f set_bart_machine_gpu.ado
 f var_selection_by_permute.ado
 f var_selection_by_permute_cv.ado
 f bart_machine.sthlp
@@ -74,6 +77,8 @@ f bart_machine_causal.sthlp
 f bart_machine_competing_risks.sthlp
 f bart_machine_convergence.sthlp
 f bart_machine_cv.sthlp
+f bart_machine_gpu_devices.sthlp
+f bart_machine_gpu_status.sthlp
 f bart_machine_hazard_ratio.sthlp
 f bart_machine_hurdle.sthlp
 f bart_machine_load.sthlp
@@ -109,6 +114,7 @@ f pd_plot.sthlp
 f plot_convergence_diagnostics.sthlp
 f plot_y_vs_yhat.sthlp
 f rmse_by_num_trees.sthlp
+f set_bart_machine_gpu.sthlp
 f var_selection_by_permute.sthlp
 f var_selection_by_permute_cv.sthlp
 f bartmachine_example.do

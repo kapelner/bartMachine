@@ -41,7 +41,7 @@ endif()
 # the core: every source that does not use R
 file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${BART_SRC}/bart_*.cpp)
 add_library(core STATIC ${CORE_SOURCES})
-target_link_libraries(core PUBLIC settings)
+target_link_libraries(core PUBLIC settings ${CMAKE_DL_LIBS})  # dlopen: bart_gpu.cpp
 
 # the C interface, from its own directory
 set(BART_CORE_TARGET core)
@@ -68,6 +68,16 @@ foreach(test math elementary rng kernels data forest chain model refits search p
   # still found
   set_tests_properties(${test} PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=1")
 endforeach()
+
+# prediction on a GPU, with a library whose GPUs are the CPU. test_gpu [real] with BARTMACHINE_GPU_LIBRARY set tests the GPUs of this machine
+add_library(fake_gpu MODULE fake_gpu.cpp)
+target_link_libraries(fake_gpu PRIVATE settings)
+add_executable(test_gpu test_gpu.cpp)
+target_link_libraries(test_gpu PRIVATE core catch2)
+target_compile_definitions(test_gpu PRIVATE FAKE_GPU_LIBRARY="$<TARGET_FILE:fake_gpu>")
+add_dependencies(test_gpu fake_gpu)
+add_test(NAME gpu COMMAND test_gpu)
+add_test(NAME gpu_integrated COMMAND test_gpu [integrated])
 
 # the statistics and the number formatting of the bindings' own C++ files, against numbers from R
 add_executable(test_bindings test_bindings.cpp)
@@ -125,6 +135,8 @@ set_tests_properties(c_interface c_wrappers c_convergence c_nodes PROPERTIES ENV
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded by an ordinary Python
   add_test(NAME python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_from_python.py $<TARGET_FILE:bart>)
+  # the GPU is part of the engine, so that every language has it through the C interface, with nothing of its own
+  add_test(NAME gpu_from_python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_gpu_from_python.py $<TARGET_FILE:bart> $<TARGET_FILE:fake_gpu>)
   # messages, cross-validation, the search for hyperparameters, tree counts and multiclass diagnostics against bindings/reference/studies
   add_test(NAME studies COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_studies.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)

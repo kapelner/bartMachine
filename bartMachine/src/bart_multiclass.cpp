@@ -507,6 +507,17 @@ std::vector<double> multiclass_partial_dependence(const MulticlassView& model, c
   }
   const std::size_t v_all = values.size(), ss = static_cast<std::size_t>(num_samples);
   std::vector<double> out(v_all * ss * k_all, 0.0);
+  if (model.method != MulticlassMethod::sequential) {
+    const bool full = model.method == MulticlassMethod::probit;
+    std::vector<int> column_class(model.forest_class, model.forest_class + model.forests.size());
+    if (full) {
+      column_class.push_back(model.last_class);
+    }
+    if (multinomial_partial_dependence_on_gpu(model.forests, full ? model.covariances : nullptr, k_all, x, n, column, values, num_mc, num_threads, out.data(),
+                                              column_class.data())) {
+      return out;
+    }
+  }
   const int chunk = 256;  // rows at a time: their draws are chunk x num_samples x K numbers
   std::vector<double> x_chunk, draws;
   for (std::size_t v = 0; v < v_all; v++) {

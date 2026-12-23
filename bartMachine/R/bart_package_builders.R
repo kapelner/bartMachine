@@ -944,7 +944,7 @@ IGNORED_SETTINGS = list(
 	use_xoshiro = list(default = FALSE, reason = "the C++ engine has a single random number generator"),
 	debug_log = list(default = FALSE, reason = "the C++ engine writes no log file"),
 	bartMachine.use_gpu = list(default = TRUE, option = TRUE,
-		reason = "this version has no GPU support and always runs on the CPU (GPU support is planned to return)")
+		reason = "a GPU is asked for with set_bart_machine_gpu()")
 )
 
 ##private: warns, once per session for each setting, when one of IGNORED_SETTINGS is set to a value other than its

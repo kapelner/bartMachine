@@ -24,6 +24,8 @@ Added since the first draft:
 - The assumptions about the noise: `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)` and `check_assumption_error_normality(model)`
   (R's `check_assumption_*()`), of which the first and the last have R's plot as `figure`, unless `plot = false`; the numbers of R's `summary()`, `summary_values`; R's `tidy`, `glance` and, of a causal model, `augment`; `bart_machine_build_info` (R's
   `bart_machine_build_info()`); `verbose = true` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines.
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - Models of three or more classes: `pd_plot`, `investigate_var_importance` with `plot_var_importance`, and `cov_importance_test` (of the Brier score), as in R.
 - `check_assumption_error_normality` also takes the regressions with additions to the sampler, as in R.
 - **Changed:** the defaults of `investigate_var_importance` and `interaction_investigator` (20 trees) and of `rmse_by_num_trees` (30% of the rows held out, 4 replicates, 5 to 200

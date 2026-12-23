@@ -152,7 +152,7 @@ predict.bartMachineSurvival = function(object, new_data = object$X, conf_level =
 		m
 	}
 	curve_frame = function(draws){
-		s = bart_summarize_rows_cpp(draws, conf_level)
+		s = bart_summarize_rows_cpp(draws, conf_level, as.integer(bart_machine_num_cores()))
 		data.frame(time = times, estimate = s$mean, lower = s$lower, upper = s$upper)
 	}
 	out = list(times = times, survival = by_row(e$survival_mean), survival_lower = by_row(e$survival_lower), survival_upper = by_row(e$survival_upper),
@@ -173,8 +173,8 @@ predict.bartMachineSurvival = function(object, new_data = object$X, conf_level =
 		}))
 	}
 	out$median_survival = data.frame(estimate = e$median_estimate, lower = e$median_lower, upper = e$median_upper)
-	out$rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level))
-	out$average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level)) #averaged in the engine, the same bits on every platform
+	out$rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level, as.integer(bart_machine_num_cores())))
+	out$average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level, as.integer(bart_machine_num_cores()))) #averaged in the engine, the same bits on every platform
 	out$rmst_horizon = if (is.null(rmst_horizon)) times[K] else min(rmst_horizon, times[K])
 	if (keep_draws){
 		out$median_draws = e$median
@@ -410,18 +410,18 @@ bart_machine_aft_survival = function(bart_machine, new_data, times, log_scale = 
 	}
 	post = additions_posterior(bart_machine, prepare_prediction_data(bart_machine, new_data))
 	e = bart_aft_curves_cpp(post$draws, post$noise_variance, as.double(times), log_scale, if (is.null(rmst_horizon)) NA_real_ else rmst_horizon,
-		conf_level)
+		conf_level, as.integer(bart_machine_num_cores()))
 	by_row = function(m){
 		m = t(m)
 		colnames(m) = format(times)
 		m
 	}
-	s = bart_summarize_rows_cpp(e$average_survival, conf_level)
+	s = bart_summarize_rows_cpp(e$average_survival, conf_level, as.integer(bart_machine_num_cores()))
 	out = list(times = times, survival = by_row(e$survival_mean), survival_lower = by_row(e$survival_lower), survival_upper = by_row(e$survival_upper),
 		average_survival = data.frame(time = times, estimate = s$mean, lower = s$lower, upper = s$upper),
 		median_survival = data.frame(estimate = e$median_estimate, lower = e$median_lower, upper = e$median_upper),
-		rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level)),
-		average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level)), #averaged in the engine, the same bits on every platform
+		rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level, as.integer(bart_machine_num_cores()))),
+		average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level, as.integer(bart_machine_num_cores()))), #averaged in the engine, the same bits on every platform
 		rmst_horizon = if (is.null(rmst_horizon)) max(times) else rmst_horizon)
 	if (keep_draws){
 		out$median_draws = e$median

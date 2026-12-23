@@ -2058,6 +2058,14 @@ Napi::Value summarize_draws(const Napi::CallbackInfo& info) {
 }
 
 Napi::Value build_info(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::build_info()); }
+Napi::Value set_gpu(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    bart::set_gpu(info[0].ToString().Utf8Value());
+    return info.Env().Undefined();
+  });
+}
+Napi::Value gpu_status(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::gpu_status()); }
+Napi::Value gpu_devices(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::gpu_devices_text()); }
 
 Napi::Object init(Napi::Env env, Napi::Object exports) {
   auto* classes = new Classes;
@@ -2113,7 +2121,8 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("multiclass_errors", Napi::Function::New(env, multiclass_errors));
   exports.Set("convergence_text", Napi::Function::New(env, convergence_text));
   for (const auto& [name, f] : {std::pair{"extended_fit_messages", extended_fit_messages}, std::pair{"bcf_fit_messages", bcf_fit_messages},
-                                std::pair{"assumption_tests", assumption_tests}, std::pair{"summarize_draws", summarize_draws}, std::pair{"build_info", build_info}}) {
+                                std::pair{"assumption_tests", assumption_tests}, std::pair{"summarize_draws", summarize_draws}, std::pair{"build_info", build_info},
+                                std::pair{"set_gpu", set_gpu}, std::pair{"gpu_status", gpu_status}, std::pair{"gpu_devices", gpu_devices}}) {
     exports.Set(name, Napi::Function::New(env, f));
   }
   exports.Set("ols_residuals", Napi::Function::New(env, ols_residuals));

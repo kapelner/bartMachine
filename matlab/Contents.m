@@ -68,6 +68,11 @@
 %   bartmachine.engineVersion                - of the C++ engine
 %   bartmachine.bartMachineBuildInfo         - how the engine was compiled
 %
+% Prediction on a GPU
+%   bartmachine.setBartMachineGpu            - 'auto', 'off' or a vendor
+%   bartmachine.bartMachineGpuStatus         - the GPU that predictions use, or why it is the CPU
+%   bartmachine.bartMachineGpuDevices        - the GPUs of this computer
+%
 % The guide is doc/GettingStarted.m: addpath('doc'); publish('GettingStarted.m') in MATLAB, or run it. The counterpart of R's vignette is
 % doc/Vignette.m, published or run the same way from the folder doc. The tests are tests/runTests.m.
 %

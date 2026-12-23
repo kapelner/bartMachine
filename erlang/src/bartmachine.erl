@@ -50,6 +50,7 @@ Models are freed by the garbage collector.
 -export([default_bcf_options/0, bart_machine_bcf/4, bcf_info/1, bcf_fit_results/1, bcf_effects/3]).
 -export([check_assumption_homoskedasticity/2, check_assumption_homoskedasticity/3, check_assumption_independence/2, check_assumption_error_normality/1,
          check_assumption_error_normality/2, glance/1, tidy/1, tidy/2, augment/2, bart_machine_build_info/0]).
+-export([set_bart_machine_gpu/0, set_bart_machine_gpu/1, bart_machine_gpu_status/0, bart_machine_gpu_devices/0]).
 -export([k_fold_cv/3, bart_machine_cv/3, cov_importance_test/3, var_selection_by_permute/3, var_selection_by_permute_cv/3,
          investigate_var_importance/1, investigate_var_importance/2, investigate_var_importance/3, interaction_investigator/3, rmse_by_num_trees/3]).
 -export([linearity_test/3, permutation_stop_after/2, ols_residuals/2, dummify_data/1, dummify_data/2, bart_machine_convergence_diagnostics/2,
@@ -2801,3 +2802,33 @@ bart_machine_build_info() ->
     {ok, Text} = bartmachine_nif:build_info(),
     maps:from_list([begin [Name, Value] = binary:split(Line, <<"=">>), {binary_to_atom(Name), Value} end
                     || Line <- binary:split(Text, <<"\n">>, [global, trim_all])]).
+
+-doc "`set_bart_machine_gpu/1` with `auto`.".
+-spec set_bart_machine_gpu() -> ok | {error, reason()}.
+set_bart_machine_gpu() -> set_bart_machine_gpu(auto).
+
+-doc """
+Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the node (R's `set_bart_machine_gpu()`): `auto` for the best one there
+is, `nvidia`, `amd`, `intel`, `apple`, or `off`, with which a node starts. It needs the GPU library, whose path is the environment variable `BARTMACHINE_GPU_LIBRARY` that the
+node was started with. The CPU does the work whenever a GPU cannot: `bart_machine_gpu_status/0` says why.
+""".
+-spec set_bart_machine_gpu(atom()) -> ok | {error, reason()}.
+set_bart_machine_gpu(Gpu) when is_atom(Gpu) -> bartmachine_nif:set_gpu(atom_to_binary(Gpu)).
+
+-doc "The GPU that predicted last, or `CPU` and why; before the first prediction, what would be used (R's `bart_machine_gpu_status()`).".
+-spec bart_machine_gpu_status() -> binary().
+bart_machine_gpu_status() ->
+    {ok, Text} = bartmachine_nif:gpu_status(),
+    Text.
+
+-doc """
+The GPUs of this computer, best first (R's `bart_machine_gpu_devices()`), a map each: `name`, `vendor`, `backend`, `precision` (`~"double"` or `~"single"`), `integrated` (part of the
+processor, which `auto` leaves out) and `memory` in bytes. Empty without the GPU library.
+""".
+-spec bart_machine_gpu_devices() -> [#{name := binary(), vendor := binary(), backend := binary(), precision := binary(), integrated := boolean(), memory := integer()}].
+bart_machine_gpu_devices() ->
+    {ok, Text} = bartmachine_nif:gpu_devices(),
+    [begin
+         [Name, Vendor, Backend, Precision, Integrated, Memory] = binary:split(Line, <<"\t">>, [global]),
+         #{name => Name, vendor => Vendor, backend => Backend, precision => Precision, integrated => Integrated =:= <<"true">>, memory => binary_to_integer(Memory)}
+     end || Line <- binary:split(Text, <<"\n">>, [global, trim_all])].

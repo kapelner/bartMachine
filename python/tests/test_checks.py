@@ -340,3 +340,17 @@ def test_build_info():
     info = bartmachine.bart_machine_build_info()
     assert list(info) == ["version", "compiler", "openmp", "kernels", "fast_math"] and info["fast_math"] is False
     assert info["version"] == bartmachine.engine_version() and re.search(r"\w", info["compiler"])
+
+
+def test_gpu(monkeypatch):
+    monkeypatch.setenv("BARTMACHINE_GPU_LIBRARY", "/no/such/library")
+    try:
+        bartmachine.set_bart_machine_gpu("off")
+        assert bartmachine.bart_machine_gpu_status() == "CPU (no GPU was asked for)"
+        bartmachine.set_bart_machine_gpu()
+        assert bartmachine.bart_machine_gpu_status().startswith("CPU (") and "library" in bartmachine.bart_machine_gpu_status()
+        assert bartmachine.bart_machine_gpu_devices() == []
+        with pytest.raises(ValueError, match="gpu must be auto, off"):
+            bartmachine.set_bart_machine_gpu("cuda")
+    finally:
+        bartmachine.set_bart_machine_gpu("off")

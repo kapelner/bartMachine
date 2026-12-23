@@ -184,6 +184,9 @@ async function checks() {
   const low: number = causal.tidy({ confLevel: 0.8 })[0]["conf.low"];
   const cate = causal.augment([[1]], [1])[0][".cate"];
   const kernels: string = bart.bartMachineBuildInfo().kernels;
+  bart.setBartMachineGpu("nvidia");
+  const memory: number | undefined = bart.bartMachineGpuDevices()[0]?.memory;
+  void memory;
   // @ts-expect-error there is no such test
   await model.checkAssumptionHomoskedasticity([[1]], { tests: "ljung_box" });
   void [p, residuals, drawn, term, rsq, rhat, low, cate, kernels];

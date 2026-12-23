@@ -256,6 +256,9 @@ static int32_t (*extended_fit_messages_)(const bart_table*, const bart_options*,
                                          size_t*) = bart_extended_fit_messages;
 static int32_t (*bcf_fit_messages_)(const bart_bcf_options*, char*, size_t*) = bart_bcf_fit_messages;
 static int32_t (*build_info_)(char*, size_t*) = bart_build_info;
+static int32_t (*set_gpu_)(const char*) = bart_set_gpu;
+static int32_t (*gpu_status_)(char*, size_t*) = bart_gpu_status;
+static int32_t (*gpu_devices_)(char*, size_t*) = bart_gpu_devices;
 static const char* (*assumption_test_name_)(int32_t) = bart_assumption_test_name;
 static const char* (*assumption_test_structure_)(int32_t) = bart_assumption_test_structure;
 static int32_t (*check_homoskedasticity_)(const bart_model*, const bart_table*, const int32_t*, int32_t, int32_t, int32_t, int32_t, const int32_t*,

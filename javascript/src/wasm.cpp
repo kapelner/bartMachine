@@ -1424,6 +1424,14 @@ val summarize_draws(const val& given, int rows, int num_draws, double conf_level
   });
 }
 std::string build_info() { return bart::build_info(); }
+val set_gpu(const std::string& choice) {
+  return guarded([&] {
+    bart::set_gpu(choice);
+    return val::undefined();
+  });
+}
+std::string gpu_status() { return bart::gpu_status(); }
+std::string gpu_devices() { return bart::gpu_devices_text(); }
 
 val png_of(const val& given, int width, int height) {
   return guarded([&] {
@@ -1573,6 +1581,9 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("assumption_tests", &assumption_tests);
   emscripten::function("summarize_draws", &summarize_draws);
   emscripten::function("build_info", &build_info);
+  emscripten::function("set_gpu", &set_gpu);
+  emscripten::function("gpu_status", &gpu_status);
+  emscripten::function("gpu_devices", &gpu_devices);
   emscripten::function("model_matrix", &model_matrix);
   emscripten::function("permutation_stop_after", &permutation_stop_after);
 }

@@ -261,3 +261,36 @@ function bart_machine_build_info()
     value(v) = v == "true" ? true : v == "false" ? false : String(v)
     return NamedTuple{Tuple(Symbol(name) for (name, _) in pairs)}(Tuple(value(v) for (_, v) in pairs))
 end
+
+"""
+    set_bart_machine_gpu(gpu = "auto")
+
+Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's `set_bart_machine_gpu()`): `"auto"` for the
+best one there is, `"nvidia"`, `"amd"`, `"intel"`, `"apple"`, or `"off"`, with which a process starts. It needs the GPU library, whose path is the environment variable
+`BARTMACHINE_GPU_LIBRARY`. The CPU does the work whenever a GPU cannot: [`bart_machine_gpu_status`](@ref) says why.
+"""
+function set_bart_machine_gpu(gpu::AbstractString = "auto")
+    engine((_, _) -> ccall(sym(:bart_set_gpu), Int32, (Cstring,), gpu))
+    return nothing
+end
+
+"""
+    bart_machine_gpu_status()
+
+The GPU that predicted last, or `CPU` and why; before the first prediction, what would be used (R's `bart_machine_gpu_status()`).
+"""
+bart_machine_gpu_status() = engine_text((buffer, size) -> ccall(sym(:bart_gpu_status), Int32, (Ptr{UInt8}, Ref{Csize_t}), buffer, size))
+
+"""
+    bart_machine_gpu_devices()
+
+The GPUs that are found, best first (R's `bart_machine_gpu_devices()`), a `NamedTuple` each: `name`, `vendor`, `backend`, `precision` (`"double"` or `"single"`), `integrated`
+(part of the processor, which `"auto"` leaves out) and `memory` in bytes. Empty without the GPU library.
+"""
+function bart_machine_gpu_devices()
+    text = engine_text((buffer, size) -> ccall(sym(:bart_gpu_devices), Int32, (Ptr{UInt8}, Ref{Csize_t}), buffer, size))
+    return map(split(text, '\n'; keepempty = false)) do line
+        name, vendor, backend, precision, integrated, memory = String.(split(line, '\t'))
+        (; name, vendor, backend, precision, integrated = integrated == "true", memory = parse(Int, memory))
+    end
+end

@@ -2670,6 +2670,26 @@ ERL_NIF_TERM nif_build_info(ErlNifEnv* env, int, const ERL_NIF_TERM[]) {
   return guarded(env, [&] { return text_term(env, [](char* buffer, std::size_t* size) { return bart_build_info(buffer, size); }); });
 }
 
+// set_gpu(Choice) -> ok
+ERL_NIF_TERM nif_set_gpu(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    std::string choice;
+    if (!get_text(env, argv[0], &choice)) {
+      return enif_make_badarg(env);
+    }
+    const bart_status status = bart_set_gpu(choice.c_str());
+    return status == BART_OK ? atom(env, "ok") : error_of(env, status, bart_last_error());
+  });
+}
+
+// gpu_status(), gpu_devices() -> {ok, Text}
+ERL_NIF_TERM nif_gpu_status(ErlNifEnv* env, int, const ERL_NIF_TERM[]) {
+  return guarded(env, [&] { return text_term(env, [](char* buffer, std::size_t* size) { return bart_gpu_status(buffer, size); }); });
+}
+ERL_NIF_TERM nif_gpu_devices(ErlNifEnv* env, int, const ERL_NIF_TERM[]) {
+  return guarded(env, [&] { return text_term(env, [](char* buffer, std::size_t* size) { return bart_gpu_devices(buffer, size); }); });
+}
+
 // summary_values(Model of any kind but those built on the fits and causal forests, ProbRule) -> {ok, Items}: the numbers of the list of R's summary()
 ERL_NIF_TERM nif_summary_values(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -2850,6 +2870,9 @@ ErlNifFunc functions[] = {
     {"bcf_call", 5, nif_bcf_call, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"bcf_fit_messages", 1, nif_bcf_fit_messages, 0},
     {"build_info", 0, nif_build_info, 0},
+    {"set_gpu", 1, nif_set_gpu, 0},
+    {"gpu_status", 0, nif_gpu_status, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"gpu_devices", 0, nif_gpu_devices, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"summary_values", 2, nif_summary_values, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"summarize_draws", 3, nif_summarize_draws, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"assumption_tests", 0, nif_assumption_tests, 0},

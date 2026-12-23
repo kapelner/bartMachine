@@ -76,7 +76,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		num_burn_in = if (is.null(object$num_burn_in)) NA_integer_ else object$num_burn_in, num_samples = object$num_iterations_after_burn_in,
 		num_chains = object$num_chains, num_cores = object$num_cores, thin = bart_machine_get_thin(object), time_to_build = ttb,
 		use_missing_data = isTRUE(object$use_missing_data),
-		k = if (is.null(k_draws)) NULL else unlist(bart_summarize_rows_cpp(matrix(as.numeric(k_draws), nrow = 1), 0.95)[c("mean", "lower", "upper")]), #the engine's mean and 95% interval
+		k = if (is.null(k_draws)) NULL else unlist(bart_summarize_rows_cpp(matrix(as.numeric(k_draws), nrow = 1), 0.95, as.integer(bart_machine_num_cores()))[c("mean", "lower", "upper")]), #the engine's mean and 95% interval
 		rhat = if (is.null(convergence)) NULL else convergence$rhat, rhat_of = if (is.null(convergence)) NULL else convergence$name)
 	if (models_log_response(object)){
 		result$response_transform = object$response_transform

@@ -49,6 +49,47 @@ public final class Bart {
         return info;
     }
 
+    /** Predictions use the best GPU there is: {@link #setBartMachineGpu(String)} with {@code auto}. */
+    public static void setBartMachineGpu() {
+        setBartMachineGpu("auto");
+    }
+
+    /**
+     * Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's
+     * {@code set_bart_machine_gpu()}). It needs the GPU library, whose path is the environment variable {@code BARTMACHINE_GPU_LIBRARY} of the process.
+     * The CPU does the work whenever a GPU cannot: {@link #bartMachineGpuStatus()} says why.
+     *
+     * @param gpu {@code auto} for the best one there is, {@code nvidia}, {@code amd}, {@code intel}, {@code apple}, or {@code off}, with which a process
+     *            starts
+     */
+    public static void setBartMachineGpu(String gpu) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment choice = arena.allocateFrom(gpu);
+            Native.call(() -> (int) Native.SET_GPU.invokeExact(choice));
+        }
+    }
+
+    /**
+     * The GPU that predictions use (R's {@code bart_machine_gpu_status()}).
+     *
+     * @return the GPU that predicted last, or {@code CPU} and why; before the first prediction, what would be used
+     */
+    public static String bartMachineGpuStatus() {
+        return Native.text((buffer, size) -> (int) Native.GPU_STATUS.invokeExact(buffer, size));
+    }
+
+    /**
+     * The GPUs of this computer (R's {@code bart_machine_gpu_devices()}).
+     *
+     * @return the best first; none without the GPU library
+     */
+    public static List<GpuDevice> bartMachineGpuDevices() {
+        return Native.text((buffer, size) -> (int) Native.GPU_DEVICES.invokeExact(buffer, size)).lines().map(line -> {
+            String[] v = line.split("\t", -1);
+            return new GpuDevice(v[0], v[1], v[2], v[3], v[4].equals("true"), Long.parseLong(v[5]));
+        }).toList();
+    }
+
     /**
      * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 ({@link BartModel#getSigsqs()}): a plain sum in
      * order, divided once by the count (the engine's reduction, the same bits as R on every platform).

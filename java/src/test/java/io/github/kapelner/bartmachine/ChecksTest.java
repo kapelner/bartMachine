@@ -414,6 +414,20 @@ class ChecksTest {
         assertEquals(Bart.engineVersion(), info.get("version"));
     }
 
+    @Test
+    void theChoiceOfAGpu() {
+        try {
+            Bart.setBartMachineGpu("off");
+            assertEquals("CPU (no GPU was asked for)", Bart.bartMachineGpuStatus());
+            Bart.setBartMachineGpu();
+            assertTrue(!Bart.bartMachineGpuStatus().isEmpty());
+            Bart.bartMachineGpuDevices().forEach(gpu -> assertTrue(gpu.memory() > 0));
+            assertMessage("gpu must be auto, off", () -> Bart.setBartMachineGpu("cuda"));
+        } finally {
+            Bart.setBartMachineGpu("off");
+        }
+    }
+
     private static void assertMessage(String part, Runnable action) {
         String message = assertThrows(IllegalArgumentException.class, action::run).getMessage();
         assertTrue(message.contains(part), message);

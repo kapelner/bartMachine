@@ -26,6 +26,8 @@ Added since the first draft:
   The first and the last draw R's plot (`AssumptionChecks::figure`) unless the option `plot` is false.
 - `summary_values`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance` and `tidy` of R's generics, `tidy` and
   `augment` of a causal `WrapperModel`; `bart_machine_build_info`.
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - With `verbose`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` print R's messages too.
 - The models whose sampler does more than the trees: `Options::bart_machine_extended` and `bart_machine_ordinal` with `ExtendedOptions` (`linear_covariates`,
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `num_variance_trees`, `ordinal_link`) give an `ExtendedModel` with `predict`,

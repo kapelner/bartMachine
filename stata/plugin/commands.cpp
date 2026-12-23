@@ -4992,6 +4992,43 @@ void setup() {
   check(bart_predict(model.get(), table.get(), 1, y.data()));
 }
 
+// set_bart_machine_gpu [choice], bart_machine_gpu_status, bart_machine_gpu_devices: prediction on a GPU, for all models of the session
+void gpu_status() {
+  Session& s = session();
+  s.set("gpu_status", text_of([](char* buffer, std::size_t* bytes) { return bart_gpu_status(buffer, bytes); }));
+}
+
+void set_gpu() {
+  const Texts choice = session().words("names");
+  if (choice.size() > 1) {
+    throw Fail(198, "one of auto, off, nvidia, amd, intel and apple is expected");
+  }
+  check(bart_set_gpu(choice.empty() ? "auto" : choice[0].c_str()));
+  gpu_status();
+}
+
+void gpu_devices() {
+  Session& s = session();
+  std::istringstream lines(text_of([](char* buffer, std::size_t* bytes) { return bart_gpu_devices(buffer, bytes); }));
+  std::vector<std::string> columns(6);
+  int num = 0;
+  for (std::string line; std::getline(lines, line); num++) {
+    std::istringstream values(line);
+    for (std::size_t j = 0; j < columns.size(); j++) {
+      std::string value;
+      std::getline(values, value, '\t');
+      columns[j] += (num > 0 ? " " : "") + (j == 0 ? "\"" + value + "\"" : value);  // names have blanks
+    }
+  }
+  s.set("num_gpus", static_cast<double>(num));
+  s.set("gpu_names", columns[0]);
+  s.set("gpu_vendors", columns[1]);
+  s.set("gpu_backends", columns[2]);
+  s.set("gpu_precisions", columns[3]);
+  s.set("gpu_integrated", columns[4]);
+  s.set("gpu_memory", columns[5]);
+}
+
 // For the tests, which drive the plugin without Stata (tests/host.py): the names of what there is, and the drawing of a figure that is given in options() as JSON
 extern const std::map<std::string, std::function<void()>> COMMANDS;
 
@@ -5030,7 +5067,7 @@ const std::map<std::string, std::function<void()>> COMMANDS = {
     {"fit_cv", fit_cv}, {"recurrent", recurrent}, {"records", records}, {"bcf", bcf}, {"curves", curves}, {"hazard_ratio", hazard_ratio}, {"check", check_assumption}, {"summary_values", summary_values}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"arr", arr}, {"var_props", var_props}, {"var_counts", var_counts}, {"sigsqs", sigsqs},
     {"linear_part", linear_part}, {"cutpoints", cutpoints}, {"aft_survival", aft_survival}, {"plot_convergence", plot_convergence}, {"plot_y_vs_yhat", plot_y_vs_yhat}, {"graph_data", graph_data},
     {"causal", [] { wrapper_fit("causal"); }}, {"survival", [] { wrapper_fit("survival"); }}, {"competing_risks", [] { wrapper_fit("competing_risks"); }},
-    {"hurdle", [] { wrapper_fit("hurdle"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"linearity", linearity}, {"convergence", convergence},
+    {"hurdle", [] { wrapper_fit("hurdle"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"set_gpu", set_gpu}, {"gpu_status", gpu_status}, {"gpu_devices", gpu_devices}, {"linearity", linearity}, {"convergence", convergence},
     {"nodes", nodes}, {"weights", weights}, {"describe", describe}, {"draw", draw_figure}};
 
 }  // namespace

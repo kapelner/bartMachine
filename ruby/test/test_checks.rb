@@ -273,4 +273,15 @@ class TestChecks < Minitest::Test
     assert_equal %w[version compiler openmp kernels fast_math], info.keys
     assert_equal [BartMachine.engine_version, false], info.values_at("version", "fast_math")
   end
+
+  def test_the_choice_of_a_gpu
+    BartMachine.set_bart_machine_gpu("off")
+    assert_equal "CPU (no GPU was asked for)", BartMachine.bart_machine_gpu_status
+    BartMachine.set_bart_machine_gpu
+    refute_empty BartMachine.bart_machine_gpu_status
+    BartMachine.bart_machine_gpu_devices.each { |gpu| assert_equal %i[name vendor backend precision integrated memory], gpu.keys }
+    assert_match(/gpu must be auto, off/, assert_raises(ArgumentError) { BartMachine.set_bart_machine_gpu(:cuda) }.message)
+  ensure
+    BartMachine.set_bart_machine_gpu("off")
+  end
 end

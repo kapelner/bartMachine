@@ -217,8 +217,8 @@ bart_reduce_cpp <- function(x, of_rows, mean, na_rm) {
     .Call(`_bartMachine_bart_reduce_cpp`, x, of_rows, mean, na_rm)
 }
 
-bart_summarize_rows_cpp <- function(draws, coverage) {
-    .Call(`_bartMachine_bart_summarize_rows_cpp`, draws, coverage)
+bart_summarize_rows_cpp <- function(draws, coverage, num_cores) {
+    .Call(`_bartMachine_bart_summarize_rows_cpp`, draws, coverage, num_cores)
 }
 
 bart_build_augmented_cpp <- function(x, y, settings, augment, num_cores, in_sample, verbose) {
@@ -289,8 +289,8 @@ bart_bcf_causal_effects_cpp <- function(mu, effect, x, coverage, num_cores) {
     .Call(`_bartMachine_bart_bcf_causal_effects_cpp`, mu, effect, x, coverage, num_cores)
 }
 
-bart_aft_curves_cpp <- function(means, variances, times, log_scale, horizon, coverage) {
-    .Call(`_bartMachine_bart_aft_curves_cpp`, means, variances, times, log_scale, horizon, coverage)
+bart_aft_curves_cpp <- function(means, variances, times, log_scale, horizon, coverage, num_cores) {
+    .Call(`_bartMachine_bart_aft_curves_cpp`, means, variances, times, log_scale, horizon, coverage, num_cores)
 }
 
 bart_multiclass_cross_validate_cpp <- function(x, y, settings, num_classes, method, class_order, reference_class, folds, num_mc, num_cores) {
@@ -303,5 +303,17 @@ bart_multiclass_permuted_losses_cpp <- function(x, y, settings, num_classes, met
 
 bart_multiclass_partial_dependence_cpp <- function(model, x, column, values, num_mc, num_cores) {
     .Call(`_bartMachine_bart_multiclass_partial_dependence_cpp`, model, x, column, values, num_mc, num_cores)
+}
+
+bart_set_gpu_cpp <- function(choice) {
+    invisible(.Call(`_bartMachine_bart_set_gpu_cpp`, choice))
+}
+
+bart_gpu_status_cpp <- function() {
+    .Call(`_bartMachine_bart_gpu_status_cpp`)
+}
+
+bart_gpu_devices_cpp <- function() {
+    .Call(`_bartMachine_bart_gpu_devices_cpp`)
 }
 

@@ -75,7 +75,7 @@ ModelView view_of(const StoredForest& model);
 struct DrawSummary {
   std::vector<double> mean, sd, lower, upper;
 };
-DrawSummary summarize_rows(const std::vector<double>& draws, int n, int G, double coverage);
+DrawSummary summarize_rows(const std::vector<double>& draws, int n, int G, double coverage, int num_threads = 1);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Causal effects (Hill 2011): the response surface f(x, z) with the treatment z as a covariate (and the estimated propensity score as
@@ -128,9 +128,10 @@ CausalEffects causal_effects(const ModelView& outcome, const ModelView* propensi
                              int num_threads);
 
 // The effects from given posterior draws of f(x_i, 0) and f(x_i, 1) (n x G each)
-CausalEffects effects_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, double coverage);
+CausalEffects effects_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, double coverage, int num_threads = 1);
 // What fit_causal computes after its fits (effects, overlap flags, averages), from given draws; the models of the result are empty
-CausalFit causal_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, const double* treatment, const CausalOptions& options);
+CausalFit causal_from_draws(const std::vector<double>& f_0, const std::vector<double>& f_1, int n, int G, const double* treatment, const CausalOptions& options,
+                            int num_threads = 1);
 // The same for a Bayesian causal forest (bart_augment.h): f(x, 0) = mu(x), f(x, 1) = mu(x) + b(x), at the rows x of the mu forest's model matrix
 // (its last column the propensity); mu: the mu forest with the response scale, effect: the effect forest. Only the overlap and averaging
 // options of options are used.
@@ -202,7 +203,7 @@ struct EventCurves {
 };
 // conditional[c]: a (n K) x G matrix of the draws of q_c, record i K + j for subject i at grid point j
 EventCurves event_curves(const std::vector<const double*>& conditional, int n, int K, int G, const double* grid, double horizon,
-                         double coverage);
+                         double coverage, int num_threads = 1);
 // The curves at new rows of covariates, predicted in blocks of rows so that at most about 10^7 draws are held. horizon: NaN for the
 // last grid time, else at most it
 EventCurves event_curves_at(const std::vector<ModelView>& models, const std::vector<std::string>& features, const std::vector<double>& times,
@@ -215,7 +216,7 @@ EventCurves event_curves_at(const std::vector<ModelView>& models, const std::vec
 // draw (exp(mean) or mean; median_estimate/lower/upper as for event_curves) and the restricted mean survival time up to the horizon (NaN:
 // the last time), by the trapezoid rule on 0, the grid times before the horizon and the horizon. The incidence and hazard fields stay empty.
 EventCurves aft_curves(const std::vector<double>& means, const std::vector<double>& variances, int n, int G, const std::vector<double>& times,
-                       bool log_scale, double horizon, double coverage);
+                       bool log_scale, double horizon, double coverage, int num_threads = 1);
 
 // The ratio of the average hazard of event c (1-based) over the rows of one set of covariates to that over another, at each grid time,
 // and of their sums over the grid (the last row)
@@ -251,7 +252,7 @@ RecurrentFit fit_recurrent(const std::vector<DataColumn>& covariates, int n, con
 struct RunningSums {
   std::vector<double> mean, lower, upper, total;
 };
-RunningSums running_sums(const double* draws, int R, int G, const int* offsets, int n, double coverage);
+RunningSums running_sums(const double* draws, int R, int G, const int* offsets, int n, double coverage, int num_threads = 1);
 
 // For subjects with their histories: the records, the intensity (probability of an event) at each and its running sum (the expected
 // number of events up to that time given the history), and the expected number over each subject's follow-up

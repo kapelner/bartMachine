@@ -959,6 +959,15 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "build_info") {  // R's bart_machine_build_info(): lines name=value
     arguments(0);
     out[0] = text(bart::build_info());
+  } else if (command == "set_gpu") {
+    arguments(1);
+    bart::set_gpu(text_of(in[1]));
+  } else if (command == "gpu_status") {
+    arguments(0);
+    out[0] = text(bart::gpu_status());
+  } else if (command == "gpu_devices") {  // lines with tabs between their values
+    arguments(0);
+    out[0] = text(bart::gpu_devices_text());
   } else if (command == "num_rows") {  // (model): the rows of the training data; 0 for a loaded model
     arguments(1);
     out[0] = mxCreateDoubleScalar(model_of(in[1]).num_rows());

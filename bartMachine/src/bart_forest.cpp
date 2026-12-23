@@ -1,6 +1,7 @@
 #include "bart_core.h"
 #include "bart_forest.h"
 
+#include "bart_gpu.h"
 #include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_parallel.h"
@@ -392,6 +393,9 @@ void predict(const ForestView& f, const ResponseScale& scale, const double* x, i
     if (draws == nullptr) {
       return;
     }
+  }
+  if (gpu_predict(f, scale, x, n, num_cores, draws, mean)) {
+    return;
   }
   const ForestEvaluator evaluator(f, scale, n);
   const std::size_t stride = static_cast<std::size_t>(n);

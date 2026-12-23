@@ -133,6 +133,9 @@ tidy
 glance
 augment
 bart_machine_build_info
+set_bart_machine_gpu
+bart_machine_gpu_status
+bart_machine_gpu_devices
 ```
 
 ## The nodes of the trees

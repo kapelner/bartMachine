@@ -324,6 +324,12 @@ std::string fit_messages(const Table& data, const FitOptions& options, const std
 // How this library was built (R's bart_machine_build_info()), a line "name=value" each: compiler, openmp (true or false), kernels (the vectorized version of the
 // inner loops in use on this processor), fast_math (always false: results would differ)
 std::string build_info();
+// Prediction on a GPU (gpu/README.md): R's set_bart_machine_gpu(), bart_machine_gpu_status() and bart_machine_gpu_devices(). choice: auto, off, nvidia, amd,
+// intel or apple; anything else is an error. The status is one line of text: the GPU, or CPU and why. The devices are a line each, best first, with tabs
+// between name, vendor, backend, precision (double or single), integrated (true or false) and memory (bytes)
+void set_gpu(const std::string& choice);
+std::string gpu_status();
+std::string gpu_devices_text();
 // R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
 std::string permutations_warning(int num_permutations, double alpha);
 

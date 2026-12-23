@@ -28,6 +28,8 @@ Added since the first draft:
   is false.
 - `SummaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `Glance` and `Tidy` of R's generics, `Tidy` and
   `Augment` of a causal `WrapperModel`; `BartMachineBuildInfo` (`bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `SetBartMachineGpu` chooses it, `BartMachineGpuStatus` says what is used
+  and why, `BartMachineGpuDevices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - With `Options.Verbose`, `BartMachineExtended`, `BartMachineOrdinal` and `BartMachineBcf` print R's messages too.
 - The models whose sampler does more than the trees: `BartMachineExtended` and `BartMachineOrdinal` with `ExtendedOptions` (`DefaultExtendedOptions`: `LinearCovariates`,
   `RandomIntercepts`, `Censored` or `YUpper`, `Heteroskedastic`, `NumVarianceTrees`, `OrdinalLink`) give an `ExtendedModel` with `Predict`,

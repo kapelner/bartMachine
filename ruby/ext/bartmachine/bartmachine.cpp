@@ -1499,6 +1499,9 @@ VALUE summarize_draws(VALUE draws, int rows, int num_draws, double conf_level) {
 }
 
 VALUE build_info() { return text(bart::build_info()); }
+void set_gpu(const std::string& choice) { bart::set_gpu(choice); }
+VALUE gpu_status() { return text(bart::gpu_status()); }
+VALUE gpu_devices() { return text(bart::gpu_devices_text()); }
 
 VALUE default_bcf_options() {
   const bart::BcfFitOptions o;
@@ -1715,6 +1718,9 @@ void Init_bartmachine() {
     core.define_singleton_function("assumption_tests", &assumption_tests, value);
     core.define_singleton_function("summarize_draws", &summarize_draws, value, given("draws"), Rice::Arg("rows"), Rice::Arg("num_draws"), Rice::Arg("conf_level"));
     core.define_singleton_function("build_info", &build_info, value);
+    core.define_singleton_function("set_gpu", &set_gpu, Rice::Arg("choice"));
+    core.define_singleton_function("gpu_status", &gpu_status, value);
+    core.define_singleton_function("gpu_devices", &gpu_devices, value);
     Rice::define_class_under<Extended>(core, "Extended")
         .define_singleton_function("fit", &fit_extended, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("extended"),
                                    Rice::Arg("num_threads"), given("progress"))
