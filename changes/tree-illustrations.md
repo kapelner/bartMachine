@@ -19,5 +19,6 @@
 ## ROADMAP
 - Tick, or leave out when `changes/lang-parity.md` is merged: "The trees drawn to files" and "The parity check on GitHub".
 - To do once after the merge: `bartMachine/vignettes/bartMachine.Rnw` has a new section and a new figure (`tree_illustrations_5.png`), so run `Rscript scripts/vignette/build_web_vignette.R` (the
-  prebuilt PDF and HTML, `scripts/vignette/prebuilt.sha256`, the article in `docs/`); renew `bindings/vignette/r_outputs.txt` if it lists every block; and put
+  prebuilt PDF and HTML, `scripts/vignette/prebuilt.sha256`, the article in `docs/`); renew `bindings/vignette/r_outputs.txt`, whose blocks are numbered by the lines of the `.Rnw`: those after
+  "Partial Dependence" move down by the length of the new section, and so do the numbers that `vignette.src.md` checks against (`check(1733, ...)`, `<!-- R: 1733 -->`); and put
   `changes/tree-illustrations-vignette.src.md` into `bindings/vignette/vignette.src.md` (its first lines say where, and which names `vignette_names.json` needs), then assemble the vignettes.

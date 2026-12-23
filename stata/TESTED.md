@@ -6,7 +6,7 @@ Python package through Stata's Python integration; the same tests, with the same
 ## Run in real Stata
 
 **The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang stata` (the plugin against the stand-in for Stata; all tests passed): `test_studies.py` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
-the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages. Stata itself was not run for it.
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages. In StataNow 19.5 MP, a model of the automobile data with three trees and four draws wrote the four files, the first with the same bytes as in the other 12 languages.
 
 StataNow 19.5 MP (single-user 4-core licence) on Linux (WSL2, kernel 6.6), in batch mode, with the engine of the 2.3.0 tree.
 `python stata/tests/run_in_stata.py` installs the package with `net install` from a folder like the one users install from into a scratch folder (its own

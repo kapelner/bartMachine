@@ -7,7 +7,8 @@ javascript swift, `PrintTreeIllustrations` for go matlab; extract_raw_node_data:
 matlab, `ExtractRawNodeData` for go csharp.
 
 The option writes into the working directory; each block then moves the first picture into the folder of the vignette's figures, whose path is that of the runners, and deletes the others. If a
-runner has another working directory, only that path changes. The files are fixed by the seed, so there is no number to compare with R but the names; the picture has R's labels.
+runner has another working directory, only that path changes. The files are fixed by the seed, so there is no number to compare with R but the names; the picture has R's labels. Every block below was run on the 160 complete automobiles with its
+language's package (Stata in StataNow 19.5): the first picture has the same bytes in all 13. The regions, spans and {{names}} have not been through vignette_source.py.
 Julia's vignette is not made from this source: the block at the end is for julia/docs/src/vignette.md. -->
 
 <!-- only swift -->
