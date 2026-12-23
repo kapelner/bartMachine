@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "mcpName": "io.github.kapelner/bartmachine",
   "description": "MCP server for bartMachine: Bayesian additive regression trees (BART) with uncertainty, as tools for AI assistants",
-  "license": "(MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0)",
+  "license": "(MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0 AND BSD-3-Clause AND Apache-2.0 AND Bitstream-Vera AND (Apache-2.0 WITH LLVM-exception))",
   "author": "Adam Kapelner <kapelner@qc.cuny.edu>",
   "homepage": "https://github.com/kapelner/bartMachine/tree/master/mcp",
   "repository": { "type": "git", "url": "git+https://github.com/kapelner/bartMachine.git", "directory": "mcp/javascript" },
