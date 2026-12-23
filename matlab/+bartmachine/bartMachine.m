@@ -29,7 +29,8 @@ function model = bartMachine(X, y, varargin)
 %     'DispersedStarts'     start the chains from trees drawn from the prior
 %     'ChangeAnyNode'       the change step may alter any split and not only the lowest ones
 %     'SampleK'             draw the shrinkage along with the trees, K being the start: 1 always, 0 never, -1 (the default) for classification only
-%     'Sparse'              learn which predictors to split on (Linero's sparse prior; the default), for many predictors of which few matter
+%     'Sparse'              learn which predictors to split on (Linero's sparse prior), for many predictors of which few matter: 1 (true), 0 (false), or
+%                           -1 (the default): on, but off for bartMachineCausal, whose small average effects it shrinks
 %     'NumWarmStart'        so many burn-in iterations build every tree anew from its root
 %     'FactorOrders'        split a factor of many levels by so many random orders of its levels; 0: an indicator per level
 %     'UseMissingData'      let the trees send missing values left or right; without it they are an error

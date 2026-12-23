@@ -27,6 +27,18 @@ add("classification", fit(X, y_class), X)
 add("missing", fit(X_missing, y, use_missing_data = TRUE), X_missing)
 add("constraints", fit(X[, 1:3], y, interaction_constraints = list(c("x1", "x2"), "x3")), X[, 1:3])
 add("chains", fit(X, y, num_chains = 2), X)
+if (exists("bart_machine_causal")) { # 2.3.0: the models built on the fits; sparse is given where a version may have another default
+  more <- list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
+  z <- as.integer(X$x1 + rnorm(n, sd = 0.5) > 0.5)
+  time <- ceiling(5 * X$x2 + rexp(n))
+  wrapper <- function(f, ...) do.call(f, c(list(...), more))
+  res$causal_sparse <- wrapper(bart_machine_causal, X, z, y, sparse = TRUE)$cate_draws
+  res$causal_uniform <- wrapper(bart_machine_causal, X, z, y, sparse = FALSE)$cate_draws
+  res$causal_bcf <- wrapper(bart_machine_causal, X, z, y, method = "bcf")$cate_draws
+  res$survival <- predict(wrapper(bart_machine_survival, X, time, z), X)$survival
+  res$hurdle <- predict(wrapper(bart_machine_hurdle, X, pmax(0, y - 5)), X)$summary
+  res$bcf <- wrapper(bart_machine_bcf, X, z, y, verbose = FALSE)$ate_draws
+}
 res <- res[!vapply(res, is.null, TRUE)]
 saveRDS(res, out)
 cat("saved", length(res), "results to", out, "\n")

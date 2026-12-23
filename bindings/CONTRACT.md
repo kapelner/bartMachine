@@ -64,7 +64,8 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 
 ## Functions (named as the language names things)
 
-1. Fit for regression and classification, with every option of `bart_options`, their defaults taken from the engine and not written down again;
+1. Fit for regression and classification, with every option of `bart_options`, their defaults taken from the engine and not written down again
+   (`sample_k` and `sparse` have a third state, -1 in C, the default of the kind of model: `sparse` is on, but off for `bart_fit_causal()`; the bindings pass it on and do not resolve it);
    `num_threads`; an optional progress function that can stop the fit.
 2. Data: a numeric matrix and, where the language has them or a plain equivalent, columns with names and factors. Levels are sorted by their bytes. NaN and the language's own missing value
    are missing values. For classification, any two class labels: the second in sorted order is the one whose probability is predicted unless the user says otherwise.

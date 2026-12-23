@@ -2015,6 +2015,7 @@ CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, co
   require(!tried.empty() && tried[0].share == 1 && !std::isnan(tried[0].error), "The out-of-fold error is not defined for any of the hyperparameters tried.");
 
   FitOptions chosen = options;
+  chosen.sparse = chosen.sparse != 0;  // resolved: -1 is on here
   chosen.k = tried[0].k;
   chosen.nu = tried[0].nu;
   chosen.q = tried[0].q;

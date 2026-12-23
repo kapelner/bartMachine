@@ -74,6 +74,8 @@ Added since the first draft:
   errors, covariances, class order and reference class, saving and loading with the class labels; `BartMachineLoad` reads kinds 20-22.
 - `Options.SampleK` is a `*bool`: nil is the engine's default, which now samples k for classification only (`Bool(true)` sets it); the other defaults
   are the engine's too (`sparse` is now on by default).
+- `Options.Sparse` is a `*bool` (`Bool(false)` turns it off), nil by default, which means the default of the model: the sparse prior is on, but off for
+  `BartMachineCausal`, whose small average effects it shrinks (engine 2.3.0).
 - The engine as `vendor_engine.py` copies it now includes its model file (`bart_model_file.cpp`) and `cpp/bart_wrapper_models.cpp`.
 - `PredictBartMachineArr(ctx, models, x)`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for bit (the
   engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.

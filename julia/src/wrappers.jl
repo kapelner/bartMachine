@@ -140,7 +140,7 @@ end
     bart_machine_causal(X, treatment, y; progress = nothing, stop = nothing, verbose = false, options...)
 
 Individual and average treatment effects (R's `bart_machine_causal()`): `treatment` is 0 or 1 (or `false`, `true`) per row, `y` the response (0 or 1
-with `binary = true`). `options`: those of [`default_options`](@ref) and [`default_wrapper_options`](@ref). `progress` and `stop` as for
+with `binary = true`). `options`: those of [`default_options`](@ref) (`sparse` is off here unless it is given) and [`default_wrapper_options`](@ref). `progress` and `stop` as for
 [`bart_machine`](@ref). `verbose` is accepted here and by the other models built on the fits, as by `bart_machine`, but R prints nothing when it builds them.
 """
 function bart_machine_causal(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)

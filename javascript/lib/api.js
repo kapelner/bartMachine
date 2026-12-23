@@ -338,7 +338,7 @@ export function createApi(core, io) {
       if (key === "mh_prob_steps" || key === "cov_prior_vec") out[key] = Float64Array.from(value, Number);
       else if (key === "interaction_constraints") out[key] = Array.from(value, (group) => Int32Array.from(group, (c) => indexOf(c, names)));
       else if (key === "s_sq_y" || key === "response_transform") out[key] = String(value);
-      else if (key === "sample_k" && typeof value === "boolean") out[key] = value ? 1 : 0;
+      else if ((key === "sample_k" || key === "sparse") && typeof value === "boolean") out[key] = value ? 1 : 0;
       else {
         const wanted = typeof defaults[key] === "boolean" ? "boolean" : "number";
         if (typeof value !== wanted) throw new TypeError(`${name} must be a ${wanted}`);

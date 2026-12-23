@@ -45,6 +45,8 @@ Added since the first draft:
   still load.
 - The option `sample_k` is `nothing` by default: the engine's default, which now samples k for classification only. The other defaults are the
   engine's too (`sparse` is now on by default).
+- The option `sparse` is `nothing` by default, which means the default of the model: the sparse prior is on, but off for
+  `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0).
 - `predict_bart_machine_arr(models, X)`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for bit (the
   engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
 - `replicates(X, y, num_models; ...)` and `bart_machine_arr(X, y, num_models = 10; ...)`: R's `bartMachineArr`, bit for bit (the engine's

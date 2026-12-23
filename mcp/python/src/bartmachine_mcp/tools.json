@@ -266,7 +266,7 @@
    },
    "sparse": {
     "type": "boolean",
-    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
    },
    "use_missing_data": {
     "type": "boolean",

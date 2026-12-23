@@ -140,7 +140,8 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.change_any_node = o->change_any_node != 0;
   require(o->sample_k >= -1 && o->sample_k <= 1, "sample_k must be -1 (classification only), 0 or 1");
   out.sample_k = o->sample_k;
-  out.sparse = o->sparse != 0;
+  require(o->sparse >= -1 && o->sparse <= 1, "sparse must be -1 (the default of the model), 0 or 1");
+  out.sparse = o->sparse;
   out.keep_leaf_y_avg = o->keep_leaf_y_avg != 0;
   require(o->response_transform == BART_TRANSFORM_NONE || o->response_transform == BART_TRANSFORM_LOG, "response_transform must be BART_TRANSFORM_NONE or BART_TRANSFORM_LOG");
   out.log_response = o->response_transform == BART_TRANSFORM_LOG;

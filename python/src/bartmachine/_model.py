@@ -42,7 +42,9 @@ class Options(TypedDict, total=False):
     dispersed_starts: bool | None  #: start the chains from trees drawn from the prior
     change_any_node: bool | None  #: the change step may alter any split and not only the lowest ones
     sample_k: int | bool | None  #: draw the shrinkage along with the trees, k being the start: 1 (True) always, 0 (False) never, -1 (the default) for classification only
-    sparse: bool | None  #: learn which predictors to split on (Linero's sparse Dirichlet prior, the default), for many predictors of which few matter
+    #: learn which predictors to split on (Linero's sparse Dirichlet prior), for many predictors of which few matter: 1 (True), 0 (False), or -1 (the default):
+    #: on, but off in :func:`bart_machine_causal`, whose small average effects it shrinks
+    sparse: int | bool | None
     num_warm_start: int | None  #: so many burn-in iterations build every tree anew from its root, to start from good trees
     factor_orders: int | None  #: split a factor of many levels by so many random orders of its levels; 0: an indicator per level
     use_missing_data: bool | None  #: let the trees send missing values left or right; without it they are an error
@@ -91,6 +93,8 @@ def _options(given: Mapping[str, Any], names: Sequence[str]) -> dict[str, Any]:
     for name in ("mh_prob_steps", "cov_prior_vec"):
         if name in out:
             out[name] = [float(v) for v in out[name]]
+    if isinstance(out.get("sparse"), np.bool_):
+        out["sparse"] = bool(out["sparse"])
     if "interaction_constraints" in out:
         out["interaction_constraints"] = [[_column_number(c, names) for c in group] for group in out["interaction_constraints"]]
     return out

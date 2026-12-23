@@ -105,7 +105,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 num_trees: 50, num_burn_in: 250, num_samples: 0, alpha: 0.95
 beta: 2.0, k: 2.0, q: 0.9, nu: 3.0
 num_chains: 0, thin: 1, num_cuts: 0, dispersed_starts: false
-change_any_node: false, sample_k: -1, sparse: true, num_warm_start: 0
+change_any_node: false, sample_k: -1, sparse: -1, num_warm_start: 0
 factor_orders: 0, use_missing_data: false, missing_indicators: false, mh_prob_steps: [2.5, 2.5, 4.0]
 keep_leaf_y_avg: false, s_sq_y: "mse", response_transform: "none", sig_sq_est: nil
 seed: nil, cov_prior_vec: nil, interaction_constraints: nil
@@ -126,7 +126,7 @@ seed: nil, cov_prior_vec: nil, interaction_constraints: nil
 | `dispersed_starts` | start the chains from trees drawn from the prior |
 | `change_any_node` | the change step may alter any split and not only the lowest ones |
 | `sample_k` | draw the shrinkage along with the trees, `k` being the start: 1 (or true) always, 0 (or false) never, -1 (the default) for classification only |
-| `sparse` | learn which predictors to split on (Linero's sparse prior; the default), for many predictors of which few matter |
+| `sparse` | learn which predictors to split on (Linero's sparse prior), for many predictors of which few matter: 1 (or true), 0 (or false), or -1 (the default): on, but off for `bart_machine_causal`, whose small average effects it shrinks |
 | `num_warm_start` | so many burn-in iterations build every tree anew from its root, to start from good trees |
 | `factor_orders` | split a factor of many levels by so many random orders of its levels; 0: an indicator per level |
 | `use_missing_data` | let the trees send missing values left or right; without it they are an error |

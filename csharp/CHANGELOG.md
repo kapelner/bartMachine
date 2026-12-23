@@ -68,6 +68,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   `MulticlassModel.Summary()`: R's `summary()` / `print()` of a multiclass model, line for line, made by the engine.
 - The engine's new defaults (sparse prior on, `SampleK` drawn for classification only) come from the engine: `BartOptions.SampleK` is now a
   `bool?`, null for that default.
+- `BartOptions.Sparse` is a `bool?`, null by default, which means the default of the model: the sparse prior is on, but off for
+  `BartMachineCausal`, whose small average effects it shrinks (engine 2.3.0).
 - `WrapperModel`: the models built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
   `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()` (`BartMachineCausal`, `BartMachineSurvival`, `BartMachineCompetingRisks`,
   `BartMachineRecurrent`, `BartMachineHurdle`; `WrapperModel.FitAsync` runs them on a thread of their own), with every option of `BartOptions` and the new `WrapperOptions`, progress and cancellation;

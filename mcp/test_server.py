@@ -229,6 +229,8 @@ for r in rows:
     causal_rows.append({"x1": r["x1"], "x2": r["x2"], "z": z, "y": r["y"] + z * (1 + 2 * r["x2"])})
 err, cz = tool("fit_causal", data=causal_rows, response="y", treatment="z", num_trees=10, num_burn_in=50, num_samples=200)
 check(not err and cz["kind"] == "causal" and len(cz["estimates"]) == 3, "fit_causal gives ATE, ATT and ATC")
+with_sparse = [tool("fit_causal", data=causal_rows, response="y", treatment="z", num_trees=10, num_burn_in=50, num_samples=200, sparse=v)[1]["estimates"] for v in (False, True)]
+check(cz["estimates"] == with_sparse[0] != with_sparse[1], "fit_causal has sparse false by default")
 err, p = tool("predict", model_id=cz["model_id"], data=[{k: r[k] for k in ("x1", "x2")} for r in causal_rows[:4]])
 check(not err and len(p["predictions"]) == 4 and "estimate" in p["predictions"][0], "predict a causal model: effects at new rows")
 err, bz = tool("fit_causal", data=causal_rows, response="y", treatment="z", method="bcf", num_trees=10, num_burn_in=50, num_samples=200)

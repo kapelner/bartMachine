@@ -124,7 +124,7 @@ console.log(bart.defaultOptions());
   dispersedStarts: false,
   changeAnyNode: false,
   sampleK: -1,
-  sparse: true,
+  sparse: -1,
   numWarmStart: 0,
   factorOrders: 0,
   useMissingData: false,

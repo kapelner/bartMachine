@@ -72,8 +72,9 @@ pub struct Options {
     /// Give `k` a prior and sample it: `Some(true)`, `Some(false)` (keep `k` fixed), or `None`, the engine's default, which draws it for
     /// classification only
     pub sample_k: Option<bool>,
-    /// Linero's sparse prior, for many predictors of which few matter
-    pub sparse: bool,
+    /// Linero's sparse prior, for many predictors of which few matter: `Some(true)`, `Some(false)`, or `None`, the default of the model: on, but off for
+    /// [`bart_machine_causal`](Options::bart_machine_causal), whose small average effects it shrinks
+    pub sparse: Option<bool>,
     /// So many of the first iterations grow whole trees at once, which finds good trees sooner
     pub num_warm_start: usize,
     /// 0: an indicator per level of a factor; otherwise a factor becomes so many random orders of its levels, for factors with many levels
@@ -138,7 +139,7 @@ impl Options {
             dispersed_starts: o.dispersed_starts != 0,
             change_any_node: o.change_any_node != 0,
             sample_k: (o.sample_k >= 0).then_some(o.sample_k != 0),
-            sparse: o.sparse != 0,
+            sparse: (o.sparse >= 0).then_some(o.sparse != 0),
             num_warm_start: size(o.num_warm_start),
             factor_orders: size(o.factor_orders),
             use_missing_data: o.use_missing_data != 0,
@@ -175,7 +176,7 @@ impl Options {
 
     setters!(
         num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, k: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
-        num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool, sparse: bool,
+        num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool,
         num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
         keep_leaf_y_avg: bool, response_transform: ResponseTransform, verbose: bool,
     );
@@ -190,6 +191,12 @@ impl Options {
     #[must_use]
     pub fn sample_k(mut self, sample_k: bool) -> Self {
         self.sample_k = Some(sample_k);
+        self
+    }
+    /// Sets [`sparse`](Options#structfield.sparse) to `Some(sparse)`.
+    #[must_use]
+    pub fn sparse(mut self, sparse: bool) -> Self {
+        self.sparse = Some(sparse);
         self
     }
     /// Sets [`seed`](Options#structfield.seed).
@@ -254,7 +261,9 @@ impl<'o> RawOptions<'o> {
         if let Some(sample_k) = o.sample_k {
             c.sample_k = sample_k.into();
         }
-        c.sparse = o.sparse.into();
+        if let Some(sparse) = o.sparse {
+            c.sparse = sparse.into();
+        }
         c.num_warm_start = int("num_warm_start", o.num_warm_start)?;
         c.factor_orders = int("factor_orders", o.factor_orders)?;
         c.use_missing_data = o.use_missing_data.into();

@@ -63,8 +63,9 @@ type Options struct {
 	// SampleK gives K a prior and samples it: Bool(true), Bool(false) (K fixed), or nil, the engine's default, which samples it for
 	// classification only.
 	SampleK *bool
-	// Sparse is Linero's prior for many predictors of which few matter.
-	Sparse bool
+	// Sparse is Linero's prior for many predictors of which few matter: Bool(true), Bool(false), or nil, the default of the model: on, but off for
+	// BartMachineCausal, whose small average effects it shrinks.
+	Sparse *bool
 	// NumWarmStart of the first iterations grow whole trees at once, which finds good trees sooner.
 	NumWarmStart int
 	// FactorOrders: 0: an indicator per level of a factor; otherwise a factor becomes so many random orders of its levels, for many levels.
@@ -101,7 +102,7 @@ type Options struct {
 	Progress func(share float64) error
 }
 
-// Bool returns a pointer to b, for Options.SampleK.
+// Bool returns a pointer to b, for Options.SampleK and Options.Sparse.
 func Bool(b bool) *bool { return &b }
 
 // Seed returns a pointer to seed, for the field of Options.
@@ -120,7 +121,7 @@ func optionsOf(c *C.bart_options) *Options {
 		NumTrees: int(c.num_trees), NumBurnIn: int(c.num_burn_in), NumSamples: int(c.num_samples),
 		Alpha: float64(c.alpha), Beta: float64(c.beta), K: float64(c.k), Q: float64(c.q), Nu: float64(c.nu),
 		NumChains: int(c.num_chains), Thin: int(c.thin), NumCuts: int(c.num_cuts),
-		DispersedStarts: c.dispersed_starts != 0, ChangeAnyNode: c.change_any_node != 0, Sparse: c.sparse != 0,
+		DispersedStarts: c.dispersed_starts != 0, ChangeAnyNode: c.change_any_node != 0,
 		NumWarmStart: int(c.num_warm_start), FactorOrders: int(c.factor_orders),
 		UseMissingData: c.use_missing_data != 0, MissingIndicators: c.missing_indicators != 0,
 		SSqY: VarianceEstimate(c.s_sq_y), SigSqEst: float64(c.sig_sq_est),
@@ -134,6 +135,9 @@ func optionsOf(c *C.bart_options) *Options {
 	}
 	if c.sample_k >= 0 {
 		o.SampleK = Bool(c.sample_k != 0)
+	}
+	if c.sparse >= 0 {
+		o.Sparse = Bool(c.sparse != 0)
 	}
 	return o
 }
@@ -174,9 +178,12 @@ func (s *session) optionsAdding(o *Options, t *Table, classification bool, added
 	for i, p := range o.MHProbSteps {
 		c.mh_prob_steps[i] = C.double(p)
 	}
-	c.dispersed_starts, c.change_any_node, c.sparse = flag(o.DispersedStarts), flag(o.ChangeAnyNode), flag(o.Sparse)
+	c.dispersed_starts, c.change_any_node = flag(o.DispersedStarts), flag(o.ChangeAnyNode)
 	if o.SampleK != nil { // nil: the engine's default, which depends on the kind of model
 		c.sample_k = flag(*o.SampleK)
+	}
+	if o.Sparse != nil { // nil: the same
+		c.sparse = flag(*o.Sparse)
 	}
 	c.use_missing_data, c.missing_indicators = flag(o.UseMissingData), flag(o.MissingIndicators)
 	c.keep_leaf_y_avg = flag(o.KeepLeafYAvg)

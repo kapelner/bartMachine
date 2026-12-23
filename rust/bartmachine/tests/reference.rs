@@ -53,7 +53,7 @@ impl Reference {
                 "num_samples" => o.num_samples = value as usize,
                 "num_chains" => o.num_chains = value as usize,
                 "seed" => o.seed = Some(value),
-            "sparse" => o.sparse = value != 0,
+            "sparse" => o.sparse = Some(value != 0),
             "sample_k" => o.sample_k = (value >= 0).then_some(value != 0),
                 "classification" => assert_eq!(self.name, "classification"),
                 "use_missing_data" => o.use_missing_data = value != 0,

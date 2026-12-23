@@ -181,6 +181,23 @@ class WrapperTest {
         assertEquals(List.copyOf(expected.keySet()), seen);
     }
 
+    @Test
+    void sparseIsOffByDefaultForCausalEffectsOnly() throws IOException {
+        assertNull(BartOptions.builder().build().sparse());
+        for (String kind : List.of("causal", "hurdle")) {
+            byte[] unset = bytes(kind, null);
+            assertArrayEquals(Files.readAllBytes(DIRECTORY.resolve(kind + ".bart")), bytes(kind, true));
+            assertArrayEquals(unset, bytes(kind, !kind.equals("causal")));
+            assertFalse(Arrays.equals(unset, bytes(kind, kind.equals("causal"))));
+        }
+    }
+
+    private static byte[] bytes(String kind, Boolean sparse) {
+        try (WrapperModel model = fit(kind, options.toBuilder().sparse(sparse).build(), wrapperOptions(kind), RunOptions.threads(1))) {
+            return model.toBytes();
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"causal,1", "causal,4", "survival,1", "survival,4", "competing_risks,1", "competing_risks,4", "recurrent,1", "recurrent,4",
         "hurdle,1", "hurdle,4"})

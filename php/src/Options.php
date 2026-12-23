@@ -45,8 +45,9 @@ final class Options
     public readonly bool $changeAnyNode;
     /** Whether the shrinkage that k sets is sampled too; k is then its start. null (the engine's default): for classification only */
     public readonly ?bool $sampleK;
-    /** Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter */
-    public readonly bool $sparse;
+    /** Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter.
+     * null (the default): that of the model, which is true, but false for causal effects, whose small averages it shrinks */
+    public readonly ?bool $sparse;
     /** How many of the first burn-in iterations grow every tree anew from its root, which helps with many predictors or strong signals */
     public readonly int $numWarmStart;
     /** With a number such as 30, a factor with more than two levels becomes that many numeric features, each with its levels in a random
@@ -121,7 +122,7 @@ final class Options
         $this->dispersedStarts = $dispersedStarts ?? $d->dispersed_starts !== 0;
         $this->changeAnyNode = $changeAnyNode ?? $d->change_any_node !== 0;
         $this->sampleK = $sampleK ?? ($d->sample_k < 0 ? null : $d->sample_k !== 0);
-        $this->sparse = $sparse ?? $d->sparse !== 0;
+        $this->sparse = $sparse ?? ($d->sparse < 0 ? null : $d->sparse !== 0);
         $this->numWarmStart = $numWarmStart ?? $d->num_warm_start;
         $this->factorOrders = $factorOrders ?? $d->factor_orders;
         $this->useMissingData = $useMissingData ?? $d->use_missing_data !== 0;
@@ -161,7 +162,7 @@ final class Options
         return new self(numTrees: $o->num_trees, numBurnIn: $o->num_burn_in, numSamples: $o->num_samples, numChains: $o->num_chains, thin: $o->thin,
             seed: $o->has_seed !== 0 ? $o->seed : null, alpha: $o->alpha, beta: $o->beta, k: $o->k, q: $o->q, nu: $o->nu,
             mhProbSteps: [$o->mh_prob_steps[0], $o->mh_prob_steps[1], $o->mh_prob_steps[2]], numCuts: $o->num_cuts, dispersedStarts: $o->dispersed_starts !== 0,
-            changeAnyNode: $o->change_any_node !== 0, sampleK: $o->sample_k < 0 ? null : $o->sample_k !== 0, sparse: $o->sparse !== 0,
+            changeAnyNode: $o->change_any_node !== 0, sampleK: $o->sample_k < 0 ? null : $o->sample_k !== 0, sparse: $o->sparse < 0 ? null : $o->sparse !== 0,
             numWarmStart: $o->num_warm_start, factorOrders: $o->factor_orders, useMissingData: $o->use_missing_data !== 0,
             missingIndicators: $o->missing_indicators !== 0, varianceEstimate: VarianceEstimate::from($o->s_sq_y),
             sigSqEst: is_nan($o->sig_sq_est) ? null : $o->sig_sq_est, keepLeafYAvg: $o->keep_leaf_y_avg !== 0,
@@ -221,7 +222,7 @@ final class Options
         $o->dispersed_starts = (int) $this->dispersedStarts;
         $o->change_any_node = (int) $this->changeAnyNode;
         $o->sample_k = $this->sampleK === null ? -1 : (int) $this->sampleK;
-        $o->sparse = (int) $this->sparse;
+        $o->sparse = $this->sparse === null ? -1 : (int) $this->sparse;
         $o->num_warm_start = $this->numWarmStart;
         $o->factor_orders = $this->factorOrders;
         $o->use_missing_data = (int) $this->useMissingData;

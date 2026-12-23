@@ -148,7 +148,7 @@ texts = c(texts, "== bcf", bcf())
 bcf_given_lines = length(bcf(propensity = 0.3 + 0.4 * d$x1))
 write_lines(texts, "messages.txt")
 
-causal = do.call(bart_machine_causal, c(list(X, d$treatment, d$y), small[c("num_trees", "num_burn_in", "num_samples")], list(num_chains = 2, seed = 7)))
+causal = do.call(bart_machine_causal, c(list(X, d$treatment, d$y), small[c("num_trees", "num_burn_in", "num_samples")], list(num_chains = 2, seed = 7, sparse = TRUE))) #as wrappers/options.txt
 tidy_lines = function(name, t) vapply(c("estimate", "std.error", "conf.low", "conf.high", "n"), function(w) line(paste0(name, ".", w), t[[w]]), "")
 #a causal forest that leaves flagged units out of the averages, where the ATE is not the mean effect over all units
 forest = do.call(bart_machine_causal, c(list(X, d$treatment, d$y, method = "bcf", propensity = 0.3 + 0.4 * d$x1, overlap_cut = 0.1, exclude_flagged = TRUE),

@@ -40,7 +40,7 @@ class _Bart(BaseEstimator):  # type: ignore[misc]
         dispersed_starts: bool | None = None,
         change_any_node: bool | None = None,
         sample_k: int | bool | None = None,
-        sparse: bool | None = None,
+        sparse: int | bool | None = None,
         num_warm_start: int | None = None,
         factor_orders: int | None = None,
         use_missing_data: bool | None = None,

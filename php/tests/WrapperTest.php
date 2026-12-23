@@ -166,6 +166,19 @@ final class WrapperTest extends TestCase
         self::assertSame(array_keys($expected), $seen);
     }
 
+    public function testSparseIsOffByDefaultForCausalEffectsOnly(): void
+    {
+        self::assertNull((new Options())->sparse);
+        $o = self::$options;
+        $bytes = static fn (string $kind, ?bool $sparse): string => self::fit($kind, new Options(numTrees: $o->numTrees, numBurnIn: $o->numBurnIn,
+            numSamples: $o->numSamples, numChains: $o->numChains, seed: $o->seed, sparse: $sparse), self::optionsOf($kind), 1)->toBytes();
+        foreach (['causal' => false, 'hurdle' => true] as $kind => $byDefault) {
+            self::assertSame(file_get_contents(self::$dir . "/$kind.bart"), $bytes($kind, true));
+            self::assertSame($bytes($kind, $byDefault), $bytes($kind, null));
+            self::assertNotSame($bytes($kind, !$byDefault), $bytes($kind, null));
+        }
+    }
+
     public static function fits(): array
     {
         $out = [];

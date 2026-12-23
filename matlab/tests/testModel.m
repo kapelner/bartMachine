@@ -20,7 +20,7 @@ engine = regexp(bartmachine.engineVersion(), '^\d+\.\d+', 'match', 'once');
 assert(strcmp(toolbox, engine));
 assert(~isempty(regexp(bartmachine.engineVersion(), '^\d+\.\d+\.\d+$', 'once')));
 defaults = bartmachine.defaultOptions();
-assert(defaults.NumTrees == 50 && isequal(defaults.MhProbSteps, [2.5 2.5 4]) && isempty(defaults.Seed) && islogical(defaults.Sparse) && defaults.Sparse && defaults.SampleK == -1);
+assert(defaults.NumTrees == 50 && isequal(defaults.MhProbSteps, [2.5 2.5 4]) && isempty(defaults.Seed) && defaults.Sparse == -1 && defaults.SampleK == -1);
 assert(strcmp(defaults.SSqY, 'mse'));
 [X, y, options] = small();
 names = fieldnames(defaults);

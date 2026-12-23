@@ -80,7 +80,7 @@ func wrapperOptions(t *testing.T, threads int) (*Options, int) {
 		case "seed":
 			opts.Seed = Seed(int32(value))
 		case "sparse":
-			opts.Sparse = value != 0
+			opts.Sparse = Bool(value != 0)
 		case "sample_k":
 			opts.SampleK = nil
 			if value >= 0 {
@@ -427,5 +427,31 @@ func TestWrapperOptionsReachTheEngine(t *testing.T) {
 	draws := must(usual.PredictHurdle(background, d.table(t, 0, 5), 0.9, Seed(3), true))(t)
 	if !slices.Equal(draws.Get("predictive_draws").Dims, []int{5, 100}) {
 		t.Errorf("draws %v", draws.Get("predictive_draws").Dims)
+	}
+}
+
+func TestSparseIsOffByDefaultForCausalEffectsOnly(t *testing.T) {
+	d := readWrapperData(t)
+	if DefaultOptions().Sparse != nil {
+		t.Error("Sparse is set by default")
+	}
+	fit := func(kind string, sparse *bool) []byte {
+		opts, _ := wrapperOptions(t, 1)
+		opts.Sparse = sparse
+		x := d.table(t, 0, d.n())
+		if kind == "causal" {
+			m := must(BartMachineCausal(background, x, floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, nil))(t)
+			return must(m.MarshalBinary())(t)
+		}
+		return must(must(BartMachineHurdle(background, x, floats(t, d.columns["y_hurdle"]), opts, nil))(t).MarshalBinary())(t)
+	}
+	for kind, byDefault := range map[string]bool{"causal": false, "hurdle": true} {
+		unset := fit(kind, nil)
+		if !slices.Equal(fit(kind, Bool(true)), referenceFile(t, "wrappers", kind+".bart")) {
+			t.Errorf("%s: Bool(true) does not give the reference", kind)
+		}
+		if !slices.Equal(unset, fit(kind, Bool(byDefault))) || slices.Equal(unset, fit(kind, Bool(!byDefault))) {
+			t.Errorf("%s: the default of Sparse is not %v", kind, byDefault)
+		}
 	}
 }

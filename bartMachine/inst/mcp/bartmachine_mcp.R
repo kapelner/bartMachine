@@ -253,6 +253,8 @@ BART_OPTIONS <- list(
   use_missing_data = list(type = "boolean", description = "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."),
   missing_indicators = list(type = "boolean", description = "Also add indicators of missingness as predictors (with use_missing_data).")
 )
+CAUSAL_OPTIONS <- BART_OPTIONS # with the default of bart_machine_causal()
+CAUSAL_OPTIONS$sparse$description <- "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
 bart_args <- function(a) {
   # num_chains defaults to 1, as the schema says: bartMachine's own default is a chain per thread, which would make seeded results
   # depend on BARTMACHINE_MCP_THREADS
@@ -339,7 +341,7 @@ TOOLS <- list(
       propensity = list(type = "boolean", description = "Estimate the propensity score and add it as a covariate (default true)."),
       event_level = list(type = "string", description = "Binary outcome: the value whose probability the effects are on (default: the second in sorted order, or true)."),
       exclude_flagged = list(type = "boolean", description = "Leave the units without common support out of the averages (default false).")
-    ), conf_prop, BART_OPTIONS),
+    ), conf_prop, CAUSAL_OPTIONS),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
       y <- column_of(df, a$response, "response")
