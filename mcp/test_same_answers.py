@@ -127,7 +127,8 @@ failed = []
 def compare(what, answers):
     if what.startswith("log"):  # what an answer about a model of log(y) says of its scale is compared too, also that every server says it
         said = [json.dumps([[d.get("scale"), d.get("response_transform"), d.get("prediction_is")] for d in (a if isinstance(a, list) else [a])]) for a in answers]
-        if len(set(said)) > 1 or "log(y)" not in said[0]:
+        of_y = "cross_validate" in what  # its errors are those of predictions of y
+        if len(set(said)) > 1 or ("the errors of predictions of y" if of_y else "log(y)") not in said[0]:
             print("FAIL:", what, *said)
             failed.append(what)
     for server, answer in zip(servers[1:], answers[1:]):

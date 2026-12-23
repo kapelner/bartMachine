@@ -340,7 +340,11 @@ def close(a, b):
     """The same numbers and texts, but for the notes and the sentence on the scale"""
     if isinstance(a, dict):
         own = {"scale", "note", "model_id", "response_transform", "printed_summary", "time_to_build", "normality_p_val", "zero_mean_p_val"}  # rounded for one, elsewhere than in R
-        return bool(a.keys() & b.keys() - own) and all(close(a[k], b[k]) for k in a.keys() & b.keys() - own)
+        # Python's log() can differ from the engine's in the last bit, which changes the order of two draws that are nearly as far from the median: R-hat and the
+        # effective sizes, which are of ranks, then differ in the fourth digit, and nothing else does
+        of_ranks = {k for k in a.keys() & b.keys() - own if ("rhat" in k or "ess" in k) and isinstance(a[k], (int, float)) and isinstance(b[k], (int, float))}
+        return (bool(a.keys() & b.keys() - own) and all(close(a[k], b[k]) for k in a.keys() & b.keys() - own - of_ranks)
+                and all(abs(a[k] - b[k]) <= (0.002 if "rhat" in k else 0.02 * abs(b[k])) for k in of_ranks))
     if isinstance(a, list):
         return len(a) == len(b) and all(close(x, y) for x, y in zip(a, b))
     return a == b if isinstance(a, str) or a is None or b is None else abs(a - b) <= 1e-6 * max(1, abs(a))
@@ -408,7 +412,7 @@ for what, says, arguments in (
         ("an ordinal response", CLASSES, dict(data=three_kinds, response="kind", ordered_levels=["low", "mid", "high"])),
         ("a censored response", CENSORING, dict(data=aft_rows, response="log_time", censored_column="cens")),
         ("an interval-censored response", CENSORING, dict(data=upper, response="log_time", upper_column="up")),
-        ("a response with zeros, with tune", "response_transform log needs", dict(data=[dict(r, pay=0) for r in skewed], response="pay", tune=True))):
+        ("a response with zeros, with tune", "response_transform log needs", dict(data=[dict(r, pay=0 if i == 3 else r["pay"]) for i, r in enumerate(skewed)], response="pay", tune=True))):
     err, msg = tool("fit_model", response_transform="log", **arguments)
     check(err and says in msg, f"fit_model with response_transform log refuses {what}")
 err, msg = tool("fit_model", data=skewed, response="pay", response_transform="sqrt")
