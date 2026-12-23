@@ -2345,3 +2345,21 @@ bart_status bart_plot_multiclass_permutation_test(double fit, const double* perm
 }
 
 }  // extern "C"
+
+#ifdef _WIN32
+// Last in this file, since the macros of windows.h get in the way of C++
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+namespace {
+// The library stays loaded until the program ends, whoever unloads it. After a parallel region the threads of Microsoft's OpenMP go on waiting in a loop for some
+// time; if a program unloads the library then (PHP does at its end), OpenMP's own library goes with it, and the threads run code that is no longer there.
+[[maybe_unused]] const bool stays_loaded = [] {
+  HMODULE self = nullptr;
+  return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&bart_last_error), &self) != 0;
+}();
+}  // namespace
+#endif
