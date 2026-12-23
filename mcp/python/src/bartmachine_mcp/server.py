@@ -92,6 +92,7 @@ def threads_from_environment() -> int:
 
 
 def main() -> None:
+    os.environ.setdefault("MPLBACKEND", "Agg")  # no windows, should the package draw with matplotlib
     if len(sys.argv) > 1:
         if sys.argv[1] in ("--version", "-V"):
             print(f"bartmachine-mcp {__version__} (engine {bartmachine.engine_version()})")

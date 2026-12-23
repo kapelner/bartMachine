@@ -44,6 +44,19 @@ export class Drawn {
 }
 // The answer, and the figure if the call asks for it: not by default, since an image costs the client far more than the numbers
 const withPlot = async (a, answer, figure, width = 800, height = 600) => (a.plot ? new Drawn(answer, pngOf((await figure()).pixels({ width, height }))) : answer);
+// Figures one above the other, as one picture
+const stacked = (...figures) => ({
+  pixels({ width, height }) {
+    const parts = figures.map((figure) => figure.pixels({ width, height: Math.floor(height / figures.length) }));
+    const data = new Uint8ClampedArray(sum(parts.map((part) => part.data.length)));
+    let at = 0;
+    for (const part of parts) {
+      data.set(part.data, at);
+      at += part.data.length;
+    }
+    return { data, width, height: sum(parts.map((part) => part.height)) };
+  },
+});
 // Room for a name per predictor under the axis
 const widthFor = (f) => Math.min(1600, Math.max(800, 100 + 20 * f.model.features.length));
 
@@ -231,14 +244,14 @@ export class Session {
         num_burn_in: f.X && (f.settings.numBurnIn ?? 250), num_samples: m.numSamples, num_chains: f.settings.numChains,
       };
       if (f.kind === "regression") {
-        Object.assign(s, { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(m.sigsqs())) });
+        Object.assign(s, { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(m.getSigsqs())) });
       } else {
         Object.assign(s, f.kind === "multiclass" ? { classes: m.classes.map(text), multiclass_method: m.method } : { target_level: f.labels[0] });
         s.training_misclassification = f.errors.misclassification_error;
       }
       return defined(s);
     }
-    const numbers = m.summary();
+    const numbers = m.summaryValues();
     const one = (name) => numbers[name][0];
     const s = { model_id: id, kind: f.kind, num_samples: m.numSamples };
     if (f.kind === "causal") Object.assign(s, { method: "s_learner", estimates: tableRows(m.estimates()), num_flagged: one("num_flagged") });
@@ -317,10 +330,10 @@ export class Session {
       if (unknown.length) throw new ToolError(`${name}: the response has no class ${unknown.join(", ")}; its classes are ${[...byText.keys()].join(", ")}`);
     }
     const multiclass = defined({
-      method: a.multiclass_method, classOrder: a.class_order?.map((c) => byText.get(c)), referenceClass: a.reference_class && byText.get(a.reference_class),
+      multiclassMethod: a.multiclass_method, classOrder: a.class_order?.map((c) => byText.get(c)), referenceClass: a.reference_class && byText.get(a.reference_class),
     });
     if (a.tune) Object.assign(settings, await this.#tuneMulticlass(X, column, classes, { ...settings, ...multiclass }, a.k_folds ?? 5));
-    const model = await bm.fitMulticlass(X, column, { ...settings, ...multiclass });
+    const model = await bm.bartMachineMulticlass(X, column, { ...settings, ...multiclass });
     const errors = { misclassification_error: this.#firstOf(model.fitResults().misclassified) };
     return this.#add({ model, kind: "multiclass", X, y: column, settings, errors });
   }
@@ -331,7 +344,7 @@ export class Session {
 
   async #fitPlain(f, a) {
     if (a.tune) Object.assign(f.settings, await this.#tune(f, a.k_folds ?? 5));
-    f.model = await bm.fit(f.X, f.y, { ...this.#response(f), ...f.settings });
+    f.model = await bm.bartMachine(f.X, f.y, { ...this.#response(f), ...f.settings });
     f.errors = this.#errors(f, await f.model.predict(f.X));
     return f;
   }
@@ -339,7 +352,7 @@ export class Session {
   // Of predictions of the training response
   #errors(f, prediction) {
     if (f.kind === "regression") return bm.regressionErrors(f.y, prediction);
-    const { counts, misclassification_error, brier_score, log_loss } = bm.classificationErrors(f.y.map((v) => v === f.labels[0]), prediction, { probRule: f.probRule });
+    const { counts, misclassification_error, brier_score, log_loss } = bm.classificationErrors(f.y.map((v) => v === f.labels[0]), prediction, { probRuleClass: f.probRule });
     return { confusion_matrix: confusionRows(f.labels, counts), misclassification_error, brier_score, log_loss };
   }
 
@@ -350,7 +363,7 @@ export class Session {
     const grid = f.kind === "regression"
       ? [2, 3, 5].flatMap((k) => [[3, 0.9], [3, 0.99], [10, 0.75]].flatMap(([nu, q]) => trees.map((numTrees) => ({ numTrees, nu, q, k }))))
       : trees.map((numTrees) => ({ numTrees })); // the sampler finds k itself (sampleK, the default for classification)
-    const { predictions } = await bm.crossValidate(f.X, f.y, grid, { numFolds: kFolds, ...this.#response(f), ...this.#withoutTrees(f) });
+    const { predictions } = await bm.kFoldCv(f.X, f.y, grid, { kFolds, ...this.#response(f), ...this.#withoutTrees(f) });
     const loss = f.kind === "regression" ? "rmse" : "brier_score";
     const losses = grid.map((_, j) => this.#errors(f, predictions.column(j))[loss]);
     return grid[losses.indexOf(Math.min(...losses))];
@@ -365,7 +378,7 @@ export class Session {
     for (const fold of range(kFolds)) {
       const out = range(y.length).filter((i) => folds[i] === fold), into = range(y.length).filter((i) => folds[i] !== fold);
       if (out.length === 0) continue;
-      const model = await bm.fitMulticlass(take(X, into), into.map((i) => y[i]), settings);
+      const model = await bm.bartMachineMulticlass(take(X, into), into.map((i) => y[i]), settings);
       const predicted = await model.predict(newPredictors(model.columns, take(X, out)).X);
       out.forEach((i, place) => (p[i] = predicted.row(place)));
       model.free();
@@ -406,7 +419,7 @@ export class Session {
       Object.assign(given, { binary: true, eventLevel: event });
       y = column.map((v) => Number(v === event));
     } else if (a.event_level !== undefined) throw new ToolError("event_level is only for a text or boolean response");
-    const model = await bm.fitCausal(X, treated.map((v) => Number(v === groups[1])), y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) });
+    const model = await bm.bartMachineCausal(X, treated.map((v) => Number(v === groups[1])), y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) });
     return this.#add({ model, kind: "causal" });
   }
 
@@ -423,7 +436,7 @@ export class Session {
     }
     const X = predictorsOf(table, a.predictors, [a.time, a.event]);
     const competing = event.some((v) => v > 1);
-    const model = await (competing ? bm.fitCompetingRisks : bm.fitSurvival)(X, time, event, this.#grid(a));
+    const model = await (competing ? bm.bartMachineCompetingRisks : bm.bartMachineSurvival)(X, time, event, this.#grid(a));
     return this.#add({ model, kind: competing ? "competing_risks" : "survival" });
   }
 
@@ -432,14 +445,14 @@ export class Session {
     const end = numbersOf(table, a.end_time, "end_time");
     const histories = historiesOf(a, table);
     const X = predictorsOf(table, a.predictors, [a.end_time, a.event_times_column]);
-    return this.#add({ model: await bm.fitRecurrent(X, histories, end, this.#grid(a)), kind: "recurrent" });
+    return this.#add({ model: await bm.bartMachineRecurrent(X, histories, end, this.#grid(a)), kind: "recurrent" });
   }
 
   async fit_hurdle(a) {
     const table = this.#frame(a);
     const y = numbersOf(table, a.response, "response");
     const X = predictorsOf(table, a.predictors, [a.response]);
-    const model = await bm.fitHurdle(X, y, { confLevel: confLevelOf(a), ...defined({ logTransform: a.log_transform }), ...bartSettings(a) });
+    const model = await bm.bartMachineHurdle(X, y, { confLevel: confLevelOf(a), ...defined({ logTransform: a.log_transform }), ...bartSettings(a) });
     return this.#add({ model, kind: "hurdle" });
   }
 
@@ -465,7 +478,7 @@ export class Session {
       const columns = { prediction: await m.predict(X) };
       const intervals = a.intervals ?? "none";
       if (intervals !== "none") {
-        const ends = await (intervals === "credible" ? m.credibleIntervals(X, { confLevel }) : m.predictionIntervals(X, { confLevel }));
+        const ends = await (intervals === "credible" ? m.calcCredibleIntervals(X, { confLevel }) : m.calcPredictionIntervals(X, { confLevel }));
         const prefix = intervals === "credible" ? "ci" : "pi";
         Object.assign(columns, { [`${prefix}_lower`]: ends.column(0), [`${prefix}_upper`]: ends.column(1) });
       }
@@ -482,7 +495,7 @@ export class Session {
         : [p.map((row) => Object.fromEntries(classes.map((c, j) => [c, row[j]]))), "probability of each class (one column per class)"];
     } else if (f.kind === "causal") {
       const propensity = a.propensity_column === undefined ? undefined : numbersOf(table, a.propensity_column, "propensity_column");
-      const r = await m.predict(X, defined({ propensity, confLevel }));
+      const r = await m.predict(X, defined({ newPropensity: propensity, confLevel }));
       rows = summaryRows(r, "cate").map((row, i) => ({ ...row, mu_0: r.mu_0[i], mu_1: r.mu_1[i] }));
       note = "conditional average treatment effect at each row (estimate, sd, interval), and the predicted outcome without (mu_0) and with (mu_1) treatment";
     } else if (f.kind === "recurrent") {
@@ -512,7 +525,7 @@ export class Session {
 
   // Predictions of survival and competing risks
   async #curves(f, a, X, confLevel, extra) {
-    const r = await f.model.predict(X, defined({ horizon: a.rmst_horizon, confLevel }));
+    const r = await f.model.predict(X, defined({ rmstHorizon: a.rmst_horizon, confLevel }));
     const times = r.times, n = numRows(X), causes = f.kind === "competing_risks" ? range(f.model.numEvents) : [];
     const parts = { "": "mean", _lower: "lower", _upper: "upper" };
     const out = {
@@ -552,7 +565,7 @@ export class Session {
     const [one, zero] = ["data_1", "data_0"].map((name) => newPredictors(f.model.columns, tableOf(a[name], a[`${name}_csv_path`], name)));
     const event = a.event ?? 1;
     if (!(event >= 1 && event <= f.model.numEvents)) throw new ToolError(`event must be a type of event of the model: 1 to ${f.model.numEvents}`);
-    const r = await f.model.hazardRatio(one.X, zero.X, { event, confLevel: confLevelOf(a, f.model.confLevel) });
+    const r = await f.model.bartMachineHazardRatio(one.X, zero.X, { event, confLevel: confLevelOf(a, f.model.confLevel) });
     const warnings = [...one.warnings, ...zero.warnings];
     return {
       hazard_ratio: tableRows({ time: [...Array.from(f.model.times, text), "average"], estimate: r.mean, median: r.median, lower: r.lower, upper: r.upper }),
@@ -564,8 +577,7 @@ export class Session {
   // ---- What is in a model
 
   #printed(f) {
-    if (f.kind === "classification") return f.model.summary({ labels: f.labels, probRule: f.probRule });
-    return [...PLAIN, "multiclass"].includes(f.kind) ? f.model.summary() : f.model.summaryText();
+    return f.kind === "classification" ? f.model.summary({ labels: f.labels, probRuleClass: f.probRule }) : f.model.summary();
   }
 
   async summarize_model(a) {
@@ -579,19 +591,19 @@ export class Session {
       s.summary = defined({
         version: bm.engineVersion(), pred_type: f.kind, n: s.n, p: m.features.length, num_trees: m.numTrees, num_burn_in: s.num_burn_in, num_samples: m.numSamples,
         num_chains: s.num_chains, rhat: m.convergence().rhat, rhat_of: f.kind === "regression" ? "sigsq" : "num leaves",
-        sigsq_mean: f.kind === "regression" ? mean(m.sigsqs()) : undefined, ...f.errors,
+        sigsq_mean: f.kind === "regression" ? mean(m.getSigsqs()) : undefined, ...f.errors,
         normality_p_val: printedNumber(printed, "normality of residuals:"), zero_mean_p_val: printedNumber(printed, "zero-mean noise:"),
       });
-      const counts = m.splitCounts(), shares = m.inclusionProportions();
+      const counts = m.getVarCountsOverChain(), shares = m.getVarPropsOverChain();
       s.inclusion = m.features.map((term, j) => ({ term, inclusion_proportion: shares[term], count: sum(Array.from(counts.column(j))) }))
         .sort((x, y) => y.count - x.count).slice(0, 20);
     }
-    return withPlot(a, { ...s, printed_summary: printed.trimEnd() }, () => bm.plots.yVsYhat(m, f.X, f.y), 700, 700);
+    return withPlot(a, { ...s, printed_summary: printed.trimEnd() }, () => bm.plots.plotYVsYhat(m, f.X, f.y), 700, 700);
   }
 
   async variable_importance(a) {
     const f = this.#getWithData(a, "variable_importance", PLAIN);
-    const imp = await bm.varImportance(f.X, f.y, { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
+    const imp = await bm.investigateVarImportance(f.X, f.y, { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
     const importance = imp.features.map((name) => ({ predictor: name, inclusion_proportion: imp.mean[name], sd: imp.sd[name] }))
       .sort((x, y) => y.inclusion_proportion - x.inclusion_proportion);
     return withPlot(a, { importance }, () => imp.figure(), widthFor(f));
@@ -601,7 +613,7 @@ export class Session {
     const f = this.#getWithData(a, "variable_selection", PLAIN);
     const numPermutations = a.num_permutations ?? 50;
     const model = { ...this.#withoutTrees(f), ...(f.kind === "regression" ? { numChains: 1 } : {}) }; // as in R
-    const found = await bm.selectVariables(f.X, f.y, { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
+    const found = await bm.varSelectionByPermute(f.X, f.y, { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
     const answer = {
       selected_local: found.local, selected_global_max: found.globalMax, selected_global_se: found.globalSe,
       note: "local is the most inclusive rule, global_max the most conservative" +
@@ -616,7 +628,7 @@ export class Session {
     const unknown = (tested ?? []).filter((name) => !names.includes(name));
     if (unknown.length) throw new ToolError(`predictors: the model has no predictor ${unknown.join(", ")}; it has ${names.join(", ")}`);
     if (f.probRule !== 0.5) throw new ToolError("importance_test compares classes at a probability of 0.5: fit the model without prob_rule_class");
-    const t = await bm.permutationTest(f.X, f.y, { columns: tested, numPermutations: a.num_permutations ?? 100, ...this.#response(f), ...f.settings });
+    const t = await bm.covImportanceTest(f.X, f.y, { covariates: tested, numPermutations: a.num_permutations ?? 100, ...this.#response(f), ...f.settings });
     const fits = ascending(t.permutedFits);
     const answer = {
       pval: t.pValue, observed_error_estimate: t.fit,
@@ -649,14 +661,16 @@ export class Session {
       normality_pval: printedNumber(this.#printed(f), "normality of residuals:"), residual_sd: sd(residuals), residual_sd_by_fitted: spread,
       note: "a small normality_pval (Shapiro-Wilk, to 5 decimals) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity",
     };
-    return withPlot(a, answer, () => bm.plots.errorAssumptions(f.model, f.X, f.y), 700, 900);
+    // the plots of the package's two checks; the test that is not shown is the quickest
+    const figure = async () => stacked(f.model.checkAssumptionErrorNormality().figure, (await f.model.checkAssumptionHomoskedasticity(f.X, { tests: "white" })).figure);
+    return withPlot(a, answer, figure, 700, 900);
   }
 
   async convergence_diagnostics(a) {
     const f = this.#get(a, "convergence_diagnostics", PLAIN);
     if (!f.X) throw new ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence");
     if (f.settings.numChains === 1) throw new ToolError("this model has one chain: refit with num_chains = 4 to check convergence");
-    const r = (await f.model.convergenceDiagnostics(f.X)).results;
+    const r = (await f.model.bartMachineConvergenceDiagnostics(f.X)).results;
     const one = (name) => r[name][0], known = !Number.isNaN(one("converged")), good = known ? one("converged") === 1 : null;
     const table = tableRows({
       quantity: Array.from(r.quantity, (code, i) => (code === 3 ? `f(x_${r.row[i] + 1})` : QUANTITIES[code])),
@@ -668,7 +682,7 @@ export class Session {
       converged: good, max_rhat: one("max_rhat"), rhat_threshold: one("rhat_threshold"), num_chains: one("num_chains"), draws_per_chain: one("draws_per_chain"),
       diagnostics: table.slice(0, MAX_DIAGNOSTICS), advice: good ? "converged" : "not converged: refit with larger num_burn_in and num_samples",
     };
-    return withPlot(a, answer, () => bm.plots.convergenceDiagnostics(f.model), 1000, 750);
+    return withPlot(a, answer, () => bm.plots.plotConvergenceDiagnostics(f.model), 1000, 750);
   }
 
   async partial_dependence(a) {
@@ -685,7 +699,7 @@ export class Session {
     const sorted = ascending(x);
     const values = [...new Set(bm.plots.PD_QUANTILES.map((share) => quantile(sorted, share)))];
     if (values.length < 2) throw new ToolError(`"${name}" has the same value at all the quantiles: there is no dependence to show`);
-    const draws = await f.model.partialDependence(f.X, name, values);
+    const { averages: draws, figure } = await f.model.pdPlot(f.X, name, values, { confLevel: level, plot: a.plot ?? false });
     const answer = {
       predictor: name,
       partial_dependence: values.map((value, i) => {
@@ -694,7 +708,7 @@ export class Session {
       }),
       ...(f.kind === "classification" ? { note: `on the probit scale of the probability of "${f.labels[0]}"` } : {}),
     };
-    return withPlot(a, answer, () => bm.plots.partialDependence(f.model, f.X, name, values, { confLevel: level }));
+    return withPlot(a, answer, () => figure);
   }
 
   async cross_validate(a) {
@@ -711,7 +725,7 @@ export class Session {
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };
       f = { kind: "classification", labels: this.#labels(classes), probRule: 0.5, y: column.map(text) };
     }
-    const { predictions } = await bm.crossValidate(X, f.y, {}, { numFolds, ...this.#response(f), ...settings });
+    const { predictions } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings });
     return { task: f.kind, ...this.#errors(f, predictions.column(0)) };
   }
 
@@ -749,6 +763,8 @@ export class Session {
     let model;
     try {
       model = bm.fromBytes(bytes);
+      // the package has them, the tools of this server do not yet
+      if (model instanceof bm.BcfModel || model instanceof bm.ExtendedModel) throw new Error(`its kind is ${model.kind}`);
     } catch (e) {
       throw new ToolError(`the model cannot be loaded here: ${e.message}. Models that only R fits (Bayesian causal forests, ordinal, censored, ...) load in the R server`);
     }

@@ -49,7 +49,7 @@ def test_errors_of_classes_are_the_engines():
     x, codes = rng.random((40, 2)), np.arange(40) % 3
     labels = ["a", "b", "c"]
     y = [labels[c] for c in codes]
-    model = bartmachine.fit(x, y, num_trees=5, num_burn_in=10, num_samples=20, seed=1, num_chains=1)
+    model = bartmachine.bart_machine(x, y, num_trees=5, num_burn_in=10, num_samples=20, seed=1, num_chains=1)
     p = model.predict(x)
     engine, ours = model.errors(y, p), tools.multiclass_errors(labels, codes.tolist(), p)
     for name, of_engine in (("misclassification_error", "misclassified"), ("brier_score", "brier"), ("log_loss", "log_loss")):
