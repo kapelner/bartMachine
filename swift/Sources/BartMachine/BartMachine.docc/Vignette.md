@@ -240,6 +240,10 @@ let bartMachine = try Bart.bartMachine(x, .numeric(y), options: perThread, run: 
 print(bartMachine)
 ```
 
+```text
+BartModel(regression, 50 trees, 1000 draws, 41 features)
+```
+
 The model is for regression because the response is `.numeric`. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for
 line; its `description` gives the one line above:
 
@@ -252,7 +256,7 @@ print(try bartMachine.summary(), terminator: "")
 bartMachine v2.3.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -286,6 +290,13 @@ oneChain.numChains = 1
 let tenFold = try Bart.kFoldCv(x, .numeric(y), options: oneChain, grid: Grid(k: [2]), kFolds: 10, run: run)
 let oos = Report.errors(y, tenFold.predictions.column(0))
 print("L1_err \(Report.signif(oos[0], 7))\nL2_err \(Report.signif(oos[1], 7))\nrmse \(Report.signif(oos[2], 7))\nPseudoRsq \(Report.signif(oos[3], 7))")
+```
+
+```text
+L1_err 15.78809
+L2_err 2.656846
+rmse 0.1288615
+PseudoRsq 0.9141678
 ```
 
 The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The out-of-fold
@@ -327,6 +338,10 @@ let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvOptions, run
 print("  bartMachine CV win: k: \(Report.round(cvOptions.k, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
 ```
 
+```text
+  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
+```
+
 `cv.errors` holds the out-of-fold RMSE of every point of the grid.
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model (L1 = 7.30, L2 = 0.56 and pseudo-R² = 0.982,
@@ -354,6 +369,13 @@ print("L1_err \(Report.signif(outOfSample[0], 7))\nL2_err \(Report.signif(outOfS
       + "PseudoRsq \(Report.signif(outOfSample[3], 7))")
 ```
 
+```text
+L1_err 15.1241
+L2_err 2.38429
+rmse 0.122073
+PseudoRsq 0.922973
+```
+
 The hyperparameter α of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5, which
 favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of α shows that the default wins:
 
@@ -371,6 +393,11 @@ for (point, error) in zip(alphaCv.points, alphaCv.errors) {
 }
 print(lowest.keys.sorted().map { "\($0)" }.joined(separator: "      "))
 print(lowest.keys.sorted().map { Report.signif(lowest[$0]!, 7) }.joined(separator: " "))
+```
+
+```text
+0.5      0.95
+0.136275 0.1283312
 ```
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
@@ -443,6 +470,12 @@ printTests(normality)
 try Report.save(normality.figure!, "residuals_qq.png", 600, 450)
 ```
 
+```text
+            test     statistic  df      p_value    n
+    shapiro_wilk    0.98316047  NA   0.04885482  160
+t_test_mean_zero   -0.02000836  NA   0.98406179  160
+```
+
 ![Normal QQ-plot of the residuals](residuals_qq.png)
 
 The mean of the residuals is not significantly different from zero, and the Shapiro-Wilk test just rejects normality at the 5% level; the QQ-plot
@@ -458,6 +491,13 @@ variance everywhere. Its figure shows the residuals against the fitted values:
 let variance = try bartMachineCv.checkAssumptionHomoskedasticity(training: x, seed: 1, run: run)
 printTests(variance)
 try Report.save(variance.figure!, "residuals_vs_fitted.png", 600, 450)
+```
+
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    45.5803200  33   0.07127775  160
+           white     1.1537656   2   0.56164641  160
+            bart     0.2003305  NA   0.49019608  160
 ```
 
 ![Residuals against the fitted values](residuals_vs_fitted.png)
@@ -537,6 +577,12 @@ The automobile data have no order, but cars of the same body style could share s
 printTests(try bartMachineCv.checkAssumptionIndependence(groups: automobile.texts("body_style").map { $0! }, seed: 1, run: run))
 ```
 
+```text
+            test     statistic  df      p_value    n
+          groups  -0.000748279  NA        0.390  160
+     bart_groups   0.019265876  NA        0.575  160
+```
+
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
 for each school (drawn by R and read from the file that R wrote, as the other simulated data of this section). The schools are given only to the test:
 
@@ -548,6 +594,12 @@ var studentOptions = options
 let xStudents = try schools.without("school", "score").table()
 let students = try Bart.bartMachine(xStudents, .numeric(schools.numbers("score")), options: studentOptions, run: run)
 printTests(try students.checkAssumptionIndependence(groups: schools.texts("school").map { $0! }, seed: 7, run: run))
+```
+
+```text
+            test     statistic  df      p_value    n
+          groups     0.7593042  NA        0.005  300
+     bart_groups     0.7672892  NA        0.025  300
 ```
 
 Both tests reject, each with the smallest p value its permutations allow. The remedy is a random intercept for each school (`randomIntercepts`), which
@@ -568,6 +620,10 @@ print("out-of-sample RMSE: plain \(Report.round(try Bart.regressionErrors(newSco
       + "random intercepts \(Report.round(try Bart.regressionErrors(newScores, interceptMean).rmse, 3))")
 ```
 
+```text
+out-of-sample RMSE: plain 2.616, random intercepts 1.234
+```
+
 The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
 
 <!-- R: 1141 -->
@@ -579,6 +635,13 @@ let dayModel = try Bart.bartMachine(try readings.without("ozone").table(), .nume
 printTests(try dayModel.checkAssumptionIndependence(order: (1...readings.rowCount).map { Double($0) }, seed: 8, run: run))
 ```
 
+```text
+            test     statistic  df      p_value    n
+       ljung_box   101.7917255  10 2.385169e-17  200
+   durbin_watson     1.0913357  NA 5.000000e-03  200
+      bart_order     0.4101098  NA 2.500000e-02  200
+```
+
 And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:
 
 <!-- R: 1156 -->
@@ -588,6 +651,12 @@ let xLand = try landPlots.without("east", "north", "yield").table()
 let land = try Bart.bartMachine(xLand, .numeric(landPlots.numbers("yield")), options: seedEight, run: run)
 let place = Matrix(rows: zip(landPlots.numbers("east"), landPlots.numbers("north")).map { [$0, $1] })
 printTests(try land.checkAssumptionIndependence(coordinates: place, seed: 8, run: run))
+```
+
+```text
+            test     statistic  df      p_value    n
+        morans_i     0.3904200  NA        0.005  200
+bart_coordinates     0.5680455  NA        0.025  200
 ```
 
 Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and
@@ -639,6 +708,11 @@ print("\(bartMachineFr.numChains) chains of \(bartMachineFr.numDraws / bartMachi
 print("  sigsq       R-hat \(String(format: "%.3f", fr.rhat))  ESS bulk \(Int(fr.essBulk.rounded()))  ESS tail \(Int(fr.essTail.rounded()))")
 ```
 
+```text
+4 chains of 250 post burn-in draws each, started from trees drawn from the prior
+  sigsq       R-hat 1.177  ESS bulk 16  ESS tail 42
+```
+
 `bartMachineConvergenceDiagnostics(training:)`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of
 trees in each iteration and for the posterior draws of f(x) at 50 evenly spaced training rows (from the training data, which a model does not keep),
 and for each quantity the largest Geweke |z| over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with the
@@ -647,6 +721,19 @@ mean of its last 50%, and so works even with a single chain. Its text is R's `pr
 <!-- R: 1286 -->
 ```swift
 print(try bartMachineFr.bartMachineConvergenceDiagnostics(training: xFr, threads: run.threads), terminator: "")
+```
+
+```text
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, started from trees drawn from the prior
+  sigsq        R-hat   1.177  ESS bulk      16  ESS tail      42  Geweke max|z| 10.60  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.288  ESS bulk      11  ESS tail      50  Geweke max|z|  5.59  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 50 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.314, max 1.790;  ESS bulk: min 6;  ESS tail: min 14
+    50 of 50 rows with R-hat > 1.01: 480 (1.790), 21 (1.766), 235 (1.723), 327 (1.720), 32 (1.574), 469 (1.544), 276 (1.521), 72 (1.511), 11 (1.497), 82 (1.480), ...
+    Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
 ```
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so R̂ is often above
@@ -672,6 +759,10 @@ let thin = try bartMachineThin.convergence()
 print("sigsq: rhat \(Report.round(thin.rhat, 2)) ess_bulk \(Report.round(thin.essBulk, 2)) ess_tail \(Report.round(thin.essTail, 2))")
 ```
 
+```text
+sigsq: rhat 1.17 ess_bulk 16.2 ess_tail 68.51
+```
+
 The first two rows of its `bartMachineConvergenceDiagnostics(training:)`, as R's vignette shows them:
 
 <!-- R: 1400 -->
@@ -682,6 +773,12 @@ print("  rhat ess_bulk ess_tail")
 for i in 0..<2 {
     print("\(i + 1) \(Report.round(rhat[i], 2)) \(Report.round(essBulk[i], 2)) \(Report.round(essTail[i], 2))")
 }
+```
+
+```text
+  rhat ess_bulk ess_tail
+1 1.17 16.2 68.51
+2 1.05 63.85 596.95
 ```
 
 The rows are σ² and the number of leaves. The R̂ of the number of leaves fell from 1.29 to 1.05 and that of σ² stayed at about 1.17 (1.18 without
@@ -704,10 +801,20 @@ let credible = try bartMachineCv.calcCredibleIntervals(row100, confLevel: 0.95)
 print("ci_lower ci_upper\n\(Report.round(credible.lower[0], 2)) \(Report.round(credible.upper[0], 2))")
 ```
 
+```text
+ci_lower ci_upper
+8.75 8.99
+```
+
 <!-- R: 1458 -->
 ```swift
 let prediction = try bartMachineCv.calcPredictionIntervals(row100, confLevel: 0.95)
 print("pi_lower pi_upper\n\(Report.round(prediction.lower[0], 2)) \(Report.round(prediction.upper[0], 2))")
+```
+
+```text
+pi_lower pi_upper
+8.66 9.07
 ```
 
 The prediction interval is wider, as it has the noise too. `bartMachineGetPosterior()` returns the draws themselves, a row per row of the data and a
@@ -726,10 +833,18 @@ let ci = try bartMachineFr.calcCredibleIntervals(xTest, confLevel: 0.95)
 print(Double(fTest.indices.filter { ci.lower[$0] <= fTest[$0] && fTest[$0] <= ci.upper[$0] }.count) / Double(fTest.count))
 ```
 
+```text
+0.9733
+```
+
 <!-- R: 1503 -->
 ```swift
 let pred = try bartMachineFr.calcPredictionIntervals(xTest, confLevel: 0.95)
 print(Double(yTest.indices.filter { pred.lower[$0] <= yTest[$0] && yTest[$0] <= pred.upper[$0] }.count) / Double(yTest.count))
+```
+
+```text
+0.9705
 ```
 
 The 95% credible intervals contain the true f(x) for 97.33% of the new observations, and the 95% prediction intervals contain the new response for
@@ -785,6 +900,10 @@ print(meanByTrees.indices.sorted { meanByTrees[$0] > meanByTrees[$1] }.prefix(5)
     .map { "\(byTrees.featureNames[$0]) \(Report.round(meanByTrees[$0], 3))" }.joined(separator: "  "))
 ```
 
+```text
+curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.045
+```
+
 `getVarCountsOverChain()` gives the number of splits on each feature in each posterior draw, and `getVarPropsOverChain()` their shares.
 
 ### Tests
@@ -816,6 +935,13 @@ for (title, covariates) in covariateSets {
 }
 ```
 
+```text
+width: p = 0.980198
+body_style: p = 0.5247525
+top_10: p = 0.02970297
+omnibus: p = 0.00990099
+```
+
 `body_style` is a factor: its indicators are permuted together. Neither `width` (p = 0.98) nor `body_style` (p = 0.52) has a significant effect at the
 5% level, and the ten most split-on variables together have an effect (p = 0.03), but not a strong one, although they clearly matter. Permuting
 `width` leaves its information in the other predictors: this is an easy prediction problem with many collinear predictors, and the model recovers it
@@ -841,6 +967,10 @@ if the residuals can be predicted from the predictors, the relationship is not l
 ```swift
 let linearity = try Bart.linearityTest(x, y, options: options, numPermutations: 100, run: run)
 print("p_val = \(Report.signif(linearity.pValue, 7))")
+```
+
+```text
+p_val = 0.00990099
 ```
 
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest p value
@@ -869,6 +999,11 @@ for feature in ["horsepower", "stroke"] {
     print("\(feature) from \(Report.round(at[0], 2)) to \(Report.round(at.last!, 2)): price from $\(dollars.string(from: NSNumber(value: exp(average[0])))!) "
           + "to $\(dollars.string(from: NSNumber(value: exp(average.last!)))!)")
 }
+```
+
+```text
+horsepower from 61.9 to 160: price from $9,394 to $11,577
+stroke from 2.64 to 3.58: price from $10,799 to $10,217
 ```
 
 ![Partial dependence on horsepower](pd_horsepower.png) ![Partial dependence on stroke](pd_stroke.png)
@@ -912,7 +1047,7 @@ bartMachine v2.3.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.3 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -955,10 +1090,20 @@ let before = try bartMachineMissing2.calcCredibleIntervals(try xStar.table(), co
 print("ci_lower ci_upper\n\(Report.round(before.lower[0], 2)) \(Report.round(before.upper[0], 2))")
 ```
 
+```text
+ci_lower ci_upper
+8.62 8.9
+```
+
 <!-- R: 2007 -->
 ```swift
 let after = try bartMachineMissing2.calcCredibleIntervals(try xStar.withMissing("curb_weight", "symboling").table(), confLevel: 0.95)
 print("ci_lower ci_upper\n\(Report.round(after.lower[0], 2)) \(Report.round(after.upper[0], 2))")
+```
+
+```text
+ci_lower ci_upper
+8.61 9.31
 ```
 
 To impute missing values instead, do so before fitting.
@@ -984,6 +1129,12 @@ func byInclusion(_ features: [String]) -> [String] {
 print("local:      \(byInclusion(vs.local))")
 print("global max: \(byInclusion(vs.globalMax))")
 print("global SE:  \(byInclusion(vs.globalSe))")
+```
+
+```text
+local:      ["horsepower", "curb_weight", "city_mpg", "wheel_base", "width", "body_style_convertible", "engine_type_ohc", "engine_type_l"]
+global max: ["horsepower", "curb_weight"]
+global SE:  ["horsepower", "body_style_convertible"]
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
@@ -1035,6 +1186,10 @@ let bartMachineInformed = try Bart.bartMachine(xInf, .numeric(yInf), options: in
 print(Report.signif(Report.errors(yInfTest, try bartMachineDefault.predict(xInfTest))[2], 7))
 ```
 
+```text
+1.570589
+```
+
 <!-- R: 2202 -->
 ```swift
 print(Report.signif(Report.errors(yInfTest, try bartMachineInformed.predict(xInfTest))[2], 7))
@@ -1055,6 +1210,10 @@ var sparse = options
 sparse.sparse = true
 let bartMachineSparse = try Bart.bartMachine(xInf, .numeric(yInf), options: sparse, run: run)
 print(Report.signif(Report.errors(yInfTest, try bartMachineSparse.predict(xInfTest))[2], 7))
+```
+
+```text
+1.230399
 ```
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
@@ -1117,6 +1276,10 @@ let bartMachineConstrained = try Bart.bartMachine(xIt, .numeric(yIt), options: c
 print(Report.signif(Report.errors(yItTest, try bartMachineIt.predict(xItTest))[2], 7))
 ```
 
+```text
+1.218388
+```
+
 <!-- R: 2353 -->
 ```swift
 print(Report.signif(Report.errors(yItTest, try bartMachineConstrained.predict(xItTest))[2], 7))
@@ -1147,6 +1310,10 @@ cuts.numCuts = 100
 let bartMachineHeavy = try Bart.bartMachine(xHeavy, .numeric(yHeavy), options: seed2, run: run)
 let bartMachineGrid = try Bart.bartMachine(xHeavy, .numeric(yHeavy), options: cuts, run: run)
 print(Report.signif(Report.errors(yHeavyTest, try bartMachineHeavy.predict(xHeavyTest))[2], 7))
+```
+
+```text
+42.26121
 ```
 
 <!-- R: 2395 -->
@@ -1182,6 +1349,10 @@ let yHatArr = try Bart.predictBartMachineArr(bartMachineArr, xItTest, threads: r
 print(Report.signif(Report.errors(yItTest, yHatArr)[2], 7))
 ```
 
+```text
+1.187795
+```
+
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
 ## Saving and reproducing
@@ -1207,6 +1378,10 @@ print(firstFour.map { Report.round($0, 6) }.joined(separator: " "))
 try FileManager.default.removeItem(at: saved)
 ```
 
+```text
+11.793451 22.800002 17.371068 4.943553
+```
+
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
 
@@ -1219,6 +1394,11 @@ print(Double(demoSize) / 1e6)
 let firstFourRows = try interTrain.without("y").rows(Array(0..<4)).table()
 print(try BartModel(contentsOf: demo).predict(firstFourRows) == (try bartMachineIt.predict(firstFourRows)))
 try FileManager.default.removeItem(at: demo)
+```
+
+```text
+1.29143
+true
 ```
 
 The functions that need the training data, such as `Bart.kFoldCv` and `Bart.covImportanceTest`, take it as an argument, so they work with a model that
@@ -1234,6 +1414,10 @@ from the seed, so that with `numChains` a seeded model is the same for any numbe
 let bm4 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 4))
 let bm1 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 1))
 print(try bm4.predict(xIt) == bm1.predict(xIt))
+```
+
+```text
+true
 ```
 
 The seed also decides every random step of the functions that use it: the folds of `Bart.kFoldCv`, the permutations of `Bart.covImportanceTest` and
@@ -1308,6 +1492,10 @@ let bartMachinePima = try Bart.bartMachine(xPima, diabetesResponse, options: pim
 print("  bartMachine CV win: k: \(Report.round(pimaOptions.k, 2)) m: \(pimaOptions.numTrees)")
 ```
 
+```text
+  bartMachine CV win: k: 2 m: 200
+```
+
 (`CrossValidation.errors` is the error that chooses the best point: for classification the Brier score by default, as in R, or what R's
 `loss_function` names. Here the Brier score and the log loss are computed from the out-of-fold probabilities.)
 
@@ -1322,18 +1510,18 @@ print(try bartMachinePima.summary(), terminator: "")
 ```text
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 1.8 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
 
 ```
 
@@ -1349,8 +1537,8 @@ for g in brier.indices.sorted(by: { brier[$0] < brier[$1] }) {
 
 ```text
   k num_trees oos_error
-2 50 0.1559
-2 200 0.1569
+2 200 0.1577
+2 50 0.158
 ```
 
 With k drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
@@ -1365,6 +1553,24 @@ let bartMachinePimaDefault = try Bart.bartMachine(xPima, diabetesResponse, optio
 print(try bartMachinePimaDefault.summary(probRuleClass: 0.7), terminator: "")
 ```
 
+```text
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
+training data size: n = 332 and p = 7 
+built in 0.6 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+
+split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
+
+           predicted No predicted Yes model errors
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
+
+```
+
 This lowers the error for "Yes" to 11.0%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits
 the problem. Out-of-sample statistics, from 10-fold cross-validation:
 
@@ -1375,6 +1581,13 @@ let oosProbabilities = pimaTenFold.predictions.column(0)
 try Report.confusion(diabetes, oosProbabilities, 0.5, ["No", "Yes"])
 ```
 
+```text
+           predicted No predicted Yes model errors
+actual No       197.000        26.000        0.117
+actual Yes       49.000        60.000        0.450
+use errors        0.199         0.302        0.226
+```
+
 <!-- R: 3116 -->
 ```swift
 let oosErrors = try Bart.classificationErrors(isNo, oosProbabilities)
@@ -1382,8 +1595,8 @@ print("brier_score \(Report.signif(oosErrors.brier, 7))\nlog_loss \(Report.signi
 ```
 
 ```text
-brier_score 0.1504092
-log_loss 0.4653977
+brier_score 0.148596
+log_loss 0.4595751
 ```
 
 Probabilities of "No" and class labels:
@@ -1395,11 +1608,15 @@ print(try bartMachinePima.predict(firstTwo).map { Report.round($0, 3) }.joined(s
 ```
 
 ```text
-0.41 0.892
+0.363 0.902
 ```
 
 ```swift
 print(try bartMachinePima.predictClass(firstTwo, probRuleClass: 0.5).joined(separator: " "))
+```
+
+```text
+Yes No
 ```
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-R², and the p value is the share
@@ -1411,6 +1628,10 @@ let ageTest = try Bart.covImportanceTest(xPima, diabetesResponse, options: pimaO
 print("p = \(Report.signif(ageTest.pValue, 7))")
 try Report.save(try Plots.covImportanceTest(ageTest, classification: true, rowCount: xPima.rowCount, title: "bartMachine test for importance of age"),
                 "cov_test_age.png", 600, 450)
+```
+
+```text
+p = 0.07920792
 ```
 
 ![Test of age](cov_test_age.png)
@@ -1435,6 +1656,12 @@ print("ci_lower ci_upper")
 for i in 0..<2 {
     print("\(Report.round(pimaIntervals.lower[i], 3)) \(Report.round(pimaIntervals.upper[i], 3))")
 }
+```
+
+```text
+ci_lower ci_upper
+0.106 0.697
+0.698 0.99
 ```
 
 `bartMachineGetPosterior()` returns the draws of the probabilities.
@@ -1494,6 +1721,17 @@ for i in 0..<3 {
 }
 ```
 
+```text
+causal effects of a binary treatment (continuous response)
+n = 500 (263 treated), propensity score as covariate: estimated
+overlap rule "sd" flags 11 units
+
+ estimand estimate     sd lower_95 upper_95   n
+      ATE    1.285 0.1055    1.086    1.484 500
+      ATT    1.303 0.1133     1.08    1.522 263
+      ATC    1.265 0.1114     1.05    1.477 237
+```
+
 The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the same
 table:
 
@@ -1508,9 +1746,9 @@ for i in 0..<3 {
 
 ```text
 term  estimate std.error  conf.low conf.high   n
-ATE   1.298856 0.1027012  1.091851  1.498197 500
-ATT   1.307159 0.1096629  1.089061  1.516982 263
-ATC   1.289643 0.1081605  1.080963  1.509333 237
+ATE   1.284945 0.1055155  1.085628  1.484092 500
+ATT   1.302571 0.1133435  1.079901  1.521823 263
+ATC   1.265386 0.1114281  1.050448  1.477195 237
 ```
 
 `predictCausal` gives the individual effects at new rows, and `fitResults()` those at the training rows (`cate_mean`, `cate_lower`, ...).
@@ -1584,6 +1822,12 @@ for i in 0..<2 {
 }
 ```
 
+```text
+         53    81   107   145   167   181
+[1,]  0.937  0.88 0.824 0.771 0.722 0.677
+[2,]  0.969 0.938 0.907 0.877 0.849 0.822
+```
+
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
 
@@ -1599,7 +1843,7 @@ for i in 0..<2 {
 ```text
 estimate lower upper
      284   210   363
-     457   332   624
+     457   301   624
 ```
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
@@ -1615,8 +1859,8 @@ for i in 0..<2 {
 
 ```text
 estimate   sd lower upper
-   257.5 15.6 226.9   287
-   301.4 14.5 271.4 328.3
+     256 15.2 224.5 286.2
+   300.7 15.4 267.9 327.9
 ```
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
@@ -1632,6 +1876,11 @@ let hr = try surv.bartMachineHazardRatio(try women.without("time", "status").tab
 print("   time estimate   median     lower     upper")
 print("average", Report.signif(try hr.vector("mean").last!, 7), Report.signif(try hr.vector("median").last!, 7),
       Report.signif(try hr.vector("lower").last!, 7), Report.signif(try hr.vector("upper").last!, 7))
+```
+
+```text
+   time estimate   median     lower     upper
+average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
 
 Women die at about two thirds of the rate of men.
@@ -1675,6 +1924,21 @@ for c in 0..<2 {
 }
 ```
 
+```text
+, , event_1
+
+       0.6254741  1.6173695 12.7674382
+[1,]       0.332      0.633      0.814
+[2,]        0.12      0.223      0.291
+
+, , event_2
+
+       0.6254741  1.6173695 12.7674382
+[1,]       0.062      0.112      0.169
+[2,]       0.267      0.531        0.7
+
+```
+
 #### Recurrent events
 
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
@@ -1706,6 +1970,13 @@ for i in 0..<3 {
 }
 ```
 
+```text
+      x end_time observed estimate    sd lower upper
+1 0.168       23        1    0.828 0.161 0.499 1.133
+2 0.808       29        2    3.651 0.377 2.955 4.391
+3 0.385       42        1    2.121 0.393 1.281 2.857
+```
+
 ### Responses with many zeros
 
 A response that is zero for many rows and positive otherwise, such as an amount spent or an area burnt, fits a single BART model badly: its noise is
@@ -1730,6 +2001,12 @@ for i in 0..<2 {
         pad(Report.round(try hurdlePrediction.vector($0)[i], 3), 8)
     }).joined(separator: " "))
 }
+```
+
+```text
+  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
+1    1.379    0.589    2.453        0    9.013    0.745    5.417
+2    3.309    2.354     4.55        0    9.544    0.192    4.102
 ```
 
 `y_hat` is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows. The
@@ -1766,6 +2043,13 @@ for i in 0..<3 {
 }
 ```
 
+```text
+  estimand estimate        sd    lower    upper   n
+1      ATE 1.476154 0.1073488 1.269804 1.679612 500
+2      ATT 1.476154 0.1073488 1.269804 1.679612 247
+3      ATC 1.476154 0.1073488 1.269804 1.679612 253
+```
+
 The individual effects are all the same:
 
 <!-- R: 3759 -->
@@ -1775,7 +2059,7 @@ print(Report.signif(constrainedCate.min()!, 7), Report.signif(constrainedCate.ma
 ```
 
 ```text
-1.463629 1.463629
+1.476154 1.476154
 ```
 
 ## Calibration and other packages
