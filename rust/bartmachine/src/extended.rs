@@ -178,7 +178,8 @@ impl RawExtendedOptions {
 }
 
 impl Options {
-    /// A regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of [`ExtendedOptions`]. The
+    /// A regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of [`ExtendedOptions`], or
+    /// with [`response_transform`](Options#structfield.response_transform), which combines with all of them but censoring. The
     /// weights and interaction constraints of the options are on all columns of the table, and the constraints must not name one that the trees do not
     /// split on. [`verbose`](Options#structfield.verbose) prints what R prints, as for [`bart_machine`](Options::bart_machine).
     ///
@@ -345,7 +346,7 @@ macro_rules! model {
         }
 
         impl $name {
-            fn from_raw(pointer: *mut ffi::$raw, num_threads: usize, verbose: bool) -> Result<Self> {
+            pub(crate) fn from_raw(pointer: *mut ffi::$raw, num_threads: usize, verbose: bool) -> Result<Self> {
                 match NonNull::new(pointer) {
                     Some(pointer) => Ok($name { pointer, num_threads, verbose }),
                     None => Err(Error::Failed("the engine gave no model".into())),
@@ -419,7 +420,7 @@ impl std::fmt::Debug for ExtendedModel {
 }
 
 impl ExtendedModel {
-    /// The first that applies of ordinal, heteroskedastic, random intercepts, linear part and censored
+    /// The first that applies of log response, ordinal, heteroskedastic, random intercepts, linear part and censored
     pub fn kind(&self) -> Kind {
         Kind::from_code(unsafe { ffi::bart_extended_kind(self.raw()) }).unwrap_or(Kind::Regression)
     }
@@ -435,6 +436,12 @@ impl ExtendedModel {
     }
     pub fn is_heteroskedastic(&self) -> bool {
         unsafe { ffi::bart_extended_is_heteroskedastic(self.raw()) != 0 }
+    }
+    /// Whether it is a model of the logarithm of the response ([`Options::response_transform`]). The predictions, their draws and the intervals are on the scale of
+    /// the response; the standard deviation of the noise, the linear part, [`trees`](ExtendedModel::trees), the fitted values of
+    /// [`fit_results`](ExtendedModel::fit_results) and the summary are on that of its logarithm.
+    pub fn is_log_response(&self) -> bool {
+        unsafe { ffi::bart_extended_is_log_response(self.raw()) != 0 }
     }
     /// The number of posterior draws
     pub fn num_samples(&self) -> usize {

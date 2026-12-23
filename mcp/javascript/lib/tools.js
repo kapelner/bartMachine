@@ -12,17 +12,17 @@ export const DEFINITIONS = JSON.parse(readFileSync(new URL("./tools.json", impor
 export const engineVersion = bm.engineVersion;
 
 const R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")';
-/** Tools that only the R server has */
-export const NOT_HERE = new Set(["check_assumption_homoskedasticity", "check_assumption_independence"]);
-const R_ARGUMENTS = {
-  fit_model: {
-    ordered_levels: "ordinal models", ordinal_link: "ordinal models", censored_column: "censored regression", upper_column: "censored regression",
-    heteroskedastic: "heteroskedastic noise", linear_covariates: "a linear part", random_intercepts: "random intercepts",
-  },
-  predict: { times: "survival curves of a censored regression", log_scale: "survival curves of a censored regression" },
-  load_model: { allow_rds: "reading RDS files" },
-};
-const R_VALUES = { "fit_causal method bcf": "the Bayesian causal forest", "save_model format rds": "the format rds" };
+// What only the R server has: arguments, and tools for ordinal models
+const R_ARGUMENTS = { load_model: { allow_rds: "reading RDS files" } };
+const R_VALUES = { "save_model format rds": "the format rds" };
+const ORDINAL_IN_R = ["variable_importance", "variable_selection", "importance_test"];
+
+// What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
+const NOT_FOR_BCF = ["sparse", "use_missing_data", "missing_indicators"];
+// The names by which R's server takes a text column for true
+const TRUE_TEXTS = ["TRUE", "true", "1", "yes"];
+// The arguments of fit_model that make the sampler do more than the trees
+const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts"];
 
 // The options of the fits: their names in the tools and in the package
 const BART_OPTIONS = {
@@ -44,6 +44,19 @@ export class Drawn {
 }
 // The answer, and the figure if the call asks for it: not by default, since an image costs the client far more than the numbers
 const withPlot = async (a, answer, figure, width = 800, height = 600) => (a.plot ? new Drawn(answer, pngOf((await figure()).pixels({ width, height }))) : answer);
+// Figures one above the other, as one picture
+const stacked = (...figures) => ({
+  pixels({ width, height }) {
+    const parts = figures.map((figure) => figure.pixels({ width, height: Math.floor(height / figures.length) }));
+    const data = new Uint8ClampedArray(sum(parts.map((part) => part.data.length)));
+    let at = 0;
+    for (const part of parts) {
+      data.set(part.data, at);
+      at += part.data.length;
+    }
+    return { data, width, height: sum(parts.map((part) => part.height)) };
+  },
+});
 // Room for a name per predictor under the axis
 const widthFor = (f) => Math.min(1600, Math.max(800, 100 + 20 * f.model.features.length));
 
@@ -76,8 +89,12 @@ function checked(tool, given) {
     if (value_ !== undefined) throw new ToolError(`${name}: ${value_} is not available in this server; ${R_SERVER}`);
     const types = [wanted.type].flat();
     if (!types.some((t) => TYPES[t](value))) throw new ToolError(`${name} must be of type ${types.join(" or ")}`);
-    if (wanted.type === "array" && wanted.items.type === "string") value = value.map(text);
-    if (wanted.enum && !wanted.enum.includes(value)) throw new ToolError(`${name} must be one of ${wanted.enum.join(", ")}`);
+    const isArray = wanted.type === "array";
+    if (isArray && wanted.items?.type === "string") value = value.map(text);
+    const choices = wanted.enum ?? wanted.items?.enum;
+    if (choices && (isArray ? value : [value]).some((v) => !choices.includes(v))) {
+      throw new ToolError(`${name} must be ${isArray ? "among" : "one of"} ${choices.join(", ")}`);
+    }
     out[name] = value;
   }
   const lacking = required.filter((name) => !Object.hasOwn(out, name));
@@ -176,23 +193,38 @@ const defined = (object) => Object.fromEntries(Object.entries(object).filter(([,
 const take = (table, rows) => new Map([...table].map(([name, column]) => [name, rows.map((i) => column[i])]));
 const namesOf = (model) => model.columns.map((c) => c.name);
 
+// Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response
+const isExtended = (f) => f.model instanceof bm.ExtendedModel;
+// What use gives of the trees as a plain model
+async function withTrees(f, use) {
+  if (!isExtended(f)) return use(f.model);
+  const trees = f.model.trees();
+  try {
+    return await use(trees);
+  } finally {
+    trees.free();
+  }
+}
+// The predictions of the training response
+const fittedOf = async (f) => (isExtended(f) ? (await f.model.predict(f.X)).mean : f.model.predict(f.X));
+
 /** The models that this process holds, under the ids that the fit tools return, and the tools that work on them */
 export class Session {
-  // id -> { model, kind, labels, probRule, X, y, settings, errors }. labels: of a classification, the class whose probability is predicted, and the other.
+  // id -> { model, kind, labels, probRule, X, y, settings, errors, multiclass, confLevel }. labels: of a classification, the class whose probability is
+  // predicted, and the other. multiclass: the options of a multiclass model besides the settings. confLevel: of a Bayesian causal forest.
   // Models that were loaded have no X, y, settings and errors.
   #models = new Map();
   #savedLabels = new Map(); // class labels of models saved in this session, by file
   #count = 0;
 
   async call(name, given) {
-    if (NOT_HERE.has(name)) throw new ToolError(`${name} is not available in this server; ${R_SERVER}`);
     return this[name](checked(name, given));
   }
 
   // ---- Models
 
   #add(fitted) {
-    const f = { labels: [], probRule: 0.5, settings: {}, errors: {}, ...fitted };
+    const f = { labels: [], probRule: 0.5, settings: {}, errors: {}, multiclass: {}, ...fitted };
     const summary = this.#summary("", f); // first: a model whose summary fails is not kept
     const id = `m${++this.#count}`;
     this.#models.set(id, f);
@@ -212,6 +244,14 @@ export class Session {
     return f;
   }
 
+  // A model that its data and settings give again, for the tools that fit more of them
+  #getPlain(a, tool, kinds) {
+    if (this.#get(a).kind === "ordinal" && ORDINAL_IN_R.includes(tool)) throw new ToolError(`${tool} of an ordinal model is not available in this server; ${R_SERVER}`);
+    const f = this.#getWithData(a, tool, kinds);
+    if (isExtended(f)) throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise`);
+    return f;
+  }
+
   // The settings for the functions that fit more models of the same data with numbers of trees of their own
   #withoutTrees(f) {
     return without(f.settings, "numTrees");
@@ -224,23 +264,36 @@ export class Session {
 
   #summary(id, f) {
     const m = f.model;
-    if ([...PLAIN, "multiclass"].includes(f.kind)) {
-      const names = namesOf(m);
+    if ([...PLAIN, "multiclass", "ordinal"].includes(f.kind)) {
+      const names = namesOf(m), trees = isExtended(f) ? m.trees() : m;
       const s = {
-        model_id: id, kind: f.kind, task: f.kind, n: f.X && numRows(f.X), num_predictors: names.length, predictors: names, num_trees: m.numTrees,
+        model_id: id, kind: f.kind, task: f.kind, n: f.X && numRows(f.X), num_predictors: names.length, predictors: names, num_trees: trees.numTrees,
         num_burn_in: f.X && (f.settings.numBurnIn ?? 250), num_samples: m.numSamples, num_chains: f.settings.numChains,
       };
       if (f.kind === "regression") {
-        Object.assign(s, { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(m.sigsqs())) });
+        Object.assign(s, { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) });
+        if (isExtended(f) && m.censored) s.censored = true;
       } else {
-        Object.assign(s, f.kind === "multiclass" ? { classes: m.classes.map(text), multiclass_method: m.method } : { target_level: f.labels[0] });
+        Object.assign(s, f.kind === "multiclass" ? { classes: m.classes.map(text), multiclass_method: m.method }
+          : f.kind === "ordinal" ? { classes: m.classes } : { target_level: f.labels[0] });
         s.training_misclassification = f.errors.misclassification_error;
       }
+      if (trees !== m) trees.free();
       return defined(s);
     }
-    const numbers = m.summary();
+    const numbers = m.summaryValues();
     const one = (name) => numbers[name][0];
     const s = { model_id: id, kind: f.kind, num_samples: m.numSamples };
+    if (m instanceof bm.BcfModel) {
+      if (f.kind === "causal") {
+        return { ...s, method: "bcf", estimates: tableRows(m.estimates()), num_flagged: one("num_flagged"), conf_level: f.confLevel, covariates: namesOf(m) };
+      }
+      const draws = ascending(numbers.ate_draws.data ?? numbers.ate_draws);
+      return {
+        ...s, ate: mean(numbers.ate_draws.data ?? numbers.ate_draws), ate_lower: quantile(draws, 0.025), ate_upper: quantile(draws, 0.975), num_trees: m.numTrees,
+        num_effect_trees: m.numEffectTrees, covariates: namesOf(m),
+      };
+    }
     if (f.kind === "causal") Object.assign(s, { method: "s_learner", estimates: tableRows(m.estimates()), num_flagged: one("num_flagged") });
     else if (f.kind === "hurdle") Object.assign(s, { n: one("num_rows"), num_zeros: one("num_zeros"), log_transform: one("log_transform") !== 0 });
     else {
@@ -286,7 +339,7 @@ export class Session {
   async fit_model(a) {
     const table = this.#frame(a);
     const column = columnOf(table, a.response, "response");
-    const X = predictorsOf(table, a.predictors, [a.response]);
+    const X = predictorsOf(table, a.predictors, [a.response, a.censored_column, a.upper_column]);
     const task = a.task ?? "auto";
     this.#complete(column);
     const settings = bartSettings(a);
@@ -298,17 +351,30 @@ export class Session {
     const notMulticlass = () => {
       if (ofClasses.length) throw new ToolError(`${ofClasses.join(", ")}: only for a response of more than two classes`);
     };
+    const parts = this.#parts(a, table, X), partsGiven = ADDITIONS.filter((name) => a[name] !== undefined).join(", "), hasParts = Object.keys(parts).length > 0;
+    if (a.ordered_levels !== undefined) {
+      notMulticlass();
+      if (a.prob_rule_class !== undefined) throw new ToolError("prob_rule_class is for a response of two classes");
+      return this.#add(await this.#fitOrdinal(X, column, parts, settings, a));
+    }
+    if (a.ordinal_link !== undefined) throw new ToolError("ordinal_link is for an ordinal model: give ordered_levels, the levels of the response from lowest to highest");
+    if (hasParts && a.tune) throw new ToolError(`tune does not take models with ${partsGiven}: fit without tune`);
     const probRule = a.prob_rule_class ?? 0.5;
     if (task === "regression" || (task === "auto" && !this.#labelled(column))) {
       if (isText(column)) throw new ToolError(`regression needs a numeric response; "${a.response}" is not`);
       notMulticlass();
       if (a.prob_rule_class !== undefined) throw new ToolError("prob_rule_class is for a response of two classes");
-      return this.#add(await this.#fitPlain({ kind: "regression", labels: [], probRule, X, y: column, settings }, a));
+      return this.#add(await this.#fitPlain({ kind: "regression", labels: [], probRule, X, y: column, settings }, a, parts));
     }
+    const onlyRegression = ["censored_column", "upper_column", "heteroskedastic"].filter((name) => a[name]);
+    if (onlyRegression.length) throw new ToolError(`${onlyRegression.join(", ")}: only for a regression`);
     const classes = this.#classes(column);
+    if (hasParts && classes.length > 2) {
+      throw new ToolError(`${partsGiven}: not for a response of more than two classes, unless ordered_levels makes the model ordinal`);
+    }
     if (classes.length === 2) {
       notMulticlass();
-      return this.#add(await this.#fitPlain({ kind: "classification", labels: this.#labels(classes), probRule, X, y: column.map(text), settings }, a));
+      return this.#add(await this.#fitPlain({ kind: "classification", labels: this.#labels(classes), probRule, X, y: column.map(text), settings }, a, parts));
     }
     if (a.prob_rule_class !== undefined) throw new ToolError("prob_rule_class is for a response of two classes");
     const byText = new Map(classes.map((c) => [text(c), c]));
@@ -317,29 +383,69 @@ export class Session {
       if (unknown.length) throw new ToolError(`${name}: the response has no class ${unknown.join(", ")}; its classes are ${[...byText.keys()].join(", ")}`);
     }
     const multiclass = defined({
-      method: a.multiclass_method, classOrder: a.class_order?.map((c) => byText.get(c)), referenceClass: a.reference_class && byText.get(a.reference_class),
+      multiclassMethod: a.multiclass_method, classOrder: a.class_order?.map((c) => byText.get(c)), referenceClass: a.reference_class && byText.get(a.reference_class),
     });
     if (a.tune) Object.assign(settings, await this.#tuneMulticlass(X, column, classes, { ...settings, ...multiclass }, a.k_folds ?? 5));
-    const model = await bm.fitMulticlass(X, column, { ...settings, ...multiclass });
+    const model = await bm.bartMachineMulticlass(X, column, { ...settings, ...multiclass });
     const errors = { misclassification_error: this.#firstOf(model.fitResults().misclassified) };
-    return this.#add({ model, kind: "multiclass", X, y: column, settings, errors });
+    return this.#add({ model, kind: "multiclass", X, y: column, settings, errors, multiclass });
+  }
+
+  // The additions to the sampler that the call asks for, as the package takes them
+  #parts(a, table, X) {
+    const out = {};
+    if (a.censored_column !== undefined && a.upper_column !== undefined) throw new ToolError("give censored_column or upper_column, not both");
+    if (a.censored_column !== undefined) {
+      const flags = columnOf(table, a.censored_column, "censored_column");
+      if (flags.some(isMissing)) throw new ToolError("censored_column: the column has missing values: drop those rows first");
+      out.censored = flags.map((v) => (typeof v === "string" ? TRUE_TEXTS.includes(v) : v !== 0));
+    }
+    if (a.upper_column !== undefined) out.yUpper = numbersOf(table, a.upper_column, "upper_column");
+    if (a.heteroskedastic) out.heteroskedastic = true;
+    const linear = a.linear_covariates ?? [], group = a.random_intercepts;
+    for (const [argument, names] of [["linear_covariates", linear], ["random_intercepts", group === undefined ? [] : [group]]]) {
+      const unknown = names.filter((name) => !X.has(name));
+      if (unknown.length) throw new ToolError(`${argument}: no predictor ${unknown.join(", ")}; the predictors are ${[...X.keys()].join(", ")}`);
+    }
+    if (linear.length) out.linearCovariates = linear;
+    if (group !== undefined) {
+      out.randomIntercepts = group;
+      X.set(group, X.get(group).map((v) => (isMissing(v) ? null : text(v)))); // numbers are labels of groups here
+    }
+    return out;
+  }
+
+  async #fitOrdinal(X, column, parts, settings, a) {
+    const levels = a.ordered_levels;
+    if (a.tune) throw new ToolError(`tune of an ordinal model is not available in this server; ${R_SERVER}`);
+    for (const name of ["censored_column", "upper_column", "heteroskedastic"]) if (a[name]) throw new ToolError(`${name}: only for a regression`);
+    if (levels.length < 3 || new Set(levels).size < levels.length) {
+      throw new ToolError("ordered_levels must be three or more different levels; a response of two is a classification without it");
+    }
+    const y = column.map(text), unlisted = [...new Set(y)].filter((v) => !levels.includes(v));
+    if (unlisted.length) throw new ToolError(`ordered_levels: the response has values not listed: ${unlisted.join(", ")}`);
+    const model = await bm.bartMachineOrdinal(X, y, levels, { ...defined({ ordinalLink: a.ordinal_link }), ...parts, ...settings });
+    return { model, kind: "ordinal", X, y, settings, errors: { misclassification_error: this.#firstOf(model.fitResults().misclassification_error) } };
   }
 
   #firstOf(result) {
     return (result.data ?? result)[0];
   }
 
-  async #fitPlain(f, a) {
+  async #fitPlain(f, a, parts) {
     if (a.tune) Object.assign(f.settings, await this.#tune(f, a.k_folds ?? 5));
-    f.model = await bm.fit(f.X, f.y, { ...this.#response(f), ...f.settings });
-    f.errors = this.#errors(f, await f.model.predict(f.X));
+    const options = { ...this.#response(f), ...f.settings };
+    if (Object.keys(parts).length) {
+      f.model = await bm.bartMachineExtended(f.X, f.y, { ...options, ...parts, ...(f.kind === "classification" ? { probRuleClass: f.probRule } : {}) });
+    } else f.model = await bm.bartMachine(f.X, f.y, options);
+    f.errors = this.#errors(f, await fittedOf(f));
     return f;
   }
 
   // Of predictions of the training response
   #errors(f, prediction) {
     if (f.kind === "regression") return bm.regressionErrors(f.y, prediction);
-    const { counts, misclassification_error, brier_score, log_loss } = bm.classificationErrors(f.y.map((v) => v === f.labels[0]), prediction, { probRule: f.probRule });
+    const { counts, misclassification_error, brier_score, log_loss } = bm.classificationErrors(f.y.map((v) => v === f.labels[0]), prediction, { probRuleClass: f.probRule });
     return { confusion_matrix: confusionRows(f.labels, counts), misclassification_error, brier_score, log_loss };
   }
 
@@ -350,7 +456,7 @@ export class Session {
     const grid = f.kind === "regression"
       ? [2, 3, 5].flatMap((k) => [[3, 0.9], [3, 0.99], [10, 0.75]].flatMap(([nu, q]) => trees.map((numTrees) => ({ numTrees, nu, q, k }))))
       : trees.map((numTrees) => ({ numTrees })); // the sampler finds k itself (sampleK, the default for classification)
-    const { predictions } = await bm.crossValidate(f.X, f.y, grid, { numFolds: kFolds, ...this.#response(f), ...this.#withoutTrees(f) });
+    const { predictions } = await bm.kFoldCv(f.X, f.y, grid, { kFolds, ...this.#response(f), ...this.#withoutTrees(f) });
     const loss = f.kind === "regression" ? "rmse" : "brier_score";
     const losses = grid.map((_, j) => this.#errors(f, predictions.column(j))[loss]);
     return grid[losses.indexOf(Math.min(...losses))];
@@ -365,7 +471,7 @@ export class Session {
     for (const fold of range(kFolds)) {
       const out = range(y.length).filter((i) => folds[i] === fold), into = range(y.length).filter((i) => folds[i] !== fold);
       if (out.length === 0) continue;
-      const model = await bm.fitMulticlass(take(X, into), into.map((i) => y[i]), settings);
+      const model = await bm.bartMachineMulticlass(take(X, into), into.map((i) => y[i]), settings);
       const predicted = await model.predict(newPredictors(model.columns, take(X, out)).X);
       out.forEach((i, place) => (p[i] = predicted.row(place)));
       model.free();
@@ -396,6 +502,8 @@ export class Session {
     }
     const groups = classesOf(treated);
     if (groups.length !== 2) throw new ToolError(`treatment: the column must have two values, for control and treated; it has ${groups.length}`);
+    const isTreated = treated.map((v) => Number(v === groups[1]));
+    if (a.method === "bcf") return this.#fitBcf(a, X, isTreated, column);
     const given = defined({ propensity: a.propensity, excludeFlagged: a.exclude_flagged });
     let y = column;
     if (isText(column)) {
@@ -406,8 +514,18 @@ export class Session {
       Object.assign(given, { binary: true, eventLevel: event });
       y = column.map((v) => Number(v === event));
     } else if (a.event_level !== undefined) throw new ToolError("event_level is only for a text or boolean response");
-    const model = await bm.fitCausal(X, treated.map((v) => Number(v === groups[1])), y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) });
+    const model = await bm.bartMachineCausal(X, isTreated, y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) });
     return this.#add({ model, kind: "causal" });
+  }
+
+  async #fitBcf(a, X, treated, y) {
+    if (isText(y) || a.event_level !== undefined) throw new ToolError("method bcf fits a numeric response; use method s_learner for a binary one");
+    if (a.propensity === false) throw new ToolError("method bcf needs the propensity score, which it estimates: leave propensity out");
+    const others = NOT_FOR_BCF.filter((name) => a[name] !== undefined);
+    if (others.length) throw new ToolError(`method bcf does not take ${others.join(", ")}`);
+    const confLevel = confLevelOf(a);
+    const model = await bm.bartMachineBcf(X, treated, y, { confLevel, ...defined({ excludeFlagged: a.exclude_flagged }), ...bartSettings(a) });
+    return this.#add({ model, kind: "causal", confLevel });
   }
 
   #grid(a) {
@@ -423,7 +541,7 @@ export class Session {
     }
     const X = predictorsOf(table, a.predictors, [a.time, a.event]);
     const competing = event.some((v) => v > 1);
-    const model = await (competing ? bm.fitCompetingRisks : bm.fitSurvival)(X, time, event, this.#grid(a));
+    const model = await (competing ? bm.bartMachineCompetingRisks : bm.bartMachineSurvival)(X, time, event, this.#grid(a));
     return this.#add({ model, kind: competing ? "competing_risks" : "survival" });
   }
 
@@ -432,14 +550,14 @@ export class Session {
     const end = numbersOf(table, a.end_time, "end_time");
     const histories = historiesOf(a, table);
     const X = predictorsOf(table, a.predictors, [a.end_time, a.event_times_column]);
-    return this.#add({ model: await bm.fitRecurrent(X, histories, end, this.#grid(a)), kind: "recurrent" });
+    return this.#add({ model: await bm.bartMachineRecurrent(X, histories, end, this.#grid(a)), kind: "recurrent" });
   }
 
   async fit_hurdle(a) {
     const table = this.#frame(a);
     const y = numbersOf(table, a.response, "response");
     const X = predictorsOf(table, a.predictors, [a.response]);
-    const model = await bm.fitHurdle(X, y, { confLevel: confLevelOf(a), ...defined({ logTransform: a.log_transform }), ...bartSettings(a) });
+    const model = await bm.bartMachineHurdle(X, y, { confLevel: confLevelOf(a), ...defined({ logTransform: a.log_transform }), ...bartSettings(a) });
     return this.#add({ model, kind: "hurdle" });
   }
 
@@ -451,7 +569,8 @@ export class Session {
     const { X, warnings } = newPredictors(m.columns, table);
     const extra = warnings.length ? { warnings } : {};
     const kindsOf = {
-      intervals: ["regression"], type: ["classification", "multiclass"], rmst_horizon: ["survival", "competing_risks"], propensity_column: ["causal"],
+      intervals: ["regression"], type: ["classification", "multiclass", "ordinal"], propensity_column: ["causal", "bcf"],
+      rmst_horizon: ["survival", "competing_risks", ...(a.times === undefined ? [] : ["regression"])],
       end_time: ["recurrent"], event_times: ["recurrent"], event_times_column: ["recurrent"],
     };
     for (const [name, kinds] of Object.entries(kindsOf)) {
@@ -460,31 +579,48 @@ export class Session {
       }
     }
     const confLevel = confLevelOf(a), asClass = a.type === "class";
+    const extended = isExtended(f);
+    if (a.times !== undefined) {
+      if (!(extended && m.censored)) throw new ToolError("times: only a censored regression model (fit_model with censored_column) gives survival curves");
+      if ((a.intervals ?? "none") !== "none") throw new ToolError("intervals: the survival curves have their own; leave it out with times");
+      const r = await m.bartMachineAftSurvival(X, a.times, defined({ logScale: a.log_scale, rmstHorizon: a.rmst_horizon, confLevel }));
+      return this.#curves(f, a, X, extra, r, "survival curves of an accelerated failure time model");
+    }
+    if (a.log_scale !== undefined) throw new ToolError("log_scale is for the survival curves of a censored regression: give times too");
     let rows, note;
+    const all = extended ? await m.predict(X, { confLevel }) : null; // of an extended model everything at once
     if (f.kind === "regression") {
-      const columns = { prediction: await m.predict(X) };
+      const columns = { prediction: extended ? all.mean : await m.predict(X) };
       const intervals = a.intervals ?? "none";
       if (intervals !== "none") {
-        const ends = await (intervals === "credible" ? m.credibleIntervals(X, { confLevel }) : m.predictionIntervals(X, { confLevel }));
-        const prefix = intervals === "credible" ? "ci" : "pi";
-        Object.assign(columns, { [`${prefix}_lower`]: ends.column(0), [`${prefix}_upper`]: ends.column(1) });
+        const credible = intervals === "credible", prefix = credible ? "ci" : "pi", of = credible ? "" : "prediction_";
+        const ends = extended ? null : await (credible ? m.calcCredibleIntervals(X, { confLevel }) : m.calcPredictionIntervals(X, { confLevel }));
+        Object.assign(columns, {
+          [`${prefix}_lower`]: extended ? all[`${of}lower`] : ends.column(0), [`${prefix}_upper`]: extended ? all[`${of}upper`] : ends.column(1),
+        });
       }
       [rows, note] = [tableRows(columns), "posterior mean of f(x)"];
     } else if (f.kind === "classification") {
-      const p = Array.from(await m.predict(X));
+      const p = Array.from(extended ? all.mean : await m.predict(X));
       [rows, note] = asClass
         ? [p.map((v) => ({ prediction: f.labels[v > f.probRule ? 0 : 1] })), "predicted class"]
         : [p.map((v) => ({ prediction: v })), `probability of "${f.labels[0]}"`];
-    } else if (f.kind === "multiclass") {
-      const p = (await m.predict(X)).toArrays(), classes = m.classes.map(text);
+    } else if (["multiclass", "ordinal"].includes(f.kind)) {
+      const p = (extended ? all.class_probs : await m.predict(X)).toArrays(), classes = m.classes.map(text);
       [rows, note] = asClass
         ? [p.map((row) => ({ prediction: classes[largest(row)] })), "predicted class (the most probable)"]
         : [p.map((row) => Object.fromEntries(classes.map((c, j) => [c, row[j]]))), "probability of each class (one column per class)"];
     } else if (f.kind === "causal") {
       const propensity = a.propensity_column === undefined ? undefined : numbersOf(table, a.propensity_column, "propensity_column");
-      const r = await m.predict(X, defined({ propensity, confLevel }));
+      const r = await (m instanceof bm.BcfModel ? m.bcfEffects(X, defined({ propensity, confLevel })) : m.predict(X, defined({ newPropensity: propensity, confLevel })));
       rows = summaryRows(r, "cate").map((row, i) => ({ ...row, mu_0: r.mu_0[i], mu_1: r.mu_1[i] }));
       note = "conditional average treatment effect at each row (estimate, sd, interval), and the predicted outcome without (mu_0) and with (mu_1) treatment";
+    } else if (f.kind === "bcf") {
+      const propensity = a.propensity_column === undefined ? undefined : numbersOf(table, a.propensity_column, "propensity_column");
+      const r = await m.bcfEffects(X, defined({ propensity, confLevel }));
+      rows = tableRows({ cate: r.cate_mean, lower: r.cate_lower, upper: r.cate_upper });
+      extra.ate = mean(r.ate_draws.data ?? r.ate_draws);
+      note = "treatment effect b(x) at each row with its credible interval; ate is their mean";
     } else if (f.kind === "recurrent") {
       if (a.end_time === undefined) throw new ToolError("end_time: recurrent-event predictions need the column of the new rows' end of follow-up");
       const r = await m.predict(X, historiesOf(a, table), numbersOf(table, a.end_time, "end_time"), { confLevel });
@@ -502,7 +638,10 @@ export class Session {
         y_hat: r.mean, ci_lower: r.lower, ci_upper: r.upper, pi_lower: r.pi_lower, pi_upper: r.pi_upper, prob_zero: r.prob_zero, positive_mean: r.positive_mean,
       });
       note = "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)";
-    } else return this.#curves(f, a, X, confLevel, extra);
+    } else {
+      const r = await m.predict(X, defined({ rmstHorizon: a.rmst_horizon, confLevel }));
+      return this.#curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row");
+    }
     if (a.output_csv_path !== undefined) {
       writeCsv(a.output_csv_path, rows);
       return { rows: rows.length, columns: Object.keys(rows[0]), written_to: a.output_csv_path, prediction_is: note, ...without(extra, "records") };
@@ -510,13 +649,12 @@ export class Session {
     return { prediction_is: note, predictions: rows, ...extra };
   }
 
-  // Predictions of survival and competing risks
-  async #curves(f, a, X, confLevel, extra) {
-    const r = await f.model.predict(X, defined({ horizon: a.rmst_horizon, confLevel }));
+  // Predictions of survival, competing risks and censored regressions
+  #curves(f, a, X, extra, r, note) {
     const times = r.times, n = numRows(X), causes = f.kind === "competing_risks" ? range(f.model.numEvents) : [];
     const parts = { "": "mean", _lower: "lower", _upper: "upper" };
     const out = {
-      prediction_is: "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row",
+      prediction_is: note,
       times,
       survival: curves(r.survival_mean, 0, n), survival_lower: curves(r.survival_lower, 0, n), survival_upper: curves(r.survival_upper, 0, n),
       average_survival: tableRows({ time: times, estimate: r.average_survival_mean, lower: r.average_survival_lower, upper: r.average_survival_upper }),
@@ -540,7 +678,8 @@ export class Session {
       writeCsv(a.output_csv_path, rows);
       const { median_survival, rmst, rmst_horizon } = out;
       return {
-        rows: rows.length, columns: Object.keys(rows[0]), written_to: a.output_csv_path, prediction_is: "survival curves, a line per row and grid time",
+        rows: rows.length, columns: Object.keys(rows[0]), written_to: a.output_csv_path,
+        prediction_is: isExtended(f) ? "survival curves, a line per row and time" : "survival curves, a line per row and grid time",
         median_survival, rmst, rmst_horizon, ...extra,
       };
     }
@@ -552,7 +691,7 @@ export class Session {
     const [one, zero] = ["data_1", "data_0"].map((name) => newPredictors(f.model.columns, tableOf(a[name], a[`${name}_csv_path`], name)));
     const event = a.event ?? 1;
     if (!(event >= 1 && event <= f.model.numEvents)) throw new ToolError(`event must be a type of event of the model: 1 to ${f.model.numEvents}`);
-    const r = await f.model.hazardRatio(one.X, zero.X, { event, confLevel: confLevelOf(a, f.model.confLevel) });
+    const r = await f.model.bartMachineHazardRatio(one.X, zero.X, { event, confLevel: confLevelOf(a, f.model.confLevel) });
     const warnings = [...one.warnings, ...zero.warnings];
     return {
       hazard_ratio: tableRows({ time: [...Array.from(f.model.times, text), "average"], estimate: r.mean, median: r.median, lower: r.lower, upper: r.upper }),
@@ -564,8 +703,7 @@ export class Session {
   // ---- What is in a model
 
   #printed(f) {
-    if (f.kind === "classification") return f.model.summary({ labels: f.labels, probRule: f.probRule });
-    return [...PLAIN, "multiclass"].includes(f.kind) ? f.model.summary() : f.model.summaryText();
+    return f.kind === "classification" && !isExtended(f) ? f.model.summary({ labels: f.labels, probRuleClass: f.probRule }) : f.model.summary();
   }
 
   async summarize_model(a) {
@@ -575,33 +713,42 @@ export class Session {
       this.#getWithData(a, "the plot of the fitted against the actual values", ["regression"]);
     }
     const s = this.#summary(a.model_id, f), printed = this.#printed(f);
-    if (PLAIN.includes(f.kind)) {
+    if (isExtended(f)) {
+      // without the matrices: the confusion matrix is among the errors
+      s.summary = { ...Object.fromEntries(Object.entries(m.summaryValues()).filter(([, v]) => !(v instanceof bm.Matrix))), ...f.errors };
+      s.inclusion = m.tidy().slice(0, 20);
+    } else if (PLAIN.includes(f.kind)) {
       s.summary = defined({
         version: bm.engineVersion(), pred_type: f.kind, n: s.n, p: m.features.length, num_trees: m.numTrees, num_burn_in: s.num_burn_in, num_samples: m.numSamples,
         num_chains: s.num_chains, rhat: m.convergence().rhat, rhat_of: f.kind === "regression" ? "sigsq" : "num leaves",
-        sigsq_mean: f.kind === "regression" ? mean(m.sigsqs()) : undefined, ...f.errors,
+        sigsq_mean: f.kind === "regression" ? mean(m.getSigsqs()) : undefined, ...f.errors,
         normality_p_val: printedNumber(printed, "normality of residuals:"), zero_mean_p_val: printedNumber(printed, "zero-mean noise:"),
       });
-      const counts = m.splitCounts(), shares = m.inclusionProportions();
+      const counts = m.getVarCountsOverChain(), shares = m.getVarPropsOverChain();
       s.inclusion = m.features.map((term, j) => ({ term, inclusion_proportion: shares[term], count: sum(Array.from(counts.column(j))) }))
         .sort((x, y) => y.count - x.count).slice(0, 20);
     }
-    return withPlot(a, { ...s, printed_summary: printed.trimEnd() }, () => bm.plots.yVsYhat(m, f.X, f.y), 700, 700);
+    return withPlot(a, { ...s, printed_summary: printed.trimEnd() }, () => bm.plots.plotYVsYhat(m, f.X, f.y), 700, 700);
   }
 
   async variable_importance(a) {
-    const f = this.#getWithData(a, "variable_importance", PLAIN);
-    const imp = await bm.varImportance(f.X, f.y, { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
+    if (this.#get(a).kind === "multiclass") { // of the model's own forests, as in R: no other models, so no sd
+      const own = this.#get(a), shares = own.model.investigateVarImportance();
+      const rows = shares.features.map((name) => ({ predictor: name, inclusion_proportion: shares.mean[name] })).sort((x, y) => y.inclusion_proportion - x.inclusion_proportion);
+      return withPlot(a, { importance: rows }, () => shares.figure(), widthFor(own));
+    }
+    const f = this.#getPlain(a, "variable_importance", [...PLAIN, "multiclass"]);
+    const imp = await bm.investigateVarImportance(f.X, f.y, { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
     const importance = imp.features.map((name) => ({ predictor: name, inclusion_proportion: imp.mean[name], sd: imp.sd[name] }))
       .sort((x, y) => y.inclusion_proportion - x.inclusion_proportion);
     return withPlot(a, { importance }, () => imp.figure(), widthFor(f));
   }
 
   async variable_selection(a) {
-    const f = this.#getWithData(a, "variable_selection", PLAIN);
+    const f = this.#getPlain(a, "variable_selection", PLAIN);
     const numPermutations = a.num_permutations ?? 50;
     const model = { ...this.#withoutTrees(f), ...(f.kind === "regression" ? { numChains: 1 } : {}) }; // as in R
-    const found = await bm.selectVariables(f.X, f.y, { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
+    const found = await bm.varSelectionByPermute(f.X, f.y, { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
     const answer = {
       selected_local: found.local, selected_global_max: found.globalMax, selected_global_se: found.globalSe,
       note: "local is the most inclusive rule, global_max the most conservative" +
@@ -611,25 +758,30 @@ export class Session {
   }
 
   async importance_test(a) {
-    const f = this.#getWithData(a, "importance_test", PLAIN);
+    const f = this.#getPlain(a, "importance_test", [...PLAIN, "multiclass"]);
     const tested = a.predictors?.length ? a.predictors : undefined, names = namesOf(f.model);
     const unknown = (tested ?? []).filter((name) => !names.includes(name));
     if (unknown.length) throw new ToolError(`predictors: the model has no predictor ${unknown.join(", ")}; it has ${names.join(", ")}`);
     if (f.probRule !== 0.5) throw new ToolError("importance_test compares classes at a probability of 0.5: fit the model without prob_rule_class");
-    const t = await bm.permutationTest(f.X, f.y, { columns: tested, numPermutations: a.num_permutations ?? 100, ...this.#response(f), ...f.settings });
+    const ofClasses = f.kind === "multiclass", response = ofClasses ? { classification: true, ...f.multiclass } : this.#response(f);
+    const t = await bm.covImportanceTest(f.X, f.y, { covariates: tested, numPermutations: a.num_permutations ?? 100, ...response, ...f.settings });
     const fits = ascending(t.permutedFits);
     const answer = {
       pval: t.pValue, observed_error_estimate: t.fit,
       permuted_error: Object.fromEntries([0, 5, 50, 95, 100].map((percent) => [`${percent}%`, quantile(fits, percent / 100)])),
       tested: tested ?? "all predictors (omnibus)",
-      note: "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter",
+      note: `the error is ${ofClasses ? "the multiclass Brier score" : "the pseudo-R^2 for regression and the misclassification error for classification"}; ` +
+        "a small pval means the predictors matter",
     };
     return withPlot(a, answer, () => t.figure());
   }
 
   async error_assumptions(a) {
     const f = this.#getWithData(a, "error_assumptions", ["regression"]);
-    const predicted = Array.from(await f.model.predict(f.X)), residuals = predicted.map((v, i) => f.y[i] - v);
+    if (isExtended(f) && a.plot) {
+      throw new ToolError("plot: not for models with linear_covariates, random_intercepts, censoring or heteroskedastic noise; call the tool without plot for the numbers");
+    }
+    const predicted = Array.from(await fittedOf(f)), residuals = predicted.map((v, i) => f.y[i] - v);
     const fitted = predicted.map((v) => Number(v.toPrecision(12))); // rows with the same trees, whose sums can differ in the last bit, share a bin
     const sorted = ascending(fitted);
     const ends = [...new Set(range(11).map((i) => quantile(sorted, i / 10)))];
@@ -645,18 +797,80 @@ export class Session {
         mean_fitted: mean(inside.map((i) => fitted[i])), residual_sd: sd(inside.map((i) => residuals[i])), n: inside.length,
       }];
     });
+    const normality = f.model.checkAssumptionErrorNormality({ plot: a.plot ?? false });
     const answer = {
-      normality_pval: printedNumber(this.#printed(f), "normality of residuals:"), residual_sd: sd(residuals), residual_sd_by_fitted: spread,
-      note: "a small normality_pval (Shapiro-Wilk, to 5 decimals) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity",
+      normality_pval: normality.table.find((row) => row.test === "shapiro_wilk").p_value, residual_sd: sd(residuals), residual_sd_by_fitted: spread,
+      note: "a small normality_pval (Shapiro-Wilk) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity",
     };
-    return withPlot(a, answer, () => bm.plots.errorAssumptions(f.model, f.X, f.y), 700, 900);
+    // the plots of the package's two checks; the test that is not shown is the quickest
+    const figure = async () => stacked(normality.figure, (await f.model.checkAssumptionHomoskedasticity(f.X, { tests: "white" })).figure);
+    return withPlot(a, answer, figure, 700, 900);
+  }
+
+  async check_assumption_homoskedasticity(a) {
+    const f = this.#getPlain(a, "check_assumption_homoskedasticity", ["regression"]);
+    const check = await f.model.checkAssumptionHomoskedasticity(f.X, {
+      ...(a.tests?.length ? { tests: a.tests } : {}), numPermutations: a.num_permutations ?? 50, seed: a.seed ?? 1, plot: a.plot ?? false,
+    });
+    const answer = {
+      tests: check.table,
+      note: "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart",
+    };
+    return withPlot(a, answer, () => check.figure);
+  }
+
+  async check_assumption_independence(a) {
+    const f = this.#getPlain(a, "check_assumption_independence", ["regression"]);
+    const { X } = f, n = f.y.length;
+    // A column of the training data by its name, or a value per training row
+    const valuesOf = (argument) => {
+      let given = a[argument];
+      if (Array.isArray(given) && given.length === 1 && n !== 1) given = given[0];
+      if (typeof given === "string") {
+        if (!X.has(given)) throw new ToolError(`${argument} names no column of the training data: "${given}"; they are ${[...X.keys()].join(", ")}`);
+        return X.get(given);
+      }
+      return tableOf({ [argument]: given }).get(argument);
+    };
+    const structures = {};
+    if (a.order !== undefined) {
+      structures.order = valuesOf("order");
+      if (isText(structures.order)) throw new ToolError("order must be numeric (a time or a sequence number)");
+    }
+    if (a.groups !== undefined) structures.groups = valuesOf("groups");
+    if (a.coordinates !== undefined) {
+      let points = a.coordinates;
+      if (points.length > 0 && points.every((v) => typeof v === "string")) {
+        const unknown = points.filter((name) => !X.has(name));
+        if (unknown.length) throw new ToolError(`coordinates names columns that the training data do not have: ${unknown.join(", ")}`);
+        const columns = points.map((name) => X.get(name));
+        points = range(n).map((i) => columns.map((column) => column[i]));
+      } else points = points.map((point) => [point].flat());
+      if (points.length !== n || new Set(points.map((point) => point.length)).size !== 1 || points.flat().some((v) => typeof v !== "number")) {
+        throw new ToolError(`coordinates must be numeric, without missing values, with a row for each of the ${n} training rows`);
+      }
+      structures.coordinates = points;
+    }
+    if (Object.keys(structures).length === 0) throw new ToolError("give the structure along which rows could be dependent: order, groups or coordinates");
+    for (const [name, values] of Object.entries(structures)) {
+      if (values.length !== n) throw new ToolError(`${name} must have a value for each of the ${n} training rows; it has ${values.length}`);
+      if (values.flat().some(isMissing)) throw new ToolError(`${name} must not have missing values`);
+    }
+    if (structures.groups && new Set(structures.groups).size < 2) throw new ToolError("groups must have at least two groups");
+    const kNeighbors = a.k_neighbors ?? 8;
+    if (structures.coordinates && kNeighbors >= n) throw new ToolError(`k_neighbors must be less than the number of rows, ${n}`);
+    const check = await f.model.checkAssumptionIndependence({ ...structures, ...defined({ maxLag: a.max_lag }), kNeighbors, seed: a.seed ?? 1 });
+    return { tests: check.table, note: "a small p_value: the noise is not independent along that structure" };
   }
 
   async convergence_diagnostics(a) {
-    const f = this.#get(a, "convergence_diagnostics", PLAIN);
+    const f = this.#get(a, "convergence_diagnostics", [...PLAIN, "ordinal"]);
     if (!f.X) throw new ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence");
     if (f.settings.numChains === 1) throw new ToolError("this model has one chain: refit with num_chains = 4 to check convergence");
-    const r = (await f.model.convergenceDiagnostics(f.X)).results;
+    if (isExtended(f) && (f.model.linearCovariates.length || f.model.randomIntercepts !== null)) { // the trees are not all of f(x)
+      throw new ToolError("convergence_diagnostics does not take models with linear_covariates or random_intercepts");
+    }
+    const { results: r } = await withTrees(f, (trees) => trees.bartMachineConvergenceDiagnostics(f.X));
     const one = (name) => r[name][0], known = !Number.isNaN(one("converged")), good = known ? one("converged") === 1 : null;
     const table = tableRows({
       quantity: Array.from(r.quantity, (code, i) => (code === 3 ? `f(x_${r.row[i] + 1})` : QUANTITIES[code])),
@@ -668,11 +882,11 @@ export class Session {
       converged: good, max_rhat: one("max_rhat"), rhat_threshold: one("rhat_threshold"), num_chains: one("num_chains"), draws_per_chain: one("draws_per_chain"),
       diagnostics: table.slice(0, MAX_DIAGNOSTICS), advice: good ? "converged" : "not converged: refit with larger num_burn_in and num_samples",
     };
-    return withPlot(a, answer, () => bm.plots.convergenceDiagnostics(f.model), 1000, 750);
+    return withPlot(a, answer, () => withTrees(f, (trees) => bm.plots.plotConvergenceDiagnostics(trees)), 1000, 750);
   }
 
   async partial_dependence(a) {
-    const f = this.#getWithData(a, "partial_dependence", PLAIN);
+    const f = this.#getPlain(a, "partial_dependence", PLAIN);
     const name = a.predictor, level = confLevelOf(a);
     const numeric = f.model.columns.filter((c) => c.levels === null).map((c) => c.name);
     const indicators = new Map(f.model.columns.flatMap((c) => (c.levels ?? []).map((v) => [`${c.name}_${v}`, [c.name, v]])));
@@ -685,7 +899,7 @@ export class Session {
     const sorted = ascending(x);
     const values = [...new Set(bm.plots.PD_QUANTILES.map((share) => quantile(sorted, share)))];
     if (values.length < 2) throw new ToolError(`"${name}" has the same value at all the quantiles: there is no dependence to show`);
-    const draws = await f.model.partialDependence(f.X, name, values);
+    const { averages: draws, figure } = await f.model.pdPlot(f.X, name, values, { confLevel: level, plot: a.plot ?? false });
     const answer = {
       predictor: name,
       partial_dependence: values.map((value, i) => {
@@ -694,7 +908,7 @@ export class Session {
       }),
       ...(f.kind === "classification" ? { note: `on the probit scale of the probability of "${f.labels[0]}"` } : {}),
     };
-    return withPlot(a, answer, () => bm.plots.partialDependence(f.model, f.X, name, values, { confLevel: level }));
+    return withPlot(a, answer, () => figure);
   }
 
   async cross_validate(a) {
@@ -711,7 +925,7 @@ export class Session {
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };
       f = { kind: "classification", labels: this.#labels(classes), probRule: 0.5, y: column.map(text) };
     }
-    const { predictions } = await bm.crossValidate(X, f.y, {}, { numFolds, ...this.#response(f), ...settings });
+    const { predictions } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings });
     return { task: f.kind, ...this.#errors(f, predictions.column(0)) };
   }
 
@@ -733,7 +947,10 @@ export class Session {
     const f = this.#get(a);
     writeFileSync(a.path, f.model.toBytes());
     const out = { saved: a.path, format: "bart" };
-    if (f.kind === "classification") {
+    if (f.kind === "causal" && f.model instanceof bm.BcfModel) {
+      out.note = "a causal model of method bcf is saved as its Bayesian causal forest: it loads as a model of kind bcf";
+    }
+    if (f.kind === "classification" && !isExtended(f)) { // the file of a model with additions has its labels
       out.class_labels = f.labels;
       this.#savedLabels.set(realpathSync(a.path), f.labels);
     }
@@ -750,7 +967,7 @@ export class Session {
     try {
       model = bm.fromBytes(bytes);
     } catch (e) {
-      throw new ToolError(`the model cannot be loaded here: ${e.message}. Models that only R fits (Bayesian causal forests, ordinal, censored, ...) load in the R server`);
+      throw new ToolError(`the model cannot be loaded: ${e.message}`);
     }
     const given = a.class_labels;
     if (model instanceof bm.BartMachine && model.classification) {
@@ -762,6 +979,10 @@ export class Session {
       return labels ? out : { ...out, note: "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others" };
     }
     if (given) throw new ToolError("class_labels is only for a classification of two classes");
+    if (model instanceof bm.ExtendedModel) {
+      const labels = model.classification ? [...model.classes].reverse().map(text) : [];
+      return this.#add({ model, kind: model.ordinal ? "ordinal" : model.classification ? "classification" : "regression", labels });
+    }
     return this.#add({ model, kind: model instanceof bm.BartMachine ? "regression" : model instanceof bm.MulticlassModel ? "multiclass" : model.kind });
   }
 

@@ -12,6 +12,8 @@ the license of bartmachine. (The licenses of what is inside the module bartmachi
         manylinux (AlmaLinux 8): the package gcc-<version>.src.rpm in https://vault.almalinux.org/8/BaseOS/Source/Packages/
         musllinux (Alpine): main/gcc of https://gitlab.alpinelinux.org/alpine/aports, which names GCC's archive and holds Alpine's patches
         GCC itself: https://gcc.gnu.org and https://ftp.gnu.org/gnu/gcc/
+      For every released version of bartmachine, the exact sources are also attached to its release python-v<version> at
+      https://github.com/kapelner/bartMachine/releases.
       Whoever cannot get it there may ask at https://github.com/kapelner/bartMachine/issues.
 
   Windows            msvcp140.dll and vcomp140.dll

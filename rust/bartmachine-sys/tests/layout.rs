@@ -62,7 +62,7 @@ fn structs_and_functions_are_those_of_the_header() {
     let mut of_rust = vec![format!("bart_options {}", size_of::<bart_options>()), format!("bart_grid {}", size_of::<bart_grid>())];
     fields!(of_rust, bart_options: size classification num_trees num_burn_in num_samples alpha beta k q nu mh_prob_steps num_chains thin num_cuts
         dispersed_starts change_any_node sample_k sparse num_warm_start factor_orders use_missing_data missing_indicators s_sq_y sig_sq_est has_seed seed
-        cov_prior_vec num_interaction_groups interaction_group_starts interaction_columns keep_leaf_y_avg);
+        cov_prior_vec num_interaction_groups interaction_group_starts interaction_columns keep_leaf_y_avg response_transform);
     fields!(of_rust, bart_grid: num_points k q nu alpha num_trees);
     of_rust.push(format!("bart_wrapper_options {}", size_of::<bart_wrapper_options>()));
     fields!(of_rust, bart_wrapper_options: size conf_level added_weights num_added_weights binary propensity propensity_scores overlap_chisq overlap_cut
@@ -82,7 +82,7 @@ fn structs_and_functions_are_those_of_the_header() {
     fields!(of_rust, bart_bcf_options: size num_effect_trees effect_alpha effect_beta effect_k propensity_scores overlap_chisq overlap_cut exclude_flagged conf_level);
     of_rust.push(format!(
         "extended {BART_KIND_LINEAR_PART} {BART_KIND_RANDOM_INTERCEPTS} {BART_KIND_ORDINAL} \
-         {BART_KIND_HETEROSKEDASTIC} {BART_KIND_BCF} {BART_KIND_CENSORED}"
+         {BART_KIND_HETEROSKEDASTIC} {BART_KIND_BCF} {BART_KIND_CENSORED} {BART_KIND_LOG_RESPONSE} {BART_TRANSFORM_NONE} {BART_TRANSFORM_LOG}"
     ));
     of_rust.push(format!(
         "tests {BART_TEST_BREUSCH_PAGAN} {BART_TEST_WHITE} {BART_TEST_BART} {BART_TEST_LJUNG_BOX} {BART_TEST_DURBIN_WATSON} {BART_TEST_BART_ORDER} \

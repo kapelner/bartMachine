@@ -231,6 +231,9 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = get
 ##the posterior mean at prepared rows. For regression the engine does not need the draws for it and is several times as fast; for classification it averages their
 ##probabilities, so they are kept for what is asked about these rows next
 posterior_mean = function(bart_machine, new_data){
+	if (models_log_response(bart_machine)){
+		return(summarize_response_mean(bart_machine, new_data, function(draws, rows) bart_draws_mean_cpp(draws), c))
+	}
 	draws = if (bart_machine$pred_type != "regression" || !is.null(bart_machine$additions)) posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
 	if (is.null(draws)){
 		bart_posterior_mean_cpp(bart_machine$fit$forest, new_data, as.integer(bart_machine_num_cores()))
@@ -405,6 +408,10 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = getOptio
 		return(multiclass_posterior(bart_machine, new_data, with_draws = TRUE))
 	}
 	new_data = prepare_prediction_data(bart_machine, new_data)
+	if (models_log_response(bart_machine)){ #draws of E(y | x)
+		draws = response_mean_draws(bart_machine, new_data)
+		return(list(y_hat = bart_draws_mean_cpp(draws), X = new_data, y_hat_posterior_samples = draws))
+	}
 	y_hat_posterior_samples = posterior_draws(bart_machine, new_data)
 	
 	y_hat = posterior_mean(bart_machine, new_data) #as predict() gives it, which is the mean of the samples up to rounding
@@ -467,9 +474,10 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
 		return(credible_intervals_multiclass(bart_machine, new_data, conf_level))
 	}
 	new_data = prepare_prediction_data(bart_machine, new_data)
-	#NULL if there are too many draws to keep: then the engine evaluates the trees for a few rows at a time
-	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
-	intervals = bart_credible_intervals_cpp(draws, bart_machine$fit$forest, new_data, as.double(conf_level), as.integer(bart_machine_num_cores()))
+	intervals_of = function(draws, rows) bart_credible_intervals_cpp(draws, bart_machine$fit$forest, rows, as.double(conf_level), as.integer(bart_machine_num_cores()))
+	intervals = if (models_log_response(bart_machine)) summarize_response_mean(bart_machine, new_data, intervals_of, rbind) else
+		#NULL if there are too many draws to keep: then the engine evaluates the trees for a few rows at a time
+		intervals_of(posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE), new_data)
 	colnames(intervals) = c("ci_lower", "ci_upper")
 	intervals
 }
@@ -549,11 +557,11 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
 	if (!is.null(bart_machine$additions)){ #the noise variance can depend on the row: quantiles of the mixture computed in R
 		intervals = additions_prediction_intervals(bart_machine, new_data, conf_level)
 		colnames(intervals) = c("pi_lower", "pi_upper")
-		return(intervals)
+		return(if (models_log_response(bart_machine)) bart_exp_cpp(intervals) else intervals)
 	}
 	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
 	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$forest, new_data, bart_machine$fit$kept_sigsqs, as.double(conf_level),
 		if (is.null(num_draws_per_row)) 0L else as.integer(num_draws_per_row), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))
 	colnames(intervals) = c("pi_lower", "pi_upper")
-	intervals
+	if (models_log_response(bart_machine)) bart_exp_cpp(intervals) else intervals #quantiles, so exp of those of log(y)
 }

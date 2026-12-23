@@ -436,8 +436,8 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 	
 	if (is.null(new_data) & is.null(new_y)){
 		new_data = bart_machine$X
-		new_y = bart_machine$y
-		y_hat = bart_machine$y_hat_train
+		new_y = response_on_prediction_scale(bart_machine)
+		y_hat = if (models_log_response(bart_machine)) predict(bart_machine, new_data, verbose = FALSE) else bart_machine$y_hat_train
 		in_sample = TRUE
 	} else {
 		predict_obj = bart_predict_for_test_data(bart_machine, new_data, new_y, verbose = verbose)
@@ -1342,7 +1342,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	))
 	
 	var_name = ifelse(class(j) == "character", j, bart_machine$training_data_features[j])
-    ylab_name = ifelse(bart_machine$pred_type == "classification", "Partial Effect (Probits)", "Partial Effect")
+    ylab_name = if (models_log_response(bart_machine)) "Partial Effect (log y)" else ifelse(bart_machine$pred_type == "classification", "Partial Effect (Probits)", "Partial Effect")
 	pd_df = data.frame(
 		quantile = x_j_quants,
 		avg = bart_avg_predictions_by_quantile,

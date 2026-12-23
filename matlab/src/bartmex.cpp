@@ -215,6 +215,9 @@ Call call_of(const mxArray* given, const bart::FitOptions& base = bart::FitOptio
   if (const mxArray* v = field(given, "s_sq_y")) {
     set_s_sq_y(o, text_of(v));
   }
+  if (const mxArray* v = field(given, "response_transform")) {
+    set_response_transform(o, text_of(v));
+  }
   if (const mxArray* v = field(given, "sig_sq_est")) {
     set_sig_sq_est(o, scalar_of(v));
   }
@@ -245,7 +248,7 @@ mxArray* default_options() {
   bart::FitOptions o;
   std::vector<const char*> names;
   for_each_simple_option(o, [&](const char* name, const auto&) { names.push_back(name); });
-  for (const char* name : {"mh_prob_steps", "keep_leaf_y_avg", "s_sq_y", "sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"mh_prob_steps", "keep_leaf_y_avg", "s_sq_y", "response_transform", "sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     names.push_back(name);
   }
   mxArray* out = mxCreateStructMatrix(1, 1, static_cast<int>(names.size()), names.data());
@@ -259,6 +262,7 @@ mxArray* default_options() {
   mxSetField(out, 0, "mh_prob_steps", matrix(o.step_weights, 1, o.step_weights.size()));
   mxSetField(out, 0, "keep_leaf_y_avg", mxCreateLogicalScalar(o.keep_leaf_y_avg));  // not in bart_option_names.hpp
   mxSetField(out, 0, "s_sq_y", mxCreateString("mse"));
+  mxSetField(out, 0, "response_transform", mxCreateString("none"));
   return out;  // the others are empty: not set
 }
 
@@ -1134,6 +1138,15 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[0] = keep(std::move(m.model));
       out[1] = results_of(m.stats);
     });
+  } else if (command == "xfit_cv") {  // (as fit_cv): the same for a model of log(y)
+    arguments(4);
+    const Problem p(in[1], in[2], in[3]);
+    const bart::CvOptions cv = cv_options_of(in[4]);
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      bart::ExtendedCvModel m = bart::fit_extended_cv(p.data.table, p.y.data(), p.call.options, cv, p.call.num_threads, report);
+      out[0] = keep_extended(std::move(m.model));
+      out[1] = results_of(m.stats);
+    });
   } else if (command == "cv_messages") {  // (options, options of the cross-validation, [] or its results): what R prints of the settings
     arguments(3);
     const Call c = call_of(in[1]);
@@ -1597,14 +1610,15 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "xinfo") {
     arguments(1);
     const bart::ExtendedModel& m = found_in(extended_models(), in[1]);
-    const char* names[] = {"kind_name", "classification", "ordinal", "censored", "heteroskedastic", "num_samples", "labels", "linear_covariates",
+    const char* names[] = {"kind_name", "classification", "ordinal", "censored", "heteroskedastic", "log_response", "num_samples", "labels", "linear_covariates",
                            "random_intercepts", "groups"};
-    out[0] = mxCreateStructMatrix(1, 1, 10, names);
+    out[0] = mxCreateStructMatrix(1, 1, 11, names);
     mxSetField(out[0], 0, "kind_name", text(bart::kind_name(m.kind())));
     mxSetField(out[0], 0, "classification", mxCreateLogicalScalar(m.classification()));
     mxSetField(out[0], 0, "ordinal", mxCreateLogicalScalar(m.ordinal()));
     mxSetField(out[0], 0, "censored", mxCreateLogicalScalar(m.censored()));
     mxSetField(out[0], 0, "heteroskedastic", mxCreateLogicalScalar(m.heteroskedastic()));
+    mxSetField(out[0], 0, "log_response", mxCreateLogicalScalar(m.log_response()));
     mxSetField(out[0], 0, "num_samples", mxCreateDoubleScalar(m.num_samples()));
     mxSetField(out[0], 0, "labels", texts(m.labels()));
     mxSetField(out[0], 0, "linear_covariates", texts(m.linear_covariates()));

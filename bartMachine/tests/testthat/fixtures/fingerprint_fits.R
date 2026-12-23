@@ -1,6 +1,6 @@
 # The seeded fits whose results test-fingerprints.R compares with fixtures/fingerprints.rds, bit for bit: regression, classification,
-# missing data, interaction constraints, several chains, thinning and a sampled k, with the current defaults, on data that are the same
-# bits on every platform. Sourced by the test and by
+# missing data, interaction constraints, several chains, thinning, a sampled k and a model of log(y), with the current defaults, on data that
+# are the same bits on every platform. Sourced by the test and by
 # make_fingerprints.R. Regenerate the fixture (Rscript bartMachine/tests/testthat/fixtures/make_fingerprints.R, with the package
 # installed) only together with a NEWS entry under "Changes in results": results for a fixed seed change only for documented reasons.
 fingerprint_results = function(){
@@ -38,5 +38,11 @@ fingerprint_results = function(){
 	add("chains", fit(X, y, num_chains = 2), X)
 	add("thin", fit(X, y, thin = 2L), X)
 	add("sample_k", fit(X, y, sample_k = TRUE), X)
+	#y > -1.5, so y + 2 is positive. The logarithms, and the exponentials of the predictions and of the intervals, must be the engine's: those of the
+	#platform's C library differ in the last bit
+	of_log = fit(X, y + 2, response_transform = "log")
+	add("log_response", of_log, X)
+	res$log_response_y = of_log$y
+	res$log_response_intervals = calc_prediction_intervals(of_log, X)
 	res
 }

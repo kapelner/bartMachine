@@ -30,9 +30,10 @@
 //! | models built on the fits | [`Options::bart_machine_causal`], [`Options::bart_machine_survival`], [`Options::bart_machine_competing_risks`], [`Options::bart_machine_recurrent`], [`Options::bart_machine_hurdle`], [`WrapperModel`], [`Results`] |
 //! | three or more classes | [`Options::bart_machine_multiclass`], [`Options::bart_machine_classes`], [`MulticlassModel`] |
 //! | linear parts, random intercepts, censored and ordinal responses, unequal noise | [`Options::bart_machine_extended`], [`Options::bart_machine_ordinal`], [`ExtendedOptions`], [`ExtendedModel`] |
+//! | the logarithm of the response | [`Options::response_transform`], [`ResponseTransform`] |
 //! | Bayesian causal forests | [`Options::bart_machine_bcf`], [`Options::for_bcf`], [`BcfOptions`], [`BcfModel`] |
 //! | any model file | [`bart_machine_load`], [`from_bytes`], [`Kind`] |
-//! | tuning | [`Options::k_fold_cv`], [`Options::bart_machine_cv`], [`Options::bart_machine_multiclass_cv`], [`CvOptions`], [`Search`] |
+//! | tuning | [`Options::k_fold_cv`], [`Options::bart_machine_cv`], [`Options::bart_machine_multiclass_cv`], [`Options::bart_machine_extended_cv`], [`CvOptions`], [`Search`] |
 //! | tests and selection | [`Options::cov_importance_test`], [`Options::linearity_test`], [`Options::var_selection_by_permute`], [`Options::var_selection_by_permute_cv`] |
 //! | R's messages and warnings | [`Options::verbose`], [`Options::fit_messages`], [`Model::new_data_warning`] |
 //! | what the trees use | [`Model::get_var_props_over_chain`], [`Model::get_var_counts_over_chain`], [`CountType`], [`Model::split_probabilities`] |
@@ -86,7 +87,7 @@ pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, Ordinal
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};
-pub use options::{Options, VarianceEstimate};
+pub use options::{Options, ResponseTransform, VarianceEstimate};
 pub use plot::{ConvergencePlots, Figure};
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};
 pub use table::{IntoNumbers, Response, Table};

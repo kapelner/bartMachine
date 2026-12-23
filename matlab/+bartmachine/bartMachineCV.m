@@ -23,7 +23,7 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %
 %   If y has more than two classes, model is a bartmachine.MulticlassModel, from a grid of 'NumTreesCvs', 'KCvs' and 'AlphaCvs' only; the options of
 %   bartmachine.bartMachineMulticlass may be given too, and CvStats has k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error
-%   and percent_diff.
+%   and percent_diff. With 'ResponseTransform', 'log' it is a bartmachine.ExtendedModel, and the errors are those of log(y), as in R.
 %
 %   Example:
 %       [model, cv] = bartmachine.bartMachineCV(X, y, 'Search', 'bayesopt', 'SearchBudget', 10, 'Seed', 1, 'NumChains', 4);
@@ -43,8 +43,14 @@ else
     options = cvOptions(call);
     messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('cv_messages', engine, options, r));
     if call.Verbose, messages([]); end
-    [id, r] = bartmachine.internal.bartmex('fit_cv', columns, numbers, engine, options);
-    model = bartmachine.BartModel(id, classes);
+    ofLog = isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log');
+    if ofLog
+        [id, r] = bartmachine.internal.bartmex('xfit_cv', columns, numbers, engine, options);
+        model = bartmachine.ExtendedModel(id);
+    else
+        [id, r] = bartmachine.internal.bartmex('fit_cv', columns, numbers, engine, options);
+        model = bartmachine.BartModel(id, classes);
+    end
 end
 if call.Verbose
     messages(r);
@@ -55,7 +61,7 @@ if call.Verbose
         engine.num_trees = r.num_trees(1);
         engine.num_cuts = r.num_cuts(1);
         if isnan(engine.num_cuts), engine.num_cuts = 0; end
-        bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y));
+        bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y) && ~ofLog);
     end
 end
 names = fieldnames(r);

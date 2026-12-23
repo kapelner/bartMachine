@@ -85,5 +85,7 @@ Added since the first draft:
   `heteroskedastic`, or an ordered factor (probit or cumulative cloglog): a `BartExtendedModel` with `extended_predictions` (also `predict`,
   `bart_machine_get_posterior`, the intervals, `class_probabilities`, `predict_class`), `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `tree_model`, `fit_results`, `summary`.
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf(X, treatment, y; ...)` with `default_bcf_options()`: a `BartBcfModel` with `summary_values`,
-  `fit_results`, `bcf_effects`, `summary`. `bart_machine_load` reads these files too (kinds 30 to 35).
+  `fit_results`, `bcf_effects`, `summary`. `bart_machine_load` reads these files too (kinds 30 to 36).
+- `response_transform = :log` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on the
+  scale of y. It is a `BartExtendedModel` (`is_log_response`).
 - `bart_machine_cv` with `verbose = true` also prints what R prints of the model that it builds with the chosen setting.

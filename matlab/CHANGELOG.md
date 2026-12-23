@@ -22,7 +22,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `predictClass`, `getLinearPart`, `getCutpoints`, `bartMachineAftSurvival`, `treeModel`, `summary`, `fitResults`. Changed: `bartmachine.bartMachine` of an ordinal categorical of more
   than two categories makes such a model, as R of an ordered factor, and no longer a `MulticlassModel`.
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bartmachine.bartMachineBcf`: a `bartmachine.BcfModel` with `bcfEffects`, `estimates`, `summary`,
-  `summaryValues`, `fitResults`. `bartmachine.bartMachineLoad` reads these files too (kinds 30 to 35).
+  `summaryValues`, `fitResults`. `bartmachine.bartMachineLoad` reads these files too (kinds 30 to 36).
+- `'ResponseTransform', 'log'` of `bartMachine`, `bartMachineExtended`, `bartMachineCV` and `kFoldCv`, as in R: a model of log(y) for a response above 0 that predicts on the
+  scale of y. It is a `bartmachine.ExtendedModel` (`LogResponse`).
 - `bartmachine.bartMachineCV` with `'Verbose'`, true also prints what R prints of the model that it builds with the chosen setting.
 - `bartmachine.kFoldCv` is now R's `k_fold_cv()`: besides `Points` and `Predictions` the result has `Folds`, R's errors by point (`L1_err`, `L2_err`,
   `rmse`, `PseudoRsq`; or `Classes`, `confusion_matrix`, `misclassification_error`, `brier_score`, `log_loss`), `oos_error` and `Best`, with the

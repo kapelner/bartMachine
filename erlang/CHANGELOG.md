@@ -14,6 +14,8 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- The option `response_transform` (R's): with `log`, `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_cv/3` fit the logarithm of a response above 0 and predict on the
+  scale of the response, and the errors of `k_fold_cv/3` are on that scale. `extended_info/1` has `log_response`, and the kind is `log_response`.
 - Multiclass models: `pd_plot/4,5` (R's `pd_plot()`), `investigate_var_importance/1,2` (`investigate_var_importance()`) and `cov_importance_test/3`
   (`cov_importance_test()`, for a response of more than two classes), with their plots. `check_assumption_error_normality/1` also of a regression of `bart_machine_extended/3`.
 - R's checks of the assumptions about the noise: `check_assumption_homoskedasticity/2,3`, `check_assumption_independence/2` and

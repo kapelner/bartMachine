@@ -50,6 +50,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		class_order = NULL,
 		reference_class = NULL,
 		keep_leaf_y_avg = FALSE,
+		response_transform = "none",
 		...){
   accept_old_names(list(...))
 
@@ -91,6 +92,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(sample_k, null.ok = TRUE)
   assert_flag(sparse)
   assert_flag(keep_leaf_y_avg)
+  assert_choice(response_transform, RESPONSE_TRANSFORMS)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
   assert_choice(multiclass_method, MULTICLASS_METHODS)
@@ -125,6 +127,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (!inherits(X, "data.frame")){
 		stop(paste("The training data X must be a data frame."), call. = FALSE)	
 	}
+	y = transform_response(y, response_transform, censored, y_upper) #from here on, the response as it is modelled
 	#an unordered factor with more than two levels: several forests (bart_package_multiclass.R); an ordered one is an ordinal model
 	if (is.factor(y) && !is.ordered(y) && nlevels(y) > 2){
 		return(build_bart_machine_multiclass(X, y, multiclass_method, class_order, reference_class,
@@ -455,6 +458,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	)
 	if (keep_leaf_y_avg){ #absent when off, as in the models of 2.3.0 before the option
 		bart_machine$keep_leaf_y_avg = TRUE
+	}
+	if (response_transform != "none"){ #absent when off, as in the models made before the option
+		bart_machine$response_transform = response_transform
 	}
 	#if the user used a cov prior vec, pass it back
 	if (!null_cov_prior_vec){

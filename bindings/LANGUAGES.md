@@ -44,7 +44,6 @@ All that R's bartMachine exports but what the next section lists:
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
-- `mcp_serve`: The MCP server is a program that an assistant starts, whatever the language of its user: npx -y bartmachine-mcp and uvx bartmachine-mcp need neither R nor a clone (mcp/README.md). Planned (ROADMAP.md).
 - `bartMachine (print_tree_illustrations)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `k_fold_cv (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
@@ -58,7 +57,9 @@ All that R's bartMachine exports but what the next section lists:
 ## Where the 13 differ
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: differ -->
-Every other function of R's is in all 13 languages.
+| R | not in | why |
+|---|---|---|
+| `mcp_serve` | Julia, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata | The MCP server is a program that an assistant starts, whatever the language of its user: npx -y bartmachine-mcp and uvx bartmachine-mcp need neither R nor a clone (mcp/README.md) |
 <!-- end of differ -->
 
 Also:
@@ -163,6 +164,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel#summary` | `summary(::BartBcfModel)` | `BcfModel::summary` | `summary(bcf)` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) |
+| `mcp_serve` | `bartmachine-mcp (mcp/python)` | – | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.pd_plot` | `MulticlassModel#pd_plot` | `pd_plot(::BartMulticlassModel)` | `MulticlassModel::pd_plot` | `pd_plot(multiclass)` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.investigate_var_importance` | `MulticlassModel#investigate_var_importance` | `investigate_var_importance(::BartMulticlassModel)` | `MulticlassModel::investigate_var_importance` | `investigate_var_importance(multiclass)` |
 | `cov_importance_test (multiclass)` | `cov_importance_test` | `cov_importance_test` | `cov_importance_test` | `Options::cov_importance_test_multiclass` | `cov_importance_test` |
@@ -179,6 +181,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartMachine.get_projection_weights` | `Model#get_projection_weights` | `get_projection_weights` | `Model::get_projection_weights` | `get_projection_weights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extract_raw_node_data` | `Model#extract_raw_node_data` | `extract_raw_node_data` | `Model::extract_raw_node_data` | `extract_raw_node_data` |
 | `calc_prediction_intervals (num_draws_per_row)` | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `Model::calc_prediction_intervals` | `num_draws_per_row` (option) |
+| `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
+| `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
+| `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 
 | R | JavaScript | MATLAB | Java | PHP | Swift |
 |---|---|---|---|---|---|
@@ -250,6 +255,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel::summary` | `BcfModel.summary` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `RunOptions.threads` | `numThreads` (option) | `threads` (option) |
+| `mcp_serve` | `bartmachine-mcp (mcp/javascript)` | – | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.pdPlot` | `MulticlassModel.pdPlot` | `MulticlassModel.pdPlot` | `MulticlassModel::pdPlot` | `MulticlassModel.pdPlot` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.investigateVarImportance` | `MulticlassModel.investigateVarImportance` | `MulticlassModel.investigateVarImportance` | `MulticlassModel::investigateVarImportance` | `MulticlassModel.investigateVarImportance` |
 | `cov_importance_test (multiclass)` | `covImportanceTest` | `bartmachine.covImportanceTest` | `MulticlassModel.covImportanceTest` | `MulticlassModel::covImportanceTest` | `MulticlassModel.covImportanceTest` |
@@ -266,6 +272,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartMachine.getProjectionWeights` | `BartModel.getProjectionWeights` | `BartModel.getProjectionWeights` | `Model::getProjectionWeights` | `BartModel.getProjectionWeights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extractRawNodeData` | `BartModel.extractRawNodeData` | `BartModel.extractRawNodeData` | `Model::extractRawNodeData` | `BartModel.extractRawNodeData` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `NumDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) |
+| `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
+| `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
+| `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 
 | R | C# | Go | Stata |
 |---|---|---|---|
@@ -337,6 +346,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.Summary` | `BCFModel.Summary` | `bart_machine_bcf` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `bart_machine, verbose` |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `bart_machine, threads` |
+| `mcp_serve` | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.PdPlot` | `MulticlassModel.PdPlot` | `pd_plot (multiclass)` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.InvestigateVarImportance` | `MulticlassModel.InvestigateVarImportance` | `investigate_var_importance (multiclass)` |
 | `cov_importance_test (multiclass)` | `MulticlassModel.CovImportanceTest` | `CovImportanceTestMulticlass` | `cov_importance_test (multiclass)` |
@@ -353,6 +363,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartModel.GetProjectionWeights` | `Model.GetProjectionWeights` | `get_projection_weights using` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartModel.ExtractRawNodeData` | `Model.ExtractRawNodeData` | `extract_raw_node_data using` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `Model.CalcPredictionIntervals` | `predict, num_draws_per_row` |
+| `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
+| `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
+| `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
 <!-- end of names -->
 
 ## For agents without a language

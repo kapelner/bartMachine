@@ -120,6 +120,9 @@ void set_options(bart::FitOptions& o, const Napi::Value& v) {
   if (given.Has("s_sq_y")) {
     set_s_sq_y(o, given.Get("s_sq_y").ToString().Utf8Value());
   }
+  if (given.Has("response_transform")) {
+    set_response_transform(o, given.Get("response_transform").ToString().Utf8Value());
+  }
   if (given.Has("sig_sq_est")) {
     set_sig_sq_est(o, given.Get("sig_sq_est").As<Napi::Number>().DoubleValue());
   }
@@ -149,6 +152,7 @@ Napi::Value default_options(const Napi::CallbackInfo& info) {
   out.Set("mh_prob_steps", array_of(info.Env(), o.step_weights));
   out.Set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.Set("s_sq_y", "mse");
+  out.Set("response_transform", "none");
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     out.Set(name, info.Env().Null());
   }
@@ -1151,6 +1155,7 @@ class Extended : public Napi::ObjectWrap<Extended> {
     out.Set("ordinal", m.ordinal());
     out.Set("censored", m.censored());
     out.Set("heteroskedastic", m.heteroskedastic());
+    out.Set("log_response", m.log_response());
     out.Set("num_samples", m.num_samples());
     out.Set("labels", array_of(env, m.labels()));
     out.Set("linear_covariates", array_of(env, m.linear_covariates()));
@@ -1381,6 +1386,23 @@ Napi::Value fit_cv(const Napi::CallbackInfo& info) {
           *said = bart::cv_win_message(p->options, cv, (*out)->stats) + bart::fit_messages(p->data.table, (*out)->options, target, whole);
         },
         [=](Napi::Env env) { return chosen_model(env, Model::make(env, std::move((*out)->model)), (*out)->stats, *said); });
+  });
+}
+
+// (as fit_cv, without the last two): the same for a model of log(y)
+Napi::Value fit_extended_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<Problem>(info);
+    const bart::CvOptions cv = cv_options_of(info[6]);
+    const auto out = std::make_shared<std::optional<bart::ExtendedCvModel>>();
+    const auto said = std::make_shared<std::string>();
+    return Job::start(
+        info.Env(), info[5],
+        [=](const bart::ShareDone& report) {
+          *out = bart::fit_extended_cv(p->data.table, p->y.data(), p->options, cv, p->num_threads, report);
+          *said = bart::cv_win_message(p->options, cv, (*out)->stats) + bart::fit_messages(p->data.table, (*out)->options, "1", false);
+        },
+        [=](Napi::Env env) { return chosen_model(env, Extended::make(env, std::move((*out)->model)), (*out)->stats, *said); });
   });
 }
 
@@ -2062,6 +2084,7 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("replicates", Napi::Function::New(env, replicates));
   exports.Set("k_fold_cv", Napi::Function::New(env, k_fold_cv));
   exports.Set("fit_cv", Napi::Function::New(env, fit_cv));
+  exports.Set("fit_extended_cv", Napi::Function::New(env, fit_extended_cv));
   exports.Set("cv_try_messages", Napi::Function::New(env, cv_try_messages));
   exports.Set("fit_messages", Napi::Function::New(env, fit_messages));
   exports.Set("permutations_warning", Napi::Function::New(env, permutations_warning));

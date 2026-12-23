@@ -59,6 +59,9 @@ final class Options
     /** Whether the kept trees also hold the average response of the training rows in every leaf, for y_avg and the posterior moments of
      * Model::extractRawNodeData(). It changes no draw, and the model file never holds them. */
     public readonly bool $keepLeafYAvg;
+    /** ResponseTransform::Log: a regression of log(y), y > 0, whose predictions, intervals and errors of Bart::kFoldCv() are on the scale of y. For
+     * Bart::bartMachineExtended(), Bart::bartMachineExtendedCV() and Bart::kFoldCv(); everything else refuses it: give it log(y) as the response. */
+    public readonly ResponseTransform $responseTransform;
     /** From what the rough estimate of the error variance is computed. Regression only. */
     public readonly VarianceEstimate $varianceEstimate;
     /** The rough estimate of the error variance, on the scale of the response squared; null: it is computed. Regression only. */
@@ -96,6 +99,7 @@ final class Options
         ?array $covPriorVec = null,
         ?array $interactionConstraints = null,
         ?bool $keepLeafYAvg = null,
+        ?ResponseTransform $responseTransform = null,
     ) {
         $d = self::defaults();
         $this->numTrees = $numTrees ?? $d->num_trees;
@@ -127,6 +131,7 @@ final class Options
         $this->covPriorVec = $covPriorVec;
         $this->interactionConstraints = $interactionConstraints === null ? null : array_values(array_map(array_values(...), $interactionConstraints));
         $this->keepLeafYAvg = $keepLeafYAvg ?? $d->keep_leaf_y_avg !== 0;
+        $this->responseTransform = $responseTransform ?? ResponseTransform::from($d->response_transform);
     }
 
     /**
@@ -159,7 +164,8 @@ final class Options
             changeAnyNode: $o->change_any_node !== 0, sampleK: $o->sample_k < 0 ? null : $o->sample_k !== 0, sparse: $o->sparse !== 0,
             numWarmStart: $o->num_warm_start, factorOrders: $o->factor_orders, useMissingData: $o->use_missing_data !== 0,
             missingIndicators: $o->missing_indicators !== 0, varianceEstimate: VarianceEstimate::from($o->s_sq_y),
-            sigSqEst: is_nan($o->sig_sq_est) ? null : $o->sig_sq_est, keepLeafYAvg: $o->keep_leaf_y_avg !== 0);
+            sigSqEst: is_nan($o->sig_sq_est) ? null : $o->sig_sq_est, keepLeafYAvg: $o->keep_leaf_y_avg !== 0,
+            responseTransform: ResponseTransform::from($o->response_transform));
     }
 
     /**
@@ -221,6 +227,7 @@ final class Options
         $o->use_missing_data = (int) $this->useMissingData;
         $o->missing_indicators = (int) $this->missingIndicators;
         $o->keep_leaf_y_avg = (int) $this->keepLeafYAvg;
+        $o->response_transform = $this->responseTransform->value;
         $o->s_sq_y = $this->varianceEstimate->value;
         $o->sig_sq_est = $this->sigSqEst ?? NAN;
         $names = $data->names();

@@ -78,6 +78,9 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		use_missing_data = isTRUE(object$use_missing_data),
 		k = if (is.null(k_draws)) NULL else unlist(bart_summarize_rows_cpp(matrix(as.numeric(k_draws), nrow = 1), 0.95)[c("mean", "lower", "upper")]), #the engine's mean and 95% interval
 		rhat = if (is.null(convergence)) NULL else convergence$rhat, rhat_of = if (is.null(convergence)) NULL else convergence$name)
+	if (models_log_response(object)){
+		result$response_transform = object$response_transform
+	}
 	if (object$pred_type == "regression"){
 		result$sig_sq_est = if (is.numeric(object$sig_sq_est)) object$sig_sq_est else NULL
 		result$sigsq_mean = sigsq_est(object)
@@ -99,6 +102,9 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 
 	if (verbose){
 		cat(paste("bartMachine v", packageVersion("bartMachine"), paste0(" for ", object$pred_type), "\n\n", sep = ""))
+		if (models_log_response(object)){
+			cat("Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n")
+		}
 		if (object$use_missing_data){
 			cat("Missing data feature ON\n")
 		}

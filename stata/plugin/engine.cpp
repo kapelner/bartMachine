@@ -94,6 +94,11 @@ EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& 
         throw Fail(198, "bartmachine: s_sq_y must be \"mse\" or \"var\"");
       }
       o.s_sq_y = value.text() == "var" ? BART_VARIANCE : BART_OLS;
+    } else if (name == "response_transform") {
+      if (value.text() != "none" && value.text() != "log") {
+        throw Fail(198, "bartmachine: response_transform must be \"none\" or \"log\"");
+      }
+      o.response_transform = value.text() == "log" ? BART_TRANSFORM_LOG : BART_TRANSFORM_NONE;
     } else if (name == "mh_prob_steps") {
       const std::vector<double> steps = value.numbers();
       if (steps.size() != 3) {

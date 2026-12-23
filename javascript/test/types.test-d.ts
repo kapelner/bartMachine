@@ -121,6 +121,11 @@ async function extended(): Promise<void> {
   const sd: Float64Array | Matrix = (await model.predict(x, { keepDraws: true, confLevel: 0.9, verbose: true })).sd_mean;
   const noise: Matrix = await model.bartMachineGetSdPosterior(x);
   const survival = await model.bartMachineAftSurvival(x, [1, 2], { logScale: false, rmstHorizon: 2 });
+  const logged = await bart.bartMachine(x, [1, 2, 3], { responseTransform: "log", seed: 1 });
+  const isLog: boolean = logged.logResponse && (await bart.bartMachineCV(x, [1, 2, 3], { responseTransform: "log" })).model.logResponse;
+  void isLog;
+  // @ts-expect-error there is no such transform
+  await bart.kFoldCv(x, [1, 2, 3], {}, { responseTransform: "sqrt" });
   const ordinal = await bart.bartMachineOrdinal(x, ["lo", "mid", "hi"], ["lo", "mid", "hi"], { ordinalLink: "cloglog", numTrees: 10 });
   const cut: number = ordinal.getCutpoints().get(0, 0);
   const shares: Record<string, number> = model.trees().getVarPropsOverChain();

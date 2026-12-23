@@ -31,6 +31,9 @@ Added since the first draft:
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `num_variance_trees`, `ordinal_link`) give an `ExtendedModel` with `predict`,
   `predict_class`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival` (R's `bart_machine_aft_survival()`), `trees` (the trees as a `Model`), `fit_results`,
   `summary` (R's text), saving and loading.
+- The option `response_transform` (R's): `ResponseTransform::Log` makes `Options::bart_machine_extended` fit the logarithm of a response above 0 and predict on the scale
+  of the response; `Options::k_fold_cv` takes it too, and `Options::bart_machine_extended_cv` is `bart_machine_cv` for it. `ExtendedModel::is_log_response`
+  and `Kind::LogResponse`.
 - Bayesian causal forests (R's `bart_machine_bcf()`): `Options::bart_machine_bcf` with `BcfOptions` and given or estimated propensity scores, `Options::for_bcf` (the
   defaults of mu, which are not those of `Options::new`), and `BcfModel` with `summary_values`, `fit_results`, `bcf_effects`, `summary` (R's text).
 - `bart_machine_load` and `from_bytes` also read the files of these models: `AnyModel::Extended`, `AnyModel::Bcf` and six more of `Kind`.

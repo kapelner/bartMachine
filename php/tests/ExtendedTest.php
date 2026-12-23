@@ -8,6 +8,7 @@ use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\BcfModel;
 use Kapelner\BartMachine\BcfOptions;
 use Kapelner\BartMachine\ClosedModelException;
+use Kapelner\BartMachine\CvOptions;
 use Kapelner\BartMachine\DataTable;
 use Kapelner\BartMachine\ExtendedModel;
 use Kapelner\BartMachine\ExtendedOptions;
@@ -16,6 +17,7 @@ use Kapelner\BartMachine\Model;
 use Kapelner\BartMachine\ModelKind;
 use Kapelner\BartMachine\Options;
 use Kapelner\BartMachine\Response;
+use Kapelner\BartMachine\ResponseTransform;
 use Kapelner\BartMachine\WrapperModel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -78,8 +80,8 @@ final class ExtendedTest extends TestCase
 
     public static function fit(string $name, int $numThreads, ?callable $progress = null, bool $verbose = false): ExtendedModel
     {
-        $of = static fn (Response|array $response, ExtendedOptions $e): ExtendedModel =>
-            Bart::bartMachineExtended(self::everyRow(), $response, self::$options, $e, $numThreads, $progress, verbose: $verbose);
+        $of = static fn (Response|array $response, ExtendedOptions $e, ?ResponseTransform $transform = null): ExtendedModel =>
+            Bart::bartMachineExtended(self::everyRow(), $response, self::$options->with(responseTransform: $transform), $e, $numThreads, $progress, verbose: $verbose);
         $levels = array_map(static fn (float $v): string => $v <= 0.8 ? 'low' : ($v <= 1.6 ? 'mid' : 'high'), self::$y);
         $ordinal = static fn (ExtendedOptions $e): ExtendedModel =>
             Bart::bartMachineOrdinal(self::everyRow(), $levels, self::LABELS, self::$options, $e, $numThreads, $progress, verbose: $verbose);
@@ -92,6 +94,9 @@ final class ExtendedTest extends TestCase
             'ordinal' => $ordinal(new ExtendedOptions(linearCovariates: ['x2'])),
             'ordinal_cloglog' => $ordinal(new ExtendedOptions(ordinalLink: 'cloglog')),
             'heteroskedastic' => $of(self::$y, new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5)),
+            'of_log' => $of(self::numbers('time'), new ExtendedOptions(), ResponseTransform::Log),
+            'of_log_mixed' => $of(self::numbers('time'), new ExtendedOptions(linearCovariates: ['x2'], randomIntercepts: 'g', heteroskedastic: true, numVarianceTrees: 5),
+                ResponseTransform::Log),
         };
     }
 
@@ -105,7 +110,7 @@ final class ExtendedTest extends TestCase
     {
         return [['mixed', ModelKind::RandomIntercepts], ['mixed_class', ModelKind::RandomIntercepts], ['censored', ModelKind::Censored],
             ['interval', ModelKind::LinearPart], ['ordinal', ModelKind::Ordinal], ['ordinal_cloglog', ModelKind::Ordinal],
-            ['heteroskedastic', ModelKind::Heteroskedastic]];
+            ['heteroskedastic', ModelKind::Heteroskedastic], ['of_log', ModelKind::LogResponse], ['of_log_mixed', ModelKind::LogResponse]];
     }
 
     #[DataProvider('models')]
@@ -120,7 +125,8 @@ final class ExtendedTest extends TestCase
         self::assertTrue(self::fit($name, 1, $progress)->toBytes() === $file);
         self::assertNotEmpty($shares);
         self::assertTrue(min($shares) >= 0 && max($shares) <= 1);
-        $mixed = str_starts_with($name, 'mixed');
+        $mixed = str_contains($name, 'mixed');
+        $ofLog = $kind === ModelKind::LogResponse;
         $at = self::table([0, 1, 2, 3, 4, 5, 6, 7, 8, 0], $mixed ? 'd' : null);
         $fitted = self::fit($name, 2);
         $loaded = Bart::fromBytes($file);
@@ -128,7 +134,8 @@ final class ExtendedTest extends TestCase
         foreach (['fit' => $fitted, 'loaded' => $loaded] as $state => $m) {
             self::assertTrue($m->toBytes() === $file);
             self::assertSame([$kind, 100, $name === 'mixed_class'], [$m->kind, $m->numDraws, $m->isClassification]);
-            self::assertSame([$name === 'censored' || $name === 'interval', $name === 'heteroskedastic'], [$m->isCensored, $m->isHeteroskedastic]);
+            self::assertSame([$name === 'censored' || $name === 'interval', $name === 'heteroskedastic' || $name === 'of_log_mixed', $ofLog],
+                [$m->isCensored, $m->isHeteroskedastic, $m->isLogResponse]);
             self::assertSame($kind === ModelKind::Ordinal ? self::LABELS : ($m->isClassification ? ['1', '0'] : []), $m->labels);
             self::assertSame($mixed ? 'g' : null, $m->randomIntercepts);
             self::assertSame($mixed ? ['a', 'b', 'c'] : [], $m->groups);
@@ -182,12 +189,56 @@ final class ExtendedTest extends TestCase
             self::assertGreaterThan(0, array_sum(array_map(array_sum(...), $trees->getVarCountsOverChain())));
         }
         foreach (array_map(null, $fitted->fitResults()['in_sample_mean'], $fitted->predict(self::everyRow())['mean']) as [$a, $b]) {
-            self::assertEqualsWithDelta($a, $b, 1e-11);
+            if ($ofLog) { // that of the fit is on the scale of log(y), and the mean of y is above exp() of it
+                self::assertGreaterThan(exp($a), $b);
+            } else {
+                self::assertEqualsWithDelta($a, $b, 1e-11);
+            }
         }
         self::assertSame([], $loaded->fitResults()->names());
         self::assertStringContainsString('    extra', StudiesTest::printed(static fn () => $fitted->predict(self::extra(), verbose: true))[1][0]);
         self::assertSame(['', []], StudiesTest::printed(static fn () => $fitted->predict(self::extra())));
         self::assertSame(['', []], StudiesTest::printed(static fn () => $fitted->predict(self::everyRow(), verbose: true)));
+    }
+
+    public function testTheCrossValidationOfALogResponseIsRs(): void
+    {
+        $want = NodesTest::numbersOf(self::$folder . '/of_log_cv.txt');
+        $time = self::numbers('time');
+        $folds = array_map(static fn (int $i): int => $i % 3, array_keys($time));
+        self::assertSame(ResponseTransform::None, self::$options->responseTransform);
+        $options = self::$options->with(responseTransform: ResponseTransform::Log);
+        foreach ([1, 3] as $threads) {
+            $cv = Bart::kFoldCv(self::everyRow(), $time, $options, [], numThreads: $threads, foldsVec: $folds);
+            NodesTest::same($want, 'cv.y_hat', StudiesTest::flat($cv->predictions));
+            foreach (['L1_err' => $cv->l1Err, 'L2_err' => $cv->l2Err, 'rmse' => $cv->rmse, 'PseudoRsq' => $cv->pseudoRsq] as $name => $values) {
+                NodesTest::same($want, "cv.$name", $values);
+            }
+        }
+        $grid = new CvOptions(numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], foldsVec: $folds);
+        $tuned = Bart::bartMachineExtendedCV(self::everyRow(), $time, $options, $grid, 2);
+        NodesTest::same($want, 'tuned.stats', array_merge(...array_map($tuned->cvStats->values(...), ['k', 'nu', 'q', 'num_trees', 'oos_error', 'alpha'])));
+        self::assertInstanceOf(ExtendedModel::class, $tuned->model);
+        self::assertTrue($tuned->model->isLogResponse);
+        self::assertSame($folds, $tuned->folds);
+        NodesTest::same($want, 'tuned.mean', $tuned->model->predict(self::table(range(0, 8)))->values('mean'));
+    }
+
+    public function testWhatALogResponseCannotDo(): void
+    {
+        $options = self::$options->with(responseTransform: ResponseTransform::Log);
+        $time = self::numbers('time');
+        $fit = static fn (Response|array $y, ExtendedOptions $e = new ExtendedOptions()) => static fn () => Bart::bartMachineExtended(self::everyRow(), $y, $options, $e);
+        StudiesTest::refused('needs y > 0', $fit([0.0, ...array_slice($time, 1)]));
+        StudiesTest::refused('for regression', $fit(Response::classes(self::$columns['event'])));
+        StudiesTest::refused('does not support censored', $fit($time, new ExtendedOptions(censored: self::censored())));
+        StudiesTest::refused('bart_machine_extended', static fn () => Bart::bartMachine(self::everyRow(), $time, $options));
+        StudiesTest::refused('bart_machine_extended', static fn () => Bart::bartMachineCV(self::everyRow(), $time, $options));
+        StudiesTest::refused('response_transform', static fn () => Bart::bartMachineExtendedCV(self::everyRow(), $time, self::$options));
+        $whole = array_map(static fn (float $v): int => (int) ceil($v), $time);
+        [$printed] = StudiesTest::printed(static fn () => Bart::bartMachineExtended(self::everyRow(), $whole, $options, new ExtendedOptions(), verbose: true));
+        self::assertStringContainsString('Now building bartMachine for regression', $printed);
+        self::assertStringNotContainsString('integer', $printed);
     }
 
     #[DataProvider('forests')]

@@ -17,6 +17,55 @@
       <name>MIT License</name>
       <url>https://opensource.org/license/mit</url>
       <distribution>repo</distribution>
+      <comments>bartMachine. The licenses below are of the code of others in the native libraries, whose texts are in META-INF/LICENSES: all of them apply, each to its part</comments>
+    </license>
+    <license>
+      <name>Mozilla Public License 2.0</name>
+      <url>https://www.mozilla.org/MPL/2.0/</url>
+      <distribution>repo</distribution>
+      <comments>Eigen, in the native libraries</comments>
+    </license>
+    <license>
+      <name>BSD 3-Clause License</name>
+      <url>https://opensource.org/license/bsd-3-clause</url>
+      <distribution>repo</distribution>
+      <comments>Parts of Eigen, and winpthreads in the library for Windows</comments>
+    </license>
+    <license>
+      <name>Apache License 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+      <distribution>repo</distribution>
+      <comments>A part of Eigen</comments>
+    </license>
+    <license>
+      <name>Boost Software License 1.0</name>
+      <url>https://www.boost.org/LICENSE_1_0.txt</url>
+      <distribution>repo</distribution>
+      <comments>Boost, in the native libraries</comments>
+    </license>
+    <license>
+      <name>CC0 1.0 Universal</name>
+      <url>https://creativecommons.org/publicdomain/zero/1.0/</url>
+      <distribution>repo</distribution>
+      <comments>xoshiro.h, in the native libraries</comments>
+    </license>
+    <license>
+      <name>Bitstream Vera Font License</name>
+      <url>https://dejavu-fonts.github.io/License.html</url>
+      <distribution>repo</distribution>
+      <comments>DejaVu Sans, the font of the plots</comments>
+    </license>
+    <license>
+      <name>GNU General Public License v3.0 or later with GCC Runtime Library Exception 3.1</name>
+      <url>https://www.gnu.org/licenses/gcc-exception-3.1.html</url>
+      <distribution>repo</distribution>
+      <comments>Parts of the runtime libraries of GCC, compiled into the native libraries; the exception allows any terms for the result</comments>
+    </license>
+    <license>
+      <name>Licenses of the MinGW-w64 runtime</name>
+      <url>https://github.com/mingw-w64/mingw-w64/blob/master/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt</url>
+      <distribution>repo</distribution>
+      <comments>The MinGW-w64 runtime, in the library for Windows</comments>
     </license>
   </licenses>
   <developers>

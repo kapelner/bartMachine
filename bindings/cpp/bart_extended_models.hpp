@@ -11,11 +11,12 @@
 
 // The models of bartMachine 2.3.0 whose sampler does more than the trees, for the bindings: a linear part and random intercepts, censored and ordinal
 // responses, heteroskedastic noise (R's bartMachine() with linear_covariates, random_intercepts, censored / y_upper, an ordered factor, heteroskedastic),
-// and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (bartMachine/src/bart_augment.h). Saved as kinds 30 to 35 of
+// and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (bartMachine/src/bart_augment.h). Saved as kinds 30 to 36 of
 // version 3 of the model file, the same bytes as R's bart_machine_save(). Errors, threads, progress and interrupts as in bart.hpp.
 namespace bart {
 
-constexpr int KIND_LINEAR_PART = 30, KIND_RANDOM_INTERCEPTS = 31, KIND_ORDINAL = 32, KIND_HETEROSKEDASTIC = 33, KIND_BCF = 34, KIND_CENSORED = 35;
+constexpr int KIND_LINEAR_PART = 30, KIND_RANDOM_INTERCEPTS = 31, KIND_ORDINAL = 32, KIND_HETEROSKEDASTIC = 33, KIND_BCF = 34, KIND_CENSORED = 35,
+              KIND_LOG_RESPONSE = 36;
 
 // The parts can be combined, but only one of a second forest (heteroskedastic) and an ordinal or classification response is possible.
 struct ExtendedFitOptions : FitOptions {
@@ -32,7 +33,7 @@ struct ExtendedFitOptions : FitOptions {
 
 class ExtendedModel {
  public:
-  // Regression, or classification if options.classification (y is 1 or 0). At least one of the parts must be used.
+  // Regression, or classification if options.classification (y is 1 or 0). At least one of the parts, or options.log_response, must be used.
   static ExtendedModel fit(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads, const ShareDone& progress = nullptr);
   // An ordinal response of at least 3 levels: level holds 0, ..., options.labels.size() - 1 per row, and every level occurs
   static ExtendedModel fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads,
@@ -41,11 +42,14 @@ class ExtendedModel {
   std::vector<unsigned char> serialize() const;
   static ExtendedModel deserialize(const unsigned char* bytes, std::size_t size);
 
-  int kind() const;  // KIND_...: the most specific part, in the order ordinal, heteroskedastic, random intercepts, linear part, censored
+  int kind() const;  // KIND_...: the most specific part, in the order log_response, ordinal, heteroskedastic, random intercepts, linear part, censored
   bool classification() const;
   bool ordinal() const;
   bool censored() const;
   bool heteroskedastic() const;
+  // A model of log(y): predict() gives E(y | x) and the interval of a new y on the scale of y. All else is on the logarithmic scale: sd_mean and sd_draws, the
+  // linear part, trees() with its sigma^2 and residuals, the summary and fit_results()
+  bool log_response() const;
   int num_samples() const;
   const std::vector<std::string>& labels() const;             // of an ordinal or classification model; else empty
   const std::vector<std::string>& linear_covariates() const;
@@ -82,12 +86,25 @@ class ExtendedModel {
   // In the program that built the model (else empty): in_sample_mean (n) and, ordinal, class_probs (n x K), class (n), misclassification_error
   const Results& fit_results() const;
 
+  friend struct ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,
+                                                const ShareDone& progress);
+
   struct Data;
 
  private:
   explicit ExtendedModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
   std::shared_ptr<const Data> data_;
 };
+
+// fit_cv() (R's bartMachineCV()) of a model of log(y), options.log_response; the other parts of an extended model are not cross-validated, as in R. The
+// errors in stats are on the logarithmic scale
+struct ExtendedCvModel {
+  ExtendedModel model;
+  FitOptions options;
+  Results stats;
+};
+ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,
+                                const ShareDone& progress = nullptr);
 
 // Bayesian causal forests: y = mu(x, propensity) + b(x) treatment + noise. The defaults of FitOptions (of mu) are R's of bart_machine_bcf().
 struct BcfFitOptions : FitOptions {

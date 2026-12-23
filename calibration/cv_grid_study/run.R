@@ -51,6 +51,7 @@ make_data <- function(p, rep) {
     return(list(x = x, y = f + noise * rnorm(length(f)), truth = f, train = train))
   }
   header <- p$type == "regression"
+  source(file.path("datasets", "download_data.R"), local = TRUE); ensure_datasets(p$file)
   d <- read.csv(file.path("datasets", paste0(p$file, ".csv")), header = header, stringsAsFactors = TRUE)
   response <- if ("y" %in% names(d)) "y" else names(d)[ncol(d)]
   d <- d[!is.na(d[[response]]), ]

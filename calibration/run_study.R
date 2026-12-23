@@ -436,7 +436,9 @@ run_sbc <- function() {
 }
 
 # ---- real benchmark datasets ------------------------------------------------------------------------------
+source(file.path(datasets_dir, "download_data.R"))  # ensure_datasets(): some data sets are downloaded when they are needed
 read_regression <- function(name) {
+  ensure_datasets(name, datasets_dir)
   d <- read.csv(file.path(datasets_dir, paste0(name, ".csv")), check.names = TRUE)
   d <- d[complete.cases(d), ]
   # levels from the whole dataset, so a rare level missing from a training fold doesn't break lm / randomForest

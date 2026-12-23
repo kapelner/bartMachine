@@ -106,7 +106,7 @@ artifact `bartmachine` is free there. The namespace itself is yours by your GitH
 |---|---|
 | `groupId`, `artifactId`, a version that is not `-SNAPSHOT` | top of the POM |
 | `name`, `description`, `url` | present |
-| `licenses` | MIT |
+| `licenses` | MIT, and those of the code of others in the native libraries (`bindings/LICENSES`) |
 | `developers` | Adam Kapelner |
 | `scm` (`connection`, `developerConnection`, `url`) | present; fix the branch in `url` if the default branch is not `master` |
 | `-sources.jar` and `-javadoc.jar` | `maven-source-plugin`, `maven-javadoc-plugin` (always on) |

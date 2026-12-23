@@ -3,6 +3,9 @@
 The package is native since 2026-12-22: a plugin with the engine, no Python. Everything below is about that version. (Before, the commands ran on the
 Python package through Stata's Python integration; the same tests, with the same reference numbers, passed then.)
 
+**Models of the logarithm of the response (2026-12-23).** `stata/tests` with the plugin of branch `log-response`, against the stand-in for Stata and in StataNow 19.5: `extended` has the
+files, numbers and texts of `of_log` and `of_log_mixed`. The cross-validation of `of_log_cv.txt` (`k_fold_cv` and `bart_machine_cv`), the check of the residuals and the refusals ran against the stand-in only.
+
 ## Run in real Stata
 
 StataNow 19.5 MP (single-user 4-core licence) on Linux (WSL2, kernel 6.6), in batch mode, with the engine of the 2.3.0 tree.

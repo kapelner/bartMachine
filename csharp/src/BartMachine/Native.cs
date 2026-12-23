@@ -28,7 +28,7 @@ internal static unsafe partial class Native
         public int NumInteractionGroups;
         public int* InteractionGroupStarts;
         public int* InteractionColumns;
-        public int KeepLeafYAvg;
+        public int KeepLeafYAvg, ResponseTransform;
     }
 
     /// <summary>bart_grid</summary>
@@ -339,6 +339,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial void bart_extended_options_default(ExtendedOptions* options, nuint size);
     [LibraryImport(Library)] internal static partial int bart_fit_extended(TableHandle data, double* y, byte** labels, Options* options, ExtendedOptions* extendedOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_ordinal(TableHandle data, int* level, byte** labels, int numLabels, Options* options, ExtendedOptions* extendedOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_fit_extended_cv(TableHandle data, double* y, Options* options, CvOptions* cvOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model, nint* stats);
     [LibraryImport(Library)] internal static partial void bart_extended_free(nint model);
     [LibraryImport(Library)] internal static partial int bart_extended_serialize(ExtendedHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_extended_deserialize(byte* buffer, nuint size, nint* model);
@@ -346,6 +347,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_extended_is_classification(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_is_censored(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_is_heteroskedastic(ExtendedHandle model);
+    [LibraryImport(Library)] internal static partial int bart_extended_is_log_response(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_num_samples(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_num_labels(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_num_linear_covariates(ExtendedHandle model);

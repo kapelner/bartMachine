@@ -76,6 +76,21 @@ jobs:
             any::bartCause, any::grf, any::generics, any::mvtnorm, any::mlbench, any::posterior
           dependencies: '"hard"'
 
+      # the data sets that the repository does not hold: datasets/download_data.R. All six at once, so that every job can share the cache
+      - uses: actions/cache@v5
+        with:
+          path: |
+            datasets/r_ankara.csv
+            datasets/r_baseballsalary.csv
+            datasets/r_boston.csv
+            datasets/r_compactiv.csv
+            datasets/r_ozone.csv
+            datasets/r_pole.csv
+          key: datasets-${{ hashFiles('datasets/download_data.R') }}
+
+      - name: Download the data sets
+        run: Rscript datasets/download_data.R
+
       - name: Run ${{ matrix.component }}
         run: |
           Rscript calibration/run_study.R \

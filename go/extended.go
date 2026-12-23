@@ -24,6 +24,8 @@ const (
 	KindHeteroskedastic  Kind = C.BART_KIND_HETEROSKEDASTIC
 	KindBCF              Kind = C.BART_KIND_BCF
 	KindCensored         Kind = C.BART_KIND_CENSORED
+	// KindLogResponse is a model of log(y) (Options.ResponseTransform), with any of the parts or none.
+	KindLogResponse Kind = C.BART_KIND_LOG_RESPONSE
 )
 
 // An OrdinalLink is the link of an ordinal response.
@@ -122,7 +124,8 @@ func (s *session) sayExtended(table *C.bart_table, options *C.bart_options, c *C
 	})
 }
 
-// BartMachineExtended builds a regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of e. The
+// BartMachineExtended builds a regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of e, or with
+// LogTransform as Options.ResponseTransform, which combines with all of them but censoring. The
 // weights and interaction constraints of opts are on all columns of x, and the constraints must not name one that the trees do not split on. Contexts and
 // Options.Progress work as for BartMachine, and so does Options.Verbose.
 func BartMachineExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions) (*ExtendedModel, error) {
@@ -309,7 +312,7 @@ func (m *ExtendedModel) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// Kind returns the first that applies of KindOrdinal, KindHeteroskedastic, KindRandomIntercepts, KindLinearPart and KindCensored, or 0 if the model is closed.
+// Kind returns the first that applies of KindLogResponse, KindOrdinal, KindHeteroskedastic, KindRandomIntercepts, KindLinearPart and KindCensored, or 0 if the model is closed.
 func (m *ExtendedModel) Kind() Kind {
 	return Kind(m.number(func() C.int32_t { return C.bart_extended_kind(m.model) }))
 }
@@ -327,6 +330,12 @@ func (m *ExtendedModel) IsCensored() bool {
 // IsHeteroskedastic reports whether the noise has a forest of its own.
 func (m *ExtendedModel) IsHeteroskedastic() bool {
 	return m.number(func() C.int32_t { return C.bart_extended_is_heteroskedastic(m.model) }) != 0
+}
+
+// IsLogResponse reports whether it is a model of log(y) (LogTransform). The mean, its credible interval and draws, and the prediction interval of Predict are
+// then on the scale of y; the standard deviation of the noise, the linear part, Trees, the summary, FitResults and the check of normality are on that of log(y).
+func (m *ExtendedModel) IsLogResponse() bool {
+	return m.number(func() C.int32_t { return C.bart_extended_is_log_response(m.model) }) != 0
 }
 
 // NumSamples returns the number of posterior draws.

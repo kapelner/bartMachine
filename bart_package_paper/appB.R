@@ -9,6 +9,11 @@ set_bart_machine_num_cores(4)
 
 #load up data
 data(benchmark_datasets)
+#six of the nine are no longer in the package since 2.3.0: run this in the repository's root folder, whose datasets/ has the script that downloads them
+if (!exists("pole")){
+	source("datasets/benchmark_datasets_removed.R")
+	list2env(benchmark_datasets_removed(), globalenv())
+}
 datalist_names = c("boston", "triazine", "ozone", "baseball", "wine.red", "ankara", "wine.white", "pole", "compactiv")
 ##need to reorder boston because all others have response last
 boston = boston[, c(2 : 14, 1)]
