@@ -268,10 +268,11 @@ def test_graphs_of_a_regression(regression):
     assert "80% Credible Interval" in result.commands[0]
 
     # the graphs of results need the result
-    for kind, command in (("importance", "investigate_var_importance"), ("interactions", "interaction_investigator"),
-                          ("rmse", "rmse_by_num_trees"), ("permtest", "cov_importance_test"), ("select", "var_selection_by_permute")):
+    for kind in ("investigate_var_importance", "interaction_investigator", "rmse_by_num_trees", "cov_importance_test", "var_selection_by_permute"):
         result = stata.draw(kind)
-        assert result.rc == 198 and f"run {command}" in result.error
+        assert result.rc == 198 and f"run {kind}" in result.error
+    for old in ("sigsq", "importance", "interactions", "rmse", "permtest", "select"):  # the kinds have the names of R's functions
+        assert "there is no graph" in stata.draw(old).error
 
     result = stata.draw_pd("a", f"threads({THREADS})")
     check(result.data, result.commands, 1)
