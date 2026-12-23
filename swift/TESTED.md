@@ -8,6 +8,13 @@ Last run: 2026-12-23 (the versions below are those of the runs of 2026-12-19; th
 | Swift | 6.1.3 (`swift-6.1.3-RELEASE`, x86_64-pc-linux-gnu); the package says tools version 5.9 and compiles in the Swift 5 language mode |
 | Tests | XCTest of that toolchain |
 
+## Many ordinal models, 2026-12-23
+
+`scripts/dev/run test-lang swift` (a copy of the tree of branch `ordinal-parity`, Swift 6.1.3): **ok**, 73 tests, and the program of
+`skills/bartmachine/references/recipes_swift.md` ran to its end. New: `Tests/BartMachineTests/OrdinalTests.swift` compares cross-validation, the grid and the three searches, the covariate test,
+partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without additions, with a linear covariate
+and random intercepts, and with the cloglog link; every number with `==`. Also refusals.
+
 ## Run, and passed
 
 **R's names (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day

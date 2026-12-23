@@ -1,5 +1,12 @@
 # What was run
 
+## Many ordinal models, 2026-12-23
+
+`scripts/dev/run test-lang erlang` (a copy of the tree of branch `ordinal-parity`, Erlang/OTP 27, rebar3, g++ 15 with OpenMP): **ok**, all 97 tests, and the program of
+`skills/bartmachine/references/recipes_erlang.md` ran to its end. New: `test/bartmachine_ordinal_tests.erl` compares cross-validation, the grid and the three searches, the covariate test,
+partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without additions, with a linear covariate
+and random intercepts, and with the cloglog link; every number with `==`. Also refusals.
+
 ## R's names, 2026-12-23
 
 After the functions and options took R's names, `scripts/dev/run test-lang erlang` (a copy of the tree of branch `lang-parity` at 34c6529 with uncommitted changes,

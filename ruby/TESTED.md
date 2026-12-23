@@ -2,6 +2,13 @@
 
 Nothing here is called tested that was not run. Last run: 2026-12-23.
 
+## Many ordinal models, 2026-12-23
+
+`scripts/dev/run test-lang ruby` (a copy of the tree of branch `ordinal-parity`, Ruby 4.0.0, g++ 15 with OpenMP): **ok**, 166 runs with 65169 assertions, no failure, 1 skipped, and the program of
+`skills/bartmachine/references/recipes_ruby.md` ran to its end. New: `test/test_ordinal.rb` compares cross-validation, the grid and the three searches, the covariate test,
+partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without additions, with a linear covariate
+and random intercepts, and with the cloglog link; every number with `==`. Also refusals.
+
 ## R's names for the functions and their arguments (2026-12-23)
 
 Ruby 4.0.0, Rice 4.12.0, g++ 15 with OpenMP, on Linux (WSL 2), the engine of this tree (branch lang-parity, commit 34c6529). Sections below this one use the names of their time.
