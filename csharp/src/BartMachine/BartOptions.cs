@@ -10,6 +10,16 @@ public enum VarianceEstimate
     Variance = 1,
 }
 
+/// <summary>What a regression models (R's response_transform).</summary>
+public enum ResponseTransform
+{
+    /// <summary>The response as it is.</summary>
+    None = 0,
+
+    /// <summary>Its logarithm, for a response above 0; predictions are on the scale of the response.</summary>
+    Log = 1,
+}
+
 /// <summary>
 /// The settings of a model. The defaults are the engine's. The names are those of R's bartMachine(), whose help says more about each. The engine checks them
 /// when a model is built.
@@ -130,6 +140,11 @@ public sealed unsafe record BartOptions
     /// <summary>Whether the kept trees also hold the average response of the training rows in every leaf, for the <c>y_avg</c> and posterior moments of
     /// <see cref="BartModel.ExtractRawNodeData"/>. It changes no draw, and the model file never holds them. Off by default.</summary>
     public bool KeepLeafYAvg { get => o.KeepLeafYAvg != 0; init => o.KeepLeafYAvg = value ? 1 : 0; }
+
+    /// <summary><see cref="ResponseTransform.Log"/>: a regression of log(y), y &gt; 0, whose predictions, intervals and errors of <c>Bart.KFoldCv</c> are on the scale of
+    /// y. For <see cref="Bart.BartMachineExtended"/>, <see cref="Bart.BartMachineExtendedCV"/> and <c>Bart.KFoldCv</c>; everything else refuses it: give it log(y) as the
+    /// response.</summary>
+    public ResponseTransform ResponseTransform { get => (ResponseTransform)o.ResponseTransform; init => o.ResponseTransform = (int)value; }
 
     /// <summary>From what the rough estimate of the error variance is computed. Regression only.</summary>
     public VarianceEstimate VarianceEstimate { get => (VarianceEstimate)o.SSqY; init => o.SSqY = (int)value; }

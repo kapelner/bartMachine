@@ -219,17 +219,49 @@ final class Bart
         if ($response->isMulticlass()) {
             return self::bartMachineMulticlassCV($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
         }
+        return self::tune('bart_fit_cv', 'bart_model*', static fn (CData $out): Model => Model::of($out, $response->labels),
+            $data, $response, $options, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
+    }
+
+    /**
+     * bartMachineCV() of a model of log(y): the options must have ResponseTransform::Log. The errors of the settings are those of log(y), as in R; the predictions of
+     * the model, an ExtendedModel, are on the scale of y. The other parts of ExtendedOptions are not cross-validated.
+     *
+     * @param Response|array<int|float> $response the response, above 0
+     * @param Options $options the settings that the cross-validation does not choose, with ResponseTransform::Log
+     * @param ?CvOptions $cvOptions as for bartMachineCV()
+     * @param ?callable(float): mixed $progress as for bartMachine()
+     * @param bool $verbose as for bartMachineCV()
+     */
+    public static function bartMachineExtendedCV(
+        DataTable $data,
+        Response|array $response,
+        Options $options,
+        ?CvOptions $cvOptions = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): CvFit {
+        return self::tune('bart_fit_extended_cv', 'bart_extended*', ExtendedModel::of(...), $data, self::response($response), $options, $cvOptions, $numThreads,
+            $progress, $timeLimit, $verbose);
+    }
+
+    /** bartMachineCV() by a function of the engine, whose model has the type $type and becomes an object by $of */
+    private static function tune(string $function, string $type, callable $of, DataTable $data, Response $response, ?Options $options, ?CvOptions $cvOptions,
+        int $numThreads, ?callable $progress, ?float $timeLimit, bool $verbose): CvFit
+    {
         $ffi = Library::ffi();
         [$cv, $keep] = ($cvOptions ?? new CvOptions())->forCall($data->rows);
-        $out = $ffi->new('bart_model*');
+        $out = $ffi->new($type);
         $stats = $ffi->new('bart_results*');
         $say = static fn (CData $o, ?CData $found) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
             $ffi->bart_cv_messages(FFI::addr($o), FFI::addr($cv), $found, $buffer, $size));
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_fit_cv($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null, FFI::addr($out), FFI::addr($stats)),
+            $ffi->$function($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null, FFI::addr($out), FFI::addr($stats)),
             static fn (CData $table, CData $o) => $say($o, null));
         try {
-            $model = Model::of($out, $response->labels);
+            $model = $of($out);
             [$o, $keepToo] = ($options ?? new Options())->forCall($data, $response->isClassification());
             $say($o, $stats);
         } finally {
@@ -248,7 +280,8 @@ final class Bart
     private static function printFitMessages(CData $table, CData $o, Response $response, bool $verbose): void
     {
         Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
-            Library::ffi()->bart_fit_messages($table, FFI::addr($o), $response->labels[1] ?? null, (int) $response->integers, $buffer, $size));
+            Library::ffi()->bart_fit_messages($table, FFI::addr($o), $response->labels[1] ?? null, (int) ($response->integers && $o->response_transform === 0),
+                $buffer, $size)); // the logarithms of integers are none
     }
 
     /**
@@ -328,7 +361,8 @@ final class Bart
     }
 
     /**
-     * Builds a model of numbers or two classes with at least one of the parts of ExtendedOptions.
+     * Builds a model of numbers or two classes with at least one of the parts of ExtendedOptions, or a model of log(y): the options then have
+     * ResponseTransform::Log, which combines with all parts but censoring.
      *
      * @param DataTable $data the predictors, with the linear covariates and the groups among them
      * @param Response|array<int|float> $response as for bartMachine()
@@ -408,7 +442,7 @@ final class Bart
     private static function printExtendedFitMessages(CData $table, CData $o, CData $e, bool $ordinal, ?string $target, bool $integers, bool $verbose): void
     {
         Native::message($verbose, static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_extended_fit_messages($table, FFI::addr($o), FFI::addr($e),
-            (int) $ordinal, $target, (int) $integers, $buffer, $size));
+            (int) $ordinal, $target, (int) ($integers && $o->response_transform === 0), $buffer, $size));
     }
 
     /**
@@ -598,7 +632,7 @@ final class Bart
         return match ($kind) {
             ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes, $classLabels),
             ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit => MulticlassModel::fromBytes($bytes),
-            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored =>
+            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse =>
                 ExtendedModel::fromBytes($bytes),
             ModelKind::Bcf => BcfModel::fromBytes($bytes),
             default => WrapperModel::fromBytes($bytes),

@@ -52,7 +52,8 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
 12. **Constant noise variance** (2.3.0): `check_assumption_homoskedasticity(fit)` tests it three ways (Breusch-Pagan: variance linear in the
     predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in the mean). If one
     rejects, or its residual plot fans out (`check_assumption_error_normality(fit)` checks normal noise), refit with `heteroskedastic = TRUE` for honest
-    prediction intervals.
+    prediction intervals. For a positive, right-skewed `y` also try `response_transform = "log"`, which models `log(y)` and predicts on the scale of `y`: it wins
+    when effects are multiplicative and loses when they are additive, which the tests cannot tell, so compare by `k_fold_cv(...)$rmse` (on the scale of `y` for both).
 13. **Independent rows** (2.3.0): BART assumes independent noise. If rows have an order (time), groups (repeated measures, students of
     a school, batches, sites) or coordinates, test it: `check_assumption_independence(fit, order = ..., groups = ..., coordinates = ...)` (a vector
     per training row, or column names). If the group tests reject, refit with `random_intercepts = "<group column>"`; for an order or

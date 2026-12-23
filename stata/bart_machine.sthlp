@@ -53,6 +53,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opth y_upper(varname)}}the response lies between {depvar} and this variable: equal where it is observed exactly, missing where it is right censored (regression){p_end}
 {synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
+{synopt:{opt response_transform(name)}}{cmd:none} (the default), or {cmd:log}: a regression of the logarithm of {depvar}, which must be above 0, that predicts on the scale of {depvar}{p_end}
 {synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
 {synopt:{opt ordinal_link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
 
@@ -166,6 +167,12 @@ predictions (see {helpb bartmachine_p}), {helpb get_linear_part} the draws of th
 {helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
 do not take them.
 
+{pstd}
+{opt response_transform(log)} is R's {cmd:response_transform = "log"}: the model is fitted to the logarithm of {depvar}, and {cmd:predict} gives the mean of {depvar} itself, exp(f + sigma^2/2) averaged over
+the draws, with its intervals and draws on the scale of {depvar}. All else is on the scale of the logarithm: {cmd:e(sigsq_mean)}, {cmd:predict, sd}, the linear part, the summary and
+{helpb check_assumption}. It can be combined with the options above but {opt censored()}, {opt y_upper()} and {opt ordinal}. {helpb bart_machine_cv} takes it too, and
+{helpb k_fold_cv} follows a model that has none of the other options; the other commands that fit models again do not.
+
 {phang}
 {opt use_missing_data} and {opt missing_indicators}: see Description. A model that was fitted without {opt use_missing_data} predicts a missing value where
 a predictor is missing.
@@ -240,7 +247,7 @@ of this model.
 
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:e(classes)}}the classes of a multiclass or ordinal model{p_end}
-{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
+{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:log_response}, {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
 {synopt:{cmd:e(cmd)}}{cmd:bart_machine}{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
 {synopt:{cmd:e(title)}}title of the model{p_end}

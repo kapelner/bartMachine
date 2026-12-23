@@ -35,7 +35,9 @@ public enum ModelKind {
     /** {@link BcfModel}: a Bayesian causal forest (R's {@code bart_machine_bcf()}) */
     BCF(34),
     /** {@link ExtendedModel} of censored responses */
-    CENSORED(35);
+    CENSORED(35),
+    /** {@link ExtendedModel} of the logarithm of the response ({@link BartOptions.ResponseTransform#LOG}), with any of the parts but censoring, or none */
+    LOG_RESPONSE(36);
 
     private final int code;
 

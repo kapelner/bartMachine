@@ -93,7 +93,9 @@ The options of a model with their defaults, which are the engine's. Every functi
 `num_trees`, `num_burn_in`, `num_samples` (0 (the default): 1500 for binary classification with a sampled k, else 1000), `alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
 thread), `thin`, `num_cuts`, `dispersed_starts`, `change_any_node`, `sample_k` (`undefined`: the engine's default, which samples `k` for classification only), `sparse`, `num_warm_start`, `factor_orders`, `use_missing_data`,
 `missing_indicators`, `keep_leaf_y_avg` (the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and
-the model file never holds them), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
+the model file never holds them), `response_transform` (`none`, or `log`: a regression of the logarithm of a response above 0, whose predictions and
+intervals are on the scale of the response, for `bart_machine/3`, `bart_machine_extended/3`, `bart_machine_cv/3` and `k_fold_cv/3`; the other functions refuse
+it: give them the logarithm as the response), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
 `cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns that may interact; `[]`: all may) and
 `num_threads` (the threads of the engine; by default the logical processors). The names are those of the R package bartMachine, whose help says
 what each does.
@@ -201,14 +203,22 @@ two different ones. The model then predicts the probability of the option `targe
 (`<<"yes">>`, `true`). More than two classes (and no `target`) give a multiclass model, as R's `bartMachine()` does: see `bart_machine_multiclass/3`.
 
 Options: those of `default_options/0`, and `target`, `progress`, `stop` and `verbose` (`true` prints what R's `bartMachine(verbose = TRUE)` prints before
-the sampler starts).
+the sampler starts). With `response_transform => log` the model is that of `bart_machine_extended/3`.
 """.
--spec bart_machine(table(), response(), options()) -> result(model() | multiclass()).
+-spec bart_machine(table(), response(), options()) -> result(model() | multiclass() | extended()).
 bart_machine(X, Y, Opts) ->
     case is_multiclass(Y, Opts) of
         true -> bart_machine_multiclass(X, Y, Opts);
-        false -> fit_two(X, Y, Opts)
+        false ->
+            case is_log(Opts) of
+                true -> bart_machine_extended(X, Y, Opts);
+                false -> fit_two(X, Y, Opts)
+            end
     end.
+
+%% a model of the logarithm of the response, which is an extended one
+is_log(#{response_transform := log}) -> true;
+is_log(_) -> false.
 
 %% more than two classes: a multiclass model, as R's bartMachine() makes one
 is_multiclass(Y, Opts) when is_list(Y), is_map(Opts), not is_map_key(target, Opts) ->
@@ -230,7 +240,7 @@ fit_two(X, Y, Opts) ->
 %% What R prints before it builds a model. The target level is the class whose probability is predicted.
 fit_messages({_, {_, _, Classes}, _} = Problem, Y, Opts) ->
     Target = case Classes of undefined -> <<"1">>; {_, Chosen} -> text(Chosen) end,
-    study({fit_messages, Target, Classes =:= undefined andalso lists:all(fun is_integer/1, Y)}, Problem, quiet(Opts)).
+    study({fit_messages, Target, Classes =:= undefined andalso not is_log(Opts) andalso lists:all(fun is_integer/1, Y)}, Problem, quiet(Opts)).
 
 -doc """
 `NumModels` more models of `Y` at the rows of `X` with the options of `bart_machine/3`, with other trees: with the model of `bart_machine/3` first, they are R's
@@ -926,9 +936,11 @@ the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (
 A response of more than two classes gives a multiclass model, from a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only; the options of
 `default_multiclass_options/0` may be given too, and `cv_stats` has `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
 `oos_error` and `percent_diff`.
+
+With `response_transform => log` the model is that of `bart_machine_extended/3`, and as in R the errors are on the logarithmic scale.
 """.
 -spec bart_machine_cv(table(), response(), options()) ->
-          result(#{model := model() | multiclass(), cv_stats := results(), folds := [pos_integer()], cv_trials := undefined | results()}).
+          result(#{model := model() | multiclass() | extended(), cv_stats := results(), folds := [pos_integer()], cv_trials := undefined | results()}).
 bart_machine_cv(X, Y, Opts) ->
     guarded(fun() ->
         is_map(Opts) orelse invalid("the options must be a map"),
@@ -947,8 +959,12 @@ bart_machine_cv(X, Y, Opts) ->
                                Best = Options#{num_trees => round(Trees), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end},
                                fit_messages(setelement(3, Problem, Best), Y, Opts)
                            end,
-                cv_result(study({fit_cv, Cv}, Problem, Opts), fun(Ref) -> {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} end, Opts,
-                          Messages)
+                Threads = maps:get(num_threads, Options),
+                Model = case is_log(Opts) of
+                            true -> fun(Ref) -> {bartmachine_extended, Ref, Threads} end;
+                            false -> fun(Ref) -> {bartmachine_model, Ref, Classes, Threads} end
+                        end,
+                cv_result(study({fit_cv, Cv}, Problem, Opts), Model, Opts, Messages)
         end
     end).
 
@@ -1959,7 +1975,7 @@ wrapper_info(_) -> {error, {invalid, <<"this is not a model built on the fits">>
 
 -doc """
 The kind of a model: `regression`, `classification`, `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `multiclass_sequential`,
-`multiclass_probit_independent`, `multiclass_probit`, `linear_part`, `random_intercepts`, `ordinal`, `heteroskedastic`, `censored` or `bcf`.
+`multiclass_probit_independent`, `multiclass_probit`, `linear_part`, `random_intercepts`, `ordinal`, `heteroskedastic`, `censored`, `log_response` or `bcf`.
 """.
 -spec kind(model() | wrapper() | multiclass() | extended() | bcf()) -> atom().
 kind({bartmachine_wrapper, _, _} = W) -> {ok, #{kind := Kind}} = wrapper_info(W), Kind;
@@ -1997,7 +2013,8 @@ from_binary(Bin) ->
         {ok, Kind} when Kind =:= multiclass_sequential; Kind =:= multiclass_probit_independent; Kind =:= multiclass_probit ->
             Made(bartmachine_multiclass, fun bartmachine_nif:multiclass_deserialize/1);
         {ok, bcf} -> Made(bartmachine_bcf, fun bartmachine_nif:bcf_deserialize/1);
-        {ok, Kind} when Kind =:= linear_part; Kind =:= random_intercepts; Kind =:= ordinal; Kind =:= heteroskedastic; Kind =:= censored ->
+        {ok, Kind} when Kind =:= linear_part; Kind =:= random_intercepts; Kind =:= ordinal; Kind =:= heteroskedastic; Kind =:= censored;
+                        Kind =:= log_response ->
             Made(bartmachine_extended, fun bartmachine_nif:extended_deserialize/1);
         {ok, _} -> Made(bartmachine_wrapper, fun bartmachine_nif:wrapper_deserialize/1);
         Error -> Error
@@ -2214,7 +2231,8 @@ multiclass_call(_, _, _, _, _, _) -> {error, {invalid, <<"this is not a multicla
 
 -doc """
 A regression or, for `Y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
-of the parts must be used, and they can be combined; censoring and heteroskedastic noise need a regression. The options, besides those of `bart_machine/3`:
+of the parts must be used, or `response_transform => log`, which combines with all of them but censoring, and they can be combined; censoring and
+heteroskedastic noise need a regression. The options, besides those of `bart_machine/3`:
 
 - `linear_covariates`: names of columns of numbers that enter linearly; the trees do not split on them;
 - `random_intercepts`: the name of a factor whose levels are groups, each with an intercept of its own; the trees do not split on it either;
@@ -2244,7 +2262,7 @@ bart_machine_extended(X, Y, Opts) ->
                               [{num_variance_trees, int(num_variance_trees, V)} || #{num_variance_trees := V} <- [Opts]] ++
                               [{prob_rule, number(prob_rule_class, V)} || #{prob_rule_class := V} <- [Opts]]),
         Extended = lists:foldl(fun maps:merge/2, parts_of(Opts), [Upper, Labels, More]),
-        Integers = Classes =:= undefined andalso lists:all(fun is_integer/1, Y),  % of which R warns
+        Integers = Classes =:= undefined andalso not is_log(Opts) andalso lists:all(fun is_integer/1, Y),  % of which R warns
         extended_model({extended, Integers}, {Columns, N}, YBin, Options, Extended, Opts)
     end).
 
@@ -2293,8 +2311,9 @@ extended_model({What, Integers}, {Columns, N}, Y, Options, Extended, Opts) ->
 doubles_of(Bin) -> [V || <<V:8/binary>> <= Bin].
 
 -doc """
-What a model of `bart_machine_extended/3` or `bart_machine_ordinal/4` is: a map with `kind` (`ordinal`, `heteroskedastic`, `random_intercepts`, `linear_part` or `censored`, the
-first that applies), `classification`, `censored`, `heteroskedastic`, `num_samples`, `labels` (of an ordinal model from the lowest level; of a classification the
+What a model of `bart_machine_extended/3` or `bart_machine_ordinal/4` is: a map with `kind` (`log_response`, `ordinal`, `heteroskedastic`, `random_intercepts`, `linear_part` or `censored`, the
+first that applies), `classification`, `censored`, `heteroskedastic`, `log_response` (a model of the logarithm of the response: `predict/3` is on the scale of the
+response; the standard deviation of the noise, the linear part, the trees, the fitted values and the summary are on that of its logarithm), `num_samples`, `labels` (of an ordinal model from the lowest level; of a classification the
 target class first; else `[]`), `linear_covariates`, `random_intercepts` (the column of the groups, or `undefined`) and `groups`.
 """.
 -spec extended_info(extended()) -> result(map()).

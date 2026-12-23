@@ -58,6 +58,7 @@ const std::map<std::string, EngineOption> ENGINE_OPTIONS = {
     {"cov_prior_vec", {"cov_prior_vec", "reals"}},
     {"interaction_constraints", {"interaction_constraints", "groups"}},
     {"keep_leaf_y_avg", {"keep_leaf_y_avg", "flag"}},
+    {"response_transform", {"response_transform", "word"}},
 };
 
 double number_option(const std::string& name, const std::string& text, bool integer = false) {
@@ -222,6 +223,7 @@ struct Options {
   }
   std::string word(const std::string& name, const std::string& otherwise) const { return has(name) ? mine[name].text() : otherwise; }
   bool log() const { return !has("nolog"); }
+  bool of_log() const { return engine.has("response_transform") && engine["response_transform"].text() == "log"; }  // the model is one of log(y)
 
   // threads(#), else the environment variable BARTMACHINE_THREADS, else all processors
   int threads() const {
@@ -440,6 +442,16 @@ Fitted& model_named(const std::string& name, bool any_kind = false) {
 
 Fitted& current(bool any_kind = false) { return model_named(session().get("model"), any_kind); }  // that of e(model_name)
 
+// The current model if it is a regression or classification, also one of the logarithm of the response without a linear part, random intercepts or unequal
+// variances, which cross-validation can fit again
+Fitted& current_or_log() {
+  Fitted& fitted = current(true);
+  const bart_extended* const m = fitted.extended.get();
+  return fitted.of_log() && bart_extended_num_linear_covariates(m) == 0 && bart_extended_random_intercepts(m) == nullptr && bart_extended_is_heteroskedastic(m) == 0
+             ? fitted
+             : current();
+}
+
 // The current model if it has trees of one kind: a regression or classification, also with a linear part, random intercepts, ...
 Fitted& current_trees() {
   Fitted& fitted = current(true);
@@ -487,7 +499,7 @@ void say_text(F f) {
 
 // R's messages before the sampler starts. The level whose probability is predicted is named by its value label, if it has one.
 void say_fit_messages(const Table& table, const EngineOptions& engine, const std::string& target) {
-  const int32_t whole = session().get("integer") == "1" ? 1 : 0;  // the storage type of the response
+  const int32_t whole = engine.get()->response_transform == BART_TRANSFORM_NONE && session().get("integer") == "1" ? 1 : 0;  // the storage type of the response
   say_text([&](char* buffer, std::size_t* bytes) {
     return bart_fit_messages(table.get(), engine.get(), target.empty() ? nullptr : target.c_str(), whole, buffer, bytes);
   });
@@ -918,7 +930,7 @@ void fit_multiclass(const Options& options, bool by_cv, const std::string& name,
 }
 
 // ---- Models whose sampler does more than the trees: R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an
-// ordered factor
+// ordered factor; and those of the logarithm of the response, its response_transform = "log"
 
 bool is_extended(const Options& options) {
   for (const char* part : {"linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "ordinal"}) {
@@ -932,7 +944,7 @@ bool is_extended(const Options& options) {
   if (options.has("ordinal_link")) {
     throw Fail(198, "option ordinal_link() needs option ordinal");
   }
-  return false;
+  return options.of_log();
 }
 
 void check_extended(const Options& options, const Texts& indepvars) {
@@ -1043,7 +1055,7 @@ void fit_extended(const Options& options, const std::string& name, const Texts& 
   const Table table(x, false);
   const EngineOptions engine(options.engine, x.names, classification);
   if (options.has("verbose")) {
-    const int32_t whole = !classification && s.get("integer") == "1" ? 1 : 0;  // the storage type of the response
+    const int32_t whole = !classification && !options.of_log() && s.get("integer") == "1" ? 1 : 0;  // the storage type of the response
     say_text([&](char* buffer, std::size_t* bytes) {
       return bart_extended_fit_messages(table.get(), engine.get(), &e, ordinal ? 1 : 0, classification ? labels[0].c_str() : nullptr, whole, buffer, bytes);
     });
@@ -1173,13 +1185,19 @@ void fit_model(bool by_cv) {
     };
     say_cv(nullptr);
     bart_model* best = nullptr;
+    bart_extended* best_of_log = nullptr;
     bart_results* tried = nullptr;
     {
       Progress progress(options.log());
-      check(bart_fit_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best, &tried));
+      check(options.of_log() ? bart_fit_extended_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best_of_log, &tried)
+                             : bart_fit_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best, &tried));
     }
     fitted->model.reset(best);
+    fitted->extended.reset(best_of_log);
     const Results stats(tried);
+    if (best_of_log != nullptr) {
+      take_trees(*fitted);
+    }
     say_cv(stats.get());
     cv_results(options, stats, used, rows);
     if (options.has("verbose")) {
@@ -1252,10 +1270,13 @@ Json refit_options(const Fitted& fitted, const Options& given) {
       chains = static_cast<int>(Results(diagnostics)["num_chains"].at(0));
     }
   } else {
-    chains = bart_num_chains(fitted.model.get());
+    chains = bart_num_chains(fitted.trees());
   }
   if (!out.has("num_chains") && chains > 0) {
     out.set("num_chains", Json(chains));
+  }
+  if (fitted.of_log()) {  // which the options of a loaded model do not say
+    out.set("response_transform", Json("log"));
   }
   for (const Json::Member& m : given.engine.members()) {
     out.set(m.first, m.second);
@@ -3457,7 +3478,7 @@ struct Grid {
 // generate(stub) options]: R's k_fold_cv() at every point
 void cv() {
   Session& s = session();
-  const Fitted& fitted = current();
+  const Fitted& fitted = current_or_log();
   const std::vector<std::pair<std::string, std::string>> in_grid = {{"k", "k"}, {"q", "q"}, {"nu", "nu"}, {"alpha", "alpha"}, {"num_trees", "num_trees"}};  // Stata's, the engine's
   Kinds own = with({{"nu_q_cvs", "reals"}, {"k_folds", "int"}, {"folds_vec", "word"}, {"genfolds", "word"}, {"generate", "word"}, {"loss_function", "word"},
                     {"prob_rule_class", "real"}}, COMMON);
@@ -3856,7 +3877,7 @@ void read_model(const std::string& path, Fitted& fitted) {
     for (int j = 0; status == BART_OK && j < bart_bcf_num_columns(m); j++) {
       column(bart_bcf_column_name(m, j), bart_bcf_column_num_levels(m, j));
     }
-  } else if (status == BART_OK && kind >= BART_KIND_LINEAR_PART && kind <= BART_KIND_CENSORED) {
+  } else if (status == BART_OK && kind >= BART_KIND_LINEAR_PART && kind <= BART_KIND_LOG_RESPONSE) {
     bart_extended* m = nullptr;
     status = bart_extended_deserialize(bytes, file.size(), &m);
     fitted.extended.reset(m);
@@ -4463,9 +4484,17 @@ void check_assumption() {
   // the model has its residuals in the order of the observations at the fit: data that were sorted or changed since would be paired wrongly
   const bool censored = fitted.extended != nullptr && bart_extended_is_censored(fitted.extended.get()) != 0;  // whose residuals are not y - f
   if (!out_of_fold && !censored) {
-    const Numbers y = numeric(fitted.depvar, rows);
+    Numbers y = numeric(fitted.depvar, rows);
     Numbers fit(rows.size());
-    if (fitted.extended != nullptr) {
+    if (fitted.of_log()) {  // the residuals are those of the logarithm, whose fit the model has
+      bart_results* at_fit = nullptr;
+      check(bart_extended_fit_results(fitted.extended.get(), &at_fit));
+      fit = Results(at_fit)["in_sample_mean"];
+      if (fit.size() != y.size()) {
+        throw Fail(459, "the data or their order changed since the model was fitted: put them back, or fit it again");
+      }
+      std::transform(y.begin(), y.end(), y.begin(), [](double v) { return std::log(v); });
+    } else if (fitted.extended != nullptr) {
       bart_results* predicted = nullptr;
       check(bart_extended_predict(fitted.extended.get(), table.get(), 0.95, 0, threads, &predicted));
       fit = Results(predicted)["mean"];

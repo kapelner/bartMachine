@@ -107,8 +107,8 @@ beta: 2.0, k: 2.0, q: 0.9, nu: 3.0
 num_chains: 0, thin: 1, num_cuts: 0, dispersed_starts: false
 change_any_node: false, sample_k: -1, sparse: true, num_warm_start: 0
 factor_orders: 0, use_missing_data: false, missing_indicators: false, mh_prob_steps: [2.5, 2.5, 4.0]
-keep_leaf_y_avg: false, s_sq_y: "mse", sig_sq_est: nil, seed: nil
-cov_prior_vec: nil, interaction_constraints: nil
+keep_leaf_y_avg: false, s_sq_y: "mse", response_transform: "none", sig_sq_est: nil
+seed: nil, cov_prior_vec: nil, interaction_constraints: nil
 ```
 
 | Option | Meaning |
@@ -132,6 +132,7 @@ cov_prior_vec: nil, interaction_constraints: nil
 | `use_missing_data` | let the trees send missing values left or right; without it they are an error |
 | `missing_indicators` | with `use_missing_data`, also add a feature that says where each feature is missing |
 | `s_sq_y` | the estimate for the prior of sigma^2: `"mse"` of a linear regression, or `"var"`, the variance of y |
+| `response_transform` | `"none"`, or `"log"`: a regression of log(y), y above 0, whose predictions, intervals and errors of `k_fold_cv` are on the scale of y; for `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, and an error elsewhere |
 | `sig_sq_est` | that estimate itself, on the scale of y |
 | `seed` | of the random numbers; without it every fit differs |
 | `cov_prior_vec` | a weight per column of the data: how often it is proposed for a split |

@@ -127,7 +127,7 @@ struct Fitted {
   ModelPointer model;  // one of the five
   MulticlassPointer multiclass;
   WrapperPointer wrapper;
-  ExtendedPointer extended;  // with a linear part, random intercepts, a censored or ordinal response, or heteroskedastic noise
+  ExtendedPointer extended;  // with a linear part, random intercepts, a censored or ordinal response, heteroskedastic noise, or of the logarithm of the response
   BcfPointer bcf;
   ModelPointer extended_trees;  // the trees of extended, as a model of their own
 
@@ -149,6 +149,7 @@ struct Fitted {
   bool classification() const {  // of two classes
     return extended != nullptr ? bart_extended_is_classification(extended.get()) != 0 : model != nullptr && bart_is_classification(model.get()) != 0;
   }
+  bool of_log() const { return extended != nullptr && bart_extended_is_log_response(extended.get()) != 0; }  // response_transform(log)
   bool use_missing() const { return options["use_missing_data"].truth(); }
   std::vector<std::string> features() const;
 };

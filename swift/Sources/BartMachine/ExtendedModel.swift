@@ -85,7 +85,7 @@ public struct ExtendedOptions: Sendable {
 public final class ExtendedModel: @unchecked Sendable {
     let model: OpaquePointer
 
-    /// Which kind of model it is, the first that applies of ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+    /// Which kind of model it is, the first that applies of log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
     public let kind: ModelKind
     /// Whether the model is one of two classes; `false` for regression and ordinal models.
     public let isClassification: Bool
@@ -93,6 +93,10 @@ public final class ExtendedModel: @unchecked Sendable {
     public let isCensored: Bool
     /// Whether the standard deviation of the noise depends on the predictors.
     public let isHeteroskedastic: Bool
+    /// Whether it is a model of the logarithm of the response (``BartOptions/responseTransform``). The predictions, their draws and the intervals are on the
+    /// scale of the response; the standard deviation of the noise, the linear part, ``trees()``, the fitted values of ``fitResults()`` and the summary are
+    /// on that of its logarithm.
+    public let isLogResponse: Bool
     /// The number of posterior draws.
     public let numDraws: Int
     /// The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.
@@ -114,6 +118,7 @@ public final class ExtendedModel: @unchecked Sendable {
         isClassification = bart_extended_is_classification(model) != 0
         isCensored = bart_extended_is_censored(model) != 0
         isHeteroskedastic = bart_extended_is_heteroskedastic(model) != 0
+        isLogResponse = bart_extended_is_log_response(model) != 0
         numDraws = Int(bart_extended_num_samples(model))
         labels = (0..<bart_extended_num_labels(model)).map { String(cString: bart_extended_label(model, $0)) }
         linearCovariates = (0..<bart_extended_num_linear_covariates(model)).map { String(cString: bart_extended_linear_covariate(model, $0)) }
@@ -283,14 +288,15 @@ func deserialized(_ data: Data, _ call: (UnsafePointer<UInt8>, Int, inout Opaque
 }
 
 extension Bart {
-    /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``.
+    /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``, or with ``BartOptions/responseTransform``, which
+    /// combines with all of them but censoring.
     /// - Parameters:
     ///   - data: the predictors, with the linear covariates and the groups among them
     ///   - response: numbers or two classes, one value per row
     ///   - options: the settings of the trees and the sampler; weights and interaction constraints are by the columns of the data
     ///   - extendedOptions: the parts
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func bartMachineExtended(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions,
+    public static func bartMachineExtended(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions = ExtendedOptions(),
                            run: RunOptions = RunOptions()) throws -> ExtendedModel {
         var model: OpaquePointer?
         let labels = response.classLabels.map { [$0.positive, $0.negative] }
@@ -303,6 +309,19 @@ extension Bart {
             }
         }
         return try ExtendedModel(model!)
+    }
+
+    /// ``bartMachineCV(_:_:options:cvOptions:run:)`` of a model of the logarithm of the response, which needs ``BartOptions/responseTransform``. As in R the errors
+    /// in ``CvFit/cvStats`` are on the logarithmic scale.
+    /// - Parameters:
+    ///   - data: the predictors
+    ///   - response: numbers above 0, one per row
+    ///   - options: the settings that the cross-validation does not choose
+    ///   - cvOptions: the settings to try, the folds and the search
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func bartMachineExtendedCV(_ data: DataTable, _ response: Response, options: BartOptions, cvOptions: CvOptions = CvOptions(),
+                                             run: RunOptions = RunOptions()) throws -> CvFit<ExtendedModel> {
+        try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
     }
 
     /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.

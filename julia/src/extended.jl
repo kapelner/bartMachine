@@ -4,6 +4,7 @@
 
 KINDS[30], KINDS[31], KINDS[32] = :linear_part, :random_intercepts, :ordinal
 KINDS[33], KINDS[34], KINDS[35] = :heteroskedastic, :bcf, :censored
+KINDS[36] = :log_response
 
 # bart_extended_options of bart.h. The test compares its size with the library's.
 struct CExtendedOptions
@@ -47,7 +48,8 @@ end
     BartExtendedModel
 
 A model whose sampler does more than the trees: with a linear part, random intercepts, a censored or an ordinal response, or heteroskedastic noise;
-[`kind`](@ref) says which (`:ordinal`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). Make one with
+[`kind`](@ref) says which (`:log_response`, `:ordinal`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). A model of
+log(y) (`response_transform = :log`, [`is_log_response`](@ref)) is one too. Make one with
 [`bart_machine_extended`](@ref) or [`bart_machine_ordinal`](@ref), or read one with [`bart_machine_load`](@ref), `read(path, BartExtendedModel)` or `BartExtendedModel(bytes)`.
 The garbage collector frees it; `close(model)` does so at once.
 """
@@ -101,7 +103,8 @@ num_samples(model::AugmentedModel) = count_of(model, "num_samples")
                  num_variance_trees, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false, options...)
 
 A regression or, for `y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
-of the parts must be used, and they can be combined; censoring and heteroskedastic noise need a regression.
+of the parts must be used, or `response_transform = :log`, and they can be combined; censoring and heteroskedastic noise need a regression, and a model of log(y)
+takes no censoring.
 
 - `linear_covariates`: names of columns of numbers that enter linearly; the trees do not split on them.
 - `random_intercepts`: the name of a factor whose levels are groups, each with an intercept of its own; the trees do not split on it either.
@@ -131,7 +134,7 @@ function bart_machine_extended(X, y; linear_covariates = String[], random_interc
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve labels names with_problem(data, response, o) do table, y, c, threads
         with_extended_options(; linear_covariates, random_intercepts, y_upper = upper, heteroskedastic, num_variance_trees, prob_rule_class) do e
-            whole_numbers = response.classes === nothing && nonmissingtype(eltype(y_given)) <: Integer
+            whole_numbers = response.classes === nothing && o.response_transform !== :log && nonmissingtype(eltype(y_given)) <: Integer
             verbose && show_message(extended_fit_messages(table, c, e, false, isempty(labels) ? "1" : labels[1], whole_numbers))
             engine(; progress, stop) do progress, user
                 ccall(sym(:bart_fit_extended), Int32,
@@ -192,6 +195,13 @@ is_classification(model::BartExtendedModel) = count_of(model, "is_classification
 is_censored(model::BartExtendedModel) = count_of(model, "is_censored") != 0
 "Whether the standard deviation of the noise of a [`BartExtendedModel`](@ref) depends on the predictors."
 is_heteroskedastic(model::BartExtendedModel) = count_of(model, "is_heteroskedastic") != 0
+"""
+    is_log_response(model::BartExtendedModel)
+
+Whether it is a model of log(y) (`response_transform = :log`). Its predictions, their draws and the intervals are on the scale of y; the standard deviation of the noise,
+[`get_linear_part`](@ref), [`tree_model`](@ref) with its sigma^2, `in_sample_mean` of [`fit_results`](@ref) and the summary are on that of log(y).
+"""
+is_log_response(model::BartExtendedModel) = count_of(model, "is_log_response") != 0
 
 # The levels of an ordinal model from the lowest; of a classification (other, target), as for a BartModel; the file holds them, as texts
 function class_names(model::BartExtendedModel)

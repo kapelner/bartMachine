@@ -33,6 +33,8 @@ Added since the first draft:
   `RandomIntercepts`, `Censored` or `YUpper`, `Heteroskedastic`, `NumVarianceTrees`, `OrdinalLink`) give an `ExtendedModel` with `Predict`,
   `PredictClass`, `GetLinearPart`, `GetCutpoints`, `BartMachineAftSurvival` (R's `bart_machine_aft_survival()`), `Trees` (the trees as a `Model`), `FitResults`,
   `Summary` (R's text), saving and loading.
+- `Options.ResponseTransform` (R's `response_transform`): with `LogTransform`, `BartMachineExtended` fits a model of log(y), y > 0, that predicts on the scale of y
+  (`ExtendedModel.IsLogResponse`, `KindLogResponse`), `KFoldCv` gives errors on that scale, and `BartMachineExtendedCV` is `BartMachineCV` for such a model.
 - Bayesian causal forests (R's `bart_machine_bcf()`): `BartMachineBcf` with `BCFOptions` and given or estimated propensity scores, `DefaultBCFModelOptions` (the
   defaults of mu, which are not those of `DefaultOptions`), and `BCFModel` with `SummaryValues`, `FitResults`, `BcfEffects` (R's `bcf_effects()`), `Summary` (R's text).
 - `BartMachineLoad` and `UnmarshalAny` also read the files of these models; six more kinds (`KindLinearPart`, ..., `KindBCF`, `KindCensored`).

@@ -18,13 +18,16 @@ final class ExtendedModel
 {
     private ?CData $model;
     private readonly FFI $ffi;
-    /** Which kind of model it is, the first that applies of ordinal, heteroskedastic, with random intercepts, with a linear part, censored */
+    /** Which kind of model it is, the first that applies of a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored */
     public readonly ModelKind $kind;
     /** Whether the model is one of two classes; false for regression and ordinal models */
     public readonly bool $isClassification;
     public readonly bool $isCensored;
     /** Whether the standard deviation of the noise depends on the predictors */
     public readonly bool $isHeteroskedastic;
+    /** Whether it is a model of log(y) (ResponseTransform::Log): "mean", "lower", "upper", "draws" and the prediction interval of predict() are on the scale of y;
+     * the standard deviation of the noise, the linear part, trees(), the summary, fitResults() and the check of normality on that of log(y) */
+    public readonly bool $isLogResponse;
     /** The number of posterior draws */
     public readonly int $numDraws;
     /** @var list<string> the labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression */
@@ -44,6 +47,7 @@ final class ExtendedModel
         $this->isClassification = $ffi->bart_extended_is_classification($model) !== 0;
         $this->isCensored = $ffi->bart_extended_is_censored($model) !== 0;
         $this->isHeteroskedastic = $ffi->bart_extended_is_heteroskedastic($model) !== 0;
+        $this->isLogResponse = $ffi->bart_extended_is_log_response($model) !== 0;
         $this->numDraws = $ffi->bart_extended_num_samples($model);
         $all = static function (int $count, callable $text): array {
             $texts = [];

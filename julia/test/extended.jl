@@ -43,13 +43,17 @@ fit_extended_reference(name; num_threads = 2, o...) = let (; X, y, time, event) 
     name == "interval" ? bart_machine_extended(X, y; y_upper = [v + (i % 3 == 1 ? 0.5 : 0) for (i, v) in enumerate(y)], linear_covariates = :x2, all_options...) :
     name == "ordinal" ? bart_machine_ordinal(X, EX_LEVELS, ["low", "mid", "high"]; linear_covariates = ["x2"], all_options...) :
     name == "ordinal_cloglog" ? bart_machine_ordinal(X, Symbol.(EX_LEVELS), [:low, :mid, :high]; ordinal_link = :cloglog, all_options...) :
+    name == "of_log" ? bart_machine(X, time; response_transform = :log, all_options...) :
+    name == "of_log_mixed" ? bart_machine_extended(X, time; response_transform = :log, linear_covariates = ["x2"], random_intercepts = "g", heteroskedastic = true,
+        num_variance_trees = 5, all_options...) :
     bart_machine_extended(X, y; heteroskedastic = true, num_variance_trees = 5, all_options...)
 end
 
 @test md5(Vector{UInt8}("abc")) == "900150983cd24fb0d6963f7d28e17f72"
 
 @testset "extended: $name" for (name, a_kind) in ("mixed" => :random_intercepts, "mixed_class" => :random_intercepts, "censored" => :censored,
-        "interval" => :linear_part, "ordinal" => :ordinal, "ordinal_cloglog" => :ordinal, "heteroskedastic" => :heteroskedastic)
+        "interval" => :linear_part, "ordinal" => :ordinal, "ordinal_cloglog" => :ordinal, "heteroskedastic" => :heteroskedastic, "of_log" => :log_response,
+        "of_log_mixed" => :log_response)
     want = Dict(reference_lines("extended", "$name.txt"))
     file = joinpath(EXTENDED, "$name.bart")
     @test bytes(fit_extended_reference(name; num_threads = 1)) == read(file)
@@ -100,12 +104,13 @@ end
         else
             @test_throws ArgumentError bart_machine_aft_survival(model, EX_NEW, [0.5, 1, 2])
         end
-        if name == "heteroskedastic"
+        if name in ("heteroskedastic", "of_log_mixed")
             @test same_values(bart_machine_get_sd_posterior(model, X), want["sd_draws"]) && size(bart_machine_get_sd_posterior(model, X)) == (10, 100)
         else
             @test message(() -> bart_machine_get_sd_posterior(model, X)) == "This model was not built with heteroskedastic = true."
         end
-        @test is_censored(model) == (name in ("censored", "interval")) && is_heteroskedastic(model) == (name == "heteroskedastic")
+        @test is_censored(model) == (name in ("censored", "interval")) && is_heteroskedastic(model) == (name in ("heteroskedastic", "of_log_mixed"))
+        @test is_log_response(model) == startswith(name, "of_log")
         @test mask_time(summary(model)) == EXTENDED_TEXTS["$name.$state"]
         @test sprint(show, MIME("text/plain"), model) == rstrip(summary(model), '\n') && occursin(String(a_kind), sprint(show, model))
         trees = tree_model(model)
@@ -118,7 +123,7 @@ end
     end
     # the engine standardizes the linear covariates and turns them back for the in-sample means, which rounds: then not to the last bit
     in_sample = fit_results(fitted)
-    @test all(abs.(in_sample.in_sample_mean .- predict(fitted, EX.X)) .<= (haskey(want, "beta") ? 1e-12 : 0) .* abs.(in_sample.in_sample_mean))
+    is_log_response(fitted) || @test all(abs.(in_sample.in_sample_mean .- predict(fitted, EX.X)) .<= (haskey(want, "beta") ? 1e-12 : 0) .* abs.(in_sample.in_sample_mean))
     @test isempty(fit_results(loaded))
     a_kind === :ordinal && @test in_sample.class == extended_predictions(fitted, EX.X).class
     path = joinpath(mktempdir(), "model.bart")
@@ -127,6 +132,31 @@ end
     @test_throws ArgumentError read(path, BartWrapperModel)
     close(loaded)
     @test !isopen(loaded) && occursin("closed", message(() -> predict(loaded, X))) && sprint(show, loaded) == "BartExtendedModel (closed)"
+end
+
+@testset "extended: models of log(y)" begin
+    (; X, y, time, event) = EX
+    want = Dict(reference_lines("extended", "of_log_cv.txt"))
+    folds = [(i - 1) % 3 + 1 for i in eachindex(time)]
+    cv = k_fold_cv(X, time; k_folds = 3, folds_vec = folds, response_transform = :log, EX_OPTIONS...)
+    @test same_values(cv.predictions, want["cv.y_hat"]) && same_values(cv.L1, want["cv.L1_err"]) && same_values(cv.L2, want["cv.L2_err"])
+    @test same_values(cv.rmse, want["cv.rmse"]) && same_values(cv.pseudo_rsq, want["cv.PseudoRsq"])
+    others = Base.structdiff(EX_OPTIONS, (; num_trees = 1))
+    tuned = bart_machine_cv(X, time; num_trees_cvs = [5, 10], k_cvs = [2, 3], nu_q_cvs = [(3, 0.9)], k_folds = 3, folds_vec = folds, response_transform = :log, others...)
+    s = tuned.cv_stats
+    @test same_values([s.k; s.nu; s.q; s.num_trees; s.oos_error; s.alpha], want["tuned.stats"])
+    @test tuned.model isa BartExtendedModel && is_log_response(tuned.model) && kind(tuned.model) === :log_response
+    @test same_values(predict(tuned.model, map(c -> c[1:9], X)), want["tuned.mean"])
+    of_log = bart_machine(X, log.(time); EX_OPTIONS...)
+    by_hand = exp.(bart_machine_get_posterior(of_log, X) .+ get_sigsqs(of_log)' ./ 2)
+    @test isapprox(predict(fit_extended_reference("of_log"), X), vec(sum(by_hand; dims = 2)) ./ size(by_hand, 2); rtol = 1e-10)
+    @test bart_machine(X, time; response_transform = :none, EX_OPTIONS...) isa BartModel
+    logged(X, y; o...) = message(() -> bart_machine(X, y; response_transform = :log, EX_OPTIONS..., o...))
+    @test occursin("needs y > 0", logged(X, time .- minimum(time)))
+    @test occursin("for regression", logged(X, [e == 1 ? "1" : "0" for e in event]))
+    @test occursin("censored", message(() -> bart_machine_extended(X, time; censored = event .== 0, response_transform = :log, EX_OPTIONS...)))
+    @test occursin("response_transform must be", message(() -> bart_machine(X, time; response_transform = :sqrt, EX_OPTIONS...)))
+    @test occursin("response_transform", message(() -> cov_importance_test(X, time; num_permutations = 2, response_transform = :log, EX_OPTIONS...)))
 end
 
 @testset "extended: what a model has, and refusals" begin

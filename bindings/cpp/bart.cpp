@@ -84,7 +84,7 @@ struct Problem {
       require(!c.is_factor || !c.levels.empty(), "the factor \"" + c.name + "\" has no levels");
     }
     require(y != nullptr, "there is no response");
-    require(!o.log_response, "response_transform = \"log\" is for bart_machine_extended, bart_machine_cv and k_fold_cv of a regression: here, give log(y) as the response");
+    require(!o.log_response, "response_transform = \"log\" is for a regression by bart_machine_extended, k_fold_cv, and bart_machine_extended_cv or, where there is none, bart_machine_cv: here, give log(y) as the response");
     data.y.assign(y, y + table.n);
     for (double v : data.y) {
       require(std::isfinite(v), "the response has missing or infinite values");

@@ -1,5 +1,11 @@
 # What was run
 
+## Models of the logarithm of the response, 2026-12-23
+
+`scripts/dev/run test-lang rust` (a copy of the tree of branch `log-response`, cargo 1.93.1, `--all-features`): **ok**, and the recipes ran. New in `tests/extended.rs`:
+the files (kind 36), numbers and texts of `of_log` and `of_log_mixed` of `bindings/reference/extended` with `==`, `of_log_cv.txt` (cross-validation and the
+cross-validated fit), and what is refused; `bart_fit_extended_cv()` and the new members in the layout test.
+
 ## R's names, 2026-12-23
 
 `scripts/dev/run test-lang rust` (a copy of the tree of branch `lang-parity`, cargo 1.93.1, g++ 15 with OpenMP, `--all-features`): **ok**, 70 tests and 40 documentation tests, and the program of

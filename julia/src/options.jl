@@ -31,6 +31,7 @@ struct COptions
     interaction_group_starts::Ptr{Int32}
     interaction_columns::Ptr{Int32}
     keep_leaf_y_avg::Int32   # added in 2.3.0
+    response_transform::Int32
 end
 
 function c_defaults()
@@ -73,6 +74,7 @@ The options of a model with their defaults, which are the engine's. Every functi
 | `cov_prior_vec` | how often each column of the data is tried for splits, relative to the others; `nothing`: equally |
 | `interaction_constraints` | groups of names of columns that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
 | `keep_leaf_y_avg` | the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and the model file never holds them |
+| `response_transform` | `:none`, or `:log`: a regression of log(y), y > 0, whose predictions, intervals and errors of [`k_fold_cv`](@ref) are on the scale of y; for [`bart_machine`](@ref), [`bart_machine_extended`](@ref), [`bart_machine_cv`](@ref) and [`k_fold_cv`](@ref), and an error elsewhere |
 | `num_threads` | the threads to use; by default all of the machine (`Sys.CPU_THREADS`). They are the engine's own, not Julia's. |
 
 The names are those of the R package bartMachine, whose help says more.
@@ -90,6 +92,7 @@ function options_of(c::COptions)
         (name => getfield(c, name) != 0 for name in FLAGS)...,
         sample_k = c.sample_k < 0 ? nothing : c.sample_k != 0,
         s_sq_y = c.s_sq_y == 1 ? :variance : :ols,
+        response_transform = c.response_transform == 1 ? :log : :none,
         sig_sq_est = isnan(c.sig_sq_est) ? nothing : c.sig_sq_est,
         seed = c.has_seed != 0 ? c.seed : nothing,
         cov_prior_vec = nothing,
@@ -124,6 +127,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
         push!(starts, length(members))
     end
     o.s_sq_y in (:ols, :variance) || throw(ArgumentError("s_sq_y must be :ols or :variance"))
+    o.response_transform in (:none, :log) || throw(ArgumentError("response_transform must be :none or :log"))
     length(o.mh_prob_steps) == 3 || throw(ArgumentError("mh_prob_steps must have three probabilities"))
     isempty(members) && push!(members, 0)  # never NULL, which C would refuse
     d = c_defaults()
@@ -135,7 +139,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
             int32(:factor_orders, o.factor_orders), o.use_missing_data, o.missing_indicators, o.s_sq_y === :variance ? 1 : 0,
             o.sig_sq_est === nothing ? NaN : o.sig_sq_est, o.seed !== nothing, o.seed === nothing ? 0 : int32(:seed, o.seed),
             o.cov_prior_vec === nothing ? C_NULL : pointer(weights), length(starts) - 1,
-            length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members), o.keep_leaf_y_avg,
+            length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members), o.keep_leaf_y_avg, o.response_transform === :log,
         )
         f(Ref(c), int32(:num_threads, o.num_threads))
     end

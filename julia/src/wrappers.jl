@@ -408,7 +408,7 @@ wtext(model::BartWrapperModel, name::Symbol, i) =
 wtext(model::BartWrapperModel, name::Symbol, i, j) =
     GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32, Int32), handle(model), i, j))
 
-"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent`, `:multiclass_probit`, `:linear_part`, `:random_intercepts`, `:ordinal`, `:heteroskedastic`, `:censored` or `:bcf`."
+"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent`, `:multiclass_probit`, `:linear_part`, `:random_intercepts`, `:ordinal`, `:heteroskedastic`, `:censored`, `:log_response` or `:bcf`."
 kind(model::BartWrapperModel) = KINDS[wnumber(model, :bart_wrapper_kind)]
 kind(model::BartModel) = is_classification(model) ? :classification : :regression
 num_samples(model::BartWrapperModel) = wnumber(model, :bart_wrapper_num_samples)
@@ -488,7 +488,7 @@ function bart_machine_load(data::AbstractVector{UInt8})
     k in (:regression, :classification) && return BartModel(data)
     startswith(String(k), "multiclass") && return BartMulticlassModel(data)
     k === :bcf && return BartBcfModel(data)
-    k in (:linear_part, :random_intercepts, :ordinal, :heteroskedastic, :censored) && return BartExtendedModel(data)
+    k in (:linear_part, :random_intercepts, :ordinal, :heteroskedastic, :censored, :log_response) && return BartExtendedModel(data)
     return BartWrapperModel(data)
 end
 
