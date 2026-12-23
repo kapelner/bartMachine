@@ -2,7 +2,7 @@ namespace BartMachine;
 
 /// <summary>What builds models, each function by R's name: the fits of every kind, reading a model file, cross-validation, the choice of the settings by it, the
 /// covariate importance test and variable selection.</summary>
-public static unsafe class Bart
+public static unsafe partial class Bart
 {
     /// <summary>The version of the engine, which is not that of this package.</summary>
     public static string EngineVersion => Native.Text(Native.bart_version())!;
@@ -789,12 +789,7 @@ public static unsafe class Bart
                 return status;
             }
         }));
-        NamedArrays found = new NamedArrays(results).Shifted(-1, "folds");
-        IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
-        double[,] chosen = found.Matrix("chosen");
-        return new VariableSelectionCv((SelectionRule)(int)found.Scalar("best_method"), found.Integers("important_vars_cv").Select(j => features[j]).ToArray(),
-            found.Matrix("error_by_method"), found.Integers("folds"), features, found.Vector("inclusion"),
-            Enum.GetValues<SelectionRule>().ToDictionary(rule => rule, rule => (IReadOnlyList<string>)features.Where((_, j) => chosen[j, (int)rule] != 0).ToArray()));
+        return SelectionCv(new NamedArrays(results), FeatureNames(data, options, response.Labels != null));
     }
 
     /// <summary>The features that a model of these data would have.</summary>

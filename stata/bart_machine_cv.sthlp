@@ -28,7 +28,11 @@ report what fails, and what works, at
 {synopt:{opt k_folds(#)}}number of folds, at random; default 5{p_end}
 {synopt:{opth folds_vec(varname)}}a variable with the fold, 1, 2, ..., of every observation{p_end}
 {synopt:{opth genfolds(newvar)}}keep the fold of every observation in this new variable{p_end}
-{synopt:{opt loss_function(name)}}what a classification minimizes: {cmd:brier} (the default), {cmd:log} or {cmd:misclassification}; a regression has {cmd:rmse}{p_end}
+{synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
+{synopt:{opt ordinal_link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
+{synopt:{opth linear_covariates(varlist)}}with {opt ordinal}: predictors that enter linearly{p_end}
+{synopt:{opth random_intercepts(varname)}}with {opt ordinal}: the predictor whose levels have intercepts of their own{p_end}
+{synopt:{opt loss_function(name)}}what an ordinal model minimizes: {cmd:rps} (the default), {cmd:brier}, {cmd:log} or {cmd:misclassification}; what a classification minimizes: {cmd:brier} (the default), {cmd:log} or {cmd:misclassification}; a regression has {cmd:rmse}{p_end}
 {synopt:{opt prob_rule_class(#)}}the probability above which the class is predicted, for {cmd:loss_function(misclassification)}; default 0.5{p_end}
 {synopt:{opt search(name)}}{cmd:grid} (the default) tries every combination; {cmd:random}, {cmd:halving} and {cmd:bayesopt} search between the smallest and the largest of the values{p_end}
 {synopt:{opt search_budget(#)}}the work of a search, in settings; default the size of the grid{p_end}
@@ -67,6 +71,11 @@ A response of three or more classes has a grid of {opt num_trees_cvs()}, {opt k_
 {helpb k_fold_cv} compares the points of a grid for a model that is already fitted, and can keep the out-of-fold predictions.
 
 
+
+{pstd}
+With {opt ordinal} the values of {depvar} are ordered categories and the models are those of {helpb bart_machine:bart_machine, ordinal}, also with {opt linear_covariates()} and
+{opt random_intercepts()}. They are compared by the ranked probability score, {cmd:loss_function(rps)}, which is aware of the order: the sum over the cutpoints of the Brier scores
+of P(y <= level). There is no {opt nu_q_cvs()} then, and with the link {cmd:cloglog}, whose prior has no k, {opt k_cvs()} has at most one value.
 
 {title:Examples}
 

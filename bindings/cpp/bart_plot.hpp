@@ -121,6 +121,8 @@ Figure multiclass_partial_dependence(const std::vector<double>& values, const st
 Figure multiclass_var_importance(const std::vector<std::string>& features, const std::vector<double>& mean, int num_plot);
 // cov_importance_test() of a multiclass model: the result of multiclass_permutation_test; title as for permutation_test
 Figure multiclass_permutation_test(const PermutationTest& test, const std::string& title);
+// and of an ordinal model: of ordinal_permutation_test
+Figure ordinal_permutation_test(const PermutationTest& test, const std::string& title);
 
 // rmse_by_num_trees(): rmses, num_replicates x tree_counts.size()
 Figure rmse_by_num_trees(const std::vector<int>& tree_counts, const std::vector<double>& rmses, int num_replicates, bool in_sample);

@@ -9,6 +9,7 @@
 #include "bart_math.h"
 #include "bart_model.h"
 #include "bart_multiclass.h"
+#include "bart_ordinal.h"
 #include "bart_model_file.h"
 #include "bart_options.h"
 #include "bart_parallel.h"
@@ -775,22 +776,22 @@ Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::Numeric
                                      dots(verbose), share_models ? bart::LEAST_SHARE : 2), x.nrow(), grid.nrow());
 }
 
-// ranges: a matrix with the columns k, nu, q, alpha and the number of trees and two rows, the smallest and the largest value. Returns a matrix with
-// a row per trial: those five, the share of the chain length, the error and the round
-// [[Rcpp::export]]
-Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
-                                                    std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method,
-                                                    int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores,
-                                                    bool verbose) {
+namespace {
+
+// from a matrix with the columns k, nu, q, alpha and the number of trees and two rows, the smallest and the largest value
+bart::HyperparameterRanges hyperparameter_ranges(const Rcpp::NumericMatrix& ranges) {
   using Scale = bart::SearchRange::Scale;
   const auto range = [&](int j, Scale scale, bool whole) { return bart::SearchRange{ranges(0, j), ranges(1, j), scale, whole}; };
-  const std::vector<bart::Trial> trials = bart::search_hyperparameters(
-      model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds,
-      {range(0, Scale::log, false), range(1, Scale::log, false), range(2, Scale::log_complement, false), range(3, Scale::linear, false),
-       range(4, Scale::log, true)},
-      method == "random" ? bart::SearchMethod::random : method == "halving" ? bart::SearchMethod::halving : bart::SearchMethod::bayesian, budget,
-      loss == "rmse" ? bart::Loss::rmse : loss == "Brier" ? bart::Loss::brier : loss == "Log" ? bart::Loss::log : bart::Loss::misclassified,
-      prob_rule, seed, num_cores, dots(verbose), share_models ? bart::LEAST_SHARE : 2);
+  return {range(0, Scale::log, false), range(1, Scale::log, false), range(2, Scale::log_complement, false), range(3, Scale::linear, false),
+          range(4, Scale::log, true)};
+}
+
+bart::SearchMethod search_method(const std::string& name) {
+  return name == "random" ? bart::SearchMethod::random : name == "halving" ? bart::SearchMethod::halving : bart::SearchMethod::bayesian;
+}
+
+// a row per trial: k, nu, q, alpha, the number of trees, the share of the chain length, the error and the round
+Rcpp::NumericMatrix trials_to_r(const std::vector<bart::Trial>& trials) {
   Rcpp::NumericMatrix out(trials.size(), 8);
   for (std::size_t i = 0; i < trials.size(); i++) {
     for (int j = 0; j < 5; j++) {
@@ -801,6 +802,22 @@ Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp:
     out(i, 7) = trials[i].round;
   }
   return out;
+}
+
+}  // namespace
+
+// ranges: a matrix with the columns k, nu, q, alpha and the number of trees and two rows, the smallest and the largest value. Returns a matrix with
+// a row per trial: those five, the share of the chain length, the error and the round
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
+                                                    std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method,
+                                                    int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores,
+                                                    bool verbose) {
+  return trials_to_r(bart::search_hyperparameters(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, hyperparameter_ranges(ranges),
+                                                  search_method(method), budget,
+                                                  loss == "rmse" ? bart::Loss::rmse : loss == "Brier" ? bart::Loss::brier : loss == "Log" ? bart::Loss::log
+                                                                                                                      : bart::Loss::misclassified,
+                                                  prob_rule, seed, num_cores, dots(verbose), share_models ? bart::LEAST_SHARE : 2));
 }
 
 // [[Rcpp::export]]
@@ -1979,4 +1996,121 @@ Rcpp::NumericVector bart_multiclass_partial_dependence_cpp(Rcpp::List model, Rcp
   Rcpp::NumericVector out(pd.begin(), pd.end());
   out.attr("dim") = Rcpp::IntegerVector::create(static_cast<int>(values.size()), v.forests.empty() ? 0 : v.forests[0].num_samples, m.num_classes);
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Many ordinal models (bart_ordinal.h). augment: as for bart_build_augmented_cpp, with the raw linear covariates
+
+namespace {
+
+bart::OrdinalData ordinal_data(const Rcpp::NumericMatrix& x, const Rcpp::List& augment, int num_cores) {
+  return {std::make_shared<const bart::Predictors>(std::vector<double>(x.begin(), x.end()), x.nrow(), x.ncol(), num_cores), *augmentation(augment)};
+}
+
+bart::OrdinalLoss ordinal_loss(const std::string& name) {
+  using Loss = bart::OrdinalLoss;
+  return name == "RPS" ? Loss::ranked_probability_score : name == "Brier" ? Loss::brier : name == "Log" ? Loss::log : Loss::misclassified;
+}
+
+}  // namespace
+
+// level: 0-based. The ranked probability score, the Brier score, the log loss and the share misclassified of class probabilities (n x K)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ordinal_errors_cpp(Rcpp::IntegerVector level, Rcpp::NumericMatrix prob) {
+  if (level.size() != prob.nrow()) {
+    Rcpp::stop("every row of probabilities needs a level");
+  }
+  const bart::OrdinalErrors e = bart::ordinal_errors(level.begin(), prob.begin(), prob.nrow(), prob.ncol());
+  return Rcpp::NumericVector::create(Rcpp::Named("RPS") = e.ranked_probability_score, Rcpp::Named("Brier") = e.brier, Rcpp::Named("Log") = e.log_loss,
+                                     Rcpp::Named("misclassification") = e.misclassified);
+}
+
+// grid: a matrix with the columns k, alpha and the number of trees. The out-of-fold class probabilities, n x K x points
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ordinal_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, std::vector<int> fold, int num_folds,
+                                                    Rcpp::NumericMatrix grid, int num_cores, bool verbose) {
+  std::vector<bart::OrdinalGridPoint> points;
+  for (int g = 0; g < grid.nrow(); g++) {
+    points.push_back({grid(g, 0), grid(g, 1), static_cast<int>(grid(g, 2))});
+  }
+  const bart::OrdinalData data = ordinal_data(x, augment, num_cores);
+  const std::vector<double> prob = bart::ordinal_cross_validate(model_spec(settings), data, fold, num_folds, points, num_cores, dots(verbose));
+  Rcpp::NumericVector out(prob.begin(), prob.end());
+  out.attr("dim") = Rcpp::IntegerVector::create(x.nrow(), data.parts.num_levels, grid.nrow());
+  return out;
+}
+
+// ranges and the result: as for bart_search_hyperparameters_cpp
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_search_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, std::vector<int> fold, int num_folds,
+                                            Rcpp::NumericMatrix ranges, std::string method, int budget, std::string loss, int seed, int num_cores,
+                                            bool verbose) {
+  return trials_to_r(bart::ordinal_search_hyperparameters(model_spec(settings), ordinal_data(x, augment, num_cores), fold, num_folds,
+                                                          hyperparameter_ranges(ranges), search_method(method), budget, ordinal_loss(loss), seed, num_cores,
+                                                          dots(verbose)));
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_replicate_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, int num_models, bool count_trees,
+                                                         int num_cores, bool verbose) {
+  return matrix(bart::ordinal_replicate_inclusion(model_spec(settings), ordinal_data(x, augment, num_cores), num_models, count_trees, num_cores,
+                                                  dots(verbose)), num_models, x.ncol());
+}
+
+// [[Rcpp::export]]
+Rcpp::IntegerVector bart_ordinal_replicate_interactions_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, int num_models, int num_cores,
+                                                            bool verbose) {
+  Rcpp::IntegerVector counts = Rcpp::wrap(
+      bart::ordinal_replicate_interactions(model_spec(settings), ordinal_data(x, augment, num_cores), num_models, num_cores, dots(verbose)));
+  counts.attr("dim") = Rcpp::IntegerVector::create(x.ncol(), x.ncol(), num_models);
+  return counts;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_permuted_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, int num_for_average, int num_permuted,
+                                                        int num_cores, bool verbose) {
+  return matrix(bart::ordinal_permuted_inclusion(model_spec(settings), ordinal_data(x, augment, num_cores), num_for_average, num_permuted, num_cores,
+                                                 dots(verbose)), num_permuted + 1, x.ncol());
+}
+
+// predictors, linear (0-based) and groups are permuted together; without any the response is
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ordinal_permuted_losses_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, std::vector<int> predictors,
+                                                     std::vector<int> linear, bool groups, int num_permuted, double stop_alpha, double limit, int num_cores,
+                                                     bool verbose) {
+  return Rcpp::wrap(bart::ordinal_permuted_losses(model_spec(settings), ordinal_data(x, augment, num_cores), {predictors, linear, groups}, num_permuted,
+                                                  num_cores, dots(verbose), bart::permutation_stop_after(stop_alpha, num_permuted), limit));
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_cross_validate_selection_cpp(Rcpp::NumericMatrix x, Rcpp::List settings_permuted, Rcpp::List settings_final,
+                                                              Rcpp::List augment, std::vector<int> fold, int num_folds, int num_for_average, int num_permuted,
+                                                              double alpha, int num_cores, bool verbose) {
+  bart::SelectionCvSettings s;
+  s.permuted = model_spec(settings_permuted);
+  s.final = model_spec(settings_final);
+  s.num_for_average = num_for_average;
+  s.num_permuted = num_permuted;
+  s.alpha = alpha;
+  return matrix(bart::ordinal_cross_validate_selection(s, ordinal_data(x, augment, num_cores), fold, num_folds, num_cores, dots(verbose)), num_folds, 3);
+}
+
+// column (0-based) of x or linear_column of the linear covariates (the other -1) is set to every value. probabilities: values x num_samples x K; latent:
+// values x num_samples
+// [[Rcpp::export]]
+Rcpp::List bart_ordinal_partial_dependence_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix x, Rcpp::NumericMatrix linear,
+                                               Rcpp::IntegerVector group, int column, int linear_column, std::vector<int> zeroed, std::vector<double> values,
+                                               double prop_data, int seed, int num_cores) {
+  const RForest f(forest);
+  check_columns(f, x);
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  if (linear.nrow() != x.nrow() || linear.ncol() != fit.num_linear || (fit.num_groups > 0 && group.size() != x.nrow())) {
+    Rcpp::stop("the linear covariates or the groups do not fit the rows");
+  }
+  const bart::OrdinalPartialDependence pd = bart::ordinal_partial_dependence(f.view(), fit, x.begin(), x.nrow(), linear.begin(), group.begin(), column,
+                                                                             linear_column, zeroed, values, prop_data, seed, num_cores);
+  const int num_values = static_cast<int>(values.size());
+  Rcpp::NumericVector probabilities(pd.probabilities.begin(), pd.probabilities.end());
+  probabilities.attr("dim") = Rcpp::IntegerVector::create(num_values, fit.num_samples, fit.num_levels);
+  return Rcpp::List::create(Rcpp::Named("probabilities") = probabilities, Rcpp::Named("latent") = matrix(pd.latent, num_values, fit.num_samples));
 }

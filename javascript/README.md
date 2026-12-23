@@ -681,6 +681,11 @@ survival of row 1 at 0.2, 0.5, 1: 0.736 0.431 0.217
 `getCutpoints()` its cutpoints. A file does not hold the order of all columns of the training data, so a loaded model with a linear part or random
 intercepts takes new data with names only.
 
+What R does with many ordinal models needs the option `levels`, the labels from the lowest to the highest: `kFoldCv`, `bartMachineCV`, `covImportanceTest`,
+`investigateVarImportance`, `interactionInvestigator`, and (in `model`, the options of the models) `varSelectionByPermute` and `varSelectionByPermuteCv` take it, with
+`ordinalLink`, `linearCovariates` and `randomIntercepts`. They compare models by the ranked probability score (`lossFunction: "rps"`), which is aware of the order of
+the levels. `pdPlot(x, j, values)` of an ordinal model gives the partial dependence of every level's probability (`averages`: values x draws x levels) and of the latent mean (`latent`).
+
 ## Bayesian causal forests
 
 `bartMachineBcf` is R's `bart_machine_bcf()` (Hahn, Murray and Carvalho 2020): one forest for the response without treatment and another, with a stronger prior, for the

@@ -297,7 +297,7 @@ pub fn permutation_stop_after(stop_alpha: f64, num_permutations: usize) -> Resul
 }
 
 /// 0, never to stop, for `None`
-fn stop_after_of(stop_alpha: Option<f64>, num_permutations: usize) -> Result<usize> {
+pub(crate) fn stop_after_of(stop_alpha: Option<f64>, num_permutations: usize) -> Result<usize> {
     stop_alpha.map_or(Ok(0), |alpha| permutation_stop_after(alpha, num_permutations))
 }
 

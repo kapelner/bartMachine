@@ -378,6 +378,25 @@ final class Native {
             returnsInt("bart_plot_multiclass_var_importance", ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle PLOT_MULTICLASS_PERMUTATION_TEST =
             returnsInt("bart_plot_multiclass_permutation_test", JAVA_DOUBLE, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_K_FOLD_CV = returnsInt("bart_ordinal_k_fold_cv", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
+            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle FIT_ORDINAL_CV = returnsInt("bart_fit_ordinal_cv", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS,
+            ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_CV_MESSAGES = returnsInt("bart_ordinal_cv_messages", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_PERMUTATION_TEST = returnsInt("bart_ordinal_permutation_test", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS,
+            JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_FEATURE_NAMES_OF = returnsInt("bart_ordinal_feature_names_of", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_REPLICATE_INCLUSION = returnsInt("bart_ordinal_replicate_inclusion", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT,
+            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_REPLICATE_INTERACTIONS = returnsInt("bart_ordinal_replicate_interactions", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS,
+            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_SELECT_VARIABLES = returnsInt("bart_ordinal_select_variables", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT,
+            JAVA_INT, JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_SELECT_VARIABLES_CV = returnsInt("bart_ordinal_select_variables_cv", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS,
+            JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_DOUBLE, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle ORDINAL_PARTIAL_DEPENDENCE = returnsInt("bart_ordinal_partial_dependence", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_ORDINAL_PERMUTATION_TEST =
+            returnsInt("bart_plot_ordinal_permutation_test", JAVA_DOUBLE, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
 
     private static final FunctionDescriptor PROGRESS = FunctionDescriptor.of(JAVA_INT, JAVA_DOUBLE, ADDRESS);
     /** Lives as long as the program, so it can stay set for every thread that ever called the engine. */

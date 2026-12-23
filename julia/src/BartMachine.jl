@@ -48,6 +48,7 @@ include("plots.jl")
 include("wrappers.jl")
 include("tuning.jl")
 include("extended.jl")
+include("ordinal.jl")
 include("nodes.jl")
 include("checks.jl")
 

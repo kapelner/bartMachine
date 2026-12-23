@@ -304,7 +304,8 @@ SOURCES = {"python": ("python/src/bartmachine", "*.py"), "julia": ("julia/src", 
            "php": ("php/src", "*.php"), "swift": ("swift/Sources/BartMachine", "*.swift")}
 
 
-STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "bcf": r"bart_machine_bcf", "extended": r"linear part|more than trees"}
+STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "bcf": r"bart_machine_bcf", "extended": r"linear part|more than trees",
+               "ordinal": r"\bordinal\b"}
 STATA_KINDS = ("causal", "bcf", "survival", "competing_risks", "recurrent", "hurdle")
 
 
@@ -454,7 +455,12 @@ def belongs_to_kind(name, kind, language):
 
 
 # Functions that take data and no model have one name for every kind: the package must then call what the C or C++ interface has for that kind
-NEEDS = {"cov_importance_test (multiclass)": r"multiclass_permutation_test|MulticlassPermutationTest"}
+NEEDS = {"cov_importance_test (multiclass)": r"multiclass_permutation_test|MulticlassPermutationTest",
+         # or bindings/cpp/bart_ordinal_call.hpp, which has them all (in the JavaScript of the package: ordinal_function)
+         **{f"{r_name} (ordinal)": rf"\b(?:bart_)?ordinal_{call}\b|\bbart_ordinal_call\b|\bordinal_function\b" for r_name, call in (
+             ("k_fold_cv", "k_fold_cv"), ("bartMachineCV", r"cv_\w+"), ("cov_importance_test", "permutation_test"), ("investigate_var_importance", "replicate_inclusion"),
+             ("interaction_investigator", "replicate_interactions"), ("var_selection_by_permute", "select_variables"),
+             ("var_selection_by_permute_cv", "select_variables_cv"))}}
 
 
 def calls(language, pattern):

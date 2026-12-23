@@ -18,6 +18,10 @@ Every function that R's bartMachine has has R's name, and R's arguments: `bart_m
 
 Added since the first draft:
 
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the keyword `levels` of `k_fold_cv`, `bart_machine_cv`,
+  `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`, with `ordinal_link`,
+  `linear_covariates` and `random_intercepts`; `pd_plot` of a `BartExtendedModel`. The loss is
+  the ranked probability score, `:rps`, unless another is given.
 - `pd_plot` gives the averages and the figure, `plot_convergence_diagnostics` R's four figures, `bart_predict_for_test_data` the predictions of new data with their
   errors, `bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model; `bart_machine_save` writes the file of any model.
 

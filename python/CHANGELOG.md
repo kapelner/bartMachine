@@ -5,11 +5,15 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: `k_fold_cv`, `bart_machine_cv`,
+  `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` take the `levels` of
+  the response, or an ordered pandas categorical, with `ordinal_link`, `linear_covariates` and `random_intercepts`; `ExtendedModel.pd_plot`. The loss is
+  the ranked probability score, `loss_function="rps"`, unless another is given.
 - The models whose sampler does more than the trees: `bart_machine` takes R's `linear_covariates`, `random_intercepts`, `censored`, `y_upper`, `heteroskedastic`,
   `num_variance_trees` and `ordinal_link`, as do `bart_machine_extended` and `bart_machine_ordinal`. They give an `ExtendedModel` with `predict` (intervals, the
   standard deviation of the noise, class probabilities, draws), `predict_class`, `bart_machine_get_sd_posterior`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `trees`, R's `summary()`,
   `bart_machine_save`, `to_bytes` and pickle. An ordered pandas categorical with three or more categories makes an ordinal model in `bart_machine`, as R's
-  ordered factor does, and `bart_machine_cv` refuses it, as R's `bartMachineCV()`.
+  ordered factor does, and `bart_machine_cv` tunes it (above).
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf`, with given or estimated propensity scores, and `BcfModel` with `estimates`,
   `bcf_effects`, `fit_results()`, `summary()` (R's text), `summary_values()`, `bart_machine_save`, `to_bytes` and pickle.
 - The assumptions about the noise: `check_assumption_homoskedasticity(X)`, `check_assumption_independence(order=, groups=, coordinates=)` and `check_assumption_error_normality()` of a fitted

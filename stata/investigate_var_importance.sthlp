@@ -43,6 +43,9 @@ the columns class# are those of the forest of each class (# is its number in {cm
 {cmd:bartmachine_graph importance} draws the last result.
 
 
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features.
+
 {title:Examples}
 
 {pstd}

@@ -280,6 +280,15 @@ final class Plots
             $ffi->bart_plot_multiclass_permutation_test($test->fit, $fits, count($test->permutedFits), $test->pValue, $title, $out));
     }
 
+    /** The ranked probability scores of the models of permuted data and that of the model itself (R's cov_importance_test() of an ordinal model). */
+    public static function ordinalPermutationTest(PermutationTest $test, string $title = 'bartMachine omnibus test for covariate importance'): Figure
+    {
+        $fits = Native::doubles($test->permutedFits);
+        Native::text($title, 'the title');
+        return self::build(static fn (FFI $ffi, CData $out): int =>
+            $ffi->bart_plot_ordinal_permutation_test($test->fit, $fits, count($test->permutedFits), $test->pValue, $title, $out));
+    }
+
     /**
      * The error by the number of trees (R's rmse_by_num_trees()).
      *

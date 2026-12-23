@@ -609,9 +609,10 @@ bartMachine = function(
 #'
 #' @section Ordinal models:
 #' An ordered factor with three or more levels is cross-validated over \code{num_trees_cvs}, \code{k_cvs}, \code{alpha_cvs} and \code{num_cuts_cvs} by the
-#' out-of-fold class probabilities, on a grid only (\code{search = "grid"}). The default of \code{k_cvs} is \code{c(0.5, 1, 2)}; with
-#' \code{ordinal_link = "cloglog"} (given in \code{\dots}), whose prior has no \code{k}, it is not cross-validated. The models of the folds are built one after another,
-#' each with \code{num_chains} chains in parallel (by default one per core). Models with \code{linear_covariates} or \code{random_intercepts} are not supported.
+#' out-of-fold class probabilities, on a grid or by a search. The default of \code{k_cvs} is \code{c(0.5, 1, 2)}; with
+#' \code{ordinal_link = "cloglog"} (given in \code{\dots}), whose prior has no \code{k}, it is not cross-validated. Every model has \code{num_chains} chains (by
+#' default one per core). With \code{linear_covariates} or \code{random_intercepts} (in \code{\dots}) every fold's model has them too; a group without records
+#' among a fold's training rows gets the intercept 0 there, as a new group does in \code{predict}.
 #'
 #' @section Searches instead of a grid:
 #' With \code{search} other than \code{"grid"}, the smallest and the largest value of \code{k_cvs}, \code{num_trees_cvs}, \code{alpha_cvs} and of

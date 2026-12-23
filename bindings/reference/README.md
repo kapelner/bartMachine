@@ -116,6 +116,13 @@ Written by `make_extended_reference.R`, whose header lists the models and result
 and loaded (with 2 threads; the build time masked). A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
 `cpp_tests/test_extended.py` does it through the C interface and shows the arguments of every model.
 
+## What is done with many ordinal models (`ordinal/`)
+
+Written by `make_ordinal_reference.R`, whose header lists every result, in the format of `nodes/`: `k_fold_cv()`, `bartMachineCV()` with its searches, `cov_importance_test()`, `pd_plot()`,
+`investigate_var_importance()`, `interaction_investigator()`, `var_selection_by_permute()` and `var_selection_by_permute_cv()` of three models of the data of `wrappers/data.csv`: `plain.txt`,
+`mixed.txt` (a linear covariate and random intercepts) and `cloglog.txt` (the other link); `messages.txt` what R prints of the settings tried. Every number is compared with `==`.
+`cpp_tests/test_ordinal.py` does it through the C interface.
+
 ## The assumptions about the noise, the list of `summary()`, `tidy()` and `glance()` (`checks/`)
 
 Written by `make_checks_reference.R`, whose header lists every result, in the format of `nodes/`: `regression.txt` (`check_assumption_homoskedasticity()` with residuals in

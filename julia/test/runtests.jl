@@ -553,6 +553,7 @@ include("reduce.jl")
 include("nodes.jl")
 include("studies.jl")
 include("extended.jl")
+include("ordinal.jl")
 include("checks.jl")
 
 @testset "Ctrl+C" begin

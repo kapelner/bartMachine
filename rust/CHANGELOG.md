@@ -15,6 +15,10 @@ Also: `Grid::from_points`, a grid of its points, for settings that go together, 
 
 Added since the first draft:
 
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: `Options::k_fold_cv_ordinal`, `bart_machine_ordinal_cv`,
+  `cov_importance_test_ordinal`, `investigate_var_importance_ordinal`, `interaction_investigator_ordinal`, `var_selection_by_permute_ordinal`,
+  `var_selection_by_permute_cv_ordinal`, `ExtendedModel::pd_plot` and `plot::ordinal_permutation_test`. The loss is the ranked probability score
+  (`Loss::RankedProbability`). `Loss::Default` is new and the default: R's loss of the kind of response, which for two or more classes is the Brier score as before.
 - The functions have R's names: `Options::bart_machine`, `Options::k_fold_cv`, `Options::var_selection_by_permute`, `Model::calc_credible_intervals`, ..., and so have
   the arguments. `pd_plot` gives the values and the figure, `Model::plot_convergence_diagnostics` R's four figures (`ConvergencePlots`), and `CountType` is R's
   `type`. `Model`, `WrapperModel` and the others are made of an `AnyModel` by `try_from`.

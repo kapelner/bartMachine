@@ -5,6 +5,10 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the option `'Levels'` (or an ordinal categorical) of
+  `kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and `varSelectionByPermuteCv`, with
+  `'OrdinalLink'`, `'LinearCovariates'` and `'RandomIntercepts'`; `pdPlot` of an `ExtendedModel`. The loss is
+  the ranked probability score, `'LossFunction', 'rps'`, unless another is given.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', ..., 'Groups', ..., 'Coordinates', ...)` and
   `checkAssumptionErrorNormality(model)` of a fitted regression (R's `check_assumption_*()`). The checks of the variance and of normality
   draw R's plots of the residuals (`'Plot', false`: they do not).

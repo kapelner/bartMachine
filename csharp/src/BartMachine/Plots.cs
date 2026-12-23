@@ -269,6 +269,19 @@ public static unsafe class Plots
             }
         }));
 
+    /// <summary>The ranked probability scores of the models of permuted data and that of the model itself (R's cov_importance_test() of an ordinal model).</summary>
+    /// <param name="test">The result of Bart.CovImportanceTest for an ordinal response.</param>
+    /// <param name="title">The title.</param>
+    /// <returns>The figure.</returns>
+    public static Figure OrdinalPermutationTest(PermutationTestResult test, string title = "bartMachine omnibus test for covariate importance") =>
+        WithTexts([title], text => Build(figure =>
+        {
+            fixed (double* fits = test.PermutedFits)
+            {
+                return Native.bart_plot_ordinal_permutation_test(test.Fit, fits, test.PermutedFits.Length, test.PValue, *(byte**)text, figure);
+            }
+        }));
+
     /// <summary>The error by the number of trees (R's rmse_by_num_trees()).</summary>
     /// <param name="numTrees">The numbers of trees.</param>
     /// <param name="rmses">The result of <see cref="Bart.RmseByNumTrees"/>: an element per replicate and number of trees.</param>

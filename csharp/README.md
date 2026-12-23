@@ -62,6 +62,10 @@ double[,] effects = bcf.SummaryValues().Matrix("estimates");               // AT
 
 `Bart.BartMachineOrdinal` takes the labels in their order, and `BartMachineAftSurvival` gives the survival curves of a censored model.
 
+What R does with many ordinal models takes the same labels: `Bart.KFoldCv`, `BartMachineCV`, `CovImportanceTest`, `InvestigateVarImportance`, `InteractionInvestigator`,
+`VarSelectionByPermute` and `VarSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.PdPlot` gives the partial dependence of every
+label's probability. They compare models by the ranked probability score (`CvLoss.Rps`), which is aware of the order of the labels.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.BartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

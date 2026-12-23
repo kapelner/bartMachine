@@ -15,6 +15,10 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: `KFoldCvOrdinal`, `BartMachineOrdinalCV`,
+  `CovImportanceTestOrdinal` (with `PermutationTest.PlotOrdinal`), `InvestigateVarImportanceOrdinal`, `InteractionInvestigatorOrdinal`, `VarSelectionByPermuteOrdinal`,
+  `VarSelectionByPermuteCvOrdinal` and `ExtendedModel.PdPlot`. The loss is the ranked probability score (`RankedProbabilityLoss`). `DefaultLoss` is new and the
+  default: R's loss of the kind of response, which for two or more classes is the Brier score as before.
 - The functions have R's names in Go's style: `BartMachine`, `KFoldCv`, `VarSelectionByPermute`, `Model.CalcCredibleIntervals`, ..., and so have the
   arguments. `Model.PdPlot` gives the values and the figure, `Model.PlotConvergenceDiagnostics` R's four figures (`ConvergencePlots`), and `CountType`
   (`CountSplits`, `CountTrees`) is R's `type`.

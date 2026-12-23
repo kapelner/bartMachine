@@ -51,6 +51,9 @@ sample or, if {it:if} or {it:in} is given, those. This takes long: ({opt k_folds
 
 
 
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features. The rules are compared by the ranked probability score, summed over the observations of a fold, and {opt prob_rule_class()} is not used.
+
 {title:Examples}
 
 {phang2}{cmd:. var_selection_by_permute_cv, k_folds(3) num_replicates(2) num_permutations(40)}{p_end}

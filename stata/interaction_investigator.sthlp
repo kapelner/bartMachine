@@ -41,6 +41,9 @@ With {opt num_replicates(#)}, fits so many models (at least 2) and gives the mea
 {cmd:bartmachine_graph interactions} draws the last result with {opt num_replicates()}.
 
 
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features.
+
 {title:Examples}
 
 {pstd}

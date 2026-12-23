@@ -55,6 +55,15 @@ class Options(TypedDict, total=False):
     keep_leaf_y_avg: bool | None  #: the kept trees also hold the average response in every leaf (for :meth:`BartMachine.extract_raw_node_data`); changes no draw
 
 
+class OrdinalOptions(Options, total=False):
+    """What the functions that build many models of the data take: the options, and for an ordinal response the arguments of :func:`bart_machine_ordinal`"""
+
+    levels: Sequence[Any] | None  #: the labels from the lowest to the highest, which make y ordinal; not needed for an ordered pandas categorical
+    ordinal_link: str | None  #: ``"probit"`` (the default) or ``"cloglog"``
+    linear_covariates: Sequence[str] | str | None  #: columns that enter linearly
+    random_intercepts: str | None  #: the factor whose levels have random intercepts
+
+
 def default_options() -> dict[str, Any]:
     """The options of a model and their defaults, as the engine has them. None: not set."""
     return _core.default_options()
@@ -114,6 +123,7 @@ def _warn_of_few_permutations(num_permutations: int, alpha: float) -> None:
 
 #: What the choice among classification models minimizes (R's ``loss_function``), and the searches, by the engine's numbers
 LOSSES = ("brier", "log", "misclassification")
+ORDINAL_LOSSES = (*LOSSES, "rps")
 SEARCHES = ("grid", "random", "halving", "bayesopt")
 
 
@@ -645,6 +655,7 @@ class PartialDependence:
     #: the average predictions: values x ``num_samples`` and, of a model of three or more classes, x classes; quantiles over the draws give an interval
     averages: Floats = field(repr=False)
     figure: _plots.Figure | None = field(default=None, repr=False)  #: the plot, unless ``plot=False``; of three or more classes a panel each
+    latent: Floats | None = field(default=None, repr=False)  #: of an ordinal model: the average latent mean, values x ``num_samples``
 
 
 def _pd_plot(model: Any, X: Any, j: int | str, values: Sequence[float] | Floats, conf_level: float, plot: bool, ax: Any, num_threads: int | None,
@@ -826,17 +837,19 @@ def _numbers(x: Any, name: str) -> Floats:
 @dataclass(frozen=True)
 class CrossValidation:
     points: list[dict[str, float]]  #: the combinations of hyperparameters
-    predictions: Floats  #: rows x points: the predictions of models that did not see the row
+    #: rows x points: the predictions of models that did not see the row; ordinal: rows x levels x points, the probabilities of the levels (R's ``phat``)
+    predictions: Floats
     folds: Ints  #: the fold of every row, from 0
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
-    #: decimals, as in R), ``brier_score``, ``log_loss``
+    #: decimals, as in R), ``brier_score``, ``log_loss``; ordinal also ``ranked_probability_score``
     errors: dict[str, Floats]
     oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE or, for classification, that of ``loss_function``
     best: int | None  #: the point (from 0) with the smallest ``oos_error``, the first of ties; None if it is defined for none
     #: classification: points x 3 x 3, as R prints it: the actual classes in rows and the predicted in columns, in the order of ``confusion_labels``,
     #: and the shares of errors in the margins; None for a regression
+    #: ordinal: points x (levels + 1) x (levels + 1), in the order of the levels
     confusion_matrix: Floats | None = None
-    confusion_labels: tuple[Any, Any] | None = None  #: the class whose probability is predicted, then the other
+    confusion_labels: tuple[Any, ...] | None = None  #: the class whose probability is predicted, then the other; ordinal: the levels from the lowest
 
 
 def k_fold_cv(
@@ -846,13 +859,13 @@ def k_fold_cv(
     *,
     k_folds: int = 5,
     folds_vec: Sequence[int] | NDArray[Any] | None = None,
-    loss_function: str = "brier",
+    loss_function: str | None = None,
     prob_rule_class: float = 0.5,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
-    **options: Unpack[Options],
+    **options: Unpack[OrdinalOptions],
 ) -> CrossValidation:
     """Out-of-fold predictions and their errors for every combination of values of hyperparameters (R's ``k_fold_cv()`` at each). As in R, the models
     of the folds of a regression have one chain unless ``num_chains`` is given. :func:`bart_machine_cv` also builds the model with the best setting.
@@ -861,9 +874,16 @@ def k_fold_cv(
         name varies slowest), or a list of points, each a dict of such values (e.g. to pair ``nu`` and ``q``, as R's ``nu_q_cvs``); the others are as
         in the options.
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random.
-    :param loss_function: for classification, the error that decides which point is the best: ``"brier"``, ``"log"`` or ``"misclassification"``.
-    :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error."""
-    problem = _Problem(X, y, classification, positive_class, options)
+    :param loss_function: for classification, the error that decides which point is the best: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``; for an
+        ordinal response also ``"rps"``, the ranked probability score, which is then the default: the sum over the cutpoints of the Brier scores of P(y <= level).
+    :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error (not
+        of an ordinal response, whose most probable level is predicted).
+    :param options: those of the models. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) takes those of
+        :func:`bart_machine_ordinal` too, and has no ``nu`` and ``q`` in the grid."""
+    from ._extended import ordinal_problem
+
+    settings: dict[str, Any] = dict(options)
+    ordinal = ordinal_problem(X, y, settings, classification, positive_class)
     points: list[dict[str, float]]
     if grid is None or isinstance(grid, Mapping):
         given = dict(grid or {})
@@ -881,7 +901,15 @@ def k_fold_cv(
         if name not in ("k", "q", "nu", "alpha", "num_trees"):
             raise ValueError(f"{name!r} cannot be in the grid: it can have k, q, nu, alpha and num_trees")
     columns = {name: [p[name] for p in points] for name in names}
-    results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, _one_of(loss_function, LOSSES, "loss"),
+    if ordinal is not None:
+        r = dict(_core.ordinal_k_fold_cv(*ordinal.args, columns, len(points), _folds(folds_vec, k_folds), k_folds,
+                                         _one_of("rps" if loss_function is None else loss_function, ORDINAL_LOSSES, "loss"), _threads(num_threads), progress))
+        return CrossValidation(points, r["phat"].reshape((len(ordinal.codes), len(ordinal.labels), len(points)), order="F"), _folds_of(r),
+                               {name: r[name] for name in ("misclassification_error", "ranked_probability_score", "brier_score", "log_loss")}, r["oos_error"],
+                               None if math.isnan(r["best"][0]) else int(r["best"][0]), np.stack(np.split(r["confusion_matrix"], len(points), axis=1)),
+                               tuple(ordinal.labels))
+    problem = _Problem(X, y, classification, positive_class, settings)
+    results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, _one_of("brier" if loss_function is None else loss_function, LOSSES, "loss"),
                                    float(prob_rule_class), _threads(num_threads), progress))
     best = float(results["best"][0])
     of_kind = ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.classes is None else ("misclassification_error", "brier_score", "log_loss")
@@ -894,7 +922,7 @@ def k_fold_cv(
 class CvFit:
     """What :func:`bart_machine_cv` gives: the model, and how its setting was chosen."""
 
-    model: Any  #: of all rows with the best setting: a :class:`BartMachine`, or a :class:`MulticlassModel` for three or more classes
+    model: Any  #: of all rows with the best setting: a :class:`BartMachine`, a :class:`MulticlassModel` for three or more classes, or an ordinal :class:`ExtendedModel`
     #: the settings tried, in the order of their errors, the chosen one first (R's ``cv_stats``), as columns: ``k``, ``nu``, ``q``, ``num_trees``,
     #: ``oos_error``, ``percent_diff`` (from the lowest), ``alpha``, ``num_cuts`` (NaN: the values of the data), ``share`` (of the length of the chains
     #: that the error is from; only settings with 1 are chosen). Of several classes: ``k``, ``num_trees``, ``alpha``, ``brier_score``, ``log_loss``,
@@ -934,19 +962,20 @@ def bart_machine_cv(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
-    **options: Unpack[Options],
+    **options: Unpack[OrdinalOptions],
 ) -> CvFit:
     """R's ``bartMachineCV()``: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. What is
     not given has the engine's default, which is R's.
 
     :param num_trees_cvs: numbers of trees (by default 50 and 200).
-    :param k_cvs: values of k (by default 2, 3, 5; for classification 0.5, 1, 2, or only 2 if k is drawn).
+    :param k_cvs: values of k (by default 2, 3, 5; for classification and ordinal responses 0.5, 1, 2, or only 2 if k is drawn or the link is ``"cloglog"``, which has no k).
     :param nu_q_cvs: pairs of nu and q, for regression only (by default (3, 0.9), (3, 0.99), (10, 0.75)).
     :param alpha_cvs: values of alpha (by default that of the options).
     :param num_cuts_cvs: values of num_cuts, None or 0 for the values of the data (by default that of the options).
     :param k_folds: 5 by default.
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random, from the seed.
     :param loss_function: what classification minimizes: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``; regression takes the RMSE.
+        For an ordinal response also ``"rps"``, the ranked probability score, which is then the default.
     :param prob_rule_class: the probability above which the class is predicted, for the misclassification loss (0.5).
     :param search: ``"grid"`` (the default) tries every combination; ``"random"``, ``"halving"`` and ``"bayesopt"`` search between the smallest and
         the largest of the values.
@@ -958,16 +987,16 @@ def bart_machine_cv(
     :param options: as in :func:`bart_machine`, but for ``num_trees``, ``k``, ``nu`` and ``q``, which are chosen here.
 
     A y of three or more classes gives a multiclass model (whose options it then takes too), with a grid of ``num_trees_cvs``, ``k_cvs`` and
-    ``alpha_cvs`` only."""
-    from ._extended import ordered_levels
+    ``alpha_cvs`` only. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) gives an
+    :class:`ExtendedModel`, takes the options of :func:`bart_machine_ordinal` and every search, and has no ``nu_q_cvs``."""
+    from ._extended import ExtendedModel, ordinal_problem
     from ._multiclass import MULTICLASS_OPTIONS, MulticlassModel, _MulticlassProblem, is_multiclass
 
-    if ordered_levels(y) is not None:
-        raise ValueError("an ordinal response is not tuned by cross-validation here (R does it): use bart_machine, or give y without the order of its categories")
     given: dict[str, Any] = dict(options)
     for name, instead in (("num_trees", "num_trees_cvs"), ("k", "k_cvs"), ("nu", "nu_q_cvs"), ("q", "nu_q_cvs")):
         if given.get(name) is not None:
             raise TypeError(f"{name} is chosen by the cross-validation: give its values as {instead}")
+    ordinal = ordinal_problem(X, y, given, classification, positive_class)
     cv: dict[str, Any] = {}
     if num_trees_cvs is not None:
         cv["num_trees_cvs"] = [int(v) for v in num_trees_cvs]
@@ -986,19 +1015,27 @@ def bart_machine_cv(
         cv["num_folds"] = int(k_folds)
     if folds_vec is not None:
         cv["folds"] = _folds(folds_vec, 5 if k_folds is None else int(k_folds))
-    if loss_function is not None:
+    if ordinal is not None:
+        cv["loss"] = _one_of("rps" if loss_function is None else loss_function, ORDINAL_LOSSES, "loss")
+    elif loss_function is not None:
         cv["loss"] = _one_of(loss_function, LOSSES, "loss")
     if search is not None:
         cv["search"] = _one_of(search, SEARCHES, "search")
     for name, value in (("prob_rule", prob_rule_class), ("search_budget", search_budget), ("cv_chain_share", cv_chain_share), ("share_models", share_models)):
         if value is not None:
             cv[name] = value
-    if is_multiclass(y, classification, positive_class):
+    model: Any
+    if ordinal is not None:
+        if verbose:
+            _say(_core.ordinal_cv_try_messages(ordinal.options, ordinal.extended, cv))
+        extended, results, said = _core.fit_ordinal_cv(*ordinal.args, cv, _threads(num_threads), progress)
+        model = ExtendedModel(extended, ordinal.labels, ordinal.names)
+    elif is_multiclass(y, classification, positive_class):
         several = _MulticlassProblem(X, y, **given)
         if verbose:
             _say(_core.multiclass_cv_try_messages(several.options, several.multiclass, cv))
         multiclass, results, said = _core.fit_multiclass_cv(*several.args, cv, _threads(num_threads), progress)
-        model: Any = MulticlassModel(multiclass, several.labels)
+        model = MulticlassModel(multiclass, several.labels)
     else:
         for name in MULTICLASS_OPTIONS:
             if given.pop(name, None) is not None:
@@ -1015,13 +1052,14 @@ def bart_machine_cv(
 
 @dataclass(frozen=True)
 class PermutationTest:
-    fit: float  #: of the model to its training data: the pseudo R^2 or, for classification, the share misclassified; three or more classes: the Brier score
+    fit: float  #: of the model to its training data: the pseudo R^2 or, for classification, the share misclassified; three or more classes: the Brier score; ordinal: the ranked probability score
     permuted_fits: Floats  #: of the models of permuted data
     p_value: float  #: (b + 1) / (number of permutations + 1), where b of them fit at least as well
     classification: bool = False
     num_rows: int = 0  #: of the data
     columns: tuple[str, ...] = ()  #: the columns that were tested; none: all, by permuting the response
     multiclass: bool = False  #: whether the response has three or more classes
+    ordinal: bool = False  #: whether the response is ordinal
 
     def figure(self, title: str | None = None) -> _plots.Figure:
         """The fits of the permuted models and that of the model (R: ``cov_importance_test``)."""
@@ -1032,6 +1070,8 @@ class PermutationTest:
         fits = self.permuted_fits.tolist()
         if self.multiclass:
             return _plots.Figure([_core.figure_multiclass_permutation_test(self.fit, fits, self.p_value, title)])
+        if self.ordinal:
+            return _plots.Figure([_core.figure_ordinal_permutation_test(self.fit, fits, self.p_value, title)])
         return _plots.Figure([_core.figure_permutation_test(self.fit, fits, self.p_value, self.classification, self.num_rows, title)])
 
     def plot(self, ax: Any = None, title: str | None = None) -> Any:
@@ -1054,18 +1094,24 @@ def cov_importance_test(
 ) -> PermutationTest:
     """Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without covariates the response
     is permuted, which tests all of them. With three or more classes in y the fits are the in-sample multiclass Brier scores, and the options may also be
-    those of :func:`bart_machine_multiclass`; there is no ``stop_alpha`` then, as in R.
+    those of :func:`bart_machine_multiclass`; there is no ``stop_alpha`` then, as in R. With an ordinal y (an ordered pandas categorical, or any labels with ``levels``)
+    the fits are the in-sample ranked probability scores, small for a good fit, the options may also be those of :func:`bart_machine_ordinal`, and the covariates
+    also the linear ones and the column of the random intercepts.
 
     :param stop_alpha: R's ``stop_alpha``: stop early once so many permutations fit at least as well that the p-value cannot fall below it
         (the sequential p-value of Besag and Clifford 1991); ``permuted_fits`` is shorter then. None: all permutations."""
-    from ._extended import ordered_levels
+    from ._extended import ordinal_problem
     from ._multiclass import _MulticlassProblem, is_multiclass
 
-    if ordered_levels(y) is not None:
-        raise ValueError("y is ordered, which makes an ordinal model, for which there is no permutation test here (R has one): make it an unordered categorical")
+    ordinal = ordinal_problem(X, y, options, classification, positive_class)
     which = [] if covariates is None else [covariates] if isinstance(covariates, (int, str, np.integer)) else list(covariates)
     if covariates is not None and not which:
         raise ValueError("covariates is empty: leave it out to test all columns")
+    if ordinal is not None:
+        numbers = [_column_number(c, ordinal.names) for c in which]
+        stop_after = 0 if stop_alpha is None else _core.permutation_stop_after(float(stop_alpha), int(num_permutations))
+        found = _core.ordinal_permutation_test(*ordinal.args, numbers, num_permutations, _threads(num_threads), progress, stop_after)
+        return PermutationTest(*found, True, len(ordinal.codes), tuple(ordinal.names[j] for j in numbers), ordinal=True)
     if is_multiclass(y, classification, positive_class):
         if stop_alpha is not None:
             raise ValueError("stop_alpha is for responses of two classes or numbers: with three or more classes every permutation is done")
@@ -1168,7 +1214,7 @@ def var_selection_by_permute(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
-    options: Options | None = None,
+    options: OrdinalOptions | None = None,
 ) -> SelectedVariables:
     """Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
 
@@ -1186,12 +1232,22 @@ def var_selection_by_permute(
     false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
     :func:`var_selection_by_permute_cv` chooses the rule by cross-validation.
 
+    An ordinal response (an ordered pandas categorical, or any labels with ``levels`` among the options) takes the options of :func:`bart_machine_ordinal` too. The
+    selection is among the features of the trees: linear covariates and random intercepts are in every model. As in R the models have one chain per thread then, so the
+    result depends on ``num_threads``.
+
     ``verbose``: warn, as R does, if there are too few permutations for any variable to be selected at this ``alpha``."""
-    problem = _Problem(X, y, classification, positive_class, options or {})
+    from ._extended import ordinal_problem
+
+    given: dict[str, Any] = dict(options or {})
+    ordinal = ordinal_problem(X, y, given, classification, positive_class)
     if verbose:
         _warn_of_few_permutations(num_permutations, alpha)
-    features, inclusion, local, global_max, global_se, local_cutoff, global_max_cutoff, global_se_cutoff = _core.select_variables(
-        *problem.args, num_replicates, num_permutations, num_trees, alpha, _threads(num_threads), progress
+    features, inclusion, local, global_max, global_se, local_cutoff, global_max_cutoff, global_se_cutoff = (
+        _core.select_variables(*_Problem(X, y, classification, positive_class, given).args, num_replicates, num_permutations, num_trees, alpha, _threads(num_threads),
+                               progress)
+        if ordinal is None
+        else _core.ordinal_select_variables(*ordinal.args, num_replicates, num_permutations, num_trees, alpha, _threads(num_threads), progress)
     )
     names = [[features[j] for j in rule] for rule in (local, global_max, global_se)]
     return SelectedVariables(
@@ -1208,7 +1264,8 @@ RULES = ("local", "global_max", "global_se")
 class SelectedVariablesCV:
     best_method: str  #: the rule whose features predict best out of fold: ``"local"``, ``"global_max"`` or ``"global_se"``
     important_vars_cv: list[str]  #: the features that this rule selects from all rows, in the order of their names (possibly none)
-    error_by_method: dict[str, Floats]  #: per rule and fold: the squared errors or, for classification, the number of rows misclassified
+    error_by_method: dict[str, Floats]  #: per rule and fold: the squared errors or, for classification, the number of rows misclassified; ordinal: the sums of
+    #: the ranked probability scores of the rows
     folds: Ints  #: the fold of every row, from 0
     inclusion_proportions: dict[str, float]  #: the average share of the splits on every feature, of all rows
     selected: dict[str, list[str]]  #: per rule, the features it selects from all rows
@@ -1231,20 +1288,27 @@ def var_selection_by_permute_cv(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
-    options: Options | None = None,
+    options: OrdinalOptions | None = None,
 ) -> SelectedVariablesCV:
     """R's ``var_selection_by_permute_cv()``: which of the three rules of :func:`var_selection_by_permute` selects the features that predict best out of fold,
     and what that rule selects from all rows. As in R, the models that select have one chain for a regression and one per thread for a classification,
-    whose result therefore depends on ``num_threads``. The arguments are those of :func:`var_selection_by_permute`, and:
+    whose result therefore depends on ``num_threads``. For an ordinal response (as in :func:`var_selection_by_permute`) the error is the ranked probability score. The arguments are those of :func:`var_selection_by_permute`, and:
 
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random, from the seed.
     :param num_trees_final: the trees of the models that predict the left-out rows from the selected features.
     :param prob_rule_class: the probability above which a class is predicted."""
-    problem = _Problem(X, y, classification, positive_class, options or {})
+    from ._extended import ordinal_problem
+
+    given: dict[str, Any] = dict(options or {})
+    ordinal = ordinal_problem(X, y, given, classification, positive_class)
     if verbose:
         _warn_of_few_permutations(num_permutations, alpha)
-    features, pairs = _core.select_variables_cv(*problem.args, _folds(folds_vec, k_folds), k_folds, num_replicates, num_permutations, num_trees, alpha,
-                                                num_trees_final, prob_rule_class, _threads(num_threads), progress)
+    selection = (_folds(folds_vec, k_folds), k_folds, num_replicates, num_permutations, num_trees, alpha, num_trees_final)
+    if ordinal is None:
+        problem = _Problem(X, y, classification, positive_class, given)
+        features, pairs = _core.select_variables_cv(*problem.args, *selection, prob_rule_class, _threads(num_threads), progress)
+    else:
+        features, pairs = _core.ordinal_select_variables_cv(*ordinal.args, *selection, _threads(num_threads), progress)
     r = dict(pairs)
     return SelectedVariablesCV(
         RULES[int(r["best_method"][0])], [features[int(j)] for j in r["important_vars_cv"]],
@@ -1290,16 +1354,24 @@ def investigate_var_importance(
     positive_class: Any = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
-    **options: Unpack[Options],
+    **options: Unpack[OrdinalOptions],
 ) -> VarImportance:
-    """How much of the splits each feature gets, in several models of the data (R: ``investigate_var_importance``).
+    """How much of the splits each feature gets, in several models of the data (R: ``investigate_var_importance``). An ordinal response (an ordered pandas
+    categorical, or any labels with ``levels``) takes the options of :func:`bart_machine_ordinal` too; its linear covariates and random intercepts are no features.
 
     :param type: ``"splits"``, or ``"trees"`` to count the trees that use a feature.
     :param options: as in :func:`bart_machine`, but ``num_trees`` is 20 by default here: few trees make the features compete for the splits."""
-    problem = _Problem(X, y, classification, positive_class, {"num_trees": 20, **options})
+    from ._extended import ordinal_problem
+
     if num_replicates < 2:
         raise ValueError("num_replicates must be at least 2")
-    return VarImportance(*_core.replicate_inclusion(*problem.args, num_replicates, bool(_one_of(type, ("splits", "trees"), "type")), _threads(num_threads), progress))
+    given: dict[str, Any] = {"num_trees": 20, **options}
+    ordinal = ordinal_problem(X, y, given, classification, positive_class)
+    count_trees = bool(_one_of(type, ("splits", "trees"), "type"))
+    if ordinal is not None:
+        return VarImportance(*_core.ordinal_replicate_inclusion(*ordinal.args, num_replicates, count_trees, _threads(num_threads), progress))
+    problem = _Problem(X, y, classification, positive_class, given)
+    return VarImportance(*_core.replicate_inclusion(*problem.args, num_replicates, count_trees, _threads(num_threads), progress))
 
 
 @dataclass(frozen=True)
@@ -1328,13 +1400,19 @@ def interaction_investigator(
     positive_class: Any = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
-    **options: Unpack[Options],
+    **options: Unpack[OrdinalOptions],
 ) -> Interactions:
     """How often pairs of features are split on in the same tree, one below the other, in several models of the data (R:
-    ``interaction_investigator``). ``num_trees`` is 20 by default here."""
-    problem = _Problem(X, y, classification, positive_class, {"num_trees": 20, **options})
+    ``interaction_investigator``). ``num_trees`` is 20 by default here. Ordinal responses are as in :func:`investigate_var_importance`."""
+    from ._extended import ordinal_problem
+
     if num_replicates < 2:
         raise ValueError("num_replicates must be at least 2")
+    given: dict[str, Any] = {"num_trees": 20, **options}
+    ordinal = ordinal_problem(X, y, given, classification, positive_class)
+    if ordinal is not None:
+        return Interactions(*_core.ordinal_replicate_interactions(*ordinal.args, num_replicates, _threads(num_threads), progress), num_replicates)
+    problem = _Problem(X, y, classification, positive_class, given)
     return Interactions(*_core.replicate_interactions(*problem.args, num_replicates, _threads(num_threads), progress), num_replicates)
 
 

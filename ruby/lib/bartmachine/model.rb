@@ -7,7 +7,8 @@ module BartMachine
 
   # Of {Model#pd_plot} and {MulticlassModel#pd_plot}. `values`: of the feature; `averages`: the draws of the average prediction at each of them; `figure`: their
   # means with a credible interval, a {Figure} (nil with `plot: false`)
-  PartialDependence = Struct.new(:values, :averages, :figure) do
+  # `latent`: of an ordinal model, the draws of the average latent mean at each value
+  PartialDependence = Struct.new(:values, :averages, :figure, :latent) do
     # @return [String]
     def inspect = "#<BartMachine::PartialDependence at #{values.join(", ")}>"
   end

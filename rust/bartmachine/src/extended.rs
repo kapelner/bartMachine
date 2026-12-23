@@ -5,6 +5,7 @@ use crate::engine::{all_threads, c_text, check, int, say, text, warn, with_progr
 use crate::error::{invalid, Error, Result};
 use crate::model::{bytes_of, some_text, text_of};
 use crate::options::RawOptions;
+use crate::ordinal::RawOrdinal;
 use crate::run::checked;
 use crate::wrappers::results;
 use crate::{Kind, Matrix, Model, Options, OverlapRule, Response, Results, Run, Table, TrainingColumn};
@@ -120,18 +121,18 @@ impl ExtendedOptions {
 }
 
 /// Texts as C takes them
-struct Names {
+pub(crate) struct Names {
     _texts: Vec<CString>,
     pointers: Vec<*const c_char>,
 }
 
 impl Names {
-    fn new<S: AsRef<str>>(names: &[S]) -> Result<Self> {
+    pub(crate) fn new<S: AsRef<str>>(names: &[S]) -> Result<Self> {
         let texts = names.iter().map(|n| c_text(n.as_ref())).collect::<Result<Vec<_>>>()?;
         let pointers = texts.iter().map(|t| t.as_ptr()).collect();
         Ok(Names { _texts: texts, pointers })
     }
-    fn as_ptr(&self) -> *const *const c_char {
+    pub(crate) fn as_ptr(&self) -> *const *const c_char {
         if self.pointers.is_empty() {
             std::ptr::null()
         } else {
@@ -141,8 +142,8 @@ impl Names {
 }
 
 /// The options of C with what they point to
-struct RawExtendedOptions {
-    options: ffi::bart_extended_options,
+pub(crate) struct RawExtendedOptions {
+    pub(crate) options: ffi::bart_extended_options,
     _linear: Names,
     _random: Option<CString>,
     _upper: Option<Vec<f64>>,
@@ -150,7 +151,7 @@ struct RawExtendedOptions {
 
 impl RawExtendedOptions {
     /// `y`: the response of a regression or classification
-    fn new(e: &ExtendedOptions, y: Option<&[f64]>, rows: usize) -> Result<Self> {
+    pub(crate) fn new(e: &ExtendedOptions, y: Option<&[f64]>, rows: usize) -> Result<Self> {
         let mut c = raw_extended();
         let linear = Names::new(&e.linear_covariates)?;
         (c.linear_covariates, c.num_linear_covariates) = (linear.as_ptr(), int("the number of linear covariates", e.linear_covariates.len())?);
@@ -238,7 +239,7 @@ impl Options {
 }
 
 /// Prints what `bartMachine(verbose = TRUE)` prints of these models
-fn say_extended(table: &RawTable<'_>, o: &RawOptions, e: &RawExtendedOptions, ordinal: bool, target: Option<&str>) -> Result<()> {
+pub(crate) fn say_extended(table: &RawTable<'_>, o: &RawOptions, e: &RawExtendedOptions, ordinal: bool, target: Option<&str>) -> Result<()> {
     let target = target.map(c_text).transpose()?;
     let target = target.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
     say(&text_of(|buffer, size| unsafe {
@@ -273,24 +274,14 @@ impl Run<'_> {
         levels: &[L],
         extended: &ExtendedOptions,
     ) -> Result<ExtendedModel> {
-        if labels.len() != data.num_rows() {
-            return invalid(format!("the response has {} rows and the data have {}", labels.len(), data.num_rows()));
-        }
-        let code = |label: &S| match levels.iter().position(|l| l.as_ref() == label.as_ref()) {
-            Some(k) => int("a level", k),
-            None => invalid(format!("\"{}\" is not one of the levels", label.as_ref())),
-        };
-        let codes = labels.iter().map(code).collect::<Result<Vec<i32>>>()?;
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, false)?;
-        let e = RawExtendedOptions::new(extended, None, data.num_rows())?;
-        let (names, count) = (Names::new(levels)?, int("the number of levels", levels.len())?);
+        let a = RawOrdinal::new(self.options, data, labels, levels, extended)?;
         if self.options.verbose {
-            say_extended(&table, &o, &e, true, None)?;
+            say_extended(&a.table, &a.options, &a.extended, true, None)?;
         }
+        let (o, e) = (&a.options, &a.extended);
         let mut model = std::ptr::null_mut();
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_fit_ordinal(table.as_ptr(), codes.as_ptr(), names.as_ptr(), count, &o.options, &e.options, o.num_threads, progress, user, &mut model)
+            ffi::bart_fit_ordinal(a.table.as_ptr(), a.codes.as_ptr(), a.names.as_ptr(), a.count, &o.options, &e.options, o.num_threads, progress, user, &mut model)
         })?;
         ExtendedModel::from_raw(model, self.options.num_threads, self.options.verbose)
     }
@@ -345,7 +336,7 @@ macro_rules! model {
         }
 
         impl $name {
-            fn from_raw(pointer: *mut ffi::$raw, num_threads: usize, verbose: bool) -> Result<Self> {
+            pub(crate) fn from_raw(pointer: *mut ffi::$raw, num_threads: usize, verbose: bool) -> Result<Self> {
                 match NonNull::new(pointer) {
                     Some(pointer) => Ok($name { pointer, num_threads, verbose }),
                     None => Err(Error::Failed("the engine gave no model".into())),
@@ -518,6 +509,12 @@ impl ExtendedModel {
     /// R's `get_cutpoints()` of an ordinal model: a row per draw and a column per cutpoint, one less than the levels
     pub fn get_cutpoints(&self) -> Result<Matrix<f64>> {
         Ok(results(|out| unsafe { ffi::bart_extended_cutpoints(self.raw(), out) })?["cutpoints"].to_matrix())
+    }
+    /// The results of the engine for [`pd_plot`](ExtendedModel::pd_plot)
+    pub(crate) fn partial_dependence(&self, data: &Table<'_>, feature: i32, values: &[f64]) -> Result<Results> {
+        let table = self.new_table(data)?;
+        let (count, threads) = (int("the number of values", values.len())?, self.threads()?);
+        results(|out| unsafe { ffi::bart_ordinal_partial_dependence(self.raw(), table.as_ptr(), feature, values.as_ptr(), count, threads, out) })
     }
     /// R's `bart_machine_aft_survival()`: the survival curves of a censored model of the logarithm of the time (`log_scale`; else of the time itself) at
     /// increasing `times`. `rmst_horizon`: the end of the restricted mean survival time, `None` for the last of the times. The results: `times`, `survival_mean`,

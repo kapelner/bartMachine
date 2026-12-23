@@ -5,6 +5,10 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the argument `levels:` of `k_fold_cv`, `bart_machine_cv`,
+  `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`, with `ordinal_link:`,
+  `linear_covariates:` and `random_intercepts:`; `ExtendedModel#pd_plot`. The loss is
+  the ranked probability score, `loss_function: "rps"`, unless another is given.
 - Every function that R's bartMachine has has R's name, and R's arguments: `BartMachine.bart_machine`, `bart_machine_cv`, `k_fold_cv`,
   `Model#calc_credible_intervals`, `#pd_plot`, .... `pd_plot` gives the averages and the figure, `bart_predict_for_test_data` the predictions of new data with their
   errors, `ExtendedModel#bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model.

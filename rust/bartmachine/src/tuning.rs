@@ -15,19 +15,31 @@ use std::collections::BTreeSet;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Loss {
-    /// The Brier score (R's default)
+    /// That of R: the Brier score of two or more classes, the ranked probability score of an ordinal response
     #[default]
+    Default,
+    /// The Brier score (R's default)
     Brier,
     /// The log loss
     Log,
     /// The share of rows misclassified
     Misclassification,
+    /// The ranked probability score, for ordinal responses only: the sum over the cutpoints of the Brier scores of P(y <= level)
+    RankedProbability,
 }
 
 impl Loss {
+    /// Of an ordinal response, whose default is the ranked probability score
+    pub(crate) fn ordinal_code(self) -> i32 {
+        match self {
+            Loss::Default => ffi::BART_LOSS_RPS,
+            given => given.code(),
+        }
+    }
     fn code(self) -> i32 {
         match self {
-            Loss::Brier => ffi::BART_LOSS_BRIER,
+            Loss::Default | Loss::Brier => ffi::BART_LOSS_BRIER,
+            Loss::RankedProbability => ffi::BART_LOSS_RPS,
             Loss::Log => ffi::BART_LOSS_LOG,
             Loss::Misclassification => ffi::BART_LOSS_MISCLASSIFICATION,
         }
@@ -197,7 +209,7 @@ impl CvOptions {
 }
 
 /// The folds of C, which count from 1 (empty: random ones), and their number
-fn raw_folds(folds: &Folds, rows: usize) -> Result<(Vec<i32>, i32)> {
+pub(crate) fn raw_folds(folds: &Folds, rows: usize) -> Result<(Vec<i32>, i32)> {
     match folds {
         Folds::KFolds(n) => Ok((Vec::new(), int("the number of folds", *n)?)),
         Folds::FoldsVec(fold) if fold.len() != rows || rows == 0 => invalid("there must be one fold per row"),
@@ -206,7 +218,7 @@ fn raw_folds(folds: &Folds, rows: usize) -> Result<(Vec<i32>, i32)> {
     }
 }
 
-fn pointer<T>(values: &[T]) -> *const T {
+pub(crate) fn pointer<T>(values: &[T]) -> *const T {
     if values.is_empty() {
         std::ptr::null()
     } else {
@@ -214,15 +226,46 @@ fn pointer<T>(values: &[T]) -> *const T {
     }
 }
 
+/// The points of a grid as C takes them
+pub(crate) struct RawGrid {
+    pub(crate) grid: ffi::bart_grid,
+    pub(crate) points: Vec<GridPoint>,
+    _numbers: [Vec<f64>; 4],
+    _num_trees: Vec<i32>,
+}
+
+impl RawGrid {
+    pub(crate) fn new(grid: &Grid) -> Result<Self> {
+        let points = grid.points();
+        let sets = |p: &GridPoint| (p.k.is_some(), p.q.is_some(), p.nu.is_some(), p.alpha.is_some(), p.num_trees.is_some());
+        if points.iter().any(|p| sets(p) != sets(&points[0])) {
+            return invalid("every point of a grid must set the same settings");
+        }
+        let column = |value: fn(&GridPoint) -> Option<f64>| points.iter().filter_map(value).collect::<Vec<f64>>();
+        let (k, q, nu, alpha) = (column(|p| p.k), column(|p| p.q), column(|p| p.nu), column(|p| p.alpha));
+        let num_trees = points.iter().filter_map(|p| p.num_trees).map(|t| int("num_trees", t)).collect::<Result<Vec<i32>>>()?;
+        let raw = ffi::bart_grid {
+            num_points: int("the number of points of the grid", points.len())?,
+            k: pointer(&k),
+            q: pointer(&q),
+            nu: pointer(&nu),
+            alpha: pointer(&alpha),
+            num_trees: pointer(&num_trees),
+        };
+        // moving the vectors does not move what they point to
+        Ok(RawGrid { grid: raw, points, _numbers: [k, q, nu, alpha], _num_trees: num_trees })
+    }
+}
+
 /// The options of C with the arrays they point to
-struct RawCvOptions {
-    options: ffi::bart_cv_options,
+pub(crate) struct RawCvOptions {
+    pub(crate) options: ffi::bart_cv_options,
     _integers: [Vec<i32>; 3],
     _numbers: [Vec<f64>; 4],
 }
 
 impl RawCvOptions {
-    fn new(cv: &CvOptions, rows: usize) -> Result<Self> {
+    pub(crate) fn new(cv: &CvOptions, rows: usize) -> Result<Self> {
         let integers = |name: &str, values: &[usize]| values.iter().map(|&v| int(name, v)).collect::<Result<Vec<i32>>>();
         let (folds, num_folds) = raw_folds(&cv.folds, rows)?;
         let (trees, cuts) = (integers("num_trees_cvs", &cv.num_trees_cvs)?, integers("num_cuts_cvs", &cv.num_cuts_cvs)?);
@@ -266,7 +309,7 @@ pub struct CvFit<M = Model> {
 }
 
 impl<M> CvFit<M> {
-    fn new(model: M, stats: Results) -> Self {
+    pub(crate) fn new(model: M, stats: Results) -> Self {
         let mut fit = CvFit { model, cv_stats: Results::default(), folds: Vec::new(), cv_trials: None };
         for mut array in stats.arrays {
             if array.name == "folds" {
@@ -286,7 +329,7 @@ impl<M> CvFit<M> {
 }
 
 /// The folds of the engine, from 1, as Rust counts
-fn from_0(folds: &[f64]) -> Vec<i32> {
+pub(crate) fn from_0(folds: &[f64]) -> Vec<i32> {
     folds.iter().map(|&f| f as i32 - 1).collect()
 }
 
@@ -466,22 +509,7 @@ impl Run<'_> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let points = grid.points();
-        let sets = |p: &GridPoint| (p.k.is_some(), p.q.is_some(), p.nu.is_some(), p.alpha.is_some(), p.num_trees.is_some());
-        if points.iter().any(|p| sets(p) != sets(&points[0])) {
-            return invalid("every point of a grid must set the same settings");
-        }
-        let column = |value: fn(&GridPoint) -> Option<f64>| points.iter().filter_map(value).collect::<Vec<f64>>();
-        let (k, q, nu, alpha) = (column(|p| p.k), column(|p| p.q), column(|p| p.nu), column(|p| p.alpha));
-        let num_trees = points.iter().filter_map(|p| p.num_trees).map(|t| int("num_trees", t)).collect::<Result<Vec<i32>>>()?;
-        let raw = ffi::bart_grid {
-            num_points: int("the number of points of the grid", points.len())?,
-            k: pointer(&k),
-            q: pointer(&q),
-            nu: pointer(&nu),
-            alpha: pointer(&alpha),
-            num_trees: pointer(&num_trees),
-        };
+        let raw = RawGrid::new(grid)?;
         let (fold, num_folds) = raw_folds(folds, data.num_rows())?;
         let mut out = RawResults::none();
         with_progress(&mut self.progress, |progress, user| unsafe {
@@ -489,7 +517,7 @@ impl Run<'_> {
                 table.as_ptr(),
                 response.y.as_ptr(),
                 &o.options,
-                &raw,
+                &raw.grid,
                 pointer(&fold),
                 num_folds,
                 loss_function.code(),
@@ -503,13 +531,13 @@ impl Run<'_> {
         let r = out.copy();
         let of = |name: &str| r[name].values.clone();
         let mut cv = CrossValidation {
-            predictions: Matrix::from_columns(data.num_rows(), points.len(), of("y_hat")),
+            predictions: Matrix::from_columns(data.num_rows(), raw.points.len(), of("y_hat")),
             folds: from_0(&r["folds"].values),
             regression_errors: Vec::new(),
             classification_errors: Vec::new(),
             oos_error: of("oos_error"),
             best: Some(r["best"].values[0]).filter(|b| !b.is_nan()).map(|b| b as usize),
-            points,
+            points: raw.points,
         };
         if let Some([other, target]) = response.classes {
             let (matrix, misclassified, brier, log_loss) = (of("confusion_matrix"), of("misclassification_error"), of("brier_score"), of("log_loss"));
@@ -631,22 +659,27 @@ impl Run<'_> {
             )
         })?;
         let r = out.copy();
-        let chosen = r["chosen"].to_matrix();
-        let rule = |j: usize| chosen.column(j).iter().map(|&c| c != 0.0).collect();
-        Ok(SelectedVariablesCv {
-            best_method: match r["best_method"].values[0] as i32 {
-                0 => SelectionRule::Local,
-                1 => SelectionRule::GlobalMax,
-                _ => SelectionRule::GlobalSe,
-            },
-            important_vars_cv: r["important_vars_cv"].values.iter().map(|&j| features[j as usize].clone()).collect(),
-            error_by_method: r["error_by_method"].to_matrix(),
-            folds: from_0(&r["folds"].values),
-            inclusion: r["inclusion"].values.clone(),
-            local: rule(0),
-            global_max: rule(1),
-            global_se: rule(2),
-            features,
-        })
+        Ok(selected_by_cv(&r, features))
+    }
+}
+
+/// The results of the engine with the names of the features
+pub(crate) fn selected_by_cv(r: &Results, features: Vec<String>) -> SelectedVariablesCv {
+    let chosen = r["chosen"].to_matrix();
+    let rule = |j: usize| chosen.column(j).iter().map(|&c| c != 0.0).collect();
+    SelectedVariablesCv {
+        best_method: match r["best_method"].values[0] as i32 {
+            0 => SelectionRule::Local,
+            1 => SelectionRule::GlobalMax,
+            _ => SelectionRule::GlobalSe,
+        },
+        important_vars_cv: r["important_vars_cv"].values.iter().map(|&j| features[j as usize].clone()).collect(),
+        error_by_method: r["error_by_method"].to_matrix(),
+        folds: from_0(&r["folds"].values),
+        inclusion: r["inclusion"].values.clone(),
+        local: rule(0),
+        global_max: rule(1),
+        global_se: rule(2),
+        features,
     }
 }

@@ -76,12 +76,20 @@ censored := bartmachine.DefaultExtendedOptions()
 censored.Censored = lost
 aft, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(logTime), opts, censored)
 curves, err := aft.BartMachineAftSurvival(ctx, newRows, []float64{1, 2, 5}, nil)          // curves.Get("survival_mean"): times x rows
-ordinal, err := bartmachine.BartMachineOrdinal(ctx, x, grade, []string{"low", "middle", "high"}, opts, nil)
+levels := []string{"low", "middle", "high"}
+ordinal, err := bartmachine.BartMachineOrdinal(ctx, x, grade, levels, opts, nil)
+shown, err := ordinal.PdPlot(ctx, x, "dose", []float64{0, 1, 2}, 0.95, true)          // the partial dependence of every level's probability, and shown.Figure
+tuned, err := bartmachine.BartMachineOrdinalCV(ctx, x, grade, levels, opts, nil, nil)                             // tuned.Model
+test, err := bartmachine.CovImportanceTestOrdinal(ctx, x, grade, levels, opts, nil, []string{"dose"}, 100, 0)
 
 forest, err := bartmachine.BartMachineBcf(ctx, x, treatment, y, nil, nil)              // propensity scores estimated by default
 averages, err := forest.SummaryValues()                                              // averages.Get("estimates"): ATE, ATT, ATC by mean, sd, lower, upper
 effects, err := forest.BcfEffects(ctx, newRows, nil, 0.95)                        // effects.Values("cate_mean")
 ```
+
+What R does with many ordinal models has functions with `Ordinal` in their names, which take the labels, the levels and the additions as `BartMachineOrdinal` does:
+`KFoldCvOrdinal`, `BartMachineOrdinalCV`, `CovImportanceTestOrdinal`, `InvestigateVarImportanceOrdinal`, `InteractionInvestigatorOrdinal`,
+`VarSelectionByPermuteOrdinal` and `VarSelectionByPermuteCvOrdinal`. They compare models by the ranked probability score, which is aware of the order of the levels.
 
 The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2>. The
 [vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is the test `vignette_test.go` (build tag `vignette`).

@@ -150,7 +150,14 @@ aft.bart_machine_aft_survival(X_new, [1, 2, 5])["survival_mean"]                
 
 ordinal = bartmachine.bart_machine_ordinal(X, grade, ["low", "mid", "high"], seed=1)   # ordinal_link="cloglog" for the other link
 ordinal.predict(X_new)["class_probs"]; ordinal.predict_class(X_new); ordinal.get_cutpoints()
+ordinal.pd_plot(X, "age", [30, 50, 70]).averages                                       # values x draws x levels, with the plot
+tuned = bartmachine.bart_machine_cv(X, grade, levels=["low", "mid", "high"], seed=1).model
+bartmachine.cov_importance_test(X, grade, "age", levels=["low", "mid", "high"], seed=1).p_value
 ```
+
+With `levels` (or an ordered pandas categorical) `k_fold_cv`, `bart_machine_cv`, `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`,
+`var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor; `ordinal_link`, `linear_covariates` and `random_intercepts` are options of the
+models. They compare models by the ranked probability score, `loss_function="rps"`, which is aware of the order of the levels.
 
 `model.trees` is the forest as a `BartMachine`, for what is asked about trees (split counts, inclusion proportions, convergence of sigma^2).
 

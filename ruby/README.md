@@ -129,11 +129,17 @@ aft.bart_machine_aft_survival(x_new, [1, 2, 5])["survival_mean"]                
 
 ordinal = BartMachine.bart_machine_ordinal(x, grade, %w[low middle high], seed: 1, num_chains: 4)
 ordinal.predict_class(x_new)
+ordinal.pd_plot(x, "dose", [0, 1, 2]).figure                            # the partial dependence of every level's probability
+BartMachine.bart_machine_cv(x, grade, levels: %w[low middle high], seed: 1).model        # and the others that take levels: (below)
 
 forest = BartMachine.bart_machine_bcf(x, treatment, y, seed: 1, num_chains: 4)    # propensity scores estimated by default
 forest.estimates                                                         # ATE, ATT, ATC
 forest.bcf_effects(x_new)["cate_mean"]                                   # individual effects
 ```
+
+With `levels:`, the values of an ordinal response from the lowest to the highest, `k_fold_cv`, `bart_machine_cv`, `cov_importance_test`, `investigate_var_importance`,
+`interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor, also with `linear_covariates:` and `random_intercepts:`.
+They compare models by the ranked probability score (`"rps"`), which is aware of the order of the levels.
 
 ## Indexing
 

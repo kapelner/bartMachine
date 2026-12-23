@@ -152,7 +152,7 @@ public final class ExtendedModel: @unchecked Sendable {
         return Results(taking: results!)
     }
 
-    private func take(_ data: DataTable, _ stop: StopFlag?, _ verbose: Bool, _ call: (OpaquePointer, inout OpaquePointer?) -> bart_status) throws -> Results {
+    func take(_ data: DataTable, _ stop: StopFlag?, _ verbose: Bool, _ call: (OpaquePointer, inout OpaquePointer?) -> bart_status) throws -> Results {
         var results: OpaquePointer?
         try data.withTable { table in
             try printWarning(verbose) { bart_extended_new_data_warning(model, table, $0, $1) }
@@ -315,26 +315,11 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineOrdinal(_ data: DataTable, _ response: [String], labels: [String], options: BartOptions = BartOptions(),
                                   extendedOptions: ExtendedOptions = ExtendedOptions(), run: RunOptions = RunOptions()) throws -> ExtendedModel {
-        guard response.count == data.rowCount else {
-            throw BartError.invalidArgument("the response has \(response.count) values, the data \(data.rowCount) rows")
-        }
-        let level = try response.map { v -> Int32 in
-            guard let at = labels.firstIndex(of: v) else { throw BartError.invalidArgument("\"\(v)\" is not one of the labels") }
-            return Int32(at)
-        }
-        let threads = try run.threadCount()
         var model: OpaquePointer?
-        try data.withTable { table in
-            try options.withCOptions(for: data, classification: false) { o in
-                try extendedOptions.withCOptions(y: nil, rows: data.rowCount) { e in
-                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 1, nil, 0, $0, $1) }
-                    try withCStrings(labels) { names in
-                        try run.run { progress, user in
-                            try check(bart_fit_ordinal(table, level, names, Int32(labels.count), o, e, threads, progress, user, &model))
-                        }
-                    }
-                }
-            }
+        try withOrdinalCall(data, response, labels, options, extendedOptions) { c in
+            try printMessages(run.verbose) { bart_extended_fit_messages(c.table, c.o, c.e, 1, nil, 0, $0, $1) }
+            let threads = try run.threadCount()
+            try run.run { progress, user in try check(bart_fit_ordinal(c.table, c.level, c.names, c.count, c.o, c.e, threads, progress, user, &model)) }
         }
         return try ExtendedModel(model!)
     }

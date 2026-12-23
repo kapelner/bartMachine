@@ -155,25 +155,13 @@ which takes neither a linear part nor random intercepts. The other arguments are
 function bart_machine_ordinal(X, y::AbstractVector, levels; ordinal_link::Symbol = :probit, linear_covariates = String[], random_intercepts = nothing,
         progress = nothing, stop = nothing, verbose::Bool = false, options...)
     o = merged(options)
-    data = Data(X)
-    any(ismissing, y) && throw(ArgumentError("the response has missing values"))
-    length(y) == data.num_rows || throw(ArgumentError("the response has $(length(y)) rows and the data have $(data.num_rows)"))
-    labels = String[string(l) for l in levels]
-    allunique(labels) || throw(ArgumentError("the levels must be different"))
-    code_of_level = Dict(l => Int32(i - 1) for (i, l) in enumerate(labels))
-    codes = Int32[get(() -> throw(ArgumentError("$(repr(v)) is not one of the levels")), code_of_level, string(v)) for v in y]
-    names = [pointer(label) for label in labels]
     out = Ref{Ptr{Cvoid}}(C_NULL)
-    GC.@preserve labels names with_table(data) do table
-        with_options(o, data, false) do c, threads
-            with_extended_options(; linear_covariates, random_intercepts, ordinal_link) do e
-                verbose && show_message(extended_fit_messages(table, c, e, true, "1", false))
-                engine(; progress, stop) do progress, user
-                    ccall(sym(:bart_fit_ordinal), Int32,
-                        (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                        table, codes, address(names), length(names), c, e, threads, progress, user, out)
-                end
-            end
+    with_ordinal_problem(X, y, o; levels, ordinal_link, linear_covariates, random_intercepts) do table, codes, names, num_names, c, e, threads
+        verbose && show_message(extended_fit_messages(table, c, e, true, "1", false))
+        engine(; progress, stop) do progress, user
+            ccall(sym(:bart_fit_ordinal), Int32,
+                (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
+                table, codes, names, num_names, c, e, threads, progress, user, out)
         end
     end
     return BartExtendedModel(out[], o.num_threads)

@@ -198,6 +198,30 @@ static int32_t (*fit_extended_)(const bart_table*, const double*, const char* co
                                 int32_t, int (*)(double, void*), void*, bart_extended**) = bart_fit_extended;
 static int32_t (*fit_ordinal_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*,
                                const bart_extended_options*, int32_t, int (*)(double, void*), void*, bart_extended**) = bart_fit_ordinal;
+static int32_t (*ordinal_k_fold_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, const
+                               bart_grid*, const int32_t*, int32_t, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) = bart_ordinal_k_fold_cv;
+static int32_t (*fit_ordinal_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, const
+                               bart_cv_options*, int32_t, int (*)(double, void*), void*, bart_extended**, bart_results**) = bart_fit_ordinal_cv;
+static int32_t (*ordinal_cv_messages_)(const bart_options*, const bart_extended_options*, const bart_cv_options*, const bart_results*, char*, size_t*) =
+                               bart_ordinal_cv_messages;
+static int32_t (*ordinal_permutation_test_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*,
+                               const int32_t*, int32_t, int32_t, int32_t, int32_t, int (*)(double, void*), void*, double*, double*, int32_t*, double*) =
+                               bart_ordinal_permutation_test;
+static int32_t (*ordinal_feature_names_of_)(const bart_table*, const bart_options*, const bart_extended_options*, char*, size_t*) =
+                               bart_ordinal_feature_names_of;
+static int32_t (*ordinal_replicate_inclusion_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const
+                               bart_extended_options*, int32_t, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) =
+                               bart_ordinal_replicate_inclusion;
+static int32_t (*ordinal_replicate_interactions_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const
+                               bart_extended_options*, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) = bart_ordinal_replicate_interactions;
+static int32_t (*ordinal_select_variables_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*,
+                               int32_t, int32_t, int32_t, double, int32_t, int (*)(double, void*), void*, bart_results**) = bart_ordinal_select_variables;
+static int32_t (*ordinal_select_variables_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const
+                               bart_extended_options*, const int32_t*, int32_t, int32_t, int32_t, int32_t, double, int32_t, int32_t, int (*)(double, void*),
+                               void*, bart_results**) = bart_ordinal_select_variables_cv;
+static int32_t (*ordinal_partial_dependence_)(const bart_extended*, const bart_table*, int32_t, const double*, int32_t, int32_t, bart_results**) =
+                               bart_ordinal_partial_dependence;
+static int32_t (*plot_ordinal_permutation_test_)(double, const double*, int32_t, double, const char*, bart_figure**) = bart_plot_ordinal_permutation_test;
 static void (*extended_free_)(bart_extended*) = bart_extended_free;
 static int32_t (*extended_save_)(const bart_extended*, const char*) = bart_extended_save;
 static int32_t (*extended_load_)(const char*, bart_extended**) = bart_extended_load;

@@ -33,7 +33,9 @@ public class ExtendedTests
         return new BartData { { "x1", rows.Select(i => x1[i]) }, { "x2", rows.Select(i => x2[i]) }, { "g", g } };
     }
 
-    internal static BartData All() => Table(Enumerable.Range(0, N).ToArray());
+    internal static BartData All() => FirstRows(N);
+
+    internal static BartData FirstRows(int n) => Table(Enumerable.Range(0, n).ToArray());
 
     private static BartData Extra() => new() { { "x1", new[] { 0.5 } }, { "x2", new[] { 0.5 } }, { "g", new[] { "a" } }, { "extra", new double[1] } };
 

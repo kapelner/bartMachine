@@ -57,6 +57,9 @@ The features are those of the model: a factor has one per level. {cmd:bartmachin
 This takes long: ({opt num_replicates()} + {opt num_permutations()}) models are fitted.
 
 
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features. They have a chain per thread, as in R.
+
 {title:Examples}
 
 {pstd}

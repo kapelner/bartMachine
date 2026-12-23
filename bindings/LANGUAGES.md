@@ -47,12 +47,6 @@ All that R's bartMachine exports but what the next section lists:
 - `mcp_serve`: The MCP server is a program that an assistant starts, whatever the language of its user: npx -y bartmachine-mcp and uvx bartmachine-mcp need neither R nor a clone (mcp/README.md). Planned (ROADMAP.md).
 - `bartMachine (print_tree_illustrations)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
-- `k_fold_cv (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bartMachineCV (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `cov_importance_test (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `pd_plot (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `investigate_var_importance (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `var_selection_by_permute (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (response_transform)`: not yet in the other languages. Planned (ROADMAP.md).
 - `k_fold_cv (response_transform)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
@@ -181,6 +175,14 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartMachine.get_projection_weights` | `Model#get_projection_weights` | `get_projection_weights` | `Model::get_projection_weights` | `get_projection_weights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extract_raw_node_data` | `Model#extract_raw_node_data` | `extract_raw_node_data` | `Model::extract_raw_node_data` | `extract_raw_node_data` |
 | `calc_prediction_intervals (num_draws_per_row)` | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `Model::calc_prediction_intervals` | `num_draws_per_row` (option) |
+| `k_fold_cv (ordinal)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_ordinal` | `k_fold_cv` |
+| `bartMachineCV (ordinal)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_ordinal_cv` | `bart_machine_cv` |
+| `cov_importance_test (ordinal)` | `cov_importance_test` | `cov_importance_test` | `cov_importance_test` | `Options::cov_importance_test_ordinal` | `cov_importance_test` |
+| `pd_plot (ordinal)` | `ExtendedModel.pd_plot` | `ExtendedModel#pd_plot` | `pd_plot(::BartExtendedModel)` | `ExtendedModel::pd_plot` | `pd_plot(extended)` |
+| `investigate_var_importance (ordinal)` | `investigate_var_importance` | `investigate_var_importance` | `investigate_var_importance` | `Options::investigate_var_importance_ordinal` | `investigate_var_importance` |
+| `interaction_investigator (ordinal)` | `interaction_investigator` | `interaction_investigator` | `interaction_investigator` | `Options::interaction_investigator_ordinal` | `interaction_investigator` |
+| `var_selection_by_permute (ordinal)` | `var_selection_by_permute` | `var_selection_by_permute` | `var_selection_by_permute` | `Options::var_selection_by_permute_ordinal` | `var_selection_by_permute` |
+| `var_selection_by_permute_cv (ordinal)` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `Options::var_selection_by_permute_cv_ordinal` | `var_selection_by_permute_cv` |
 
 | R | JavaScript | MATLAB | Java | PHP | Swift |
 |---|---|---|---|---|---|
@@ -268,6 +270,14 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartMachine.getProjectionWeights` | `BartModel.getProjectionWeights` | `BartModel.getProjectionWeights` | `Model::getProjectionWeights` | `BartModel.getProjectionWeights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extractRawNodeData` | `BartModel.extractRawNodeData` | `BartModel.extractRawNodeData` | `Model::extractRawNodeData` | `BartModel.extractRawNodeData` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `NumDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) |
+| `k_fold_cv (ordinal)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
+| `bartMachineCV (ordinal)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineCV` |
+| `cov_importance_test (ordinal)` | `covImportanceTest` | `bartmachine.covImportanceTest` | `Bart.covImportanceTest` | `Bart::covImportanceTest` | `Bart.covImportanceTest` |
+| `pd_plot (ordinal)` | `ExtendedModel.pdPlot` | `ExtendedModel.pdPlot` | `ExtendedModel.pdPlot` | `ExtendedModel::pdPlot` | `ExtendedModel.pdPlot` |
+| `investigate_var_importance (ordinal)` | `investigateVarImportance` | `bartmachine.investigateVarImportance` | `Bart.investigateVarImportance` | `Bart::investigateVarImportance` | `Bart.investigateVarImportance` |
+| `interaction_investigator (ordinal)` | `interactionInvestigator` | `bartmachine.interactionInvestigator` | `Bart.interactionInvestigator` | `Bart::interactionInvestigator` | `Bart.interactionInvestigator` |
+| `var_selection_by_permute (ordinal)` | `varSelectionByPermute` | `bartmachine.varSelectionByPermute` | `Bart.varSelectionByPermute` | `Bart::varSelectionByPermute` | `Bart.varSelectionByPermute` |
+| `var_selection_by_permute_cv (ordinal)` | `varSelectionByPermuteCv` | `bartmachine.varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` | `Bart::varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` |
 
 | R | C# | Go | Stata |
 |---|---|---|---|
@@ -355,6 +365,14 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartModel.GetProjectionWeights` | `Model.GetProjectionWeights` | `get_projection_weights using` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartModel.ExtractRawNodeData` | `Model.ExtractRawNodeData` | `extract_raw_node_data using` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `Model.CalcPredictionIntervals` | `predict, num_draws_per_row` |
+| `k_fold_cv (ordinal)` | `Bart.KFoldCv` | `KFoldCvOrdinal` | `k_fold_cv (ordinal)` |
+| `bartMachineCV (ordinal)` | `Bart.BartMachineCV` | `BartMachineOrdinalCV` | `bart_machine_cv (ordinal)` |
+| `cov_importance_test (ordinal)` | `Bart.CovImportanceTest` | `CovImportanceTestOrdinal` | `cov_importance_test (ordinal)` |
+| `pd_plot (ordinal)` | `ExtendedModel.PdPlot` | `ExtendedModel.PdPlot` | `pd_plot (ordinal)` |
+| `investigate_var_importance (ordinal)` | `Bart.InvestigateVarImportance` | `InvestigateVarImportanceOrdinal` | `investigate_var_importance (ordinal)` |
+| `interaction_investigator (ordinal)` | `Bart.InteractionInvestigator` | `InteractionInvestigatorOrdinal` | `interaction_investigator (ordinal)` |
+| `var_selection_by_permute (ordinal)` | `Bart.VarSelectionByPermute` | `VarSelectionByPermuteOrdinal` | `var_selection_by_permute (ordinal)` |
+| `var_selection_by_permute_cv (ordinal)` | `Bart.VarSelectionByPermuteCv` | `VarSelectionByPermuteCvOrdinal` | `var_selection_by_permute_cv (ordinal)` |
 <!-- end of names -->
 
 ## For agents without a language

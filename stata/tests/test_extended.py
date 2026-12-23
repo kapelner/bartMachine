@@ -138,8 +138,9 @@ def test_the_models_are_rs(stata, name, tmp_path):
         # what is asked about the trees
         stata.ok("var_props", model=model, options="")
         assert abs(sum(v[0] for v in stata.matrix("m_importance")[0]) - 1) < 1e-12
-        assert stata.call("importance", model=model, options="num_replicates(2)").rc == 198
-        assert stata.call("cv", model=model, options="k_folds(2)").rc == 198
+        again = ordinal and model == "bartmachine"  # an ordinal model of this session, whose link is known, can be fitted again (test_ordinal.py)
+        assert stata.call("importance", model=model, options="num_replicates(2)").rc == (0 if again else 198)
+        assert stata.call("cv", model=model, options="k_folds(2)").rc == (0 if again else 198)
 
 
 def test_curves_of_a_censored_model_are_rs(stata, tmp_path):

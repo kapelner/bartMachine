@@ -14,14 +14,15 @@ use FFI\CData;
 final class CvOptions
 {
     /** The errors that a choice among classification models can minimize; for regression it is always the RMSE */
-    public const LOSSES = ['brier', 'log', 'misclassification'];
+    public const LOSSES = ['brier', 'log', 'misclassification', 'rps'];
     /** The ways to find the settings: every combination of the values, or a search between the smallest and the largest of them */
     public const SEARCHES = ['grid', 'random', 'halving', 'bayesopt'];
 
     /** The number of random folds */
     public readonly int $kFolds;
-    /** "brier", "log" or "misclassification" */
+    /** "brier", "log" or "misclassification", or "rps", the ranked probability score, of an ordinal response, whose default it is */
     public readonly string $lossFunction;
+    private readonly bool $lossGiven;
     /** The probability above which the positive class is predicted, for the misclassification error */
     public readonly float $probRuleClass;
     /** "grid", "random", "halving" (successive halving) or "bayesopt" (Bayesian optimization) */
@@ -64,6 +65,7 @@ final class CvOptions
         }
         $d = self::defaults();
         $this->kFolds = $kFolds ?? $d->num_folds;
+        $this->lossGiven = $lossFunction !== null;
         $this->lossFunction = $lossFunction ?? self::LOSSES[$d->loss];
         self::lossCode($this->lossFunction);
         $this->probRuleClass = $probRuleClass ?? $d->prob_rule;
@@ -80,7 +82,7 @@ final class CvOptions
     public static function lossCode(string $lossFunction): int
     {
         $at = array_search($lossFunction, self::LOSSES, true);
-        return $at === false ? throw new \InvalidArgumentException('lossFunction must be "brier", "log" or "misclassification"') : $at;
+        return $at === false ? throw new \InvalidArgumentException('lossFunction must be "brier", "log", "misclassification" or, for an ordinal response, "rps"') : $at;
     }
 
     private static function defaults(): CData
@@ -94,10 +96,11 @@ final class CvOptions
     /**
      * The struct for a call with data of this many rows.
      *
+     * @param string $defaultLoss that of the kind of response, if no loss was given
      * @return array{CData, list<CData>} the bart_cv_options, and the arrays it points to, which must be kept as long as it is used
      * @internal
      */
-    public function forCall(int $rows): array
+    public function forCall(int $rows, string $defaultLoss = 'brier'): array
     {
         $ffi = Library::ffi();
         $cv = self::defaults();
@@ -122,7 +125,7 @@ final class CvOptions
             $keep[] = $fold;
             $cv->folds = $ffi->cast('const int32_t*', FFI::addr($fold));
         }
-        $cv->loss = self::lossCode($this->lossFunction);
+        $cv->loss = self::lossCode($this->lossGiven ? $this->lossFunction : $defaultLoss);
         $cv->prob_rule = $this->probRuleClass;
         $cv->search = array_search($this->search, self::SEARCHES, true);
         $cv->search_budget = $this->searchBudget;

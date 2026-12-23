@@ -324,8 +324,9 @@ std::string build_info();
 // R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
 std::string permutations_warning(int num_permutations, double alpha);
 
-// What cross-validation of a classification model minimizes (R's loss_function); regression always takes the RMSE
-enum class CvLoss { brier = 0, log = 1, misclassification = 2 };
+// What cross-validation of a classification model minimizes (R's loss_function); regression always takes the RMSE. ranked_probability_score is for ordinal
+// responses only, whose default it is (bart_extended_models.hpp)
+enum class CvLoss { brier = 0, log = 1, misclassification = 2, ranked_probability_score = 3 };
 
 // R's k_fold_cv() at every point of a grid (P in all): the out-of-fold predictions and their errors. As there, a fold's model of a regression has one
 // chain unless options.num_chains says otherwise, and the folds follow from the seed. The results: folds (n; from 1), y_hat (n x P; for

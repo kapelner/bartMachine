@@ -1679,7 +1679,7 @@ Figure rmse_by_num_trees(const std::vector<int>& tree_counts, const std::vector<
   return {{p}};
 }
 
-Figure permutation_test(const PermutationTest& test, bool classification, int num_rows, const std::string& title) {
+static Figure null_samples(const PermutationTest& test, bool classification, int num_rows, const std::string& title, const std::string& of) {
   const std::vector<double>& null = test.permuted_fits;
   require(!null.empty(), "there are no permutations");
   Range r;
@@ -1695,7 +1695,7 @@ Figure permutation_test(const PermutationTest& test, bool classification, int nu
   }
   Panel p;
   p.minimal = true;
-  p.title = title + "\n" + "Null Samples of " + (classification ? "Misclassification Errors" : "Pseudo-R^2's");
+  p.title = title + "\n" + "Null Samples of " + of;
   p.x_label = "permutation samples\n pval = " + rounded(test.p_value, 3);
   p.y_label = "count";
   p.layers.push_back(histogram(null, width, r.lo, GRAY70, WHITE, 0.2));
@@ -1703,6 +1703,14 @@ Figure permutation_test(const PermutationTest& test, bool classification, int nu
   p.x_min = std::min(r.lo, test.fit) - width;
   p.x_max = std::max(r.hi, test.fit) + width;
   return {{p}};
+}
+
+Figure permutation_test(const PermutationTest& test, bool classification, int num_rows, const std::string& title) {
+  return null_samples(test, classification, num_rows, title, classification ? "Misclassification Errors" : "Pseudo-R^2's");
+}
+
+Figure ordinal_permutation_test(const PermutationTest& test, const std::string& title) {
+  return null_samples(test, false, 0, title, "Ranked Probability Scores");
 }
 
 Figure variable_selection(const SelectedVariables& s, int num_plot) {

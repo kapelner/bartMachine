@@ -20,6 +20,7 @@ classdef ExtendedModel < handle
     %     bartMachineGetSdPosterior - heteroskedastic: the draws of the standard deviation of the noise
     %     getLinearPart             - the draws of the coefficients, the intercepts and their variance (R's get_linear_part)
     %     getCutpoints              - ordinal: the draws of the cut points of the latent variable (R's get_cutpoints)
+    %     pdPlot                    - ordinal: the partial dependence of the probabilities of the levels (R's pd_plot)
     %     bartMachineAftSurvival    - censored: survival curves (R's bart_machine_aft_survival)
     %     treeModel                 - the trees as a bartmachine.BartModel, for what is asked about trees
     %     summary                   - R's summary() text of the model (disp shows it)
@@ -117,6 +118,32 @@ classdef ExtendedModel < handle
             %GETCUTPOINTS Ordinal: the draws of the cut points of the latent variable, draws x (levels - 1).
             r = bartmachine.internal.bartmex('xcutpoints', obj.Id);
             c = r.cutpoints;
+        end
+
+        function [pd, fig, ax] = pdPlot(obj, X, j, values, varargin)
+            %PDPLOT The partial dependence of an ordinal model on a feature (R: pd_plot): the average probability of every level over the rows of X if feature j had each
+            %   of the values in all of them.
+            %   pd = PDPLOT(model, X, j, values) returns pd.Values, pd.Averages (numel(values) x NumSamples x levels) and pd.Latent, the same of the latent mean
+            %   (numel(values) x NumSamples), whose larger values mean higher levels, and draws the probabilities, a panel per level, with a credible interval
+            %   ('ConfLevel', 0.95 by default); 'Plot', false does not. [pd, fig, ax] = ... returns the figure and its axes too, [] without a plot. j is a name or a
+            %   number (from 1) of the Features of treeModel(model), or the name of one of the LinearCovariates. 'NumThreads'.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95, 'Plot', true));
+            if ~obj.Ordinal, bartmachine.internal.fail('pdPlot is for ordinal models here: R has none for the others with additions to the sampler'); end
+            trees = obj.treeModel();
+            names = [reshape(trees.Features, 1, []), reshape(obj.LinearCovariates, 1, [])];
+            which = bartmachine.internal.columnNumbers(j, names, 'feature');
+            if ~isscalar(which), bartmachine.internal.fail('one feature must be given'); end
+            if ~(isnumeric(values) && isreal(values)), error('bartmachine:type', 'the values must be numbers'); end
+            r = bartmachine.internal.bartmex('xpartial', obj.Id, bartmachine.internal.toColumns(X, []), which, double(values(:)), call.NumThreads);
+            pd = struct('Values', double(values(:)), 'Averages', reshape(r.averages, numel(values), obj.NumSamples, []), 'Latent', r.latent);
+            [fig, ax] = deal([]);
+            if ~call.Plot, return, end
+            labels = obj.Classes;
+            if ~iscell(labels), labels = arrayfun(@bartmachine.internal.labelText, labels, 'UniformOutput', false); end
+            a = struct('values', pd.Values, 'averages', pd.Averages(:), 'num_samples', obj.NumSamples, 'conf_level', call.ConfLevel, ...
+                       'feature', names{which}, 'class_labels', {labels});
+            json = bartmachine.internal.utf8text(bartmachine.internal.bartmex('figure', 'multiclass_partial_dependence', a));
+            [fig, ax] = bartmachine.internal.drawFigure({json}, 1);
         end
 
         function r = bartMachineAftSurvival(obj, X, times, varargin)

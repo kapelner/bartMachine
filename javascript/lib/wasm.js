@@ -231,6 +231,9 @@ class CoreExtended {
   aft_survival(...args) {
     return job(() => this.#model.aft_survival(...args));
   }
+  partial_dependence(...args) {
+    return job(() => this.#model.partial_dependence(...args));
+  }
   linear_part() {
     return unwrap(this.#model.linear_part());
   }
@@ -355,6 +358,9 @@ export function createWasmApi(module, io) {
     deserialize_multiclass: (bytes) => new CoreMulticlass(unwrap(module.deserialize_multiclass(bytes))),
     fit_extended: (...args) => fitted(job(() => module.fit_extended(...args)), CoreExtended),
     fit_ordinal: (...args) => fitted(job(() => module.fit_ordinal(...args)), CoreExtended),
+    ordinal_function: (...args) => job(() => module.ordinal_function(...args)),
+    fit_ordinal_cv: (...args) => chosen(job(() => module.fit_ordinal_cv(...args)), CoreExtended),
+    ordinal_cv_try_messages: (...args) => unwrap(module.ordinal_cv_try_messages(...args)),
     deserialize_extended: (bytes) => new CoreExtended(unwrap(module.deserialize_extended(bytes))),
     fit_bcf: (...args) => fitted(job(() => module.fit_bcf(...args)), CoreBcf),
     deserialize_bcf: (bytes) => new CoreBcf(unwrap(module.deserialize_bcf(bytes))),

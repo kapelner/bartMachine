@@ -626,8 +626,9 @@ BART_API bart_status bart_multiclass_fit_messages(int32_t num_classes, const bar
 
 /* ---- Cross-validation as in R (added in 2.3.0): k_fold_cv(), bartMachineCV() and var_selection_by_permute_cv() --------------------------- */
 
-/* The error that a choice among classification models minimizes (R's loss_function); for regression it is always the RMSE */
-enum { BART_LOSS_BRIER = 0, BART_LOSS_LOG = 1, BART_LOSS_MISCLASSIFICATION = 2 };
+/* The error that a choice among classification models minimizes (R's loss_function); for regression it is always the RMSE. BART_LOSS_RPS, the ranked probability score,
+ * is for ordinal models only, whose default it is in R */
+enum { BART_LOSS_BRIER = 0, BART_LOSS_LOG = 1, BART_LOSS_MISCLASSIFICATION = 2, BART_LOSS_RPS = 3 };
 enum { BART_SEARCH_GRID = 0, BART_SEARCH_RANDOM = 1, BART_SEARCH_HALVING = 2, BART_SEARCH_BAYESOPT = 3 };
 
 /* R's k_fold_cv() at each of the P points of a grid (NULL: the one point of options). fold and num_folds as for bart_cross_validate(), from which it
@@ -809,6 +810,63 @@ BART_API bart_status bart_extended_fit_results(const bart_extended* model, bart_
 /* R's summary() (and print()), and the warning about features of new data; buffer, size: as bart_figure_json() */
 BART_API bart_status bart_extended_summary(const bart_extended* model, char* buffer, size_t* size);
 BART_API bart_status bart_extended_new_data_warning(const bart_extended* model, const bart_table* data, char* buffer, size_t* size);
+
+/* ---- Many ordinal models (added in 2.3.0): what R's k_fold_cv(), bartMachineCV(), cov_importance_test(), pd_plot(), investigate_var_importance(),
+ * interaction_investigator(), var_selection_by_permute() and var_selection_by_permute_cv() do for an ordered factor of three or more levels. data, level, labels,
+ * options and extended_options (may be NULL) are those of bart_fit_ordinal(): the models may have linear covariates and random intercepts. The ranked probability
+ * score (RPS) is the sum over the K - 1 cutpoints of the Brier scores of P(y <= level k). fold, num_folds, progress: as for bart_k_fold_cv(). */
+
+/* bart_k_fold_cv() with BART_LOSS_RPS as R's default loss; the grid must not have nu and q. The results: folds, phat (num_rows x (K P): the out-of-fold class
+ * probabilities, point after point), y_hat (num_rows x P: the most probable level, from 0), k, alpha, num_trees (P each), and by point confusion_matrix
+ * ((K + 1) x ((K + 1) P), actual levels in rows, the shares of errors in the margins) and misclassification_error (both rounded to 3 decimals as in R),
+ * ranked_probability_score, brier_score, log_loss, oos_error, and best */
+BART_API bart_status bart_ordinal_k_fold_cv(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                            const bart_options* options, const bart_extended_options* extended_options, const bart_grid* grid,
+                                            const int32_t* fold, int32_t num_folds, int32_t loss, int32_t num_threads, bart_progress progress, void* user,
+                                            bart_results** out);
+/* bart_fit_cv(), with the same stats (nu and q have no meaning). cv_options NULL: R's defaults. Otherwise set its loss to BART_LOSS_RPS for R's default, as
+ * bart_cv_options_default() sets BART_LOSS_BRIER. By default k is 0.5, 1, 2; with the cloglog link, whose prior has no k, it can have one value only. */
+BART_API bart_status bart_fit_ordinal_cv(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                         const bart_options* options, const bart_extended_options* extended_options, const bart_cv_options* cv_options,
+                                         int32_t num_threads, bart_progress progress, void* user, bart_extended** out, bart_results** stats);
+BART_API bart_status bart_ordinal_cv_messages(const bart_options* options, const bart_extended_options* extended_options, const bart_cv_options* cv_options,
+                                              const bart_results* stats, char* buffer, size_t* size); /* as bart_cv_messages() */
+/* bart_permutation_test_ex(), but fit and permuted_fits are in-sample ranked probability scores, and as good means at most as large. columns: of the table, also
+ * linear covariates and that of the random intercepts */
+BART_API bart_status bart_ordinal_permutation_test(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                                   const bart_options* options, const bart_extended_options* extended_options, const int32_t* columns,
+                                                   int32_t num_columns, int32_t num_permutations, int32_t stop_after, int32_t num_threads,
+                                                   bart_progress progress, void* user, double* fit, double* permuted_fits, int32_t* num_done, double* p_value);
+/* The features of the next functions, as bart_feature_names_of(): what the trees split on. Linear covariates and the random intercepts are none. */
+BART_API bart_status bart_ordinal_feature_names_of(const bart_table* data, const bart_options* options, const bart_extended_options* extended_options,
+                                                   char* names, size_t* size);
+/* As bart_replicate_inclusion() and bart_replicate_interactions(). The results: inclusion (num_replicates x num_features); mean, sd (num_features x num_features) */
+BART_API bart_status bart_ordinal_replicate_inclusion(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                                      const bart_options* options, const bart_extended_options* extended_options, int32_t num_replicates,
+                                                      int32_t count_trees, int32_t num_threads, bart_progress progress, void* user, bart_results** out);
+BART_API bart_status bart_ordinal_replicate_interactions(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                                         const bart_options* options, const bart_extended_options* extended_options, int32_t num_replicates,
+                                                         int32_t num_threads, bart_progress progress, void* user, bart_results** out);
+/* As bart_select_variables_with_cutoffs(). The results: inclusion (num_features), chosen (num_features x 3, 1 or 0), local_cutoffs, global_max_cutoff,
+ * global_se_cutoffs. The models have R's settings: one chain per thread whatever options->num_chains says (so the result depends on num_threads), at most 250
+ * iterations of burn-in, at least 100 samples, no sparse prior. */
+BART_API bart_status bart_ordinal_select_variables(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                                   const bart_options* options, const bart_extended_options* extended_options, int32_t num_replicates,
+                                                   int32_t num_permutations, int32_t num_trees, double alpha, int32_t num_threads, bart_progress progress,
+                                                   void* user, bart_results** out);
+/* As bart_select_variables_cv(), with its results; error_by_method: the ranked probability scores, summed over the rows of a fold. The linear covariates and random
+ * intercepts are in every model. */
+BART_API bart_status bart_ordinal_select_variables_cv(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                                      const bart_options* options, const bart_extended_options* extended_options, const int32_t* fold,
+                                                      int32_t num_folds, int32_t num_replicates, int32_t num_permutations, int32_t num_trees, double alpha,
+                                                      int32_t num_trees_final, int32_t num_threads, bart_progress progress, void* user, bart_results** out);
+/* The class probabilities averaged over the rows of data (R: the training data) when a feature has each of the values: averages (num_values x (num_samples * K),
+ * level after level), and the same of the latent mean: latent (num_values x num_samples). feature: of bart_extended_trees(), or their number + j for
+ * linear covariate j. bart_plot_multiclass_partial_dependence() draws averages as R's pd_plot(). */
+BART_API bart_status bart_ordinal_partial_dependence(const bart_extended* model, const bart_table* data, int32_t feature, const double* values,
+                                                     int32_t num_values, int32_t num_threads, bart_results** out);
+BART_API bart_status bart_plot_ordinal_permutation_test(double fit, const double* permuted_fits, int32_t num_permutations, double p_value, const char* title,
+                                                        bart_figure** out);
 
 /* ---- Bayesian causal forests (added in 2.3.0; Hahn, Murray and Carvalho 2020): R's bart_machine_bcf(), y = mu(x, propensity) + b(x) treatment + noise,
  * and what bart_machine_causal(method = "bcf") makes of it. Saved as kind 34 of version 3 of the model file, which R reads. */

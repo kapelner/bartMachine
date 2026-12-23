@@ -28,7 +28,7 @@ module BartMachine
 
   # Of {BartMachine.var_selection_by_permute_cv}. `best_method`: the rule whose features predict best out of fold, "local", "global_max" or "global_se";
   # `important_vars_cv`: the names of the features that it selects from all rows; `error_by_method`: by rule, its error in every fold (the squared
-  # errors, or the number misclassified); `folds`: the fold of every row, from 0; `inclusion_proportions`, `local`, `global_max` and `global_se`: of the
+  # errors, or the number misclassified; of an ordinal response the sum of the ranked probability scores); `folds`: the fold of every row, from 0; `inclusion_proportions`, `local`, `global_max` and `global_se`: of the
   # selection from all rows, as in {SelectedVariables}
   SelectedVariablesCV = Struct.new(:best_method, :important_vars_cv, :error_by_method, :folds, :inclusion_proportions, :local, :global_max, :global_se)
 
@@ -44,20 +44,27 @@ module BartMachine
     #
     # As in R, the models of the folds of a regression have one chain unless `num_chains` is given.
     #
+    # An ordinal response is one given with its `levels` among the options, from the lowest to the highest; `ordinal_link`, `linear_covariates` and `random_intercepts` of
+    # {bart_machine_ordinal} can then be given too. The grid has no nu and q then, `predictions` are the
+    # probabilities of the levels, [row][point][level], the classes of the confusion matrices the levels in their order, and the errors have "ranked_probability_score" too.
+    #
     # @param grid [Hash, Array<Hash>] Arrays of values for any of `k`, `q`, `nu`, `alpha` and `num_trees`, whose every combination is a point (the
     #   first name varying slowest), or an Array of points, each a Hash of such values (e.g. to pair `nu` and `q`, as R's `nu_q_cvs`); the others are as
     #   in the options
     # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed
-    # @param loss_function [String, Symbol] what `oos_error` and `best` are of, for classification: "brier", "log" or "misclassification"; for regression it is
-    #   always the RMSE
+    # @param loss_function [String, Symbol] what `oos_error` and `best` are of, for classification: "brier" (the default), "log" or "misclassification"; for regression
+    #   it is always the RMSE; for an ordinal response also "rps", its default
     # @param prob_rule_class [Float] a class is predicted where its probability is above this
     # @return [CrossValidation]
-    def k_fold_cv(x, y, grid = {}, k_folds: 5, folds_vec: nil, loss_function: "brier", prob_rule_class: 0.5, classification: nil, positive_class: nil,
+    def k_fold_cv(x, y, grid = {}, k_folds: 5, folds_vec: nil, loss_function: nil, prob_rule_class: 0.5, classification: nil, positive_class: nil,
                   num_threads: nil, progress: nil, **options)
-      arguments, classes = problem(x, y, classification, positive_class, options)
+      ordinal = ordinal_problem(x, y, options, classification, positive_class)
       points, columns = grid_points(grid)
+      return ordinal_k_fold_cv(ordinal, points, columns, k_folds, folds_vec, loss_function, num_threads, progress) if ordinal
+
+      arguments, classes = problem(x, y, classification, positive_class, without_ordinal(options))
       results = WrapperModel.results(Core.k_fold_cv(*arguments, columns, points.size, engine_folds(folds_vec, k_folds), k_folds,
-                                                    code_of(loss_function, LOSSES, "loss_function"), Float(prob_rule_class), threads(num_threads), progress))
+                                                    code_of(loss_function || "brier", LOSSES, "loss_function"), Float(prob_rule_class), threads(num_threads), progress))
       errors = results.slice("L1_err", "L2_err", "rmse", "PseudoRsq", "confusion_matrix", "misclassification_error", "brier_score", "log_loss")
       if classes
         matrices = errors["confusion_matrix"]
@@ -70,14 +77,19 @@ module BartMachine
     # R's bartMachineCV(): tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. A y with
     # more than two classes makes a {MulticlassModel}, for which only a grid of num_trees, k and alpha can be tried.
     #
+    # An ordinal response is one given with its `levels` among the options, from the lowest to the highest; `ordinal_link`, `linear_covariates` and `random_intercepts` of
+    # {bart_machine_ordinal} can then be given too. The model is then an {ExtendedModel}, chosen by any
+    # search and without nu_q_cvs; with the link "cloglog", whose prior has no k, k_cvs has one value.
+    #
     # @param num_trees_cvs [Array<Integer>, nil] the numbers of trees to try (50 and 200)
-    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification, only 2 if k is drawn)
+    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification and ordinal responses, only 2 if k is drawn)
     # @param nu_q_cvs [Array<Array(Numeric, Numeric)>, nil] pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75])
     # @param alpha_cvs [Array<Float>, nil] the values of alpha (that of the options)
     # @param num_cuts_cvs [Array<Integer, nil>, nil] the values of num_cuts; nil (or 0) in it: the values of the data
     # @param k_folds [Integer, nil] 5 by default
     # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed
-    # @param loss_function [String, Symbol, nil] what a classification minimizes: "brier" (the default), "log" or "misclassification"; a regression the RMSE
+    # @param loss_function [String, Symbol, nil] what a classification minimizes: "brier" (the default), "log" or "misclassification"; a regression the RMSE;
+    #   an ordinal response "rps", the ranked probability score (its default), or one of the others
     # @param prob_rule_class [Float, nil] of the misclassification loss (0.5)
     # @param search [String, Symbol, nil] "grid" (the default) tries every combination; "random", "halving" and "bayesopt" search between the smallest
     #   and the largest of the values above
@@ -93,15 +105,24 @@ module BartMachine
       raise ArgumentError, "nu_q_cvs must be pairs of nu and q" if nu_q_cvs && !nu_q_cvs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
 
       engine_folds(nil, k_folds) if k_folds && folds_vec.nil?
+      ordinal = ordinal_problem(x, y, options, classification, positive_class)
+      loss = ordinal ? code_of(loss_function || "rps", ORDINAL_LOSSES, "loss_function") : loss_function && code_of(loss_function, LOSSES, "loss_function")
       cv = {
         "num_trees_cvs" => integers(num_trees_cvs, "num_trees_cvs"), "k_cvs" => floats(k_cvs, "k_cvs"),
         "nu_cvs" => floats(nu_q_cvs&.map(&:first), "nu_q_cvs"), "q_cvs" => floats(nu_q_cvs&.map(&:last), "nu_q_cvs"),
         "alpha_cvs" => floats(alpha_cvs, "alpha_cvs"), "num_cuts_cvs" => integers(num_cuts_cvs&.map { |v| v.nil? ? 0 : v }, "num_cuts_cvs"),
-        "folds" => folds_vec && engine_folds(folds_vec, k_folds || 5), "num_folds" => k_folds, "loss" => loss_function && code_of(loss_function, LOSSES, "loss_function"),
+        "folds" => folds_vec && engine_folds(folds_vec, k_folds || 5), "num_folds" => k_folds, "loss" => loss,
         "prob_rule" => prob_rule_class, "search" => search && code_of(search, SEARCHES, "search"), "search_budget" => search_budget,
         "cv_chain_share" => cv_chain_share, "share_models" => share_models
       }.compact
-      if multiclass?(y, classification, positive_class)
+      options = without_ordinal(options)
+      if ordinal
+        messages = ->(stats) { Core.ordinal_cv_messages(ordinal.given, ordinal.extended, cv, stats) }
+        fitted = -> { Core.fit_ordinal_cv(*ordinal.arguments, cv, threads(num_threads), progress) }
+        classes = ordinal.levels
+        fit_messages = ->(best) { Core.extended_fit_messages(ordinal.table, ordinal.codes.size, false, ordinal.given.merge(best), ordinal.extended, true, "1", false) }
+        kind = ExtendedModel
+      elsif multiclass?(y, classification, positive_class)
         table, codes, classes, given, multiclass = multiclass_problem(x, y, options.slice(*MULTICLASS_OPTIONS), options.except(*MULTICLASS_OPTIONS))
         messages = ->(stats) { Core.multiclass_cv_messages(given, multiclass, cv, stats) }
         fitted = -> { Core.fit_multiclass_cv(table, codes, class_texts(classes), given, multiclass, cv, threads(num_threads), progress) }
@@ -132,6 +153,8 @@ module BartMachine
     # selects from all rows. The models that select have R's settings: one chain for regression and one per thread for classification (whose result
     # therefore depends on num_threads, as in R), at most 250 iterations of burn-in, at least 100 samples and no sparse prior.
     #
+    # An ordinal response, given with its `levels` in `options`, is as in {var_selection_by_permute}; its rules are compared by the ranked probability score.
+    #
     # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed of the options
     # @param num_replicates [Integer] models whose shares of the splits are averaged
     # @param num_trees [Integer] of the models that select
@@ -143,11 +166,19 @@ module BartMachine
     # @return [SelectedVariablesCV]
     def var_selection_by_permute_cv(x, y, k_folds: 5, folds_vec: nil, num_replicates: 5, num_permutations: 100, num_trees: 20, alpha: 0.05, num_trees_final: 50,
                             prob_rule_class: 0.5, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, options: {})
-      arguments, = problem(x, y, classification, positive_class, options)
+      ordinal = ordinal_problem(x, y, options, classification, positive_class)
+      arguments, = problem(x, y, classification, positive_class, without_ordinal(options)) unless ordinal
       warn_permutations(num_permutations, alpha) if verbose
-      features, entries = Core.select_variables_cv(*arguments, engine_folds(folds_vec, k_folds), k_folds, num_replicates, num_permutations, num_trees,
-                                                   Float(alpha), num_trees_final, Float(prob_rule_class), threads(num_threads), progress)
-      results = WrapperModel.results(entries)
+      if ordinal
+        features, results = ordinal_function(ordinal, "select_variables_cv",
+                                             { "folds" => engine_folds(folds_vec, k_folds), "num_folds" => k_folds, "num_replicates" => num_replicates,
+                                               "num_permutations" => num_permutations, "num_trees" => num_trees, "alpha" => Float(alpha), "num_trees_final" => num_trees_final },
+                                             num_threads, progress)
+      else
+        features, entries = Core.select_variables_cv(*arguments, engine_folds(folds_vec, k_folds), k_folds, num_replicates, num_permutations, num_trees,
+                                                     Float(alpha), num_trees_final, Float(prob_rule_class), threads(num_threads), progress)
+        results = WrapperModel.results(entries)
+      end
       rules = results["chosen"].transpose.map { |rule| features.zip(rule).select { |_, chosen| chosen == 1 }.map(&:first) }
       SelectedVariablesCV.new(SELECTION_RULES[results["best_method"].first.to_i], results["important_vars_cv"].map { |j| features[j.to_i] },
                               SELECTION_RULES.zip(results["error_by_method"].transpose).to_h, from_zero(results["folds"]),

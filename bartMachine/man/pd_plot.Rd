@@ -51,7 +51,8 @@ For regression models, the units on the y-axis are the same as the units of the 
 For an ordinal model (an ordered factor with three or more levels), the plot shows the probability of every level, one panel per level, as for multiclass models. The components
 \code{bart_avg_predictions_*} then have a column per level (and \code{bart_avg_predictions_by_quantile_by_gibbs} is an array: quantiles x draws x levels). The partial dependence of the latent
 mean, whose larger values mean higher levels and whose scale is that of the cutpoints (see \code{\link{get_cutpoints}}), is returned
-too, but not plotted.
+too, but not plotted. \code{j} can also be the name of one of the model's \code{linear_covariates}. The averages are over the training records with their own
+linear covariates and random intercepts.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

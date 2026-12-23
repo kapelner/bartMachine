@@ -12,6 +12,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `bart_machine` takes `linear_covariates()`, `random_intercepts()`, `censored()` or `y_upper()`, `heteroskedastic` with `num_variance_trees()`, and `ordinal` with `ordinal_link()`:
   R's `bartMachine()` with a linear part, random intercepts, a censored response, unequal variances or an ordered factor. `predict` gives their predictions, with `sd`,
   `sddraws` and `outcome()`; `get_linear_part` and `get_cutpoints` write their draws.
+- Ordinal models: `bart_machine_cv` takes `ordinal`, `ordinal_link()`, `linear_covariates()` and `random_intercepts()`, and `k_fold_cv`, `cov_importance_test`,
+  `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute`, `var_selection_by_permute_cv` and `pd_plot` (with `r(latent)`) work after them. The loss is
+  the ranked probability score, `loss_function(rps)`, unless another is given.
 - `bart_machine_bcf`: Bayesian causal forests (R's `bart_machine_bcf()`); `bartmachine_draws, effects`.
 - `bart_machine_recurrent`: recurrent events (R's `bart_machine_recurrent()`), with `bartmachine_records`.
 - `bartmachine_curves`: survival curves, cumulative incidences, medians and restricted means, after survival and competing risks;

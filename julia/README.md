@@ -45,10 +45,14 @@ grouped = bart_machine_extended(X, y; linear_covariates = ["age"], random_interc
 extended_predictions(grouped, X_new)                  # mean, intervals, the standard deviation of the noise; get_linear_part(grouped)
 aft = bart_machine_extended(X, log.(time); censored = event .== 0); bart_machine_aft_survival(aft, X_new, [1, 2, 5])
 class_probabilities(bart_machine_ordinal(X, grade, ["low", "mid", "high"]), X_new)
+tuned = bart_machine_cv(X, grade; levels = ["low", "mid", "high"]).model; pd_plot(tuned, X, "age", [30, 50, 70])
+cov_importance_test(X, grade, ["age"]; levels = ["low", "mid", "high"], num_permutations = 100).p_value
 forest = bart_machine_bcf(X, treatment, y); bcf_effects(forest, X_new).cate_mean; summary_values(forest).estimates
 ```
 
-The functions have the names of R's, with R's arguments.
+The functions have the names of R's, with R's arguments. With `levels`, those of an ordinal response from the lowest to the highest, `k_fold_cv`, `bart_machine_cv`,
+`cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor,
+also with `linear_covariates` and `random_intercepts`; they compare models by the ranked probability score (`loss_function = :rps`).
 
 ## Tuning, selection and messages, as in R
 

@@ -260,11 +260,15 @@ def sigsqs_histogram(model: BartMachine, *, conf_level: float = 0.95, sigma: boo
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
-def _partial_dependence(model: BartMachine | MulticlassModel, at: list[float], draws: NDArray[np.float64], name: str, conf_level: float) -> Figure:
+def _partial_dependence(model: BartMachine | MulticlassModel | ExtendedModel, at: list[float], draws: NDArray[np.float64], name: str, conf_level: float) -> Figure:
     """The figure of ``pd_plot`` from the averages at the values; of a multiclass model a panel per class"""
     from ._multiclass import MulticlassModel
 
     given = draws.ravel(order="F").tolist()
+    from ._extended import ExtendedModel
+
     if isinstance(model, MulticlassModel):
         return Figure([_core.figure_multiclass_partial_dependence(at, given, model.num_samples, model._core.class_labels, conf_level, name)])
+    if isinstance(model, ExtendedModel):  # an ordinal one
+        return Figure([_core.figure_multiclass_partial_dependence(at, given, model.num_samples, model._core.labels, conf_level, name)])
     return Figure([_core.figure_partial_dependence(at, given, model.num_samples, conf_level, name, model.classification)])

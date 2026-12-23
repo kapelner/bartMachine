@@ -1,6 +1,7 @@
 // The compiled part of the gem: the engine's C++ interface (bart.hpp) for the Ruby code in lib/, which has checked and converted the arguments.
 // Numbers travel as binary strings (Array#pack). A table is an Array with [name, levels or nil, numbers ("d*") or codes ("l*")] per column.
 #include "bart_extended_models.hpp"
+#include "bart_ordinal_call.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
@@ -892,6 +893,9 @@ Figure figure_multiclass_partial_dependence(VALUE values, VALUE averages, int nu
 Figure figure_multiclass_var_importance(VALUE features, VALUE mean, int num_plot) {
   return bart::plot::multiclass_var_importance(texts(features), unpacked<double>(mean), num_plot);
 }
+Figure figure_ordinal_permutation_test(double fit, VALUE permuted_fits, double p_value, VALUE title) {
+  return bart::plot::ordinal_permutation_test({fit, unpacked<double>(permuted_fits), p_value}, bytes_of(title));
+}
 Figure figure_multiclass_permutation_test(double fit, VALUE permuted_fits, double p_value, VALUE title) {
   return bart::plot::multiclass_permutation_test({fit, unpacked<double>(permuted_fits), p_value}, bytes_of(title));
 }
@@ -1358,6 +1362,66 @@ Extended fit_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, in
   return *model;
 }
 
+// ---- Many ordinal models: (columns, packed levels from 0, options, extended options, ...)
+
+// The arguments of one of the functions, from a Hash with the names of bart_ordinal_call.hpp
+struct ReadHash {
+  VALUE given;
+  bool has(const char* name) const { return !NIL_P(look_up(given, name)); }
+  double number(const char* name) const {
+    double out = 0;
+    set(out, look_up(given, name));
+    return out;
+  }
+  std::vector<int> ints(const char* name) const { return unpacked<int>(look_up(given, name)); }
+  std::vector<double> doubles(const char* name) const { return unpacked<double>(look_up(given, name)); }
+};
+
+// The names of the features and the results
+VALUE ordinal_function(VALUE columns, VALUE level, VALUE given, VALUE extended, VALUE what, VALUE arguments, int num_threads, VALUE progress) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(level);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const auto o = extended_options(given, extended, false);
+  const OrdinalCall call(bytes_of(what), ReadHash{arguments});
+  bart::Results r;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { r = call.run(data.table, codes.data(), o, num_threads, report); });
+  Rice::Array out;
+  protect(rb_ary_push, out.value(), texts(bart::ordinal_features_of(data.table, o)));
+  protect(rb_ary_push, out.value(), results(r));
+  return out.value();
+}
+
+VALUE fit_ordinal_cv(VALUE columns, VALUE level, VALUE given, VALUE extended, VALUE cv_given, int num_threads, VALUE progress) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(level);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const auto o = extended_options(given, extended, false);
+  const bart::CvOptions cv = cv_options(cv_given);
+  std::optional<bart::OrdinalCvModel> m;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { m = bart::fit_ordinal_cv(data.table, codes.data(), o, cv, num_threads, report); });
+  Rice::Array out;
+  out.push(std::move(m->model));
+  protect(rb_ary_push, out.value(), results(m->stats));
+  return out.value();
+}
+
+VALUE ordinal_cv_messages(VALUE given, VALUE extended, VALUE cv_given, VALUE stats) {
+  const auto o = extended_options(given, extended, false);
+  const bart::CvOptions cv = cv_options(cv_given);
+  if (NIL_P(stats)) {
+    return text(bart::ordinal_cv_message(o, cv, nullptr));
+  }
+  const bart::Results r = results_of(stats);
+  return text(bart::ordinal_cv_message(o, cv, &r));
+}
+
+VALUE extended_partial_dependence(const Extended& model, VALUE columns, int num_rows, int feature, VALUE values, int num_threads) {
+  const Data data(columns, num_rows);
+  const std::vector<double> at = unpacked<double>(values);
+  bart::Results r;
+  run_with_progress(Qnil, [&](const bart::ShareDone&) { r = model.partial_dependence(data.table, feature, at, num_threads); });
+  return results(r);
+}
+
 template <class M>
 M deserialized(VALUE given) {
   const std::string bytes = bytes_of(given);
@@ -1642,6 +1706,13 @@ void Init_bartmachine() {
     core.define_singleton_function("figure_multiclass_partial_dependence", &figure_multiclass_partial_dependence, given("values"), given("averages"),
                                    Rice::Arg("num_samples"), given("labels"), Rice::Arg("conf_level"), given("feature"));
     core.define_singleton_function("figure_multiclass_var_importance", &figure_multiclass_var_importance, given("features"), given("mean"), Rice::Arg("num_plot"));
+    core.define_singleton_function("figure_ordinal_permutation_test", &figure_ordinal_permutation_test, Rice::Arg("fit"), given("permuted_fits"),
+                                   Rice::Arg("p_value"), given("title"));
+    core.define_singleton_function("ordinal_function", &ordinal_function, value, given("columns"), given("level"), given("options"), given("extended"), given("what"),
+                                   given("arguments"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("fit_ordinal_cv", &fit_ordinal_cv, value, given("columns"), given("level"), given("options"), given("extended"), given("cv"),
+                                   Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("ordinal_cv_messages", &ordinal_cv_messages, value, given("options"), given("extended"), given("cv"), given("stats"));
     core.define_singleton_function("figure_multiclass_permutation_test", &figure_multiclass_permutation_test, Rice::Arg("fit"), given("permuted_fits"),
                                    Rice::Arg("p_value"), given("title"));
     core.define_singleton_function("figure_rmse_by_num_trees", &figure_rmse_by_num_trees, given("tree_counts"), given("rmses"), Rice::Arg("num_replicates"),
@@ -1714,6 +1785,8 @@ void Init_bartmachine() {
         .define_method("trees", &extended_trees)
         .define_method("linear_part", &extended_linear_part, value)
         .define_method("cutpoints", &extended_cutpoints, value)
+        .define_method("partial_dependence", &extended_partial_dependence, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("feature"), given("values"),
+                       Rice::Arg("num_threads"))
         .define_method("fit_results", &extended_fit_results, value)
         .define_method("summary", &extended_summary, value)
         .define_method("summary_values", &extended_summary_values, value)

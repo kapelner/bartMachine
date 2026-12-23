@@ -280,6 +280,18 @@ public final class Plots {
     }
 
     /**
+     * The ranked probability scores of the models of permuted data and that of the model itself (R's {@code cov_importance_test()} of an ordinal model).
+     *
+     * @param test the result of {@link Bart#covImportanceTest(DataTable, String[], List, BartOptions, ExtendedOptions, List, int, double, RunOptions)}
+     * @param title the title, such as "bartMachine omnibus test for covariate importance"
+     * @return the figure
+     */
+    public static Figure ordinalPermutationTest(PermutationTest test, String title) {
+        return build((arena, out) -> (int) Native.PLOT_ORDINAL_PERMUTATION_TEST.invokeExact(test.fit(), numbers(arena, test.permutedFits()),
+                test.permutedFits().length, test.pValue(), arena.allocateFrom(title), out));
+    }
+
+    /**
      * The error by the number of trees (R's {@code rmse_by_num_trees()}).
      *
      * @param numTrees the numbers of trees

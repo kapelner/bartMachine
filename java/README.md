@@ -64,6 +64,10 @@ Matrix effects = bcf.summaryValues().matrix("estimates");                  // AT
 
 `Bart.bartMachineOrdinal` takes the labels in their order, and `bartMachineAftSurvival` gives the survival curves of a censored model.
 
+What R does with many ordinal models takes the same labels: `Bart.kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`,
+`varSelectionByPermute` and `varSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.pdPlot` gives the partial dependence of every
+label's probability. They compare models by the ranked probability score (`Loss.RPS`), which is aware of the order of the labels.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.bartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

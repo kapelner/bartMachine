@@ -128,8 +128,13 @@ grouped = bartmachine.bartMachineExtended(X, y, 'LinearCovariates', 'age', 'Rand
 r = predict(grouped, Xnew);                           % r.mean, intervals, r.sd_mean; getLinearPart(grouped)
 aft = bartmachine.bartMachineExtended(X, log(time), 'Censored', event == 0);  curves = bartMachineAftSurvival(aft, Xnew, [1 2 5]);
 ordered = bartmachine.bartMachineOrdinal(X, grade, 'Levels', {'low', 'mid', 'high'});     % predict gives class_probs
+tuned = bartmachine.bartMachineCV(X, grade, 'Levels', {'low', 'mid', 'high'});  pdPlot(tuned.model, X, 'age', [30 50 70]);
 forest = bartmachine.bartMachineBcf(X, treatment, y);  estimates(forest), effects = bcfEffects(forest, Xnew);
 ```
+
+With `'Levels'` (or an ordinal categorical) `kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and
+`varSelectionByPermuteCv` do what R does with an ordered factor, also with `'LinearCovariates'` and `'RandomIntercepts'`. They compare models by the ranked probability score
+(`'LossFunction', 'rps'`), which is aware of the order of the levels.
 
 ## Tuning, selection and messages, as in R
 

@@ -148,6 +148,7 @@ const warn = (text) => {
 
 // What the choice among classification models minimizes, the searches and the rules of the selection, by the engine's numbers
 const LOSSES = ["brier", "log", "misclassification"];
+const ORDINAL_LOSSES = [...LOSSES, "rps"];
 const SEARCHES = ["grid", "random", "halving", "bayesopt"];
 const RULES = ["local", "globalMax", "globalSe"];
 
@@ -206,6 +207,9 @@ function knownLabels(given, classes) {
 }
 
 const CALL_OPTIONS = ["classification", "positiveClass", "numThreads", "signal", "onProgress", "verbose"];
+
+// The options that make a response ordinal, with those of bartMachineOrdinal()
+const ORDINAL_OPTIONS = ["levels", "ordinalLink", "linearCovariates", "randomIntercepts"];
 
 const CORE = Symbol("core");
 
@@ -317,7 +321,7 @@ export function createApi(core, io) {
   // The figure of pdPlot() from the averages at the values; of a multiclass model a panel per class
   function dependenceFigure(model, values, averages, feature, confLevel) {
     const a = { values, averages, num_samples: model.numSamples, conf_level: confLevel, feature };
-    return new Figure([model instanceof MulticlassModel ? coreFigure("multiclass_partial_dependence", { ...a, class_labels: model.classes.map(String) })
+    return new Figure([model instanceof MulticlassModel || model instanceof ExtendedModel ? coreFigure("multiclass_partial_dependence", { ...a, class_labels: model.classes.map(String) })
       : coreFigure("partial_dependence", { ...a, classification: model.classification })]);
   }
 
@@ -1350,6 +1354,19 @@ export function createApi(core, io) {
     trees() {
       return new BartMachine(this.#alive().trees());
     }
+    // R's pd_plot() of an ordinal model: the average probability of every level over the rows of x if j, a feature of trees() or the name of a linear covariate, had each of
+    // the values (values x draws x levels), the same of the latent mean (values x draws), and the plot of the probabilities, a panel per level
+    async pdPlot(x, j, values, options = {}) {
+      if (!this.ordinal) throw invalid("pdPlot is for ordinal models here: R has none for the others with additions to the sampler");
+      const coreModel = this.#alive();
+      const features = [...this.trees().features, ...this.linearCovariates];
+      const at = Float64Array.from(values, Number);
+      const number = indexOf(j, features, "feature");
+      const [table, rows] = newData(coreModel, x, this.columns, options);
+      const { averages, latent } = results(await run(options, () => coreModel.partial_dependence(table, rows, threads(options), number, at)));
+      const figure = options.plot ?? true ? dependenceFigure(this, at, averages.data, features[number], options.confLevel ?? 0.95) : null;
+      return { values: at, averages: { data: averages.data, dims: [at.length, this.numSamples, this.classes.length] }, latent, figure };
+    }
     getLinearPart() {
       return results(guardedCore(() => this.#alive().linear_part()));
     }
@@ -1458,8 +1475,9 @@ export function createApi(core, io) {
     return new ExtendedModel(await run(options, (report) => core.fit_extended(...p.args, report, extended)), p.classes, p.names);
   }
 
-  // R's bartMachine() with an ordered factor of three or more levels: levels, from the lowest to the highest, each of which occurs in y
-  async function bartMachineOrdinal(x, y, levels, options = {}) {
+  // The problem of an ordinal response, whose levels are options.levels from the lowest to the highest
+  function ordinalProblem(x, y, options, also = []) {
+    const { levels } = options;
     if (!Array.isArray(levels)) throw new TypeError("give the levels of y in an array, from the lowest to the highest");
     const code = new Map(levels.map((level, k) => [level, k]));
     if (code.size !== levels.length) throw invalid("two levels are the same");
@@ -1470,11 +1488,35 @@ export function createApi(core, io) {
     const [table, rows] = trainingTable(x);
     if (rows !== codes.length) throw invalid(`the data have ${rows} rows and the response ${codes.length} values`);
     const names = table.map((c) => c[0]);
-    const engine = engineOptions(options, names, ["linearCovariates", "randomIntercepts", "ordinalLink"]);
+    const engine = engineOptions(options, names, [...ORDINAL_OPTIONS, ...also]);
     const extended = { ...parts(options, names), ordinal_link: oneOf(options.ordinalLink ?? "probit", LINKS, "ordinalLink"), labels: levels.map(String) };
-    if (options.verbose) say(guardedCore(() => core.extended_fit_messages(table, rows, false, engine, extended, true, "1", false)));
-    const coreModel = await run(options, (report) => core.fit_ordinal(table, rows, codes, engine, extended, threads(options), report));
-    return new ExtendedModel(coreModel, levels, names);
+    return { args: [table, rows, codes, engine, extended, threads(options)], levels, names, rows, engine, extended };
+  }
+
+  // Whether the options name the levels of an ordinal response; its other options need them
+  function isOrdinal(options) {
+    if (isGiven(options.levels)) {
+      if (isGiven(options.classification) || isGiven(options.positiveClass)) throw invalid("classification and positiveClass are for a response of two classes, and y is ordinal");
+      return true;
+    }
+    for (const name of ORDINAL_OPTIONS) {
+      if (isGiven(options[name])) throw new TypeError(`${name} is for an ordinal response here: give its levels from the lowest to the highest`);
+    }
+    return false;
+  }
+
+  // One of the functions with many ordinal models of the core: the names of the features and the results
+  async function ordinalFunction(x, y, options, also, what, args) {
+    const p = ordinalProblem(x, y, options, also);
+    const { features, results: entries } = await run(options, (report) => core.ordinal_function(...p.args, report, what, args));
+    return { p, features, entries };
+  }
+
+  // R's bartMachine() with an ordered factor of three or more levels: levels, from the lowest to the highest, each of which occurs in y
+  async function bartMachineOrdinal(x, y, levels, options = {}) {
+    const p = ordinalProblem(x, y, { ...options, levels });
+    if (options.verbose) say(guardedCore(() => core.extended_fit_messages(p.args[0], p.rows, false, p.engine, p.extended, true, "1", false)));
+    return new ExtendedModel(await run(options, (report) => core.fit_ordinal(...p.args, report)), levels, p.names);
   }
 
   class BcfModel {
@@ -1639,7 +1681,8 @@ export function createApi(core, io) {
   };
 
   async function kFoldCv(x, y, grid = {}, options = {}) {
-    const p = problem(x, y, options, ["kFolds", "foldsVec", "lossFunction", "probRuleClass"]);
+    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass"];
+    const ordinal = isOrdinal(options);
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -1659,6 +1702,24 @@ export function createApi(core, io) {
     }
     const columns = Object.fromEntries(names.map((name) => [snake(name), (name === "numTrees" ? Int32Array : Float64Array).from(points, (point) => point[name])]));
     const kFolds = options.kFolds ?? 5;
+    if (ordinal) {
+      const args = { num_points: points.length, folds: foldsOf(options.foldsVec, kFolds), num_folds: kFolds, loss: oneOf(options.lossFunction ?? "rps", ORDINAL_LOSSES, "lossFunction") };
+      for (const [name, values] of Object.entries(columns)) args[`grid_${name}`] = values;
+      const { p, entries } = await ordinalFunction(x, y, options, own, "k_fold_cv", args);
+      const [folds, r] = withoutFolds(entries);
+      const K = p.levels.length, cells = (K + 1) * (K + 1);
+      return {
+        points,
+        predictions: { data: r.phat.data, dims: [p.rows, K, points.length] },
+        folds,
+        errors: Object.fromEntries(["misclassification_error", "ranked_probability_score", "brier_score", "log_loss"].map((kind) => [kind, r[kind]])),
+        oosError: r.oos_error,
+        best: Number.isNaN(r.best[0]) ? null : r.best[0],
+        confusionMatrices: points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(cells * i, cells * (i + 1)), K + 1, K + 1)),
+        confusionLabels: [...p.levels],
+      };
+    }
+    const p = problem(x, y, options, [...ORDINAL_OPTIONS, ...own]);
     const given = [foldsOf(options.foldsVec, kFolds), kFolds, oneOf(options.lossFunction ?? "brier", LOSSES, "lossFunction"), Number(options.probRuleClass ?? 0.5)];
     const [folds, r] = withoutFolds(await run(options, (report) => core.k_fold_cv(...p.args, report, columns, points.length, ...given)));
     const kinds = p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
@@ -1678,7 +1739,7 @@ export function createApi(core, io) {
     "cvChainShare", "shareModels"];
 
   // The options of R's bartMachineCV() besides those of the model as the core takes them; one that is not given has the engine's default
-  function cvOptions(options) {
+  function cvOptions(options, ordinal) {
     const cv = {};
     const given = (name) => options[name] !== undefined && options[name] !== null;
     const list = (name, key, values, whole) => {
@@ -1695,7 +1756,8 @@ export function createApi(core, io) {
       list("nuQCvs", "q_cvs", Array.from(options.nuQCvs, (pair) => pair[1]), false);
     }
     if (given("foldsVec")) cv.folds = foldsOf(options.foldsVec, options.kFolds ?? 5);
-    if (given("lossFunction")) cv.loss = oneOf(options.lossFunction, LOSSES, "lossFunction");
+    if (ordinal) cv.loss = oneOf(options.lossFunction ?? "rps", ORDINAL_LOSSES, "lossFunction");
+    else if (given("lossFunction")) cv.loss = oneOf(options.lossFunction, LOSSES, "lossFunction");
     if (given("search")) cv.search = oneOf(options.search, SEARCHES, "search");
     const keys = { kFolds: "num_folds", searchBudget: "search_budget", probRuleClass: "prob_rule", cvChainShare: "cv_chain_share", shareModels: "share_models" };
     for (const [name, key] of Object.entries(keys)) {
@@ -1712,16 +1774,22 @@ export function createApi(core, io) {
     for (const [name, instead] of [["numTrees", "numTreesCvs"], ["k", "kCvs"], ["nu", "nuQCvs"], ["q", "nuQCvs"]]) {
       if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is chosen by the cross-validation: give its values as ${instead}`);
     }
-    const cv = cvOptions(options);
+    const ordinal = isOrdinal(options);
+    const cv = cvOptions(options, ordinal);
     let tried, fitted, make;
-    if (multiclassLabels(y, options.classification, options.positiveClass)) {
+    if (ordinal) {
+      const p = ordinalProblem(x, y, options, CV_OPTIONS);
+      tried = () => core.ordinal_cv_try_messages(p.engine, p.extended, cv);
+      fitted = (report) => core.fit_ordinal_cv(...p.args, report, cv);
+      make = (model) => new ExtendedModel(model, p.levels, p.names);
+    } else if (multiclassLabels(y, options.classification, options.positiveClass)) {
       const p = multiclassProblem(x, y, options, CV_OPTIONS);
       tried = () => core.multiclass_cv_try_messages(p.engine, p.multiclass, cv);
       fitted = (report) => core.fit_multiclass_cv(...p.args, report, cv);
       make = (model) => new MulticlassModel(model, p.labels);
     } else {
       refuseMulticlassOptions(options);
-      const p = problem(x, y, options, [...CV_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
+      const p = problem(x, y, options, [...CV_OPTIONS, ...ORDINAL_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
       tried = () => core.cv_try_messages(p.args[2], p.engine, cv);
       fitted = (report) => core.fit_cv(...p.args, report, cv, p.target, p.whole);
       make = (model) => new BartMachine(model, p.classes);
@@ -1741,10 +1809,12 @@ export function createApi(core, io) {
   }
 
   async function covImportanceTest(x, y, options = {}) {
-    const several = multiclassLabels(y, options.classification, options.positiveClass);
+    const ordinal = isOrdinal(options);
+    const several = !ordinal && multiclassLabels(y, options.classification, options.positiveClass);
     if (!several) refuseMulticlassOptions(options);
     else if (options.stopAlpha !== undefined && options.stopAlpha !== null) throw invalid("stopAlpha is not for three or more classes: every permutation is done");
-    const p = (several ? multiclassProblem : problem)(x, y, options, ["covariates", "numPermutations", "stopAlpha"]);
+    const own = ["covariates", "numPermutations", "stopAlpha"];
+    const p = ordinal ? ordinalProblem(x, y, options, own) : (several ? multiclassProblem : problem)(x, y, options, [...ORDINAL_OPTIONS, ...own]);
     const none = options.covariates === undefined || options.covariates === null;
     const which = none ? [] : Array.isArray(options.covariates) ? options.covariates : [options.covariates];
     if (!none && which.length === 0) throw invalid("covariates is empty: leave it out to test all columns");
@@ -1763,6 +1833,20 @@ export function createApi(core, io) {
     }
     const { stopAlpha } = options;
     const stopAfter = stopAlpha === undefined || stopAlpha === null ? 0 : guardedCore(() => core.permutation_stop_after(Number(stopAlpha), numPermutations));
+    if (ordinal) {
+      const args = { columns: numbers, num_permutations: numPermutations, stop_after: stopAfter };
+      const { entries } = await ordinalFunction(x, y, options, own, "permutation_test", args);
+      const r = results(entries);
+      const about = numbers.length === 0 ? "bartMachine omnibus test for covariate importance"
+        : `bartMachine test for importance of covariate(s): ${Array.from(numbers, (i) => p.names[i]).join(", ")}`;
+      return {
+        fit: r.fit[0],
+        permutedFits: r.permuted_fits,
+        pValue: r.p_value[0],
+        figure: (given = {}) =>
+          new Figure([coreFigure("ordinal_permutation_test", { fit: r.fit[0], permuted_fits: r.permuted_fits, p_value: r.p_value[0], title: given.title ?? about })]),
+      };
+    }
     const result = await run(options, (report) => core.permutation_test(...p.args, report, numbers, numPermutations, stopAfter));
     const title = numbers.length === 0 ? "bartMachine omnibus test for covariate importance" : "bartMachine test for importance of covariate(s)";
     const a = { fit: result.fit, permuted_fits: result.permuted_fits, p_value: result.p_value, classification: p.classes !== null, num_rows: p.rows };
@@ -1868,8 +1952,15 @@ export function createApi(core, io) {
   async function investigateVarImportance(x, y, options = {}) {
     const { numReplicates = 5, numTrees = 20, type = "splits", ...rest } = options;
     if (!(numReplicates >= 2)) throw invalid("numReplicates must be at least 2");
-    const p = problem(x, y, { ...rest, numTrees });
-    const result = await run(options, (report) => core.replicate_inclusion(...p.args, report, numReplicates, byTrees(type)));
+    let result;
+    if (isOrdinal(options)) {
+      const args = { num_replicates: numReplicates, count_trees: byTrees(type) ? 1 : 0 };
+      const { features, entries } = await ordinalFunction(x, y, { ...rest, numTrees }, [], "replicate_inclusion", args);
+      result = { features, shares: results(entries).shares.data };
+    } else {
+      const p = problem(x, y, { ...rest, numTrees }, ORDINAL_OPTIONS);
+      result = await run(options, (report) => core.replicate_inclusion(...p.args, report, numReplicates, byTrees(type)));
+    }
     const proportions = new Matrix(result.shares, numReplicates, result.features.length);
     const means = Array.from(reduce(proportions, { mean: true }));
     const sds = means.map((mean, j) => Math.sqrt(proportions.column(j).reduce((a, v) => a + (v - mean) ** 2, 0) / (numReplicates - 1)));
@@ -1892,8 +1983,14 @@ export function createApi(core, io) {
   async function interactionInvestigator(x, y, options = {}) {
     const { numReplicates = 5, numTrees = 20, ...rest } = options;
     if (!(numReplicates >= 2)) throw invalid("numReplicates must be at least 2");
-    const p = problem(x, y, { ...rest, numTrees });
-    const result = await run(options, (report) => core.replicate_interactions(...p.args, report, numReplicates));
+    let result;
+    if (isOrdinal(options)) {
+      const { features, entries } = await ordinalFunction(x, y, { ...rest, numTrees }, [], "replicate_interactions", { num_replicates: numReplicates });
+      result = { features, ...results(entries) };
+    } else {
+      const p = problem(x, y, { ...rest, numTrees }, ORDINAL_OPTIONS);
+      result = await run(options, (report) => core.replicate_interactions(...p.args, report, numReplicates));
+    }
     const size = result.features.length;
     return {
       features: result.features,
@@ -1925,9 +2022,17 @@ export function createApi(core, io) {
     for (const name of Object.keys(call)) {
       if (!CALL_OPTIONS.includes(name)) throw new TypeError(`there is no option ${name} here: the options of the models go into "model"`);
     }
-    const p = problem(x, y, { ...model, ...call });
     if (options.verbose) warn(guardedCore(() => core.permutations_warning(numPermutations, alpha)));
-    const result = await run(options, (report) => core.select_variables(...p.args, report, numReplicates, numPermutations, numTrees, alpha));
+    let result;
+    if (isOrdinal({ ...model, ...call })) {
+      const args = { num_replicates: numReplicates, num_permutations: numPermutations, num_trees: numTrees, alpha };
+      const { features, entries } = await ordinalFunction(x, y, { ...model, ...call }, [], "select_variables", args);
+      const r = results(entries);
+      result = { features, ...r, chosen: [r.local, r.global_max, r.global_se].map((rule) => Int32Array.from(rule)), global_max_cutoff: r.global_max_cutoff[0] };
+    } else {
+      const p = problem(x, y, { ...model, ...call }, ORDINAL_OPTIONS);
+      result = await run(options, (report) => core.select_variables(...p.args, report, numReplicates, numPermutations, numTrees, alpha));
+    }
     const chosen = result.chosen.map((rule) => Array.from(rule, (j) => result.features[j]));
     const byName = (values) => Object.fromEntries(result.features.map((name, j) => [name, values[j]]));
     const a = {
@@ -1954,13 +2059,18 @@ export function createApi(core, io) {
     for (const name of Object.keys(call)) {
       if (!CALL_OPTIONS.includes(name)) throw new TypeError(`there is no option ${name} here: the options of the models go into "model"`);
     }
-    const p = problem(x, y, { ...model, ...call });
     if (options.verbose) warn(guardedCore(() => core.permutations_warning(numPermutations, alpha)));
     const selection = {
       folds: foldsOf(foldsVec, kFolds), num_folds: kFolds, num_replicates: numReplicates, num_permutations: numPermutations, num_trees: numTrees, alpha,
       num_trees_final: numTreesFinal, prob_rule: probRuleClass,
     };
-    const { features, results: entries } = await run(options, (report) => core.select_variables_cv(...p.args, report, selection));
+    let features, entries;
+    if (isOrdinal({ ...model, ...call })) {
+      ({ features, entries } = await ordinalFunction(x, y, { ...model, ...call }, [], "select_variables_cv", selection));
+    } else {
+      const p = problem(x, y, { ...model, ...call }, ORDINAL_OPTIONS);
+      ({ features, results: entries } = await run(options, (report) => core.select_variables_cv(...p.args, report, selection)));
+    }
     const [given, r] = withoutFolds(entries);
     const byRule = (f) => Object.fromEntries(RULES.map((rule, m) => [rule, f(m)]));
     return {

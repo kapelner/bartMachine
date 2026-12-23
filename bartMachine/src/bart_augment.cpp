@@ -541,9 +541,7 @@ std::unique_ptr<ChainExtension> make_extension(std::shared_ptr<const Augmentatio
 // ---------------------------------------------------------------------------------------------------------------------
 // Building and using models with additions
 
-AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, std::shared_ptr<const Predictors> x, std::vector<double> y,
-                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
-  const int n = x->n();
+AugmentedPlan plan_augmented_model(const ModelSpec& spec_in, Augmentation a, int n, std::vector<double> y) {
   if (static_cast<int>(y.size()) != n) {
     throw std::invalid_argument("the response and the predictors have different numbers of records");
   }
@@ -593,10 +591,6 @@ AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, s
     a.variance_base = Response(y, spec.settings).sample_var_y;  // the prior estimate of sigma^2, as the chains compute it
   }
   a.check(n, spec.settings);
-  spec.augmentation = std::make_shared<const Augmentation>(a);
-  AugmentedModel out;
-  out.result = build_model(spec, x, y, false, num_threads, between_slices);
-  fit.scale = out.result.scale;
   fit.num_samples = spec.num_samples;
   fit.num_groups = a.num_groups;
   fit.num_levels = a.num_levels;
@@ -604,9 +598,28 @@ AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, s
   fit.heteroskedastic = a.variance_trees > 0;
   fit.variance_base = a.variance_base;
   fit.has_effect_forest = !a.treatment.empty();
-  fit.draws = out.result.augmentation_draws;
-  fit.kept_sigsqs = out.result.kept_sigsqs;
-  out.fit = fit;
+  spec.augmentation = std::make_shared<const Augmentation>(std::move(a));
+  return {std::move(spec), std::move(y), std::move(fit)};
+}
+
+AugmentedFit AugmentedPlan::fit_of(const ModelResult& result) const {
+  AugmentedFit out = fit;
+  out.scale = result.scale;
+  out.draws = result.augmentation_draws;
+  out.kept_sigsqs = result.kept_sigsqs;
+  return out;
+}
+
+AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation augmentation, std::shared_ptr<const Predictors> x, std::vector<double> y,
+                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+  const int n = x->n();
+  const AugmentedPlan plan = plan_augmented_model(spec_in, std::move(augmentation), n, std::move(y));
+  const ModelSpec& spec = plan.spec;
+  const Augmentation& a = *spec.augmentation;
+  AugmentedModel out;
+  out.result = build_model(spec, x, plan.y, false, num_threads, between_slices);
+  out.fit = plan.fit_of(out.result);
+  const AugmentedFit& fit = out.fit;
   if (in_sample_rows != nullptr) {
     std::vector<double> raw = a.linear_x;  // back on the scale of the covariates
     for (int j = 0; j < a.num_linear; j++) {

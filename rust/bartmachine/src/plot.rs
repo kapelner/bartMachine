@@ -241,6 +241,14 @@ pub fn multiclass_permutation_test(test: &PermutationTest, title: &str) -> Resul
     Figure::new(|out| unsafe { ffi::bart_plot_multiclass_permutation_test(test.fit, test.permuted_fits.as_ptr(), n, test.p_value, title.as_ptr(), out) })
 }
 
+/// The ranked probability scores of the permuted models and that of the model itself, of
+/// [`Options::cov_importance_test_ordinal`](crate::Options::cov_importance_test_ordinal). `title` is, for example, "bartMachine omnibus test for covariate importance".
+pub fn ordinal_permutation_test(test: &PermutationTest, title: &str) -> Result<Figure> {
+    let title = CString::new(title).map_err(|_| Error::Invalid("the title has a zero byte".into()))?;
+    let n = int("num_permutations", test.permuted_fits.len())?;
+    Figure::new(|out| unsafe { ffi::bart_plot_ordinal_permutation_test(test.fit, test.permuted_fits.as_ptr(), n, test.p_value, title.as_ptr(), out) })
+}
+
 /// The local and the global procedures of a variable selection, for the `num_var_plot` most used features
 pub fn variable_selection(selected: &SelectedVariables, num_var_plot: usize) -> Result<Figure> {
     let names = c_names(&selected.features)?;
