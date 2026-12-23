@@ -71,7 +71,7 @@ fit(Name, More) ->
     {ok, M} = case Name of
         mixed -> bartmachine:bart_machine_extended(X, Y, With(#{linear_covariates => [x2], random_intercepts => g}));
         mixed_class -> bartmachine:bart_machine_extended(X, Event, With(#{random_intercepts => <<"g">>}));
-        censored -> bartmachine:bart_machine_extended(X, [math:log(T) || T <- Time], With(#{censored => [E =:= <<"0">> || E <- Event]}));
+        censored -> bartmachine:bart_machine_extended(X, maps:get(log_time, expected(censored_response)), With(#{censored => [E =:= <<"0">> || E <- Event]}));
         interval ->
             Upper = [case I rem 3 of 0 -> V + 0.5; _ -> V end || {I, V} <- lists:zip(lists:seq(0, length(Y) - 1), Y)],
             bartmachine:bart_machine_extended(X, Y, With(#{y_upper => Upper, linear_covariates => [x2]}));

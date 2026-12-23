@@ -80,7 +80,7 @@ final class ExtendedTests: XCTestCase {
         switch name {
         case "mixed": return try of(.numeric(y)) { ($0.linearCovariates, $0.randomIntercepts) = (["x2"], "g") }
         case "mixed_class": return try of(try .classes(r.columns["event"]!)) { $0.randomIntercepts = "g" }
-        case "censored": return try of(.numeric(numbers("time").map { log($0) })) { $0.censored = numbers("event").map { $0 == 0 } }
+        case "censored": return try of(.numeric(try numbersOf(Self.folder.appendingPathComponent("censored_response.txt"))["log_time"]!)) { $0.censored = numbers("event").map { $0 == 0 } }
         case "interval":
             let upper = y.enumerated().map { i, v in v + (i % 3 == 0 ? 0.5 : 0) }
             return try of(.numeric(y)) { ($0.linearCovariates, $0.yUpper) = (["x2"], upper) }

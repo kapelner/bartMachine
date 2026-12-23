@@ -118,7 +118,7 @@ o = [options(threads), varargin];
 switch name
     case 'mixed', model = bartmachine.bartMachineExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:});
     case 'mixed_class', model = bartmachine.bartMachineExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:});
-    case 'censored', model = bartmachine.bartMachineExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:});
+    case 'censored', model = bartmachine.bartMachineExtended(d.X, numbersOf('censored_response').log_time, 'Censored', d.event == 0, o{:});
     case 'interval'
         upper = d.y;
         upper(1:3:end) = upper(1:3:end) + 0.5;

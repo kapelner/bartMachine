@@ -22,7 +22,7 @@ def data():
         rows = list(csv.DictReader(f))
     out = {name: [r[name] if name == "g" else float(r[name]) for r in rows] for name in rows[0]}
     y = out["y"]
-    out["logtime"] = [math.log(t) for t in out["time"]]
+    out["logtime"] = [float(v) for v in (FOLDER / "censored_response.txt").read_text().split()[1:]]
     out["cens"] = [1.0 - e for e in out["event"]]
     out["upper"] = [v + (0.5 if i % 3 == 0 else 0) for i, v in enumerate(y)]
     out["level"] = [1.0 if v <= 0.8 else 2.0 if v <= 1.6 else 3.0 for v in y]

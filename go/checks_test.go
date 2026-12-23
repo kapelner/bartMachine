@@ -437,7 +437,7 @@ func TestTidyOfACausalForestWithoutFlaggedUnitsIsRs(t *testing.T) {
 	b := DefaultBCFOptions()
 	b.NumEffectTrees, b.OverlapCut, b.ExcludeFlagged = 5, 0.1, true
 	for _, v := range floats(t, d["x1"]) {
-		b.Propensity = append(b.Propensity, 0.3+0.4*v)
+		b.Propensity = append(b.Propensity, 0.3+float64(0.4*v)) // float64: no fused multiply-add (arm64), as in R
 	}
 	model := must(BartMachineBcf(background, firstOf(t, d, len(y)), floats(t, d["treatment"]), y, smallExtended(2), b))(t)
 	defer model.Close()
