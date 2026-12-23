@@ -46,7 +46,7 @@ test("answers have 8 digits and no infinities", () => {
 test("the errors of classes are the engine's", async () => {
   const labels = ["a", "b", "c"], codes = Array.from({ length: 40 }, (_, i) => i % 3);
   const x = codes.map((_, i) => [(i * 7 % 40) / 40, (i * 11 % 40) / 40]), y = codes.map((c) => labels[c]);
-  const model = await bm.fit(x, y, { numTrees: 5, numBurnIn: 10, numSamples: 20, seed: 1, numChains: 1 });
+  const model = await bm.bartMachine(x, y, { numTrees: 5, numBurnIn: 10, numSamples: 20, seed: 1, numChains: 1 });
   const p = await model.predict(x), engine = model.errors(y, p), ours = multiclassErrors(labels, codes, p.toArrays());
   for (const [name, ofEngine] of [["misclassification_error", "misclassified"], ["brier_score", "brier"], ["log_loss", "log_loss"]]) {
     const wanted = (engine[ofEngine].data ?? engine[ofEngine])[0];
