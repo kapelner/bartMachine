@@ -157,8 +157,8 @@ Done after all the 2.3.0 work in worktrees is merged, since it touches every pat
 
 ### Before starting 2.4.0: archive bartMachineJARs
 
-- [ ] Once 2.x is on CRAN and users have had time to convert their models, ask CRAN to archive bartMachineJARs. Keep its repository
-      read-only for anyone pinned to 1.x.
+- [ ] Once 2.x is on CRAN and users have had time to convert their models, ask CRAN to archive bartMachineJARs. Its source is no
+      longer in this branch; it stays in the tag `v1.4.4`, for anyone pinned to 1.x.
 
 ## 2.4.0: new models that change the core assumption
 

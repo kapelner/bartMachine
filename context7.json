@@ -3,7 +3,7 @@
   "projectTitle": "bartMachine",
   "description": "Bayesian additive regression trees (BART) in R with a C++ engine: regression and classification with posterior inference, credible and prediction intervals, variable selection, partial dependence and cross-validation.",
   "folders": ["bartMachine/man", "bartMachine/vignettes", "bartMachine/inst", "skills", "mcp"],
-  "excludeFolders": ["bartMachine/src", "bartMachine/tests", "cpp_tests", "calibration", "scripts", "bart_package_paper", "missing_data_paper", "bartMachineJARs", "datasets", "graft"],
+  "excludeFolders": ["bartMachine/src", "bartMachine/tests", "cpp_tests", "calibration", "scripts", "bart_package_paper", "missing_data_paper", "datasets", "graft"],
   "excludeFiles": ["ROADMAP.md", "FINISHED.md", "CHANGELOG.md"],
   "rules": [
     "Call set_bart_machine_num_cores(n) once per session; the default is one thread. With seed set, results are identical for any thread count.",
