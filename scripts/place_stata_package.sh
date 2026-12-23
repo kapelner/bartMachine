@@ -17,9 +17,9 @@ for f in $(awk '$1 == "g" { print $3 }' "$stata/bartmachine.pkg" | sort -u); do
   if [ -z "$only" ] || [ "$f" = "bartmachine_$only.plugin" ]; then cp "$plugins/$f" "$out/"; fi
 done
 # the licenses of bartmachine and of what is compiled into the plugin must go with it. As a help file, because `net install` leaves other texts out:
-# braces written the way of SMCL, lines of at most 78 characters
+# braces written the way of SMCL, lines of at most 78 characters, and none that starts with a dot, which Stata's translate takes for a command
 { printf '{smcl}\n'
-  sed -e 's/[{]/\x01/g; s/[}]/{c )-}/g; s/\x01/{c -(}/g' "$stata/../bindings/LICENSES" | fold -s -w 78; } > "$out/bartmachine_licenses.sthlp"
+  sed -e 's/[{]/\x01/g; s/[}]/{c )-}/g; s/\x01/{c -(}/g' "$stata/../bindings/LICENSES" | fold -s -w 78 | sed 's/^[.]/ ./'; } > "$out/bartmachine_licenses.sthlp"
 awk '/^f / && !d { print "d License: MIT; that and those of the code of others in the plugin: help bartmachine_licenses\nd"; d = 1 }
      /^g / && !f { print "f bartmachine_licenses.sthlp"; f = 1 } { print }' "$stata/bartmachine.pkg" > "$out/bartmachine.pkg"
 grep -q '^f bartmachine_licenses.sthlp$' "$out/bartmachine.pkg"
