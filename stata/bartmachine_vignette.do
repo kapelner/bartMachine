@@ -21,7 +21,7 @@ local data "../bindings/vignette/data"
 * threads(): any number gives the same results; num_chains() is what R's vignette sets (R: one chain per core, on 4 cores)
 local threads 4
 
-* ==> 582 The automobile data, without the rows that have missing values (R: na.omit). String variables are factors.
+* ==> 580 The automobile data, without the rows that have missing values (R: na.omit). String variables are factors.
 import delimited using "`data'/automobile.csv", clear
 egen nmiss = rowmiss(_all)
 drop if nmiss > 0
@@ -29,16 +29,16 @@ drop nmiss
 ds log_price, not
 local predictors `r(varlist)'
 
-* ==> 614 A model with the default settings (4 threads, as R's 4 cores: the summary says so; the model does not depend on them)
+* ==> 612 A model with the default settings (4 threads, as R's 4 cores: the summary says so; the model does not depend on them)
 bart_machine log_price `predictors', seed(1) threads(4) nolog
 local features_complete `e(features)'
 estimates store default
 
-* ==> 633 R's print(bart_machine): the summary of the model, line for line, from the engine; bart_machine without a varlist shows it again
+* ==> 631 R's print(bart_machine): the summary of the model, line for line, from the engine; bart_machine without a varlist shows it again
 estimates restore default
 bart_machine
 
-* ==> 685 Out-of-sample errors by 10-fold cross-validation. As R's k_fold_cv, the folds come from the seed and, for a regression, the
+* ==> 683 Out-of-sample errors by 10-fold cross-validation. As R's k_fold_cv, the folds come from the seed and, for a regression, the
 * models of the folds have one chain.
 k_fold_cv, k_folds(10) num_chains(1) generate(oof) nolog
 list oof1 in 1/7
@@ -46,57 +46,92 @@ list oof1 in 1/7
 bart_predict_for_test_data log_price oof1
 display "L1_err = " %9.5f r(L1_err) "   L2_err = " %9.6f r(L2_err) "   rmse = " %9.6f r(rmse) "   PseudoRsq = " %9.7f r(PseudoRsq)
 
-* ==> 724 The out-of-sample RMSE by the number of trees, with the defaults of the Python package (up to 200 trees, 4 replicates)
+* ==> 722 The out-of-sample RMSE by the number of trees, with the defaults of the Python package (up to 200 trees, 4 replicates)
 rmse_by_num_trees, nolog
 bartmachine_graph rmse_by_num_trees
 
-* ==> 771 R's bartMachineCV: the grid of k, the pairs of nu and q, and the numbers of trees; then the winner is fitted
+* ==> 769 R's bartMachineCV: the grid of k, the pairs of nu and q, and the numbers of trees; then the winner is fitted
 k_fold_cv, k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200) num_chains(1) nolog
 local best `r(best_options)'
 display "the winner: `best'"
 bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
 estimates store cv
 
-* ==> 795 Its out-of-sample errors, by the same 10 folds
+* ==> 793 Its out-of-sample errors, by the same 10 folds
 k_fold_cv, k_folds(10) num_chains(1) generate(oofcv) nolog
 * the errors of the out-of-fold predictions, by the engine, as R's k_fold_cv
 bart_predict_for_test_data log_price oofcv1
 display "L1_err = " %9.5f r(L1_err) "   L2_err = " %9.6f r(L2_err) "   rmse = " %9.6f r(rmse) "   PseudoRsq = " %9.7f r(PseudoRsq)
 
-* ==> 810 alpha cross-validated too: the lowest out-of-fold RMSE at alpha 0.5 and at 0.95. (The models of the folds are shared by the
+* ==> 808 alpha cross-validated too: the lowest out-of-fold RMSE at alpha 0.5 and at 0.95. (The models of the folds are shared by the
 * points that differ only in nu and q, never across values of alpha, so a grid per value of alpha gives the same errors as one grid.)
 k_fold_cv, k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200) alpha_cvs(0.5) num_chains(1) nolog
 display "alpha 0.5:  " %9.7f r(best_loss)
 k_fold_cv, k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200) alpha_cvs(0.95) num_chains(1) nolog
 display "alpha 0.95: " %9.7f r(best_loss)
 
-* ==> 862 Predictions of the first seven cars
+* ==> 860 Predictions of the first seven cars
 predict yhat_cv in 1/7
 list yhat_cv in 1/7
 
-* ==> 893 The QQ plot of the residuals (with the p-value of the Shapiro-Wilk test) and the residuals against the fitted values
-check_assumption error_normality
-check_assumption homoskedasticity, tests(white) name(variance)
+* ==> 891 R's check_assumption_error_normality
+check_assumption error_normality, name(normality)
 
-* ==> 1676 R's linearity_test(X, y, seed = 1): a model of the default settings of the residuals of least squares, against sign-flip null draws
+* ==> 951 R's check_assumption_homoskedasticity
+check_assumption homoskedasticity, seed(1) name(variance) threads(`threads') nolog
+
+* ==> 1084 R's check_assumption_independence: the body styles as groups
+check_assumption independence, groups(body_style) seed(1) threads(`threads') nolog
+
+* ==> 1098 Scores of the students of 30 schools, drawn by R with set.seed(7)
+preserve
+import delimited using "`data'/independence_groups.csv", clear
+bart_machine score hours prior, seed(7) num_chains(1) threads(`threads') name(students) nolog
+check_assumption independence, groups(school) seed(7) threads(`threads') nolog
+
+* ==> 1120 A random intercept for each school, on held-out students
+generate held_out = mod(_n, 5) == 0
+bart_machine score hours prior if held_out == 0, seed(7) num_chains(1) threads(`threads') name(plain_s) nolog
+predict plain_mean if held_out == 1
+bart_machine score hours prior school if held_out == 0, random_intercepts(school) seed(7) num_chains(1) threads(`threads') name(intercept_s) nolog
+predict intercept_mean if held_out == 1
+bart_predict_for_test_data score plain_mean if held_out == 1
+display "out-of-sample RMSE, plain:             " %5.3f r(rmse)
+bart_predict_for_test_data score intercept_mean if held_out == 1
+display "out-of-sample RMSE, random intercepts: " %5.3f r(rmse)
+
+* ==> 1141 Daily readings whose noise is autocorrelated, drawn by R with set.seed(8)
+import delimited using "`data'/independence_order.csv", clear
+generate day = _n
+bart_machine ozone temperature wind, seed(8) num_chains(1) threads(`threads') name(days) nolog
+check_assumption independence, order(day) seed(8) threads(`threads') nolog
+
+* ==> 1156 Plots of land that share a surface; then the automobile data and their model again
+import delimited using "`data'/independence_coordinates.csv", clear
+bart_machine yield rain slope, seed(8) num_chains(1) threads(`threads') name(land) nolog
+check_assumption independence, coordinates(east north) seed(8) threads(`threads') nolog
+restore
+estimates restore cv
+
+* ==> 1816 R's linearity_test(X, y, seed = 1): a model of the default settings of the residuals of least squares, against sign-flip null draws
 estimates restore default
 linearity_test, threads(`threads') nolog
 estimates restore cv
 
-* ==> 1085 The plots of convergence
+* ==> 1225 The plots of convergence
 plot_convergence_diagnostics
 
-* ==> 1146 Several chains: the Friedman function, n = 500, p = 10, drawn by R with set.seed(12)
+* ==> 1286 Several chains: the Friedman function, n = 500, p = 10, drawn by R with set.seed(12)
 import delimited using "`data'/friedman_chains.csv", clear
 bart_machine y x1-x10, num_chains(4) dispersed_starts seed(1) threads(`threads') name(fr) nolog
 estimates store fr
 plot_convergence_diagnostics
 
-* ==> 1260 Thinning: 20 iterations for every draw kept
+* ==> 1400 Thinning: 20 iterations for every draw kept
 bart_machine y x1-x10, num_chains(4) dispersed_starts thin(20) seed(1) threads(`threads') name(thin) nolog
 display "R-hat " %4.2f e(rhat) "   ESS bulk " %6.2f e(ess_bulk) "   ESS tail " %6.2f e(ess_tail)
 
-* ==> 1310 Credible and prediction intervals for the 100th car of the training data
+* ==> 1450 Credible and prediction intervals for the 100th car of the training data
 import delimited using "`data'/automobile.csv", clear
 egen nmiss = rowmiss(_all)
 drop if nmiss > 0
@@ -105,30 +140,30 @@ estimates restore cv
 predict ci_lo ci_hi in 100, credible
 list ci_lo ci_hi in 100
 
-* ==> 1318
+* ==> 1458
 predict pi_lo pi_hi in 100, prediction
 list pi_lo pi_hi in 100
 
-* ==> 1356 How often they contain their target: 10,000 new observations of the Friedman function (drawn by R with set.seed(13))
+* ==> 1496 How often they contain their target: 10,000 new observations of the Friedman function (drawn by R with set.seed(13))
 import delimited using "`data'/friedman_intervals_test.csv", clear
 estimates restore fr
 predict ci_lo ci_hi, credible
 generate covered = ci_lo <= f & f <= ci_hi
 summarize covered
 
-* ==> 1363
+* ==> 1503
 predict pi_lo pi_hi, prediction
 generate covered_y = pi_lo <= y & y <= pi_hi
 summarize covered_y
 
-* ==> 1370 The first 500, against the response and, for the credible intervals, against the true f
+* ==> 1510 The first 500, against the response and, for the credible intervals, against the true f
 plot_y_vs_yhat in 1/500, intervals(prediction) outofsample
 preserve
 replace y = f
 plot_y_vs_yhat in 1/500, intervals(credible) outofsample
 restore
 
-* ==> 1461 Inclusion proportions, averaged over 20 models of 20 trees with the settings of the cross-validated model. The commands that
+* ==> 1601 Inclusion proportions, averaged over 20 models of 20 trees with the settings of the cross-validated model. The commands that
 * fit models again need the estimation sample, so the model is fitted again on these data (the same seed gives the same model).
 import delimited using "`data'/automobile.csv", clear
 egen nmiss = rowmiss(_all)
@@ -138,11 +173,11 @@ bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threa
 investigate_var_importance, num_replicates(20) num_trees(20) nolog
 bartmachine_graph investigate_var_importance
 
-* ==> 1490 Counting the trees that use a predictor instead of its splits
+* ==> 1630 Counting the trees that use a predictor instead of its splits
 investigate_var_importance, num_replicates(5) num_trees(20) type(trees) nolog
 matrix list r(importance), format(%5.3f)
 
-* ==> 1600 Permutation tests of covariates, with the settings of the cross-validated model
+* ==> 1740 Permutation tests of covariates, with the settings of the cross-validated model
 cov_importance_test width, nolog
 bartmachine_graph cov_importance_test
 cov_importance_test body_style, nolog
@@ -152,28 +187,28 @@ bartmachine_graph cov_importance_test
 cov_importance_test, nolog
 bartmachine_graph cov_importance_test
 
-* ==> 1733 Partial dependence at the 5%, 10%, 20%, ..., 90% and 95% quantiles, and the prices at the ends
+* ==> 1873 Partial dependence at the 5%, 10%, 20%, ..., 90% and 95% quantiles, and the prices at the ends
 pd_plot horsepower
 matrix PD = r(pd)
 display "the price at the 5% quantile: " %6.0f exp(PD[1,2]) ", at the 95% quantile: " %6.0f exp(PD[rowsof(PD),2])
 pd_plot stroke
 
-* ==> 1794 All 201 cars: missing values in the trees, and an indicator of missingness for each column that has missing values
+* ==> 1934 All 201 cars: missing values in the trees, and an indicator of missingness for each column that has missing values
 import delimited using "`data'/automobile.csv", clear
 * the output of the fit ends with R's print() of the model
 bart_machine log_price `predictors', use_missing_data missing_indicators seed(1) threads(4) name(missing) nolog
 
-* ==> 1824 The nine new features
+* ==> 1966 The nine new features
 local new_features `e(features)'
 local new : list new_features - features_complete
 display "`new'"
 
-* ==> 1859 Without the indicators: the credible interval of the 20th car, and with two of its values missing
+* ==> 1999 Without the indicators: the credible interval of the 20th car, and with two of its values missing
 bart_machine log_price `predictors', use_missing_data seed(1) num_chains(4) threads(`threads') name(missing2) nolog
 predict lo hi in 20, credible
 list lo hi in 20
 
-* ==> 1867
+* ==> 2007
 preserve
 replace curb_weight = . in 20
 replace symboling = . in 20
@@ -181,11 +216,11 @@ predict lo_m hi_m in 20, credible
 list lo_m hi_m in 20
 restore
 
-* ==> 1897 Variable selection: the models of permuted responses have one chain, as R's
+* ==> 2037 Variable selection: the models of permuted responses have one chain, as R's
 var_selection_by_permute, num_chains(1) nolog
 bartmachine_graph var_selection_by_permute
 
-* ==> 2053 An informed prior: the Friedman function with 5 useful and 95 useless predictors (drawn by R with set.seed(11))
+* ==> 2193 An informed prior: the Friedman function with 5 useful and 95 useless predictors (drawn by R with set.seed(11))
 import delimited using "`data'/friedman_informed_train.csv", clear
 local prior : display _dup(5) "10 " _dup(95) "1 "
 * both fits fix the weights with nosparse; see the sparse prior, the default since 2.3.0, below
@@ -201,26 +236,26 @@ predict yhat_u
 bart_predict_for_test_data y yhat_u
 display "RMSE, uninformed: " %9.7f r(rmse)
 
-* ==> 2062
+* ==> 2202
 estimates restore informed
 predict yhat_i
 bart_predict_for_test_data y yhat_i
 display "RMSE, informed: " %9.7f r(rmse)
 
-* ==> 2080
+* ==> 2220
 estimates restore sparse
 predict yhat_s
 bart_predict_for_test_data y yhat_s
 display "RMSE, sparse prior: " %9.7f r(rmse)
 
-* ==> 2139 Interactions: the Friedman function with 10 covariates (drawn by R with set.seed(12)), averaged over 25 models of 20 trees
+* ==> 2279 Interactions: the Friedman function with 10 covariates (drawn by R with set.seed(12)), averaged over 25 models of 20 trees
 import delimited using "`data'/friedman_interactions_train.csv", clear
 bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(fr10) nolog
 estimates store fr10
 interaction_investigator, num_replicates(25) num_trees(20) nolog
 bartmachine_graph interaction_investigator, num_var_plot(10)
 
-* ==> 2202 Interaction constraints: only x1 and x2 may interact
+* ==> 2342 Interaction constraints: only x1 and x2 may interact
 bart_machine y x1-x10, interaction_constraints(x1 x2, x3, x4, x5) seed(1) num_chains(4) threads(`threads') name(constrained) nolog
 estimates store constrained
 import delimited using "`data'/friedman_interactions_test.csv", clear
@@ -229,13 +264,13 @@ predict yhat_d
 bart_predict_for_test_data y yhat_d
 display "RMSE, default: " %9.7f r(rmse)
 
-* ==> 2213
+* ==> 2353
 estimates restore constrained
 predict yhat_c
 bart_predict_for_test_data y yhat_c
 display "RMSE, constrained: " %9.7f r(rmse)
 
-* ==> 2239 Split values from a grid of 100 cuts: three heavy-tailed predictors (drawn by R with set.seed(2))
+* ==> 2379 Split values from a grid of 100 cuts: three heavy-tailed predictors (drawn by R with set.seed(2))
 import delimited using "`data'/heavy_tailed_train.csv", clear
 bart_machine y x1 x2 x3, seed(2) num_chains(4) threads(`threads') name(heavy) nolog
 estimates store heavy
@@ -247,13 +282,13 @@ predict yhat_h
 bart_predict_for_test_data y yhat_h
 display "RMSE, default: " %9.5f r(rmse)
 
-* ==> 2255
+* ==> 2395
 estimates restore grid
 predict yhat_g
 bart_predict_for_test_data y yhat_g
 display "RMSE, grid of 100 cuts: " %9.5f r(rmse)
 
-* ==> 2555 Averaging several models: R's bartMachineArr(bart_machine, R = 10), the fit and 9 more models of the same data and options (bit for
+* ==> 2747 Averaging several models: R's bartMachineArr(bart_machine, R = 10), the fit and 9 more models of the same data and options (bit for
 * bit as R's), and the average of their predictions at the 1,000 test observations, as R's predict_bartMachineArr
 import delimited using "`data'/friedman_interactions_train.csv", clear
 bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(arr) nolog
@@ -264,7 +299,7 @@ predict yhat_arr, average(`arr')
 bart_predict_for_test_data y yhat_arr
 display "RMSE of the average of the 10 models: " %9.6f r(rmse)
 
-* ==> 2593 Saving a model in the file that every language reads, and using it again: R's bartMachine(X, y, seed = 1) on the Friedman data,
+* ==> 2785 Saving a model in the file that every language reads, and using it again: R's bartMachine(X, y, seed = 1) on the Friedman data,
 * bart_machine_save() and bart_machine_load() (the file is R's, byte for byte)
 import delimited using "`data'/friedman_interactions_train.csv", clear
 bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(demo) nolog
@@ -276,19 +311,19 @@ bart_machine_load using "`model'", name(demo)
 predict yhat_demo in 1/4
 list yhat_demo in 1/4
 
-* ==> 2670 The size of the file in MB (R's file.size() / 1e6), and whether the loaded model predicts as the fitted one did
+* ==> 2862 The size of the file in MB (R's file.size() / 1e6), and whether the loaded model predicts as the fitted one did
 checksum "`model'"
 display "size of the file: " %8.5f r(filelen) / 1e6 " MB"
 count if yhat_demo != yhat_fit in 1/4
 
-* ==> 540 Reproducibility: with seed() and num_chains(), the number of threads does not matter
+* ==> 2946 Reproducibility: with seed() and num_chains(), the number of threads does not matter
 bart_machine y x1-x10, num_chains(4) seed(1) threads(4) name(four) nolog
 predict p_four
 bart_machine y x1-x10, num_chains(4) seed(1) threads(1) name(one) nolog
 predict p_one
 count if p_four != p_one
 
-* ==> 2754 Classification: Pima.te of the R package MASS (GPL), downloaded once from Rdatasets and checked
+* ==> 2998 Classification: Pima.te of the R package MASS (GPL), downloaded once from Rdatasets and checked
 capture mkdir "`data'/downloaded"
 capture confirm file "`data'/downloaded/Pima.te.csv"
 if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv" "`data'/downloaded/Pima.te.csv"
@@ -307,17 +342,17 @@ display "the winner: `best'"
 bart_machine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) threads(4) name(pima) nolog
 estimates store pima
 
-* ==> 2817 R's print(bart_machine_cv): its summary, with the confusion matrix in the training data (the classes named by their value labels)
+* ==> 3009 R's print(bart_machine_cv): its summary, with the confusion matrix in the training data (the classes named by their value labels)
 estimates restore pima
 bart_machine
 
-* ==> 2884 Predicting No only where its probability is above 0.7, with a model of the default settings, as R builds it
+* ==> 3076 Predicting No only where its probability is above 0.7, with a model of the default settings, as R builds it
 bart_machine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) threads(4) name(pima07) nolog
 estimates store pima07
 * R's print() of the model built with prob_rule_class = 0.7: the confusion matrix with that threshold
 bart_machine, prob_rule_class(0.7)
 
-* ==> 2914 Out of sample, by 10-fold cross-validation: the confusion matrix, the Brier score and the log loss. R's k_fold_cv builds models of
+* ==> 3106 Out of sample, by 10-fold cross-validation: the confusion matrix, the Brier score and the log loss. R's k_fold_cv builds models of
 * the default settings, as the model of the threshold above
 estimates restore pima07
 k_fold_cv, k_folds(10) loss_function(brier) num_chains(4) generate(oofp) nolog
@@ -325,37 +360,37 @@ k_fold_cv, k_folds(10) loss_function(brier) num_chains(4) generate(oofp) nolog
 bart_predict_for_test_data diabetes oofp1, classification positive(1)
 matrix list r(counts)
 
-* ==> 2924
+* ==> 3116
 display "brier_score = " %9.7f r(brier_score)
 display "log_loss = " %9.7f r(log_loss)
 
-* ==> 2945 Probabilities (of No) and classes of the first two women
+* ==> 3137 Probabilities (of No) and classes of the first two women
 estimates restore pima
 predict pr in 1/2
 predict c in 1/2, class
 label values c diabetes
 list pr c in 1/2
 
-* ==> 2974 The permutation test of age: the statistic is now the share misclassified
+* ==> 3166 The permutation test of age: the statistic is now the share misclassified
 cov_importance_test age, nolog
 bartmachine_graph cov_importance_test
 
-* ==> 2996 Partial dependence on glucose, on the probit scale of No
+* ==> 3188 Partial dependence on glucose, on the probit scale of No
 pd_plot glu
 
-* ==> 3022 Credible intervals on the probability scale
+* ==> 3214 Credible intervals on the probability scale
 predict lo hi in 1/2, credible
 list lo hi in 1/2
 
-* ==> 3253 Models built on the fits. Causal effects of a binary treatment (R's data, drawn with set.seed(1))
+* ==> 3439 Models built on the fits. Causal effects of a binary treatment (R's data, drawn with set.seed(1))
 import delimited using "`data'/causal.csv", clear
 bart_machine_causal y z x1 x2, seed(1) num_chains(4) threads(`threads') name(causal) nolog
 display "n = " e(N) " (" e(num_treated) " treated); overlap rule sd flags " e(num_flagged) " units"
 
-* ==> 3286 R's tidy table holds the same estimates, with more digits
+* ==> 3472 R's tidy table holds the same estimates, with more digits
 matrix list e(estimates), format(%10.7f)
 
-* ==> 3377 Survival: lung of the R package survival (LGPL), downloaded once from Rdatasets and checked
+* ==> 3563 Survival: lung of the R package survival (LGPL), downloaded once from Rdatasets and checked
 capture mkdir "`data'/downloaded"
 capture confirm file "`data'/downloaded/lung.csv"
 if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv" "`data'/downloaded/lung.csv"
@@ -383,22 +418,22 @@ predict s5, survival(5)
 predict s6, survival(6)
 list s1 s2 s3 s4 s5 s6
 
-* ==> 3392 Median survival times (missing where the curve stays above 1/2)
+* ==> 3578 Median survival times (missing where the curve stays above 1/2)
 predict median, median
 list median
 
-* ==> 3400 The restricted mean survival time over the first year, and its credible interval
+* ==> 3586 The restricted mean survival time over the first year, and its credible interval
 predict rmst, rmst rmst_horizon(365)
 predict rmst_lo rmst_hi, credible rmst_horizon(365)
 list rmst rmst_lo rmst_hi
 
-* ==> 3441 Competing risks (R's data, drawn with set.seed(2)): the grid of 15 times
+* ==> 3627 Competing risks (R's data, drawn with set.seed(2)): the grid of 15 times
 restore
 import delimited using "`data'/competing_risks.csv", clear
 bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog
 matrix list e(times)
 
-* ==> 3512 Responses with many zeros (R's data, drawn with set.seed(4)): predictions at x1 = 0.1 and 0.9, x2 = 0.5
+* ==> 3698 Responses with many zeros (R's data, drawn with set.seed(4)): predictions at x1 = 0.1 and 0.9, x2 = 0.5
 import delimited using "`data'/hurdle.csv", clear
 bart_machine_hurdle y x1 x2, seed(1) num_chains(4) threads(`threads') name(hurdle) nolog
 drop if _n > 2
@@ -411,11 +446,11 @@ predict pzero, probzero
 predict pmean, positive
 list yhat ci_lo ci_hi pi_lo pi_hi pzero pmean
 
-* ==> 3555 Prior weights, constraints and missing values (R's data, drawn with set.seed(5)): a quarter of x2 is missing, and the treatment is in
+* ==> 3741 Prior weights, constraints and missing values (R's data, drawn with set.seed(5)): a quarter of x2 is missing, and the treatment is in
 * a group of its own, so it interacts with no covariate
 import delimited using "`data'/wrapper_options.csv", clear
 bart_machine_causal y z x1 x2, use_missing_data interaction_constraints(x1 x2 propensity_score, treatment) seed(1) num_chains(4) threads(`threads') name(options) nolog
 
-* ==> 3573 Every unit has the same effect
+* ==> 3759 Every unit has the same effect
 predict cate, cate
 summarize cate

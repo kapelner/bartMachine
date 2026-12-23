@@ -45,7 +45,7 @@ In the order of R's vignette, with its section titles:
 2. Overview of BART: `theory.md`, its first part.
 3. The parameters that matter for speed and threads in this language (R's "Speed Improvements and Parallelization" and "Computing Parameters").
 4. The features for regression, on `automobile` and the simulated data: model building (and its out-of-sample error by cross-validation), assumption
-   checking, multiple chains and convergence diagnostics, credible and prediction intervals, variable importance, variable effects (the
+   checking (the three checks; `data/independence_groups.csv`, `data/independence_order.csv` and `data/independence_coordinates.csv` for independence), multiple chains and convergence diagnostics, credible and prediction intervals, variable importance, variable effects (the
    permutation tests), partial dependence, missing data, variable selection, informed priors on covariates (with the sparse prior), interaction
    detection, interaction constraints, split values from a grid, averaging several models, reproducibility (seeds; and saving a model, read by
    every other language: the counterpart of R's "Backwards Compatibility").
@@ -58,9 +58,9 @@ In the order of R's vignette, with its section titles:
 7. Discussion: short, about this language.
 8. Appendix: `theory.md`, its second part.
 
-Left out for now, as the bindings do not wrap them yet (the additions to the sampler of 2.3.0): R's subsections "A Linear Part and Random
-Intercepts", "Censored Responses", "Ordinal Responses", "Heteroskedastic BART" and "Bayesian Causal Forests". Say so in one sentence where they
-would be. R's multiclass example uses `iris`, which is not in `data/`: leave it out with a sentence, and point to the guide's multiclass section.
+Left out: R's subsections "A Linear Part and Random
+Intercepts", "Censored Responses", "Ordinal Responses", "Heteroskedastic BART" and "Bayesian Causal Forests". The packages have them: name the functions in one sentence where they
+would be, and point to R's vignette. "Assumption checking" uses a random intercept. R's multiclass example uses `iris`, which is not in `data/`: leave it out with a sentence, and point to the guide's multiclass section.
 
 Left out, as they concern R alone: the changes since the original publication, backwards compatibility with bartMachine's Java versions, the
 interoperability with other R packages, the calibration study against R packages (a link to it is enough), and the roadmap.
