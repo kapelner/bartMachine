@@ -1390,4 +1390,7 @@ PYBIND11_MODULE(_core, m) {
     s.global_se_cutoff = global_se_cutoff;
     return bart::plot::variable_selection(s, num_plot);
   });
+  // The trees of every kept sample to PNG files in the working directory (R's print_tree_illustrations = TRUE), and the line that R prints before
+  m.def("print_tree_illustrations", [](const bart::BartModel& model) { run([&] { bart::plot::print_tree_illustrations(model, "."); }); });
+  m.def("tree_illustrations_message", &bart::plot::tree_illustrations_message);
 }

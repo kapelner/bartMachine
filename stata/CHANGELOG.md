@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- the option `print_tree_illustrations` of `bart_machine` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - **A native package.** The engine is in a plugin of Stata (one per platform, which `net install` chooses), so the package no longer needs Python, the
   Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
   outlive `clear all` and `discard`; the Break key ends every call; `bart_machine_load` finds the values of a response with value labels of three or

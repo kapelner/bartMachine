@@ -360,7 +360,9 @@ class Model : public Napi::ObjectWrap<Model> {
                         InstanceMethod("check_independence", &Model::check_independence), InstanceMethod("check_error_normality", &Model::check_error_normality),
                         InstanceMethod("num_rows", &Model::num_rows), InstanceMethod("convergence_diagnostics", &Model::convergence_diagnostics),
                         InstanceMethod("leaves", &Model::leaves), InstanceMethod("same_leaf", &Model::same_leaf),
-                        InstanceMethod("projection_weights", &Model::projection_weights), InstanceMethod("node_table", &Model::node_table)});
+                        InstanceMethod("projection_weights", &Model::projection_weights), InstanceMethod("node_table", &Model::node_table),
+                        InstanceMethod("tree_illustration", &Model::tree_illustration),
+                        InstanceMethod("tree_illustrations_message", &Model::tree_illustrations_message)});
   }
   static Napi::Value make(Napi::Env env, bart::BartModel model) {
     const Napi::Object o = env.GetInstanceData<Classes>()->model.New({});
@@ -494,6 +496,16 @@ class Model : public Napi::ObjectWrap<Model> {
     return array_of(info.Env(), std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail});
   }
 
+  // (sample, from 0): the picture of its trees as a PNG file; and the line that R prints before it draws all of them
+  Napi::Value tree_illustration(const Napi::CallbackInfo& info) {
+    return guarded(info, [&] {
+      const std::vector<std::uint8_t> file = bart::plot::tree_illustration(model(), integer(info[0]));
+      auto out = Napi::Uint8Array::New(info.Env(), file.size());
+      std::copy(file.begin(), file.end(), out.Data());
+      return out;
+    });
+  }
+  Napi::Value tree_illustrations_message(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::plot::tree_illustrations_message(model())); }
   // [depths, numbers of nodes], each num_samples x num_trees
   Napi::Value tree_shapes(const Napi::CallbackInfo& info) {
     const bart::BartModel m = model();

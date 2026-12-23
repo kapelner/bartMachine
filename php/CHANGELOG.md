@@ -8,6 +8,9 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- `printTreeIllustrations: true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal`, `bartMachineCV` and `bartMachineExtendedCV`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - The checks of R's assumptions about the noise: `checkAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `checkAssumptionIndependence`
   (`check_assumption_independence()`) and `checkAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `figure` unless `plot` is false.

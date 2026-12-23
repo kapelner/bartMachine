@@ -308,7 +308,9 @@ extension Bart {
                 }
             }
         }
-        return try ExtendedModel(model!)
+        let built = try ExtendedModel(model!)
+        if run.printTreeIllustrations { _ = try built.trees().illustrated(run) }
+        return built
     }
 
     /// ``bartMachineCV(_:_:options:cvOptions:run:)`` of a model of the logarithm of the response, which needs ``BartOptions/responseTransform``. As in R the errors
@@ -321,7 +323,9 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineExtendedCV(_ data: DataTable, _ response: Response, options: BartOptions, cvOptions: CvOptions = CvOptions(),
                                              run: RunOptions = RunOptions()) throws -> CvFit<ExtendedModel> {
-        try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
+        let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
+        if run.printTreeIllustrations { _ = try fit.model.trees().illustrated(run) }
+        return fit
     }
 
     /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.
@@ -355,6 +359,8 @@ extension Bart {
                 }
             }
         }
-        return try ExtendedModel(model!)
+        let built = try ExtendedModel(model!)
+        if run.printTreeIllustrations { _ = try built.trees().illustrated(run) }
+        return built
     }
 }

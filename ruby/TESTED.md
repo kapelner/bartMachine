@@ -2,6 +2,12 @@
 
 Nothing here is called tested that was not run. Last run: 2026-12-23.
 
+## The trees drawn to files, 2026-12-23
+
+**The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang ruby` (all tests passed): `test_checks.rb` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 ## R's names for the functions and their arguments (2026-12-23)
 
 Ruby 4.0.0, Rice 4.12.0, g++ 15 with OpenMP, on Linux (WSL 2), the engine of this tree (branch lang-parity, commit 34c6529). Sections below this one use the names of their time.

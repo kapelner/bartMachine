@@ -308,6 +308,23 @@ BART_API bart_status bart_plot_permutation_test(double fit, const double* permut
 BART_API bart_status bart_plot_variable_selection(const char* const* features, int32_t num_features, const double* inclusion, const int32_t* chosen,
                                                   const double* local_cutoffs, double global_max_cutoff, const double* global_se_cutoffs,
                                                   int32_t num_plot, bart_figure** out);
+
+/* bartMachine(print_tree_illustrations = TRUE) (added in 2.3.0): the trees of a kept posterior sample, side by side in one picture. Not a bart_figure:
+ * the size follows from the trees (90 pixels per leaf and one more per tree, at most 30000 wide; 90 per level and two more). At a split node is its rule,
+ * "<feature> <= <value>", which sends a row to the left; at a leaf its value, on the scale of the response (probit for classification); numbers to 3
+ * significant digits. Also for a model that was loaded, and for bart_extended_trees(); R has none for multiclass models and those built on the fits. */
+/* Writes a PNG file for every kept sample into the directory (which exists; NULL: the working directory of the process), BART_sample_00001.png,
+ * BART_sample_00002.png, ..., in the place of files of these names. progress (may be NULL) gets the share of the files written. The names are as for
+ * fopen(). The pictures are compressed, but there are as many as samples: use it with few trees and samples. */
+BART_API bart_status bart_print_tree_illustrations(const bart_model* model, const char* directory, bart_progress progress, void* user);
+/* The PNG file of one sample (from 0) in memory; buffer, size: as bart_figure_png(). It is drawn at every call, also with buffer NULL. */
+BART_API bart_status bart_tree_illustration(const bart_model* model, int32_t sample, uint8_t* buffer, size_t* size);
+/* What is drawn, as JSON: {"width", "height", "trees": [{"x": [...], "depth": [...], "left": [...], "label": [...]}, ...]}, a number per node in the order of
+ * bart_node_table(). x: the leaves of a tree are at 1, 2, ..., a split node midway between its daughters; left: the position of the left daughter in its
+ * tree (the right one is the next), -1 for a leaf. buffer, size: as bart_figure_json(). */
+BART_API bart_status bart_tree_layout_json(const bart_model* model, int32_t sample, char* buffer, size_t* size);
+/* What R prints before it draws them, with verbose = TRUE; buffer, size: as bart_figure_json() */
+BART_API bart_status bart_tree_illustrations_message(const bart_model* model, char* buffer, size_t* size);
 /* The Shapiro-Wilk test of normality of 3 to 5000 numbers, as R's shapiro.test() */
 BART_API bart_status bart_shapiro_wilk(const double* x, int32_t n, double* w, double* p_value);
 

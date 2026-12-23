@@ -530,6 +530,8 @@ NodeTable BartModel::node_table(const Table* training, int sample) const {
   return out;
 }
 
+double BartModel::y_min() const { return data_->scale_.y_min; }
+double BartModel::y_max() const { return data_->scale_.y_max; }
 int BartModel::num_iterations() const { return data_->num_iterations_; }
 int BartModel::num_chains() const { return data_->spec_.num_chains; }
 int BartModel::num_burn_in() const { return data_->num_iterations_ == 0 ? 0 : data_->spec_.settings.num_burn_in; }

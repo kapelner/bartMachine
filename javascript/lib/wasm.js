@@ -69,6 +69,12 @@ class CoreModel {
   partial_dependence(...args) {
     return job(() => this.#model.partial_dependence(...args));
   }
+  tree_illustration(sample) {
+    return unwrap(this.#model.tree_illustration(sample));
+  }
+  tree_illustrations_message() {
+    return this.#model.tree_illustrations_message();
+  }
   tree_shapes() {
     return this.#model.tree_shapes();
   }

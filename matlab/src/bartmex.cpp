@@ -1244,6 +1244,13 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         mxSetField(out[0], 0, names[2 + rule], matrix(chosen, 1, chosen.size()));
       }
     });
+  } else if (command == "tree_illustration") {  // (model, sample from 1): the picture of its trees as the bytes of a PNG file
+    arguments(2);
+    const std::vector<std::uint8_t> b = bart::plot::tree_illustration(model_of(in[1]), integer_of(in[2], "Sample") - 1);
+    out[0] = bytes(b.data(), b.size());
+  } else if (command == "tree_illustrations_message") {  // (model): what R prints before it draws them all
+    arguments(1);
+    out[0] = text(bart::plot::tree_illustrations_message(model_of(in[1])));
   } else if (command == "tree_shapes") {  // [depths, numbers of nodes], each num_samples x num_trees
     arguments(1);
     const bart::BartModel& m = model_of(in[1]);

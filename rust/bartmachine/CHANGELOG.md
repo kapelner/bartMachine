@@ -12,6 +12,9 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
+- `Options::print_tree_illustrations`, for `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - The functions have R's names: `Options::bart_machine`, `Options::k_fold_cv`, `Options::var_selection_by_permute`, `Model::calc_credible_intervals`, ..., and so have
   the arguments. `pd_plot` gives the values and the figure, `Model::plot_convergence_diagnostics` R's four figures (`ConvergencePlots`), and `CountType` is R's
   `type`. `Model`, `WrapperModel` and the others are made of an `AnyModel` by `try_from`.

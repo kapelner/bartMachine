@@ -1,12 +1,12 @@
 // The figures: plotSuite(name, api), for the addon and for WebAssembly
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { inflateSync, crc32 } from "node:zlib";
 
-import { SMALL, THREADS, X, Y } from "./helper.js";
+import { FOLDER, reference, SMALL, THREADS, X, Y } from "./helper.js";
 
 const { numTrees, ...OPTIONS } = SMALL;
 
@@ -164,6 +164,70 @@ export function plotSuite(name, bart, { files }) {
           assert.equal(row[0], 0);
           assert.ok(Buffer.from(pixels.buffer, pixels.byteOffset + line * width * 4, width * 4).equals(row.subarray(1)), `${what}, line ${line}`);
         }
+      }
+    });
+
+    test("the trees drawn to files", async () => {
+      const few = { numBurnIn: 5, numSamples: 2, numChains: 1, seed: 1 };
+      const thirds = Y.map((v) => (v < middle - 1 ? "a" : v < middle + 1 ? "b" : "c"));
+      if (!files) {
+        await assert.rejects(bart.bartMachine(X, Y, { ...few, printTreeIllustrations: true }), /a browser has none/);
+        await assert.rejects(bart.bartMachineCV(X, Y, { ...few, printTreeIllustrations: true }), /a browser has none/);
+        return;
+      }
+      const { x, y } = reference("regression");
+      const fit = { numTrees: 3, numBurnIn: 50, numSamples: 4, numChains: 1, seed: 5 };
+      const sizes = readFileSync(join(FOLDER, "illustrations", "layouts.txt"), "utf8").split("\n").map((line) => line.split("\t"))
+        .filter(([what, model]) => what === "size" && model === "small").map((fields) => fields.slice(3).map(Number));
+      const before = process.cwd(), folder = mkdtempSync(join(tmpdir(), "bart-")), log = console.log, said = [];
+      process.chdir(folder);
+      try {
+        const plain = await bart.bartMachine(x, y, fit);
+        assert.deepEqual(readdirSync("."), []);
+        console.log = (text) => said.push(text);
+        const drawn = await bart.bartMachine(x, y, { ...fit, verbose: true, printTreeIllustrations: true });
+        console.log = log;
+        assert.equal(said.at(-1), "printing the illustrations of the trees of 4 posterior samples, which is slow...");
+        assert.deepEqual(drawn.toBytes(), plain.toBytes());
+        assert.deepEqual(readdirSync(".").sort(), [1, 2, 3, 4].map((g) => `BART_sample_0000${g}.png`));
+        assert.equal(sizes.length, 4);
+        sizes.forEach(([width, height], g) => {
+          const file = readFileSync(`BART_sample_0000${g + 1}.png`);
+          assert.deepEqual([file.toString("latin1", 1, 4), file.readUInt32BE(16), file.readUInt32BE(20)], ["PNG", width, height]);
+          assert.equal(inflateSync(file.subarray(821, 821 + file.readUInt32BE(813))).length, height * (width + 1));
+        });
+        readdirSync(".").forEach((name) => rmSync(name));
+        for (const other of [() => bart.bartMachineExtended(X, Y, { ...few, numTrees: 2, heteroskedastic: true, printTreeIllustrations: true }),
+          () => bart.bartMachineOrdinal(X, thirds, ["a", "b", "c"], { ...few, numTrees: 2, printTreeIllustrations: true }),
+          () => bart.bartMachineCV(X, Y, { ...few, numTreesCvs: [2], kCvs: [2], kFolds: 2, printTreeIllustrations: true })]) {
+          await other();
+          assert.deepEqual(readdirSync(".").sort(), ["BART_sample_00001.png", "BART_sample_00002.png"]);
+          readdirSync(".").forEach((name) => rmSync(name));
+        }
+        // with responseTransform: "log", by bartMachine() and by the cross-validation: once
+        const lowest = Math.min(...y), positive = Array.from(y, (v) => v - lowest + 1);
+        const ofLog = await bart.bartMachine(x, positive, { ...fit, responseTransform: "log", printTreeIllustrations: true });
+        assert.ok(ofLog instanceof bart.ExtendedModel);
+        assert.deepEqual(readdirSync(".").sort().map((name) => readFileSync(name)).map((file) => [file.readUInt32BE(16), file.readUInt32BE(20)]),
+          readFileSync(join(FOLDER, "illustrations", "layouts.txt"), "utf8").split("\n").map((line) => line.split("\t"))
+            .filter(([what, model]) => what === "size" && model === "small_log").map((fields) => fields.slice(3).map(Number)));
+        assert.equal(readdirSync(".").length, 4);
+        readdirSync(".").forEach((name) => rmSync(name));
+        said.length = 0;
+        console.log = (text) => said.push(text);
+        const tuned = await bart.bartMachineCV(x, positive, { ...few, numTreesCvs: [2], kCvs: [2], kFolds: 2, responseTransform: "log", verbose: true, printTreeIllustrations: true });
+        console.log = log;
+        assert.ok(tuned.model instanceof bart.ExtendedModel);
+        assert.equal(said.join("\n").split("printing the illustrations of the trees of 2 posterior samples").length, 2);
+        assert.deepEqual(readdirSync(".").sort(), ["BART_sample_00001.png", "BART_sample_00002.png"]);
+        readdirSync(".").forEach((name) => rmSync(name));
+        await assert.rejects(bart.bartMachine(X, thirds, { ...few, printTreeIllustrations: true }), /three or more classes/);
+        await assert.rejects(bart.bartMachineCV(X, thirds, { ...few, printTreeIllustrations: true }), /three or more classes/);
+        await assert.rejects(bart.bartMachineHurdle(X, Y.map(Math.abs), { ...few, printTreeIllustrations: true }), /printTreeIllustrations/);
+        assert.deepEqual(readdirSync("."), []);
+      } finally {
+        console.log = log;
+        process.chdir(before);
       }
     });
 

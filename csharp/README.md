@@ -75,6 +75,8 @@ double[] mean = tuned.Model.Predict(newData);
 
 `Bart.KFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.VarSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and warnings; without it nothing is printed.
+`printTreeIllustrations: true` draws the trees of a new model to PNG files in the working directory, one per posterior
+sample.
 
 ## The assumptions about the noise, and a model as numbers
 

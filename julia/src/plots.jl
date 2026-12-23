@@ -364,3 +364,13 @@ function plot_var_selection_by_permute(selected; num_var_plot::Integer = length(
             features, length(features), inclusion, chosen, local_cutoffs, selected.global_max_cutoff, global_se_cutoffs, num_var_plot, out)
     end
 end
+
+# print_tree_illustrations = true: the trees of a model that was just built, to files in the working directory
+function illustrate(model::BartModel, stop, verbose::Bool)
+    GC.@preserve model begin
+        verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_tree_illustrations_message), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}),
+            handle(model), buffer, size)))
+        engine((_, _) -> ccall(sym(:bart_print_tree_illustrations), Int32, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}, Ptr{Cvoid}), handle(model), ".", C_NULL, C_NULL); stop)
+    end
+end
+no_illustrations() = throw(ArgumentError("print_tree_illustrations is not available for models of more than two classes"))

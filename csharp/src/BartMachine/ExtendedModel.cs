@@ -156,7 +156,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
 
     /// <summary><see cref="Bart.BartMachineExtended"/>.</summary>
     internal static ExtendedModel Fit(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(response);
@@ -175,12 +175,12 @@ public sealed unsafe class ExtendedModel : ISavedModel
                     return status;
                 }));
             }));
-        return new ExtendedModel(handle);
+        return new ExtendedModel(handle).Illustrated(printTreeIllustrations, verbose, cancellationToken);
     }
 
     /// <summary><see cref="Bart.BartMachineExtendedCV"/>.</summary>
     internal static CvFit<ExtendedModel> FitCv(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(response);
@@ -210,13 +210,14 @@ public sealed unsafe class ExtendedModel : ISavedModel
                     Native.Message(true, (buffer, size) => Native.bart_fit_messages(table, best, null, 0, buffer, size)));
             }
         }));
-        return result!;
+        result!.Model.Illustrated(printTreeIllustrations, verbose, cancellationToken);
+        return result;
     }
 
     /// <summary><see cref="Bart.BartMachineOrdinal"/>.</summary>
     internal static ExtendedModel FitOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options = null,
         ExtendedOptions? extendedOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
-        bool verbose = false)
+        bool verbose = false, bool printTreeIllustrations = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         if (response.Count != data.Rows)
@@ -243,7 +244,17 @@ public sealed unsafe class ExtendedModel : ISavedModel
                     }
                 });
             }))));
-        return new ExtendedModel(handle);
+        return new ExtendedModel(handle).Illustrated(printTreeIllustrations, verbose, cancellationToken);
+    }
+
+    private ExtendedModel Illustrated(bool printTreeIllustrations, bool verbose, CancellationToken cancellationToken)
+    {
+        if (printTreeIllustrations)
+        {
+            using BartModel trees = Trees();
+            trees.PrintTreeIllustrations(true, verbose, this, cancellationToken);
+        }
+        return this;
     }
 
     /// <summary>Reads a model from the bytes that <see cref="ToBytes"/> gives.</summary>

@@ -137,6 +137,9 @@ JavaScript has no graphics of its own, so the engine draws the plots of the R pa
 `{ data: Uint8ClampedArray, width, height }`, which a canvas takes as it is (`new ImageData(data, width, height)`), `png()` a PNG file, `save()`
 writes it (Node), and `description` says what is drawn, for a plotting library.
 
+The trees themselves are drawn by the option `printTreeIllustrations: true` of the functions that fit (Node), to PNG files in the working directory, one per
+posterior sample.
+
 ```js
 const figures = {
   convergence: bart.plots.plotConvergenceDiagnostics(model),

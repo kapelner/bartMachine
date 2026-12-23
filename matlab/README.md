@@ -145,6 +145,7 @@ forest = bartmachine.bartMachineBcf(X, treatment, y);  estimates(forest), effect
 | `fit$split_probs`, `fit$split_concentrations` | `splitProbabilities(model)`, `splitConcentrations(model)` |
 | `get_projection_weights(regression_kludge = TRUE)` | `getProjectionWeights(model, X, Xnew, 'RegressionKludge', true, 'Y', y)` |
 | `verbose = TRUE` | `'Verbose', true` prints R's messages; R's warnings, such as unknown features of new data, are `warning`s. Off by default |
+| `print_tree_illustrations = TRUE` | `'PrintTreeIllustrations', true` draws the trees of a new model to PNG files in the working directory, one per posterior sample. Off by default |
 
 ## Indexing
 

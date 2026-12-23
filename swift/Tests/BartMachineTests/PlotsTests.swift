@@ -152,4 +152,90 @@ final class PlotsTests: XCTestCase {
         XCTAssertThrowsError(try Plots.checkAssumptionErrorNormality([]))
         XCTAssertThrowsError(try Plots.plotYVsYhat(y: [1, 2], yHat: [1, 2], ends: nil, intervals: .credible))
     }
+
+    /// The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations)
+    func testTreesAreDrawnToFiles() throws {
+        let files = FileManager.default, before = files.currentDirectoryPath
+        let data = regression.data, response = regression.response, y = self.y
+        let layouts = try String(contentsOf: Reference.root.appendingPathComponent("illustrations/layouts.txt"), encoding: .utf8)
+        var sizes: [[Int]] = []
+        var sizesOfLog: [[Int]] = []
+        for line in layouts.split(separator: "\n") where line.hasPrefix("size\tsmall") {
+            let fields: [Substring] = line.split(separator: "\t")
+            let size = [Int(fields[3])!, Int(fields[4])!]
+            if fields[1] == "small" { sizes.append(size) } else { sizesOfLog.append(size) }
+        }
+        XCTAssertEqual([sizes.count, sizesOfLog.count], [4, 4])
+        let folder = files.temporaryDirectory.appendingPathComponent("illustrations-\(UUID().uuidString)")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertTrue(files.changeCurrentDirectoryPath(folder.path))
+        defer {
+            _ = files.changeCurrentDirectoryPath(before)
+            try? files.removeItem(at: folder)
+        }
+        func names() throws -> [String] { try files.contentsOfDirectory(atPath: folder.path).sorted() }
+        func clear() throws { for name in try names() { try files.removeItem(atPath: name) } }
+        func options(_ trees: Int, _ burnIn: Int, _ samples: Int, _ seed: Int32) -> BartOptions {
+            var o = BartOptions()
+            (o.numTrees, o.numBurnIn, o.numSamples, o.numChains, o.seed) = (trees, burnIn, samples, 1, seed)
+            return o
+        }
+        let small = options(3, 50, 4, 5), drawing = RunOptions(threads: 1, printTreeIllustrations: true)
+        let plain = try Bart.bartMachine(data, response, options: small, run: one).serialized()
+        XCTAssertEqual(try names(), [])
+        var drawn: BartModel?
+        let said = try StudiesTests.printed {
+            drawn = try Bart.bartMachine(data, response, options: small, run: RunOptions(threads: 1, verbose: true, printTreeIllustrations: true))
+        }
+        XCTAssertTrue(said.out.hasSuffix("printing the illustrations of the trees of 4 posterior samples, which is slow...\n"), said.out)
+        XCTAssertEqual(try XCTUnwrap(drawn).serialized(), plain)
+        XCTAssertEqual(try names(), (1...4).map { "BART_sample_0000\($0).png" })
+        for (name, size) in zip(try names(), sizes) {
+            let png = [UInt8](try Data(contentsOf: folder.appendingPathComponent(name)))
+            func at(_ i: Int) -> Int { png[i..<(i + 4)].reduce(0) { (sum: Int, byte: UInt8) -> Int in sum * 256 + Int(byte) } }
+            XCTAssertEqual(Array(png[0..<8]), [0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10])
+            XCTAssertEqual([at(16), at(20)], size)
+            XCTAssertEqual(Array(png[37..<41]), Array("PLTE".utf8))
+            let end = 813 + 12 + at(813) + 4  // of the data, then the size and the name of the last part
+            XCTAssertEqual(Array(png[end..<(end + 4)]), Array("IEND".utf8))
+        }
+        try clear()
+        let few = options(2, 5, 2, 1), two = ["BART_sample_00001.png", "BART_sample_00002.png"]
+        let thirds = y.map { $0 < 5 ? "a" : $0 < 9 ? "b" : "c" }
+        var heteroskedastic = ExtendedOptions()
+        heteroskedastic.heteroskedastic = true
+        _ = try Bart.bartMachineExtended(data, response, options: few, extendedOptions: heteroskedastic, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        _ = try Bart.bartMachineOrdinal(data, thirds, labels: ["a", "b", "c"], options: few, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        var cv = CvOptions()
+        (cv.numTreesCvs, cv.kCvs, cv.kFolds) = ([2], [2], 2)
+        _ = try Bart.bartMachineCV(data, response, options: few, cvOptions: cv, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        // with a response transform, by bartMachineExtended() and by the cross-validation: once
+        let lowest = y.min()!, positive = Response.values(y.map { $0 - lowest + 1 })
+        var ofLog = small, fewOfLog = few
+        ofLog.responseTransform = .log
+        fewOfLog.responseTransform = .log
+        _ = try Bart.bartMachineExtended(data, positive, options: ofLog, run: drawing)
+        let found = try names().map { name -> [Int] in
+            let png = [UInt8](try Data(contentsOf: folder.appendingPathComponent(name)))
+            return [16, 20].map { i in png[i..<(i + 4)].reduce(0) { (sum: Int, byte: UInt8) -> Int in sum * 256 + Int(byte) } }
+        }
+        XCTAssertEqual(found, sizesOfLog)
+        try clear()
+        let saidOfLog = try StudiesTests.printed {
+            _ = try Bart.bartMachineExtendedCV(data, positive, options: fewOfLog, cvOptions: cv, run: RunOptions(threads: 1, verbose: true, printTreeIllustrations: true))
+        }
+        XCTAssertEqual(saidOfLog.out.components(separatedBy: "printing the illustrations of the trees of 2 posterior samples").count, 2)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        XCTAssertThrowsError(try Bart.bartMachineClasses(data, Response.classes(thirds), options: few, run: drawing))
+        XCTAssertThrowsError(try Bart.bartMachineHurdle(data, y: y.map { abs($0) }, options: few, run: drawing))
+        XCTAssertThrowsError(try Bart.bartMachineArr(data, response, options: few, numModels: 2, run: drawing))
+        XCTAssertEqual(try names(), [])
+    }
 }

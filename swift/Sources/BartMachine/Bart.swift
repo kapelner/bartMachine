@@ -198,7 +198,8 @@ public enum Bart {
     /// already built, ``replicates(_:_:options:numModels:run:)`` gives the others.
     public static func bartMachineArr(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 10,
                                   run: RunOptions = RunOptions()) throws -> [BartModel] {
-        [try Bart.bartMachine(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
+        try run.refuseTreeIllustrations("arrays of models")
+        return [try Bart.bartMachine(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
     }
 
     /// The average of the posterior means of several models at every row, as R's `predict()` of a `bartMachineArr` computes it (by the engine): for

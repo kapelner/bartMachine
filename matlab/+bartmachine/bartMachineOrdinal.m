@@ -6,10 +6,10 @@ function model = bartMachineOrdinal(X, y, varargin)
 %
 %   Options: those of bartmachine.bartMachine, and
 %     'OrdinalLink'  'probit' (the default), or 'cloglog' (cumulative complementary log-log), which takes neither of the next two
-%     'LinearCovariates', 'RandomIntercepts'  as in bartmachine.bartMachineExtended
+%     'LinearCovariates', 'RandomIntercepts', 'PrintTreeIllustrations'  as in bartmachine.bartMachineExtended
 %
 %   See also bartmachine.ExtendedModel, bartmachine.bartMachineExtended, bartmachine.bartMachineMulticlass.
-own = struct('Levels', [], 'OrdinalLink', [], 'LinearCovariates', [], 'RandomIntercepts', []);
+own = struct('Levels', [], 'OrdinalLink', [], 'LinearCovariates', [], 'RandomIntercepts', [], 'PrintTreeIllustrations', false);
 [columns, engine, call] = bartmachine.internal.wrapperProblem(X, varargin, own);
 levels = call.Levels;
 if isempty(levels) && isa(y, 'categorical') && isordinal(y), levels = categories(y); end
@@ -28,4 +28,5 @@ o.labels = levels;
 if ~iscell(levels), o.labels = arrayfun(@bartmachine.internal.labelText, levels, 'UniformOutput', false); end
 if call.Verbose, bartmachine.internal.printText(bartmachine.internal.bartmex('xfit_messages', columns, engine, o, true, '1', false)); end
 model = bartmachine.ExtendedModel(bartmachine.internal.bartmex('xfit_ordinal', columns, double(codes(:)) - 1, engine, o), levels);
+if call.PrintTreeIllustrations, bartmachine.internal.illustrate(treeModel(model), call.Verbose); end
 end

@@ -236,6 +236,7 @@ impl Options {
 
 impl Run<'_> {
     pub fn bart_machine_multiclass<S: AsRef<str>>(&mut self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
+        self.options.refuse_illustrations("models of three or more classes")?;
         let classes = RawClasses::new(data, labels)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, false)?;

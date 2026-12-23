@@ -72,7 +72,8 @@ $mean = $tuned->model->predict($newData);
 ```
 
 `Bart::kFoldCv()` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and
-`Bart::varSelectionByPermuteCv()` is `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
+`Bart::varSelectionByPermuteCv()` is `var_selection_by_permute_cv()`. `printTreeIllustrations: true` draws the trees of a new
+model to PNG files in the working directory, one per posterior sample. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
 without it nothing is printed.
 
 ## The assumptions about the noise, and a model as numbers

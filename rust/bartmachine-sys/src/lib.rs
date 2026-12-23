@@ -602,6 +602,10 @@ extern "C" {
         num_plot: i32,
         out: *mut *mut bart_figure,
     ) -> bart_status;
+    pub fn bart_print_tree_illustrations(model: *const bart_model, directory: *const c_char, progress: bart_progress, user: *mut c_void) -> bart_status;
+    pub fn bart_tree_illustration(model: *const bart_model, sample: i32, buffer: *mut u8, size: *mut usize) -> bart_status;
+    pub fn bart_tree_layout_json(model: *const bart_model, sample: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_tree_illustrations_message(model: *const bart_model, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_shapiro_wilk(x: *const c_double, n: i32, w: *mut c_double, p_value: *mut c_double) -> bart_status;
 
     pub fn bart_results_free(results: *mut bart_results);

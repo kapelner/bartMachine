@@ -1,6 +1,6 @@
 function tests = testPlots()
 %TESTPLOTS The results behind the plots, and every plot drawn once
-tests = {@engineReduce, @resultsBehindThePlots, @selectionCutoffs, @plotsOfAModel, @plotsOfResults, @whatCannotBePlotted};
+tests = {@engineReduce, @resultsBehindThePlots, @selectionCutoffs, @plotsOfAModel, @plotsOfResults, @treeIllustrations, @whatCannotBePlotted};
 end
 
 function [model, classifier] = fitted()
@@ -156,6 +156,79 @@ assert(~isempty(regexp(strjoin(cellstr(get(get(ax, 'Title'), 'String'))', ' '), 
 drawn(fig, ax, 1, 'permutation test');
 [fig, ax] = bartmachine.plot(selection());
 drawn(fig, ax, 2, 'variable selection');
+end
+
+function treeIllustrations()
+% the trees drawn to files, with the sizes of R's (bindings/reference/illustrations)
+ref = reference('regression');
+fit = {'NumTrees', 3, 'NumBurnIn', 50, 'NumSamples', 4, 'NumChains', 1, 'Seed', 5};
+lines = regexp(fileread(fullfile(referenceFolder('illustrations'), 'layouts.txt')), '\n', 'split');
+ofLog = lines(strncmp(lines, sprintf('size\tsmall_log\t'), 15));
+lines = lines(strncmp(lines, sprintf('size\tsmall\t'), 11));
+sizes = cellfun(@(line) sscanf(line, 'size\tsmall\t%d\t%d\t%d')', lines, 'UniformOutput', false);
+sizes = vertcat(sizes{:});
+assert(isequal(size(sizes), [4 3]));
+folder = tempname();
+mkdir(folder);
+before = pwd();
+cd(folder);
+tidyUp = onCleanup(@() leave(before, folder));
+plain = bartmachine.bartMachine(ref.X, ref.y, fit{:});
+assert(isempty(pictures()));
+said = evalc('drawn = bartmachine.bartMachine(ref.X, ref.y, fit{:}, ''Verbose'', true, ''PrintTreeIllustrations'', true);');
+last = sprintf('printing the illustrations of the trees of 4 posterior samples, which is slow...\n');
+assert(strcmp(said(end - numel(last) + 1:end), last));
+assert(isequal(drawn.toBytes(), plain.toBytes()));
+assert(isequal(pictures(), arrayfun(@(g) sprintf('BART_sample_%05d.png', g), 1:4, 'UniformOutput', false)));
+for g = 1:4
+    pixels = imread(sprintf('BART_sample_%05d.png', g));
+    assert(isequal([size(pixels, 1) size(pixels, 2)], [sizes(g, 3) sizes(g, 2)]));
+end
+delete('BART_sample_*.png');
+[X, y, ~] = small();
+few = {'NumBurnIn', 5, 'NumSamples', 2, 'NumChains', 1, 'Seed', 1, 'PrintTreeIllustrations', true};
+thirds = 1 + (y > 1) + (y > 2.5);
+bartmachine.bartMachineExtended(X, y, few{:}, 'NumTrees', 2, 'Heteroskedastic', true);
+assert(numel(pictures()) == 2);
+delete('BART_sample_*.png');
+bartmachine.bartMachineOrdinal(X, thirds, few{:}, 'NumTrees', 2, 'Levels', [1 2 3]);
+assert(numel(pictures()) == 2);
+delete('BART_sample_*.png');
+bartmachine.bartMachineCV(X, y, few{:}, 'NumTreesCvs', 2, 'KCvs', 2, 'KFolds', 2);
+assert(numel(pictures()) == 2);
+delete('BART_sample_*.png');
+% with a response transform, by bartMachine and by the cross-validation: once
+ofLog = cellfun(@(line) sscanf(line, 'size\tsmall_log\t%d\t%d\t%d')', ofLog, 'UniformOutput', false);
+ofLog = vertcat(ofLog{:});
+positive = ref.y - min(ref.y) + 1;
+model = bartmachine.bartMachine(ref.X, positive, fit{:}, 'ResponseTransform', 'log', 'PrintTreeIllustrations', true);
+assert(isa(model, 'bartmachine.ExtendedModel') && numel(pictures()) == 4 && size(ofLog, 1) == 4);
+for g = 1:4
+    pixels = imread(sprintf('BART_sample_%05d.png', g));
+    assert(isequal([size(pixels, 1) size(pixels, 2)], [ofLog(g, 3) ofLog(g, 2)]));
+end
+delete('BART_sample_*.png');
+cv = [few, {'NumTreesCvs', 2, 'KCvs', 2, 'KFolds', 2, 'ResponseTransform', 'log', 'Verbose', true}]; %#ok<NASGU>
+said = evalc('tuned = bartmachine.bartMachineCV(ref.X, positive, cv{:});');
+assert(isa(tuned, 'bartmachine.ExtendedModel') && numel(pictures()) == 2);
+assert(numel(strfind(said, 'printing the illustrations of the trees of 2 posterior samples')) == 1);
+delete('BART_sample_*.png');
+expectError(@() bartmachine.bartMachine(X, thirds, few{:}, 'Classification', true), 'not available');
+expectError(@() bartmachine.bartMachineCV(X, thirds, few{:}, 'Classification', true), 'not available');
+expectError(@() bartmachine.bartMachineHurdle(X, abs(y), few{:}), 'PrintTreeIllustrations');
+expectError(@() bartmachine.bartMachineArr(X, y, 2, few{:}), 'PrintTreeIllustrations');
+assert(isempty(pictures()));
+end
+
+function names = pictures()
+found = dir('*.png');
+names = sort({found.name});
+end
+
+function leave(before, folder)
+cd(before);
+delete(fullfile(folder, '*'));
+rmdir(folder);
 end
 
 function whatCannotBePlotted()

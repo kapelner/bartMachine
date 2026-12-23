@@ -4,6 +4,10 @@ Nothing here is called tested that was not run. Last run: 2026-12-23.
 
 ## Run
 
+**The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang python` (all tests passed): `test_plots.py` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 On Linux x86-64 (Ubuntu 26.04 under WSL2), CPython 3.14.4, NumPy 2.5.5, pandas 3.1.2, scikit-learn 1.10.0, matplotlib 3.11.2, pybind11 3.1.0,
 scikit-build-core 1.2.0, g++ 15 with OpenMP, engine 2.2.0:
 

@@ -63,6 +63,7 @@ The functions have the names of R's, with R's arguments.
 | `check_assumption_*()` | `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)`, `check_assumption_error_normality(model)`: a `table` with a row per test, and R's plot as `figure` (not for independence) |
 | `summary()`'s list, `tidy()`, `glance()`, `augment()` | `summary_values(model)`, `tidy(model)`, `glance(model)`, `augment(causal, X, treatment)` |
 | `verbose = TRUE` | `verbose = true` prints R's messages; R's warnings, such as unknown features of new data, are Julia's (`@warn`). Off by default |
+| `print_tree_illustrations = TRUE` | `print_tree_illustrations = true` draws the trees of a new model to PNG files in the working directory, one per posterior sample. Off by default |
 
 ## Indexing
 

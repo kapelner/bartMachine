@@ -44,7 +44,6 @@ All that R's bartMachine exports but what the next section lists:
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
-- `bartMachine (print_tree_illustrations)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `k_fold_cv (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachineCV (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
@@ -65,6 +64,8 @@ All that R's bartMachine exports but what the next section lists:
 Also:
 
 - **Plots**: Python draws them with matplotlib, MATLAB and Stata with their own graphics. The others return R's plot as a PNG or pixel image from the shared renderer; Julia also has a recipe for Plots.jl.
+- **The trees drawn to files** (`print_tree_illustrations`, off by default): R's file names in the language's working directory, and R's nodes, rules and values, drawn by the shared renderer.
+  JavaScript in a browser has no files and refuses it. R draws none for multiclass models and those built on the fits, and neither does any language.
 - **Threads**: PHP's functions default to one thread, not all cores.
 - **Platforms**: Swift has not been run on an Apple platform; Stata's plugin stops at Break by polling Stata's stop flag, tested with a stand-in for Stata, not yet by pressing Break in Stata.
   Each package's `TESTED.md` says what was run where.
@@ -181,6 +182,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartMachine.get_projection_weights` | `Model#get_projection_weights` | `get_projection_weights` | `Model::get_projection_weights` | `get_projection_weights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extract_raw_node_data` | `Model#extract_raw_node_data` | `extract_raw_node_data` | `Model::extract_raw_node_data` | `extract_raw_node_data` |
 | `calc_prediction_intervals (num_draws_per_row)` | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `Model::calc_prediction_intervals` | `num_draws_per_row` (option) |
+| `bartMachine (print_tree_illustrations)` | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) |
 | `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
@@ -272,6 +274,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartMachine.getProjectionWeights` | `BartModel.getProjectionWeights` | `BartModel.getProjectionWeights` | `Model::getProjectionWeights` | `BartModel.getProjectionWeights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extractRawNodeData` | `BartModel.extractRawNodeData` | `BartModel.extractRawNodeData` | `Model::extractRawNodeData` | `BartModel.extractRawNodeData` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `NumDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) |
+| `bartMachine (print_tree_illustrations)` | `printTreeIllustrations` (option) | `PrintTreeIllustrations` (option) | `RunOptions::withPrintTreeIllustrations` | `printTreeIllustrations` (option) | `printTreeIllustrations` (option) |
 | `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
@@ -363,6 +366,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_projection_weights (more than 800 rows)` | `BartModel.GetProjectionWeights` | `Model.GetProjectionWeights` | `get_projection_weights using` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartModel.ExtractRawNodeData` | `Model.ExtractRawNodeData` | `extract_raw_node_data using` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `Model.CalcPredictionIntervals` | `predict, num_draws_per_row` |
+| `bartMachine (print_tree_illustrations)` | `printTreeIllustrations` (option) | `Options.PrintTreeIllustrations` | `bart_machine, print_tree_illustrations` |
 | `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |

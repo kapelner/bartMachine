@@ -2193,6 +2193,27 @@ ERL_NIF_TERM nif_model_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
+// (model, message or a folder, caller's flag, user's flag): the line that R prints before it draws the trees of every sample, {ok, Text}, or the drawing of
+// them to files in that folder, ok
+ERL_NIF_TERM nif_tree_illustrations(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_model* m = model_of(env, argv[0]);
+    Flags flags;
+    if (m == nullptr || !flags.read(env, argv[2], argv[3])) {
+      return enif_make_badarg(env);
+    }
+    if (is_atom(env, argv[1], "message")) {
+      return text_term(env, [&](char* buffer, std::size_t* size) { return bart_tree_illustrations_message(m, buffer, size); });
+    }
+    std::string folder, message;
+    if (!get_text(env, argv[1], &folder)) {
+      return enif_make_badarg(env);
+    }
+    const bart_status status = on_thread(env, flags, &message, [&] { return bart_print_tree_illustrations(m, folder.c_str(), nullptr, nullptr); });
+    return status == BART_OK ? atom(env, "ok") : error_of(env, status, message);
+  });
+}
+
 // ---- the models with additions to the sampler, and Bayesian causal forests (bartMachine 2.3.0)
 
 const bart_extended* extended_of(ErlNifEnv* env, ERL_NIF_TERM term) {
@@ -2854,6 +2875,7 @@ ErlNifFunc functions[] = {
     {"summarize_draws", 3, nif_summarize_draws, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"assumption_tests", 0, nif_assumption_tests, 0},
     {"check", 6, nif_check, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"tree_illustrations", 4, nif_tree_illustrations, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"permutations_warning", 2, nif_permutations_warning, 0},
     {"new_data_warning", 3, nif_new_data_warning, ERL_NIF_DIRTY_JOB_CPU_BOUND},
 };

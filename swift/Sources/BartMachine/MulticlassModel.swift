@@ -127,6 +127,7 @@ public final class MulticlassModel: @unchecked Sendable {
                               methodCode: Int32? = nil,
                               _ body: (OpaquePointer, [Int32], UnsafePointer<UnsafePointer<CChar>?>, Int32, UnsafePointer<bart_options>,
                                        UnsafePointer<bart_multiclass_options>, bart_progress?, UnsafeMutableRawPointer?) throws -> Void) throws {
+        try run.refuseTreeIllustrations("models of three or more classes")
         guard let classes = response.allClasses else {
             throw BartError.invalidArgument("a multiclass model needs three or more classes; use Bart.bartMachine() for two")
         }

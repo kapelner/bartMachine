@@ -85,7 +85,7 @@ The `pre-push` hook runs 1 and 2 for you.
 
 - Open it against `master`. A push to a version branch (`v*`) that changes the R package runs `R-tests`, a light check on three
   systems. The full CI runs only for `master` and pull requests: `R-CMD-check` (the CRAN platforms, no-Suggests,
-  incoming), `cpp-checks` (static checks, the engine with GCC and clang, sanitizers, fuzzing, macOS arm64), `test-coverage`,
+  incoming), `cpp-checks` (static checks, the engine with GCC and clang, sanitizers, fuzzing, macOS arm64), `parity` (`scripts/check_parity.py`, also when only a language changes), `test-coverage`,
   `speed-benchmark`, `pkgdown` and `vignette-freshness`. All must be green. If you think a red job is unrelated, say so in the
   pull request, with the link to the run.
 - Keep it scoped: one feature or fix, with its tests, docs, NEWS bullet and roadmap update.

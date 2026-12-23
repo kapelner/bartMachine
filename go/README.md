@@ -39,6 +39,8 @@ out, err := bartmachine.KFoldCv(ctx, x, bartmachine.Values(price), opts, grid, b
 fmt.Println(out.OOSError, out.Best)                                           // R's k_fold_cv() of every point: predictions, errors, the best
 ```
 
+`Options.PrintTreeIllustrations` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
+
 ## Causal effects, survival, competing risks, recurrent events, hurdles
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:

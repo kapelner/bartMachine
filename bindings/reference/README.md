@@ -117,6 +117,12 @@ and loaded (with 2 threads; the build time masked). `censored_response.txt` hold
 `log()` differs in the last bit between platforms and languages, and the model with it. A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
 `cpp_tests/test_extended.py` does it through the C interface and shows the arguments of every model.
 
+## The trees drawn to files (`illustrations/`)
+
+`layouts.txt`, written by `make_illustrations_reference.R` (its header has the format and the models): what R's `bartMachine(print_tree_illustrations = TRUE)` draws, a line
+per node with its place and its label, and the size of every PNG file that R writes. `cpp_tests/test_illustrations.py` compares all of it with `==`; the tests of the packages
+fit the model `small` and compare the names and sizes of their files.
+
 ## The assumptions about the noise, the list of `summary()`, `tidy()` and `glance()` (`checks/`)
 
 Written by `make_checks_reference.R`, whose header lists every result, in the format of `nodes/`: `regression.txt` (`check_assumption_homoskedasticity()` with residuals in

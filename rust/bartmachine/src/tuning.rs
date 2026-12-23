@@ -549,17 +549,23 @@ impl Run<'_> {
     }
 
     pub fn bart_machine_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
-        self.cross_validated(data, response, cv, ffi::bart_fit_cv, |model, classes, options| {
+        let fit = self.cross_validated(data, response, cv, ffi::bart_fit_cv, |model, classes, options| {
             let mut model = Model::from_raw(model, classes, options.num_threads)?;
             model.set_verbose(options.verbose);
             Ok(model)
-        })
+        })?;
+        self.illustrate(&fit.model)?;
+        Ok(fit)
     }
 
     pub fn bart_machine_extended_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<ExtendedModel>> {
-        self.cross_validated(data, response, cv, ffi::bart_fit_extended_cv, |model, _, options| {
+        let fit = self.cross_validated(data, response, cv, ffi::bart_fit_extended_cv, |model, _, options| {
             ExtendedModel::from_raw(model, options.num_threads, options.verbose)
-        })
+        })?;
+        if self.options.print_tree_illustrations {
+            self.illustrate(&fit.model.trees()?)?;
+        }
+        Ok(fit)
     }
 
     /// `fit`: the function of C for this kind of model; `model`: the model from what it gives
@@ -604,6 +610,7 @@ impl Run<'_> {
         multiclass: &MulticlassOptions,
         cv: &CvOptions,
     ) -> Result<CvFit<MulticlassModel>> {
+        self.options.refuse_illustrations("models of three or more classes")?;
         let classes = RawClasses::new(data, labels)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, false)?;

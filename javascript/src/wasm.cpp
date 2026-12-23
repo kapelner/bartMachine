@@ -279,6 +279,10 @@ class Model {
     return fill(table, rows, 2 * static_cast<std::size_t>(rows),
                 [&](const bart::Table& t, double* to) { m_.prediction_intervals(t, conf_level, draws, threads, to); });
   }
+  val tree_illustration(int sample) const {
+    return guarded([&] { return copy_of(bart::plot::tree_illustration(m_, sample), "Uint8Array"); });
+  }
+  val tree_illustrations_message() const { return val(bart::plot::tree_illustrations_message(m_)); }
   val tree_shapes() const {
     std::vector<int> depths(static_cast<std::size_t>(m_.num_samples()) * m_.num_trees()), num_nodes(depths.size());
     m_.tree_shapes(depths.data(), num_nodes.data());
@@ -1455,6 +1459,8 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("credible_intervals", &Model::credible_intervals)
       .function("prediction_intervals", &Model::prediction_intervals)
       .function("partial_dependence", &Model::partial_dependence)
+      .function("tree_illustration", &Model::tree_illustration)
+      .function("tree_illustrations_message", &Model::tree_illustrations_message)
       .function("tree_shapes", &Model::tree_shapes)
       .function("record", &Model::record)
       .function("summary", &Model::summary)

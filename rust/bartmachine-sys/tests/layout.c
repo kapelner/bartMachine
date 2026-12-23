@@ -93,6 +93,10 @@ static int32_t (*plot_rmse)(const int32_t*, int32_t, const double*, int32_t, int
 static int32_t (*plot_test)(double, const double*, int32_t, double, int32_t, int32_t, const char*, bart_figure**) = bart_plot_permutation_test;
 static int32_t (*plot_selection)(const char* const*, int32_t, const double*, const int32_t*, const double*, double, const double*, int32_t,
                                  bart_figure**) = bart_plot_variable_selection;
+static int32_t (*print_tree_illustrations)(const bart_model*, const char*, bart_progress, void*) = bart_print_tree_illustrations;
+static int32_t (*tree_illustration)(const bart_model*, int32_t, uint8_t*, size_t*) = bart_tree_illustration;
+static int32_t (*tree_layout_json)(const bart_model*, int32_t, char*, size_t*) = bart_tree_layout_json;
+static int32_t (*tree_illustrations_message)(const bart_model*, char*, size_t*) = bart_tree_illustrations_message;
 static int32_t (*shapiro_wilk)(const double*, int32_t, double*, double*) = bart_shapiro_wilk;
 static int32_t (*save_version)(const bart_model*, const char*, int32_t) = bart_save_version;
 static int32_t (*serialize_version)(const bart_model*, int32_t, unsigned char*, size_t*) = bart_serialize_version;

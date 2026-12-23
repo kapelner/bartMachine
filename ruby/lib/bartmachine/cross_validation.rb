@@ -85,11 +85,12 @@ module BartMachine
     # @param cv_chain_share [Float, nil] the share of the burn-in and the samples that the models of the folds have (1)
     # @param share_models [Boolean, nil] let settings that differ in nu and q only share their models where that is accurate (true)
     # @param verbose [Boolean] print R's lines: the settings before they are tried, the one that was chosen, and the messages of the model that is built with it
+    # @param print_tree_illustrations [Boolean] draw the trees of the model that is built, as in {bart_machine}
     # @param options those of {bart_machine}
     # @return [FitCV] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R
     def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, k_folds: nil, folds_vec: nil, loss_function: nil,
                prob_rule_class: nil, search: nil, search_budget: nil, cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
-               num_threads: nil, progress: nil, verbose: false, **options)
+               num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
       raise ArgumentError, "nu_q_cvs must be pairs of nu and q" if nu_q_cvs && !nu_q_cvs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
 
       engine_folds(nil, k_folds) if k_folds && folds_vec.nil?
@@ -102,6 +103,7 @@ module BartMachine
         "cv_chain_share" => cv_chain_share, "share_models" => share_models
       }.compact
       if multiclass?(y, classification, positive_class)
+        refuse_illustrations if print_tree_illustrations
         table, codes, classes, given, multiclass = multiclass_problem(x, y, options.slice(*MULTICLASS_OPTIONS), options.except(*MULTICLASS_OPTIONS))
         messages = ->(stats) { Core.multiclass_cv_messages(given, multiclass, cv, stats) }
         fitted = -> { Core.fit_multiclass_cv(table, codes, class_texts(classes), given, multiclass, cv, threads(num_threads), progress) }
@@ -125,6 +127,7 @@ module BartMachine
         best = result.cv_stats.slice("k", "nu", "q", "alpha", "num_trees", "num_cuts").transform_values(&:first)
         say(fit_messages.call(best.transform_values { |v| v.nil? ? 0 : v })) # num_cuts: the values of the data
       end
+      illustrate(of_log?(options) ? core.trees : core, verbose) if print_tree_illustrations
       result
     end
 

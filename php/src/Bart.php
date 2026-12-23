@@ -174,6 +174,9 @@ final class Bart
      *     docs/stopping.md before using it on a web server.
      * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
      */
     public static function bartMachine(
         DataTable $data,
@@ -183,16 +186,20 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): Model|MulticlassModel {
         $response = self::response($response);
         if ($response->isMulticlass()) {
+            self::refuseTreeIllustrations($printTreeIllustrations);
             return self::bartMachineMulticlass($data, $response, $options, null, $numThreads, $progress, $timeLimit, $verbose);
         }
         $out = Library::ffi()->new('bart_model*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
             $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)),
             static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $response, $verbose));
-        return Model::of($out, $response->labels);
+        $model = Model::of($out, $response->labels);
+        self::illustrate($model, $printTreeIllustrations, $verbose, $timeLimit);
+        return $model;
     }
 
     /**
@@ -204,6 +211,9 @@ final class Bart
      * @param ?CvOptions $cvOptions the settings to try, the folds, the loss and the search; null: the defaults
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. Of the model that is built; not for three or more classes, as in R.
      */
     public static function bartMachineCV(
         DataTable $data,
@@ -214,13 +224,17 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): CvFit {
         $response = self::response($response);
         if ($response->isMulticlass()) {
+            self::refuseTreeIllustrations($printTreeIllustrations);
             return self::bartMachineMulticlassCV($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
         }
-        return self::tune('bart_fit_cv', 'bart_model*', static fn (CData $out): Model => Model::of($out, $response->labels),
+        $fit = self::tune('bart_fit_cv', 'bart_model*', static fn (CData $out): Model => Model::of($out, $response->labels),
             $data, $response, $options, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
+        self::illustrate($fit->model, $printTreeIllustrations, $verbose, $timeLimit);
+        return $fit;
     }
 
     /**
@@ -232,6 +246,7 @@ final class Bart
      * @param ?CvOptions $cvOptions as for bartMachineCV()
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose as for bartMachineCV()
+     * @param bool $printTreeIllustrations as for bartMachineCV(): the trees of the model that is built
      */
     public static function bartMachineExtendedCV(
         DataTable $data,
@@ -242,9 +257,14 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): CvFit {
-        return self::tune('bart_fit_extended_cv', 'bart_extended*', ExtendedModel::of(...), $data, self::response($response), $options, $cvOptions, $numThreads,
+        $fit = self::tune('bart_fit_extended_cv', 'bart_extended*', ExtendedModel::of(...), $data, self::response($response), $options, $cvOptions, $numThreads,
             $progress, $timeLimit, $verbose);
+        if ($printTreeIllustrations) {
+            self::illustrate($fit->model->trees(), true, $verbose, $timeLimit);
+        }
+        return $fit;
     }
 
     /** bartMachineCV() by a function of the engine, whose model has the type $type and becomes an object by $of */
@@ -275,6 +295,27 @@ final class Bart
             unset($keep);
         }
         return $fit;
+    }
+
+    /** Draws the trees of a model that was just built to files in the working directory, if asked for. */
+    private static function illustrate(Model $model, bool $wanted, bool $verbose, ?float $timeLimit): void
+    {
+        if (!$wanted) {
+            return;
+        }
+        $ffi = Library::ffi();
+        $handle = $model->handle();
+        Native::message($verbose, static fn (?CData $buffer, CData $size): int => $ffi->bart_tree_illustrations_message($handle, $buffer, $size));
+        // PHP's working directory, which can differ from that of the process
+        Native::run(static fn (?CData $callback): int => $ffi->bart_print_tree_illustrations($handle, getcwd() ?: '.', $callback, null), null, $timeLimit);
+    }
+
+    /** For the models that R does not draw. */
+    private static function refuseTreeIllustrations(bool $wanted): void
+    {
+        if ($wanted) {
+            throw new \InvalidArgumentException('printTreeIllustrations is not available for models of three or more classes');
+        }
     }
 
     private static function printFitMessages(CData $table, CData $o, Response $response, bool $verbose): void
@@ -371,6 +412,9 @@ final class Bart
      * @param ExtendedOptions $extendedOptions the parts
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.
      */
     public static function bartMachineExtended(
         DataTable $data,
@@ -381,6 +425,7 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): ExtendedModel {
         $response = self::response($response);
         $labels = $response->labels;
@@ -391,7 +436,11 @@ final class Bart
             $ffi->bart_fit_extended($table, $y, $labels === null ? null : $names, FFI::addr($o), FFI::addr($e), Native::threads($numThreads), $callback, null,
                 FFI::addr($out)), static fn (CData $table, CData $o) => self::printExtendedFitMessages($table, $o, $e, false, $labels[1] ?? null, $response->integers, $verbose));
         unset($keep, $texts);
-        return ExtendedModel::of($out);
+        $model = ExtendedModel::of($out);
+        if ($printTreeIllustrations) {
+            self::illustrate($model->trees(), true, $verbose, $timeLimit);
+        }
+        return $model;
     }
 
     /**
@@ -403,6 +452,9 @@ final class Bart
      * @param ?ExtendedOptions $extendedOptions the link, and a linear part or random intercepts, if any; null: the probit link and neither
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.
      */
     public static function bartMachineOrdinal(
         DataTable $data,
@@ -414,6 +466,7 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): ExtendedModel {
         if (count($response) !== $data->rows) {
             throw new \InvalidArgumentException('the response has ' . count($response) . " values, the data {$data->rows} rows");
@@ -436,7 +489,11 @@ final class Bart
                 Native::threads($numThreads), $callback, null, FFI::addr($out)), $progress, $timeLimit);
         });
         unset($keep, $keepToo, $texts);
-        return ExtendedModel::of($out);
+        $model = ExtendedModel::of($out);
+        if ($printTreeIllustrations) {
+            self::illustrate($model->trees(), true, $verbose, $timeLimit);
+        }
+        return $model;
     }
 
     private static function printExtendedFitMessages(CData $table, CData $o, CData $e, bool $ordinal, ?string $target, bool $integers, bool $verbose): void

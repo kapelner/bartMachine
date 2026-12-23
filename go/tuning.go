@@ -406,13 +406,20 @@ func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buff
 // Contexts and Options.Progress work as for BartMachine.
 func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*CVFit, error) {
 	var out *CVFit
-	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, func(CVResults, *Options)) {
+	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_model
 		status := C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
-		return status, func(results CVResults, opts *Options) {
+		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
 			m := newModel(model, opts.NumThreads)
 			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
+			if draw {
+				if err := s.illustrate(opts, model); err != nil {
+					m.Close()
+					return err
+				}
+			}
 			out = &CVFit{Model: m, CVResults: results}
+			return nil
 		}
 	})
 	return out, err
@@ -422,19 +429,30 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 // in R; the predictions of the model are on the scale of y. The other parts of extended models are not cross-validated.
 func BartMachineExtendedCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*ExtendedCVFit, error) {
 	var out *ExtendedCVFit
-	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, func(CVResults, *Options)) {
+	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_extended
 		status := C.bart_fit_extended_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
-		return status, func(results CVResults, opts *Options) {
-			out = &ExtendedCVFit{Model: newExtendedModel(model, opts.NumThreads, opts.Verbose), CVResults: results}
+		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
+			m := newExtendedModel(model, opts.NumThreads, opts.Verbose)
+			if draw {
+				var err error
+				if m, err = s.illustratedExtended(opts, m); err != nil {
+					return err
+				}
+			}
+			out = &ExtendedCVFit{Model: m, CVResults: results}
+			return nil
 		}
 	})
 	return out, err
 }
 
+// useModel takes the model that a search has built; with draw also as drawings of its trees, if the options ask for them.
+type useModel func(s *session, results CVResults, opts *Options, draw bool) error
+
 // tune is BartMachineCV and BartMachineExtendedCV: fit calls the engine and returns what to do with the model that it has built, if its status is good.
 func tune(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions,
-	fit func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, func(CVResults, *Options))) error {
+	fit func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel)) error {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -446,7 +464,7 @@ func tune(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOption
 		if err != nil {
 			return err
 		}
-		var keep func(CVResults, *Options)
+		var keep useModel
 		stats, err := s.fitCV(opts, func(stats *C.bart_results, buffer *C.char, size *C.size_t) C.bart_status {
 			return C.bart_cv_messages(p.options, c, stats, buffer, size)
 		}, func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status {
@@ -467,7 +485,9 @@ func tune(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOption
 			return s.fitMessages(&chosen, y)
 		})
 		if keep != nil {
-			keep(cvResults(stats), opts)
+			if failed := keep(s, cvResults(stats), opts, err == nil); failed != nil {
+				return failed
+			}
 		}
 		return err
 	})
@@ -480,6 +500,9 @@ func BartMachineMulticlassCV(ctx context.Context, x *Table, labels []string, opt
 	}
 	if cv == nil {
 		cv = DefaultCVOptions()
+	}
+	if err := opts.noIllustrations("models of three or more classes"); err != nil {
+		return nil, err
 	}
 	var out *MulticlassCVFit
 	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {

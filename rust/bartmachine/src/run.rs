@@ -1,5 +1,6 @@
 use crate::engine::{check, int, say, with_progress, ProgressFunction, RawTable};
 use crate::error::{invalid, Error, Result};
+use crate::model::text_of;
 use crate::options::RawOptions;
 use crate::tuning::warn_of_permutations;
 use crate::{CountType, Matrix, Model, Options, Response, Table};
@@ -286,7 +287,19 @@ impl Run<'_> {
         })?;
         let mut model = Model::from_raw(model, response.classes, self.options.num_threads)?;
         model.set_verbose(self.options.verbose);
+        self.illustrate(&model)?;
         Ok(model)
+    }
+
+    /// The trees of a model that was just built, to files in the working directory, if the options ask for it
+    pub(crate) fn illustrate(&mut self, model: &Model) -> Result<()> {
+        if !self.options.print_tree_illustrations {
+            return Ok(());
+        }
+        if self.options.verbose {
+            say(&text_of(|buffer, size| unsafe { ffi::bart_tree_illustrations_message(model.raw(), buffer, size) })?);
+        }
+        with_progress(&mut self.progress, |progress, user| unsafe { ffi::bart_print_tree_illustrations(model.raw(), std::ptr::null(), progress, user) })
     }
 
     pub fn replicates<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
@@ -315,6 +328,7 @@ impl Run<'_> {
         if num_models == 0 {
             return invalid("there must be at least one model");
         }
+        self.options.refuse_illustrations("arrays of models")?;
         let mut models = vec![self.bart_machine(data, response.clone())?];
         if num_models > 1 {
             models.extend(self.replicates(data, response, num_models - 1)?);

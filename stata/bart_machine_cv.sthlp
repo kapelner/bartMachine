@@ -41,6 +41,7 @@ report what fails, and what works, at
 {synopt:{opt reference_class(#)}}the probit method: the class whose utility is 0{p_end}
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
 {synopt:{opt verbose}}show what R's {cmd:bartMachineCV(verbose = TRUE)} prints of the settings and of the model{p_end}
+{synopt:{opt print_tree_illustrations}}draw the trees of the model that is built to PNG files in the working directory, as for {helpb bart_machine}{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
 {synopt:{it:options of the models}}any other option of {helpb bart_machine}; not {opt num_trees()}, {opt k()}, {opt nu()} and {opt q()}, which are chosen here{p_end}

@@ -938,6 +938,12 @@ Figure figure_variable_selection(VALUE features, VALUE inclusion, VALUE local, V
   return bart::plot::variable_selection(s, num_plot);
 }
 
+// The trees of every kept sample to PNG files in the working directory (R's print_tree_illustrations = TRUE), and the line that R prints before
+void print_tree_illustrations(const Model& model) {
+  run([&] { bart::plot::print_tree_illustrations(model, "."); });
+}
+VALUE tree_illustrations_message(const Model& model) { return text(bart::plot::tree_illustrations_message(model)); }
+
 VALUE tree_shapes(const Model& model) {
   std::vector<int> depths(static_cast<std::size_t>(model.num_samples()) * model.num_trees()), num_nodes(depths.size());
   model.tree_shapes(depths.data(), num_nodes.data());
@@ -1820,6 +1826,8 @@ void Init_bartmachine() {
                        Rice::Arg("num_trees"), given("seed"), Rice::Arg("num_threads"), given("progress"))
         .define_method("check_error_normality", &check_error_normality, value)
         .define_method("num_rows", &Model::num_rows)
+        .define_method("print_tree_illustrations", &print_tree_illustrations)
+        .define_method("tree_illustrations_message", &tree_illustrations_message, value)
         .define_method("tree_shapes", &tree_shapes, value)
         .define_method("num_iterations", &Model::num_iterations)
         .define_method("num_chains", &Model::num_chains)

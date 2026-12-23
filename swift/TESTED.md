@@ -10,6 +10,10 @@ Last run: 2026-12-23 (the versions below are those of the runs of 2026-12-19; th
 
 ## Run, and passed
 
+**The trees drawn to files (2026-12-23).** `RunOptions.printTreeIllustrations`, `scripts/dev/run test-lang swift` (all tests passed): `PlotsTests` checks the names of the files in the working directory and that the header of each has the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 **Models of the logarithm of the response (2026-12-23).** `scripts/dev/run test-lang swift` on branch `log-response`: **70 tests, 0 failures**. New in `ExtendedTests`: the files (kind 36),
 numbers and texts of `of_log` and `of_log_mixed` of `bindings/reference/extended` with `==`, `of_log_cv.txt` (`kFoldCv` and `bartMachineExtendedCV`), and what is refused.
 
