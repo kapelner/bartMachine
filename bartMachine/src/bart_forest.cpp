@@ -58,8 +58,9 @@ void ForestView::validate(std::size_t num_nodes, std::size_t length_tree_start) 
       check_for_interrupt();
     }
     const int start = tree_start[k];
-    const int size = tree_start[k + 1] - start;
-    ok = size >= 1 && static_cast<std::size_t>(tree_start[k + 1]) <= num_nodes;
+    const int end = tree_start[k + 1];
+    ok = end > start && static_cast<std::size_t>(end) <= num_nodes;  // before the difference, which can overflow in a damaged file
+    const int size = ok ? end - start : 0;
     int next = 1;  // breadth first: every split's daughters are the next two nodes that are not a daughter yet, after the split itself
     for (int i = 0; ok && i < size; i++) {
       const int attribute = split_attribute[start + i];

@@ -2648,6 +2648,12 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       Erlang and Swift ok (MATLAB skipped); Go, Rust and Erlang only after refreshing the outputs their vignettes show, which predate the
       engine's corrected variable selection.
 
+- [x] **The languages' vignettes with R's names** (716852b; the drawing helpers in 3eb4aac): the shared source, and Julia's page, call the packages by R's
+      names and options, with the section "Assumption checking" (its data in `bindings/vignette/data/independence_*.csv`) and R's renewed outputs
+      (`r_outputs.txt`, 109 blocks). The text on what the packages lacked is brought up to date. Every language's numbers equal R's: `language-vignettes.yml`
+      passes on GitHub for the 12 languages of the source (run 51368315963, commit ac4e721), and `julia-docs.yml` for Julia (run 51368315957). MATLAB's
+      vignette was also run in MATLAB R2026b and Octave, and Stata's in Stata itself.
+
 ### Checks of the model's assumptions
 
 - [x] **One function per assumption** (asked by the user): `check_assumption_error_normality()` in `R/bart_package_plots.R`, drawing with the

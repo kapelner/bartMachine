@@ -8,9 +8,10 @@
 #   BARTMACHINE_SLOT_DIR   where the lock files live (default /tmp/bartmachine-slots, which every session shares)
 #   --threads N            threads for the command (default: cores / slots, at least 1)
 #
-# The command gets OMP_NUM_THREADS, MAKEFLAGS=-jN, CMAKE_BUILD_PARALLEL_LEVEL, CTEST_PARALLEL_LEVEL and BARTMACHINE_THREADS
-# set to the thread count, and R started by it calls set_bart_machine_num_cores(N) when bartMachine loads (through
-# scripts/dev/Rprofile_slot.R, which then reads your own ~/.Rprofile).
+# The command gets OMP_NUM_THREADS, MAKEFLAGS=-jN, CMAKE_BUILD_PARALLEL_LEVEL, CTEST_PARALLEL_LEVEL, CARGO_BUILD_JOBS (cargo takes
+# every core otherwise, whatever MAKEFLAGS says) and BARTMACHINE_THREADS set to the thread count, and R started by it calls
+# set_bart_machine_num_cores(N) when bartMachine loads (through scripts/dev/Rprofile_slot.R, which then reads your own
+# ~/.Rprofile).
 set -uo pipefail
 slots="${BARTMACHINE_SLOTS:-2}"
 dir="${BARTMACHINE_SLOT_DIR:-/tmp/bartmachine-slots}"
@@ -21,7 +22,8 @@ if [ "${1:-}" = "--threads" ]; then threads="$2"; shift 2; fi
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$dir"; chmod 1777 "$dir" 2>/dev/null || true
 export OMP_NUM_THREADS="$threads" BARTMACHINE_THREADS="$threads" MAKEFLAGS="-j$threads" \
-  CMAKE_BUILD_PARALLEL_LEVEL="$threads" CTEST_PARALLEL_LEVEL="$threads" R_PROFILE_USER="$here/Rprofile_slot.R"
+  CMAKE_BUILD_PARALLEL_LEVEL="$threads" CTEST_PARALLEL_LEVEL="$threads" \
+  CARGO_BUILD_JOBS="$threads" R_PROFILE_USER="$here/Rprofile_slot.R"
 told=0
 while true; do
   for s in $(seq 1 "$slots"); do
