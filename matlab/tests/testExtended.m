@@ -228,7 +228,11 @@ assert(isequal(numbers.Classes, [0 1]));
 expectError(@() m.predict(rmfield(d.X, 'g')), '"?g"?', 'bartmachine:invalid');
 expectError(@() bartmachine.fromBytes(fileBytes('mixed'), 'Classes', {'a', 'b'}), 'labels');
 m.delete();
-expectError(@() m.getLinearPart(), 'closed', 'bartmachine:closed');
+if exist('OCTAVE_VERSION', 'builtin')
+    expectError(@() m.getLinearPart(), 'closed', 'bartmachine:closed');
+else
+    expectError(@() m.getLinearPart(), 'deleted object', 'MATLAB:class:InvalidHandle');  % MATLAB refuses a deleted object itself, before the method runs
+end
 end
 
 function extendedRefusals()

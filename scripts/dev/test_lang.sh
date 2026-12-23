@@ -90,7 +90,7 @@ matlab_() {
   if [ "${BARTMACHINE_USE_MATLAB:-0}" = 1 ]; then
     have matlab || { echo "no matlab"; return 77; }
     (cd "$w/matlab" && "$slot" matlab -batch "make") || return 1
-    (cd "$w/matlab/tests" && "$slot" matlab -batch "runTests") || return 1
+    (cd "$w/matlab/tests" && "$slot" matlab -batch "addpath(fileparts(pwd)); runTests") || return 1   # first on the path, before a toolbox that is saved there
     recipes "$w" matlab m matlab sh -c 'matlab -batch "run(\"$0\")"'
   else
     have octave || { echo "no octave"; return 77; }

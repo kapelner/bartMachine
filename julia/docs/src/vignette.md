@@ -1026,7 +1026,7 @@ Its p-value is about 0.08, so its effect is not significant at the 5% level. Par
 falls with glucose roughly linearly:
 
 ```@example vignette
-pd_plot(model, X, :glu)
+pd_plot_at_quantiles(model, X, :glu)
 ```
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:

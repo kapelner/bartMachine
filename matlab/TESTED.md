@@ -1,6 +1,20 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-22. Both programs ran the same files.
+Nothing here is called tested that was not run. Last run: 2026-12-23.
+
+## R's names (2026-12-23)
+
+The functions and options have R's names (`bartmachine.bartMachine`, `calcCredibleIntervals`, `'KFolds'`, ...). The sections below are of runs before that; where they
+name a function, it is by its present name.
+
+- **Octave 11.1.0** on Linux (WSL 2): `scripts/dev/run test-lang matlab`: `make`, `runTests()`: **121 tests, 0 failed**, and the 17 blocks of the recipes of
+  `skills/bartmachine/references/recipes_matlab.md` as one script. `doc/GettingStarted.m` ran from start to end.
+- New: `bartPredictForTestData` against the errors of R's summaries (`bindings/reference/checks`), `bartMachineGetSdPosterior` against
+  `bindings/reference/extended`, `pdPlot` with and without its figure, `'Type'`, the residuals that the plot of `checkAssumptionHomoskedasticity` shows, also out of
+  fold, and that the old names are gone.
+- **MATLAB R2026b Update 3** (outside the sandbox, which MATLAB needs), on the same day: `BARTMACHINE_USE_MATLAB=1 scripts/dev/run test-lang matlab`: `make`, `runTests()`: **121 tests,
+  0 failed**, and the 17 blocks of the recipes as one script. The script puts the folder under test first on the path: a toolbox on MATLAB's saved path was tested instead before.
+- `doc/Vignette.m` was not run.
 
 ## The two builds of the toolbox (2026-12-22)
 

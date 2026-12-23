@@ -50,7 +50,7 @@
       `CalcCredibleIntervals`), and the arguments have R's names; what cannot follow R is listed in `bindings/CONTRACT.md`, "Names" (asked by the user, 2026-12-22).
 
 Evidence for this section: `scripts/dev/run test-lang` of each of the 13 languages on 2026-12-23, on 34c6529 (this work with v2.3.0's 4ab55c4 merged in) and the few files committed after it: ok for python, julia,
-javascript (WebAssembly too), matlab (in Octave 11.1; not in MATLAB itself since the names changed), java, csharp, ruby, rust, go, php, swift, erlang and stata (in Stata MP 19.5), none skipped; `test-cpp` and `sanitize address` and `thread` ok.
+javascript (WebAssembly too), matlab (in Octave 11.1 and in MATLAB R2026b), java, csharp, ruby, rust, go, php, swift, erlang and stata (in Stata MP 19.5), none skipped; `test-cpp` and `sanitize address` and `thread` ok.
 The Octave tests now start with `--norc`, since a `~/.octaverc` can put another checkout's toolbox on the path.
 
 ## ROADMAP

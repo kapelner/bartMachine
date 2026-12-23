@@ -434,10 +434,10 @@ right class for a file of any kind.
 The effect of a binary treatment, with a probit model of the propensity score (Hill 2011):
 
 ```ruby
-n = 200
-w = { "age" => Array.new(n) { 20 + 50 * random.rand }, "dose" => Array.new(n) { random.rand }, "site" => Array.new(n) { %w[north south].sample(random: random) } }
+units = 200
+w = { "age" => Array.new(units) { 20 + 50 * random.rand }, "dose" => Array.new(units) { random.rand }, "site" => Array.new(units) { %w[north south].sample(random: random) } }
 treated = w["dose"].map { |d| random.rand < 1 / (1 + Math.exp(-(d - 0.5) * 3)) ? 1 : 0 }
-outcome = Array.new(n) { |i| w["age"][i] / 20 + treated[i] * (1 + w["dose"][i]) + 0.5 * normal.call }
+outcome = Array.new(units) { |i| w["age"][i] / 20 + treated[i] * (1 + w["dose"][i]) + 0.5 * normal.call }
 small = { num_trees: 20, num_burn_in: 100, num_samples: 200, num_chains: 2, seed: 1, num_threads: 2 }
 first = ->(k) { w.transform_values { |v| v.first(k) } }
 
@@ -455,13 +455,13 @@ type of event and adds the cumulative incidence.
 
 ```ruby
 time = w["dose"].map { |d| (-Math.log(1 - random.rand) / Math.exp(d)).round(3) + 0.01 }
-event = Array.new(n) { random.rand < 0.7 ? 1 : 0 }
+event = Array.new(units) { random.rand < 0.7 ? 1 : 0 }
 survival = BartMachine.bart_machine_survival(w, time, event, num_time_points: 10, **small)
 curves = survival.predict(first.call(3))
 puts "grid: #{curves["times"].map { |t| t.round(2) }}"
 puts "survival of row 1: #{curves["survival_mean"].map { |r| r[0].round(3) }}"
 puts "RMST: #{curves["rmst_mean"].map { |v| v.round(3) }}, median: #{curves["median_estimate"].map { |v| v.round(3) }}"
-high, low = w.merge("dose" => [0.9] * n), w.merge("dose" => [0.1] * n)
+high, low = w.merge("dose" => [0.9] * units), w.merge("dose" => [0.1] * units)
 puts "hazard ratio of dose 0.9 to 0.1 over the grid: #{survival.bart_machine_hazard_ratio(high, low)["mean"].last.round(3)}"
 
 cause = event.each_with_index.map { |ev, i| ev.zero? ? 0 : (random.rand < w["dose"][i] ? 2 : 1) }
@@ -473,13 +473,13 @@ Recurrent events (Sparapani et al. 2020) take each subject's event times and end
 model is a probit model of a zero and a regression of the positive values:
 
 ```ruby
-finish = Array.new(n) { (2 + 3 * random.rand).round(2) }
+finish = Array.new(units) { (2 + 3 * random.rand).round(2) }
 histories = finish.map { |e| Array.new((2 * random.rand).floor) { (0.01 + (e - 0.01) * random.rand).round(2) }.uniq.sort }
 recurrent = BartMachine.bart_machine_recurrent(w, histories, finish, **small) # the grid: every distinct time
 expected = recurrent.predict(first.call(3), histories.first(3), finish.first(3))
 puts "expected events by the end of follow-up: #{expected["expected_mean"].map { |v| v.round(2) }}, observed: #{histories.first(3).map(&:size)}"
 
-amount = Array.new(n) { |i| random.rand < w["dose"][i] ? Math.exp(w["age"][i] / 50 + 0.3 * normal.call) : 0.0 }
+amount = Array.new(units) { |i| random.rand < w["dose"][i] ? Math.exp(w["age"][i] / 50 + 0.3 * normal.call) : 0.0 }
 hurdle = BartMachine.bart_machine_hurdle(w, amount, **small)
 h = hurdle.predict(first.call(3))
 %w[mean lower upper prob_zero positive_mean].each { |k| puts format("%-14s %s", k, h[k].map { |v| v.round(3) }) }

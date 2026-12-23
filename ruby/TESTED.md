@@ -1,6 +1,16 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-22.
+Nothing here is called tested that was not run. Last run: 2026-12-23.
+
+## R's names for the functions and their arguments (2026-12-23)
+
+Ruby 4.0.0, Rice 4.12.0, g++ 15 with OpenMP, on Linux (WSL 2), the engine of this tree (branch lang-parity, commit 34c6529). Sections below this one use the names of their time.
+
+- `scripts/dev/run test-lang ruby`: compiled; **150 runs, 54427 assertions, 0 failures, 0 errors, 1 skip**; the 17 blocks of `skills/bartmachine/references/recipes_ruby.md` ran.
+- New tests: `bart_predict_for_test_data` (its errors are those of `regression_errors`, `classification_errors` and `errors`), `bart_machine_get_sd_posterior` against `bindings/reference/extended`,
+  `pd_plot` with and without its figure, `type:` of the importance, that the homoskedasticity plot shows the residuals that were tested, and that the old names are gone.
+- `bundle exec ruby -Ilib guide/build.rb`: the guide ran from start to end; `guide/guide.md` and its images are of that run.
+- Not run: the vignette (`guide/vignette.src.md`), whose code still has the old names: it is generated from `bindings/vignette`.
 
 ## Run
 

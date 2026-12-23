@@ -103,9 +103,9 @@ jobs:
       - name: the tag is the package's version
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
-          version=$(sed -n '1s/^\*! version \([^ ]*\) .*/\1/p' stata/bartmachine.ado)
-          echo "tag $GITHUB_REF_NAME, bartmachine.ado $version"
-          [ "${GITHUB_REF_NAME#stata-v}" = "$version" ] || { echo "::error::the tag and stata/bartmachine.ado disagree"; exit 1; }
+          version=$(sed -n '1s/^\*! version \([^ ]*\) .*/\1/p' stata/bart_machine.ado)
+          echo "tag $GITHUB_REF_NAME, bart_machine.ado $version"
+          [ "${GITHUB_REF_NAME#stata-v}" = "$version" ] || { echo "::error::the tag and stata/bart_machine.ado disagree"; exit 1; }
           python3 scripts/sync_version.py --check
           grep -qF "$version" stata/CHANGELOG.md || { echo "::error::stata/CHANGELOG.md does not mention $version"; exit 1; }
       - uses: actions/download-artifact@v8

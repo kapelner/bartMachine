@@ -5,7 +5,10 @@ function failed = runTests(varargin)
 %   RUNTESTS('testReference') runs one file. The MEX file must have been built (make.m).
 here = fileparts(mfilename('fullpath'));
 addpath(here);
-addpath(fileparts(here), '-end');   % last, so that an installed toolbox or package that is already on the path is the one tested
+root = fileparts(here);
+if ~any(strcmp(strsplit(path(), pathsep()), root))   % addpath would move a folder that is on the path already, such as one put first to be tested
+    addpath(root, '-end');   % last, so that an installed toolbox or package that is already on the path is the one tested
+end
 files = varargin;
 if isempty(files)
     found = dir(fullfile(here, 'test*.m'));
