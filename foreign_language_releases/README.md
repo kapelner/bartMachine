@@ -120,3 +120,5 @@ tagged with `matlab`). Each language's file starts from what `ready_releases.sh`
 | [Swift](swift.md) | `swift/` | Swift Package Index | `BartMachine`, from a split repository (`kapelner/bartMachine-swift`) | `swift-vX.Y.Z` here, `X.Y.Z` in the split repository | none: SwiftPM compiles the engine (one thread), or links a system `libbart` | push the split, add it to the Swift Package Index | `split/`, the split repository's content with `Sources/CBartEngine` |
 
 One file per language: [python](python.md), [javascript](javascript.md), [matlab](matlab.md), [julia](julia.md), [java](java.md), [ruby](ruby.md), [csharp](csharp.md), [rust](rust.md), [go](go.md), [php](php.md), [stata](stata.md), [erlang](erlang.md), [swift](swift.md).
+
+The MCP servers, which are released apart from the packages (tag `mcp-vX.Y.Z`): [R](../mcp_releases/mcp_r.md) (the container image and the MCP registry), [Python](../mcp_releases/mcp_python.md), [JavaScript](../mcp_releases/mcp_javascript.md).

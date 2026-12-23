@@ -17,6 +17,5 @@
       scripts that did (`bart_package_paper/appB.R`, `calibration/java_vs_cpp/cases.R`, `calibration/stationarity/change_any_node_accuracy.R`) read the same data from
       `datasets/` through `datasets/benchmark_datasets_removed.R`, which gives data frames with the same values and types.
 
-## ROADMAP
-- 2.3.0, new, for the maintainer to decide: `datasets/` still has copies of the six data sets (and three smaller versions of `r_boston.csv`), of `r_cars.csv` (Journal of
-  Statistics Education, as `baseball`) and of `r_bbb.csv` (from the R package caret, GPL), with the same questions, in the public repository.
+- [x] **The same data sets in the repository's `datasets/`**: the copies of the six, the smaller versions of `r_boston.csv`, `r_cars.csv` and `r_bbb.csv` are deleted.
+      `datasets/download_data.R` downloads the six from public copies when a script or a study in CI needs them, and compares their MD5 with the former files.

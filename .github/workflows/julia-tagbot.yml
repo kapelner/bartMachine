@@ -15,7 +15,7 @@ on:
 
 permissions:
   contents: write
-  issues: read
+  issues: write   # when TagBot cannot make a release, it opens an issue here that says how to make it by hand
   pull-requests: read
 
 jobs:
