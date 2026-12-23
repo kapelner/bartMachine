@@ -32,19 +32,23 @@ Local: 0 errors, 0 warnings, 1 note:
 
 ## Reverse dependencies
 
-<!-- TODO: rerun against 2.3.0 (scripts/dev/run revdep-direct) and renew the table; the results below are of 2.1.0 -->
+<!-- TODO: repeat on the final release code (scripts/dev/run revdep-direct and scripts/revdep/check_packages.sh): the results below are of
+commit 6717f94 (2026-12-22), and the R code has changed since. Run the checks outside the agents' sandbox, which causes some of the messages
+below, and with a current mlbench. Once 1.4.5 is on CRAN, use it as the old version of R CMD check too, which was run with 1.4.4. -->
 
-bartMachine has 7 reverse dependencies on CRAN. Each was checked with `R CMD check` against bartMachine 1.4.5 and this version, and
-every function in them that calls bartMachine was also run directly, as most of their own checks do not reach it.
+bartMachine has 8 reverse dependencies on CRAN (tidytreatment by Enhances). Each was checked with `R CMD check` against bartMachine 1.4.4
+and this version: the results are the same. The functions in them that call bartMachine were also run directly, with 1.4.5 and this version, as
+most of their own checks do not reach them.
 
-| Package | 1.4.5 | 2.3.0 |
+| Package | `R CMD check`, 1.4.4 and 2.3.0 alike | Functions that call bartMachine, 2.3.0 against 1.4.5 |
 |---|---|---|
-| bartMan | 1 ERROR (example of `mdsBart()` with a dbarts model) | the same; `extractTreeData()` fails on 2.x (no check runs it) |
-| bartXViz | OK | OK; `barps()` draws no intervals, as it reads the old column names (no check runs it) |
-| condvis2 | 1 WARNING | the same |
-| evalITR | 1 ERROR, 1 NOTE (vignettes that load a missing data file) | the same |
-| MachineShop | 5 WARNINGs, 5 NOTEs | the same |
-| SuperLearner | 1 ERROR, 1 NOTE (its tests of `method.*`, which do not use bartMachine) | the same |
-| vivid | OK | OK |
+| bartMan 0.2.1 | 1 ERROR: the example of `mdsBart()` (a dbarts model) could not write a font cache here, and the later examples did not run | **`extractTreeData()` and what uses its trees fail**, as they call the Java object of 1.x. The others work |
+| bartXViz 1.0.11 | OK | **`barps()` gives intervals of 0**, as it reads the column names of 1.4.5 (`ci_lower_bd`, `ci_upper_bd`). The others work |
+| condvis2 0.1.2 | 1 WARNING (a vignette needs keras, not installed) | work |
+| evalITR 1.1.0 | 1 ERROR, 1 NOTE (vignettes that load a missing data file) | work |
+| MachineShop 3.9.4 | 4 WARNINGs, 5 NOTEs (mostly messages of the test machine) | work |
+| SuperLearner 2.0-43 | 1 ERROR, 1 NOTE (3 tests need a newer mlbench, 4 fail in `method.AUC`; none uses bartMachine) | work |
+| tidytreatment 0.3.2 | OK | work, except that its `epred_draws()`, `predicted_draws()` and `residual_draws()` were not run |
+| vivid 0.3.0 | OK | work |
 
 Suggested packages that were not installed were left out of the checks, alike for both versions.

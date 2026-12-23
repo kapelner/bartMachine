@@ -1,7 +1,7 @@
 [
 {
  "name": "fit_model",
- "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle. Ordinal and censored regression, heteroskedastic noise, linear parts and random intercepts need the R server (bartMachine::mcp_serve()).",
+ "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part and random intercepts. For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -59,13 +59,51 @@
     "type": "string",
     "description": "Multiclass probit: the reference class."
    },
+   "ordered_levels": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Makes an ordinal model: the response's levels from lowest to highest (three or more)."
+   },
+   "ordinal_link": {
+    "type": "string",
+    "enum": [
+     "probit",
+     "cloglog"
+    ],
+    "description": "Ordinal models: the link (default probit)."
+   },
+   "censored_column": {
+    "type": "string",
+    "description": "Regression: a column, true (or 1) where the response is right-censored (known only to be at least its value)."
+   },
+   "upper_column": {
+    "type": "string",
+    "description": "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."
+   },
+   "heteroskedastic": {
+    "type": "boolean",
+    "description": "Regression: the noise variance varies with the predictors (a second forest)."
+   },
+   "linear_covariates": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Numeric predictor columns that get a linear part as well."
+   },
+   "random_intercepts": {
+    "type": "string",
+    "description": "A text predictor column whose groups get random intercepts."
+   },
    "prob_rule_class": {
     "type": "number",
     "description": "Binary classification: the probability above which predict type class gives the target level (default 0.5)."
    },
    "tune": {
     "type": "boolean",
-    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass; slower. Leave out k, nu and q then."
+    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass (ordinal models: only in the R server); slower. Leave out k, nu and q then."
    },
    "k_folds": {
     "type": "integer",
@@ -128,7 +166,7 @@
 },
 {
  "name": "fit_causal",
- "description": "Estimate the causal effect of a binary treatment: the average effects ATE, ATT and ATC with credible intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates. One BART model is fit with the treatment as a covariate (an S-learner); Bayesian causal forests need the R server (bartMachine::mcp_serve()).",
+ "description": "Estimate the causal effect of a binary treatment: the average effects ATE, ATT and ATC with credible intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates. Method s_learner (default) fits one BART model with the treatment as a covariate; bcf fits a Bayesian causal forest (a separate, more strongly shrunk forest for the effect; numeric response only).",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -165,9 +203,10 @@
    "method": {
     "type": "string",
     "enum": [
-     "s_learner"
+     "s_learner",
+     "bcf"
     ],
-    "description": "Only s_learner here."
+    "description": "Default s_learner."
    },
    "propensity": {
     "type": "boolean",
@@ -543,7 +582,7 @@
 },
 {
  "name": "predict",
- "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y). Classification: probability of the target level, or the class; multiclass: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
+ "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -581,6 +620,17 @@
      "class"
     ],
     "description": "Classification only. Default prob."
+   },
+   "times": {
+    "type": "array",
+    "items": {
+     "type": "number"
+    },
+    "description": "Censored regression: the times at which to give the survival curve."
+   },
+   "log_scale": {
+    "type": "boolean",
+    "description": "Censored regression with times: true (default) if the response is the log of the time."
    },
    "rmst_horizon": {
     "type": "number",
@@ -687,7 +737,7 @@
 },
 {
  "name": "variable_importance",
- "description": "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first.",
+ "description": "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first; of a multiclass model the average over its own forests.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -770,7 +820,7 @@
 },
 {
  "name": "error_assumptions",
- "description": "Check the regression model's error assumptions: the Shapiro-Wilk p-value for normal residuals, and the residuals' spread by decile of the fitted values for heteroskedasticity.",
+ "description": "Check the regression model's error assumptions: the Shapiro-Wilk p-value for normal residuals, and the residuals' spread by decile of the fitted values for heteroskedasticity (check_assumption_homoskedasticity tests it).",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -784,6 +834,92 @@
    "plot": {
     "type": "boolean",
     "description": "Also return the normal QQ plot of the residuals and the residuals against the fitted values as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "check_assumption_homoskedasticity",
+ "description": "Test whether a regression model's noise has constant variance: Koenker's Breusch-Pagan test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART permutation test (variance that depends on the predictors in any way, also on one that is not in the mean). A small p_value suggests refitting with fit_model heteroskedastic true.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "tests": {
+    "type": "array",
+    "items": {
+     "type": "string",
+     "enum": [
+      "breusch_pagan",
+      "white",
+      "bart"
+     ]
+    },
+    "description": "Default: all three."
+   },
+   "num_permutations": {
+    "type": "integer",
+    "description": "For the bart test. Default 50; its smallest p-value is 1 / (num_permutations + 1)."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plot of the residuals against the fitted values as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "check_assumption_independence",
+ "description": "Test whether a regression model's noise is independent across rows, along a structure that only the caller knows: an order (time; Ljung-Box, Durbin-Watson), groups (rows sharing something unmeasured, such as a person, school, batch or site; an intraclass-correlation permutation test) or coordinates (Moran's I), each also with a BART permutation test. If groups reject, refit with fit_model random_intercepts; for an order or coordinates, add the time or the coordinates as predictors.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "order": {
+    "type": [
+     "string",
+     "array"
+    ],
+    "description": "A column of the training data, or a number per training row (in training order)."
+   },
+   "groups": {
+    "type": [
+     "string",
+     "array"
+    ],
+    "description": "A column of the training data, or a label per training row."
+   },
+   "coordinates": {
+    "type": "array",
+    "description": "Names of numeric columns of the training data, or a [x, y, ...] per training row."
+   },
+   "max_lag": {
+    "type": "integer",
+    "description": "Ljung-Box: the largest lag (default min(10, n / 5))."
+   },
+   "k_neighbors": {
+    "type": "integer",
+    "description": "Moran's I: neighbours of each row (default 8)."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
    }
   }
  }

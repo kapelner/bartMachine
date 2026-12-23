@@ -59,7 +59,9 @@ suppressPackageStartupMessages(library(bartMachine, lib.loc = normalizePath(opts
 set_bart_machine_num_cores(1, verbose = FALSE)
 message("bartMachine ", packageVersion("bartMachine"), " from ", find.package("bartMachine"), " (", opts$label, ", round ", opts$round, ")")
 
+source(file.path(script_dir(), "..", "..", "datasets", "download_data.R"))
 read_xy <- function(file, header, y_col, max_rows, classification = FALSE) {
+	ensure_datasets(sub("[.]csv$", "", file), datasets_dir)
 	d <- read.csv(file.path(datasets_dir, file), header = header)
 	if (nrow(d) > max_rows) d <- d[seq_len(max_rows), , drop = FALSE]
 	y <- d[[y_col]]

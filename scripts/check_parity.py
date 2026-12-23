@@ -18,11 +18,12 @@ It reads names, not behavior: that a function gives R's numbers is for the packa
     scripts/check_parity.py --names LANG   the public names found in a language's sources
 
 A cell holds one or more names, separated by "; ", each written as its language writes it: `bart_machine`, `Bart.bartMachine`, `BartModel::predict`, `Model#predict`;
-`num_threads (option)`, an option or argument of public functions; Julia and Erlang, where a function belongs to a kind of model by the type of an argument:
+`num_threads (option)`, an option or argument of public functions; `bartmachine-mcp (mcp/python)`, a program that has a folder of its own beside the package; Julia and Erlang, where a function belongs to a kind of model by the type of an argument:
 `tidy(::BartBcfModel)`, `tidy(bcf)` (the types of -spec); Stata: a command, with a subcommand or after a comma options, all in one help file:
 `check_assumption independence`, `predict, credible`."""
 import ast
 import csv
+import json
 import os
 import re
 import sys
@@ -350,11 +351,23 @@ def options_of(language, names):
     return members | set(re.findall(parameter, heads))
 
 
+def is_program(name, folder):
+    """Whether the package in a folder of mcp/ installs a command of this name, by its pyproject.toml or package.json"""
+    project, package = ROOT / folder / "pyproject.toml", ROOT / folder / "package.json"
+    if project.is_file():
+        scripts = re.search(r"^\[project\.scripts\]\n(.*?)(?=^\[|\Z)", project.read_text(encoding="utf-8"), re.M | re.S)
+        return scripts is not None and re.search(rf"^{re.escape(name)}\s*=", scripts[1], re.M) is not None
+    return package.is_file() and name in json.loads(package.read_text(encoding="utf-8")).get("bin", {})
+
+
 class Package:
     def __init__(self, language):
         self.language, self.names, self._options = language, NAMES[language](), None
 
     def has(self, name, of_kind=None):
+        program = re.fullmatch(r"(\S+) \((mcp/\w+)\)", name)
+        if program:
+            return program[2] == f"mcp/{self.language}" and is_program(program[1], program[2])
         option = re.fullmatch(r"(\S+) \(option\)", name)
         if option:
             if self._options is None and self.language == "stata":

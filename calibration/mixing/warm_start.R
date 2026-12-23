@@ -5,7 +5,8 @@ args <- commandArgs(trailingOnly = TRUE)
 engine <- loadNamespace("bartMachine", lib.loc = c(args[1], .libPaths())); reps <- if (length(args) > 2) as.integer(args[3]) else 3L
 friedman <- function(x) 10 * sin(pi * x[, 1] * x[, 2]) + 20 * (x[, 3] - 0.5)^2 + 10 * x[, 4] + 5 * x[, 5]
 sim <- function(n, p) function() { x <- matrix(runif((n + 1000) * p), ncol = p); list(x = x, y = friedman(x) + rnorm(n + 1000), train = 1:n) }
-real <- function(name, most = 3000) function() { d <- read.csv(file.path("datasets", paste0(name, ".csv")), stringsAsFactors = TRUE); if (!"y" %in% names(d)) names(d)[ncol(d)] <- "y"; d <- d[!is.na(d$y), ]
+source(file.path("datasets", "download_data.R"))
+real <- function(name, most = 3000) function() { ensure_datasets(name); d <- read.csv(file.path("datasets", paste0(name, ".csv")), stringsAsFactors = TRUE); if (!"y" %in% names(d)) names(d)[ncol(d)] <- "y"; d <- d[!is.na(d$y), ]
   x <- unname(engine$pre_process_training_data(d[setdiff(names(d), "y")])$data); keep <- sample(nrow(x), min(nrow(x), most)); list(x = x[keep, ], y = as.numeric(d$y[keep]), train = seq_len(round(0.75 * length(keep)))) }
 problems <- list(r_pole = real("r_pole"), r_treemodel_high_p = real("r_treemodel_high_p"), highdim = sim(250, 200), highdim_1000 = sim(1000, 500), all_matter = function() { x <- matrix(runif(2000 * 10), 2000); list(x = x, y = drop(x %*% rep(4, 10)) + rnorm(2000), train = 1:1000) }, friedman_1000 = sim(1000, 10), friedman_10000 = sim(10000, 10),
   r_concretedata = real("r_concretedata"), r_wine_red = real("r_wine_red"))

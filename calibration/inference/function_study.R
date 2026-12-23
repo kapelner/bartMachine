@@ -4,8 +4,8 @@
 #   cov-importance-regression, -classification, -multiclass, -ordinal   cov_importance_test(): size (covariates without
 #                     effect, and the omnibus test on a response without signal) and power (covariates with a weak and a strong
 #                     effect), at the package's defaults as users run it (50 trees, 100 permutations). Multiclass and ordinal
-#                     responses have three levels. Their permuted models are built one after another (a multiclass test took 3
-#                     minutes on 4 threads, a binary one 7 seconds), so they have one n, 250, and half the data sets; a component
+#                     responses have three levels. Their permuted models are built one after another (on GitHub's runners a
+#                     multiclass test takes 82 seconds and an ordinal one 10), so they have one n, 250, and half the data sets; a component
 #                     named with -<k>of<m> runs every m-th data set, and the report joins the parts
 #   partial-dependence  pd_plot(): the partial dependence of f on x1, x3 and x4 of Friedman's function and its 95% band against
 #                     the truth (f averaged over the training rows with x_j set), against dbarts::pdbart and BayesTree::pdbart

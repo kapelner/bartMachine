@@ -16,7 +16,7 @@
   "homepage": "https://kapelner.github.io/bartMachine/",
   "documentation": "https://github.com/kapelner/bartMachine/tree/master/mcp",
   "support": "https://github.com/kapelner/bartMachine/issues",
-  "license": "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0",
+  "license": "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0 AND BSD-3-Clause AND Apache-2.0 AND Bitstream-Vera AND (Apache-2.0 WITH LLVM-exception)",
   "keywords": [
     "statistics",
     "machine learning",

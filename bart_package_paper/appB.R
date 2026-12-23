@@ -9,7 +9,7 @@ set_bart_machine_num_cores(4)
 
 #load up data
 data(benchmark_datasets)
-#six of the nine are no longer in the package since 2.3.0: run this in the repository's root folder, whose folder datasets/ has them
+#six of the nine are no longer in the package since 2.3.0: run this in the repository's root folder, whose datasets/ has the script that downloads them
 if (!exists("pole")){
 	source("datasets/benchmark_datasets_removed.R")
 	list2env(benchmark_datasets_removed(), globalenv())

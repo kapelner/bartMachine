@@ -30,7 +30,7 @@ class Server:
 # what differs by design: texts, times, and what R's server gives in another form or to more digits
 SKIP = {"model_id", "note", "prediction_is", "printed_summary", "time_to_build", "num_cores", "confusion_matrix", "advice", "written_to", "saved", "warnings",
         "residual_sd_by_fitted",  # R puts tied fitted values, which can differ in the last bit, into different bins
-        "version", "fitted_decile", "normality_pval", "normality_p_val", "zero_mean_p_val", "num_chains"}
+        "version", "fitted_decile", "normality_p_val", "zero_mean_p_val", "num_chains"}
 # R rounds the misclassification errors of its models to 3 decimals
 ROUNDED = ("misclassification", "observed_error_estimate", "permuted_error")
 compared = 0
@@ -58,6 +58,10 @@ for _ in range(60):
     r |= {"spend": 0 if random.random() > r["x1"] else 1 + 1000 * r["x2"], "time": 1 + int(8 * random.random() ** (1 + r["x1"])), "event": int(random.random() < 0.7)}
     r["cause"] = random.choice([0, 1, 2])
     rows.append(r)
+more = random.Random(4)  # of its own, so that the data above stay as they were
+for r in rows:
+    log_time, end = 1 + r["x1"] + more.gauss(0, 0.3), more.uniform(0.8, 2.6)
+    r |= {"log_time": min(log_time, end), "cens": log_time > end, "upper": r["y"] + (more.random() if more.random() < 0.3 else 0), "w": more.gauss(0, 1)}
 X = ("x1", "x2", "g", "f")
 history = [[t for t in range(1, r["time"] + 1) if t % 3 == 1] for r in rows]
 
@@ -80,14 +84,25 @@ FITS = {
     "competing risks": ("fit_survival", dict(data=data("time", "cause"), time="time", event="cause", num_chains=1, num_time_points=5)),
     "recurrent": ("fit_recurrent", dict(data=data("time"), end_time="time", event_times=history, num_chains=1)),
     "hurdle": ("fit_hurdle", dict(data=data("spend"), response="spend", num_chains=1)),
+    "bcf": ("fit_causal", dict(data=data("z", "y"), response="y", treatment="z", method="bcf", num_chains=1, exclude_flagged=True, conf_level=0.9)),
+    "censored": ("fit_model", dict(data=data("log_time", "cens"), response="log_time", censored_column="cens", num_chains=2)),
+    "censored, intervals": ("fit_model", dict(data=data("y", "upper"), response="y", upper_column="upper", num_chains=1)),
+    "heteroskedastic": ("fit_model", dict(data=data("y"), response="y", heteroskedastic=True, num_chains=2)),
+    "ordinal": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["low", "mid", "top"], num_chains=2)),
+    "ordinal, cloglog": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["top", "mid", "low"], ordinal_link="cloglog", num_chains=1)),
+    "linear part": ("fit_model", dict(data=data("y", "w"), response="y", linear_covariates=["w"], num_chains=1)),
+    "linear part and random intercepts": ("fit_model", dict(data=data("label", "w"), response="label", linear_covariates=["w"], random_intercepts="g", num_chains=1)),
 }
 
 
 def predictions(server, kind, id):
-    new = dict(model_id=id, data=data("time", n=8))
-    if kind.startswith("regression"):
+    new = dict(model_id=id, data=data("time", "w", n=8))
+    if kind.startswith(("regression", "censored", "heteroskedastic", "linear part")) and kind != "linear part and random intercepts":
+        if kind.startswith("censored"):
+            return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new),
+                    server.tool("predict", times=[1, 2, 4, 8], **new), server.tool("predict", times=[0.5, 1, 2], log_scale=False, rmst_horizon=1.5, conf_level=0.8, **new)]
         return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new)]
-    if kind.startswith(("classification", "multiclass")):
+    if kind.startswith(("classification", "multiclass", "ordinal", "linear part and")):
         return [server.tool("predict", **new), server.tool("predict", type="class", **new)]
     if kind == "recurrent":
         return [server.tool("predict", end_time="time", event_times=history[:8], **new)]
@@ -120,6 +135,8 @@ for server, have in zip(servers[1:], tools[1:]):
 with tempfile.TemporaryDirectory() as folder:
     for kind, (tool, arguments) in FITS.items():
         fits = [server.tool(tool, **{**SIZE, **arguments}) for server in servers]
+        if kind.startswith("linear part"):  # R lists the columns of the linear part and of the groups last, the packages in the order of the data
+            fits = [{**fit, "predictors": sorted(fit["predictors"])} for fit in fits]
         compare(f"{kind}: the fit", fits)
         expected = [predictions(server, kind, fit["model_id"]) for server, fit in zip(servers, fits)]
         compare(f"{kind}: predictions", expected)
@@ -129,18 +146,38 @@ with tempfile.TemporaryDirectory() as folder:
             labels = {"class_labels": saved["class_labels"]} if "class_labels" in saved else {}
             for reader in servers:
                 if reader is not writer:
-                    found = differences(expected[0], predictions(reader, kind, reader.tool("load_model", path=path, **labels)["model_id"]))
+                    read = predictions(reader, kind, reader.tool("load_model", path=path, **labels)["model_id"])
+                    if kind == "bcf":  # a loaded one is of another kind, with other names
+                        read = [[[q["cate"], q["lower"], q["upper"]] for q in p["predictions"]] for p in read]
+                        found = differences([[[q["estimate"], q["lower"], q["upper"]] for q in p["predictions"]] for p in expected[0]], read)
+                    else:
+                        found = differences(expected[0], read)
                     print("ok:" if not found else "FAIL:", f"{kind}: written by {writer.command.split()[0]}, read by {reader.command.split()[0]}", *found[:4])
                     failed.extend(found)
         refits = {
             "regression": [("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("variable_importance", dict(num_replicates=3)),
                            ("variable_selection", dict(num_permutations=20, num_replicates=2)), ("partial_dependence", dict(predictor="x1", conf_level=0.9)),
-                           ("partial_dependence", dict(predictor="f_TRUE")), ("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
+                           ("partial_dependence", dict(predictor="f_TRUE")), ("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {}),
+                           ("check_assumption_homoskedasticity", dict(num_permutations=19)), ("check_assumption_homoskedasticity", dict(tests=["bart", "white"], num_permutations=9, seed=4)),
+                           ("check_assumption_independence", dict(order=[r["w"] for r in rows], groups=[i // 6 for i in range(60)], coordinates=["x1", "x2"])),
+                           ("check_assumption_independence", dict(order="x2", groups="g", coordinates=[[r["x1"], r["w"]] for r in rows], max_lag=3, k_neighbors=4, seed=9))],
+            "censored": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "ordinal": [("convergence_diagnostics", {}), ("summarize_model", {})],
+            "heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "multiclass": [("variable_importance", {}), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("summarize_model", {})],
+            "multiclass, sequential": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
             "classification of texts": [("importance_test", dict(num_permutations=9)), ("partial_dependence", dict(predictor="x2")), ("convergence_diagnostics", {}),
                                         ("summarize_model", {})],
         }.get(kind, [("summarize_model", {})])
         for name, more in refits:
-            compare(f"{kind}: {name}", [server.tool(name, model_id=fit["model_id"], **more) for server, fit in zip(servers, fits)])
+            answers = [server.tool(name, model_id=fit["model_id"], **more) for server, fit in zip(servers, fits)]
+            if kind.startswith("linear part"):  # the order of the predictors, as above
+                answers = [{**d, "predictors": sorted(d["predictors"])} for d in answers]
+            if kind == "ordinal" and name == "convergence_diagnostics":
+                # R-hat depends on whether two draws are equally far from the median, which the last bits decide: the packages have the latent mean by way of
+                # probabilities, R directly, so that the ranks of such pairs can change places
+                answers = [{**d, "max_rhat": None, "diagnostics": [{**q, "rhat": None} for q in d["diagnostics"]]} for d in answers]
+            compare(f"{kind}: {name}", answers)
 compare("cross_validate regression", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10) for server in servers])
 for name in ("label", "b"):
     compare(f"cross_validate {name}", [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers])
