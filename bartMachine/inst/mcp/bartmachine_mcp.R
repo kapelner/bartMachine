@@ -294,7 +294,9 @@ BART_OPTIONS <- list(
   use_missing_data = list(type = "boolean", description = "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."),
   missing_indicators = list(type = "boolean", description = "Also add indicators of missingness as predictors (with use_missing_data).")
 )
-CAUSAL_OPTIONS <- BART_OPTIONS # with the default of bart_machine_causal()
+CAUSAL_OPTIONS <- BART_OPTIONS # with the defaults of bart_machine_causal(), and of bart_machine_bcf() for method = "bcf"
+CAUSAL_OPTIONS$num_trees$description <- "Default 50; for bcf 200, and 50 more for the effect."
+CAUSAL_OPTIONS$num_burn_in$description <- "Default 250; for bcf 500."
 CAUSAL_OPTIONS$sparse$description <- "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
 bart_args <- function(a) {
   # num_chains defaults to 1, as the schema says: bartMachine's own default is a chain per thread, which would make seeded results

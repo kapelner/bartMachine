@@ -234,11 +234,11 @@
    },
    "num_trees": {
     "type": "integer",
-    "description": "Default 50."
+    "description": "Default 50; for bcf 200, and 50 more for the effect."
    },
    "num_burn_in": {
     "type": "integer",
-    "description": "Default 250."
+    "description": "Default 250; for bcf 500."
    },
    "num_samples": {
     "type": "integer",
