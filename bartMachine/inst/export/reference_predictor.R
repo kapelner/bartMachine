@@ -254,6 +254,12 @@ bart_export_multiclass_posterior = function(exported, new_data, num_mc = 20000L)
 				apply(outer(u, g[-k], "-"), 1, function(r) prod(pnorm(r))), -Inf, Inf, rel.tol = 1e-10)$value, 0)
 			draws[i, s, forest_class] = p / sum(p)
 		}
+	} else if (method == "logit"){
+		# the sums are the log weights of the classes
+		highest = do.call(pmax, sums)
+		weights = lapply(sums, function(m) exp(m - highest))
+		total = Reduce(`+`, weights)
+		for (k in seq_along(sums)) draws[, , forest_class[k]] = weights[[k]] / total
 	} else {
 		# correlated utilities of the classes other than the reference (last_class), whose utility is 0
 		D = length(sums)

@@ -57,7 +57,7 @@ test_that("bartMachine models of every kind print, fitted, loaded and imported",
 	expect_prints_three_ways(print_fit(X = X_print, y = y_print, linear_covariates = "x1", random_intercepts = "g"),
 		"linear part and random intercepts")
 	y3 = factor(c("a", "b", "c")[1 + (X_print$x1 > 0.4) + (X_print$x2 > 0.6)], levels = c("a", "b", "c"))
-	for (method in c("sequential", "probit_independent", "probit")){
+	for (method in c("sequential", "probit_independent", "probit", "logit")){
 		expect_prints_three_ways(print_fit(X = X_print[, 1:2], y = y3, multiclass_method = method), paste("multiclass", method))
 	}
 })
@@ -98,6 +98,11 @@ test_that("the models built on the fits print, fitted and loaded", {
 	hurdle = do.call(bart_machine_hurdle, c(list(X = X_print, y = yh), print_args[-6]))
 	expect_prints(hurdle, "hurdle (fitted)")
 	expect_prints(loaded_from_file(hurdle), "hurdle (loaded)")
+	for (family in c("poisson", "negative_binomial")){
+		count = do.call(bart_machine_count, c(list(X = X_print, y = floor(yh), family = family), print_args[-6]))
+		expect_prints(count, paste("count,", family, "(fitted)"))
+		expect_prints(loaded_from_file(count), paste("count,", family, "(loaded)"))
+	}
 })
 
 test_that("models saved by bartMachine 2.2.0 and exported by 1.4.5 print", {

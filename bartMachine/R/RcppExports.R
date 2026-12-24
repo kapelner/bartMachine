@@ -213,6 +213,14 @@ bart_hurdle_predict_cpp <- function(zero_model, positive_model, log_transform, f
     .Call(`_bartMachine_bart_hurdle_predict_cpp`, zero_model, positive_model, log_transform, features, columns, n, coverage, seed, keep_draws, num_cores)
 }
 
+bart_count_fit_cpp <- function(columns, n, y, exposure, options, negative_binomial, prior_sd, dispersion_prior, num_cores) {
+    .Call(`_bartMachine_bart_count_fit_cpp`, columns, n, y, exposure, options, negative_binomial, prior_sd, dispersion_prior, num_cores)
+}
+
+bart_count_predict_cpp <- function(model, ln_base_rate, dispersion, features, columns, n, exposure, coverage, keep_draws, num_cores) {
+    .Call(`_bartMachine_bart_count_predict_cpp`, model, ln_base_rate, dispersion, features, columns, n, exposure, coverage, keep_draws, num_cores)
+}
+
 bart_reduce_cpp <- function(x, of_rows, mean, na_rm) {
     .Call(`_bartMachine_bart_reduce_cpp`, x, of_rows, mean, na_rm)
 }

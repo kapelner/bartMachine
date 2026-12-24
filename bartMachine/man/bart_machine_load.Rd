@@ -16,7 +16,7 @@ multiclass and ordinal models, nor for classification models with additions to t
 }
 \value{
 The model: an object of class ``bartMachine'' (also for multiclass models), ``bartMachineBCF'', ``bartMachineCausal'',
-``bartMachineSurvival'' (and ``bartMachineRecurrent'') or ``bartMachineHurdle''.
+``bartMachineSurvival'' (and ``bartMachineRecurrent''), ``bartMachineHurdle'' or ``bartMachineCount''.
 }
 \description{
 Reads a model file written by \code{\link{bart_machine_save}}, or by \code{bart_save()} in any other language of bartMachine, into a

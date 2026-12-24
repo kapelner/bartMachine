@@ -1,8 +1,8 @@
 ##the model file of the engine (src/bart_model_file.h, inst/model_file_format.md): the same bytes in R and in every language bound to the engine
 
 ##the kind codes of the file
-MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 11L, competing_risks = 12L, recurrent = 13L, hurdle = 14L,
-	multiclass_sequential = 20L, multiclass_probit_independent = 21L, multiclass_probit = 22L,
+MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 11L, competing_risks = 12L, recurrent = 13L, hurdle = 14L, count = 15L,
+	multiclass_sequential = 20L, multiclass_probit_independent = 21L, multiclass_probit = 22L, multiclass_logit = 23L,
 	linear_part = 30L, random_intercepts = 31L, ordinal = 32L, heteroskedastic = 33L, bcf = 34L, censored = 35L, log_response = 36L)
 
 #' Save a Model in the File Every Language Reads
@@ -13,8 +13,9 @@ MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 1
 #' For the same data, settings and seed every language writes the same bytes. It takes the models of \code{\link{bartMachine}}
 #' (regression, classification, ordinal and multiclass, also with additions to the sampler such as a linear part or heteroskedastic
 #' noise), of \code{\link{bart_machine_bcf}} and of the models built on the fits: \code{\link{bart_machine_causal}},
-#' \code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}}, \code{\link{bart_machine_recurrent}} and
-#' \code{\link{bart_machine_hurdle}}.
+#' \code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}}, \code{\link{bart_machine_recurrent}},
+#' \code{\link{bart_machine_hurdle}} and \code{\link{bart_machine_count}}. Count models and multiclass models of method \code{"logit"} can so far be
+#' read in R only; the other languages refuse their files.
 #'
 #' @details
 #' The file holds what prediction needs: the trees of the kept samples, the \eqn{\sigma^2} draws (regression), the columns of the
@@ -40,7 +41,7 @@ MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 1
 #' \code{\link{bart_machine_import}} keep writing and reading the \code{.rds} export of regression and classification models, for R alone.
 #'
 #' @param object	A model: of class ``bartMachine'' (multiclass models included), ``bartMachineBCF'', ``bartMachineCausal'',
-#'   ``bartMachineSurvival'' (also competing risks and recurrent events) or ``bartMachineHurdle''.
+#'   ``bartMachineSurvival'' (also competing risks and recurrent events), ``bartMachineHurdle'' or ``bartMachineCount''.
 #' @param file		The file to write.
 #'
 #' @return
@@ -88,7 +89,7 @@ bart_machine_save = function(object, file){
 #'
 #' @return
 #' The model: an object of class ``bartMachine'' (also for multiclass models), ``bartMachineBCF'', ``bartMachineCausal'',
-#' ``bartMachineSurvival'' (and ``bartMachineRecurrent'') or ``bartMachineHurdle''.
+#' ``bartMachineSurvival'' (and ``bartMachineRecurrent''), ``bartMachineHurdle'' or ``bartMachineCount''.
 #'
 #' @seealso
 #' \code{\link{bart_machine_save}}, \code{\link{bart_machine_import}}
@@ -120,7 +121,8 @@ bart_machine_load = function(file, y_levels = c("1", "0"), prob_rule_class = 0.5
 		causal = loaded_causal(model),
 		survival = , competing_risks = , recurrent = loaded_events(model, kind),
 		hurdle = loaded_hurdle(model),
-		multiclass_sequential = , multiclass_probit_independent = , multiclass_probit = loaded_multiclass(model),
+		count = loaded_count(model),
+		multiclass_sequential = , multiclass_probit_independent = , multiclass_probit = , multiclass_logit = loaded_multiclass(model),
 		linear_part = , random_intercepts = , ordinal = , heteroskedastic = , censored = , log_response = loaded_additions(model, prob_rule_class),
 		bcf = loaded_bcf(model))
 }
@@ -174,7 +176,7 @@ stored_model = function(object){
 	if (inherits(object, "bartMachineBCF")){
 		return(stored_bcf(object))
 	}
-	if (!inherits(object, c("bartMachineCausal", "bartMachineSurvival", "bartMachineHurdle"))){
+	if (!inherits(object, c("bartMachineCausal", "bartMachineSurvival", "bartMachineHurdle", "bartMachineCount"))){
 		stop("bart_machine_save() takes models of bartMachine() and of the models built on the fits (bart_machine_causal(), ...).", call. = FALSE)
 	}
 	common = list(use_missing_data = isTRUE(object$settings$use_missing_data), missing_indicators = isTRUE(object$settings$missing_indicators),
@@ -206,6 +208,12 @@ stored_model = function(object){
 		return(c(common, list(kind = MODEL_KINDS[[kind]], forests = forests,
 			numbers = c(list(times = object$times, conf_level = object$conf_level, num_subjects = counts$subjects, num_records = counts$records),
 				if (kind == "recurrent") list(num_events = counts$events) else list(num_censored = counts$censored, event_counts = counts$events)),
+			texts = list(features = object$features))))
+	}
+	if (inherits(object, "bartMachineCount")){
+		return(c(common, list(kind = MODEL_KINDS[["count"]], forests = list(intensity = stored_forest(object$model, object$features)),
+			numbers = list(ln_base_rate = object$ln_base_rate, dispersion = as.numeric(object$dispersion), prior_sd = object$prior_sd,
+				conf_level = object$conf_level, num_rows = object$num_rows, dispersion_prior = as.numeric(object$dispersion_prior)),
 			texts = list(features = object$features))))
 	}
 	c(common, list(kind = MODEL_KINDS[["hurdle"]],
@@ -318,7 +326,16 @@ loaded_hurdle = function(model){
 		num_rows = as.integer(n$num_rows), num_zeros = as.integer(n$num_zeros), loaded = TRUE), class = "bartMachineHurdle")
 }
 
-##private: a multiclass model as bart_model_save_cpp takes it (kinds 20-22 of model_file_format.md): a forest per binary model or
+loaded_count = function(model){
+	n = model$numbers
+	poisson = length(n$dispersion) == 0
+	structure(list(model = model$forests$intensity$fit, features = model$texts$features, family = if (poisson) "poisson" else "negative_binomial",
+		base_rate = bart_exp_cpp(n$ln_base_rate), ln_base_rate = n$ln_base_rate, prior_sd = n$prior_sd, dispersion = if (poisson) NULL else n$dispersion,
+		dispersion_prior = n$dispersion_prior, X = stored_X(model$columns), conf_level = n$conf_level, settings = loaded_settings(model),
+		num_rows = as.integer(n$num_rows), loaded = TRUE), class = "bartMachineCount")
+}
+
+##private: a multiclass model as bart_model_save_cpp takes it (kinds 20-23 of model_file_format.md): a forest per binary model or
 ##utility (forest_1, ...), the class of each, the class left to the end or the reference class, the class labels and the covariances
 stored_multiclass = function(object){
 	if (isTRUE(object$factor_orders > 0)){

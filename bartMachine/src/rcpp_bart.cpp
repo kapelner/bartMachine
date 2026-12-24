@@ -1317,6 +1317,50 @@ Rcpp::List bart_hurdle_predict_cpp(Rcpp::List zero_model, Rcpp::List positive_mo
   return out;
 }
 
+// Count regression (bart_log_linear.h). exposure: a number per row, or none; prior_sd: NaN for the default
+// [[Rcpp::export]]
+Rcpp::List bart_count_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector y, std::vector<double> exposure, Rcpp::List options, bool negative_binomial,
+                              double prior_sd, std::vector<double> dispersion_prior, int num_cores) {
+  if (y.size() != n || dispersion_prior.size() != 2) {
+    Rcpp::stop("y must have a value per row, and the prior of the dispersion two");
+  }
+  bart::CountOptions o = wrapper_options<bart::CountOptions>(
+      options, Rcpp::List::create(Rcpp::Named("s_sq_y") = "var", Rcpp::Named("impute") = true));  // no prior of sigma^2 here
+  o.negative_binomial = negative_binomial;
+  o.exposure = exposure;
+  o.prior_sd = prior_sd;
+  o.dispersion_a = dispersion_prior[0];
+  o.dispersion_b = dispersion_prior[1];
+  const bart::CountFit f = bart::fit_count(data_columns(columns, n), n, y.begin(), o, num_cores, stop_on_interrupt);
+  Rcpp::RObject trace = R_NilValue;
+  if (negative_binomial) {
+    trace = Rcpp::NumericMatrix(f.model.spec.num_iterations() + 1, f.model.spec.num_chains, f.dispersion_trace.begin());
+  }
+  return Rcpp::List::create(Rcpp::Named("features") = to_r(f.features), Rcpp::Named("model") = model_to_r(f.model),
+                            Rcpp::Named("ln_base_rate") = f.ln_base_rate, Rcpp::Named("prior_sd") = f.prior_sd,
+                            Rcpp::Named("dispersion") = f.dispersion, Rcpp::Named("dispersion_trace") = trace);
+}
+
+// dispersion: a number per posterior sample, or none for Poisson; exposure: a number per row, or none
+// [[Rcpp::export]]
+Rcpp::List bart_count_predict_cpp(Rcpp::List model, double ln_base_rate, std::vector<double> dispersion, Rcpp::CharacterVector features, Rcpp::List columns,
+                                  int n, std::vector<double> exposure, double coverage, bool keep_draws, int num_cores) {
+  const RModel m(model);
+  const int G = m.view.forest.num_samples;
+  if ((!dispersion.empty() && static_cast<int>(dispersion.size()) != G) || (!exposure.empty() && static_cast<int>(exposure.size()) != n)) {
+    Rcpp::stop("there must be a dispersion per posterior sample and an exposure per row");
+  }
+  const bart::CountPrediction p =
+      bart::count_at(m.view, ln_base_rate, dispersion.empty() ? nullptr : dispersion.data(), utf8(features), data_columns(columns, n), n,
+                     exposure.empty() ? nullptr : exposure.data(), coverage, keep_draws, num_cores);
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("mean") = summary_to_r(p.mean), Rcpp::Named("pi_lower") = p.pi_lower,
+                                      Rcpp::Named("pi_upper") = p.pi_upper, Rcpp::Named("prob_zero") = p.prob_zero);
+  if (keep_draws) {
+    out["mean_draws"] = matrix(p.mean_draws, n, G);
+  }
+  return out;
+}
+
 // Sums or means of the rows or columns of a matrix (a vector: one column) in plain double arithmetic, the same bits on every platform (bart_summaries.h)
 // [[Rcpp::export]]
 Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool mean, bool na_rm) {
@@ -1715,10 +1759,10 @@ Rcpp::List bart_model_load_cpp(Rcpp::RawVector bytes) {
 
 namespace {
 
-const char* const MULTICLASS_METHODS[] = {"sequential", "probit_independent", "probit"};
+const char* const MULTICLASS_METHODS[] = {"sequential", "probit_independent", "probit", "logit"};
 
 bart::MulticlassMethod multiclass_method(const std::string& name) {
-  for (int m = 0; m < 3; m++) {
+  for (int m = 0; m < 4; m++) {
     if (name == MULTICLASS_METHODS[m]) {
       return static_cast<bart::MulticlassMethod>(m);
     }

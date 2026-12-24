@@ -178,6 +178,7 @@
 #'   \code{"sequential"}: K - 1 binary probit models of P(class k | not one of the classes before k), in the order \code{class_order}.
 #'   \code{"probit_independent"}: multinomial probit with independent latent utilities (\eqn{\Sigma = I}), one forest per class.
 #'   \code{"probit"}: multinomial probit with K - 1 correlated utilities relative to \code{reference_class}, and their covariance matrix.
+#'   \code{"logit"}: multinomial logistic regression with log-linear BART (Murray 2021), one forest per class.
 #'   Ignored for other responses (an ordered factor gives an ordinal model; use \code{factor(y, ordered = FALSE)} for a multiclass model of it).
 #'   Default is \code{"probit_independent"}, which does not depend on the order of the levels.
 #' @param class_order For \code{multiclass_method = "sequential"}: the levels of \code{y} in the order in which the binary models

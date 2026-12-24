@@ -1,6 +1,6 @@
 ##Multiclass classification: a factor response with K > 2 levels.
 
-MULTICLASS_METHODS = c("sequential", "probit_independent", "probit")
+MULTICLASS_METHODS = c("sequential", "probit_independent", "probit", "logit")
 
 ##the number of fixed normal vectors with which the full-covariance probit simulates each class probability (see src/bart_multinomial.h)
 PROBIT_NUM_MC_DEFAULT = 500L
@@ -13,10 +13,10 @@ PROBIT_NUM_MC_DEFAULT = 500L
 #' a multiclass model is built. Its predictions are class probabilities: \code{predict(model, new_data)} returns an
 #' \eqn{n \times K}{n x K} matrix whose columns are named by the levels and whose rows sum to one, \code{type = "class"} the most probable
 #' level, and \code{\link{bart_machine_get_posterior}} also the posterior draws of the probabilities, an \eqn{n \times}{n x}
-#' \code{num_samples} \eqn{\times K}{x K} array. Both are in the same form for all three methods.
+#' \code{num_samples} \eqn{\times K}{x K} array. Both are in the same form for all methods.
 #'
 #' @details
-#' Three methods are offered (argument \code{multiclass_method}; the default is \code{"probit_independent"}, which treats all classes alike):
+#' Four methods are offered (argument \code{multiclass_method}; the default is \code{"probit_independent"}, which treats all classes alike):
 #' \describe{
 #'   \item{\code{"sequential"}}{K - 1 binary probit BART models, as in \code{BART::mbart}. With the classes in the order
 #'     \code{class_order} (by default that of \code{levels(y)}), model k is fit to the records of classes k, ..., K and gives
@@ -37,6 +37,16 @@ PROBIT_NUM_MC_DEFAULT = 500L
 #'     \code{model$probit_num_mc} (500) normal vectors, fixed for each posterior sample and different between samples, so the draws of the probabilities carry a simulation error
 #'     (standard deviation up to 0.022) that their posterior means average away. Meant for few classes: with many, \eqn{\Sigma}{Sigma} is large and
 #'     weakly identified, and the fit is slower. The posterior draws of \eqn{\Sigma}{Sigma} are in \code{model$fit$covariances}.}
+#'   \item{\code{"logit"}}{Multinomial logistic regression with log-linear BART (Murray 2021):
+#'     \eqn{P(y = k \mid x) = f_k(x) / \sum_l f_l(x)}{P(y = k | x) = f_k(x) / sum_l f_l(x)}, one sum of trees \eqn{\log f_k}{log f_k} per class. Every
+#'     class is treated alike, and the class probabilities need no integral. Only the ratios of the \eqn{f_k} are identified by the data; the prior
+#'     identifies the rest, so interpret the probabilities or the log odds \eqn{\log f_k - \log f_l}{log f_k - log f_l}, not one forest alone.
+#'     Each \eqn{\log f_k(x)}{log f_k(x)} has the prior mean 0 (equal class probabilities) and the standard deviation \eqn{7 / \sqrt{2}}{7 / sqrt(2)} divided by the
+#'     setting \code{k}, which at \code{k = 2} is Murray's default: the log odds of any two classes then have the standard deviation 3.5. One exponential
+#'     latent variable per record makes the forests independent of each other given it, and their leaf values, whose exponentials have a
+#'     gamma prior, are integrated out of every Metropolis-Hastings step. Murray's own leaf prior is the even mixture of this gamma
+#'     distribution and that of its reciprocal; see the details of \code{\link{bart_machine_count}} for the difference, which is small unless there are only
+#'     a few trees. \code{sample_k = TRUE}, \code{num_warm_start} and \code{dispersed_starts} are not available.}
 #' }
 #'
 #' Which method to use: see the vignette's section on multiclass classification, which summarises the package's comparison
@@ -71,6 +81,9 @@ PROBIT_NUM_MC_DEFAULT = 500L
 #' @references
 #' Kindo, B. P., Wang, H. and Pena, E. A. (2016). Multinomial probit Bayesian additive regression trees. Stat 5, 119--131.
 #' \doi{10.1002/sta4.110}
+#'
+#' Murray, J. S. (2021). Log-linear Bayesian additive regression trees for multinomial logistic and count regression models. Journal of the
+#' American Statistical Association 116, 756--769. \doi{10.1080/01621459.2020.1813587}
 #'
 #' McCulloch, R. E., Polson, N. G. and Rossi, P. E. (2000). A Bayesian analysis of the multinomial probit model with fully identified
 #' parameters. Journal of Econometrics 99, 173--193. \doi{10.1016/S0304-4076(00)00034-8}
@@ -123,6 +136,9 @@ build_bart_machine_multiclass = function(X, y, method, class_order, reference_cl
 	}
 	if (isTRUE(args$print_tree_illustrations)){
 		stop("print_tree_illustrations is not available for multiclass models.", call. = FALSE)
+	}
+	if (method == "logit"){
+		stop_log_linear_settings(args, "multiclass_method = \"logit\"")
 	}
 	class_order = if (method == "sequential") multiclass_class_order(y_levels, class_order) else NULL
 	reference_class = if (method == "probit") multiclass_reference_class(y_levels, reference_class) else NULL
@@ -472,8 +488,11 @@ build_bart_machine_cv_multiclass = function(X, y, dots, num_trees_cvs, k_cvs, nu
 	assert_choice(method, MULTICLASS_METHODS)
 	class_order = if (method == "sequential") multiclass_class_order(y_levels, mc$class_order) else NULL
 	reference_class = if (method == "probit") multiclass_reference_class(y_levels, mc$reference_class) else NULL
-	if (is.null(k_cvs)){
-		k_cvs = if (isTRUE(template$engine_settings$sample_k)) 2 else c(0.5, 1, 2) #with sample_k, k is only the start of the chains
+	if (method == "logit"){
+		stop_log_linear_settings(c(build_dots, list(dispersed_starts = dispersed_starts)), "multiclass_method = \"logit\"")
+	}
+	if (is.null(k_cvs)){ #logit: about the prior standard deviations that Murray (2021) cross-validates over
+		k_cvs = if (method == "logit") c(1, 2, 3.5) else if (isTRUE(template$engine_settings$sample_k)) 2 else c(0.5, 1, 2) #with sample_k, k is only the start of the chains
 	}
 	grid = expand.grid(num_trees = num_trees_cvs, k = k_cvs, alpha = alpha_cvs)
 	settings = lapply(seq_len(nrow(grid)), function(g){
