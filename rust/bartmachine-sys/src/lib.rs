@@ -176,6 +176,8 @@ pub struct bart_wrapper_options {
 pub const BART_LOSS_BRIER: i32 = 0;
 pub const BART_LOSS_LOG: i32 = 1;
 pub const BART_LOSS_MISCLASSIFICATION: i32 = 2;
+/// ordinal responses only, whose default it is in R
+pub const BART_LOSS_RPS: i32 = 3;
 
 /// for `bart_cv_options::search`
 pub const BART_SEARCH_GRID: i32 = 0;
@@ -602,6 +604,10 @@ extern "C" {
         num_plot: i32,
         out: *mut *mut bart_figure,
     ) -> bart_status;
+    pub fn bart_print_tree_illustrations(model: *const bart_model, directory: *const c_char, progress: bart_progress, user: *mut c_void) -> bart_status;
+    pub fn bart_tree_illustration(model: *const bart_model, sample: i32, buffer: *mut u8, size: *mut usize) -> bart_status;
+    pub fn bart_tree_layout_json(model: *const bart_model, sample: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_tree_illustrations_message(model: *const bart_model, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_shapiro_wilk(x: *const c_double, n: i32, w: *mut c_double, p_value: *mut c_double) -> bart_status;
 
     pub fn bart_results_free(results: *mut bart_results);
@@ -970,6 +976,18 @@ extern "C" {
         num_threads: i32,
         out: *mut *mut bart_results,
     ) -> bart_status;
+    pub fn bart_extended_convergence_diagnostics(
+        model: *const bart_extended,
+        training: *const bart_table,
+        num_rows: i32,
+        rows: *const i32,
+        rhat_threshold: c_double,
+        geweke_frac1: c_double,
+        geweke_frac2: c_double,
+        geweke_z_threshold: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
     pub fn bart_extended_linear_part(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_extended_cutpoints(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_extended_aft_survival(
@@ -1147,6 +1165,149 @@ extern "C" {
         out: *mut *mut bart_figure,
     ) -> bart_status;
     pub fn bart_plot_multiclass_permutation_test(
+        fit: c_double,
+        permuted_fits: *const c_double,
+        num_permutations: i32,
+        p_value: c_double,
+        title: *const c_char,
+        out: *mut *mut bart_figure,
+    ) -> bart_status;
+    pub fn bart_ordinal_k_fold_cv(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        grid: *const bart_grid,
+        fold: *const i32,
+        num_folds: i32,
+        loss: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_fit_ordinal_cv(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_extended,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_ordinal_cv_messages(
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        cv_options: *const bart_cv_options,
+        stats: *const bart_results,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_ordinal_permutation_test(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        columns: *const i32,
+        num_columns: i32,
+        num_permutations: i32,
+        stop_after: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        fit: *mut c_double,
+        permuted_fits: *mut c_double,
+        num_done: *mut i32,
+        p_value: *mut c_double,
+    ) -> bart_status;
+    pub fn bart_ordinal_feature_names_of(
+        data: *const bart_table,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        names: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_ordinal_replicate_inclusion(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        num_replicates: i32,
+        count_trees: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_ordinal_replicate_interactions(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        num_replicates: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_ordinal_select_variables(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        num_replicates: i32,
+        num_permutations: i32,
+        num_trees: i32,
+        alpha: c_double,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_ordinal_select_variables_cv(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        fold: *const i32,
+        num_folds: i32,
+        num_replicates: i32,
+        num_permutations: i32,
+        num_trees: i32,
+        alpha: c_double,
+        num_trees_final: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_ordinal_partial_dependence(
+        model: *const bart_extended,
+        data: *const bart_table,
+        feature: i32,
+        values: *const c_double,
+        num_values: i32,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_plot_ordinal_permutation_test(
         fit: c_double,
         permuted_fits: *const c_double,
         num_permutations: i32,

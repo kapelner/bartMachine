@@ -27,7 +27,7 @@ switch a.Kind
         a.num_plot = 50;
     case 'rmse_by_num_trees'
         a.tree_counts = result.TreeCounts; a.rmses = result.Rmses(:); a.in_sample = result.InSample;
-    case {'permutation_test', 'multiclass_permutation_test'}
+    case {'permutation_test', 'multiclass_permutation_test', 'ordinal_permutation_test'}
         a.fit = result.Fit; a.permuted_fits = result.PermutedFits; a.p_value = result.PValue;
         if ~isempty(call.Title), a.title = call.Title; end
     case 'variable_selection'

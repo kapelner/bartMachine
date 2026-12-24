@@ -41,7 +41,7 @@ p_high = predict(classifier, Xte)
 level = [v < 1 / 3 ? "low" : v < 2 / 3 ? "mid" : "high" for v in X.x1]       # three classes: a multiclass model
 multi = bart_machine(Xtr, level[train]; seed = 1, num_trees = 20)
 @assert all(isapprox.(sum(predict(multi, Xte); dims = 2), 1))
-println(investigate_var_importance(multi).mean)                                          # which features split; plot_var_importance draws it
+println(investigate_var_importance(multi).mean)                                          # which features split; plot_investigate_var_importance draws it
 averages = pd_plot(multi, Xtr, "x1", [0.2, 0.8]).averages                    # values x draws x classes; `figure` is R's plot
 ```
 

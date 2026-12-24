@@ -82,7 +82,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `rmse_by_num_trees` | RMSE by number of trees |
 | `bart_predict_for_test_data` | predictions of test data and their errors as R computes them, or the errors of given predictions (L1, L2, RMSE, pseudo R²; misclassification, Brier score, log loss) |
 | `plot_convergence_diagnostics`, `plot_y_vs_yhat` | how the sampler went; fitted against actual values |
-| `bartmachine_graph kind` | the other graphs of the R package: `sigsq`, and the results of the commands above, `importance`, `interactions`, `rmse`, `permtest`, `select` |
+| `bartmachine_graph kind` | the other graphs of the R package: `sigsqs`, and the results of the commands above, by the name of the command: `investigate_var_importance`, `interaction_investigator`, `rmse_by_num_trees`, `cov_importance_test`, `var_selection_by_permute` |
 | `get_sigsqs`, `get_var_counts_over_chain`, `get_linear_part`, `get_cutpoints` | the posterior draws of sigma^2, of the counts of splits or of trees, of the linear part and the random intercepts, and of the cutpoints, as a CSV file |
 | `bartmachine_draws` | the draws of the concentration of the sparse prior, or of average effects, as a CSV file |
 | `bart_machine_build_info` | whether the installation works, and how the engine was compiled |
@@ -96,6 +96,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `bart_machine_recurrent timevar eventvar covariates, id()` | recurrent events (R's `bart_machine_recurrent()`), an observation per event and one at the end of the follow-up; `predict`: `expected`, `credible`; `bartmachine_records` writes the intensities by subject and time |
 | `bart_machine_bcf depvar treatvar covariates` | Bayesian causal forests (R's `bart_machine_bcf()`): `e(estimates)`; `predict` as after `bart_machine_causal` |
 | `bart_machine depvar predictors, linear_covariates() random_intercepts() censored() y_upper() heteroskedastic ordinal` | a linear part, random intercepts, censored and ordinal responses, unequal variances; `predict` also has `sd` and, for an ordinal response, a probability per category |
+| `bart_machine_cv depvar predictors, ordinal` | an ordinal model tuned by the ranked probability score; `k_fold_cv`, `cov_importance_test`, `pd_plot`, the importance and the selection commands work after it |
 | `bartmachine_curves` | survival curves, cumulative incidences, median and restricted mean survival times, after `bart_machine_survival` and `bart_machine_competing_risks` |
 | `bart_machine_aft_survival, times()` | survival curves of a censored model (R's `bart_machine_aft_survival()`) |
 | `bart_machine_hazard_ratio, over(varname)` | the hazard ratio of two sets of observations after `bart_machine_survival` and `bart_machine_competing_risks` (R's `bart_machine_hazard_ratio()`) |
@@ -138,6 +139,8 @@ lets the plugin fill them. [plugin/host.hpp](plugin/host.hpp) describes the call
 - **Graphs** are translated from the engine's description of each figure (`bindings/plot/README.md`) into `twoway` commands, so they are Stata
   graphs that can be edited and exported.
 - **Statistics**: the package computes none itself.
+- **The trees drawn to files**: `print_tree_illustrations` of `bart_machine` and `bart_machine_cv` draws the trees of the new model to PNG files in the working
+  directory, one per posterior draw.
 - **Messages**: `verbose` shows what R's `verbose = TRUE` prints (`bart_machine`, `bart_machine_cv`) and R's warnings (`predict`: levels that the
   training data did not have; `var_selection_by_permute`, `var_selection_by_permute_cv`: too few permutations). It is off by default.
 - **Threads**: `threads(#)`, else the environment variable `BARTMACHINE_THREADS`, else all processors. Results do not depend on the number.

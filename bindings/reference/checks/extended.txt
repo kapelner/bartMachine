@@ -7,7 +7,7 @@ summary_mixed.num_chains 2
 summary_mixed.num_cores 2
 summary_mixed.thin 1
 summary_mixed.use_missing_data 0
-summary_mixed.rhat nan
+summary_mixed.rhat 1.2526578324177078
 summary_mixed.sig_sq_est 1.069806175715214
 summary_mixed.sigsq_mean 0.65024494297351165
 summary_mixed.L1_err 52.352843902809582
@@ -34,7 +34,7 @@ summary_mixed_class.num_cores 2
 summary_mixed_class.thin 1
 summary_mixed_class.use_missing_data 0
 summary_mixed_class.k 2.9263353139494495 2.0479109809456375 4.2308104644447964
-summary_mixed_class.rhat nan
+summary_mixed_class.rhat 1.7330284058646033
 summary_mixed_class.confusion_matrix 61 19 0.23799999999999999 0 0 nan 0 1 0.23799999999999999
 summary_mixed_class.misclassification_error 0.23799999999999999
 errors_mixed_class.held_out_n 80

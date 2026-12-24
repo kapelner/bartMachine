@@ -6,7 +6,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.07 
 avg sigsq estimate after burn-in: 0.65024 
-split R-hat for f(x): NA (not available with a linear part or random intercepts) 
+split R-hat for f(x), largest of 50 training rows: 1.253 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 52.35 
@@ -37,7 +37,7 @@ k sampled: posterior mean 2.93, 95% interval 2.05 to 4.23
 training data size: n = 80 and p = 2 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
-split R-hat for f(x): NA (not available with a linear part or random intercepts)
+split R-hat for f(x), largest of 50 training rows: 1.733 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
 confusion matrix:
 
@@ -96,7 +96,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.005 
 avg sigsq estimate after burn-in: 0.67722 
-split R-hat for f(x): NA (not available with a linear part or random intercepts) 
+split R-hat for f(x), largest of 50 training rows: 1.138 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
  L1 = 53.84 
@@ -124,7 +124,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 in-sample misclassification error (most probable level): 0.3875 
 
-held-out error: summary(model, new_data = , new_y = )
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == ordinal.loaded
 bartMachine v2.3.0 for ordinal
@@ -132,7 +132,7 @@ bartMachine v2.3.0 for ordinal
 training data size: n = unknown (loaded from a model file) and p = 4 
 built on 2 chains, 10 trees, 100 post. samples 
 
-held-out error: summary(model, new_data = , new_y = )
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == ordinal_cloglog.fit
 bartMachine v2.3.0 for ordinal
@@ -227,7 +227,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.263 
 avg sigsq estimate after burn-in: 35.05354 
-split R-hat for f(x): NA (not available with a linear part or random intercepts) 
+split R-hat for f(x), largest of 50 training rows: 1.215 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 63.96 

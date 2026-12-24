@@ -59,10 +59,13 @@ See Bleich et al. (2014) for a complete description of the procedures outlined a
 
 Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
 of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
-classification and ordinal models they are built one after another, each with one chain per core (see
+classification and ordinal models each has one chain per core (see
 \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}. They always have uniform split probabilities
 (\code{sparse = FALSE}), whatever the prior of \code{bart_machine}: the sparse prior piles the splits of every model, null ones included, onto a few
 variables, which raises the cutoffs until hardly anything is selected (before version 2.3.0 the models inherited it).
+
+An ordinal model may have \code{linear_covariates} and \code{random_intercepts}. The selection is then among the predictors of the trees only: the other parts
+are in every model built, and the null models' responses are permuted against them too.
 
 A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
 The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the

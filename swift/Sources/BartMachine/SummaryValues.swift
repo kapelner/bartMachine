@@ -56,7 +56,7 @@ public struct Glance: Sendable, Equatable {
     public let numSamples: Int
     /// The number of chains.
     public let numChains: Int
-    /// The largest split R-hat of f(x) at 50 training rows; `nil` for a loaded model, and with a linear part or random intercepts.
+    /// The largest split R-hat of f(x) at 50 training rows; `nil` for a loaded model.
     public let rhat: Double?
     /// Regression: the square root of the posterior mean of sigma^2.
     public let sigma: Double?

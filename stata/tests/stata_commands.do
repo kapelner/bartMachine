@@ -73,7 +73,7 @@ foreach kind in convergence yvsyhat pd {
     graph export "graph_`kind'.png", name(g_`kind') replace width(600)
     confirm file "graph_`kind'.png"
 }
-foreach kind in sigsq importance interactions rmse permtest select {
+foreach kind in sigsqs investigate_var_importance interaction_investigator rmse_by_num_trees cov_importance_test var_selection_by_permute {
     bartmachine_graph `kind', name(g_`kind')
     graph export "graph_`kind'.png", name(g_`kind') replace width(600)
     confirm file "graph_`kind'.png"

@@ -38,8 +38,11 @@ Without {opt num_replicates()}, gives for every pair of features the number of t
 With {opt num_replicates(#)}, fits so many models (at least 2) and gives the mean and the standard deviation of these counts, as R's interaction_investigator(). The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used.
 
 {pstd}
-{cmd:bartmachine_graph interactions} draws the last result with {opt num_replicates()}.
+{cmd:bartmachine_graph interaction_investigator} draws the last result with {opt num_replicates()}.
 
+
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features.
 
 {title:Examples}
 
@@ -48,7 +51,7 @@ Not run in Stata (see the note at the top).{p_end}
 
 {phang2}{cmd:. interaction_investigator}{p_end}
 {phang2}{cmd:. interaction_investigator, num_replicates(5) num_trees(20)}{p_end}
-{phang2}{cmd:. bartmachine_graph interactions, num_var_plot(10)}{p_end}
+{phang2}{cmd:. bartmachine_graph interaction_investigator, num_var_plot(10)}{p_end}
 
 
 {title:Stored results}

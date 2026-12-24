@@ -10,6 +10,15 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**Many ordinal models (2026-12-24).** `scripts/dev/run test-lang java` (a copy of the tree of branch `integration-230`, JDK 25, Maven 3.9.12): **ok**, 152 tests, 0 failures, and the program of `skills/bartmachine/references/recipes_java.md` ran to its end. `OrdinalTest.java` compares cross-validation, the grid and the
+three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
+additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==`. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
+models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
+
+**The trees drawn to files (2026-12-23).** `RunOptions.withPrintTreeIllustrations`, `scripts/dev/run test-lang java` (all tests passed): `PlotsTest` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 **The names round (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
 (branch `lang-parity`), `scripts/dev/run test-lang java`: `mvn test` with OpenJDK 25: all tests passed. New, in `ChecksTest` and beside the tests they extend: `bartPredictForTestData`
 (the errors of `summary()` in `bindings/reference/checks` to 1e-9, those of the multiclass reference), `bartMachineGetSdPosterior` (every draw of `heteroskedastic.txt`
@@ -155,6 +164,11 @@ stayed the same. `python3 docs/run_vignette.py --check` then passed (53 blocks, 
 - `--check` ran everything again after the last change of code (5 minutes 47 seconds, one thread): the outputs in the vignette are what the code prints, and the 33 blocks equal R's.
 - **Added for the vignette:** `Grid.concat` and `Matrix.of` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `mvn verify` with only `BartModelTest#concatenatedGrids+crossValidation` (`-Dtest`), which also built the Javadoc with doclint: passed. The whole test suite ran again later (above).
 
+
+## Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang java`: passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
 
 ## Not run
 

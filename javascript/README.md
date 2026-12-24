@@ -87,7 +87,7 @@ built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. sam
 
 sigsq est for y beforehand: 6.659 
 avg sigsq estimate after burn-in: 0.90149 
-split R-hat for sigsq: 1.261 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.410 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 87.85 
@@ -96,6 +96,8 @@ in-sample statistics:
  Pseudo-Rsq = 0.9873
 p-val for shapiro-wilk test of normality of residuals: 0.62819 
 p-val for zero-mean noise: 0.99282 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
@@ -237,6 +239,9 @@ largest R-hat: 1.338
 JavaScript has no graphics of its own, so the engine draws the plots of the R package itself. Every plot is a `Figure`: `pixels()` gives
 `{ data: Uint8ClampedArray, width, height }`, which a canvas takes as it is (`new ImageData(data, width, height)`), `png()` a PNG file, `save()`
 writes it (Node), and `description` says what is drawn, for a plotting library.
+
+The trees themselves are drawn by the option `printTreeIllustrations: true` of the functions that fit (Node), to PNG files in the working directory, one per
+posterior sample.
 
 ```js
 const figures = {
@@ -648,7 +653,8 @@ plots are offered for these models yet.
 `bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, and `heteroskedastic`; the parts can be
 combined. `bartMachineOrdinal` is `bartMachine()` with an ordered factor of three or more levels, which are given from the lowest to the highest. Both take the
 options of `bartMachine` and make an `ExtendedModel`. Its `predict` gives the mean with its credible interval and, for a regression, the interval of a new response and
-the standard deviation of the noise at each row (its draws: `bartMachineGetSdPosterior`); `trees()` is the model of its trees, for what is asked about trees; `summary()` is R's text.
+the standard deviation of the noise at each row (its draws: `bartMachineGetSdPosterior`); `trees()` is the model of its trees, for what is asked about trees; `bartMachineConvergenceDiagnostics(x)` checks
+the chains as R does, f(x) with the linear part and the intercepts; `summary()` is R's text.
 
 ```js
 const mixed = await bart.bartMachineExtended(w, outcome, { linearCovariates: "age", randomIntercepts: "site", ...fitSettings });
@@ -682,6 +688,11 @@ survival of row 1 at 0.2, 0.5, 1: 0.736 0.431 0.217
 `yUpper` instead of `censored` gives the upper ends of responses that are known to lie in an interval; `ordinalLink: "cloglog"` is the other link of `bartMachineOrdinal`, and
 `getCutpoints()` its cutpoints. A file does not hold the order of all columns of the training data, so a loaded model with a linear part or random
 intercepts takes new data with names only.
+
+What R does with many ordinal models needs the option `levels`, the labels from the lowest to the highest: `kFoldCv`, `bartMachineCV`, `covImportanceTest`,
+`investigateVarImportance`, `interactionInvestigator`, and (in `model`, the options of the models) `varSelectionByPermute` and `varSelectionByPermuteCv` take it, with
+`ordinalLink`, `linearCovariates` and `randomIntercepts`. They compare models by the ranked probability score (`lossFunction: "rps"`), which is aware of the order of
+the levels. `pdPlot(x, j, values)` of an ordinal model gives the partial dependence of every level's probability (`averages`: values x draws x levels) and of the latent mean (`latent`).
 
 ## Bayesian causal forests
 

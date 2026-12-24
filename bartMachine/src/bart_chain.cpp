@@ -159,6 +159,10 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
     ks_.assign(static_cast<std::size_t>(num_iterations_) + 1, s_.k);
   }
   mh_record_.assign((static_cast<std::size_t>(num_iterations_) + 1) * s_.num_trees, 0);
+  if (s_.log_variance_leaves || s_.log_rate_leaves) {
+    exps_.resize(n_);
+    ln_gammas_.assign(static_cast<std::size_t>(n_) + 1, NaN);
+  }
 }
 
 Chain::~Chain() = default;
@@ -451,6 +455,15 @@ void Chain::sample_tree(int m) {
     double* __restrict r = residuals_.data() + from;
     const std::uint16_t* leaf = out.leaf + from;
     kernels().next_residuals(num, r, {in.leaf ? in.leaf + from : nullptr, in.value, in.num_values}, {leaf, out.value, out.num_values});
+    if (s_.log_variance_leaves) {
+      kernels().exps(r, exps_.data() + from, num);
+    } else if (s_.log_rate_leaves) {
+      double* __restrict e = exps_.data() + from;
+      for (int i = 0; i < num; i++) {
+        e[i] = -r[i];
+      }
+      kernels().exps(e, e, num);
+    }
     if (!with_sums) {
       continue;
     }
@@ -1163,12 +1176,32 @@ void Chain::partition(Node* node) {
   daughters_lack_records_ = true;
   node->left->has_sum = node->right->has_sum = true;
   if (custom_) {
+    if (s_.log_variance_leaves || s_.log_rate_leaves) {
+      // both sums in registers: a record adds 0 to the one of the other side, which changes no bit
+      const auto if_set = [](double v, std::int64_t mask) { return double_of_bits(bits_of_double(v) & mask); };
+      const double* __restrict e = exps_.data();
+      double sum_left = 0, sum_right = 0;
+      int num_left = 0;
+      for_split_records(node, [&](int i, int goes_left) {
+        const std::int64_t left = -static_cast<std::int64_t>(goes_left);
+        sum_left += if_set(e[i], left);
+        sum_right += if_set(e[i], ~left);
+        num_left += goes_left;
+      });
+      node->left->n = num_left;
+      node->right->n = node->n - num_left;
+      node->left->sum = sum_left;
+      node->right->sum = sum_right;
+      node->left->weight = node->left->n;
+      node->right->weight = node->right->n;
+      return;
+    }
     double sum[2] = {0, 0}, weight[2] = {0, 0};
     int count[2] = {0, 0};
     for_split_records(node, [&](int i, int goes_left) {
       const int d = 1 - goes_left;
-      sum[d] += s_.log_variance_leaves ? portable_exp(residuals_[i]) : s_.log_rate_leaves ? portable_exp(-residuals_[i]) : weights_[i] * residuals_[i];
-      weight[d] += s_.log_variance_leaves || s_.log_rate_leaves ? 1.0 : weights_[i];
+      sum[d] += weights_[i] * residuals_[i];
+      weight[d] += weights_[i];
       count[d]++;
     });
     node->left->n = count[0];
@@ -1646,9 +1679,12 @@ void Chain::sample_split_probabilities() {
     ln_density[g] = ln_prior_of_theta_[g] + theta_at(g, static_cast<double>(num)) * mean_ln;
     largest = std::max(largest, ln_density[g]);
   }
-  total = 0;
   for (double& d : ln_density) {
-    d = portable_exp(d - largest);
+    d -= largest;
+  }
+  kernels().exps(ln_density.data(), ln_density.data(), THETA_GRID);
+  total = 0;
+  for (const double d : ln_density) {
     total += d;
   }
   double rest = rng_.uniform() * total;
@@ -2061,14 +2097,22 @@ void Chain::set_weights(const std::vector<double>& w) {
 // factors, b^a / Gamma(a) Gamma(a + weight / 2) / (b + sum / 2)^(a + weight / 2).
 // Rate leaves: T_i ~ Exp(lambda Lambda_i), Lambda_i = exp(the other trees), lambda ~ Gamma(a, b); with sum = sum T_i Lambda_i = sum exp(-r_i) and weight their
 // number, the marginal likelihood is, but for factors the same for every tree, b^a / Gamma(a) Gamma(a + weight) / (b + sum)^(a + weight).
-double Chain::ln_leaf(double weight, double sum) const {
+double Chain::ln_gamma_of_leaf(double weight) {
+  double& known = ln_gammas_[static_cast<std::size_t>(weight)];
+  if (std::isnan(known)) {
+    known = log_gamma(s_.variance_leaf_shape + (s_.log_rate_leaves ? weight : 0.5 * weight));
+  }
+  return known;
+}
+
+double Chain::ln_leaf(double weight, double sum) {
   if (s_.log_rate_leaves) {
     const double a = s_.variance_leaf_shape + weight;
-    return ln_variance_leaf_prior_ + log_gamma(a) - a * portable_log(s_.variance_leaf_rate + sum);
+    return ln_variance_leaf_prior_ + ln_gamma_of_leaf(weight) - a * portable_log(s_.variance_leaf_rate + sum);
   }
   if (s_.log_variance_leaves) {
     const double a = s_.variance_leaf_shape + 0.5 * weight;
-    return ln_variance_leaf_prior_ + log_gamma(a) - a * portable_log(s_.variance_leaf_rate + 0.5 * sum);
+    return ln_variance_leaf_prior_ + ln_gamma_of_leaf(weight) - a * portable_log(s_.variance_leaf_rate + 0.5 * sum);
   }
   const double v = sigsq_ + weight * sigsq_mu_;
   return 0.5 * portable_log(sigsq_ / v) + sigsq_mu_ / (2 * sigsq_) * (sum * sum / v);
@@ -2094,14 +2138,10 @@ void Chain::sample_custom_leaf(Tree& tree, Node* node) {
 
 void Chain::custom_sums(Node* node) {
   double sum = 0, weight = 0;
-  if (s_.log_variance_leaves) {
+  if (s_.log_variance_leaves || s_.log_rate_leaves) {
+    const double* __restrict e = exps_.data();
     for (int i : node->records()) {
-      sum += portable_exp(residuals_[i]);
-    }
-    weight = node->n;
-  } else if (s_.log_rate_leaves) {
-    for (int i : node->records()) {
-      sum += portable_exp(-residuals_[i]);
+      sum += e[i];
     }
     weight = node->n;
   } else {

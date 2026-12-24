@@ -294,6 +294,23 @@ TEST_CASE("the entry points after the fit: posterior, intervals, linear part, cu
     CHECK(std::fabs(pi[0] - (1 - 1.959963985 * 2)) < 1e-7);
     CHECK(std::fabs(pi[1] - (1 + 1.959963985 * 2)) < 1e-7);
   }
+  SECTION("mixture intervals of very different normals are where the distribution function says") {
+    std::vector<double> means, variances;
+    for (int g = 0; g < 200; g++) {
+      means.push_back(g % 10 == 0 ? 50.0 + g : 0.01 * g);
+      variances.push_back(g % 3 == 0 ? 1e-4 : g % 3 == 1 ? 1.0 : 400.0);
+    }
+    for (double conf : {0.5, 0.95, 0.999}) {
+      const std::vector<double> pi = bart::mixture_intervals(means, variances, 1, 200, conf, 1);
+      for (int e = 0; e < 2; e++) {
+        double cdf = 0;
+        for (int g = 0; g < 200; g++) {
+          cdf += bart::normal_cdf_unclamped((pi[e] - means[g]) / std::sqrt(variances[g])) / 200;
+        }
+        CHECK(std::fabs(cdf - (e == 0 ? 1 - conf : 1 + conf) / 2) < 1e-9);
+      }
+    }
+  }
   SECTION("ordinal with the cloglog link") {
     bart::Augmentation a;
     a.num_levels = 4;

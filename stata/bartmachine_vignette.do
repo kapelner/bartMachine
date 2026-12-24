@@ -48,7 +48,7 @@ display "L1_err = " %9.5f r(L1_err) "   L2_err = " %9.6f r(L2_err) "   rmse = " 
 
 * ==> 722 The out-of-sample RMSE by the number of trees, with the defaults of the Python package (up to 200 trees, 4 replicates)
 rmse_by_num_trees, nolog
-bartmachine_graph rmse
+bartmachine_graph rmse_by_num_trees
 
 * ==> 769 R's bartMachineCV: the grid of k, the pairs of nu and q, and the numbers of trees; then the winner is fitted
 k_fold_cv, k_cvs(2 3 5) nu_q_cvs(3 0.9 3 0.99 10 0.75) num_trees_cvs(50 200) num_chains(1) nolog
@@ -171,7 +171,7 @@ drop if nmiss > 0
 drop nmiss
 bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
 investigate_var_importance, num_replicates(20) num_trees(20) nolog
-bartmachine_graph importance
+bartmachine_graph investigate_var_importance
 
 * ==> 1630 Counting the trees that use a predictor instead of its splits
 investigate_var_importance, num_replicates(5) num_trees(20) type(trees) nolog
@@ -179,13 +179,13 @@ matrix list r(importance), format(%5.3f)
 
 * ==> 1740 Permutation tests of covariates, with the settings of the cross-validated model
 cov_importance_test width, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test body_style, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test width curb_weight city_mpg length horsepower body_style engine_size highway_mpg peak_rpm wheel_base, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 
 * ==> 1873 Partial dependence at the 5%, 10%, 20%, ..., 90% and 95% quantiles, and the prices at the ends
 pd_plot horsepower
@@ -218,7 +218,7 @@ restore
 
 * ==> 2037 Variable selection: the models of permuted responses have one chain, as R's
 var_selection_by_permute, num_chains(1) nolog
-bartmachine_graph select
+bartmachine_graph var_selection_by_permute
 
 * ==> 2193 An informed prior: the Friedman function with 5 useful and 95 useless predictors (drawn by R with set.seed(11))
 import delimited using "`data'/friedman_informed_train.csv", clear
@@ -253,7 +253,7 @@ import delimited using "`data'/friedman_interactions_train.csv", clear
 bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(fr10) nolog
 estimates store fr10
 interaction_investigator, num_replicates(25) num_trees(20) nolog
-bartmachine_graph interactions, num_var_plot(10)
+bartmachine_graph interaction_investigator, num_var_plot(10)
 
 * ==> 2342 Interaction constraints: only x1 and x2 may interact
 bart_machine y x1-x10, interaction_constraints(x1 x2, x3, x4, x5) seed(1) num_chains(4) threads(`threads') name(constrained) nolog
@@ -373,7 +373,7 @@ list pr c in 1/2
 
 * ==> 3166 The permutation test of age: the statistic is now the share misclassified
 cov_importance_test age, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 
 * ==> 3188 Partial dependence on glucose, on the probit scale of No
 pd_plot glu

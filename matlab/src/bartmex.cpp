@@ -8,6 +8,7 @@
 // Data: a cell with a cell per column: {name, numbers} or {name, cellstr of values ('' is missing), cellstr of further levels}. Models are kept here and known
 // to MATLAB by a number.
 #include "bart_extended_models.hpp"
+#include "bart_ordinal_call.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
@@ -546,6 +547,32 @@ bart::ExtendedFitOptions extended_options_of(const bart::FitOptions& base, const
   return o;
 }
 
+// The arguments of a function with many ordinal models, from a struct with the names of bart_ordinal_call.hpp
+struct ReadStruct {
+  const mxArray* given;
+  bool has(const char* name) const { return field(given, name) != nullptr; }
+  double number(const char* name) const { return scalar_of(field(given, name)); }
+  std::vector<int> ints(const char* name) const { return integers_of(field(given, name), name); }
+  std::vector<double> doubles(const char* name) const { return numbers_of(field(given, name)); }
+};
+
+// An ordinal response with its data and options: (data, the levels from 0, options, extended options)
+struct OrdinalProblem {
+  Data data;
+  std::vector<std::int32_t> level;
+  Call call;
+  bart::ExtendedFitOptions options;
+  OrdinalProblem(const mxArray* columns, const mxArray* levels, const mxArray* given, const mxArray* extended)
+      : data(columns), call(call_of(given)), options(extended_options_of(call.options, extended, data.table.num_rows)) {
+    for (const int v : integers_of(levels, "the levels")) {
+      level.push_back(v);
+    }
+    if (level.size() != static_cast<std::size_t>(data.table.num_rows)) {
+      throw std::invalid_argument("the data have " + std::to_string(data.table.num_rows) + " rows and the response " + std::to_string(level.size()) + " values");
+    }
+  }
+};
+
 bart::BcfFitOptions bcf_options_of(const bart::FitOptions& base, const mxArray* given) {
   require(given != nullptr && mxIsStruct(given), "the options of the model must be a struct");
   bart::BcfFitOptions o;
@@ -684,6 +711,8 @@ bart::plot::Figure figure_of(const std::string& kind, const mxArray* given) {
     test.permuted_fits = a.numbers("permuted_fits");
     test.p_value = a.real("p_value");
     return plot::multiclass_permutation_test(test, a.text("title"));
+  } else if (kind == "ordinal_permutation_test") {
+    return plot::ordinal_permutation_test({a.real("fit"), a.numbers("permuted_fits"), a.real("p_value")}, a.text("title"));
   } else if (kind == "variable_selection") {
     bart::SelectedVariables s;
     s.features = a.texts("features");
@@ -1261,6 +1290,13 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         mxSetField(out[0], 0, names[2 + rule], matrix(chosen, 1, chosen.size()));
       }
     });
+  } else if (command == "tree_illustration") {  // (model, sample from 1): the picture of its trees as the bytes of a PNG file
+    arguments(2);
+    const std::vector<std::uint8_t> b = bart::plot::tree_illustration(model_of(in[1]), integer_of(in[2], "Sample") - 1);
+    out[0] = bytes(b.data(), b.size());
+  } else if (command == "tree_illustrations_message") {  // (model): what R prints before it draws them all
+    arguments(1);
+    out[0] = text(bart::plot::tree_illustrations_message(model_of(in[1])));
   } else if (command == "tree_shapes") {  // [depths, numbers of nodes], each num_samples x num_trees
     arguments(1);
     const bart::BartModel& m = model_of(in[1]);
@@ -1609,6 +1645,39 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[0] = keep_extended(command == "xfit" ? bart::ExtendedModel::fit(data.table, y.data(), o, c.num_threads, report)
                                                : bart::ExtendedModel::fit_ordinal(data.table, level.data(), o, c.num_threads, report));
     });
+  } else if (command == "xordinal") {  // (data, the levels from 0, options, extended options, name, struct): the results and the features, see bart_ordinal_call.hpp
+    arguments(6);
+    const OrdinalProblem p(in[1], in[2], in[3], in[4]);
+    require(mxIsStruct(in[6]), "the arguments must be a struct");
+    const OrdinalCall call(text_of(in[5]), ReadStruct{in[6]});
+    watched(p.call.progress, [&](const bart::ShareDone& report) { out[0] = results_of(call.run(p.data.table, p.level.data(), p.options, p.call.num_threads, report)); });
+    if (nlhs > 1) {
+      out[1] = texts(bart::ordinal_features_of(p.data.table, p.options));
+    }
+  } else if (command == "xfit_ordinal_cv") {  // (data, the levels from 0, options, extended options, options of the cross-validation): the model and the results
+    arguments(5);
+    const OrdinalProblem p(in[1], in[2], in[3], in[4]);
+    const bart::CvOptions cv = cv_options_of(in[5]);
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      bart::OrdinalCvModel m = bart::fit_ordinal_cv(p.data.table, p.level.data(), p.options, cv, p.call.num_threads, report);
+      out[0] = keep_extended(std::move(m.model));
+      if (nlhs > 1) {
+        out[1] = results_of(m.stats);
+      }
+    });
+  } else if (command == "xcv_messages") {  // (options, extended options, options of the cross-validation, [] or its results)
+    arguments(4);
+    const bart::ExtendedFitOptions o = extended_options_of(call_of(in[1]).options, in[2], 0);
+    const bool none = mxIsEmpty(in[4]);
+    const bart::Results r = none ? bart::Results() : results_from(in[4]);
+    out[0] = text(bart::ordinal_cv_message(o, cv_options_of(in[3]), none ? nullptr : &r));
+  } else if (command == "xpartial") {  // (model, data, feature from 1, values, threads)
+    arguments(5);
+    const bart::ExtendedModel m = found_in(extended_models(), in[1]);
+    const Data data(in[2]);
+    const int feature = integer_of(in[3], "the feature") - 1, threads = integer_of(in[5], "NumThreads");
+    const std::vector<double> values = numbers_of(in[4]);
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.partial_dependence(data.table, feature, values, threads)); });
   } else if (command == "xdeserialize" || command == "bdeserialize") {
     arguments(1);
     require(mxIsUint8(in[1]), "the bytes of a model must be uint8");
@@ -1663,6 +1732,13 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     watched(nullptr, [&](const bart::ShareDone&) {
       out[0] = results_of(m.aft_survival(data.table, times, log_scale, horizon, conf_level, keep_draws, threads));
     });
+  } else if (command == "xconvergence_diagnostics") {  // as convergence_diagnostics, with f(x) of the whole model; convergence_text prints them
+    arguments(9);
+    const bart::ExtendedModel m = found_in(extended_models(), in[1]);
+    const std::optional<Data> training = optional_data(in[2]);
+    const bart::ConvergenceOptions o = convergence_options_of(in);
+    const int threads = integer_of(in[9], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.convergence_diagnostics(training ? &training->table : nullptr, o, threads)); });
   } else if (command == "xlinear_part") {
     arguments(1);
     out[0] = results_of(found_in(extended_models(), in[1]).linear_part());

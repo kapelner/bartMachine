@@ -229,9 +229,9 @@ The BEAM has no screen to plot on, so the plots of the R package come as picture
 ok = file:write_file("fit.png", Png).
 ```
 
-There are `plot_residuals_qq/1`, `plot_residuals/3`, `plot_y_vs_yhat/3`, `plot_convergence_diagnostics/1` (four figures of the sampler),
-`plot_sigsq_histogram/2`, `plot_var_importance/2`, `plot_interactions/2`,
-`plot_rmse_by_num_trees/1`, `plot_permutation_test/2` and `plot_variable_selection/2`. In Livebook, `Kino.Image.new(png, :png)` shows a figure.
+There are `plot_check_assumption_error_normality/1`, `plot_check_assumption_homoskedasticity/3`, `plot_y_vs_yhat/3`, `plot_convergence_diagnostics/1` (four figures of the sampler),
+`plot_sigsqs_histogram/2`, `plot_investigate_var_importance/2`, `plot_interaction_investigator/2`,
+`plot_rmse_by_num_trees/1`, `plot_cov_importance_test/2` and `plot_var_selection_by_permute/2`. In Livebook, `Kino.Image.new(png, :png)` shows a figure.
 
 ## Saving, and sharing with other languages
 

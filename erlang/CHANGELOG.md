@@ -14,11 +14,17 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
-- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
-  (missing) for a model from a file and with a linear part or random intercepts. `summary/2` and `summary_values/2` with the options `new_data` and `new_y`: also the errors at test data (RMSE and
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary/2` and `summary_values/2` with the options `new_data` and `new_y`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- `print_tree_illustrations => true` of `bart_machine/3`, `bart_machine_extended/3`, `bart_machine_ordinal/4` and `bart_machine_cv/3`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - The option `response_transform` (R's): with `log`, `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_cv/3` fit the logarithm of a response above 0 and predict on the
   scale of the response, and the errors of `k_fold_cv/3` are on that scale. `extended_info/1` has `log_response`, and the kind is `log_response`.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the option `levels` of `k_fold_cv/3`, `bart_machine_cv/3`,
+  `cov_importance_test/3`, `investigate_var_importance/3`, `interaction_investigator/3`, `var_selection_by_permute/3` and `var_selection_by_permute_cv/3`; `pd_plot/4,5` of a model
+  of `bart_machine_ordinal/4`; `plot_cov_importance_test/2` with `ordinal => true`. The `loss_function` is `rps`, the ranked probability score, unless another is given.
 - Multiclass models: `pd_plot/4,5` (R's `pd_plot()`), `investigate_var_importance/1,2` (`investigate_var_importance()`) and `cov_importance_test/3`
   (`cov_importance_test()`, for a response of more than two classes), with their plots. `check_assumption_error_normality/1` also of a regression of `bart_machine_extended/3`.
 - R's checks of the assumptions about the noise: `check_assumption_homoskedasticity/2,3`, `check_assumption_independence/2` and
@@ -80,6 +86,8 @@ Added since the first draft:
 - `get_var_counts_over_chain/2` and `get_var_props_over_chain/2` with `type => trees`; `split_probabilities/1` and `split_concentrations/1` of the sparse prior;
   `get_projection_weights/4` with `regression_kludge`. Changed: `get_var_props_over_chain/1` of a model without any split gives `nan`, as in R, not 0.
 - `bart_machine_convergence_diagnostics/2,3` also of a multiclass model, with the class of every quantity and R's text.
+- `bart_machine_convergence_diagnostics/2,3` also of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, as R's: f(x) is that of the whole model, with the linear part and
+  the random intercepts, not of its `extended_trees/1` alone.
 - `bart_machine_extended/3` and `bart_machine_ordinal/4`:
   the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
   `heteroskedastic`, or an ordered factor (probit or cumulative cloglog): `extended_info/1`, `predict/3`, `predict_class/3`,

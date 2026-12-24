@@ -511,3 +511,47 @@ TEST_CASE("wrapper options: missing covariate values in the fits, the propensity
     REQUIRE(std::isfinite(v));
   }
 }
+
+TEST_CASE("the summaries of draws have the same bits for any number of threads") {
+  bart::Rng rng(11);
+  const int n = 53, G = 300, K = 7;
+  const auto normals = [&](std::size_t size) {
+    std::vector<double> v(size);
+    for (double& x : v) {
+      x = rng.gaussian();
+    }
+    return v;
+  };
+  const std::vector<double> a = normals(static_cast<std::size_t>(n) * G), b = normals(static_cast<std::size_t>(n) * G);
+  std::vector<double> variances = b, q_1(static_cast<std::size_t>(n) * K * G), q_2(q_1.size());
+  for (double& v : variances) {
+    v = 0.1 + v * v;
+  }
+  for (std::size_t i = 0; i < q_1.size(); i++) {
+    q_1[i] = 0.4 * rng.uniform();
+    q_2[i] = 0.4 * rng.uniform();
+  }
+  const std::vector<double> times{1, 2, 3, 4, 5, 6, 7};
+  std::vector<int> offsets{0};
+  for (int i = 0; i < 10; i++) {
+    offsets.push_back(i == 9 ? n : 5 * (i + 1));
+  }
+  const auto all = [&](int threads) {
+    std::vector<std::vector<double>> out;
+    const bart::DrawSummary s = bart::summarize_rows(a, n, G, 0.9, threads);
+    out.insert(out.end(), {s.mean, s.sd, s.lower, s.upper});
+    const bart::CausalEffects e = bart::effects_from_draws(a, b, n, G, 0.9, threads);
+    out.insert(out.end(), {e.cate.mean, e.cate.sd, e.cate.lower, e.cate.upper, e.mu_0, e.sd_1});
+    for (const bart::EventCurves& c : {bart::event_curves({q_1.data(), q_2.data()}, n, K, G, times.data(), 6.5, 0.9, threads),
+                                       bart::event_curves({q_1.data()}, n, K, G, times.data(), 6.5, 0.9, threads), bart::aft_curves(a, variances, n, G, times, true, 6.5, 0.9, threads)}) {
+      out.insert(out.end(), {c.survival_mean, c.survival_lower, c.survival_upper, c.rmst, c.median, c.median_estimate, c.average_survival, c.average_rmst});
+      out.insert(out.end(), {c.average_incidence, c.average_hazard});
+    }
+    const bart::RunningSums r = bart::running_sums(a.data(), n, G, offsets.data(), 10, 0.9, threads);
+    out.insert(out.end(), {r.mean, r.lower, r.upper, r.total});
+    return out;
+  };
+  const auto one = all(1);
+  CHECK(all(3) == one);
+  CHECK(all(8) == one);
+}

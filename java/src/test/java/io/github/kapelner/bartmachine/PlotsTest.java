@@ -80,9 +80,9 @@ class PlotsTest {
         double[] fitted = model.predict(regression.data);
         double[] residuals = fitted.clone();
         Arrays.setAll(residuals, i -> y[i] - fitted[i]);
-        check(Plots.residualsQq(residuals), "p-val");
-        check(Plots.residualsVs(fitted, residuals, true), "Fitted Values");
-        check(Plots.residualsVs(y, new double[60], false), "\"layers\"");
+        check(Plots.checkAssumptionErrorNormality(residuals), "p-val");
+        check(Plots.checkAssumptionHomoskedasticity(fitted, residuals, true), "Fitted Values");
+        check(Plots.checkAssumptionHomoskedasticity(y, new double[60], false), "\"layers\"");
         ConvergencePlots plots = Plots.plotConvergenceDiagnostics(model);
         check(plots.sigsqs(), "points");
         for (Figure figure : List.of(plots.mhAcceptance(), plots.numNodes(), plots.treeDepths())) {
@@ -98,8 +98,8 @@ class PlotsTest {
         for (Plots.IntervalKind kind : Plots.IntervalKind.values()) {
             check(Plots.plotYVsYhat(model, regression.data, y, kind, 0.9), "\"layers\"");
         }
-        check(Plots.sigsqHistogram(model, 0.95, false), "bars");
-        check(Plots.sigsqHistogram(model, 0.95, true), "bars");
+        check(Plots.sigsqsHistogram(model, 0.95, false), "bars");
+        check(Plots.sigsqsHistogram(model, 0.95, true), "bars");
         check(model.pdPlot(regression.data, "x1", new double[] {0.1, 0.3, 0.5, 0.7, 0.9}).figure(), "x1");
         check(classifier.pdPlot(classification.data, "x2", new double[] {0.2, 0.8}, 0.9, true, 1).figure(), "x2");
         assertNull(model.pdPlot(regression.data, "x1", new double[] {0.1}, 0.95, false, 1).figure());
@@ -115,14 +115,14 @@ class PlotsTest {
         assertEquals(importance.inclusion().get(0, 0) / 3 + importance.inclusion().get(1, 0) / 3 + importance.inclusion().get(2, 0) / 3,
                 importance.mean()[0], 1e-15);
         assertTrue(importance.sd()[0] > 0);
-        check(Plots.variableImportance(importance, 0), "x1");
-        check(Plots.variableImportance(Bart.investigateVarImportance(regression.data, regression.response, small, 1, CountType.TREES, RUN), 3), "x1");
+        check(Plots.investigateVarImportance(importance, 0), "x1");
+        check(Plots.investigateVarImportance(Bart.investigateVarImportance(regression.data, regression.response, small, 1, CountType.TREES, RUN), 3), "x1");
 
         Interactions interactions = Bart.interactionInvestigator(regression.data, regression.response, small, 3, 10, RUN);
         assertEquals(5, interactions.mean().rows());
         assertTrue(interactions.mean().get(0, 1) > 0 && Double.isNaN(interactions.mean().get(1, 0)));
-        check(Plots.interactions(interactions, 6), "x1 x x2");
-        check(Plots.interactions(interactions, 0), "x1 x x2");
+        check(Plots.interactionInvestigator(interactions, 6), "x1 x x2");
+        check(Plots.interactionInvestigator(interactions, 0), "x1 x x2");
 
         int[] treeCounts = {2, 10, 20};
         Matrix errors = Bart.rmseByNumTrees(regression.data, regression.response, small, treeCounts, 2, false, 0.2, RUN);
@@ -144,7 +144,7 @@ class PlotsTest {
                 .toArray(), Bart.rmseByNumTrees(regression.data, regression.response, small, RUN).toArray());
 
         PermutationTest test = Bart.covImportanceTest(regression.data, regression.response, small, List.of("x1"), 9, RUN);
-        check(Plots.permutationTest(test, false, 60, "a test of x1"), "a test of x1");
+        check(Plots.covImportanceTest(test, false, 60, "a test of x1"), "a test of x1");
 
         VariableSelection selection = Bart.varSelectionByPermute(regression.data, regression.response, small, new SelectionOptions(2, 19, 10, 0.05), RUN);
         assertEquals(5, selection.localCutoffs().length);
@@ -154,10 +154,10 @@ class PlotsTest {
             assertEquals(selection.globalSe().contains(feature), selection.inclusion()[j] > selection.globalSeCutoffs()[j]);
             assertEquals(selection.globalMax().contains(feature), selection.inclusion()[j] > selection.globalMaxCutoff());
         }
-        try (Figure figure = Plots.variableSelection(selection, 0)) {
+        try (Figure figure = Plots.varSelectionByPermute(selection, 0)) {
             assertEquals(2, figure.json().split("\"layers\"", -1).length - 1, "a panel for the local and one for the global rules");
         }
-        check(Plots.variableSelection(selection, 3), "x2");
+        check(Plots.varSelectionByPermute(selection, 3), "x2");
     }
 
     @Test
@@ -199,7 +199,7 @@ class PlotsTest {
             assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(loaded, "mh_acceptance"));
             assertThrows(IllegalArgumentException.class, () -> Plots.plotConvergenceDiagnostics(loaded));
             check(Plots.plotConvergenceDiagnostics(loaded, "num_nodes", "tree_depths").treeDepths(), "\"layers\"");
-            check(Plots.sigsqHistogram(loaded, 0.95, false), "bars");
+            check(Plots.sigsqsHistogram(loaded, 0.95, false), "bars");
         }
     }
 
@@ -230,8 +230,91 @@ class PlotsTest {
         figure.close();
         assertThrows(IllegalStateException.class, () -> figure.png(10, 10, 1));
         assertThrows(IllegalStateException.class, figure::json);
-        assertThrows(IllegalArgumentException.class, () -> Plots.residualsVs(new double[3], new double[2], true));
-        assertThrows(IllegalArgumentException.class, () -> Plots.residualsQq(new double[0]));
+        assertThrows(IllegalArgumentException.class, () -> Plots.checkAssumptionHomoskedasticity(new double[3], new double[2], true));
+        assertThrows(IllegalArgumentException.class, () -> Plots.checkAssumptionErrorNormality(new double[0]));
+    }
+
+    /** The pictures of trees in the working directory, sorted. */
+    private static List<Path> illustrations() throws IOException {
+        try (var files = Files.list(Path.of(""))) {
+            return files.filter(f -> f.getFileName().toString().startsWith("BART_sample_")).sorted().toList();
+        }
+    }
+
+    /** Deletes the pictures and says how many there were. */
+    private static int cleared() throws IOException {
+        List<Path> found = illustrations();
+        for (Path file : found) {
+            Files.delete(file);
+        }
+        return found.size();
+    }
+
+    @Test
+    void treesAreDrawnToFiles() throws IOException {
+        cleared();
+        BartOptions options = BartOptions.builder().numTrees(3).numBurnIn(50).numSamples(4).numChains(1).seed(5).build();
+        List<int[]> sizes = Files.readAllLines(Reference.DIRECTORY.resolve("illustrations").resolve("layouts.txt")).stream()
+                .filter(line -> line.startsWith("size\tsmall\t")).map(line -> line.split("\t")).map(f -> new int[] {Integer.parseInt(f[3]), Integer.parseInt(f[4])}).toList();
+        assertEquals(4, sizes.size());
+        byte[] plain;
+        try (BartModel m = Bart.bartMachine(regression.data, regression.response, options, RUN)) {
+            plain = m.toBytes();
+        }
+        assertEquals(List.of(), illustrations());
+        RunOptions drawing = RUN.withPrintTreeIllustrations(true);
+        try {
+            String[] said = StudiesTest.printed(() -> {
+                try (BartModel m = Bart.bartMachine(regression.data, regression.response, options, drawing.withVerbose(true))) {
+                    assertArrayEquals(plain, m.toBytes());
+                }
+            });
+            assertTrue(said[0].endsWith("printing the illustrations of the trees of 4 posterior samples, which is slow...\n"), said[0]);
+            List<Path> files = illustrations();
+            assertEquals(List.of("BART_sample_00001.png", "BART_sample_00002.png", "BART_sample_00003.png", "BART_sample_00004.png"),
+                    files.stream().map(Path::toString).toList());
+            for (int g = 0; g < 4; g++) {
+                BufferedImage picture = ImageIO.read(files.get(g).toFile());
+                assertArrayEquals(sizes.get(g), new int[] {picture.getWidth(), picture.getHeight()});
+            }
+            assertEquals(4, cleared());
+            BartOptions few = BartOptions.builder().numTrees(2).numBurnIn(5).numSamples(2).numChains(1).seed(1).build();
+            Bart.bartMachineExtended(regression.data, regression.response, few, ExtendedOptions.builder().heteroskedastic(true).build(), drawing).close();
+            assertEquals(2, cleared());
+            String[] thirds = Arrays.stream(y).mapToObj(v -> v < 5 ? "a" : v < 9 ? "b" : "c").toArray(String[]::new);
+            Bart.bartMachineOrdinal(regression.data, thirds, List.of("a", "b", "c"), few, ExtendedOptions.defaults(), drawing).close();
+            assertEquals(2, cleared());
+            Bart.bartMachineCV(regression.data, regression.response, few, CvOptions.builder().numTreesCvs(2).kCvs(2).kFolds(2).build(), drawing).model().close();
+            assertEquals(2, cleared());
+            Bart.bartMachineCV(regression.data, thirds, List.of("a", "b", "c"), few, ExtendedOptions.defaults(),
+                    CvOptions.builder().numTreesCvs(2).kCvs(2).kFolds(2).build(), drawing).model().close();
+            assertEquals(2, cleared());
+            // with a response transform, by bartMachineExtended() and by the cross-validation: once
+            double lowest = Arrays.stream(y).min().getAsDouble();
+            Response positive = Response.numeric(Arrays.stream(y).map(v -> v - lowest + 1).toArray());
+            BartOptions ofLog = options.toBuilder().responseTransform(BartOptions.ResponseTransform.LOG).build();
+            Bart.bartMachineExtended(regression.data, positive, ofLog, ExtendedOptions.defaults(), drawing).close();
+            List<String> found = new java.util.ArrayList<>();
+            for (Path file : illustrations()) {
+                BufferedImage picture = ImageIO.read(file.toFile());
+                found.add(picture.getWidth() + "\t" + picture.getHeight());
+            }
+            assertEquals(Files.readAllLines(Reference.DIRECTORY.resolve("illustrations").resolve("layouts.txt")).stream()
+                    .filter(line -> line.startsWith("size\tsmall_log\t")).map(line -> line.split("\t")).map(f -> f[3] + "\t" + f[4]).toList(), found);
+            assertEquals(4, cleared());
+            String[] saidOfLog = StudiesTest.printed(() -> Bart.bartMachineExtendedCV(regression.data, positive,
+                    few.toBuilder().responseTransform(BartOptions.ResponseTransform.LOG).build(), CvOptions.builder().numTreesCvs(2).kCvs(2).kFolds(2).build(),
+                    drawing.withVerbose(true)).model().close());
+            assertEquals(2, saidOfLog[0].split("printing the illustrations of the trees of 2 posterior samples", -1).length, saidOfLog[0]);
+            assertEquals(2, cleared());
+            assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineClasses(regression.data, Response.classes(thirds), few, drawing));
+            assertThrows(IllegalArgumentException.class,
+                    () -> Bart.bartMachineHurdle(regression.data, Arrays.stream(y).map(Math::abs).toArray(), few, WrapperOptions.defaults(), drawing));
+            assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineArr(regression.data, regression.response, few, 2, drawing));
+            assertEquals(List.of(), illustrations());
+        } finally {
+            cleared();
+        }
     }
 
     /** The figures of the gallery in the scratch space of the session, for a look at them; not a part of the package. */

@@ -12,9 +12,12 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
-- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
-  (missing) for a model from a file and with a linear part or random intercepts. `summary_held_out(new_data, new_y, ...)`, whose `HeldOutSummary` has R's text and list,: also the errors at test data (RMSE and
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary_held_out(new_data, new_y, ...)`, whose `HeldOutSummary` has R's text and list: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- `Options::print_tree_illustrations`, for `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - The functions have R's names: `Options::bart_machine`, `Options::k_fold_cv`, `Options::var_selection_by_permute`, `Model::calc_credible_intervals`, ..., and so have
   the arguments. `pd_plot` gives the values and the figure, `Model::plot_convergence_diagnostics` R's four figures (`ConvergencePlots`), and `CountType` is R's
   `type`. `Model`, `WrapperModel` and the others are made of an `AnyModel` by `try_from`.
@@ -23,7 +26,7 @@ Added since the first draft:
   standard deviation of unequal noise.
 - Multiclass models: `MulticlassModel::pd_plot` (R's `pd_plot()`), `MulticlassModel::investigate_var_importance` (`investigate_var_importance()`; a
   `MulticlassImportance`) and `Options::cov_importance_test_multiclass` (`cov_importance_test()`, also on `Run`), with the figure of `pd_plot`,
-  `plot::multiclass_var_importance` and `plot::multiclass_permutation_test`. `ExtendedModel::check_assumption_error_normality`.
+  `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `ExtendedModel::check_assumption_error_normality`.
 - R's checks of the assumptions about the noise: `Model::check_assumption_homoskedasticity`, `Model::check_assumption_independence` and
   `Model::check_assumption_error_normality`, with `HomoskedasticityOptions`, `IndependenceOptions` and `NormalityOptions`, which give `AssumptionChecks`.
   The first and the last draw R's plot (`AssumptionChecks::figure`) unless the option `plot` is false.
@@ -55,6 +58,7 @@ Added since the first draft:
 - `Model::get_var_counts_over_chain` and `get_var_props_over_chain` with `CountType::Trees` (the trees that use a feature instead of its splits), `split_probabilities` and
   `split_concentrations` of the sparse prior, `get_projection_weights` with `y` (R's `regression_kludge`), and `MulticlassModel::bart_machine_convergence_diagnostics` with
   R's text. **Changed:** `get_var_props_over_chain` is the engine's, so the shares of a model without a split are NaN (were 0).
+- `ExtendedModel::bart_machine_convergence_diagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees` alone.
 - Every index counts from 0, as Rust does (README, "Indexing"): `Folds::FoldsVec` takes the folds 0, ..., k - 1 (were 1, ..., k), and
   `ConvergenceOptions::rows` and the `row`, `rows` and `chains_f` of the convergence diagnostics' results count from 0 (were from 1, as R). The
   node table and `Model::leaves` were already from 0; their documentation now says so.

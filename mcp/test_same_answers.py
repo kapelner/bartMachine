@@ -5,7 +5,7 @@ predicts the same. mcp/test_servers.sh runs it.
   python3 mcp/test_same_answers.py COMMAND COMMAND...     each a server's command line in one argument, the reference (R's) first
 
 Compared are the parts of an answer that both servers give, to 1e-6 (the answers have 8 digits)."""
-import json, os, random, shlex, subprocess, sys, tempfile
+import json, math, os, random, shlex, subprocess, sys, tempfile
 
 
 class Server:
@@ -28,7 +28,7 @@ class Server:
 
 
 # what differs by design: texts, times, and what R's server gives in another form or to more digits
-SKIP = {"model_id", "note", "prediction_is", "printed_summary", "time_to_build", "num_cores", "confusion_matrix", "advice", "written_to", "saved", "warnings",
+SKIP = {"model_id", "note", "prediction_is", "printed_summary", "time_to_build", "num_cores", "confusion_matrix", "written_to", "saved", "warnings",
         "residual_sd_by_fitted",  # R puts tied fitted values, which can differ in the last bit, into different bins
         "version", "fitted_decile", "normality_p_val", "zero_mean_p_val", "num_chains"}
 # R rounds the misclassification errors of its models to 3 decimals
@@ -62,6 +62,9 @@ more = random.Random(4)  # of its own, so that the data above stay as they were
 for r in rows:
     log_time, end = 1 + r["x1"] + more.gauss(0, 0.3), more.uniform(0.8, 2.6)
     r |= {"log_time": min(log_time, end), "cens": log_time > end, "upper": r["y"] + (more.random() if more.random() < 0.3 else 0), "w": more.gauss(0, 1)}
+more = random.Random(5)
+for r in rows:
+    r["pay"] = 1000 * math.exp(2 * r["x1"] + more.gauss(0, 0.4))
 X = ("x1", "x2", "g", "f")
 history = [[t for t in range(1, r["time"] + 1) if t % 3 == 1] for r in rows]
 
@@ -90,14 +93,19 @@ FITS = {
     "heteroskedastic": ("fit_model", dict(data=data("y"), response="y", heteroskedastic=True, num_chains=2)),
     "ordinal": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["low", "mid", "top"], num_chains=2)),
     "ordinal, cloglog": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["top", "mid", "low"], ordinal_link="cloglog", num_chains=1)),
-    "linear part": ("fit_model", dict(data=data("y", "w"), response="y", linear_covariates=["w"], num_chains=1)),
-    "linear part and random intercepts": ("fit_model", dict(data=data("label", "w"), response="label", linear_covariates=["w"], random_intercepts="g", num_chains=1)),
+    "linear part": ("fit_model", dict(data=data("y", "w"), response="y", linear_covariates=["w"], num_chains=2)),
+    "random intercepts": ("fit_model", dict(data=data("y"), response="y", random_intercepts="g", num_chains=2)),
+    "linear part and random intercepts": ("fit_model", dict(data=data("label", "w"), response="label", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
+    "log": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", num_chains=2)),
+    "log, heteroskedastic": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", heteroskedastic=True, num_chains=2)),
+    "log, linear part and random intercepts": ("fit_model", dict(data=data("pay", "w"), response="pay", response_transform="log", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
 }
+WITH_PARTS = ("linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts")
 
 
 def predictions(server, kind, id):
     new = dict(model_id=id, data=data("time", "w", n=8))
-    if kind.startswith(("regression", "censored", "heteroskedastic", "linear part")) and kind != "linear part and random intercepts":
+    if kind.startswith(("regression", "censored", "heteroskedastic", "linear part", "random intercepts", "log")) and kind != "linear part and random intercepts":
         if kind.startswith("censored"):
             return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new),
                     server.tool("predict", times=[1, 2, 4, 8], **new), server.tool("predict", times=[0.5, 1, 2], log_scale=False, rmst_horizon=1.5, conf_level=0.8, **new)]
@@ -119,6 +127,12 @@ failed = []
 
 
 def compare(what, answers):
+    if what.startswith("log"):  # what an answer about a model of log(y) says of its scale is compared too, also that every server says it
+        said = [json.dumps([[d.get("scale"), d.get("response_transform"), d.get("prediction_is")] for d in (a if isinstance(a, list) else [a])]) for a in answers]
+        of_y = "cross_validate" in what  # its errors are those of predictions of y
+        if len(set(said)) > 1 or ("the errors of predictions of y" if of_y else "log(y)") not in said[0]:
+            print("FAIL:", what, *said)
+            failed.append(what)
     for server, answer in zip(servers[1:], answers[1:]):
         found = differences(answers[0], answer)
         print("ok:" if not found else "FAIL:", f"{what}: {servers[0].command.split()[0]} and {server.command.split()[0]}", *found[:4])
@@ -135,7 +149,7 @@ for server, have in zip(servers[1:], tools[1:]):
 with tempfile.TemporaryDirectory() as folder:
     for kind, (tool, arguments) in FITS.items():
         fits = [server.tool(tool, **{**SIZE, **arguments}) for server in servers]
-        if kind.startswith("linear part"):  # R lists the columns of the linear part and of the groups last, the packages in the order of the data
+        if kind in WITH_PARTS:  # R lists the columns of the linear part and of the groups last, the packages in the order of the data
             fits = [{**fit, "predictors": sorted(fit["predictors"])} for fit in fits]
         compare(f"{kind}: the fit", fits)
         expected = [predictions(server, kind, fit["model_id"]) for server, fit in zip(servers, fits)]
@@ -154,15 +168,18 @@ with tempfile.TemporaryDirectory() as folder:
                         found = differences(expected[0], read)
                     print("ok:" if not found else "FAIL:", f"{kind}: written by {writer.command.split()[0]}, read by {reader.command.split()[0]}", *found[:4])
                     failed.extend(found)
-        refits = {
-            "regression": [("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("variable_importance", dict(num_replicates=3)),
+        of_regression = [("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("variable_importance", dict(num_replicates=3)),
                            ("variable_selection", dict(num_permutations=20, num_replicates=2)), ("partial_dependence", dict(predictor="x1", conf_level=0.9)),
                            ("partial_dependence", dict(predictor="f_TRUE")), ("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {}),
                            ("check_assumption_homoskedasticity", dict(num_permutations=19)), ("check_assumption_homoskedasticity", dict(tests=["bart", "white"], num_permutations=9, seed=4)),
                            ("check_assumption_independence", dict(order=[r["w"] for r in rows], groups=[i // 6 for i in range(60)], coordinates=["x1", "x2"])),
-                           ("check_assumption_independence", dict(order="x2", groups="g", coordinates=[[r["x1"], r["w"]] for r in rows], max_lag=3, k_neighbors=4, seed=9))],
+                           ("check_assumption_independence", dict(order="x2", groups="g", coordinates=[[r["x1"], r["w"]] for r in rows], max_lag=3, k_neighbors=4, seed=9))]
+        refits = {
+            "regression": of_regression, "log": of_regression, "log, heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "censored": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "ordinal": [("convergence_diagnostics", {}), ("summarize_model", {})],
+            **{part: [("convergence_diagnostics", {}), ("summarize_model", {})] for part in WITH_PARTS},
+            "log, linear part and random intercepts": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "multiclass": [("variable_importance", {}), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("summarize_model", {})],
             "multiclass, sequential": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
@@ -171,16 +188,15 @@ with tempfile.TemporaryDirectory() as folder:
         }.get(kind, [("summarize_model", {})])
         for name, more in refits:
             answers = [server.tool(name, model_id=fit["model_id"], **more) for server, fit in zip(servers, fits)]
-            if kind.startswith("linear part"):  # the order of the predictors, as above
-                answers = [{**d, "predictors": sorted(d["predictors"])} for d in answers]
-            if kind == "ordinal" and name == "convergence_diagnostics":
-                # R-hat depends on whether two draws are equally far from the median, which the last bits decide: the packages have the latent mean by way of
-                # probabilities, R directly, so that the ranks of such pairs can change places
-                answers = [{**d, "max_rhat": None, "diagnostics": [{**q, "rhat": None} for q in d["diagnostics"]]} for d in answers]
+            if kind in WITH_PARTS:  # the order of the predictors, as above
+                answers = [{**d, "predictors": sorted(d["predictors"])} if "predictors" in d else d for d in answers]
             compare(f"{kind}: {name}", answers)
 compare("cross_validate regression", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10) for server in servers])
 for name in ("label", "b"):
     compare(f"cross_validate {name}", [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers])
+compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log") for server in servers])
+compare("log, fit_model with tune", [server.tool("fit_model", data=data("pay"), response="pay", response_transform="log", tune=True, k_folds=3, num_burn_in=50, num_samples=100)
+                                     for server in servers])
 compare("fit_model with tune", [server.tool("fit_model", data=data("y"), response="y", tune=True, k_folds=3, num_chains=1, num_burn_in=50, num_samples=100) for server in servers])
 if "allow_rds" not in tools[0]["load_model"]:  # R's server refuses three or more classes
     for name in ("kind",):

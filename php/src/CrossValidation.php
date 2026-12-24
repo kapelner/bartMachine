@@ -28,6 +28,9 @@ final class CrossValidation
      * @param list<float> $oosError the error that decides: the RMSE or, for classification, what $lossFunction names (the Brier score by default)
      * @param ?int $best the point with the smallest $oosError, from 0; null if none is defined
      * @param list<Options> $points the options at every point
+     * @param ?list<Matrix> $probabilities for an ordinal response, whose $predictions are the most probable levels, from 0: by point, the out-of-fold probability of every
+     *     level (columns, from the lowest) for every row
+     * @param ?list<float> $rankedProbabilityScore for an ordinal response, the sum over the cutpoints of the Brier scores of P(y <= level) by point
      */
     public function __construct(
         public readonly Matrix $predictions,
@@ -43,6 +46,8 @@ final class CrossValidation
         public readonly array $oosError,
         public readonly ?int $best,
         public readonly array $points,
+        public readonly ?array $probabilities = null,
+        public readonly ?array $rankedProbabilityScore = null,
     ) {
         $this->errors = $oosError;
     }

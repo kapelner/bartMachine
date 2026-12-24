@@ -76,7 +76,7 @@ public final class Plots {
      * @param residuals the response less its prediction, per row
      * @return the figure
      */
-    public static Figure residualsQq(double[] residuals) {
+    public static Figure checkAssumptionErrorNormality(double[] residuals) {
         return build((arena, out) -> (int) Native.PLOT_RESIDUALS_QQ.invokeExact(numbers(arena, residuals), residuals.length, out));
     }
 
@@ -89,7 +89,7 @@ public final class Plots {
      * @param xIsFitted whether x are the fitted values, for the label
      * @return the figure
      */
-    public static Figure residualsVs(double[] x, double[] residuals, boolean xIsFitted) {
+    public static Figure checkAssumptionHomoskedasticity(double[] x, double[] residuals, boolean xIsFitted) {
         sameLength(x.length, residuals);
         return build((arena, out) -> (int) Native.PLOT_RESIDUALS_VS.invokeExact(numbers(arena, x), numbers(arena, residuals), x.length,
                 xIsFitted ? 1 : 0, out));
@@ -183,7 +183,7 @@ public final class Plots {
      * @param plotSigma whether to show sigma instead of sigma^2
      * @return the figure
      */
-    public static Figure sigsqHistogram(BartModel model, double confLevel, boolean plotSigma) {
+    public static Figure sigsqsHistogram(BartModel model, double confLevel, boolean plotSigma) {
         return model.use(m -> build((arena, out) -> (int) Native.PLOT_SIGSQ_HISTOGRAM.invokeExact(m, confLevel, plotSigma ? 1 : 0, out)));
     }
 
@@ -194,7 +194,7 @@ public final class Plots {
      * @param numVarPlot the most features to show, the most important ones; 0 or less for all
      * @return the figure
      */
-    public static Figure variableImportance(VariableImportance importance, int numVarPlot) {
+    public static Figure investigateVarImportance(VariableImportance importance, int numVarPlot) {
         List<String> features = importance.featureNames();
         int show = numVarPlot <= 0 ? features.size() : Math.min(numVarPlot, features.size());
         return build((arena, out) -> (int) Native.PLOT_VAR_IMPORTANCE.invokeExact(texts(arena, features), numbers(arena, importance.mean()),
@@ -208,7 +208,7 @@ public final class Plots {
      * @param numVarPlot the most pairs to show; 0 or less for all
      * @return the figure
      */
-    public static Figure interactions(Interactions interactions, int numVarPlot) {
+    public static Figure interactionInvestigator(Interactions interactions, int numVarPlot) {
         List<String> features = interactions.featureNames();
         int show = numVarPlot <= 0 ? features.size() * (features.size() + 1) / 2 : numVarPlot;
         return build((arena, out) -> (int) Native.PLOT_INTERACTIONS.invokeExact(texts(arena, features), numbers(arena, interactions.mean().toArray()),
@@ -242,7 +242,7 @@ public final class Plots {
      * @param j the name of the feature, for the label
      * @return the figure
      */
-    static Figure multiclassPartialDependence(double[] values, Map<String, Matrix> averages, double confLevel, String j) {
+    static Figure pdPlotMulticlass(double[] values, Map<String, Matrix> averages, double confLevel, String j) {
         List<String> labels = List.copyOf(averages.keySet());
         if (labels.isEmpty() || averages.values().stream().anyMatch(m -> m.rows() != values.length)) {
             throw new IllegalArgumentException("there must be a row of averages per value for every class");
@@ -260,7 +260,7 @@ public final class Plots {
      * @param numVarPlot the most features to show, the most important ones; 0 or less for all
      * @return the figure
      */
-    public static Figure variableImportance(MulticlassImportance importance, int numVarPlot) {
+    public static Figure investigateVarImportance(MulticlassImportance importance, int numVarPlot) {
         List<String> features = importance.featureNames();
         int show = numVarPlot <= 0 ? features.size() : Math.min(numVarPlot, features.size());
         return build((arena, out) -> (int) Native.PLOT_MULTICLASS_VAR_IMPORTANCE.invokeExact(texts(arena, features), numbers(arena, importance.mean()),
@@ -274,8 +274,20 @@ public final class Plots {
      * @param title the title, such as "bartMachine omnibus test for covariate importance (multiclass)"
      * @return the figure
      */
-    public static Figure multiclassPermutationTest(PermutationTest test, String title) {
+    public static Figure covImportanceTestMulticlass(PermutationTest test, String title) {
         return build((arena, out) -> (int) Native.PLOT_MULTICLASS_PERMUTATION_TEST.invokeExact(test.fit(), numbers(arena, test.permutedFits()),
+                test.permutedFits().length, test.pValue(), arena.allocateFrom(title), out));
+    }
+
+    /**
+     * The ranked probability scores of the models of permuted data and that of the model itself (R's {@code cov_importance_test()} of an ordinal model).
+     *
+     * @param test the result of {@link Bart#covImportanceTest(DataTable, String[], List, BartOptions, ExtendedOptions, List, int, double, RunOptions)}
+     * @param title the title, such as "bartMachine omnibus test for covariate importance"
+     * @return the figure
+     */
+    public static Figure covImportanceTestOrdinal(PermutationTest test, String title) {
+        return build((arena, out) -> (int) Native.PLOT_ORDINAL_PERMUTATION_TEST.invokeExact(test.fit(), numbers(arena, test.permutedFits()),
                 test.permutedFits().length, test.pValue(), arena.allocateFrom(title), out));
     }
 
@@ -305,7 +317,7 @@ public final class Plots {
      * @param title the title, such as "bartMachine omnibus test for covariate importance"
      * @return the figure
      */
-    public static Figure permutationTest(PermutationTest test, boolean classification, int numRows, String title) {
+    public static Figure covImportanceTest(PermutationTest test, boolean classification, int numRows, String title) {
         return build((arena, out) -> (int) Native.PLOT_PERMUTATION_TEST.invokeExact(test.fit(), numbers(arena, test.permutedFits()),
                 test.permutedFits().length, test.pValue(), classification ? 1 : 0, numRows, arena.allocateFrom(title), out));
     }
@@ -318,7 +330,7 @@ public final class Plots {
      * @param numVarPlot the most features to show; 0 or less for all
      * @return the figure
      */
-    public static Figure variableSelection(VariableSelection selection, int numVarPlot) {
+    public static Figure varSelectionByPermute(VariableSelection selection, int numVarPlot) {
         List<String> features = selection.featureNames();
         int p = features.size();
         int[] chosen = new int[3 * p]; // the engine's order: local, global max, global SE

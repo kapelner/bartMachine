@@ -110,15 +110,15 @@ func sameLength(a, b int) error {
 	return nil
 }
 
-// PlotResidualsQQ draws the QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality.
-func PlotResidualsQQ(residuals []float64) (*Figure, error) {
+// PlotCheckAssumptionErrorNormality draws the QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality.
+func PlotCheckAssumptionErrorNormality(residuals []float64) (*Figure, error) {
 	return newFigure(func(s *session, out **C.bart_figure) error {
 		return s.check(C.bart_plot_residuals_qq(s.numbers(residuals), C.int32_t(len(residuals)), out))
 	})
 }
 
-// PlotResiduals draws the residuals against x: the fitted values (xIsFitted) or the response.
-func PlotResiduals(x, residuals []float64, xIsFitted bool) (*Figure, error) {
+// PlotCheckAssumptionHomoskedasticity draws the residuals against x: the fitted values (xIsFitted) or the response.
+func PlotCheckAssumptionHomoskedasticity(x, residuals []float64, xIsFitted bool) (*Figure, error) {
 	if err := sameLength(len(x), len(residuals)); err != nil {
 		return nil, err
 	}
@@ -205,8 +205,8 @@ func (m *Model) PlotConvergenceDiagnostics(plots ...string) (*ConvergencePlots, 
 	return out, nil
 }
 
-// PlotSigSqHistogram draws the histogram of the draws of sigma^2, or of sigma, with a credible interval (regression).
-func (m *Model) PlotSigSqHistogram(confLevel float64, sigma bool) (*Figure, error) {
+// PlotSigsqsHistogram draws the histogram of the draws of sigma^2, or of sigma, with a credible interval (regression).
+func (m *Model) PlotSigsqsHistogram(confLevel float64, sigma bool) (*Figure, error) {
 	return m.plot(func(out **C.bart_figure) C.bart_status {
 		return C.bart_plot_sigsq_histogram(m.model, C.double(confLevel), flag(sigma), out)
 	})
@@ -301,6 +301,14 @@ func (t *PermutationTest) PlotMulticlass(title string) (*Figure, error) {
 	})
 }
 
+// PlotOrdinal is Plot for the result of CovImportanceTestOrdinal. title is, for example, "bartMachine omnibus test for covariate importance".
+func (t *PermutationTest) PlotOrdinal(title string) (*Figure, error) {
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_ordinal_permutation_test(C.double(t.Fit), s.numbers(t.PermutedFits), C.int32_t(len(t.PermutedFits)), C.double(t.PValue),
+			*s.names([]string{title}), out))
+	})
+}
+
 // Plot draws the local and the global procedures of the selection, for the numVarPlot most used features.
 func (v *SelectedVariables) Plot(numVarPlot int) (*Figure, error) {
 	if v.chosen == nil {
@@ -319,4 +327,28 @@ func ShapiroWilk(x []float64) (w, pValue float64, err error) {
 		return s.check(C.bart_shapiro_wilk(s.numbers(x), C.int32_t(len(x)), s.numbers(result[:1]), s.numbers(result[1:])))
 	})
 	return result[0], result[1], err
+}
+
+// illustrate draws the trees of a model that was just built to files in the working directory, if the options ask for it.
+func (s *session) illustrate(opts *Options, model *C.bart_model) error {
+	if !opts.PrintTreeIllustrations {
+		return nil
+	}
+	if opts.Verbose {
+		err := s.say(func(buffer *C.char, size *C.size_t) C.bart_status {
+			return C.bart_tree_illustrations_message(model, buffer, size)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return s.check(C.bart_print_tree_illustrations(model, nil, nil, nil))
+}
+
+// noIllustrations refuses to draw the models that R does not draw.
+func (o *Options) noIllustrations(models string) error {
+	if o != nil && o.PrintTreeIllustrations {
+		return invalid("PrintTreeIllustrations is not available for %s", models)
+	}
+	return nil
 }

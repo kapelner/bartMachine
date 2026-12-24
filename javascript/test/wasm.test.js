@@ -10,6 +10,7 @@ import { diagnosticsSuite } from "./diagnostics.js";
 import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
 import { checksSuite } from "./checks.js";
+import { ordinalSuite } from "./ordinal.js";
 
 if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   const bart = await import("../lib/browser.js");
@@ -21,6 +22,7 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   studiesSuite("wasm", bart, { threaded: false });
   extendedSuite("wasm", bart, { threaded: false });
   checksSuite("wasm", bart);
+  ordinalSuite("wasm", bart);
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }

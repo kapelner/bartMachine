@@ -13,6 +13,19 @@ leaves the recipe for Yggdrasil in `temp_install/julia/out/build_tarballs.jl`, w
 in `julia/dev/lib/`; the script does not rebuild it, so run `julia julia/dev/build.jl` first for the tests to use the release commit's engine.
 The steps start directly.
 
+### To do for the first release (as of 2026-12-23)
+
+The maintainer's part, in this order; the step numbers are those of "Release, step by step" below.
+
+1. Push the release commit, then run `foreign_language_releases/ready_releases.sh julia` on it with a clean `git status` (step 1). The commit must
+   have `bindings/LICENSES`, which the recipe installs.
+2. Open the Yggdrasil pull request with the recipe that it leaves (step 3).
+3. Install the Registrator app, and add the deploy key and its `DOCUMENTER_KEY` secret (step 5). The repository has neither the key nor the secret
+   yet, and TagBot and the manual's deployment both need them.
+
+`julia-tagbot.yml` and the step of `pkgdown.yaml` that adds the manual to the site run only from `master`, so they have not run on GitHub yet: watch their
+first runs.
+
 ## Release, step by step
 
 Two things are released, in this order: the binaries (`bartmachine_jll`, made by BinaryBuilder on Yggdrasil's servers) and then the package
@@ -21,7 +34,7 @@ Two things are released, in this order: the binaries (`bartmachine_jll`, made by
 1. Check out the released commit, pushed to GitHub, with a clean `git status`, and run `foreign_language_releases/ready_releases.sh julia`: it
    writes the recipe with that commit's hash to `temp_install/julia/out/build_tarballs.jl`, and stops if `version` in
    `julia/yggdrasil/build_tarballs.jl` is not the engine's. (The file in the repository keeps an older hash: a commit cannot hold its own.)
-2. Optional: try the recipe on your own Linux machine ("Trying the recipe locally" below).
+2. Do not build the recipe here: Yggdrasil's servers build it for every platform in the pull request ("No local builds of the recipe" below).
 3. Fork <https://github.com/JuliaPackaging/Yggdrasil>, copy the recipe of step 1 to `B/bartmachine/build_tarballs.jl` on a fresh branch (not the fork's
    default branch), and open a pull request titled `[bartmachine] New recipe, v2.3.0` (the engine's version, as `version` in the recipe; for
    later engine versions, a pull request that changes version and commit hash). Answer the reviewers until it is merged; `bartmachine_jll` is
@@ -35,7 +48,9 @@ Two things are released, in this order: the binaries (`bartmachine_jll`, made by
 5. First release only: install the Registrator GitHub app on `kapelner/bartMachine`, and make the documentation's deploy key: the public key of
    `DocumenterTools.genkeys(user = "kapelner", repo = "bartMachine")` as a deploy key with write access, the private one as the secret
    `DOCUMENTER_KEY`.
-6. Comment on the commit to release (on the default branch; another needs `branch=`):
+6. Comment on the commit to release (on the default branch; another needs `branch=`). It must not change a file in `.github/workflows/`, so not the
+   merge of the version branch into `master`, but a later commit, such as that of step 4: GitHub refuses TagBot's release of a commit that does
+   ("Tags and releases: TagBot" below).
 
    ```
    @JuliaRegistrator register subdir=julia
@@ -92,14 +107,13 @@ compute it as `julia/yggdrasil/README.md` shows and change `Project.toml` and `s
 
 Every later engine version needs a new Yggdrasil pull request (version and commit hash), before the Julia package that needs it.
 
-`[compat] bartmachine_jll` in `julia/Project.toml` is `"2.2"` now, while the recipe's `version` is 2.3.0: set it to what the JLL is registered
-as.
+`[compat] bartmachine_jll` in `julia/Project.toml` is `"2.3"`, which fits the recipe's `version`, 2.3.0. If the JLL is registered with another version, set it to that.
 
-### Trying the recipe locally
+### No local builds of the recipe
 
-`julia --project=. -e 'using Pkg; Pkg.add("BinaryBuilder")'`, then `julia build_tarballs.jl --verbose --debug x86_64-linux-gnu-cxx11` and
-`--deploy=local` to get the JLL into `~/.julia/dev`. It needs Linux with user namespaces (or Docker) and downloads compilers of several GB.
-**I could not run this here** (no downloads of toolchains).
+The maintainer's decision, 2026-12-23: the recipe is not built on this machine any more, since BinaryBuilder downloads about 20 GB of toolchains and
+Yggdrasil's servers build every platform anyway. An error shows in the checks of the pull request there; fix the recipe and push again. The last local
+build was of 84a3c1d (`julia/yggdrasil/README.md`).
 
 ### Registry rules
 
@@ -127,7 +141,9 @@ documentation during the waiting period.
           ssh: ${{ secrets.DOCUMENTER_KEY }}   # so that the tag starts the documentation build (a tag pushed with GITHUB_TOKEN starts no workflow)
 ```
 
-TagBot then creates the tag `BartMachine-vX.Y.Z` and a GitHub release after the registration is merged. This is one of the tag exceptions in
+TagBot then creates the tag `BartMachine-vX.Y.Z` and a GitHub release after the registration is merged. If the tagged commit changes a workflow
+file, `GITHUB_TOKEN` may not make the release (the tag, pushed with the deploy key, still works); TagBot then opens an issue that says how to make
+it by hand, for which the workflow has `issues: write`. This is one of the tag exceptions in
 [README.md](README.md): no `julia-vX.Y.Z` tag is made by hand.
 
 ### Documentation
@@ -155,5 +171,6 @@ it is not written (see the report).
 
 ### Checked / not checked
 
-Checked here: the package's tests on Julia 1.13.5 against a library built on this machine (`julia/TESTED.md`). Not done: BinaryBuilder, any
+Checked here: the package's tests on Julia 1.13.5 against a library built on this machine (`julia/TESTED.md`). The recipe was built with
+BinaryBuilder for four platforms (`julia/yggdrasil/README.md`). Not done: running the package on any
 platform but Linux x86-64, Julia 1.10 (the declared minimum), Registrator, TagBot, deploying the documentation.

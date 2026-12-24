@@ -115,6 +115,16 @@ struct AugmentedModel {
   AugmentedFit fit;
 };
 
+// The settings, the response and the scales of the linear covariates that the engine needs for a model with additions, before the sampling: what
+// build_augmented_model() does with its arguments, for builds that share the threads with others (run_builds())
+struct AugmentedPlan {
+  ModelSpec spec;         // with the augmentation, whose linear covariates are standardized
+  std::vector<double> y;
+  AugmentedFit fit;       // without what sampling gives
+  AugmentedFit fit_of(const ModelResult& result) const;
+};
+AugmentedPlan plan_augmented_model(const ModelSpec& spec, Augmentation a, int n, std::vector<double> y);
+
 // Builds a model with additions: standardizes the linear covariates, sets sigma_0^2 of a variance forest to the prior estimate of sigma^2 if it is not
 // given, makes the 0 / 1 response of an ordinal model from its levels, and samples. With in_sample_rows (the training rows, n x p column-major, as the
 // Predictors may not keep their values), result.in_sample_mean is the posterior mean of augmented_posterior there (groups as given).

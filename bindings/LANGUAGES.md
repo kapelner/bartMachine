@@ -44,14 +44,7 @@ All that R's bartMachine exports but what the next section lists:
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
-- `bartMachine (print_tree_illustrations)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
-- `k_fold_cv (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bartMachineCV (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `cov_importance_test (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `pd_plot (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `investigate_var_importance (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
-- `var_selection_by_permute (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ
@@ -65,6 +58,8 @@ All that R's bartMachine exports but what the next section lists:
 Also:
 
 - **Plots**: Python draws them with matplotlib, MATLAB and Stata with their own graphics. The others return R's plot as a PNG or pixel image from the shared renderer; Julia also has a recipe for Plots.jl.
+- **The trees drawn to files** (`print_tree_illustrations`, off by default): R's file names in the language's working directory, and R's nodes, rules and values, drawn by the shared renderer.
+  JavaScript in a browser has no files and refuses it. R draws none for multiclass models and those built on the fits, and neither does any language.
 - **Threads**: PHP's functions default to one thread, not all cores.
 - **Platforms**: Swift has not been run on an Apple platform; Stata's plugin stops at Break by polling Stata's stop flag, tested with a stand-in for Stata, not yet by pressing Break in Stata.
   Each package's `TESTED.md` says what was run where.
@@ -179,9 +174,19 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `augment.bartMachineCausal (bcf)` | `BcfModel.augment` | `BcfModel#augment` | `augment(::BartBcfModel)` | `BcfModel::augment` | `augment(bcf)` |
 | `plot_y_vs_yhat (additions to the sampler)` | `ExtendedModel.plot_y_vs_yhat` | `Plots.plot_y_vs_yhat` | `plot_y_vs_yhat` | `plot::plot_y_vs_yhat` | `plot_y_vs_yhat` |
 | `check_assumption_error_normality (additions to the sampler)` | `ExtendedModel.check_assumption_error_normality` | `ExtendedModel#check_assumption_error_normality` | `check_assumption_error_normality(::BartExtendedModel)` | `ExtendedModel::check_assumption_error_normality` | `check_assumption_error_normality(extended)` |
+| `bart_machine_convergence_diagnostics (additions to the sampler)` | `ExtendedModel.bart_machine_convergence_diagnostics` | `ExtendedModel#bart_machine_convergence_diagnostics` | `bart_machine_convergence_diagnostics(::BartExtendedModel)` | `ExtendedModel::bart_machine_convergence_diagnostics` | `bart_machine_convergence_diagnostics(extended)` |
 | `get_projection_weights (more than 800 rows)` | `BartMachine.get_projection_weights` | `Model#get_projection_weights` | `get_projection_weights` | `Model::get_projection_weights` | `get_projection_weights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extract_raw_node_data` | `Model#extract_raw_node_data` | `extract_raw_node_data` | `Model::extract_raw_node_data` | `extract_raw_node_data` |
 | `calc_prediction_intervals (num_draws_per_row)` | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `num_draws_per_row` (option) | `Model::calc_prediction_intervals` | `num_draws_per_row` (option) |
+| `bartMachine (print_tree_illustrations)` | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) | `print_tree_illustrations` (option) |
+| `k_fold_cv (ordinal)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_ordinal` | `k_fold_cv` |
+| `bartMachineCV (ordinal)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_ordinal_cv` | `bart_machine_cv` |
+| `cov_importance_test (ordinal)` | `cov_importance_test` | `cov_importance_test` | `cov_importance_test` | `Options::cov_importance_test_ordinal` | `cov_importance_test` |
+| `pd_plot (ordinal)` | `ExtendedModel.pd_plot` | `ExtendedModel#pd_plot` | `pd_plot(::BartExtendedModel)` | `ExtendedModel::pd_plot` | `pd_plot(extended)` |
+| `investigate_var_importance (ordinal)` | `investigate_var_importance` | `investigate_var_importance` | `investigate_var_importance` | `Options::investigate_var_importance_ordinal` | `investigate_var_importance` |
+| `interaction_investigator (ordinal)` | `interaction_investigator` | `interaction_investigator` | `interaction_investigator` | `Options::interaction_investigator_ordinal` | `interaction_investigator` |
+| `var_selection_by_permute (ordinal)` | `var_selection_by_permute` | `var_selection_by_permute` | `var_selection_by_permute` | `Options::var_selection_by_permute_ordinal` | `var_selection_by_permute` |
+| `var_selection_by_permute_cv (ordinal)` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `Options::var_selection_by_permute_cv_ordinal` | `var_selection_by_permute_cv` |
 | `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
@@ -271,9 +276,19 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `augment.bartMachineCausal (bcf)` | `BcfModel.augment` | `BcfModel.augment` | `BcfModel.augment` | `BcfModel::augment` | `BcfModel.augment` |
 | `plot_y_vs_yhat (additions to the sampler)` | `plots.plotYVsYhat` | `ExtendedModel.plotYVsYhat` | `Plots.plotYVsYhat` | `Plots::plotYVsYhat` | `Plots.plotYVsYhat` |
 | `check_assumption_error_normality (additions to the sampler)` | `ExtendedModel.checkAssumptionErrorNormality` | `ExtendedModel.checkAssumptionErrorNormality` | `ExtendedModel.checkAssumptionErrorNormality` | `ExtendedModel::checkAssumptionErrorNormality` | `ExtendedModel.checkAssumptionErrorNormality` |
+| `bart_machine_convergence_diagnostics (additions to the sampler)` | `ExtendedModel.bartMachineConvergenceDiagnostics` | `ExtendedModel.bartMachineConvergenceDiagnostics` | `ExtendedModel.bartMachineConvergenceDiagnostics` | `ExtendedModel::bartMachineConvergenceDiagnostics` | `ExtendedModel.bartMachineConvergenceDiagnostics` |
 | `get_projection_weights (more than 800 rows)` | `BartMachine.getProjectionWeights` | `BartModel.getProjectionWeights` | `BartModel.getProjectionWeights` | `Model::getProjectionWeights` | `BartModel.getProjectionWeights` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartMachine.extractRawNodeData` | `BartModel.extractRawNodeData` | `BartModel.extractRawNodeData` | `Model::extractRawNodeData` | `BartModel.extractRawNodeData` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `NumDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) | `numDrawsPerRow` (option) |
+| `bartMachine (print_tree_illustrations)` | `printTreeIllustrations` (option) | `PrintTreeIllustrations` (option) | `RunOptions::withPrintTreeIllustrations` | `printTreeIllustrations` (option) | `printTreeIllustrations` (option) |
+| `k_fold_cv (ordinal)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
+| `bartMachineCV (ordinal)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineCV` |
+| `cov_importance_test (ordinal)` | `covImportanceTest` | `bartmachine.covImportanceTest` | `Bart.covImportanceTest` | `Bart::covImportanceTest` | `Bart.covImportanceTest` |
+| `pd_plot (ordinal)` | `ExtendedModel.pdPlot` | `ExtendedModel.pdPlot` | `ExtendedModel.pdPlot` | `ExtendedModel::pdPlot` | `ExtendedModel.pdPlot` |
+| `investigate_var_importance (ordinal)` | `investigateVarImportance` | `bartmachine.investigateVarImportance` | `Bart.investigateVarImportance` | `Bart::investigateVarImportance` | `Bart.investigateVarImportance` |
+| `interaction_investigator (ordinal)` | `interactionInvestigator` | `bartmachine.interactionInvestigator` | `Bart.interactionInvestigator` | `Bart::interactionInvestigator` | `Bart.interactionInvestigator` |
+| `var_selection_by_permute (ordinal)` | `varSelectionByPermute` | `bartmachine.varSelectionByPermute` | `Bart.varSelectionByPermute` | `Bart::varSelectionByPermute` | `Bart.varSelectionByPermute` |
+| `var_selection_by_permute_cv (ordinal)` | `varSelectionByPermuteCv` | `bartmachine.varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` | `Bart::varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` |
 | `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
@@ -363,9 +378,19 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `augment.bartMachineCausal (bcf)` | `BcfModel.Augment` | `BCFModel.Augment` | `bart_machine_bcf, generate` |
 | `plot_y_vs_yhat (additions to the sampler)` | `Plots.PlotYVsYhat` | `PlotYVsYhat` | `plot_y_vs_yhat (extended)` |
 | `check_assumption_error_normality (additions to the sampler)` | `ExtendedModel.CheckAssumptionErrorNormality` | `ExtendedModel.CheckAssumptionErrorNormality` | `check_assumption error_normality (extended)` |
+| `bart_machine_convergence_diagnostics (additions to the sampler)` | `ExtendedModel.BartMachineConvergenceDiagnostics` | `ExtendedModel.BartMachineConvergenceDiagnostics` | `bart_machine_convergence (extended)` |
 | `get_projection_weights (more than 800 rows)` | `BartModel.GetProjectionWeights` | `Model.GetProjectionWeights` | `get_projection_weights using` |
 | `extract_raw_node_data (more than 800 nodes)` | `BartModel.ExtractRawNodeData` | `Model.ExtractRawNodeData` | `extract_raw_node_data using` |
 | `calc_prediction_intervals (num_draws_per_row)` | `numDrawsPerRow` (option) | `Model.CalcPredictionIntervals` | `predict, num_draws_per_row` |
+| `bartMachine (print_tree_illustrations)` | `printTreeIllustrations` (option) | `Options.PrintTreeIllustrations` | `bart_machine, print_tree_illustrations` |
+| `k_fold_cv (ordinal)` | `Bart.KFoldCv` | `KFoldCvOrdinal` | `k_fold_cv (ordinal)` |
+| `bartMachineCV (ordinal)` | `Bart.BartMachineCV` | `BartMachineOrdinalCV` | `bart_machine_cv (ordinal)` |
+| `cov_importance_test (ordinal)` | `Bart.CovImportanceTest` | `CovImportanceTestOrdinal` | `cov_importance_test (ordinal)` |
+| `pd_plot (ordinal)` | `ExtendedModel.PdPlot` | `ExtendedModel.PdPlot` | `pd_plot (ordinal)` |
+| `investigate_var_importance (ordinal)` | `Bart.InvestigateVarImportance` | `InvestigateVarImportanceOrdinal` | `investigate_var_importance (ordinal)` |
+| `interaction_investigator (ordinal)` | `Bart.InteractionInvestigator` | `InteractionInvestigatorOrdinal` | `interaction_investigator (ordinal)` |
+| `var_selection_by_permute (ordinal)` | `Bart.VarSelectionByPermute` | `VarSelectionByPermuteOrdinal` | `var_selection_by_permute (ordinal)` |
+| `var_selection_by_permute_cv (ordinal)` | `Bart.VarSelectionByPermuteCv` | `VarSelectionByPermuteCvOrdinal` | `var_selection_by_permute_cv (ordinal)` |
 | `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |

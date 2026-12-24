@@ -33,13 +33,13 @@ Writes the posterior draws of sigma^2, the variance of the errors of a regressio
 Without an extension, {cmd:.csv} is added.
 
 {pstd}
-{cmd:bartmachine_graph sigsq} draws their histogram, and {cmd:e(sigsq_mean)} is their average.
+{cmd:bartmachine_graph sigsqs} draws their histogram, and {cmd:e(sigsq_mean)} is their average.
 
 
 {title:Examples}
 
 {phang2}{cmd:. get_sigsqs using sigsq, replace}{p_end}
-{phang2}{cmd:. bartmachine_graph sigsq}{p_end}
+{phang2}{cmd:. bartmachine_graph sigsqs}{p_end}
 
 
 {title:Stored results}

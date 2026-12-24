@@ -30,6 +30,7 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 2.3.0 | CRAN release (1.4.5 is followed directly by 2.3.0 or later): CI on the pushed branch, notes to the maintainers, CRAN; bartMachineJARs is archived before 2.4.0 starts | Yes | Days, plus two weeks of notice | Low |
+| 2.4.0 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.4.0 | Yes, no engine change | Not estimated | Medium |
 | 2.4.0 | Log-linear multinomial and count regression (Murray 2021), if both multiclass methods of 2.3.0 disappoint | Leaf family changes (log-linear) | 1-2 months | Medium |
 | 2.4.0 | A default prior that does not overfit in long chains | Yes, only defaults | Not estimated | Not assessed |
 | 2.4.0 | Quantile BART and nonparametric errors, on the weights and offsets per record of 2.3.0 | Yes | Not estimated | Not assessed |
@@ -51,14 +52,18 @@ split priors (`cov_prior_vec`).
 2.0.0, 2.1.0 and 2.2.0 do not go to CRAN: CRAN gets 2.3.0 or a later version, straight after 1.4.5. Open are the steps that go
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
-- [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). On 4ab55c4, the last commit that was pushed, every run
-      that finished passes; `language-vignettes.yml` was cancelled there (it last passed on e940c76), and `R-CMD-check` last ran on 0833557. Still open:
-      - Push what came after it (the languages' parity with R and their new function names, `response_transform`, the data sets) and get `languages.yml`,
-        `language-vignettes.yml`, the release rehearsals and `R-CMD-check` to pass on it.
+- [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
+      - Fix what fails on 84a3c1d and ab89ff4 (2026-12-23): `release-matlab.yml` (3 of 124 tests, one of them the comparison of censored models in
+        `testExtended`), `release-js.yml` (the addon does not compile on macOS) and `language-vignettes.yml` (nine languages and the job `source`; the
+        vignettes have changed since). `languages.yml` fails on 84a3c1d too (run 51304270462): censored models give other bits than R's on macOS (Java) as in MATLAB,
+        and causal forests with estimated scores on macOS (Go) and Windows (Rust), against the rule of the same bits everywhere; and Java on Windows in the
+        messages of `StudiesTest`. Then push, and get these, `languages.yml` and `R-CMD-check` to pass on the last commit.
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
-      Then merge the branch into `master`.
-- [ ] Finish the R vignette: commit its new text and prebuilt files, and check that it and its copy under docs/articles are rebuilt from the same outputs.
+      Then merge the branch into `master`, which has commits that this branch lacks (workflows, badges, the presentation of 1.4.5).
+- [ ] The R vignette's new text and prebuilt files are committed (ab89ff4). Open: check that it and its copy under docs/articles are rebuilt from the same outputs.
+- [ ] Merge the entries of `changes/` (more than 50 files) into NEWS.md and FINISHED.md with `scripts/dev/merge_changes.sh`, once the branches still open are in;
+      `changes/licence-audit.md` replaces the entries of `changes/font-licence.md`, and the "Calibration to do" line of `changes/independence-tests.md` is done.
 - [ ] Send the notes to the maintainers of the seven packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `bartMachine/cran-comments.md`.
@@ -86,74 +91,21 @@ release, is here; accounts, tokens and the first uploads stay the maintainer's (
 version branches they run as a rehearsal, without publishing. All pass on 4ab55c4: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
 Go, MATLAB, Stata, the MCP servers and Julia's manual.
 
-- [ ] **Julia**: `julia-tagbot.yml` and the step in `pkgdown.yaml` run only from `master`, so they are not tested yet. For the pull request to
-      Yggdrasil, run `foreign_language_releases/ready_releases.sh julia` on the release commit and submit the recipe it leaves; the commit must have
-      `bindings/LICENSES`.
+What is left for Julia is in `foreign_language_releases/julia.md`, "To do for the first release".
 
 ### The other languages: what R does that they don't yet
 
-Every function of R's has its counterpart, under R's name, in the 13 languages (FINISHED.md, 2.3.0). What is still missing is the `missing` cells of
-`bindings/parity.csv`; `scripts/check_parity.py` (in `scripts/dev/run checks`) fails when such a cell has no item in this file.
-`response_transform` is under 2.4.0, and the MCP servers' tools are below.
+Nothing: every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0).
+`scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-- [ ] **Ordinal models in the other languages: cross-validation, importance, partial dependence, the covariate test and variable selection**: `k_fold_cv()`,
-      `bartMachineCV()`, `cov_importance_test()`, `pd_plot()`, `investigate_var_importance()` and `var_selection_by_permute()` take (ordinal) models in R and
-      are missing in every language. First their loops move from `R/bart_package_ordinal.R` into the engine (as `multiclass_cross_validate()` and
-      `multiclass_permuted_losses()` are), then into the C and C++ interfaces with reference numbers made by R, then into the 13 packages. The ranked
-      probability score (`loss_function = "RPS"`) is the default loss and the statistic of the test; `pd_plot()` gives every level's probability and the
-      latent mean.
-- [ ] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)`, which draws every tree of the posterior to PNG files, is in every
-      language missing. `extract_raw_node_data` has the numbers.
-- [ ] **The parity check on GitHub**: `scripts/check_parity.py` in `.github/workflows/cpp-checks.yaml` beside the other checks, with a trigger on the
-      language folders and `bindings/` (`scripts/test_checks.py`, which that workflow runs, includes it, but the workflow does not run when only a
-      language changes).
-- [ ] **Stata's leftovers from the native package**: run `stata/tests/run_in_stata.py` in Stata 19.5 on Windows (the steps are in `stata/TESTED.md`)
-      and fix what it shows. Stata 14 to 18 and macOS stay untested, and the documents say so.
-- [ ] **The languages' vignettes with R's names**: `lang-parity` is merged, but the vignettes' code still calls the functions by their old names, their text
-      about what the packages lack is out of date, the Pima text that calls `errors` the misclassification rate needs new wording (or
-      `loss = misclassification`), since the Brier score chooses by default, and calls without `num_chains` print new numbers. One pass over
-      `bindings/vignette/vignette.src.md` and a rerun of every language (begun in the worktree `vignette-names`, not committed).
-
-### Smaller items
-
-- [ ] **Ordinal models in R, what is left**: `var_selection_by_permute_cv()` and `interaction_investigator()`; searches other than the grid in `bartMachineCV()`;
-      and ordinal models with a linear part or random intercepts in the functions that tune and test them.
-- [ ] **`bart_machine_convergence_diagnostics()` fails for models with `linear_covariates` or `random_intercepts`** unless `num_rows = 0`: it predicts at `bart_machine$X`,
-      which lacks those columns. Then the three MCP servers can stop refusing these models.
+- [ ] **The section "Drawing the Trees" in the languages' vignettes**: it is written (`changes/tree-illustrations-vignette.src.md`; its first lines say where it goes). Put it into
+      `bindings/vignette/vignette.src.md` and Julia's vignette, and renew `r_outputs.txt`, whose blocks are numbered by the lines of R's vignette, which has the section already.
 
 ### The MCP server without R or a clone of the repository
 
 The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python and JavaScript (`mcp/python`, `mcp/javascript`), so MCP clients
-can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents"):
-
-- [ ] **Publish the container image** `ghcr.io/kapelner/bartmachine-mcp` (no R and no clone, but Docker), after the GitHub release of 2.3.0: run the
-      `mcp-image` workflow by hand with `push = true` on the release tag (`gh workflow run mcp-image.yml --ref <tag> -f push=true`; its file must be
-      on `master` first), make the package public in its settings on GitHub (new packages start private), then run `mcp-publisher login github` and
-      `mcp-publisher publish` in `mcp/` (MCP registry). Until then the workflow only builds and smoke-tests the image.
-- [ ] **Publish the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`; built and tested, also by `release-mcp` on GitHub): do the
-      setup in that workflow's header, then push the tag `mcp-v0.2.0`. The Python one after `bartmachine` is on PyPI; the JavaScript one needs
-      nothing first. Then add the three packages to `mcp/server.json` and publish it (`mcp/README.md`, "Publishing"). Not tried yet: publishing, and
-      the extensions in Claude Desktop.
-- [ ] **The tools of the MCP servers in Python and JavaScript for ordinal models**: `tune` in `fit_model`, `variable_importance`, `variable_selection` and `importance_test` take ordinal models in R's
-      server (`mcp_serve()`) only; the two others refuse them and say so. They need the functions of the item on ordinal models above (`mcp/python`, `mcp/javascript`).
-
-### Last: the R package moves to `R/`
-
-Not before the CRAN submission, which is far off (the user, 2026-12-22): the other work of 2.3.0 does not wait for it.
-
-Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
-`bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes
-`bartMachine_<version>.tar.gz`; its R code is then in `R/R/`).
-Done after all the 2.3.0 work in worktrees is merged, since it touches every path of the engine, and before the release.
-
-- [ ] One commit that only moves the folder (`git mv bartMachine R`) and changes every reference: the CI workflows, `scripts/` (the toolbox,
-      `copy_package.sh`, the hooks, the release and check scripts), `cmake/`, `cpp_tests/`, `bindings/` (`vendor.py`, the CMake files) and the
-      packages of the other languages (`../bartMachine/src`), `calibration/`, `skills/`, `mcp/`, `.claude-plugin/`, AGENTS.md, CONTRIBUTING.md,
-      README.md, CITATION.cff, codemeta.json, `.Rbuildignore`, the r-universe and pkgdown settings, and the graft index (`graft build`).
-- [ ] Check it: `scripts/dev/run checks`, `test`, `test-cpp`, `check` (with the vignette), `skill-recipes`, `mcp-test` and every binding's tests pass,
-      and CI on the pushed branch.
-- [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
-      subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
+can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents").
+How to publish them, and what they still lack, is in `mcp_releases/mcp_r.md`, `mcp_python.md` and `mcp_javascript.md`.
 
 ### Before starting 2.4.0: archive bartMachineJARs
 
@@ -164,6 +116,24 @@ Done after all the 2.3.0 work in worktrees is merged, since it touches every pat
 
 Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
 the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
+
+### First: the R package moves to `R/`
+
+After the CRAN release of 2.3.0 and before the other work of 2.4.0.
+
+Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
+`bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes
+`bartMachine_<version>.tar.gz`; its R code is then in `R/R/`).
+Done when no other work is open in worktrees, since it touches every path of the engine.
+
+- [ ] One commit that only moves the folder (`git mv bartMachine R`) and changes every reference: the CI workflows, `scripts/` (the toolbox,
+      `copy_package.sh`, the hooks, the release and check scripts), `cmake/`, `cpp_tests/`, `bindings/` (`vendor.py`, the CMake files) and the
+      packages of the other languages (`../bartMachine/src`), `calibration/`, `skills/`, `mcp/`, `.claude-plugin/`, AGENTS.md, CONTRIBUTING.md,
+      README.md, CITATION.cff, codemeta.json, `.Rbuildignore`, the r-universe and pkgdown settings, and the graft index (`graft build`).
+- [ ] Check it: `scripts/dev/run checks`, `test`, `test-cpp`, `check` (with the vignette), `skill-recipes`, `mcp-test` and every binding's tests pass,
+      and CI on the pushed branch.
+- [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
+      subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
 
 ### Log-linear multinomial and count regression (Murray 2021)
 
@@ -197,11 +167,9 @@ left forest_fires under-covering (skewness, not variance), which argues for quan
       the latent-weight step.
 - [ ] DPMBART-style errors: a Dirichlet-process mixture giving each record a cluster mean and variance, with an exact check.
 
-### `response_transform` beyond R
+### `response_transform` in the MCP servers
 
-- [ ] `bartMachine (response_transform)` and `k_fold_cv (response_transform)`, models of `log(y)` that predict on the scale of `y`, in every language (R
-      only in 2.3.0). It needs the transform in the model file and the export format first, which hold no such model yet; then the MCP server and
-      the skill.
+- [ ] The three MCP servers offer `response_transform = "log"` in `fit_model`. R, the 13 languages, the model file and the skill have it (FINISHED.md, 2.3.0).
 
 ### Soft splits (bartisan-style), research project
 
@@ -267,6 +235,44 @@ no standard double precision and the kernels would have to be rewritten in its o
       installation instructions. Test on Linux and on Windows, including WSL2. (The GPU does work under WSL2: TornadoVM
       finds it when its options are read from `$TORNADO_SDK/tornado-argfile`, see the README. The earlier benchmark found no
       GPU, probably because those options were missing.)
+
+#### Beyond prediction: what else to move to the GPU
+
+The features below have GPU kernels in the branch `gpu-backend` (not merged), and their results agree with the CPU's on an NVIDIA Quadro T2000 and an
+Intel UHD 630. Times: 2026-12-23, the T2000 against 6 threads of an i7-9750H, 1,000 draws of 50 trees, on a busy machine. They need a GPU with double
+precision; elsewhere the CPU does the work. The T2000 computes in double at 1/32 of its speed in float, so GPUs made for computing should gain more.
+
+**The rule**: a feature stays on the GPU if it is at least 2x faster there than the best CPU version; otherwise its kernel is removed.
+
+Kept, to be merged:
+
+- [ ] **Prediction intervals**: 3.13 s -> 0.21 s for 20,000 rows (15x), 17.8 s -> 0.87 s for 100,000 (20x). The tree sums and the root finding are one kernel, so
+      no draws are moved.
+- [ ] **Multiclass probit probabilities**, 2,000 rows and 4 classes: 12.0 s -> 0.65 s for independent utilities (19x), 1.14 s -> 0.26 s for correlated ones (4.4x).
+      One thread per 25 samples of a row: one per row was slower than the CPU. The faster CPU versions (below) should halve these gains.
+- [ ] **Multiclass partial dependence**, 2,000 rows, 4 classes and 4 values: 45.8 s -> 2.5 s (18x), correlated 6.2 s -> 0.89 s (7x). The same kernel.
+
+Undecided, to be timed against the faster CPU versions:
+
+- [ ] **Causal effects and their summaries**: 1.03 s -> 0.65 s for 20,000 rows (1.6x; 2.7x in an earlier run), 6.45 s -> 2.66 s for 100,000 (2.4x). The summaries of
+      survival, recurrent-event and Bayesian causal forest models are still on the CPU.
+- [ ] **Projection weights**, with the same bits: 0.83 s -> 0.29 s for 2,000 x 2,000 (2.8x), 4.08 s -> 1.19 s for 4,000 x 4,000 (3.4x). The faster CPU version
+      may bring this below 2x.
+
+On the CPU first:
+
+- [ ] Review and test the patches of the profiling of the code added since 2.0.0. Preliminary, on one core and with the same results: independent multiclass
+      probabilities 2.2x faster, correlated ones 1.9x, projection weights 2.3x, heteroskedastic fits 2.2x, ordinal fits 1.6 to 2.1x. Then time the undecided
+      features against these versions.
+
+Not on the GPU:
+
+- **Ordinary partial dependence**: its kernel was written, measured and removed: 0.92 s -> 2.06 s for 50,000 rows and 11 values, 4.4 s -> 10.0 s for 250,000. The CPU
+  shares one pass among all values.
+- **The sampler**, by offloading its work per row. The least that one tree update needs (new residuals, sums for a split in 8 leaves, one round trip; without
+  proposals and draws) takes 690 us on the T2000 at n = 100,000, against 402 us for one chain on one core and 120 us per update with six chains at once; at
+  n = 1,000,000, 2,320 us against 5,975 and 2,490 us. That is far below the 3x of the rule under "Training on the GPU". A sampler that runs on the GPU as a whole,
+  as Petrillo's, is not ruled out by this. The test is `gpu/sampler_feasibility.cpp` in the branch.
 
 #### Training on the GPU
 

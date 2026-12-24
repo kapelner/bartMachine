@@ -1,5 +1,6 @@
 #include "bart_core.h"
 
+#include "bart_elementary.h"
 #include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_rng.h"
@@ -231,6 +232,90 @@ TEST_CASE("the normal distribution function has the same bits in all versions") 
     REQUIRE(bart::use_kernels(name));
     bart::kernels().normal_cdfs(x.data(), out.data(), static_cast<int>(x.size()));
     CHECK(out == expected);
+  }
+  bart::use_kernels(in_use);
+}
+
+TEST_CASE("the other functions of numbers have the same bits in all versions, and in place") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(9);
+  const double TINY = std::numeric_limits<double>::min(), MOST = std::numeric_limits<double>::max();
+  const std::vector<double> special = {0.0, -0.0, bart::INF, -bart::INF, bart::NaN, TINY, TINY / 8, MOST, -MOST, 1, -1, 37, -37, 37.5, -37.5, 5.656854249492380195, 5.7, -5.7, -38.4, 0.67448975,
+                                       -708, 709, -709, 709.9, -745, -746.5, 1.4142135623730951, 1.4142135623730949, 0.70710678118654752, 2, 0.5, 1e-300, 1e-320};
+  std::vector<std::vector<double>> inputs(3);
+  for (std::size_t k = 0; k < 40011; k++) {  // not a multiple of 4 or 8
+    const bool odd_one = k % 97 == 0;
+    const double s = special[k / 97 % special.size()];
+    inputs[0].push_back(odd_one ? s : 80 * rng.uniform() - 40);
+    inputs[1].push_back(odd_one ? s : 1500 * rng.uniform() - 750);
+    inputs[2].push_back(odd_one ? s : bart::portable_exp(1400 * rng.uniform() - 700));
+  }
+  const auto same = [](const std::vector<double>& a, const std::vector<double>& b) { return std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0; };
+  for (std::size_t f = 0; f < 3; f++) {
+    const std::vector<double>& x = inputs[f];
+    std::vector<double> expected;
+    for (double v : x) {
+      const double y = f == 0 ? bart::normal_cdf_unclamped(v) : f == 1 ? bart::portable_exp(v) : bart::portable_log(v);
+      expected.push_back(std::isnan(y) ? 12345 : y);
+    }
+    for (const std::string& name : bart::kernel_names()) {
+      REQUIRE(bart::use_kernels(name));
+      const auto kernel = f == 0 ? bart::kernels().normal_cdfs_unclamped : f == 1 ? bart::kernels().exps : bart::kernels().logs;
+      for (int offset : {0, 1, 3}) {
+        std::vector<double> out = x;
+        kernel(out.data() + offset, out.data() + offset, static_cast<int>(x.size()) - offset);
+        for (std::size_t i = 0; i < out.size(); i++) {
+          out[i] = i < static_cast<std::size_t>(offset) ? expected[i] : std::isnan(out[i]) ? 12345 : out[i];
+        }
+        CAPTURE(name, f, offset);
+        CHECK(same(out, expected));
+      }
+    }
+  }
+  bart::use_kernels(in_use);
+}
+
+TEST_CASE("the highest of simulated utilities and the sums of vectors are the same in all versions") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(10);
+  for (int d : {1, 2, 3, 7, 16, 19}) {
+    for (int n : {1, 3, 4, 50, 501}) {
+      std::vector<double> g(d), e(static_cast<std::size_t>(d) * n), total(n);
+      for (double& v : g) {
+        v = std::round(4 * rng.gaussian()) / 4;
+      }
+      for (double& v : e) {
+        v = std::round(4 * rng.gaussian()) / 4;  // with ties, also with 0
+      }
+      std::vector<const double*> columns;
+      for (int k = 0; k < d; k++) {
+        columns.push_back(e.data() + static_cast<std::size_t>(k) * n);
+      }
+      std::vector<int> counts(d + 1, 0);
+      std::vector<double> sums(n, 0.1);
+      for (int i = 0; i < n; i++) {
+        int best = d;
+        double highest = 0;
+        for (int k = 0; k < d; k++) {
+          sums[i] += columns[k][i];
+          if (g[k] + columns[k][i] > highest) {
+            highest = g[k] + columns[k][i];
+            best = k;
+          }
+        }
+        counts[best]++;
+      }
+      for (const std::string& name : bart::kernel_names()) {
+        REQUIRE(bart::use_kernels(name));
+        std::vector<int> c(d + 1, -1);
+        bart::kernels().count_highest(g.data(), e.data(), d, n, c.data());
+        std::fill(total.begin(), total.end(), 0.1);
+        bart::kernels().add_vectors(total.data(), columns.data(), d, n);
+        CAPTURE(name, d, n);
+        CHECK(c == counts);
+        CHECK(total == sums);
+      }
+    }
   }
   bart::use_kernels(in_use);
 }

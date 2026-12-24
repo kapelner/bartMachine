@@ -16,9 +16,9 @@
 #' It also prints the largest rank-normalised split \eqn{\hat{R}}{R-hat} over the MCMC chains of \eqn{f(x)} at 50 evenly spaced training rows
 #' (regression and classification), those that \code{\link{bart_machine_convergence_diagnostics}} checks by default, with a note if it is above 1.01.
 #' That is common for BART at the default chain lengths and no reason by itself for a longer burn-in, which can predict worse (see there). Up to version
-#' 2.2.0 it was the \eqn{\hat{R}}{R-hat} of \eqn{\sigma^2} or of the number of leaves. It is \code{NA}, with the reason in the printed line,
-#' for a model loaded from a file, which has no training data, for a model with \code{linear_covariates} or \code{random_intercepts}, and with
-#' fewer than 4 draws per chain.
+#' 2.2.0 it was the \eqn{\hat{R}}{R-hat} of \eqn{\sigma^2} or of the number of leaves. With \code{linear_covariates} or \code{random_intercepts},
+#' \eqn{f(x)} includes them. It is \code{NA}, with the reason in the printed line, for a model loaded from a file, which has no training data, and
+#' with fewer than 4 draws per chain.
 #'
 #' A fitted model has no held-out data. Given \code{new_data} and \code{new_y}, rows that the model was not fitted to (this is not checked),
 #' \code{summary} and \code{print} also give the errors of \code{\link{bart_predict_for_test_data}} there: for regression the RMSE and the share of
@@ -95,7 +95,7 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 		num_burn_in = if (is.null(object$num_burn_in)) NA_integer_ else object$num_burn_in, num_samples = object$num_iterations_after_burn_in,
 		num_chains = object$num_chains, num_cores = object$num_cores, thin = bart_machine_get_thin(object), time_to_build = ttb,
 		use_missing_data = isTRUE(object$use_missing_data),
-		k = if (is.null(k_draws)) NULL else unlist(bart_summarize_rows_cpp(matrix(as.numeric(k_draws), nrow = 1), 0.95)[c("mean", "lower", "upper")]), #the engine's mean and 95% interval
+		k = if (is.null(k_draws)) NULL else unlist(bart_summarize_rows_cpp(matrix(as.numeric(k_draws), nrow = 1), 0.95, as.integer(bart_machine_num_cores()))[c("mean", "lower", "upper")]), #the engine's mean and 95% interval
 		rhat = if (is.null(convergence)) NULL else convergence$rhat, rhat_of = if (is.null(convergence)) NULL else convergence$name)
 	if (models_log_response(object)){
 		result$response_transform = object$response_transform
@@ -216,7 +216,7 @@ has_censored_response = function(bart_machine){
 ##private: whether k_fold_cv() supports models like this one, as stop_if_sampler_additions(ordinal_ok = TRUE) decides there
 supports_k_fold_cv = function(bart_machine){
 	a = bart_machine$additions
-	is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) && !has_censored_response(bart_machine)
+	identical(bart_machine$pred_type, "ordinal") || is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) && !has_censored_response(bart_machine)
 }
 
 ##private: the errors of the model at test data, as summary() returns them; NULL without test data
@@ -261,8 +261,8 @@ held_out_errors = function(bart_machine, new_data, new_y){
 	}
 	if (bart_machine$pred_type == "ordinal"){
 		errors = ordinal_errors(new_y, bart_machine$y_levels, predict(bart_machine, new_data, type = "prob", verbose = FALSE))
-		wrong = errors$misclassification_error
-		brier = errors$brier_score
+		wrong = errors[["misclassification"]]
+		brier = errors[["Brier"]]
 	} else {
 		test = bart_predict_for_test_data(bart_machine, new_data, new_y, verbose = FALSE)
 		wrong = sum(as.character(test$y_hat) != as.character(new_y)) / n #same bits: a count, exact

@@ -161,7 +161,7 @@ export function checksSuite(name, bart) {
           near(check.residuals, want[`normality_${kind}.residuals`], "residuals");
           await refused(Promise.resolve().then(() => model.trees().checkAssumptionIndependence({ order: X.x1 })), /linear part/);
         } else assert.throws(() => model.checkAssumptionErrorNormality(), /regression/);
-        assert.deepEqual([model.glance().nobs, Number.isNaN(model.glance().rhat)], [N, ["ordinal", "mixed", "mixed_class"].includes(kind)]);
+        assert.deepEqual([model.glance().nobs, Number.isNaN(model.glance().rhat)], [N, kind === "ordinal"]);
         assert.deepEqual(model.tidy(), model.trees().tidy());
       });
     }

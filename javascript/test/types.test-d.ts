@@ -120,6 +120,8 @@ async function extended(): Promise<void> {
   const model = await bart.bartMachineExtended(x, [1, 2, 3], { linearCovariates: ["a"], randomIntercepts: "g", yUpper: [1, 3, Infinity], heteroskedastic: true, seed: 1 });
   const sd: Float64Array | Matrix = (await model.predict(x, { keepDraws: true, confLevel: 0.9, verbose: true })).sd_mean;
   const noise: Matrix = await model.bartMachineGetSdPosterior(x);
+  const chains: string = String(await model.bartMachineConvergenceDiagnostics(x, { rows: [0, 2], numThreads: 1 }));
+  void chains;
   const survival = await model.bartMachineAftSurvival(x, [1, 2], { logScale: false, rmstHorizon: 2 });
   const logged = await bart.bartMachine(x, [1, 2, 3], { responseTransform: "log", seed: 1 });
   const isLog: boolean = logged.logResponse && (await bart.bartMachineCV(x, [1, 2, 3], { responseTransform: "log" })).model.logResponse;
@@ -188,4 +190,20 @@ async function checks() {
   await model.checkAssumptionHomoskedasticity([[1]], { tests: "ljung_box" });
   void [p, residuals, drawn, term, rsq, rhat, low, cate, kernels];
 }
-void [uses, diagnostics, studies, extended, checks, refused];
+async function ordinal() {
+  const x = { a: [1, 2, 3], g: ["u", "v", "u"] }, y = ["lo", "mid", "hi"], levels = ["lo", "mid", "hi"];
+  const cv = await kFoldCv(x, y, { k: [1, 2], numTrees: [5] }, { levels, lossFunction: "rps", ordinalLink: "probit", linearCovariates: "a", randomIntercepts: "g" });
+  const dims: [number, number, number] = cv.predictions.dims;
+  const fitted = await bart.bartMachineCV(x, y, { levels, search: "random", searchBudget: 3, lossFunction: "log", seed: 1 });
+  const cutpoints: Matrix = fitted.model.getCutpoints();
+  const pd = await fitted.model.pdPlot(x, "a", [1, 2], { plot: false });
+  const latent: Matrix = pd.latent;
+  const pValue: number = (await bart.covImportanceTest(x, y, { levels, covariates: ["a"], stopAlpha: 0.1 })).pValue;
+  const share: number = (await bart.investigateVarImportance(x, y, { levels, type: "trees" })).mean.a;
+  const pairs: Matrix = (await bart.interactionInvestigator(x, y, { levels })).mean;
+  const local: string[] = (await bart.varSelectionByPermute(x, y, { model: { levels, seed: 1 } })).local;
+  const best: string = (await bart.varSelectionByPermuteCv(x, y, { model: { levels, ordinalLink: "cloglog" } })).bestMethod;
+  void [dims, cutpoints, latent, pd.averages.dims, pValue, share, pairs, local, best];
+}
+
+void [uses, diagnostics, studies, extended, checks, ordinal, refused];

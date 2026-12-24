@@ -62,8 +62,19 @@ let bcf = try Bart.bartMachineBcf(x, treatment: treatment, y: y)            // o
 let effects = try bcf.summaryValues().matrix("estimates")                  // ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
+`mixed.bartMachineConvergenceDiagnostics(training: x)` checks the chains as R does, f(x) with the linear part and the intercepts.
 `Bart.bartMachineOrdinal` takes the labels in their order, `bartMachineAftSurvival` gives the survival curves of a censored model, and
 `bartMachineGetSdPosterior` the draws of the standard deviation of heteroskedastic noise.
+
+What R does with many ordinal models takes the same labels: `kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`,
+`varSelectionByPermute` and `varSelectionByPermuteCv` have a form with `labels:` and `extendedOptions:`. They compare models by the ranked probability score, which is aware
+of the order of the labels.
+
+```swift
+let tuned = try Bart.bartMachineCV(x, grade, labels: ["low", "middle", "high"], options: options).model
+let test = try Bart.covImportanceTest(x, grade, labels: ["low", "middle", "high"], options: options, covariates: ["age"], numPermutations: 100)
+let shown = try tuned.pdPlot(x, j: "age", values: [30, 50, 70])    // shown.averages["high"], shown.figure
+```
 
 ## Cross-validation as in R, and R's messages
 
@@ -79,6 +90,8 @@ let mean = try tuned.model.predict(newData)
 
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose` prints R's messages and warnings; without it nothing is printed.
+`RunOptions(printTreeIllustrations: true)` draws the trees of a new model to PNG files in the working directory, one per posterior
+sample.
 
 ## Adding it to a package
 

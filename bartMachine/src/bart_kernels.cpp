@@ -4,6 +4,7 @@
 #include "bart_elementary.h"
 #include "bart_math.h"
 
+#include <algorithm>
 #include <atomic>
 #include <type_traits>
 
@@ -161,7 +162,49 @@ void normal_cdfs(const double* x, double* out, int n) {
   }
 }
 
-const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, at_most};
+void normal_cdfs_unclamped(const double* x, double* out, int n) {
+  for (int i = 0; i < n; i++) {
+    out[i] = normal_cdf_unclamped(x[i]);
+  }
+}
+
+void exps(const double* x, double* out, int n) {
+  for (int i = 0; i < n; i++) {
+    out[i] = portable_exp(x[i]);
+  }
+}
+
+void logs(const double* x, double* out, int n) {
+  for (int i = 0; i < n; i++) {
+    out[i] = portable_log(x[i]);
+  }
+}
+
+void count_highest(const double* g, const double* e, int d, int n, int* counts) {
+  std::fill(counts, counts + d + 1, 0);
+  for (int i = 0; i < n; i++) {
+    int best = d;
+    double highest = 0;
+    for (int k = 0; k < d; k++) {
+      const double w = g[k] + e[static_cast<std::ptrdiff_t>(k) * n + i];
+      if (w > highest) {
+        highest = w;
+        best = k;
+      }
+    }
+    counts[best]++;
+  }
+}
+
+void add_vectors(double* total, const double* const* x, int num, int n) {
+  for (int k = 0; k < num; k++) {
+    for (int i = 0; i < n; i++) {
+      total[i] += x[k][i];
+    }
+  }
+}
+
+const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most};
 
 }  // namespace scalar
 
@@ -228,7 +271,9 @@ struct Masks16 {
 
 struct Numbers4 {
   Double2 a, b;
+  static constexpr int SIZE = 4;
   static Numbers4 of(double x0, double x1, double x2, double x3) { return {Double2{x0, x1}, Double2{x2, x3}}; }
+  static Numbers4 same(double v) { return {Double2{v, v}, Double2{v, v}}; }
   static Numbers4 load(const double* p) {
     return {*reinterpret_cast<const Double2Memory*>(p), *reinterpret_cast<const Double2Memory*>(p + 2)};
   }
@@ -244,6 +289,17 @@ struct Numbers4 {
   Numbers4 add_to_exponent(const Numbers4& o) const {
     return {reinterpret_cast<Double2>(reinterpret_cast<Int2>(a) + (reinterpret_cast<Int2>(o.a) << 52)),
             reinterpret_cast<Double2>(reinterpret_cast<Int2>(b) + (reinterpret_cast<Int2>(o.b) << 52))};
+  }
+  // of positive normal numbers 2^k m, m in [1, 2): m, and k + 1023 in the lowest bits of 2^52
+  Numbers4 mantissas() const {
+    const auto of = [](const Double2& v) {
+      return reinterpret_cast<Double2>((reinterpret_cast<Int2>(v) & 0xFFFFFFFFFFFFFLL) | 0x3FF0000000000000LL);
+    };
+    return {of(a), of(b)};
+  }
+  Numbers4 biased_exponents() const {
+    const auto of = [](const Double2& v) { return reinterpret_cast<Double2>((reinterpret_cast<Int2>(v) >> 52) | 0x4330000000000000LL); };
+    return {of(a), of(b)};
   }
   static Numbers4 choose(const Bits4& m, const Numbers4& yes, const Numbers4& no) {
     return {reinterpret_cast<Double2>((reinterpret_cast<Int2>(yes.a) & m.a) | (reinterpret_cast<Int2>(no.a) & ~m.a)),
@@ -284,7 +340,7 @@ std::uint64_t at_most(const std::int16_t* codes, std::int16_t rank) {
 using scalar::at_most;
 #endif
 
-const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, at_most};
+const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most};
 
 }  // namespace vector
 
@@ -335,7 +391,9 @@ struct Masks16 {
 
 struct Numbers4 {
   __m256d v;
+  static constexpr int SIZE = 4;
   static Numbers4 of(double x0, double x1, double x2, double x3) { return {_mm256_set_pd(x3, x2, x1, x0)}; }
+  static Numbers4 same(double v) { return {_mm256_set1_pd(v)}; }
   static Numbers4 load(const double* p) { return {_mm256_loadu_pd(p)}; }
   void store(double* p) const { _mm256_storeu_pd(p, v); }
   Numbers4 operator+(const Numbers4& o) const { return {_mm256_add_pd(v, o.v)}; }
@@ -345,6 +403,14 @@ struct Numbers4 {
   // adds the lowest bits of o to the exponents
   Numbers4 add_to_exponent(const Numbers4& o) const {
     return {_mm256_castsi256_pd(_mm256_add_epi64(_mm256_castpd_si256(v), _mm256_slli_epi64(_mm256_castpd_si256(o.v), 52)))};
+  }
+  // of positive normal numbers 2^k m, m in [1, 2): m, and k + 1023 in the lowest bits of 2^52
+  Numbers4 mantissas() const {
+    return {_mm256_castsi256_pd(_mm256_or_si256(_mm256_and_si256(_mm256_castpd_si256(v), _mm256_set1_epi64x(0xFFFFFFFFFFFFFLL)),
+                                                _mm256_set1_epi64x(0x3FF0000000000000LL)))};
+  }
+  Numbers4 biased_exponents() const {
+    return {_mm256_castsi256_pd(_mm256_or_si256(_mm256_srli_epi64(_mm256_castpd_si256(v), 52), _mm256_set1_epi64x(0x4330000000000000LL)))};
   }
   static Numbers4 choose(const Bits4& m, const Numbers4& yes, const Numbers4& no) { return {_mm256_blendv_pd(no.v, yes.v, _mm256_castsi256_pd(m.v))}; }
   double total() const {
@@ -503,7 +569,7 @@ std::uint64_t at_most(const std::int16_t* codes, std::int16_t rank) {
   return ~above;
 }
 
-const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, at_most};
+const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most};
 
 }  // namespace avx2
 

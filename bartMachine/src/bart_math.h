@@ -7,7 +7,7 @@ namespace bart {
 
 double sample_variance(const double* x, int n);
 
-// The standard normal lower tail (Cody 1969, as R's pnorm), clamped to [1e-14, 1 - 1e-14]
+// The standard normal lower tail (Cody 1969), clamped to [1e-14, 1 - 1e-14]
 double normal_cdf(double x);
 // The same without the clamping, down to the underflow near x = -38 (also for infinite x)
 double normal_cdf_unclamped(double x);

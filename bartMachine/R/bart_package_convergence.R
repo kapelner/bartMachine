@@ -133,7 +133,7 @@
 #'     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
 #'   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
 #'   \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
-#'     \code{random_intercepts}, \code{heteroskedastic = TRUE} or a censored response.}
+#'     \code{random_intercepts}, \code{heteroskedastic = TRUE} or a censored response, unless the response is ordinal.}
 #' It is printed by its \code{print} method.
 #'
 #' @references
@@ -401,7 +401,7 @@ convergence_rows = function(bart_machine, num_rows){
 
 ##private: the diagnostics of f(x) at rows of the training data, for bart_machine_convergence_diagnostics() and summary()
 diagnose_f = function(bart_machine, rows, layout = kept_draws_chain_layout(bart_machine), geweke_frac1 = 0.1, geweke_frac2 = 0.5){
-	f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
+	f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), training_data(bart_machine)[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
 	#for classification on the probit scale, taken by the engine (bart_diagnostics.h: probit_scale), as in every language
 	diagnose_draws(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], layout)), layout$chains,
 		bart_machine_get_num_chains(bart_machine), geweke_frac1, geweke_frac2, probit = bart_machine$pred_type == "classification")
@@ -411,9 +411,6 @@ diagnose_f = function(bart_machine, rows, layout = kept_draws_chain_layout(bart_
 no_f_at_training_rows = function(bart_machine){
 	if (isTRUE(bart_machine$imported)){
 		return("a loaded model has no training data")
-	}
-	if (!is.null(bart_machine$additions$linear) || !is.null(bart_machine$additions$group)){ #X lacks their columns
-		return("not available with a linear part or random intercepts")
 	}
 	NULL
 }

@@ -108,6 +108,22 @@ impl Expected {
     }
 }
 
+/// The convergence diagnostics of the whole model, with the linear part and the random intercepts in f(x), against R's
+fn same_diagnostics(name: &str, diagnostics: &ConvergenceDiagnostics, max_rows_shown: usize) {
+    let mut expected = Expected::new("convergence");
+    let prefix = format!("{name}.");
+    expected.values.retain(|what, _| what.starts_with(&prefix));
+    for array in diagnostics.results().iter() {
+        // R's indexes are from 1, Rust's from 0
+        let by = if ["row", "rows", "chains_f"].contains(&array.name.as_str()) { 1.0 } else { 0.0 };
+        expected.same(&format!("{prefix}{}", array.name), &array.values.iter().map(|v| v + by).collect::<Vec<_>>());
+    }
+    expected.nothing_is_left();
+    let printed = format!("\n{}", fs::read_to_string(folder("extended").join("convergence_messages.txt")).unwrap());
+    let want = printed.split("\n== ").find_map(|part| part.strip_prefix(name)?.strip_prefix('\n')).unwrap();
+    assert_eq!(diagnostics.text(max_rows_shown).unwrap().trim_end_matches('\n'), want.trim_end_matches('\n'), "{name}");
+}
+
 fn message<T>(result: Result<T>) -> String {
     match result {
         Ok(_) => panic!("there is no error"),
@@ -176,6 +192,18 @@ fn extended_with(name: &'static str, kind: Kind, options: impl Fn(usize) -> Opti
         assert!(model.new_data_warning(&extra).unwrap().unwrap().contains("extra"));
     }
     expected.nothing_is_left();
+    let all = data.first(data.n);
+    same_diagnostics(name, &model.bart_machine_convergence_diagnostics(Some(&all), &ConvergenceOptions::new()).unwrap(), 10);
+    if ["mixed", "ordinal", "of_log"].contains(&name) {
+        same_diagnostics(&format!("{name}_loaded"), &loaded.bart_machine_convergence_diagnostics(None, &ConvergenceOptions::new().num_rows(0)).unwrap(), 10);
+    }
+    if name == "mixed" {
+        let few = ConvergenceOptions { rows: Some(vec![4, 0, 59, 21, 36]), rhat_threshold: 1.05, geweke_frac1: 0.2, geweke_frac2: 0.4, geweke_z_threshold: 1.0, ..ConvergenceOptions::new() };
+        same_diagnostics("mixed_rows", &model.bart_machine_convergence_diagnostics(Some(&all), &few).unwrap(), 1);
+        assert!(message(model.bart_machine_convergence_diagnostics(None, &ConvergenceOptions::new())).contains("training data"));
+        let without = Table::new().numbers("x1", data.numbers("x1")).unwrap();
+        assert!(message(model.bart_machine_convergence_diagnostics(Some(&without), &ConvergenceOptions::new())).contains("x2"));
+    }
     assert!(loaded.fit_results().unwrap().is_empty());
     assert_eq!((model.is_log_response(), loaded.is_log_response()), (kind == Kind::LogResponse, kind == Kind::LogResponse));
     // the fitted values of a model of log(y) are on the logarithmic scale
@@ -210,7 +238,7 @@ fn a_linear_part_and_random_intercepts() {
 fn censored_responses() {
     let data = Data::new();
     let (x, y) = (data.first(data.n), data.numbers("y"));
-    let times: Vec<f64> = data.numbers("time").iter().map(|t| t.ln()).collect();
+    let times = Expected::new("censored_response").values["log_time"].clone();
     let censored: Vec<bool> = data.numbers("event").iter().map(|&e| e == 0.0).collect();
     extended("censored", Kind::Censored, |run| run.bart_machine_extended(&x, &times, &ExtendedOptions::new().censored(censored.clone())));
     let upper: Vec<f64> = y.iter().enumerate().map(|(i, v)| if i % 3 == 0 { v + 0.5 } else { *v }).collect();
@@ -334,7 +362,8 @@ fn causal_forest(name: &'static str, scores: Option<Vec<f64>>) {
     } else {
         let path = std::env::temp_dir().join(format!("bcf_{}.bart", std::process::id()));
         model.bart_machine_save(&path).unwrap();
-        match Command::new("md5sum").arg(&path).output() {
+        // from standard input: before the sum of a file whose path has a backslash, as on Windows, md5sum writes a backslash
+        match Command::new("md5sum").stdin(fs::File::open(&path).unwrap()).output() {
             Ok(output) => assert!(String::from_utf8(output.stdout).unwrap().starts_with(&texts["bcf.md5"]), "bcf: the file differs from R's"),
             Err(_) => eprintln!("SKIPPED: there is no md5sum to compare the file of bcf with"),
         }

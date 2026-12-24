@@ -169,7 +169,7 @@ func TestChecksOfTheNoiseAreRs(t *testing.T) {
 				}
 			}
 			text := drawn(c)
-			if text != string(must(must(PlotResiduals(at, c.Residuals, against == "yhats"))(t).JSON())(t)) || strings.Contains(text, "Actual Values") != (against == "ys") {
+			if text != string(must(must(PlotCheckAssumptionHomoskedasticity(at, c.Residuals, against == "yhats"))(t).JSON())(t)) || strings.Contains(text, "Actual Values") != (against == "ys") {
 				t.Error(residuals, against, "the plot is not of the residuals tested")
 			}
 			if (residuals == "in_sample" && against == "yhats") != (text == fitted) {
@@ -523,7 +523,7 @@ func TestTidyOfACausalForestWithoutFlaggedUnitsIsRs(t *testing.T) {
 	b := DefaultBCFOptions()
 	b.NumEffectTrees, b.OverlapCut, b.ExcludeFlagged = 5, 0.1, true
 	for _, v := range floats(t, d["x1"]) {
-		b.Propensity = append(b.Propensity, 0.3+0.4*v)
+		b.Propensity = append(b.Propensity, 0.3+float64(0.4*v)) // float64: no fused multiply-add (arm64), as in R
 	}
 	model := must(BartMachineBcf(background, firstOf(t, d, len(y)), floats(t, d["treatment"]), y, smallExtended(2), b))(t)
 	defer model.Close()

@@ -72,7 +72,7 @@ model with a censored response has none.
 {synopt:{cmd:r(thin)}}thinning{p_end}
 {synopt:{cmd:r(time_to_build)}}the time that the fit took, in seconds{p_end}
 {synopt:{cmd:r(use_missing_data)}}1 if the trees take missing values{p_end}
-{synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file, and with a linear part or random intercepts){p_end}
+{synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file){p_end}
 {synopt:{cmd:r(sig_sq_est)}}the estimate of sigma^2 for the prior{p_end}
 {synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2{p_end}
 {synopt:{cmd:r(sigma)}}its square root{p_end}

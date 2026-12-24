@@ -1,5 +1,18 @@
 # What was run
 
+## Many ordinal models, 2026-12-24
+
+`scripts/dev/run test-lang julia` (a copy of the tree of branch `integration-230`, Julia 1.13.5, g++ 15 with OpenMP): **ok**, all tests passed, and the program of `skills/bartmachine/references/recipes_julia.md` ran to its end. `julia/test/ordinal.jl` compares cross-validation, the grid and the
+three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
+additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==`. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
+models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
+
+## The trees drawn to files, 2026-12-23
+
+**The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang julia` (all tests passed): `checks.jl` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 ## R's names for the functions and their arguments, 2026-12-23
 
 Julia 1.13.5, against `libbart.so` compiled with g++ 15.2.0 and OpenMP by `dev/build.jl` from the engine of this tree (branch lang-parity, commit 34c6529), on Linux (WSL 2). Sections below
@@ -208,14 +221,21 @@ shown and not run. The figures are the package's PNG pictures (shown by Document
 how KaTeX renders the theory's `\tag` inside `aligned` (in the browser); the download of `Pima.te` with `Downloads` (the file was already there; its
 SHA-256 check ran). Threads: some runs had `OMP_NUM_THREADS=4` inside a compute slot meant for one thread, by mistake.
 
+# Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang julia`: all test sets passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
+
 # What was not run
 
 - **`plot(figure)` with Plots.jl.** The recipe (`ext/BartMachineRecipesBaseExt.jl`) was run through RecipesBase only, which checks that it produces
   series with attributes, not what a backend draws. Colors, sizes, legends and the look next to R's plots are not verified; expect to adjust them.
   Plots.jl was not installed (it is large).
-- **BinaryBuilder** and so `bartmachine_jll`: `yggdrasil/build_tarballs.jl` was written from the documentation and never run; its commit hash and
-  one checksum are placeholders. Until the JLL exists, `Pkg.add` of this package cannot work; the stand-in in `dev/` is what was tested.
-- `dev/build.jl` (compiling the library for the stand-in): written, not run; the library used was built with the same two commands by hand.
+- **`bartmachine_jll`** itself, which does not exist yet. Its recipe, `yggdrasil/build_tarballs.jl`, was built with BinaryBuilder on 2026-12-22 and
+  2026-12-23 for four platforms, and the Linux glibc library reproduces the reference predictions (`yggdrasil/README.md`); the package was not run
+  with those libraries. Until the JLL is registered, `Pkg.add` of this package cannot work; the stand-in in `dev/` is what was tested.
+- `dev/build.jl` (compiling the library for the stand-in) was not run for the results above, whose library was built with the same two commands by hand.
+  The workflow `julia-docs.yml` runs it on GitHub (Linux) and passes.
 - Julia 1.10, the declared minimum (`[sources]` needs 1.11; with 1.10 the stand-in must be added with `Pkg.develop`), and 1.11, 1.12. Any other
   platform.
 - Ctrl+C at the REPL by hand, and Ctrl+C while the call runs in a task that is not the main one: Julia delivers the interrupt to the main task, so

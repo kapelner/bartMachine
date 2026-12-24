@@ -260,7 +260,7 @@ columns = data_of(reference / "wrappers" / "data.csv")
 data = table_of({k: columns[k] for k in ("x1", "x2", "g")}, len(columns["y"]))
 level = [0 if v <= 0.8 else 1 if v <= 1.6 else 2 for v in columns["y"]]
 linear = c.cast((c.c_char_p * 1)(b"x2"), ptr)
-log_time = [math.log(v) for v in columns["time"]]
+log_time = [float(v) for v in (reference / "extended" / "censored_response.txt").read_text().split()[1:]]
 for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, num_linear_covariates=1, random_intercepts=b"g")),
                        ("mixed_class", columns["event"], dict(random_intercepts=b"g")),
                        ("censored", log_time, dict(y_upper=array(f64, [math.inf if e == 0 else v for v, e in zip(log_time, columns["event"])]))),
@@ -279,22 +279,27 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
     else:
         check(lib.bart_fit_extended(data, array(f64, y), None, c.byref(o), c.byref(e), 2, None, None, c.byref(m)))
     reverse = array(f64, (level if y is None else y)[::-1])
-    if name in ("mixed", "mixed_class", "heteroskedastic", "censored", "of_log"):  # k_fold_cv() refuses all but the last: the text names it only there
-        size = c.c_size_t()
-        check(lib.bart_extended_serialize(m, None, c.byref(size)))
-        file = c.create_string_buffer(size.value)
-        check(lib.bart_extended_serialize(m, file, c.byref(size)))
-        loaded = ptr()
-        check(lib.bart_extended_deserialize(file, size, c.byref(loaded)))
-        ends = {"censored": "can predict worse.\n",
-                "of_log": "can predict worse:\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n"}
-        for model in (m, loaded):
-            trees, d = ptr(), ptr()
-            check(lib.bart_extended_trees(model, c.byref(trees)))
-            check(lib.bart_convergence_diagnostics(trees, None, 0, None, f64(1.0), f64(0.1), f64(0.5), f64(1.96), 2, c.byref(d)))
-            said = text_of(lib.bart_convergence_text, d, 10)
-            assert said.endswith(ends.get(name, "can predict worse:\n  compare settings by their held-out error (test data), not by R-hat.\n")), (name, said)
-            assert name != "censored" or "held-out" not in said, said
+    if name != "ordinal":  # the rhat of the summary is the largest of f(x), with its linear part and random intercepts, of the diagnostics
+        d = call(lib.bart_extended_convergence_diagnostics, m, data, 50, None, f64(1.01), f64(0.1), f64(0.5), f64(1.96), 2)
+        of_f = max(v for v, q in zip(d["rhat"], d["quantity"]) if q == 3)
+        assert call(lib.bart_extended_summary_values, m)["rhat"] == [of_f], (name, of_f)
+        assert f"split R-hat for f(x), largest of 50 training rows: {of_f:.3f} (2 chains)" in text_of(lib.bart_extended_summary, m), name
+    # k_fold_cv() refuses all but ordinal and of_log: the text names it only there
+    size = c.c_size_t()
+    check(lib.bart_extended_serialize(m, None, c.byref(size)))
+    file = c.create_string_buffer(size.value)
+    check(lib.bart_extended_serialize(m, file, c.byref(size)))
+    loaded = ptr()
+    check(lib.bart_extended_deserialize(file, size, c.byref(loaded)))
+    both = "can predict worse:\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n"
+    ends = {"censored": "can predict worse.\n", "ordinal": both, "of_log": both}
+    for model in (m, loaded):
+        trees, d = ptr(), ptr()
+        check(lib.bart_extended_trees(model, c.byref(trees)))
+        check(lib.bart_convergence_diagnostics(trees, None, 0, None, f64(1.0), f64(0.1), f64(0.5), f64(1.96), 2, c.byref(d)))
+        said = text_of(lib.bart_convergence_text, d, 10)
+        assert said.endswith(ends.get(name, "can predict worse:\n  compare settings by their held-out error (test data), not by R-hat.\n")), (name, said)
+        assert name != "censored" or "held-out" not in said, said
     if name == "censored":
         refused(lib.bart_extended_held_out_errors(m, data, reverse, 1, c.byref(ptr())), "censored")
         text = text_of(lib.bart_extended_summary, m)  # so neither its R-hat line nor another points to that error

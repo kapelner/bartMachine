@@ -64,8 +64,13 @@ func firstRows(t *testing.T, kind string, rows int) *Table {
 func sameDiagnostics(t *testing.T, kind, file string, d *ConvergenceDiagnostics) {
 	t.Helper()
 	names, values := referenceLines(t, kind, file+"_values.txt")
+	sameDiagnosticsAs(t, kind+"/"+file, names, values, string(referenceFile(t, kind, file+".txt")), d)
+}
+
+func sameDiagnosticsAs(t *testing.T, what string, names []string, values map[string][]float64, text string, d *ConvergenceDiagnostics) {
+	t.Helper()
 	if len(d.Results) != len(names) {
-		t.Fatalf("%s/%s: %d results, R %d", kind, file, len(d.Results), len(names))
+		t.Fatalf("%s: %d results, R %d", what, len(d.Results), len(names))
 	}
 	for _, name := range names {
 		want := values[name]
@@ -76,10 +81,10 @@ func sameDiagnostics(t *testing.T, kind, file string, d *ConvergenceDiagnostics)
 				want[i]--
 			}
 		}
-		sameNumbers(t, kind+"/"+file+": "+name, d.Results.Values(name), want)
+		sameNumbers(t, what+": "+name, d.Results.Values(name), want)
 	}
-	if want := string(referenceFile(t, kind, file+".txt")); d.Text != want || d.String() != want {
-		t.Fatalf("%s/%s: the text\n%s\nR's\n%s", kind, file, d.Text, want)
+	if d.Text != text || d.String() != text {
+		t.Fatalf("%s: the text\n%s\nR's\n%s", what, d.Text, text)
 	}
 }
 

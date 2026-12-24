@@ -53,7 +53,7 @@ final class Plots
      *
      * @param list<float> $residuals the response less its prediction, per row
      */
-    public static function residualsQq(array $residuals): Figure
+    public static function checkAssumptionErrorNormality(array $residuals): Figure
     {
         $r = Native::doubles(array_values($residuals));
         return self::build(static fn (FFI $ffi, CData $out): int => $ffi->bart_plot_residuals_qq($r, count($residuals), $out));
@@ -66,7 +66,7 @@ final class Plots
      * @param list<float> $residuals the response less its prediction, per row
      * @param bool $xIsFitted whether $x are the fitted values, for the label
      */
-    public static function residualsVs(array $x, array $residuals, bool $xIsFitted = true): Figure
+    public static function checkAssumptionHomoskedasticity(array $x, array $residuals, bool $xIsFitted = true): Figure
     {
         self::sameLength(count($x), $residuals);
         $a = Native::doubles(array_values($x));
@@ -162,7 +162,7 @@ final class Plots
      *
      * @param bool $sigma whether to show sigma instead of sigma^2
      */
-    public static function sigsqHistogram(Model $model, float $confLevel = 0.95, bool $sigma = false): Figure
+    public static function sigsqsHistogram(Model $model, float $confLevel = 0.95, bool $sigma = false): Figure
     {
         return self::build(static fn (FFI $ffi, CData $out): int => $ffi->bart_plot_sigsq_histogram($model->handle(), $confLevel, (int) $sigma, $out));
     }
@@ -174,7 +174,7 @@ final class Plots
      *     averages over the forests are drawn without error bars
      * @param int $numVarPlot the most features to show, the most important ones; 0 for all
      */
-    public static function variableImportance(VariableImportance|MulticlassImportance $importance, int $numVarPlot = 0): Figure
+    public static function investigateVarImportance(VariableImportance|MulticlassImportance $importance, int $numVarPlot = 0): Figure
     {
         if ($importance instanceof MulticlassImportance) {
             return self::multiclassVariableImportance($importance, $numVarPlot);
@@ -195,7 +195,7 @@ final class Plots
      * @param Interactions $interactions the result of Bart::interactionInvestigator()
      * @param int $numVarPlot the most pairs to show; 0 for all
      */
-    public static function interactions(Interactions $interactions, int $numVarPlot = 0): Figure
+    public static function interactionInvestigator(Interactions $interactions, int $numVarPlot = 0): Figure
     {
         $ffi = Library::ffi();
         $p = count($interactions->featureNames);
@@ -218,7 +218,7 @@ final class Plots
      * @param bool $classification whether the model is one for classification, whose averages are on the probit scale
      * @internal
      */
-    public static function partialDependenceOf(array $values, Matrix $averages, string $feature, bool $classification, float $confLevel = 0.95): Figure
+    public static function pdPlotOf(array $values, Matrix $averages, string $feature, bool $classification, float $confLevel = 0.95): Figure
     {
         if ($averages->rows !== count($values)) {
             throw new \InvalidArgumentException('there must be a row of averages per value');
@@ -239,7 +239,7 @@ final class Plots
      * @param string $feature the name of the feature, for the label
      * @internal
      */
-    public static function multiclassPartialDependence(array $values, array $averages, string $feature, float $confLevel = 0.95): Figure
+    public static function pdPlotMulticlass(array $values, array $averages, string $feature, float $confLevel = 0.95): Figure
     {
         $bytes = '';
         $columns = 0;
@@ -272,12 +272,21 @@ final class Plots
     }
 
     /** The multiclass Brier scores of the models of permuted data and that of the model itself (R's cov_importance_test() of a multiclass model). */
-    public static function multiclassPermutationTest(PermutationTest $test, string $title = 'bartMachine omnibus test for covariate importance (multiclass)'): Figure
+    public static function covImportanceTestMulticlass(PermutationTest $test, string $title = 'bartMachine omnibus test for covariate importance (multiclass)'): Figure
     {
         $fits = Native::doubles($test->permutedFits);
         Native::text($title, 'the title');
         return self::build(static fn (FFI $ffi, CData $out): int =>
             $ffi->bart_plot_multiclass_permutation_test($test->fit, $fits, count($test->permutedFits), $test->pValue, $title, $out));
+    }
+
+    /** The ranked probability scores of the models of permuted data and that of the model itself (R's cov_importance_test() of an ordinal model). */
+    public static function covImportanceTestOrdinal(PermutationTest $test, string $title = 'bartMachine omnibus test for covariate importance'): Figure
+    {
+        $fits = Native::doubles($test->permutedFits);
+        Native::text($title, 'the title');
+        return self::build(static fn (FFI $ffi, CData $out): int =>
+            $ffi->bart_plot_ordinal_permutation_test($test->fit, $fits, count($test->permutedFits), $test->pValue, $title, $out));
     }
 
     /**
@@ -306,7 +315,7 @@ final class Plots
      * @param bool $classification whether the models are for classification
      * @param int $numRows the number of rows of the data
      */
-    public static function permutationTest(
+    public static function covImportanceTest(
         PermutationTest $test,
         bool $classification,
         int $numRows,
@@ -332,7 +341,7 @@ final class Plots
      * @param VariableSelection $selection the result of Bart::varSelectionByPermute()
      * @param int $numVarPlot the most features to show; 0 for all
      */
-    public static function variableSelection(VariableSelection $selection, int $numVarPlot = 0): Figure
+    public static function varSelectionByPermute(VariableSelection $selection, int $numVarPlot = 0): Figure
     {
         $features = $selection->featureNames;
         $p = count($features);

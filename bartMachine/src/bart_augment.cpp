@@ -2,8 +2,10 @@
 #include "bart_augment.h"
 
 #include "bart_elementary.h"
+#include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_parallel.h"
+#include "bart_summaries.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -330,13 +332,18 @@ class Additions : public ChainExtension {
     if (hetero_) {
       for (int i = 0; i < n_; i++) {
         const double e = ystar_[i] - offset_[i] - fit_[i];
-        work_[i] = portable_log(std::max(e * e, 1e-300)) - ln_base_;
+        work_[i] = std::max(e * e, 1e-300);
+      }
+      kernels().logs(work_.data(), work_.data(), n_);
+      for (double& v : work_) {
+        v -= ln_base_;
       }
       second_->set_working_response(work_);
       second_->iterate();
       second_->tree_fits(second_fit_);
+      kernels().exps(second_fit_.data(), s2_.data(), n_);
       for (int i = 0; i < n_; i++) {
-        s2_[i] = base_ * portable_exp(second_fit_[i]);
+        s2_[i] = base_ * s2_[i];
         precision_[i] = 1 / s2_[i];
       }
       chain.set_weights(precision_);
@@ -387,14 +394,44 @@ class Additions : public ChainExtension {
     if (q > 0) {
       // the precision matrix Q = I / V + X' P X and X' P v, v the residuals without the linear part
       std::vector<double> m(static_cast<std::size_t>(q) * q, 0.0), rhs(q, 0.0);
-      for (int i = 0; i < n_; i++) {
-        const double p = precision(chain, i);
-        const double v = ystar_[i] - fit_[i] - effect_[i] - (a_->num_groups > 0 ? b_[a_->group[i]] : 0);
+      // Some records at a time, so that the columns stay in the cache. Every sum still adds its records in their order; 4 of them run side by side
+      const int AT_ONCE = 256;
+      double p[AT_ONCE], v[AT_ONCE], pxj[AT_ONCE];
+      for (int from = 0; from < n_; from += AT_ONCE) {
+        const int num = std::min(AT_ONCE, n_ - from);
+        for (int i = 0; i < num; i++) {
+          const int r = from + i;
+          p[i] = precision(chain, r);
+          v[i] = ystar_[r] - fit_[r] - effect_[r] - (a_->num_groups > 0 ? b_[a_->group[r]] : 0);
+        }
         for (int j = 0; j < q; j++) {
-          const double pxj = p * x[static_cast<std::size_t>(j) * n_ + i];
-          rhs[j] += pxj * v;
-          for (int k = 0; k <= j; k++) {
-            m[static_cast<std::size_t>(j) * q + k] += pxj * x[static_cast<std::size_t>(k) * n_ + i];
+          const double* xj = x + static_cast<std::size_t>(j) * n_ + from;
+          double sum = rhs[j];
+          for (int i = 0; i < num; i++) {
+            pxj[i] = p[i] * xj[i];
+            sum += pxj[i] * v[i];
+          }
+          rhs[j] = sum;
+          double* row = m.data() + static_cast<std::size_t>(j) * q;
+          int k = 0;
+          for (; k + 4 <= j + 1; k += 4) {
+            const double *x0 = x + static_cast<std::size_t>(k) * n_ + from, *x1 = x0 + n_, *x2 = x1 + n_, *x3 = x2 + n_;
+            double s0 = row[k], s1 = row[k + 1], s2 = row[k + 2], s3 = row[k + 3];
+            for (int i = 0; i < num; i++) {
+              s0 += pxj[i] * x0[i];
+              s1 += pxj[i] * x1[i];
+              s2 += pxj[i] * x2[i];
+              s3 += pxj[i] * x3[i];
+            }
+            row[k] = s0, row[k + 1] = s1, row[k + 2] = s2, row[k + 3] = s3;
+          }
+          for (; k <= j; k++) {
+            const double* xk = x + static_cast<std::size_t>(k) * n_ + from;
+            double s = row[k];
+            for (int i = 0; i < num; i++) {
+              s += pxj[i] * xk[i];
+            }
+            row[k] = s;
           }
         }
       }
@@ -478,14 +515,54 @@ class Additions : public ChainExtension {
     cuts[k] = INF;
   }
 
-  double ln_likelihood(const std::vector<double>& cuts) const {
+  // The log likelihood of every record, those of levels below `from` as terms has them already
+  double ln_likelihood(const std::vector<double>& cuts, int from, std::vector<double>& terms) {
+    if (cloglog_) {
+      for (int i = 0; i < n_; i++) {
+        const int l = a_->level[i];
+        if (l >= from) {
+          terms[i] = ln_cloglog_mass(cuts[l], cuts[l + 1], offset_[i] + fit_[i]);
+        }
+      }
+    } else {
+      ln_normal_masses(cuts, from, terms);
+    }
     double sum = 0;
     for (int i = 0; i < n_; i++) {
-      const double mean = offset_[i] + fit_[i];
-      const int l = a_->level[i];
-      sum += cloglog_ ? ln_cloglog_mass(cuts[l], cuts[l + 1], mean) : ln_normal_mass(cuts[l] - mean, cuts[l + 1] - mean);
+      sum += terms[i];
     }
     return sum;
+  }
+
+  // ln_normal_mass (the same operations) for AT_ONCE records at a time
+  void ln_normal_masses(const std::vector<double>& cuts, int from, std::vector<double>& terms) {
+    const int AT_ONCE = 256;
+    double ends[2 * AT_ONCE], mass[AT_ONCE];
+    int record[AT_ONCE];
+    for (int first = 0, num; first < n_;) {
+      for (num = 0; first < n_ && num < AT_ONCE; first++) {
+        record[num] = first;
+        num += a_->level[first] >= from ? 1 : 0;
+      }
+      // log(Phi(upper) - Phi(lower)), of the mirrored interval where both ends are above 0. An infinite end is replaced by 0 here
+      for (int m = 0; m < num; m++) {
+        const int i = record[m], l = a_->level[i];
+        const double mean = offset_[i] + fit_[i], a = cuts[l] - mean, b = cuts[l + 1] - mean;
+        const double lower = a > 0 ? -b : a, upper = a > 0 ? -a : b;
+        ends[m] = lower == -INF ? 0 : lower;
+        ends[AT_ONCE + m] = upper == INF ? 0 : upper;
+        mass[m] = (lower == -INF ? 1 : 0) + (upper == INF ? 2 : 0);
+      }
+      kernels().normal_cdfs_unclamped(ends, ends, num);
+      kernels().normal_cdfs_unclamped(ends + AT_ONCE, ends + AT_ONCE, num);
+      for (int m = 0; m < num; m++) {
+        mass[m] = (mass[m] >= 2 ? 1 : ends[AT_ONCE + m]) - (mass[m] == 1 ? 0 : ends[m]);
+      }
+      kernels().logs(mass, mass, num);
+      for (int m = 0; m < num; m++) {
+        terms[record[m]] = mass[m];
+      }
+    }
   }
 
   // The cutpoints given the trees, with the latent variables integrated out (Cowles 1996): a random-walk Metropolis step for every gap, whose
@@ -494,17 +571,21 @@ class Additions : public ChainExtension {
     Rng& rng = chain.rng();
     const int k = a_->num_levels;
     std::vector<double> proposal_gaps = ln_gaps_, proposal_cuts(cuts_.size());
-    double current = ln_likelihood(cuts_);
+    terms_.resize(n_);
+    double current = ln_likelihood(cuts_, 0, terms_);
     const bool tuning = chain.iteration() < burn_in_;
     for (int j = 2; j < k; j++) {
       proposal_gaps[j] = ln_gaps_[j] + step_sd_[j] * rng.gaussian();
       set_cuts(proposal_gaps, proposal_cuts);
-      const double proposed = ln_likelihood(proposal_cuts);
+      // the cutpoints below c_j stay, so the levels below j - 1 do too
+      proposal_terms_ = terms_;
+      const double proposed = ln_likelihood(proposal_cuts, j - 1, proposal_terms_);
       const double ln_r = proposed - current - (proposal_gaps[j] * proposal_gaps[j] - ln_gaps_[j] * ln_gaps_[j]) / (2 * a_->cut_prior_var);
       if (portable_log(rng.uniform()) < ln_r) {
         ln_gaps_[j] = proposal_gaps[j];
         cuts_ = proposal_cuts;
         current = proposed;
+        terms_.swap(proposal_terms_);
         accepted_[j]++;
       } else {
         proposal_gaps[j] = ln_gaps_[j];
@@ -526,6 +607,7 @@ class Additions : public ChainExtension {
   std::vector<double> beta_, b_;
   double group_rate_, tau2_;
   std::vector<double> ln_gaps_, step_sd_, cuts_;
+  std::vector<double> terms_, proposal_terms_;  // of ln_likelihood
   std::vector<int> tries_, accepted_;
   double base_ = 1, ln_base_ = 0;
   std::unique_ptr<Chain> second_;
@@ -541,9 +623,7 @@ std::unique_ptr<ChainExtension> make_extension(std::shared_ptr<const Augmentatio
 // ---------------------------------------------------------------------------------------------------------------------
 // Building and using models with additions
 
-AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, std::shared_ptr<const Predictors> x, std::vector<double> y,
-                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
-  const int n = x->n();
+AugmentedPlan plan_augmented_model(const ModelSpec& spec_in, Augmentation a, int n, std::vector<double> y) {
   if (static_cast<int>(y.size()) != n) {
     throw std::invalid_argument("the response and the predictors have different numbers of records");
   }
@@ -593,10 +673,6 @@ AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, s
     a.variance_base = Response(y, spec.settings).sample_var_y;  // the prior estimate of sigma^2, as the chains compute it
   }
   a.check(n, spec.settings);
-  spec.augmentation = std::make_shared<const Augmentation>(a);
-  AugmentedModel out;
-  out.result = build_model(spec, x, y, false, num_threads, between_slices);
-  fit.scale = out.result.scale;
   fit.num_samples = spec.num_samples;
   fit.num_groups = a.num_groups;
   fit.num_levels = a.num_levels;
@@ -604,9 +680,28 @@ AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, s
   fit.heteroskedastic = a.variance_trees > 0;
   fit.variance_base = a.variance_base;
   fit.has_effect_forest = !a.treatment.empty();
-  fit.draws = out.result.augmentation_draws;
-  fit.kept_sigsqs = out.result.kept_sigsqs;
-  out.fit = fit;
+  spec.augmentation = std::make_shared<const Augmentation>(std::move(a));
+  return {std::move(spec), std::move(y), std::move(fit)};
+}
+
+AugmentedFit AugmentedPlan::fit_of(const ModelResult& result) const {
+  AugmentedFit out = fit;
+  out.scale = result.scale;
+  out.draws = result.augmentation_draws;
+  out.kept_sigsqs = result.kept_sigsqs;
+  return out;
+}
+
+AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation augmentation, std::shared_ptr<const Predictors> x, std::vector<double> y,
+                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+  const int n = x->n();
+  const AugmentedPlan plan = plan_augmented_model(spec_in, std::move(augmentation), n, std::move(y));
+  const ModelSpec& spec = plan.spec;
+  const Augmentation& a = *spec.augmentation;
+  AugmentedModel out;
+  out.result = build_model(spec, x, plan.y, false, num_threads, between_slices);
+  out.fit = plan.fit_of(out.result);
+  const AugmentedFit& fit = out.fit;
   if (in_sample_rows != nullptr) {
     std::vector<double> raw = a.linear_x;  // back on the scale of the covariates
     for (int j = 0; j < a.num_linear; j++) {
@@ -651,104 +746,125 @@ AugmentedPosterior augmented_posterior(const ForestView& forest, const ForestVie
   const ResponseScale raw{false, -0.5, 0.5};  // the sums of the trees as they are
   predict(forest, raw, x, n, num_cores, out.draws.data(), nullptr);
   const int per = fit.draws_per_sample();
-  for (int s = 0; s < samples; s++) {
-    const double* d = fit.draws.data() + static_cast<std::size_t>(s) * per;
-    double* eta = out.draws.data() + static_cast<std::size_t>(s) * n;
-    for (int j = 0; j < fit.num_linear; j++) {
-      const double b = d[j] / fit.linear_scale[j], shift = fit.linear_center[j];
-      const double* column = linear + static_cast<std::size_t>(j) * n;
-      for (int i = 0; i < n; i++) {
-        eta[i] += (column[i] - shift) * b;
-      }
-    }
-    for (int i = 0; fit.num_groups > 0 && i < n; i++) {
-      if (group[i] >= 0) {
-        eta[i] += d[fit.num_linear + group[i]];
-      }
-    }
-  }
   const bool regression = !fit.scale.classification;
-  if (fit.num_levels > 0) {
-    const int k = fit.num_levels;
+  const int k = fit.num_levels;
+  const double range = fit.scale.y_max - fit.scale.y_min;
+  out.mean.assign(n, 0.0);
+  if (k > 0) {
     out.class_probs.assign(static_cast<std::size_t>(n) * k, 0.0);
     if (class_draws) {
       out.class_draws.assign(cells * k, 0.0);
     }
-    for (int s = 0; s < samples; s++) {
-      const double* cuts = fit.draws.data() + static_cast<std::size_t>(s) * per + (per - (k - 1));
-      const double* eta = out.draws.data() + static_cast<std::size_t>(s) * n;
-      for (int i = 0; i < n; i++) {
-        double below = 0;
-        for (int l = 0; l < k; l++) {
-          const double upto = l == k - 1 ? 1 : fit.ordinal_link == 1 ? -expm1_negative(portable_exp(cuts[l] + eta[i])) : normal_cdf_unclamped(cuts[l] - eta[i]);
-          const double p = upto - below;
-          below = upto;
-          out.class_probs[static_cast<std::size_t>(l) * n + i] += p;
-          if (class_draws) {
-            out.class_draws[static_cast<std::size_t>(l) * cells + static_cast<std::size_t>(s) * n + i] = p;
-          }
-        }
-      }
-    }
-    for (double& p : out.class_probs) {
-      p /= samples;
-    }
-    if (fit.ordinal_link == 1) {  // the latent mean: -eta, so that larger values mean higher levels, as for the probit link
-      for (double& v : out.draws) {
-        v = -v;
-      }
-    }
   } else if (regression) {
-    for (double& v : out.draws) {
-      v = fit.scale.to_response(v);
-    }
-  } else {
-    for (double& v : out.draws) {
-      v = normal_cdf(v);
-    }
-  }
-  out.mean.assign(n, 0.0);
-  for (int s = 0; s < samples; s++) {
-    for (int i = 0; i < n; i++) {
-      out.mean[i] += out.draws[static_cast<std::size_t>(s) * n + i];
-    }
-  }
-  for (double& m : out.mean) {
-    m /= samples;
-  }
-  if (regression) {
-    const double range = fit.scale.y_max - fit.scale.y_min;
     out.noise_variance.assign(cells, 0.0);
+    out.noise_sd_mean.assign(n, 0.0);
     if (fit.heteroskedastic) {
       if (second == nullptr) {
         throw std::invalid_argument("a heteroskedastic model needs its variance forest");
       }
       predict(*second, raw, x, n, num_cores, out.noise_variance.data(), nullptr);
-      for (double& v : out.noise_variance) {
-        v = fit.variance_base * portable_exp(v) * range * range;
-      }
-    } else {
-      for (int s = 0; s < samples; s++) {
-        std::fill(out.noise_variance.begin() + static_cast<std::ptrdiff_t>(s) * n, out.noise_variance.begin() + static_cast<std::ptrdiff_t>(s + 1) * n,
-                  fit.kept_sigsqs[s]);
-      }
     }
-    for (int s = 0; fit.num_groups > 0 && s < samples; s++) {
-      const double tau_sq = fit.draws[static_cast<std::size_t>(s) * per + fit.num_linear + fit.num_groups] * range * range;
-      for (int i = 0; i < n; i++) {
-        if (group[i] < 0) {
-          out.noise_variance[static_cast<std::size_t>(s) * n + i] += tau_sq;
+  }
+  // some rows at a time through all samples, whose sums are added in their order whatever the threads
+  parallel_blocks((n + BLOCK - 1) / BLOCK, num_cores, [&]() {
+    return [&](int b) {
+      const Kernels& kernel = kernels();
+      const int first = b * BLOCK, rows = std::min(BLOCK, n - first);
+      double upto[BLOCK], below[BLOCK];
+      for (int s = 0; s < samples; s++) {
+        const double* d = fit.draws.data() + static_cast<std::size_t>(s) * per;
+        const std::size_t cell = static_cast<std::size_t>(s) * n + first;
+        double* __restrict eta = out.draws.data() + cell;
+        for (int j = 0; j < fit.num_linear; j++) {
+          const double b_j = d[j] / fit.linear_scale[j], shift = fit.linear_center[j];
+          const double* column = linear + static_cast<std::size_t>(j) * n + first;
+          for (int i = 0; i < rows; i++) {
+            eta[i] += (column[i] - shift) * b_j;
+          }
+        }
+        for (int i = 0; fit.num_groups > 0 && i < rows; i++) {
+          if (group[first + i] >= 0) {
+            eta[i] += d[fit.num_linear + group[first + i]];
+          }
+        }
+        if (k > 0) {
+          const double* cuts = d + (per - (k - 1));
+          std::fill_n(below, rows, 0.0);
+          for (int l = 0; l < k; l++) {
+            if (l == k - 1) {
+              std::fill_n(upto, rows, 1.0);
+            } else if (fit.ordinal_link == 1) {  // -expm1_negative(portable_exp(cuts[l] + eta))
+              double hazard[BLOCK];
+              for (int i = 0; i < rows; i++) {
+                hazard[i] = cuts[l] + eta[i];
+              }
+              kernel.exps(hazard, hazard, rows);
+              for (int i = 0; i < rows; i++) {
+                upto[i] = -hazard[i];
+              }
+              kernel.exps(upto, upto, rows);
+              for (int i = 0; i < rows; i++) {
+                upto[i] = hazard[i] < 1e-5 ? -expm1_negative(hazard[i]) : -(upto[i] - 1);
+              }
+            } else {
+              for (int i = 0; i < rows; i++) {
+                upto[i] = cuts[l] - eta[i];
+              }
+              kernel.normal_cdfs_unclamped(upto, upto, rows);
+            }
+            double* __restrict sums = out.class_probs.data() + static_cast<std::size_t>(l) * n + first;
+            double* p_draws = class_draws ? out.class_draws.data() + static_cast<std::size_t>(l) * cells + cell : nullptr;
+            for (int i = 0; i < rows; i++) {
+              const double p = upto[i] - below[i];
+              below[i] = upto[i];
+              sums[i] += p;
+              if (p_draws != nullptr) {
+                p_draws[i] = p;
+              }
+            }
+          }
+          for (int i = 0; fit.ordinal_link == 1 && i < rows; i++) {  // the latent mean: -eta, so that larger values mean higher levels, as for the probit link
+            eta[i] = -eta[i];
+          }
+        } else if (regression) {
+          for (int i = 0; i < rows; i++) {
+            eta[i] = fit.scale.to_response(eta[i]);
+          }
+        } else {
+          kernel.normal_cdfs(eta, eta, rows);
+        }
+        for (int i = 0; i < rows; i++) {
+          out.mean[first + i] += eta[i];
+        }
+        if (k > 0 || !regression) {
+          continue;
+        }
+        double* __restrict noise = out.noise_variance.data() + cell;
+        if (fit.heteroskedastic) {
+          kernel.exps(noise, noise, rows);
+          for (int i = 0; i < rows; i++) {
+            noise[i] = fit.variance_base * noise[i] * range * range;
+          }
+        } else {
+          std::fill_n(noise, rows, fit.kept_sigsqs[s]);
+        }
+        if (fit.num_groups > 0) {
+          const double tau_sq = d[fit.num_linear + fit.num_groups] * range * range;
+          for (int i = 0; i < rows; i++) {
+            if (group[first + i] < 0) {
+              noise[i] += tau_sq;
+            }
+          }
+        }
+        for (int i = 0; i < rows; i++) {
+          out.noise_sd_mean[first + i] += std::sqrt(noise[i]);
         }
       }
-    }
-    out.noise_sd_mean.assign(n, 0.0);
-    for (int s = 0; s < samples; s++) {
-      for (int i = 0; i < n; i++) {
-        out.noise_sd_mean[i] += std::sqrt(out.noise_variance[static_cast<std::size_t>(s) * n + i]);
-      }
-    }
-    for (double& v : out.noise_sd_mean) {
-      v /= samples;
+    };
+  });
+  for (std::vector<double>* v : {&out.mean, &out.noise_sd_mean, &out.class_probs}) {
+    for (double& sum : *v) {
+      sum /= samples;
     }
   }
   return out;
@@ -763,24 +879,41 @@ std::vector<double> mixture_intervals(const std::vector<double>& means, const st
   std::vector<double> out(static_cast<std::size_t>(n) * 2);
   const double probs[2] = {(1 - conf) / 2, (1 + conf) / 2};
   parallel_blocks(n, num_cores, [&]() {
-    return [&](int i) {
-      double lo = INF, hi = -INF;
+    return [&, row = std::vector<double>(num_samples), sds = std::vector<double>(num_samples), precisions = std::vector<double>(num_samples),
+            z = std::vector<double>(num_samples), cdfs = std::vector<double>(num_samples)](int i) mutable {
+      double lo = INF, hi = -INF, widest = 0;
       for (int s = 0; s < num_samples; s++) {
         const std::size_t at = static_cast<std::size_t>(s) * n + i;
-        const double sd = std::sqrt(variances[at]);
-        lo = std::min(lo, means[at] - 10 * sd);
-        hi = std::max(hi, means[at] + 10 * sd);
+        row[s] = means[at];
+        sds[s] = std::sqrt(variances[at]);
+        precisions[s] = 1 / std::max(sds[s], 1e-150);
+        lo = std::min(lo, row[s] - 10 * sds[s]);
+        hi = std::max(hi, row[s] + 10 * sds[s]);
+        widest = std::max(widest, sds[s]);
       }
+      const auto cdf = [&](double y) {
+        double sum = 0;
+        for (int s = 0; s < num_samples; s++) {
+          sum += normal_cdf_unclamped((y - row[s]) / sds[s]);
+        }
+        return sum / num_samples;
+      };
       for (int e = 0; e < 2; e++) {
+        // The ends are defined by a bisection. Which half it takes is known without the distribution function, except close to the quantile, which
+        // mixture_quantile finds in a few steps: outside of [below, above], where the function is clearly on one side of the probability at both ends, as it rises.
+        const double quantile = mixture_quantile(row.data(), precisions.data(), num_samples, probs[e], z.data(), cdfs.data());
+        const double margin = 1e-10 * (1 + std::fabs(quantile) + widest);
+        double below = quantile - margin, above = quantile + margin;
+        if (!(cdf(below) < probs[e] - 1e-13)) {
+          below = -INF;
+        }
+        if (!(cdf(above) > probs[e] + 1e-13)) {
+          above = INF;
+        }
         double a = lo, b = hi;
         for (int iter = 0; iter < 80 && b - a > 1e-12 * (1 + std::fabs(a)); iter++) {
           const double mid = 0.5 * (a + b);
-          double cdf = 0;
-          for (int s = 0; s < num_samples; s++) {
-            const std::size_t at = static_cast<std::size_t>(s) * n + i;
-            cdf += normal_cdf_unclamped((mid - means[at]) / std::sqrt(variances[at]));
-          }
-          (cdf / num_samples < probs[e] ? a : b) = mid;
+          (mid <= below || (mid < above && cdf(mid) < probs[e]) ? a : b) = mid;
         }
         out[static_cast<std::size_t>(e) * n + i] = 0.5 * (a + b);
       }
@@ -853,15 +986,16 @@ EffectPosterior treatment_effects(const ForestView& effect_forest, const Respons
   for (double& a : out.ate) {
     a /= n;
   }
-  std::vector<double> row(samples), buffer;
-  for (int i = 0; i < n; i++) {
-    for (int s = 0; s < samples; s++) {
-      row[s] = out.draws[static_cast<std::size_t>(s) * n + i];
-    }
-    const std::pair<double, double> q = central_quantiles(row, (1 - conf) / 2, buffer);
-    out.intervals[i] = q.first;
-    out.intervals[static_cast<std::size_t>(n) + i] = q.second;
-  }
+  parallel_blocks(n, num_cores, [&]() {
+    return [&, row = std::vector<double>(samples), buffer = std::vector<double>()](int i) mutable {
+      for (int s = 0; s < samples; s++) {
+        row[s] = out.draws[static_cast<std::size_t>(s) * n + i];
+      }
+      const std::pair<double, double> q = central_quantiles(row, (1 - conf) / 2, buffer);
+      out.intervals[i] = q.first;
+      out.intervals[static_cast<std::size_t>(n) + i] = q.second;
+    };
+  });
   return out;
 }
 

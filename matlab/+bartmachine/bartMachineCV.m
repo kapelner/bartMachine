@@ -10,29 +10,45 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %
 %   Options, besides those of bartmachine.bartMachine. What is not given has R's default:
 %     'NumTreesCvs'   the numbers of trees to try ([50 200])
-%     'KCvs'          the values of K ([2 3 5]; [0.5 1 2] for classification, or only 2 if K is sampled)
+%     'KCvs'          the values of K ([2 3 5]; [0.5 1 2] for classification, or only 2 if K is sampled; [0.5 1 2] for an ordinal response)
 %     'NuQCvs'        pairs of Nu and Q, a row each (regression; [3 0.9; 3 0.99; 10 0.75])
 %     'AlphaCvs', 'NumCutsCvs'  the values of Alpha and NumCuts (0: splits at the values of the data), by default those of the options
 %     'KFolds'        5; 'FoldsVec': the fold, 1, 2, ..., of every row, by default at random
-%     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification', which predicts the class above 'ProbRuleClass' (0.5)
+%     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification', which predicts the class above 'ProbRuleClass' (0.5);
+%                     for an ordinal response also 'rps', the ranked probability score, its default
 %     'Search'        'grid' (the default) tries every combination; 'random', 'halving' and 'bayesopt' search between the smallest and the largest
 %                     of the values, with the work of 'SearchBudget' settings (by default the size of the grid)
 %     'CvChainShare'  the share of the burn-in and the samples that the models of the folds have (1)
 %     'ShareModels'   whether settings that differ in Nu and Q only share their models where that is accurate (true)
 %     'Verbose'       true prints R's lines about the settings tried, the one chosen and the model built with it
+%     'PrintTreeIllustrations'  true draws the trees of the model that is built, as in bartmachine.bartMachine
 %
 %   If y has more than two classes, model is a bartmachine.MulticlassModel, from a grid of 'NumTreesCvs', 'KCvs' and 'AlphaCvs' only; the options of
 %   bartmachine.bartMachineMulticlass may be given too, and CvStats has k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error
 %   and percent_diff. With 'ResponseTransform', 'log' it is a bartmachine.ExtendedModel, and the errors are those of log(y), as in R.
+%
+%   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels'; the options of
+%   bartmachine.bartMachineOrdinal ('OrdinalLink', 'LinearCovariates', 'RandomIntercepts') may then be given too. model is then a
+%   bartmachine.ExtendedModel, chosen by any 'Search'; there is no 'NuQCvs', and 'KCvs' has one value with the link 'cloglog', whose prior has no K.
 %
 %   Example:
 %       [model, cv] = bartmachine.bartMachineCV(X, y, 'Search', 'bayesopt', 'SearchBudget', 10, 'Seed', 1, 'NumChains', 4);
 %
 %   See also bartmachine.kFoldCv, bartmachine.bartMachine.
 own = struct('NumTreesCvs', [], 'KCvs', [], 'NuQCvs', [], 'AlphaCvs', [], 'NumCutsCvs', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
-             'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', []);
-if bartmachine.internal.isMulticlass(y, varargin)
+             'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', [], 'PrintTreeIllustrations', false);
+ordinal = bartmachine.internal.isOrdinal(y, varargin);
+if ordinal
+    own.LossFunction = 'rps';
+    [columns, codes, levels, engine, o, call] = bartmachine.internal.ordinalProblem(X, y, varargin, own);
+    options = cvOptions(call);
+    messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('xcv_messages', engine, o, options, r));
+    if call.Verbose, messages([]); end
+    [id, r] = bartmachine.internal.bartmex('xfit_ordinal_cv', columns, codes, engine, o, options);
+    model = bartmachine.ExtendedModel(id, levels);
+elseif bartmachine.internal.isMulticlass(y, varargin)
     [columns, codes, texts, labels, engine, m, call] = bartmachine.internal.multiclassProblem(X, y, varargin, own);
+    if call.PrintTreeIllustrations, bartmachine.internal.fail('PrintTreeIllustrations is not available for models of three or more classes'); end
     options = cvOptions(call);
     messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('mcv_messages', engine, m, options, r));
     if call.Verbose, messages([]); end
@@ -61,8 +77,17 @@ if call.Verbose
         engine.num_trees = r.num_trees(1);
         engine.num_cuts = r.num_cuts(1);
         if isnan(engine.num_cuts), engine.num_cuts = 0; end
-        bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y) && ~ofLog);
+        if ordinal
+            bartmachine.internal.printText(bartmachine.internal.bartmex('xfit_messages', columns, engine, o, true, '1', false));
+        else
+            bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y) && ~ofLog);
+        end
     end
+end
+if call.PrintTreeIllustrations
+    drawn = model;
+    if isa(model, 'bartmachine.ExtendedModel'), drawn = treeModel(model); end
+    bartmachine.internal.illustrate(drawn, call.Verbose);
 end
 names = fieldnames(r);
 trial = names(strncmp(names, 'trial_', 6));
@@ -91,7 +116,12 @@ if ~isempty(call.NuQCvs)
     o.nu_cvs = double(call.NuQCvs(:, 1)');
     o.q_cvs = double(call.NuQCvs(:, 2)');
 end
-if ~isempty(call.LossFunction), o.loss = bartmachine.internal.choice(call.LossFunction, {'brier', 'log', 'misclassification'}, 'LossFunction'); end
+if ~isempty(call.LossFunction), o.loss = bartmachine.internal.choice(call.LossFunction, losses(isfield(call, 'Levels')), 'LossFunction'); end
 if ~isempty(call.Search), o.search = bartmachine.internal.choice(call.Search, {'grid', 'random', 'halving', 'bayesopt'}, 'Search'); end
 if isfield(o, 'folds') && ~isfield(o, 'num_folds'), o.num_folds = max(o.folds); end
+end
+
+function names = losses(ordinal)
+names = {'brier', 'log', 'misclassification'};
+if ordinal, names{end + 1} = 'rps'; end
 end

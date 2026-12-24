@@ -142,6 +142,9 @@ func BartMachineMulticlass(ctx context.Context, x *Table, labels []string, opts 
 	if opts == nil {
 		opts = DefaultOptions()
 	}
+	if err := opts.noIllustrations("models of three or more classes"); err != nil {
+		return nil, err
+	}
 	var model *MulticlassModel
 	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {
 		if opts.Verbose {

@@ -202,7 +202,7 @@ func (r *ReplicateInclusion) MeanSD() (mean, sd []float64) {
 	for j := range r.Shares.Cols {
 		squares := 0.0
 		for _, v := range r.Shares.Col(j) {
-			squares += (v - mean[j]) * (v - mean[j])
+			squares += float64((v - mean[j]) * (v - mean[j])) // float64: no fused multiply-add (arm64), as in R
 		}
 		sd = append(sd, math.Sqrt(squares/(n-1)))
 	}

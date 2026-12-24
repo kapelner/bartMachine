@@ -227,11 +227,20 @@ class BartModel {
   void scaled_projection_weights(const Table& training, const double* y, const Table* new_data, int num_threads, double* weights) const;
   // R's extract_raw_node_data(g = sample + 1) as a table (NodeTable); training may be null (no numbers of records, no posterior moments)
   NodeTable node_table(const Table* training, int sample) const;
+  // The range of the response, which the leaf values of a regression are scaled to: leaf_value v is (v + 1/2) (y_max - y_min) + y_min on its scale
+  double y_min() const;
+  double y_max() const;
 
   // R's warning when new data have features that the training data did not (extra columns, or levels of a factor), which predictions ignore; "": none
   std::string new_data_warning(const Table& data) const;
 
  private:
+  // convergence_diagnostics() with the draws of f(x) from f_draws, at the rows of the table it gets: rows x num_samples; probabilities: they are pnorm(f(x))
+  using DrawsAt = std::function<std::vector<double>(const Table&)>;
+  Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws) const;
+  // summary() and summary_values() with the R-hat of that f(x)
+  std::string summary_with_f(const std::string& version, const std::vector<std::string>& labels, double prob_rule, const DrawsAt& f_draws) const;
+  Results summary_values_with_f(double prob_rule, const DrawsAt& f_draws) const;
   friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built
   struct Data;  // in bart.cpp
   explicit BartModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
@@ -335,8 +344,9 @@ std::string build_info();
 // R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
 std::string permutations_warning(int num_permutations, double alpha);
 
-// What cross-validation of a classification model minimizes (R's loss_function); regression always takes the RMSE
-enum class CvLoss { brier = 0, log = 1, misclassification = 2 };
+// What cross-validation of a classification model minimizes (R's loss_function); regression always takes the RMSE. ranked_probability_score is for ordinal
+// responses only, whose default it is (bart_extended_models.hpp)
+enum class CvLoss { brier = 0, log = 1, misclassification = 2, ranked_probability_score = 3 };
 
 // R's k_fold_cv() at every point of a grid (P in all): the out-of-fold predictions and their errors. As there, a fold's model of a regression has one
 // chain unless options.num_chains says otherwise, and the folds follow from the seed. The results: folds (n; from 1), y_hat (n x P; for

@@ -62,7 +62,12 @@ BcfModel bcf = Bart.bartMachineBcf(x, treatment, y, forest, BcfOptions.defaults(
 Matrix effects = bcf.summaryValues().matrix("estimates");                  // ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
+`mixed.bartMachineConvergenceDiagnostics(x)` checks the chains as R does, f(x) with the linear part and the intercepts.
 `Bart.bartMachineOrdinal` takes the labels in their order, and `bartMachineAftSurvival` gives the survival curves of a censored model.
+
+What R does with many ordinal models takes the same labels: `Bart.kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`,
+`varSelectionByPermute` and `varSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.pdPlot` gives the partial dependence of every
+label's probability. They compare models by the ranked probability score (`Loss.RPS`), which is aware of the order of the labels.
 
 ## Cross-validation as in R, and R's messages
 
@@ -78,6 +83,8 @@ try (CvFit<BartModel> tuned = Bart.bartMachineCV(x, Response.numeric(y), options
 
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `RunOptions.withVerbose(true)` prints R's messages and warnings; without it nothing is printed.
+`RunOptions.withPrintTreeIllustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior
+sample.
 
 ## The assumptions about the noise, and a model as numbers
 

@@ -260,18 +260,19 @@ def test_graphs_of_a_regression(regression):
         assert ("pcspike" in result.commands[0]) == bool(intervals)
     assert "Out-of-Sample" in result.commands[0] or "Out-Of-Sample" in result.commands[0]
 
-    result = stata.draw("sigsq")
+    result = stata.draw("sigsqs")
     check(result.data, result.commands, 1)
     assert "(bar " in result.commands[0] and "Histogram of Sigma^2s" in result.commands[0] and "xline(" in result.commands[0]
-    result = stata.draw("sigsq", "plot_sigma level(80)")
+    result = stata.draw("sigsqs", "plot_sigma level(80)")
     check(result.data, result.commands, 1)
     assert "80% Credible Interval" in result.commands[0]
 
     # the graphs of results need the result
-    for kind, command in (("importance", "investigate_var_importance"), ("interactions", "interaction_investigator"),
-                          ("rmse", "rmse_by_num_trees"), ("permtest", "cov_importance_test"), ("select", "var_selection_by_permute")):
+    for kind in ("investigate_var_importance", "interaction_investigator", "rmse_by_num_trees", "cov_importance_test", "var_selection_by_permute"):
         result = stata.draw(kind)
-        assert result.rc == 198 and f"run {command}" in result.error
+        assert result.rc == 198 and f"run {kind}" in result.error
+    for old in ("sigsq", "importance", "interactions", "rmse", "permtest", "select"):  # the kinds have the names of R's functions
+        assert "there is no graph" in stata.draw(old).error
 
     result = stata.draw_pd("a", f"threads({THREADS})")
     check(result.data, result.commands, 1)
@@ -282,28 +283,28 @@ def test_graphs_of_a_regression(regression):
     check(*(lambda r: (r.data, r.commands))(stata.draw_pd("a", f"name(a_curve) threads({THREADS})")), 1, "a_curve")
 
     stata.ok("importance", model="bartmachine", options=f"num_replicates(2) num_trees(5) {REFIT}")
-    result = stata.draw("importance", "num_var_plot(3)")
+    result = stata.draw("investigate_var_importance", "num_var_plot(3)")
     check(result.data, result.commands, 1)
     assert "(bar " in result.commands[0] and "(rcap " in result.commands[0] and "angle(90)" in result.commands[0]
     assert len(re.search(r"xlabel\((.*?), angle", result.commands[0]).group(1).split('" ')) == 3
 
     stata.ok("interactions", model="bartmachine", options=f"num_replicates(2) num_trees(5) {REFIT}")
-    result = stata.draw("interactions")
+    result = stata.draw("interaction_investigator")
     check(result.data, result.commands, 1)
     assert "Relative Importance" in result.commands[0] and '"a x b"' in result.commands[0]
 
     stata.ok("rmse", model="bartmachine", options=f"num_trees(5 10) num_replicates(2) {REFIT}")
-    result = stata.draw("rmse")
+    result = stata.draw("rmse_by_num_trees")
     check(result.data, result.commands, 1)
     assert "RMSE by Number of Trees" in result.commands[0]
 
     stata.ok("permtest", vars="a", model="bartmachine", options=f"num_permutations(5) {REFIT}")
-    result = stata.draw("permtest")
+    result = stata.draw("cov_importance_test")
     check(result.data, result.commands, 1)
     assert "pval = 0.167" in result.commands[0]
 
     stata.ok("select", model="bartmachine", options=f"num_replicates(2) num_permutations(19) num_trees(5) {REFIT}")
-    result = stata.draw("select", "name(sel)")
+    result = stata.draw("var_selection_by_permute", "name(sel)")
     check(result.data, result.commands, 2, "sel")
     assert "Local Procedure" in result.commands[0] and "Simul. Max and SE Procedures" in result.commands[1]
     assert result.commands[2].startswith("graph combine sel_1 sel_2, cols(1)")
@@ -314,13 +315,13 @@ def test_graphs_of_a_regression(regression):
 
     # errors
     assert stata.draw("nosuch").rc == 198
-    assert stata.draw("sigsq", "plots(sigsqs)").rc == 198
+    assert stata.draw("sigsqs", "plots(sigsqs)").rc == 198
     assert stata.draw("plot_convergence", "plots(nosuch)").rc == 198
     assert stata.draw("plot_y_vs_yhat", "intervals(both)").rc == 198
     for kind, options in (("homoskedasticity", "hetero_plot(x)"), ("error_normality", "hetero_plot(ys)"), ("independence", "order(a) noplot"), ("independence", "order(a) name(g)"),
                           ("error_normality", "name(1x)")):
         assert stata.draw_check(kind, options).rc == 198, (kind, options)
-    assert stata.draw("sigsq", "name(1x)").rc == 198
+    assert stata.draw("sigsqs", "name(1x)").rc == 198
     assert stata.call("graph_data").rc == 198  # nothing is pending after an error
 
 
@@ -329,12 +330,12 @@ def test_graphs_of_a_classification(classification):
     result = stata.draw("plot_convergence")
     assert result.rc == 0, result.error
     check(result.data, result.commands, 3)  # no sigma^2
-    for result in (stata.draw("plot_y_vs_yhat"), stata.draw("sigsq"), stata.draw_check("error_normality"), stata.draw_check("homoskedasticity")):
+    for result in (stata.draw("plot_y_vs_yhat"), stata.draw("sigsqs"), stata.draw_check("error_normality"), stata.draw_check("homoskedasticity")):
         assert result.rc == 198 and "regression" in result.error
     result = stata.draw_pd("a", f"threads({THREADS})")
     check(result.data, result.commands, 1)
     stata.ok("permtest", vars="", model="bartmachine", options=f"num_permutations(4) {REFIT}")
-    result = stata.draw("permtest")
+    result = stata.draw("cov_importance_test")
     check(result.data, result.commands, 1)
 
 

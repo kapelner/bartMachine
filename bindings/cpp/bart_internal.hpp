@@ -63,8 +63,9 @@ class RowsOfTable {
   Table table_;
 };
 
-// f(x) at the rows of a table (the rows' numbers in the training data are for the names), as draws x chains, on the probit scale for classification
-std::vector<Quantity> f_at_rows(const BartModel& model, const Table& at, const std::vector<int>& rows, const KeptLayout& layout, int num_threads);
+// f(x) at rows of the training data (their numbers there are for the names) as draws x chains. draws: rows x num_samples; probabilities: they are pnorm(f(x)),
+// which is checked on the probit scale
+std::vector<Quantity> f_at_rows(const std::vector<double>& draws, bool probabilities, const std::vector<int>& rows, const KeptLayout& layout);
 
 struct ConvergenceSetup {
   int num_chains = 1, draws_per_chain = 0, thin = 1;
@@ -80,6 +81,8 @@ std::string diagnostics_text(const Results& diagnostics, int max_rows_shown, con
 
 // a number as R's as.character() (paste()) writes it
 std::string r_number(double x);
+// signif(x, digits) as as.character() writes it
+std::string r_signif(double x, int digits);
 // The features that new data give and a model's training data did not, and R's warning about them ("": none)
 std::string ignored_features_warning(const Table& data, const std::vector<TrainingColumn>& columns, const std::vector<std::string>& features,
                                      bool missing_indicators);

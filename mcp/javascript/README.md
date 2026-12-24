@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI assistants fit and use BART models (Bayesian additive regression
 trees) with [bartMachine](https://github.com/kapelner/bartMachine): predictions with credible and prediction intervals, classification, causal
-effects, survival and competing risks, recurrent events, hurdle models, variable importance and selection, cross-validation. It runs on your
+effects, survival and competing risks, recurrent events, hurdle models, models of log(y) for skewed responses, variable importance and selection, cross-validation. It runs on your
 machine and needs only Node 20 or later: the engine is WebAssembly inside this package, so nothing is compiled when it is installed.
 
 ## Setup

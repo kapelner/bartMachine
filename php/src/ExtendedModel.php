@@ -157,6 +157,35 @@ final class ExtendedModel
     }
 
     /**
+     * R's bart_machine_convergence_diagnostics() and its print(), as of a Model, with f(x) of the whole model: the linear part and the random intercepts are in
+     * it, unlike in that of trees(). It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for which the result
+     * log_response is 1. Without the training data f(x) is not checked.
+     *
+     * @param ?DataTable $training the data the model was fitted to with all their columns (a model does not keep them), to check f(x) at training rows; null not to
+     * @param int $numRows the number of evenly spaced training rows checked (R's num_rows)
+     * @param ?list<int> $rows the training rows to check instead, counted from 0
+     * @param int $maxRowsShown the most flagged rows that the text lists
+     */
+    public function bartMachineConvergenceDiagnostics(
+        ?DataTable $training = null,
+        int $numRows = 50,
+        ?array $rows = null,
+        float $rhatThreshold = 1.01,
+        float $gewekeFrac1 = 0.1,
+        float $gewekeFrac2 = 0.5,
+        float $gewekeZThreshold = 1.96,
+        int $maxRowsShown = 10,
+        int $numThreads = 1,
+    ): ConvergenceDiagnostics {
+        $model = $this->handle();
+        $ffi = $this->ffi;
+        return ConvergenceDiagnostics::of($training, $numRows, $rows, static fn (?CData $table, int $count, ?CData $at, CData $out): int =>
+            $ffi->bart_extended_convergence_diagnostics($model, $table, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold,
+                Native::threads($numThreads), $out),
+            static fn (CData $results, ?CData $buffer, CData $size): int => $ffi->bart_convergence_text($results, $maxRowsShown, $buffer, $size));
+    }
+
+    /**
      * R's get_linear_part(): what the model has of "beta" (draws x linear covariates, per unit of each), "random_intercepts" (draws x groups) and "tau_sq" (their
      * variance, per draw), on the scale of the response (the probit scale of classification and ordinal models).
      */
@@ -207,6 +236,38 @@ final class ExtendedModel
         $out = $this->ffi->new('bart_model*');
         Native::check($this->ffi->bart_extended_trees($this->handle(), FFI::addr($out)));
         return Model::of($out, $this->isClassification ? [$this->labels[1], $this->labels[0]] : null);
+    }
+
+    /**
+     * R's pd_plot() of an ordinal model: the averages over the rows of the data of the probability of every level and of the latent mean when a feature has each of some values.
+     *
+     * @param DataTable $data the rows to average over: R's are the training data
+     * @param string|int $j the name of a feature of trees() or of a linear covariate, or its position from 0 in the names of the former followed by those of the latter
+     * @param list<int|float> $values the values to set it to
+     * @param float $confLevel the probability of the credible intervals that the plot shows
+     * @param bool $plot whether to draw R's plot of the probabilities too
+     */
+    public function pdPlot(DataTable $data, string|int $j, array $values, float $confLevel = 0.95, bool $plot = true, int $numThreads = 1,
+        ?float $timeLimit = null): OrdinalPartialDependence
+    {
+        if ($this->kind !== ModelKind::Ordinal) {
+            throw new \InvalidArgumentException('pdPlot is for ordinal models here: R has none for the others with additions to the sampler');
+        }
+        $trees = $this->trees();
+        $names = [...$trees->featureNames, ...$this->linearCovariates];
+        $trees->close();
+        $at = Model::featureAt($names, $j);
+        $values = array_map(floatval(...), array_values($values));
+        $v = Native::doubles($values);
+        $r = $this->takeAt($data, $timeLimit, false, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_ordinal_partial_dependence($model, $table, $at, $v, count($values), Native::threads($numThreads), $out));
+        $block = 8 * count($values) * $this->numDraws;
+        $averages = [];
+        foreach (str_split($r->matrix('averages')->bytes(), max(1, $block)) as $k => $bytes) {
+            $averages[$this->labels[$k]] = new Matrix(count($values), $this->numDraws, $bytes);
+        }
+        return new OrdinalPartialDependence($values, $averages, $r->matrix('latent'),
+            $plot ? Plots::pdPlotMulticlass($values, $averages, $names[$at], $confLevel) : null);
     }
 
     /**

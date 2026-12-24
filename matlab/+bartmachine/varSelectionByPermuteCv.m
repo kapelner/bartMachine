@@ -20,6 +20,11 @@ function result = varSelectionByPermuteCv(X, y, varargin)
 %
 %   As in R, for classification the models that select have a chain per thread, so the result depends on 'NumThreads', also with 'Seed' and 'NumChains'.
 %
+%   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels' in 'Model', where the options of
+%   bartmachine.bartMachineOrdinal may be too. The selection is among the features of the trees (linear covariates and random intercepts are in every model), and as in R
+%   the models then have a chain per thread, so the result depends on 'NumThreads'.
+%   ErrorByMethod then has the sums of the ranked probability scores of the rows.
+%
 %   See also bartmachine.varSelectionByPermute, bartmachine.bartMachineCV.
 own = struct('KFolds', 5, 'FoldsVec', [], 'NumReplicates', 5, 'NumPermutations', 100, 'NumTrees', 20, 'NumTreesFinal', 50, 'Alpha', 0.05, 'ProbRuleClass', 0.5, ...
              'Model', {{}}, 'Classification', [], 'PositiveClass', [], 'NumThreads', [], 'Progress', [], 'Verbose', false);
@@ -27,14 +32,23 @@ own = struct('KFolds', 5, 'FoldsVec', [], 'NumReplicates', 5, 'NumPermutations',
 if ~isempty(fieldnames(engine)), bartmachine.internal.fail('the options of the models are given in ''Model'''); end
 if ~iscell(call.Model), error('bartmachine:type', 'Model must be a cell of names and values'); end
 shared = {'Classification', call.Classification, 'PositiveClass', call.PositiveClass, 'NumThreads', call.NumThreads, 'Progress', call.Progress};
-[columns, numbers, engine] = bartmachine.internal.problem(X, y, [call.Model(:)', shared], struct());
+ordinal = bartmachine.internal.isOrdinal(y, [call.Model(:)', shared]);
+if ordinal
+    [columns, codes, ~, engine, o] = bartmachine.internal.ordinalProblem(X, y, [call.Model(:)', shared(5:end)], struct());
+else
+    [columns, numbers, engine] = bartmachine.internal.problem(X, y, [call.Model(:)', shared], struct());
+end
 if call.Verbose
     bartmachine.internal.warnText('bartmachine:permutations', bartmachine.internal.bartmex('permutations_warning', call.NumPermutations, call.Alpha));
 end
 settings = struct('folds', double(call.FoldsVec(:)'), 'num_folds', call.KFolds, 'num_replicates', call.NumReplicates, 'num_permutations', call.NumPermutations, ...
                   'num_trees', call.NumTrees, 'num_trees_final', call.NumTreesFinal, 'alpha', call.Alpha, 'prob_rule', call.ProbRuleClass);
-[r, features] = bartmachine.internal.bartmex('select_cv', columns, numbers, engine, settings);
-features = bartmachine.internal.utf8text(features);
+if ordinal
+    [r, features] = bartmachine.internal.ordinalCall('select_variables_cv', columns, codes, engine, o, settings);
+else
+    [r, features] = bartmachine.internal.bartmex('select_cv', columns, numbers, engine, settings);
+    features = bartmachine.internal.utf8text(features);
+end
 rules = {'local', 'global_max', 'global_se'};
 % the engine counts the rules and the features from 0
 result = struct('BestMethod', rules{r.best_method + 1}, 'ImportantVars', {features(r.important_vars_cv(:)' + 1)}, 'ErrorByMethod', r.error_by_method, ...

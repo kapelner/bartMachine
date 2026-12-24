@@ -10,13 +10,15 @@ if nargin < 3 || isempty(numModels), numModels = 10; end
 if ~isscalar(numModels) || numModels < 1 || numModels ~= fix(numModels)
     error('bartmachine:value', 'numModels must be an integer of at least 1');
 end
-first = bartmachine.bartMachine(X, y, varargin{:});
-if ~isa(first, 'bartmachine.BartModel')
-    error('bartmachine:value', 'an array of models is for regressions and classifications of two classes, and not for ResponseTransform');
+if (isa(y, 'categorical') && isordinal(y) && numel(categories(y)) > 2) || bartmachine.internal.isMulticlass(y, varargin)
+    error('bartmachine:value', 'an array of models is for regressions and classifications of two classes');
 end
-models = {first};
+[columns, numbers, engine, ~, classes] = bartmachine.internal.problem(X, y, varargin, struct());
+if isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')
+    error('bartmachine:value', 'an array of models is not for ResponseTransform: give the logarithm of y');
+end
+models = {bartmachine.bartMachine(X, y, varargin{:})};
 if numModels > 1
-    [columns, numbers, engine, ~, classes] = bartmachine.internal.problem(X, y, varargin, struct());
     ids = bartmachine.internal.bartmex('replicates', columns, numbers, engine, numModels - 1);
     for i = 1:numel(ids)
         models{end + 1} = bartmachine.BartModel(ids(i), classes); %#ok<AGROW>

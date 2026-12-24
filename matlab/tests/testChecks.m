@@ -286,7 +286,7 @@ else
 end
 sameList('extended', ['summary_' name], summaryValues(model));
 g = glance(model);
-assert(g.nobs == 80 && isnan(g.rhat) == any(strcmp(name, {'ordinal', 'mixed', 'mixed_class'})) && isequal(tidy(model), tidy(treeModel(model))));
+assert(g.nobs == 80 && isnan(g.rhat) == strcmp(name, 'ordinal') && isequal(tidy(model), tidy(treeModel(model))));
 end
 
 function mixed()
@@ -299,7 +299,8 @@ extended('mixed_class', @(o) bartmachine.bartMachineExtended(d.X, d.event, 'Clas
 end
 function censored()
 d = data();
-extended('censored', @(o) bartmachine.bartMachineExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:}));
+logTime = sscanf(strrep(fileread(fullfile(referenceFolder('extended'), 'censored_response.txt')), 'log_time', ''), '%f');
+extended('censored', @(o) bartmachine.bartMachineExtended(d.X, logTime, 'Censored', d.event == 0, o{:}));
 end
 function ordinal()
 d = data();

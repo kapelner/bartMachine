@@ -5,9 +5,12 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
-- `bartmachine_summary`: `r(rhat)` is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
-  (missing) for a model from a file and with a linear part or random intercepts. `bartmachine_summary depvar if ...` (`r(held_out_rmse)`, `r(held_out_coverage)`, ...): also the errors at test data (RMSE and
+- `bartmachine_summary`: `r(rhat)` is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `bartmachine_summary depvar if ...` (`r(held_out_rmse)`, `r(held_out_coverage)`, ...): also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- the option `print_tree_illustrations` of `bart_machine` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - **A native package.** The engine is in a plugin of Stata (one per platform, which `net install` chooses), so the package no longer needs Python, the
   Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
   outlive `clear all` and `discard`; the Break key ends every call; `bart_machine_load` finds the values of a response with value labels of three or
@@ -17,6 +20,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `sddraws` and `outcome()`; `get_linear_part` and `get_cutpoints` write their draws.
 - `response_transform(log)` of `bart_machine`, `bart_machine_cv` and `k_fold_cv` (R's `response_transform = "log"`): a regression of the logarithm of a response above 0 whose
   predictions, intervals and out-of-fold errors of `k_fold_cv` are on the scale of the response. `e(method)` is then `log_response`.
+- Ordinal models: `bart_machine_cv` takes `ordinal`, `ordinal_link()`, `linear_covariates()` and `random_intercepts()`, and `k_fold_cv`, `cov_importance_test`,
+  `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute`, `var_selection_by_permute_cv` and `pd_plot` (with `r(latent)`) work after them. The loss is
+  the ranked probability score, `loss_function(rps)`, unless another is given.
 - `bart_machine_bcf`: Bayesian causal forests (R's `bart_machine_bcf()`); `bartmachine_draws, effects`.
 - `bart_machine_recurrent`: recurrent events (R's `bart_machine_recurrent()`), with `bartmachine_records`.
 - `bartmachine_curves`: survival curves, cumulative incidences, medians and restricted means, after survival and competing risks;
@@ -42,6 +48,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `node_prediction_training_data` (R's `node_prediction_training_data_indices()`) and `dummify_data` (R's `dummify_data()`).
 - `get_var_props_over_chain, type(trees) splitprobs` of the fitted model; `get_var_counts_over_chain, type(trees)`; `bartmachine_draws, concentrations`;
   `get_projection_weights, regression_kludge`; `bart_machine_convergence` after a model of three or more classes.
+- `bart_machine_convergence` after a model with a linear part, random intercepts, a censored or ordinal response, unequal variances or `response_transform(log)`, as in R: f(x) is that
+  of the whole model.
 - New commands: `bart_machine_convergence` (R's `bart_machine_convergence_diagnostics()` and its print(), line for line; `r(diagnostics)`),
   `linearity_test` (R's `linearity_test()` of the fitted regression), `extract_raw_node_data, g(#)` (R's `extract_raw_node_data()`,
   `r(nodes)`) and `get_projection_weights` (R's `get_projection_weights()`, `r(weights)`); `cov_importance_test, stop_alpha(#)` (R's early

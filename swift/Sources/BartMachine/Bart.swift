@@ -52,6 +52,9 @@ public struct Grid: Sendable {
 
     private var parts: [Grid]?
 
+    /// Whether it has values of `nu` or `q`, which an ordinal model does not have.
+    var setsNuOrQ: Bool { nu != nil || q != nil || parts?.contains { $0.setsNuOrQ } ?? false }
+
     /// The points of several grids, in their order, as one grid. Points that differ only in ``nu`` and ``q`` share their models when they are in one
     /// grid (as in R's `bartMachineCV`), so the errors of a point can depend on the other points of its grid: R's default grid for regression, with
     /// the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is three grids made one.
@@ -198,7 +201,8 @@ public enum Bart {
     /// already built, ``replicates(_:_:options:numModels:run:)`` gives the others.
     public static func bartMachineArr(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 10,
                                   run: RunOptions = RunOptions()) throws -> [BartModel] {
-        [try Bart.bartMachine(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
+        try run.refuseTreeIllustrations("arrays of models")
+        return [try Bart.bartMachine(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
     }
 
     /// The average of the posterior means of several models at every row, as R's `predict()` of a `bartMachineArr` computes it (by the engine): for
@@ -312,7 +316,7 @@ public enum Bart {
         }
     }
 
-    private static func int32(_ value: Int) -> Int32 { Int32(clamping: value) }
+    static func int32(_ value: Int) -> Int32 { Int32(clamping: value) }
 
     /// R's `cov_importance_test()`: tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
     /// together.

@@ -9,14 +9,16 @@ function model = bartMachineExtended(X, y, varargin)
 %     'Heteroskedastic'   true: the standard deviation of the noise depends on the predictors, by a forest of 'NumVarianceTrees' (50) trees
 %     'ProbRuleClass'     classification: the cut-off of the confusion matrix of the summary (0.5)
 %   or 'ResponseTransform', 'log', a model of log(y), which combines with all but censoring,
-%   and the options of bartmachine.bartMachine; 'Verbose', true prints what R prints before the sampler starts.
+%   and the options of bartmachine.bartMachine; 'Verbose', true prints what R prints before the sampler starts, and
+%   'PrintTreeIllustrations', true draws the trees of f(x), without the other parts of the model, as there.
 %
 %   Example: an accelerated failure time model, of the logarithm of times that are right censored where event is 0:
 %       model = bartmachine.bartMachineExtended(X, log(time), 'Censored', event == 0, 'Seed', 1);
 %       curves = bartMachineAftSurvival(model, Xnew, [1 2 5]);
 %
 %   See also bartmachine.ExtendedModel, bartmachine.bartMachineOrdinal, bartmachine.bartMachine.
-own = struct('LinearCovariates', [], 'RandomIntercepts', [], 'Censored', [], 'YUpper', [], 'Heteroskedastic', [], 'NumVarianceTrees', [], 'ProbRuleClass', []);
+own = struct('LinearCovariates', [], 'RandomIntercepts', [], 'Censored', [], 'YUpper', [], 'Heteroskedastic', [], 'NumVarianceTrees', [], 'ProbRuleClass', [], ...
+             'PrintTreeIllustrations', false);
 [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
 o = bartmachine.internal.extendedOptions(call);
 if ~isempty(call.Censored)
@@ -42,4 +44,5 @@ if call.Verbose
     bartmachine.internal.printText(bartmachine.internal.bartmex('xfit_messages', columns, engine, o, false, target, whole));
 end
 model = bartmachine.ExtendedModel(bartmachine.internal.bartmex('xfit', columns, numbers, engine, o), classes);
+if call.PrintTreeIllustrations, bartmachine.internal.illustrate(treeModel(model), call.Verbose); end
 end

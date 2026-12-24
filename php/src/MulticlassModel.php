@@ -219,7 +219,7 @@ final class MulticlassModel
             $averages[$label] = new Matrix(count($values), $this->numDraws, substr($bytes, 8 * $block * $k, 8 * $block));
         }
         return new MulticlassPartialDependence($values, $averages,
-            $plot ? Plots::multiclassPartialDependence($values, $averages, $this->featureNames[$at], $confLevel) : null);
+            $plot ? Plots::pdPlotMulticlass($values, $averages, $this->featureNames[$at], $confLevel) : null);
     }
 
     /**

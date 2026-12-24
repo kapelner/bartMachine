@@ -7,6 +7,7 @@ module BartMachine
   # (`x`) are as for {Model} and need every column of the training data. Models do not change, and can be given to Marshal.
   class ExtendedModel
     include Broom
+    include Diagnosable
 
     # @private
     def initialize(core, classes = nil)
@@ -195,7 +196,7 @@ module BartMachine
       @core.trees.columns + linear_covariates.map { |name| [name, nil] } + (group ? [[group, groups]] : [])
     end
 
-    def table(x, verbose)
+    def table(x, verbose = false)
       columns = expected
       if Data.named(x).nil? # rows of a model that was fitted to rows: its columns are x1, x2, ... in their order
         raise ArgumentError, "the data must be columns with names, as the training data" unless columns.all? { |name, _| name.match?(/\Ax\d+\z/) }
@@ -332,9 +333,11 @@ module BartMachine
     # @param options those of {bart_machine}. The weights and interaction constraints are on all columns of x, and the constraints must not name one that the trees do
     #   not split on. With `verbose: true` R's lines are printed before the sampler starts. `response_transform: "log"`, a model of log(y), needs none of the parts
     #   and combines with all but censoring.
+    # @param print_tree_illustrations as in {bart_machine}: the trees of f(x), without the other parts of the model
     # @return [ExtendedModel]
     def bart_machine_extended(x, y, linear_covariates: nil, random_intercepts: nil, censored: nil, y_upper: nil, heteroskedastic: false, num_variance_trees: nil,
-                     prob_rule_class: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+                     prob_rule_class: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
+                     print_tree_illustrations: false, **options)
       arguments, classes = problem(x, y, classification, positive_class, options.except(:verbose))
       table, response, classified, given = arguments
       rows = Data.size(table)
@@ -352,7 +355,9 @@ module BartMachine
         target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
         say(Core.extended_fit_messages(table, rows, classified, given, extended, false, target, !classified && !of_log?(options) && y.to_a.all?(Integer)))
       end
-      ExtendedModel.new(Core::Extended.fit(table, response, classified, given, extended, threads(num_threads), progress), classes)
+      core = Core::Extended.fit(table, response, classified, given, extended, threads(num_threads), progress)
+      illustrate(core.trees, options[:verbose]) if print_tree_illustrations
+      ExtendedModel.new(core, classes)
     end
 
     # A model of an ordinal response (R: bartMachine() with an ordered factor of three or more levels): a cumulative probit or cloglog model.
@@ -362,21 +367,16 @@ module BartMachine
     # @param ordinal_link [String, Symbol, nil] "probit" (the default) or "cloglog", which takes neither a linear part nor random intercepts
     # @param linear_covariates as in {bart_machine_extended}
     # @param random_intercepts as in {bart_machine_extended}
+    # @param print_tree_illustrations as in {bart_machine_extended}
     # @param options those of {bart_machine}, as in {bart_machine_extended}
     # @return [ExtendedModel]
-    def bart_machine_ordinal(x, y, levels, ordinal_link: nil, linear_covariates: nil, random_intercepts: nil, num_threads: nil, progress: nil, **options)
-      code = levels.to_a.each_with_index.to_h
-      raise ArgumentError, "a level is given twice" if code.size != levels.size
-
-      codes = y.to_a.map { |v| code.fetch(v) { raise ArgumentError, "#{v.inspect} is not one of the levels" } }
-      table = Data.training(x)
-      raise ArgumentError, "the data have #{Data.size(table)} rows and the response #{codes.size} values" if Data.size(table) != codes.size
-
-      extended = extended_options(linear_covariates, random_intercepts, ordinal_link: ordinal_link && code_of(ordinal_link, ORDINAL_LINKS, "ordinal_link"),
-                                                                        labels: levels.map { |v| Model.label(v).encode("UTF-8") })
-      given = Data.options(options.except(:verbose), table.map(&:first))
-      say(Core.extended_fit_messages(table, codes.size, false, given, extended, true, "1", false)) if options[:verbose]
-      ExtendedModel.new(Core::Extended.fit_ordinal(table, codes.pack("l*"), given, extended, threads(num_threads), progress), levels.to_a)
+    def bart_machine_ordinal(x, y, levels, ordinal_link: nil, linear_covariates: nil, random_intercepts: nil, num_threads: nil, progress: nil,
+                    print_tree_illustrations: false, **options)
+      problem = ordinal_problem_of(x, y, levels, ordinal_link, linear_covariates, random_intercepts, options.except(:verbose))
+      say(Core.extended_fit_messages(problem.table, problem.codes.size, false, problem.given, problem.extended, true, "1", false)) if options[:verbose]
+      core = Core::Extended.fit_ordinal(*problem.arguments, threads(num_threads), progress)
+      illustrate(core.trees, options[:verbose]) if print_tree_illustrations
+      ExtendedModel.new(core, problem.levels)
     end
 
     # @return [Hash{Symbol => Object}] the options of {bart_machine_bcf} with their defaults: those of {default_options} for mu, of which it has more trees and a longer

@@ -85,59 +85,252 @@ void subtract_multiples_4(double* __restrict y, const double* factors, const dou
   }
 }
 
-// exp_in_range of bart_elementary.h
-Numbers4 exp_4(const Numbers4& x) {
-  const auto all = [](double v) { return Numbers4::of(v, v, v, v); };
-  const Numbers4 shifted = x * all(ONE_OVER_LN2) + all(EXP_ROUND);
-  const Numbers4 k = shifted - all(EXP_ROUND);
-  const Numbers4 hi = x - k * all(LN2_HI), lo = k * all(LN2_LO);
-  const Numbers4 r = hi - lo;
-  Numbers4 p = all(EXP_TAYLOR[0]);
-  for (int i = 1; i < 12; i++) {
-    p = p * r + all(EXP_TAYLOR[i]);
+// Two of N side by side, worked on in turns: the long chains of operations below (polynomials) wait for each other's results, and the processor
+// cannot look far enough ahead to begin the next numbers meanwhile. With more numbers at once it has something to do.
+template <class B>
+struct PairOfBits {
+  B a, b;
+  bool all() const { return a.all() && b.all(); }
+};
+template <class N, class B>
+struct PairOfNumbers {
+  typedef PairOfNumbers P;
+  typedef PairOfBits<B> Mask;
+  static constexpr int SIZE = 2 * N::SIZE;
+  N a, b;
+  static P same(double v) { return {N::same(v), N::same(v)}; }
+  static P load(const double* p) { return {N::load(p), N::load(p + N::SIZE)}; }
+  void store(double* p) const {
+    a.store(p);
+    b.store(p + N::SIZE);
   }
-  const Numbers4 e = all(1) + (r + (r * r * p + ((hi - r) - lo)));
+  P operator+(const P& o) const { return {a + o.a, b + o.b}; }
+  P operator-(const P& o) const { return {a - o.a, b - o.b}; }
+  P operator*(const P& o) const { return {a * o.a, b * o.b}; }
+  P operator/(const P& o) const { return {a / o.a, b / o.b}; }
+  P add_to_exponent(const P& o) const { return {a.add_to_exponent(o.a), b.add_to_exponent(o.b)}; }
+  P mantissas() const { return {a.mantissas(), b.mantissas()}; }
+  P biased_exponents() const { return {a.biased_exponents(), b.biased_exponents()}; }
+  static P choose(const Mask& m, const P& yes, const P& no) { return {N::choose(m.a, yes.a, no.a), N::choose(m.b, yes.b, no.b)}; }
+  Mask at_most(const P& o) const { return {a.at_most(o.a), b.at_most(o.b)}; }
+  Mask above(const P& o) const { return {a.above(o.a), b.above(o.b)}; }
+  P where(const Mask& m) const { return {a.where(m.a), b.where(m.b)}; }
+};
+typedef PairOfNumbers<Numbers4, Bits4> Numbers8;
+
+// exp_in_range of bart_elementary.h
+template <class N>
+inline __attribute__((always_inline)) N exp_of(const N& x) {
+  const N shifted = x * N::same(ONE_OVER_LN2) + N::same(EXP_ROUND);
+  const N k = shifted - N::same(EXP_ROUND);
+  const N hi = x - k * N::same(LN2_HI), lo = k * N::same(LN2_LO);
+  const N r = hi - lo;
+  N p = N::same(EXP_TAYLOR[0]);
+  for (int i = 1; i < 12; i++) {
+    p = p * r + N::same(EXP_TAYLOR[i]);
+  }
+  const N e = N::same(1) + (r + (r * r * p + ((hi - r) - lo)));
   return e.add_to_exponent(shifted);
 }
 
-// The operations of pnorm_cody (bart_math.cpp) for |x| <= sqrt(32), where nothing has to be clamped. Others are left to the scalar function.
-void normal_cdfs(const double* x, double* out, int n) {
-  const auto all = [](double v) { return Numbers4::of(v, v, v, v); };
-  const Numbers4 zero = all(0), one = all(1), most = all(SQRT_32);
-  int i = 0;
-  for (; i + 4 <= n; i += 4) {
-    const Numbers4 v = Numbers4::load(x + i);
-    const Numbers4 y = Numbers4::choose(v.above(zero), v, zero - v);
-    if (!y.at_most(most).all()) {
-      for (int l = i; l < i + 4; l++) {
-        out[l] = normal_cdf(x[l]);
-      }
-      continue;
-    }
-    const Numbers4 xsq = v * v;
-    Numbers4 num = all(CODY_A[4]) * xsq, den = xsq;
-    for (int l = 0; l < 3; l++) {
-      num = (num + all(CODY_A[l])) * xsq;
-      den = (den + all(CODY_B[l])) * xsq;
-    }
-    const Numbers4 center = all(0.5) + v * (num + all(CODY_A[3])) / (den + all(CODY_B[3]));
-    num = all(CODY_C[8]) * y;
-    den = y;
-    for (int l = 0; l < 7; l++) {
-      num = (num + all(CODY_C[l])) * y;
-      den = (den + all(CODY_D[l])) * y;
-    }
-    const Numbers4 ratio = (num + all(CODY_C[7])) / (den + all(CODY_D[7]));
-    // the whole part of 16 y: rounded to the nearest whole number, and one less if that is above
-    const Numbers4 scaled = y * all(16), nearest = (scaled + all(4503599627370496.0)) - all(4503599627370496.0);
-    const Numbers4 head = (nearest - one.where(nearest.above(scaled))) * all(0.0625);
-    const Numbers4 del = (y - head) * (y + head);
-    const Numbers4 tail = exp_4((zero - head) * head * all(0.5)) * exp_4((zero - del) * all(0.5)) * ratio;
-    const Numbers4 side = Numbers4::choose(v.above(zero), one - tail, tail);
-    Numbers4::choose(y.at_most(all(0.67448975)), center, side).store(out + i);
+// The polynomial of bart_elementary.h for the numbers of N. Not one template for both: here it is compiled for the instructions of this namespace
+// only. It is always inlined, which GCC does not do by itself at -O2.
+template <class N, std::size_t... I>
+inline __attribute__((always_inline)) N horner_of(const double* coefficients, const N& x, std::index_sequence<I...>) {
+  N p = N::same(coefficients[0]);
+  ((p = p * x + N::same(coefficients[I + 1])), ...);
+  return p;
+}
+template <class N, std::size_t K>
+inline __attribute__((always_inline)) N horner_of(const double (&coefficients)[K], const N& x) {
+  return horner_of(coefficients, x, std::make_index_sequence<K - 1>());
+}
+
+// The operations of normal_lower_tail (bart_math.cpp) with vectors: the rational approximations of Cody 1969 (bart_elementary.h), without
+// clamping. y is |v|, at most CDF_IN_RANGE, where no exponential leaves the range of exp_of.
+constexpr double CDF_IN_RANGE = 37;
+template <class N>
+inline __attribute__((always_inline)) N cdf_of(const N& v, const N& y) {
+  // the centre and the middle share the division
+  const auto central = y.at_most(N::same(NORMAL_UPPER_QUARTILE));
+  const N square = v * v;
+  N ratio = N::choose(central, v * horner_of(CODY_A, square), horner_of(CODY_C, y)) /
+            N::choose(central, horner_of(CODY_B, square), horner_of(CODY_D, y));
+  const N centre = N::same(0.5) + ratio;
+  const auto near = y.at_most(N::same(SQRT_32));
+  if (!near.all()) {  // seldom: the far part of a tail
+    const N z = N::same(1) / square;
+    const N far = (N::same(ONE_OVER_SQRT_2PI) - (z * horner_of(CODY_P, z)) / horner_of(CODY_Q, z)) / y;
+    ratio = N::choose(near, ratio, far);
   }
+  // y cut down to a multiple of 1/16, exactly: next to 2^48 doubles are 1/16 apart, so adding it rounds y to the nearest multiple, and
+  // subtracting it is exact; where that went up, one step back
+  const N nearest = (y + N::same(SIXTEENTHS_ROUND)) - N::same(SIXTEENTHS_ROUND);
+  const N h = nearest - N::same(0.0625).where(nearest.above(y));
+  const N area = exp_of(N::same(-0.5) * (h * h)) * exp_of(N::same(-0.5) * ((y - h) * (y + h))) * ratio;
+  return N::choose(central, centre, N::choose(v.above(N::same(0)), N::same(1) - area, area));
+}
+
+// out[i] = f(x[i]) for those of the n numbers that come in groups of N::SIZE in the range of f, else one(x[i])
+template <class N, class F, class One>
+inline __attribute__((always_inline)) int in_groups(const double* x, double* out, int from, int n, const F& f, const One& one) {
+  int i = from;
+  for (; i + N::SIZE <= n; i += N::SIZE) {
+    if (!f(N::load(x + i), out + i)) {
+      for (int l = i; l < i + N::SIZE; l++) {
+        out[l] = one(x[l]);
+      }
+    }
+  }
+  return i;
+}
+
+struct ClampedCdf {
+  template <class N>
+  inline __attribute__((always_inline)) bool operator()(const N& v, double* out) const {
+    const N zero = N::same(0), low = N::same(1e-14), high = N::same(1 - 1e-14);
+    const N y = N::choose(v.above(zero), v, zero - v);
+    if (!y.at_most(N::same(CDF_IN_RANGE)).all()) {
+      return false;
+    }
+    const N p = cdf_of(v, y), above_low = N::choose(low.above(p), low, p);
+    N::choose(above_low.above(high), high, above_low).store(out);
+    return true;
+  }
+};
+
+struct UnclampedCdf {
+  template <class N>
+  inline __attribute__((always_inline)) bool operator()(const N& v, double* out) const {
+    const N zero = N::same(0), y = N::choose(v.above(zero), v, zero - v);
+    if (!y.at_most(N::same(CDF_IN_RANGE)).all()) {
+      return false;
+    }
+    cdf_of(v, y).store(out);
+    return true;
+  }
+};
+
+struct Exp {
+  template <class N>
+  inline __attribute__((always_inline)) bool operator()(const N& v, double* out) const {
+    if (!(N::same(EXP_LOWEST).at_most(v).all() && v.at_most(N::same(EXP_HIGHEST)).all())) {
+      return false;
+    }
+    exp_of(v).store(out);
+    return true;
+  }
+};
+
+// The operations of portable_log for positive normal numbers
+struct Log {
+  template <class N>
+  inline __attribute__((always_inline)) bool operator()(const N& v, double* out) const {
+    if (!(N::same(std::numeric_limits<double>::min()).at_most(v).all() && v.at_most(N::same(std::numeric_limits<double>::max())).all())) {
+      return false;
+    }
+    const N one = N::same(1), m = v.mantissas();
+    const auto up = N::same(1.4142135623730951).at_most(m);  // the bits 0x3FF6A09E667F3BCD
+    const N k = (v.biased_exponents() - N::same(4503599627370496.0 + 1023)) + one.where(up);
+    const N f = N::choose(up, m * N::same(0.5), m) - one;
+    const N s = f / (N::same(2) + f), z = s * s;
+    N p = N::same(2.0 / 23);
+    for (int j = 21; j >= 3; j -= 2) {
+      p = p * z + N::same(2.0 / j);
+    }
+    const N half_square = N::same(0.5) * f * f;
+    (k * N::same(LN2_HI) - ((half_square - (s * (half_square + z * p) + k * N::same(LN2_LO))) - f)).store(out);
+    return true;
+  }
+};
+
+template <class F>
+void all_of(const double* x, double* out, int n, const F& f, double (*one)(double)) {
+  int i = in_groups<Numbers8>(x, out, 0, n, f, one);
+  i = in_groups<Numbers4>(x, out, i, n, f, one);
   for (; i < n; i++) {
-    out[i] = normal_cdf(x[i]);
+    out[i] = one(x[i]);
+  }
+}
+
+void normal_cdfs(const double* x, double* out, int n) { all_of(x, out, n, ClampedCdf(), normal_cdf); }
+void normal_cdfs_unclamped(const double* x, double* out, int n) { all_of(x, out, n, UnclampedCdf(), normal_cdf_unclamped); }
+void exps(const double* x, double* out, int n) { all_of(x, out, n, Exp(), portable_exp); }
+void logs(const double* x, double* out, int n) { all_of(x, out, n, Log(), portable_log); }
+
+void count_highest(const double* g, const double* e, int d, int n, int* counts) {
+  const int MOST = 16;
+  if (d > MOST) {
+    scalar::count_highest(g, e, d, n, counts);
+    return;
+  }
+  const auto all = [](double v) { return Numbers4::of(v, v, v, v); };
+  const std::int64_t zeros[4] = {0, 0, 0, 0};
+  Bits4 up_to[MOST];  // minus the number of vectors whose class is at most k
+  Numbers4 levels[MOST], classes[MOST];
+  for (int k = 0; k < d; k++) {
+    up_to[k] = Bits4::load(zeros);
+    levels[k] = all(g[k]);
+    classes[k] = all(k);
+  }
+  const Numbers4 none = all(d);
+  const int end = n - n % 4;
+  for (int i = 0; i < end; i += 4) {
+    Numbers4 highest = all(0), best = none;
+    for (int k = 0; k < d; k++) {
+      const Numbers4 w = levels[k] + Numbers4::load(e + static_cast<std::ptrdiff_t>(k) * n + i);
+      const Bits4 higher = w.above(highest);
+      highest = Numbers4::choose(higher, w, highest);
+      best = Numbers4::choose(higher, classes[k], best);
+    }
+    for (int k = 0; k < d; k++) {
+      up_to[k] = up_to[k].minus(best.at_most(classes[k]));
+    }
+  }
+  int before = 0;
+  for (int k = 0; k < d; k++) {
+    std::int64_t c[4];
+    up_to[k].store(c);
+    const int here = static_cast<int>(c[0] + c[1] + c[2] + c[3]);
+    counts[k] = here - before;
+    before = here;
+  }
+  counts[d] = end - before;
+  for (int i = end; i < n; i++) {
+    int best = d;
+    double highest = 0;
+    for (int k = 0; k < d; k++) {
+      const double w = g[k] + e[static_cast<std::ptrdiff_t>(k) * n + i];
+      if (w > highest) {
+        highest = w;
+        best = k;
+      }
+    }
+    counts[best]++;
+  }
+}
+
+void add_vectors(double* total, const double* const* x, int num, int n) {
+  const int WIDE = 8;  // registers of 4, so that an addition need not wait for the one before
+  const int end = n - n % (4 * WIDE);
+  for (int i = 0; i < end; i += 4 * WIDE) {
+    Numbers4 s[WIDE];
+    for (int r = 0; r < WIDE; r++) {
+      s[r] = Numbers4::load(total + i + 4 * r);
+    }
+    for (int k = 0; k < num; k++) {
+      const double* v = x[k] + i;
+      s[0] = s[0] + Numbers4::load(v), s[1] = s[1] + Numbers4::load(v + 4), s[2] = s[2] + Numbers4::load(v + 8), s[3] = s[3] + Numbers4::load(v + 12);
+      s[4] = s[4] + Numbers4::load(v + 16), s[5] = s[5] + Numbers4::load(v + 20), s[6] = s[6] + Numbers4::load(v + 24), s[7] = s[7] + Numbers4::load(v + 28);
+    }
+    for (int r = 0; r < WIDE; r++) {
+      s[r].store(total + i + 4 * r);
+    }
+  }
+  for (int i = end; i < n; i++) {
+    for (int k = 0; k < num; k++) {
+      total[i] += x[k][i];
+    }
   }
 }
 

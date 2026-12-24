@@ -84,7 +84,7 @@ class StudiesTest {
         assertEquals(textOf(name), Arrays.asList(text.replaceAll("\n+$", "").split("\n", -1)), name);
     }
 
-    /** What the action prints to the standard output and to the standard error. */
+    /** What the action prints to the standard output and to the standard error, with \n at the end of every line (println ends them with \r\n on Windows). */
     static String[] printed(Runnable action) {
         PrintStream out = System.out, err = System.err;
         ByteArrayOutputStream toOut = new ByteArrayOutputStream(), toErr = new ByteArrayOutputStream();
@@ -96,7 +96,8 @@ class StudiesTest {
             System.setOut(out);
             System.setErr(err);
         }
-        return new String[] {toOut.toString(StandardCharsets.UTF_8), toErr.toString(StandardCharsets.UTF_8)};
+        String end = System.lineSeparator();
+        return new String[] {toOut.toString(StandardCharsets.UTF_8).replace(end, "\n"), toErr.toString(StandardCharsets.UTF_8).replace(end, "\n")};
     }
 
     private static double[] fromOne(int[] zeroBased) {

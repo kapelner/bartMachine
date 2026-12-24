@@ -152,11 +152,29 @@ func BartMachineExtended(ctx context.Context, x *Table, y Response, opts *Option
 			return C.bart_fit_extended(p.table, p.y, labels, p.options, c, p.numThreads, progress, user, &model)
 		})
 		if err == nil {
-			m = newExtendedModel(model, opts.NumThreads, opts.Verbose)
+			m, err = s.illustratedExtended(opts, newExtendedModel(model, opts.NumThreads, opts.Verbose))
 		}
 		return err
 	})
 	return m, err
+}
+
+// illustratedExtended draws the trees of f(x) of a new model, if the options ask for it.
+func (s *session) illustratedExtended(opts *Options, m *ExtendedModel) (*ExtendedModel, error) {
+	if !opts.PrintTreeIllustrations {
+		return m, nil
+	}
+	var trees *C.bart_model
+	err := s.check(C.bart_extended_trees(m.model, &trees))
+	if err == nil {
+		err = s.illustrate(opts, trees)
+		C.bart_free(trees)
+	}
+	if err != nil {
+		m.Close()
+		return nil, err
+	}
+	return m, nil
 }
 
 // BartMachineOrdinal builds a model of an ordinal response (R's bartMachine() with an ordered factor of three or more levels): a cumulative probit or cloglog
@@ -165,46 +183,19 @@ func BartMachineOrdinal(ctx context.Context, x *Table, labels, levels []string, 
 	if opts == nil {
 		opts = DefaultOptions()
 	}
-	if err := sameRows("the response", len(labels), x); err != nil {
-		return nil, err
-	}
-	codes := make([]int32, len(labels))
-	for i, label := range labels {
-		k := slices.Index(levels, label)
-		if k < 0 {
-			return nil, invalid("%q is not one of the levels", label)
-		}
-		codes[i] = int32(k)
-	}
 	var m *ExtendedModel
-	err := run(ctx, func(s *session) error {
-		table, err := s.table(x)
-		if err != nil {
-			return err
-		}
-		o, err := s.options(opts, x, false)
-		if err != nil {
-			return err
-		}
-		c, err := s.extendedOptions(e, nil, x.numRows)
-		if err != nil {
-			return err
-		}
-		threads, err := int32Of("NumThreads", opts.NumThreads)
-		if err != nil {
-			return err
-		}
+	err := ordinalProblem(ctx, x, labels, levels, opts, e, func(s *session, p *ordinalData) error {
 		if opts.Verbose {
-			if err := s.sayExtended(table, o, c, true, Response{}); err != nil {
+			if err := s.sayExtended(p.table, p.options, p.extended, true, Response{}); err != nil {
 				return err
 			}
 		}
 		var model *C.bart_extended
-		err = s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_fit_ordinal(table, s.integers(codes), s.names(levels), C.int32_t(len(levels)), o, c, threads, progress, user, &model)
+		err := s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
+			return C.bart_fit_ordinal(p.table, p.codes, p.names, p.numLevels, p.options, p.extended, p.numThreads, progress, user, &model)
 		})
 		if err == nil {
-			m = newExtendedModel(model, opts.NumThreads, opts.Verbose)
+			m, err = s.illustratedExtended(opts, newExtendedModel(model, opts.NumThreads, opts.Verbose))
 		}
 		return err
 	})
@@ -631,6 +622,9 @@ func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts 
 	}
 	if b == nil {
 		b = DefaultBCFOptions()
+	}
+	if err := opts.noIllustrations("Bayesian causal forests"); err != nil {
+		return nil, err
 	}
 	if err := sameRows("treatment", len(treatment), x); err != nil {
 		return nil, err

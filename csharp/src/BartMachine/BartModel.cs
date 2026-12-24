@@ -65,7 +65,7 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary><see cref="Bart.BartMachine"/>.</summary>
     internal static BartModel Fit(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default, bool verbose = false)
+        CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
         ArgumentNullException.ThrowIfNull(response);
         if (response.ManyClasses != null)
@@ -84,12 +84,43 @@ public sealed unsafe class BartModel : ISavedModel
                 return status;
             });
         });
-        return new BartModel(handle, response.Labels);
+        var built = new BartModel(handle, response.Labels);
+        built.PrintTreeIllustrations(printTreeIllustrations, verbose, built, cancellationToken);
+        return built;
     }
 
-    /// <summary><see cref="Bart.BartMachineCV"/>.</summary>
+    /// <summary>Draws the trees of a model that was just built to files in the working directory, if asked. A failure disposes of the model that would be returned.</summary>
+    internal void PrintTreeIllustrations(bool wanted, bool verbose, IDisposable built, CancellationToken cancellationToken)
+    {
+        if (!wanted)
+        {
+            return;
+        }
+        try
+        {
+            Native.Message(verbose, (buffer, size) => Native.bart_tree_illustrations_message(model, buffer, size));
+            var run = new Native.Run(null, cancellationToken);
+            run.Make(user => Native.bart_print_tree_illustrations(model, null, run.Progress, user));
+        }
+        catch
+        {
+            built.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>For the models that R does not draw.</summary>
+    internal static void RefuseTreeIllustrations(bool wanted)
+    {
+        if (wanted)
+        {
+            throw new ArgumentException("printTreeIllustrations is not available for models of three or more classes");
+        }
+    }
+
+    /// <summary><c>Bart.BartMachineCV</c>.</summary>
     internal static CvFit<BartModel> FitCv(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(response);
@@ -122,13 +153,15 @@ public sealed unsafe class BartModel : ISavedModel
                     Native.Message(true, (buffer, size) => Native.bart_fit_messages(table, best, response.Labels?.Positive, 0, buffer, size)));
             }
         }));
-        return result!;
+        result!.Model.PrintTreeIllustrations(printTreeIllustrations, verbose, result.Model, cancellationToken);
+        return result;
     }
 
     /// <summary><see cref="Bart.BartMachineAsync"/>.</summary>
     internal static Task<BartModel> FitAsync(BartData data, Response response, BartOptions? options = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        Task.Factory.StartNew(() => Fit(data, response, options, numThreads, progress, cancellationToken, verbose), cancellationToken,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false,
+        bool printTreeIllustrations = false) =>
+        Task.Factory.StartNew(() => Fit(data, response, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations), cancellationToken,
             TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
     /// <summary>Reads a model from the bytes that <see cref="ToBytes()"/> gives.</summary>
@@ -759,7 +792,7 @@ public sealed unsafe class BartModel : ISavedModel
         }
         bool fitted = o.HeteroPlot == "yhats"; // the response is the sum of the fitted values and the residuals
         double[] x = fitted ? checks.Fitted! : checks.Fitted!.Zip(checks.Residuals, (a, b) => a + b).ToArray();
-        return checks with { Figure = Plots.ResidualsVs(x, checks.Residuals, fitted) };
+        return checks with { Figure = Plots.CheckAssumptionHomoskedasticity(x, checks.Residuals, fitted) };
     }
 
     /// <summary>R's <c>check_assumption_independence()</c>: tests whether the noise of different rows is independent, along an order of the rows, groups of them
@@ -815,7 +848,7 @@ public sealed unsafe class BartModel : ISavedModel
     public AssumptionChecks CheckAssumptionErrorNormality(bool plot = true)
     {
         AssumptionChecks checks = AssumptionChecks.Of(Take(result => Native.bart_check_error_normality(model, result)));
-        return plot ? checks with { Figure = Plots.ResidualsQq(checks.Residuals) } : checks;
+        return plot ? checks with { Figure = Plots.CheckAssumptionErrorNormality(checks.Residuals) } : checks;
     }
 
     /// <summary>The number of rows of the training data of a model of <c>Fit</c>; 0 for a model that was loaded.</summary>

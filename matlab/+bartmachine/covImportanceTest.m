@@ -10,6 +10,10 @@ function result = covImportanceTest(X, y, varargin)
 %   With more than two classes in y (texts, or 'Classification', true) the fits are the multiclass Brier scores of the training data, small is good, and
 %   the options are those of bartmachine.bartMachineMulticlass; as in R there is no StopAlpha then.
 %
+%   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels'; the options of
+%   bartmachine.bartMachineOrdinal ('OrdinalLink', 'LinearCovariates', 'RandomIntercepts') may then be given too. The fits are then the
+%   in-sample ranked probability scores, small is good, and 'Covariates' can also be linear ones and the column of the random intercepts.
+%
 %   Options, besides those of bartmachine.bartMachine:
 %     'NumPermutations'  100 by default
 %     'StopAlpha'        R's stop_alpha: stop early once so many permutations fit at least as well that the p-value cannot fall below it (the
@@ -19,17 +23,32 @@ function result = covImportanceTest(X, y, varargin)
 %
 %   See also bartmachine.bartMachine, bartmachine.varSelectionByPermute, bartmachine.linearityTest.
 own = struct('Covariates', [], 'NumPermutations', 100, 'StopAlpha', []);
-if bartmachine.internal.isMulticlass(y, varargin)
+ordinal = bartmachine.internal.isOrdinal(y, varargin);
+if ~ordinal && bartmachine.internal.isMulticlass(y, varargin)
     result = ofClasses(X, y, varargin, own);
     return
 end
-[columns, numbers, engine, call] = bartmachine.internal.problem(X, y, varargin, own);
+if ordinal
+    [columns, codes, ~, engine, o, call] = bartmachine.internal.ordinalProblem(X, y, varargin, own);
+    [~, call.ColumnNames] = bartmachine.internal.toColumns(X, []);
+else
+    [columns, numbers, engine, call] = bartmachine.internal.problem(X, y, varargin, own);
+end
 which = zeros(1, 0);
 if ~isempty(call.Covariates), which = bartmachine.internal.columnNumbers(call.Covariates, call.ColumnNames); end
 stopAfter = 0;
 if ~isempty(call.StopAlpha)
     if ~(isnumeric(call.StopAlpha) && isreal(call.StopAlpha) && isscalar(call.StopAlpha)), error('bartmachine:type', 'StopAlpha must be one number'); end
     stopAfter = bartmachine.internal.bartmex('stop_after', double(call.StopAlpha), call.NumPermutations);
+end
+if ordinal
+    % the engine counts the columns from 0
+    r = bartmachine.internal.ordinalCall('permutation_test', columns, codes, engine, o, ...
+                                         struct('columns', which - 1, 'num_permutations', call.NumPermutations, 'stop_after', stopAfter));
+    title = 'bartMachine omnibus test for covariate importance';
+    if ~isempty(which), title = sprintf('bartMachine test for importance of covariate(s): %s', strjoin(reshape(call.ColumnNames(which), 1, []), ', ')); end
+    result = struct('Fit', r.fit, 'PermutedFits', r.permuted_fits, 'PValue', r.p_value, 'Plot', struct('Kind', 'ordinal_permutation_test', 'title', title));
+    return
 end
 result = bartmachine.internal.bartmex('permutation', columns, numbers, engine, which, call.NumPermutations, stopAfter);
 title = 'bartMachine omnibus test for covariate importance';

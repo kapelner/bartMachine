@@ -15,13 +15,20 @@ test_that("rhat of summary(), print() and glance() is the largest of f(x) at the
   skip_on_cran()
   s <- sho_split()
   k <- sho_split(classification = TRUE)
+  g <- factor(rep(c("a", "b", "c"), length.out = 60))
   models <- with_num_cores(2, list(
     regression = cov_fit(s$X, s$y, num_chains = 2, num_samples = 60, seed = 1),
     uneven = cov_fit(s$X, s$y, num_chains = 3, num_samples = 61, seed = 1),
     thinned = cov_fit(s$X, s$y, num_chains = 2, num_samples = 60, thin = 2, seed = 1),
     log = cov_fit(s$X, exp(s$y), num_chains = 2, num_samples = 60, seed = 1, response_transform = "log"),
     heteroskedastic = cov_fit(s$X, s$y, num_chains = 2, num_samples = 60, seed = 1, heteroskedastic = TRUE),
-    classification = cov_fit(k$X, k$y, num_chains = 2, num_samples = 60, seed = 1)
+    classification = cov_fit(k$X, k$y, num_chains = 2, num_samples = 60, seed = 1),
+    #f(x) with the linear part and the random intercepts
+    linear = cov_fit(s$X, s$y, num_chains = 2, num_samples = 60, seed = 1, linear_covariates = "X1"),
+    grouped = cov_fit(cbind(s$X, g), s$y, num_chains = 2, num_samples = 60, seed = 1, random_intercepts = "g"),
+    mixed_classification = cov_fit(cbind(k$X, g), k$y, num_chains = 2, num_samples = 60, seed = 1, linear_covariates = "X1", random_intercepts = "g"),
+    mixed_log = cov_fit(cbind(s$X, g), exp(s$y), num_chains = 2, num_samples = 60, seed = 1, linear_covariates = "X1", random_intercepts = "g",
+      response_transform = "log")
   ))
   for (name in names(models)) {
     m <- models[[name]]
@@ -57,11 +64,13 @@ test_that("where f(x) cannot be had at the training rows, rhat is NA and the lin
   file <- tempfile(fileext = ".bart")
   on.exit(unlink(file))
   bart_machine_save(cov_fit(s$X, s$y, num_chains = 2, num_samples = 40, seed = 1), file)
-  s$X$g <- factor(rep(c("a", "b", "c"), length.out = nrow(s$X)))
+  mixed_file <- tempfile(fileext = ".bart")
+  on.exit(unlink(mixed_file), add = TRUE)
+  bart_machine_save(cov_fit(s$X, s$y, num_chains = 2, num_samples = 40, seed = 1, linear_covariates = "X1"), mixed_file)
   models <- list(
     "no training data" = bart_machine_load(file),
-    "linear part or random intercepts" = cov_fit(s$X[, 1:3], s$y, num_samples = 40, linear_covariates = "X1"),
-    "linear part or random intercepts" = cov_fit(s$X, s$y, num_samples = 40, random_intercepts = "g")
+    "no training data" = bart_machine_load(mixed_file),
+    "too few draws per chain" = cov_fit(s$X, s$y, num_chains = 2, num_samples = 6, seed = 1)
   )
   for (i in seq_along(models)) {
     v <- summary(models[[i]], verbose = FALSE)
@@ -204,8 +213,7 @@ test_that("the diagnostics name k_fold_cv() only for models that it supports", {
   group <- cbind(s$X, g = factor(rep(1:4, length.out = nrow(s$X))))
   said <- function(...) {
     m <- cov_fit(..., num_chains = 4, num_samples = 80, dispersed_starts = TRUE)
-    #a model with a linear part or random intercepts has no f(x) at the training rows here
-    out <- capture.output(d <- bart_machine_convergence_diagnostics(m, num_rows = 0, rhat_threshold = 1))
+    out <- capture.output(d <- bart_machine_convergence_diagnostics(m, rhat_threshold = 1))
     expect_false(d$converged)
     list(advice = out[length(out)], k_fold_cv = d$k_fold_cv)
   }
@@ -215,7 +223,10 @@ test_that("the diagnostics name k_fold_cv() only for models that it supports", {
   expect_identical(said(s$X, s$y, heteroskedastic = TRUE), test_data_only)
   expect_error(k_fold_cv(s$X, s$y, heteroskedastic = TRUE), "Cross-validation does not support")
   level <- cut(s$y, 3, labels = c("low", "mid", "high"), ordered_result = TRUE)
+  both <- list(advice = "  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.", k_fold_cv = TRUE)
   for (y in list(s$y, level)) {
-    expect_identical(said(s$X, y), list(advice = "  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.", k_fold_cv = TRUE))
+    expect_identical(said(s$X, y), both)
   }
+  #k_fold_cv() takes ordinal models with these additions
+  expect_identical(said(group, level, linear_covariates = names(s$X)[1], random_intercepts = "g"), both)
 })

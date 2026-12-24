@@ -119,7 +119,7 @@ set_bart_machine_num_cores(cores, verbose = FALSE)
 # (an extra "config" column, absent otherwise so the calibration study's CSVs are unchanged).
 NUM_TREES <- as.numeric(Sys.getenv("BART_STUDY_NUM_TREES", "200"))  # 200: the default of BART, dbarts, BayesTree and stochtree (bartMachine's own default is 50)
 BURN_IN <- as.numeric(Sys.getenv("BART_STUDY_BURN_IN", "250"))
-ITER <- 1000  # total kept draws, shared among the chains
+ITER <- 1000  # total kept draws, shared among the chains (bartMachine at its defaults: competitors.R's DEFAULT_DRAWS, 1500 for two classes)
 DISPERSED_STARTS <- as.logical(Sys.getenv("BART_STUDY_DISPERSED_STARTS", "FALSE"))  # FALSE (the package default): chains start from stumps; TRUE: from prior-drawn trees
 NUM_CHAINS <- as.integer(Sys.getenv("BART_STUDY_NUM_CHAINS", "4"))  # chains per bartMachine fit, whatever --cores is, so that the R-hat values mean the same everywhere
 THIN <- as.integer(Sys.getenv("BART_STUDY_THIN", "1"))  # MCMC thinning: each chain runs THIN sweeps per kept draw after burn-in (the ITER kept draws are unchanged); 1 = none
@@ -163,9 +163,9 @@ CLASS_OPTIONS <- parse_options(arg("class-options", ""))
 fit_bart <- function(X, y, seed, ...) {
   extra <- c(EXTRA_OPTIONS, if (is.factor(y)) CLASS_OPTIONS)
   if (!length(extra))
-    return(bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
+    return(bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = DEFAULT_DRAWS,
       dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE, ...))
-  do.call(bartMachine, c(list(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
+  do.call(bartMachine, c(list(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = DEFAULT_DRAWS,
     dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE),
     extra, list(...)))
 }

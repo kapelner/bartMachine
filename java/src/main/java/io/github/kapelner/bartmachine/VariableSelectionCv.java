@@ -9,7 +9,7 @@ import java.util.Map;
  * @param bestMethod the rule whose features predict best out of fold
  * @param importantVars the features that this rule selects from all rows, in the order of their names (R's {@code important_vars_cv}); may be empty
  * @param errorByMethod the error of every fold (rows) by rule (columns, in the order of {@link SelectionRule}): the sum of the squared errors or, for
- *     classification, the number of rows whose class is predicted wrongly
+ *     classification, the number of rows whose class is predicted wrongly; for an ordinal response the sum of the ranked probability scores
  * @param folds the fold of every row, from 0
  * @param featureNames the features of a model of these data, in its order
  * @param inclusion the average share of the splits on each feature, of all rows

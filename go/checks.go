@@ -186,7 +186,7 @@ func (m *Model) CheckAssumptionHomoskedasticity(ctx context.Context, training *T
 			x[i] += e
 		}
 	}
-	if checks.Figure, err = PlotResiduals(x, checks.Residuals, !againstResponse); err != nil {
+	if checks.Figure, err = PlotCheckAssumptionHomoskedasticity(x, checks.Residuals, !againstResponse); err != nil {
 		return nil, err
 	}
 	return checks, nil
@@ -302,7 +302,7 @@ func (m *Model) CheckAssumptionErrorNormality(opts *NormalityOptions) (*Assumpti
 	}
 	checks := assumptionChecks(r)
 	if opts == nil || opts.Plot {
-		if checks.Figure, err = PlotResidualsQQ(checks.Residuals); err != nil {
+		if checks.Figure, err = PlotCheckAssumptionErrorNormality(checks.Residuals); err != nil {
 			return nil, err
 		}
 	}
@@ -424,7 +424,7 @@ type Glance struct {
 	// NObs is the number of training rows; 0 if it is not known, for a model from a file.
 	NObs                                           int
 	NumPredictors, NumTrees, NumSamples, NumChains int
-	// Rhat is the largest split R-hat of f(x) at 50 training rows; NaN for a model from a file, and with a linear part or random intercepts.
+	// Rhat is the largest split R-hat of f(x) at 50 training rows; NaN for a model from a file.
 	Rhat float64
 	// Sigma, RMSE and RSquared are of a regression: the square root of the posterior mean of sigma^2, the in-sample error and the pseudo-R^2.
 	Sigma, RMSE, RSquared float64

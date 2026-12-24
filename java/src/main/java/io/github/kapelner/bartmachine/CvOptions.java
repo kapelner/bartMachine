@@ -22,7 +22,9 @@ public final class CvOptions {
         /** The mean negative log likelihood. */
         LOG,
         /** The share of rows whose class is predicted wrongly. */
-        MISCLASSIFICATION
+        MISCLASSIFICATION,
+        /** Of ordinal responses only, whose default it is: the ranked probability score, the sum over the cutpoints of the Brier scores of P(y &lt;= level). */
+        RPS
     }
 
     /** How the settings are found. */
@@ -42,12 +44,14 @@ public final class CvOptions {
     private final MemorySegment values;
     private final Map<String, Object> arrays; // int[] or double[] by the name of the pointer
     private final int[] folds;
+    private final boolean lossGiven;
 
     private CvOptions(Builder b) {
         values = Arena.ofAuto().allocate(Native.CV_OPTIONS);
         values.copyFrom(b.values);
         arrays = new LinkedHashMap<>(b.arrays);
         folds = b.folds;
+        lossGiven = b.lossGiven;
     }
 
     /**
@@ -91,10 +95,20 @@ public final class CvOptions {
         return out;
     }
 
+    /** The same for an ordinal response, whose loss is the ranked probability score unless another was given. */
+    MemorySegment forOrdinalCall(int rows, Arena arena) {
+        MemorySegment out = forCall(rows, arena);
+        if (!lossGiven) {
+            out.set(JAVA_INT, at("loss"), Loss.RPS.ordinal());
+        }
+        return out;
+    }
+
     /** Changes settings. */
     public static final class Builder {
         private final MemorySegment values;
         private final Map<String, Object> arrays = new LinkedHashMap<>();
+        private boolean lossGiven;
         private int[] folds;
 
         private Builder(MemorySegment values) {
@@ -200,6 +214,7 @@ public final class CvOptions {
          */
         public Builder lossFunction(Loss lossFunction) {
             values.set(JAVA_INT, at("loss"), lossFunction.ordinal());
+            lossGiven = true;
             return this;
         }
 

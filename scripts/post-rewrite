@@ -2,5 +2,4 @@
 # Git hook (see pre-push): as post-merge, for git pull --rebase
 [ "${1:-}" = rebase ] || exit 0
 top="$(git rev-parse --show-toplevel)"
-"$top/scripts/refresh_graft_index.sh"
-exec "$top/scripts/rebuild_after_pull.sh" ORIG_HEAD HEAD
+exec "$top/scripts/refresh_graft_index.sh"

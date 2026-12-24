@@ -464,27 +464,43 @@ void independent_probabilities(const double* g, int num_classes, double* p, std:
     }
   }
   kernels().normal_cdfs(cdf, cdf, t_all * k_all);
-  for (int t = 0; t < t_all; t++) {
-    double running = 1;
-    for (int k = 0; k < k_all; k++) {
-      prefix[t + static_cast<std::size_t>(k) * t_all] = running;
-      running *= cdf[t + static_cast<std::size_t>(k) * t_all];
+  // the products column by column, so that the grid points are done with vectors
+  const auto column = [t_all](double* m, int k) { return m + static_cast<std::size_t>(k) * t_all; };
+  std::fill_n(column(prefix, 0), t_all, 1.0);
+  std::fill_n(column(suffix, k_all - 1), t_all, 1.0);
+  const auto multiply = [t_all](const double* __restrict a, const double* __restrict b, double* __restrict to) {
+    for (int t = 0; t < t_all; t++) {
+      to[t] = a[t] * b[t];
     }
-    running = 1;
-    for (int k = k_all - 1; k >= 0; k--) {
-      suffix[t + static_cast<std::size_t>(k) * t_all] = running;
-      running *= cdf[t + static_cast<std::size_t>(k) * t_all];
-    }
+  };
+  for (int k = 1; k < k_all; k++) {
+    multiply(column(prefix, k - 1), column(cdf, k - 1), column(prefix, k));
+  }
+  for (int k = k_all - 1; k > 0; k--) {
+    multiply(column(suffix, k), column(cdf, k), column(suffix, k - 1));
   }
   double total = 0;
+  double* density = cdf + static_cast<std::size_t>(3) * t_all * k_all;
   for (int k = 0; k < k_all; k++) {
+    const double* before = column(prefix, k);
+    const double* after = column(suffix, k);
+    // the grid points at which the class's own utility is within the range, one stretch as r ascends
+    int from = 0, to = t_all;
+    const auto r_at = [&](int t) { return highest - GRID_BELOW + t * GRID_STEP - g[k]; };
+    while (from < to && r_at(from) < -GRID_BELOW) {
+      from++;
+    }
+    while (to > from && r_at(to - 1) > GRID_ABOVE) {
+      to--;
+    }
+    for (int t = from; t < to; t++) {
+      const double r = r_at(t);
+      density[t] = -0.5 * r * r;
+    }
+    kernels().exps(density + from, density + from, to - from);
     double s = 0;
-    for (int t = 0; t < t_all; t++) {
-      const double r = highest - GRID_BELOW + t * GRID_STEP - g[k];
-      if (r < -GRID_BELOW || r > GRID_ABOVE) {
-        continue;
-      }
-      s += portable_exp(-0.5 * r * r) * prefix[t + static_cast<std::size_t>(k) * t_all] * suffix[t + static_cast<std::size_t>(k) * t_all];
+    for (int t = from; t < to; t++) {
+      s += density[t] * before[t] * after[t];
     }
     p[k] = s * GRID_STEP * ONE_OVER_SQRT_2PI;
     total += p[k];
@@ -554,7 +570,7 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
   for (const ForestView& f : forests) {
     evaluators.push_back(std::make_unique<ForestEvaluator>(f, scale, n));
   }
-  std::vector<double> lz;  // L z_m of every sample
+  std::vector<double> lz;  // L z_m of every sample: num_mc values of each utility
   if (full) {
     if (num_mc < 2) {
       throw std::invalid_argument("the simulated class probabilities need at least 2 normal vectors");
@@ -570,7 +586,7 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
           for (int b = 0; b <= a; b++) {
             v += l[a + b * d] * z[static_cast<std::size_t>(m) * d + b];
           }
-          out[static_cast<std::size_t>(m) * d + a] = v;
+          out[static_cast<std::size_t>(a) * num_mc + m] = v;
         }
       }
     }
@@ -578,7 +594,7 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
   const std::size_t nn = static_cast<std::size_t>(n), ss = static_cast<std::size_t>(num_samples);
   parallel_blocks((n - 1) / BLOCK + 1, num_cores, [&]() {
     return [&, buffers = std::vector<ForestEvaluator::Buffers>(d), g = std::vector<double>(), row = std::vector<double>(d),
-            p = std::vector<double>(num_classes), sums = std::vector<double>(), scratch = std::vector<double>()](int b) mutable {
+            p = std::vector<double>(num_classes), counts = std::vector<int>(num_classes), sums = std::vector<double>(), scratch = std::vector<double>()](int b) mutable {
       const int first = b * BLOCK, rows = std::min(BLOCK, n - first);
       g.resize(static_cast<std::size_t>(rows) * ss * d);
       for (int k = 0; k < d; k++) {
@@ -591,7 +607,10 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
             row[k] = g[static_cast<std::size_t>(k) * rows * ss + static_cast<std::size_t>(s) * rows + i];
           }
           if (full) {
-            correlated_probabilities(row.data(), d, lz.data() + static_cast<std::size_t>(s) * num_mc * d, num_mc, p.data());
+            kernels().count_highest(row.data(), lz.data() + static_cast<std::size_t>(s) * num_mc * d, d, num_mc, counts.data());
+            for (int k = 0; k <= d; k++) {
+              p[k] = static_cast<double>(counts[k]) / num_mc;
+            }
           } else {
             independent_probabilities(row.data(), d, p.data(), scratch);
           }

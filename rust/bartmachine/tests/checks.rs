@@ -168,7 +168,7 @@ fn the_checks_of_the_noise_are_rs() {
             if against == plot::Against::Response {
                 at.iter_mut().zip(&checks.residuals).for_each(|(f, e)| *f += e);
             }
-            let (got, by_hand) = (checks.figure.unwrap().to_json().unwrap(), plot::residuals_vs(&at, &checks.residuals, against).unwrap());
+            let (got, by_hand) = (checks.figure.unwrap().to_json().unwrap(), plot::check_assumption_homoskedasticity(&at, &checks.residuals, against).unwrap());
             assert_eq!(got, by_hand.to_json().unwrap());
             assert_eq!(got.contains("Actual Values"), against == plot::Against::Response);
             assert_eq!(got == in_sample, (residuals, against) == (Residuals::InSample, plot::Against::Fitted));
@@ -294,7 +294,8 @@ fn extended(name: &str, verbose: bool) -> ExtendedModel {
         "mixed" => options.bart_machine_extended(&x, &y, &parts.linear_covariates(["x2"]).random_intercepts("g")),
         "mixed_class" => options.bart_machine_extended(&x, Response::classes(&d["event"]).unwrap(), &parts.random_intercepts("g")),
         "censored" => {
-            let times: Vec<f64> = numbers(&d["time"]).iter().map(|t| t.ln()).collect();
+            let text = fs::read_to_string(folder("extended").join("censored_response.txt")).unwrap();
+            let times: Vec<f64> = text.split_whitespace().skip(1).map(|v| v.parse().unwrap()).collect();
             options.bart_machine_extended(&x, &times, &parts.censored(d["event"].iter().map(|e| e == "0").collect::<Vec<_>>()))
         }
         "ordinal" => {
@@ -417,7 +418,7 @@ fn importance_partial_dependence_and_the_permutation_test_of_a_multiclass_model_
             want.same(&format!("{what}_{name}.term"), term.iter().map(|&j| j as f64));
             want.same(&format!("{what}_{name}.mean"), term.iter().map(|&j| got.mean[j]));
             want.same(&format!("{what}_{name}.by_forest"), term.iter().flat_map(|&j| got.by_forest.column(j).iter().copied()));
-            let figure = plot::multiclass_var_importance(&got, term.len()).unwrap();
+            let figure = plot::investigate_var_importance_multiclass(&got, term.len()).unwrap();
             assert!(figure.to_json().unwrap().contains("average over the forests") && figure.png(300, 200, 1.0).unwrap().len() > 1000);
         }
         let values = &want.0[&format!("pd_{name}.values")];
@@ -444,7 +445,7 @@ fn importance_partial_dependence_and_the_permutation_test_of_a_multiclass_model_
                 want.same(&format!("{what}_{name}.permuted_fits"), test.permuted_fits.iter().copied());
                 want.same(&format!("{what}_{name}.p_value"), [test.p_value]);
                 assert!(shares.windows(2).all(|w| w[0] <= w[1]) && shares.last() == Some(&1.0));
-                let figure = plot::multiclass_permutation_test(&test, "bartMachine omnibus test for covariate importance (multiclass)").unwrap();
+                let figure = plot::cov_importance_test_multiclass(&test, "bartMachine omnibus test for covariate importance (multiclass)").unwrap();
                 assert!(figure.to_json().unwrap().contains("Null Samples of Multiclass Brier Scores"));
             }
         }

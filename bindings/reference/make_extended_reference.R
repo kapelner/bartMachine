@@ -21,6 +21,8 @@
 #   of of_log and of_log_mixed mean, lower, upper, draws and the prediction interval are on the scale of the response, all else on that of its logarithm
 # extended/of_log_cv.txt: k_fold_cv() of the model of_log in the folds 1, 2, 3, 1, ... (cv.<what>), and bartMachineCV() with num_trees_cvs = c(5, 10), k_cvs = c(2, 3),
 #   nu_q_cvs = list(c(3, 0.9)) in the same folds: tuned.stats (cv_stats without "% diff with lowest", column-major) and tuned.mean, predict() at the 9 rows
+# extended/censored_response.txt: the response of censored, a line "log_time" and its numbers: the tests read it, as the log() of other platforms and languages
+#   can differ from R's here in the last bit, and then the model does too
 # extended/messages.txt: summary() or print() of every model, fitted and loaded, each after a line "== <name>.fit" or "== <name>.loaded" (the build time is masked)
 suppressMessages(library(bartMachine))
 here = local({ a = commandArgs(FALSE); f = sub("^--file=", "", a[grep("^--file=", a)]); if (length(f)) dirname(normalizePath(f)) else "." })
@@ -82,7 +84,9 @@ level = cut(y, c(-Inf, 0.8, 1.6, Inf), labels = c("low", "mid", "high"), ordered
 print(table(level))
 build("mixed", y, linear_covariates = "x2", random_intercepts = "g")
 build("mixed_class", factor(d$event, levels = c(1, 0)), random_intercepts = "g")
-build("censored", log(d$time), censored = d$event == 0)
+log_time = log(d$time)
+writeLines(line("log_time", log_time), file.path(here, "extended", "censored_response.txt"), useBytes = TRUE)
+build("censored", log_time, censored = d$event == 0)
 build("interval", y, y_upper = y + ifelse(seq_along(y) %% 3 == 1, 0.5, 0), linear_covariates = "x2")
 build("ordinal", level, linear_covariates = "x2")
 build("ordinal_cloglog", level, ordinal_link = "cloglog")

@@ -6,7 +6,15 @@ Python package through Stata's Python integration; the same tests, with the same
 **Models of the logarithm of the response (2026-12-23).** `stata/tests` with the plugin of branch `log-response`, against the stand-in for Stata and in StataNow 19.5: `extended` has the
 files, numbers and texts of `of_log` and `of_log_mixed`. The cross-validation of `of_log_cv.txt` (`k_fold_cv` and `bart_machine_cv`), the check of the residuals and the refusals ran against the stand-in only.
 
+**Many ordinal models (2026-12-24).** `scripts/dev/run test-lang stata` (a copy of the tree of branch `integration-230`, the plugin against the stand-in for Stata, not in real Stata): **ok**, 407 passed, 0 failed. `stata/tests/test_ordinal.py` compares cross-validation, the grid and the
+three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
+additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==` but the means that the commands compute, to 1e-12. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
+models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
+
 ## Run in real Stata
+
+**The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang stata` (the plugin against the stand-in for Stata; all tests passed): `test_studies.py` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages. In StataNow 19.5 MP, a model of the automobile data with three trees and four draws wrote the four files, the first with the same bytes as in the other 12 languages.
 
 StataNow 19.5 MP (single-user 4-core licence) on Linux (WSL2, kernel 6.6), in batch mode, with the engine of the 2.3.0 tree.
 `python stata/tests/run_in_stata.py` installs the package with `net install` from a folder like the one users install from into a scratch folder (its own

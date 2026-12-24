@@ -37,7 +37,7 @@
 //! | tests and selection | [`Options::cov_importance_test`], [`Options::linearity_test`], [`Options::var_selection_by_permute`], [`Options::var_selection_by_permute_cv`] |
 //! | R's messages and warnings | [`Options::verbose`], [`Options::fit_messages`], [`Model::new_data_warning`] |
 //! | what the trees use | [`Model::get_var_props_over_chain`], [`Model::get_var_counts_over_chain`], [`CountType`], [`Model::split_probabilities`] |
-//! | convergence | [`Model::bart_machine_convergence_diagnostics`], [`MulticlassModel::bart_machine_convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
+//! | convergence | [`Model::bart_machine_convergence_diagnostics`], [`MulticlassModel::bart_machine_convergence_diagnostics`], [`ExtendedModel::bart_machine_convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
 //! | a multiclass model's features | [`MulticlassModel::pd_plot`], [`MulticlassModel::investigate_var_importance`], [`Options::cov_importance_test_multiclass`] |
 //! | the assumptions about the noise | [`Model::check_assumption_homoskedasticity`], [`Model::check_assumption_independence`], [`Model::check_assumption_error_normality`] |
 //! | a model as numbers | [`Model::summary_values`], [`Model::glance`], [`Model::tidy`], [`WrapperModel::tidy`], [`WrapperModel::augment`] |
@@ -70,6 +70,7 @@ mod matrix;
 mod model;
 mod multiclass;
 mod options;
+mod ordinal;
 pub mod plot;
 mod run;
 mod table;
@@ -90,6 +91,7 @@ pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};
 pub use options::{Options, ResponseTransform, VarianceEstimate};
+pub use ordinal::{OrdinalCrossValidation, OrdinalPartialDependence};
 pub use plot::{ConvergencePlots, Figure};
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};
 pub use table::{IntoNumbers, Response, Table};

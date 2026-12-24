@@ -99,8 +99,8 @@ emit("")
 emit("Commit `", Sys.getenv("GITHUB_SHA", "local"), "`, ", format(Sys.time(), "%Y-%m-%d %H:%M UTC", tz = "UTC"),
   ". Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is",
   " bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate.",
-  " Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and the default `dispersed_starts = FALSE` (each",
-  " chain starts from stumps).")
+  " Every bartMachine fit uses 200 trees, 250 burn-in and the default `dispersed_starts = FALSE` (each chain starts from",
+  " stumps). It keeps 1000 draws, and 1500 at the defaults for two classes (since 2.3.0: the package's default with a sampled k).")
 emit("")
 
 sims <- d[startsWith(d$component, "sim-"), ]
@@ -191,12 +191,12 @@ if (nrow(conv)) {
   emit("## Convergence across chains (reported only, never gated)")
   emit("")
   emit("From `bart_machine_convergence_diagnostics()` on every bartMachine fit: 4 chains, each with 250 burn-in",
-    " iterations and 250 kept draws, started from stumps (the default `dispersed_starts = FALSE`).",
+    " iterations and 250 kept draws (375 for two classes), started from stumps (the default `dispersed_starts = FALSE`).",
     " Rank-normalised split R-hat and bulk effective sample size (ESS) of Vehtari et al. (2021) for sigma^2",
     " (regression), the number of leaves of the sum of trees per sweep, and f(x) at 20 training rows (on the probit",
     " scale for classification). `rhat_max` is the largest R-hat of the fit and `share_f_rhat_over_1.01` the share of",
     " the 20 rows whose R-hat is above the usual 1.01 threshold. BART chains mix slowly, so R-hat values above 1.01",
-    " are common at these chain lengths; the ESS is out of 1000 draws (bulk ESS of at least 400 for 4 chains is the",
+    " are common at these chain lengths; the ESS is out of 1000 draws, 1500 for two classes (bulk ESS of at least 400 for 4 chains is the",
     " usual target). `geweke_*` is the Geweke (1992) within-chain test: the z-score of the mean of the first 10% of a",
     " chain's draws against the mean of its last 50%, as `coda::geweke.diag()`; each value is the largest |z| over the",
     " 4 chains, and `share_f_geweke_over_1.96` the share of rows where it is above 1.96. Even for 4 chains that have",

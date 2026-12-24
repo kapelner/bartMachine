@@ -25,11 +25,11 @@
 #' @param time The positive survival or censoring times.
 #' @param event For \code{bart_machine_survival}: 1 (or \code{TRUE}) for an event, 0 for a censored time.
 #'   For \code{bart_machine_competing_risks}: 0 for a censored time and 1, ..., C for the type of event.
-#' @param num_time_points If given, the grid is this many quantiles of the times instead of all distinct times, which makes the expanded
-#'   data smaller (the number of records is the sum of the subjects' positions in the grid).
 #' @param conf_level The posterior probability of the credible intervals.
 #' @param ... Arguments of \code{\link{bartMachine}} for the models, as listed in \code{\link{bart_machine_causal}}; for
 #'   \code{cov_prior_vec} and \code{interaction_constraints}, the column \code{time} comes after the covariates (see the Details there).
+#' @param num_time_points If given, the grid is this many quantiles of the times instead of all distinct times, which makes the expanded
+#'   data smaller (the number of records is the sum of the subjects' positions in the grid). It must be given by its full name.
 #'
 #' @return An object of class \code{bartMachineSurvival}, a list with the engine's models (\code{models}, one per type of event), their
 #'   \code{features}, the grid (\code{times}), the expanded records (\code{person_time}: subject, position in the grid, response) and the
@@ -55,7 +55,7 @@
 #' curves$rmst
 #' }
 #' @export
-bart_machine_survival = function(X, time, event, num_time_points = NULL, conf_level = 0.95, ...){
+bart_machine_survival = function(X, time, event, conf_level = 0.95, ..., num_time_points = NULL){
 	assert_atomic_vector(event, any.missing = FALSE)
 	if (is.logical(event)){
 		event = as.integer(event)
@@ -66,7 +66,7 @@ bart_machine_survival = function(X, time, event, num_time_points = NULL, conf_le
 
 #' @rdname bart_machine_survival
 #' @export
-bart_machine_competing_risks = function(X, time, event, num_time_points = NULL, conf_level = 0.95, ...){
+bart_machine_competing_risks = function(X, time, event, conf_level = 0.95, ..., num_time_points = NULL){
 	assert_integerish(event, lower = 0, any.missing = FALSE)
 	if (max(event) < 2){
 		stop("Competing risks need at least two types of event (codes 1, 2, ...); use bart_machine_survival() for one.", call. = FALSE)
@@ -152,7 +152,7 @@ predict.bartMachineSurvival = function(object, new_data = object$X, conf_level =
 		m
 	}
 	curve_frame = function(draws){
-		s = bart_summarize_rows_cpp(draws, conf_level)
+		s = bart_summarize_rows_cpp(draws, conf_level, as.integer(bart_machine_num_cores()))
 		data.frame(time = times, estimate = s$mean, lower = s$lower, upper = s$upper)
 	}
 	out = list(times = times, survival = by_row(e$survival_mean), survival_lower = by_row(e$survival_lower), survival_upper = by_row(e$survival_upper),
@@ -173,8 +173,8 @@ predict.bartMachineSurvival = function(object, new_data = object$X, conf_level =
 		}))
 	}
 	out$median_survival = data.frame(estimate = e$median_estimate, lower = e$median_lower, upper = e$median_upper)
-	out$rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level))
-	out$average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level)) #averaged in the engine, the same bits on every platform
+	out$rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level, as.integer(bart_machine_num_cores())))
+	out$average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level, as.integer(bart_machine_num_cores()))) #averaged in the engine, the same bits on every platform
 	out$rmst_horizon = if (is.null(rmst_horizon)) times[K] else min(rmst_horizon, times[K])
 	if (keep_draws){
 		out$median_draws = e$median
@@ -257,11 +257,12 @@ print.bartMachineSurvival = function(x, ...){
 #' @param event_times A list with a numeric vector of event times for each subject (empty for none), increasing; at most one event of a
 #'   subject in each interval of the grid.
 #' @param end_time The end of each subject's follow-up; no event may be after it.
-#' @param num_time_points If given, the grid is this many quantiles of the times, and every time moves up to the next grid point.
 #' @param conf_level The posterior probability of the credible intervals.
 #' @param ... Arguments of \code{\link{bartMachine}} for the model, as listed in \code{\link{bart_machine_causal}}; for
 #'   \code{cov_prior_vec} and \code{interaction_constraints}, the columns \code{time}, \code{num_previous} and \code{time_since} come
 #'   after the covariates (see the Details there).
+#' @param num_time_points If given, the grid is this many quantiles of the times, and every time moves up to the next grid point. It
+#'   must be given by its full name.
 #'
 #' @return An object of class \code{bartMachineRecurrent} (and \code{bartMachineSurvival}). Use \code{\link{predict.bartMachineRecurrent}}.
 #'
@@ -280,7 +281,7 @@ print.bartMachineSurvival = function(x, ...){
 #' head(predict(recurrent)$expected_events)
 #' }
 #' @export
-bart_machine_recurrent = function(X, event_times, end_time, num_time_points = NULL, conf_level = 0.95, ...){
+bart_machine_recurrent = function(X, event_times, end_time, conf_level = 0.95, ..., num_time_points = NULL){
 	settings = wrapper_settings(list(...), X, c("time", "num_previous", "time_since"))
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	assert_list(event_times, len = nrow(X))
@@ -410,18 +411,18 @@ bart_machine_aft_survival = function(bart_machine, new_data, times, log_scale = 
 	}
 	post = additions_posterior(bart_machine, prepare_prediction_data(bart_machine, new_data))
 	e = bart_aft_curves_cpp(post$draws, post$noise_variance, as.double(times), log_scale, if (is.null(rmst_horizon)) NA_real_ else rmst_horizon,
-		conf_level)
+		conf_level, as.integer(bart_machine_num_cores()))
 	by_row = function(m){
 		m = t(m)
 		colnames(m) = format(times)
 		m
 	}
-	s = bart_summarize_rows_cpp(e$average_survival, conf_level)
+	s = bart_summarize_rows_cpp(e$average_survival, conf_level, as.integer(bart_machine_num_cores()))
 	out = list(times = times, survival = by_row(e$survival_mean), survival_lower = by_row(e$survival_lower), survival_upper = by_row(e$survival_upper),
 		average_survival = data.frame(time = times, estimate = s$mean, lower = s$lower, upper = s$upper),
 		median_survival = data.frame(estimate = e$median_estimate, lower = e$median_lower, upper = e$median_upper),
-		rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level)),
-		average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level)), #averaged in the engine, the same bits on every platform
+		rmst = summary_frame(bart_summarize_rows_cpp(e$rmst, conf_level, as.integer(bart_machine_num_cores()))),
+		average_rmst = summary_frame(bart_summarize_rows_cpp(e$average_rmst, conf_level, as.integer(bart_machine_num_cores()))), #averaged in the engine, the same bits on every platform
 		rmst_horizon = if (is.null(rmst_horizon)) max(times) else rmst_horizon)
 	if (keep_draws){
 		out$median_draws = e$median

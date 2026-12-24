@@ -130,6 +130,7 @@ public final class WrapperModel implements SavedModel {
 
     private static WrapperModel fit(DataTable covariates, int numValues, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
             List<String> added, FitCall call) {
+        run.refuseTreeIllustrations("the models built on the fits");
         if (numValues != covariates.rows()) {
             throw new IllegalArgumentException("the response has " + numValues + " values, the covariates " + covariates.rows() + " rows");
         }

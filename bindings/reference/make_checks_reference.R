@@ -140,7 +140,7 @@ additions = function(name, y, ...) {
 }
 additions("mixed", d$y, linear_covariates = "x2", random_intercepts = "g")
 additions("mixed_class", factor(d$event, levels = c(1, 0)), random_intercepts = "g")
-additions("censored", log(d$time), censored = d$event == 0)
+additions("censored", as.numeric(strsplit(readLines(file.path(here, "extended", "censored_response.txt")), " ")[[1]][-1]), censored = d$event == 0)
 additions("ordinal", levels_of_y, linear_covariates = "x2")
 additions("heteroskedastic", d$y, heteroskedastic = TRUE, num_variance_trees = 5)
 lines = c(lines, error_lines("errors_of_log", fit(X, d$time, num_chains = 2, seed = 7, response_transform = "log"), X, d$time))

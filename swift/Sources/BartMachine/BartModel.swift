@@ -532,6 +532,16 @@ public final class BartModel: @unchecked Sendable {
     }
 }
 
+extension BartModel {
+    /// Draws the trees of a model that was just built to files in the working directory, if `run` asks for it.
+    func illustrated(_ run: RunOptions) throws -> BartModel {
+        guard run.printTreeIllustrations else { return self }
+        try printMessages(run.verbose) { bart_tree_illustrations_message(model, $0, $1) }
+        try RunOptions(threads: 1, stop: run.stop).run { _, _ in try check(bart_print_tree_illustrations(model, nil, nil, nil)) }
+        return self
+    }
+}
+
 extension BartModel: CustomStringConvertible {
     /// The kind and size of the model.
     public var description: String {
@@ -556,7 +566,7 @@ extension Bart {
             try printFitMessages(table, o, response, run)
             try check(bart_fit(table, y, o, try run.threadCount(), progress, user, &model))
         }
-        return BartModel(model!, classLabels: response.classLabels)
+        return try BartModel(model!, classLabels: response.classLabels).illustrated(run)
     }
 
     /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one.
@@ -571,8 +581,10 @@ extension Bart {
         if let classes = response.allClasses {
             throw BartError.invalidArgument("the response has \(classes.count) classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()")
         }
-        return try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) },
-                                  model: { BartModel($0, classLabels: response.classLabels) })
+        let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) },
+                                     model: { BartModel($0, classLabels: response.classLabels) })
+        _ = try fit.model.illustrated(run)
+        return fit
     }
 
     /// `fit`: the function of C for this kind of model, `bart_fit_cv()` or its like; `model`: the model that takes what it gives.
@@ -615,15 +627,17 @@ extension Bart {
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - progress: is told the share of the work that is done, on the thread of the fit
     ///   - verbose: whether to print what R prints with `verbose = TRUE`, as ``RunOptions/verbose``
+    ///   - printTreeIllustrations: whether to draw the trees to files, as ``RunOptions/printTreeIllustrations``
     public static func bartMachineAsync(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), threads: Int? = nil,
-                                progress: (@Sendable (Double) -> Void)? = nil, verbose: Bool = false) async throws -> BartModel {
+                                progress: (@Sendable (Double) -> Void)? = nil, verbose: Bool = false,
+                                printTreeIllustrations: Bool = false) async throws -> BartModel {
         let stop = StopFlag()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BartModel, Error>) in
                 let thread = Thread {
                     do {
                         let run = RunOptions(threads: threads, progress: progress.map { report in { report($0); return true } }, stop: stop,
-                                             verbose: verbose)
+                                             verbose: verbose, printTreeIllustrations: printTreeIllustrations)
                         continuation.resume(returning: try bartMachine(data, response, options: options, run: run))
                     } catch BartError.interrupted where stop.isRequested {
                         continuation.resume(throwing: CancellationError())

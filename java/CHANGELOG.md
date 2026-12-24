@@ -8,12 +8,19 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
-- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`), no longer that of sigma^2 or of the number of leaves; NaN
-  (missing) for a model from a file and with a linear part or random intercepts. `summary(HeldOutData)` and `summaryValues(HeldOutData)`: also the errors at test data (RMSE and
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary(HeldOutData)` and `summaryValues(HeldOutData)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- `RunOptions.withPrintTreeIllustrations(true)`, for `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal`, `bartMachineCV` and `bartMachineExtendedCV`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
 - The checks of R's assumptions about the noise: `checkAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `checkAssumptionIndependence`
   (`check_assumption_independence()`) and `checkAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `figure` unless `plot` is false.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: forms of `Bart.kFoldCv` (an `OrdinalCrossValidation`),
+  `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and `varSelectionByPermuteCv` with the labels and
+  `ExtendedOptions`; `ExtendedModel.pdPlot` (an `OrdinalPartialDependence`). The loss is
+  the ranked probability score, `CvOptions.Loss.RPS`, unless another is given.
 - `summaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance` and `tidy` of R's generics, `tidy`
   and `augment` of a causal model; `Bart.bartMachineBuildInfo` (`bart_machine_build_info()`).
 - With `verbose` the fits of an `ExtendedModel` and a `BcfModel` print R's messages too.
@@ -46,6 +53,7 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - `splitProbabilities()` and
   `splitConcentrations()` of the sparse prior; `getProjectionWeights` with the response (`get_projection_weights(regression_kludge = TRUE)`);
   `MulticlassModel.bartMachineConvergenceDiagnostics` with R's text.
+- `ExtendedModel.bartMachineConvergenceDiagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees()` alone.
 - Every index counts from 0, as Java's do (README, Indexing): the rows of `ConvergenceOptions.withRows` and the `row`, `rows` and
   `chains_f` of `bartMachineConvergenceDiagnostics` (they counted from 1, as R's), and the folds given to `Bart.kFoldCv`, now 0 to k - 1 (they
   were 1 to k). The node table and the leaves already counted trees, nodes and features from 0.

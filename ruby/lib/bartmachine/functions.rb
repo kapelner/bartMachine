@@ -3,8 +3,8 @@ require "etc"
 module BartMachine
   # `fit`: of the model to its training data, the pseudo R^2 or, for classification, the share misclassified; `permuted_fits`: of the models of permuted data;
   # `p_value`: (b + 1) / (number of permutations + 1), where b of them fit at least as well; `multiclass`: whether the response has three or more classes, whose
-  # fits are multiclass Brier scores
-  PermutationTest = Struct.new(:fit, :permuted_fits, :p_value, :classification, :num_rows, :columns, :multiclass) do
+  # fits are multiclass Brier scores; `ordinal`: whether it is ordinal, whose fits are ranked probability scores
+  PermutationTest = Struct.new(:fit, :permuted_fits, :p_value, :classification, :num_rows, :columns, :multiclass, :ordinal) do
     # The fits of the permuted models and that of the model (R: cov_importance_test).
     # @return [Figure]
     def figure(title: nil)
@@ -13,6 +13,10 @@ module BartMachine
       if multiclass
         title += "#{": " unless columns.empty?}#{columns.join(", ")} (multiclass)" if given.nil?
         return Figure.new([Core.figure_multiclass_permutation_test(fit, permuted_fits.pack("d*"), p_value, title.encode("UTF-8"))])
+      end
+      if ordinal
+        title += ": #{columns.join(", ")}" if given.nil? && !columns.empty?
+        return Figure.new([Core.figure_ordinal_permutation_test(fit, permuted_fits.pack("d*"), p_value, title.encode("UTF-8"))])
       end
       Figure.new([Core.figure_permutation_test(fit, permuted_fits.pack("d*"), p_value, classification, num_rows, title.encode("UTF-8"))])
     end
@@ -133,22 +137,28 @@ module BartMachine
     # @param num_threads [Integer, nil] by default as many as there are processors
     # @param progress [#call, nil] called now and then with the share of the work that is done. If it returns `false`, {Interrupted} is raised.
     # @param verbose [Boolean] print what R's bartMachine(verbose = TRUE) prints before the sampler starts, to $stdout
+    # @param print_tree_illustrations [Boolean] also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+    #   side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+    #   there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
     # @return [Model, MulticlassModel, ExtendedModel] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes);
     #   an {ExtendedModel} of log(y) with `response_transform: "log"`
-    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, **options)
+    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
       if multiclass?(y, classification, positive_class)
+        refuse_illustrations if print_tree_illustrations
         return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
       end
 
       if of_log?(options)
         return bart_machine_extended(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
-                                           verbose: verbose, **without_multiclass(options))
+                                           verbose: verbose, print_tree_illustrations: print_tree_illustrations, **without_multiclass(options))
       end
 
       arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
       say(fit_messages_of(arguments[0], arguments[2], arguments[3], classes, y)) if verbose
-      Model.new(Core::Model.fit(*arguments, threads(num_threads), progress), classes)
+      core = Core::Model.fit(*arguments, threads(num_threads), progress)
+      illustrate(core, verbose) if print_tree_illustrations
+      Model.new(core, classes)
     end
 
     # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {bart_machine} gives and num_models - 1 more of the same data and options with
@@ -161,11 +171,11 @@ module BartMachine
       raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
       raise ArgumentError, "response_transform is not for an array of models: give the logarithm of y" if of_log?(options)
 
+      arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
       first = bart_machine(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
                                  verbose: verbose, **options)
       return [first] if num_models == 1
 
-      arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
       [first] + Core::Model.replicates(*arguments, num_models - 1, threads(num_threads), progress).map { |core| Model.new(core, classes) }
     end
 
@@ -198,6 +208,10 @@ module BartMachine
     # permuted, which tests all of them. With three or more classes in y the fits are the in-sample multiclass Brier scores, and the options may also be those
     # of {bart_machine_multiclass}; there is no stop_alpha then, as in R.
     #
+    # An ordinal response is one given with its `levels` among the options, from the lowest to the highest; `ordinal_link`, `linear_covariates` and `random_intercepts` of
+    # {bart_machine_ordinal} can then be given too. The fits are then the in-sample ranked probability scores,
+    # small for a good fit, and the covariates can also be linear ones and the column of the random intercepts.
+    #
     # @param covariates [Array, String, Symbol, Integer, nil] the columns to test: names or numbers from 0
     # @param stop_alpha [Float, nil] R's stop_alpha: stop early once so many permutations fit at least as well that the p-value cannot fall below it
     #   (the sequential p-value of Besag and Clifford 1991); permuted_fits is shorter then. nil: all permutations.
@@ -207,6 +221,12 @@ module BartMachine
       which = Array(covariates)
       raise ArgumentError, "covariates is empty: leave it out to test all columns" if covariates && which.empty?
 
+      ordinal = ordinal_problem(x, y, options, classification, positive_class)
+      if ordinal
+        stop_after = stop_alpha.nil? ? 0 : Core.permutation_stop_after(Float(stop_alpha), Integer(num_permutations))
+        return ordinal_permutation_test(ordinal, which, num_permutations, stop_after, num_threads, progress)
+      end
+      options = without_ordinal(options)
       if multiclass?(y, classification, positive_class)
         raise ArgumentError, "stop_alpha is not for three or more classes: every permutation is done" unless stop_alpha.nil?
 
@@ -276,6 +296,10 @@ module BartMachine
     # not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any false
     # selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
     #
+    # An ordinal response is one given with its `levels` in `options`, from the lowest to the highest, where `ordinal_link`, `linear_covariates` and `random_intercepts` of
+    # {bart_machine_ordinal} can then be too. The selection is among the features of the trees (linear covariates and random intercepts are in every model), and as in R the
+    # models have one chain per thread then, so the result depends on num_threads.
+    #
     # @param num_replicates [Integer] models whose shares of the splits are averaged
     # @param num_trees [Integer] few trees make the features compete
     # @param alpha [Float] the level, which needs at least 1 / alpha - 1 permutations
@@ -284,8 +308,11 @@ module BartMachine
     # @return [SelectedVariables]
     def var_selection_by_permute(x, y, num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05, classification: nil, positive_class: nil, num_threads: nil,
                          progress: nil, verbose: false, options: {})
-      arguments, = problem(x, y, classification, positive_class, options)
+      ordinal = ordinal_problem(x, y, options, classification, positive_class)
+      arguments, = problem(x, y, classification, positive_class, without_ordinal(options)) unless ordinal
       warn_permutations(num_permutations, alpha) if verbose
+      return ordinal_selection(ordinal, num_replicates, num_permutations, num_trees, alpha, num_threads, progress) if ordinal
+
       features, inclusion, local, global_max, global_se, local_cutoff, global_max_cutoff, global_se_cutoff =
         Core.select_variables(*arguments, num_replicates, num_permutations, num_trees, alpha, threads(num_threads), progress)
       rules = [local, global_max, global_se].map { |rule| rule.unpack("l*").map { |j| features[j] } }
@@ -295,6 +322,9 @@ module BartMachine
 
     # How much of the splits each feature gets, in several models of the data (R: investigate_var_importance).
     #
+    # An ordinal response is one given with its `levels` among the options, from the lowest to the highest; `ordinal_link`, `linear_covariates` and `random_intercepts` of
+    # {bart_machine_ordinal} can then be given too. Linear covariates and random intercepts are no features.
+    #
     # @param num_trees [Integer] few trees make the features compete for the splits
     # @param type [String, Symbol] "splits", or "trees" to count the trees that use a feature and not its splits
     # @return [VarImportance]
@@ -302,18 +332,31 @@ module BartMachine
                        **options)
       raise ArgumentError, "num_replicates must be at least 2" if num_replicates < 2
 
-      arguments, = problem(x, y, classification, positive_class, options.merge(num_trees: num_trees))
+      ordinal = ordinal_problem(x, y, options.merge(num_trees: num_trees), classification, positive_class)
+      if ordinal
+        features, results = ordinal_function(ordinal, "replicate_inclusion", { "num_replicates" => num_replicates, "count_trees" => count_trees?(type) ? 1 : 0 },
+                                             num_threads, progress)
+        return VarImportance.new(features, results["shares"])
+      end
+      arguments, = problem(x, y, classification, positive_class, without_ordinal(options).merge(num_trees: num_trees))
       features, shares = Core.replicate_inclusion(*arguments, num_replicates, count_trees?(type), threads(num_threads), progress)
       VarImportance.new(features, Data.matrix(shares, num_replicates))
     end
 
     # How often pairs of features are split on in the same tree, one below the other, in several models of the data (R: interaction_investigator).
+    # Ordinal responses are as in {investigate_var_importance}.
     #
     # @return [Interactions]
     def interaction_investigator(x, y, num_replicates: 5, num_trees: 20, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
       raise ArgumentError, "num_replicates must be at least 2" if num_replicates < 2
 
-      arguments, = problem(x, y, classification, positive_class, options.merge(num_trees: num_trees))
+      ordinal = ordinal_problem(x, y, options.merge(num_trees: num_trees), classification, positive_class)
+      if ordinal
+        features, results = ordinal_function(ordinal, "replicate_interactions", { "num_replicates" => num_replicates }, num_threads, progress)
+        mean, sd = %w[mean sd].map { |name| results[name].each_slice(features.size).to_a.transpose }
+        return Interactions.new(features, mean, sd, num_replicates)
+      end
+      arguments, = problem(x, y, classification, positive_class, without_ordinal(options).merge(num_trees: num_trees))
       features, mean, sd = Core.replicate_interactions(*arguments, num_replicates, threads(num_threads), progress)
       Interactions.new(features, Data.matrix(mean, features.size), Data.matrix(sd, features.size), num_replicates)
     end
@@ -340,6 +383,14 @@ module BartMachine
     end
 
     private
+
+    # print_tree_illustrations: true: the trees of a model that was just built, to files in the working directory
+    def illustrate(core, verbose)
+      say(core.tree_illustrations_message) if verbose
+      core.print_tree_illustrations
+    end
+
+    def refuse_illustrations = raise(ArgumentError, "print_tree_illustrations is not available for models of three or more classes")
 
     # Prints a text of the engine, of whole lines
     def say(text) = $stdout.print(text.end_with?("\n") ? text : "#{text}\n")

@@ -43,6 +43,10 @@ The training data are the estimation sample or, if {it:if} or {it:in} is given, 
 After {helpb bart_machine_load} there are no training data and f(x) is not checked; as in R, a loaded model has only its kept draws.
 
 {pstd}
+Of a model with a linear part, random intercepts, a censored or ordinal response, unequal variances or {opt response_transform(log)}, f(x) is that of the whole model, with the linear part and
+the intercepts: the latent mean of an ordinal response, and on the scale of the logarithm with {opt response_transform(log)}.
+
+{pstd}
 Of a model of three or more classes, the quantities are the number of leaves of every forest and the probability of every class at the observations. Such a model that was
 loaded has no record of its chains, which is an error.
 

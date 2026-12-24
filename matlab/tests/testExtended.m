@@ -2,7 +2,7 @@ function tests = testExtended()
 %TESTEXTENDED The models with additions to the sampler and Bayesian causal forests against bindings/reference/extended (what R gives:
 %make_extended_reference.R): the same model files (of bcf the MD5 sum), numbers (isequaln) and texts, fitted and loaded. The arguments are those of
 %cpp_tests/test_extended.py.
-tests = {@mixed, @mixedClass, @censored, @interval, @ordinal, @ordinalCloglog, @heteroskedastic, @ofLog, @ofLogMixed, @modelsOfLog, @whatAModelHas, @extendedRefusals, @ordinalLevels, ...
+tests = {@mixed, @mixedClass, @censored, @interval, @ordinal, @ordinalCloglog, @heteroskedastic, @ofLog, @ofLogMixed, @convergence, @modelsOfLog, @whatAModelHas, @extendedRefusals, @ordinalLevels, ...
          @causalForest, @causalForestWithScores, @causalForestRefusals, @everythingWasCompared};
 end
 
@@ -118,7 +118,7 @@ o = [options(threads), varargin];
 switch name
     case 'mixed', model = bartmachine.bartMachineExtended(d.X, d.y, 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', o{:});
     case 'mixed_class', model = bartmachine.bartMachineExtended(d.X, d.event, 'Classification', true, 'RandomIntercepts', 'g', o{:});
-    case 'censored', model = bartmachine.bartMachineExtended(d.X, log(d.time), 'Censored', d.event == 0, o{:});
+    case 'censored', model = bartmachine.bartMachineExtended(d.X, numbersOf('censored_response').log_time, 'Censored', d.event == 0, o{:});
     case 'interval'
         upper = d.y;
         upper(1:3:end) = upper(1:3:end) + 0.5;
@@ -223,6 +223,37 @@ inSample = model.predict(d.X);
 assert(model.LogResponse || max(abs(results.in_sample_mean - inSample.mean) ./ abs(results.in_sample_mean)) <= 1e-12 * isfield(want, 'beta'));
 if model.Ordinal, assert(isequal(results.class, inSample.class)); end
 assert(isempty(fieldnames(loaded.fitResults())));
+end
+
+function convergence()
+% f(x) of the whole model, as R's (extended/convergence.txt and convergence_messages.txt)
+d = data();
+want = numbersOf('convergence');
+for name = {'mixed', 'mixed_class', 'censored', 'interval', 'ordinal', 'ordinal_cloglog', 'heteroskedastic', 'of_log', 'of_log_mixed'}
+    m = fitted(name{1}, 2);
+    sameDiagnostics(want, name{1}, m.bartMachineConvergenceDiagnostics(d.X, 'NumThreads', 2), 10);
+    if strcmp(name{1}, 'mixed')
+        few = m.bartMachineConvergenceDiagnostics(d.X, 'Rows', [5 1 60 22 37], 'RhatThreshold', 1.05, 'GewekeFrac1', 0.2, 'GewekeFrac2', 0.4, 'GewekeZThreshold', 1);
+        sameDiagnostics(want, 'mixed_rows', few, 1);
+        expectError(@() m.bartMachineConvergenceDiagnostics('Rows', 1), 'training data', 'bartmachine:invalid');
+        expectError(@() m.bartMachineConvergenceDiagnostics(rmfield(d.X, 'x2')), 'x2', 'bartmachine:invalid');
+    end
+    if any(strcmp(name{1}, {'mixed', 'ordinal', 'of_log'}))
+        loaded = bartmachine.fromBytes(fileBytes(name{1}));
+        sameDiagnostics(want, [name{1} '_loaded'], loaded.bartMachineConvergenceDiagnostics(), 10);
+    end
+end
+end
+
+function sameDiagnostics(want, name, d, shown)
+assert(isa(d, 'bartmachine.ConvergenceDiagnostics'));
+for field = fieldnames(d.Results)'
+    assert(isequaln(double(d.Results.(field{1})(:)), want.([name '_' field{1}])), 'the diagnostic %s of %s is not R''s', field{1}, name);
+end
+assert(isequal(d.Results.log_response, double(strncmp(name, 'of_log', 6))) && ...
+    numel(fieldnames(d.Results)) == 23 + isfield(want, [name '_censored']) + isfield(want, [name '_k_fold_cv'])); % these two only where they say something
+printed = strrep(fileread(fullfile(referenceFolder('extended'), 'convergence_messages.txt')), sprintf('\r'), '');
+assert(~isempty(strfind([printed '== '], [sprintf('== %s\n', name) text(d, 'MaxRowsShown', shown) '== '])), 'the text of %s is not R''s', name);
 end
 
 function modelsOfLog()

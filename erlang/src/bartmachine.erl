@@ -55,9 +55,9 @@ Models are freed by the garbage collector.
 -export([linearity_test/3, permutation_stop_after/2, ols_residuals/2, dummify_data/1, dummify_data/2, bart_machine_convergence_diagnostics/2,
          bart_machine_convergence_diagnostics/3, print_convergence_diagnostics/1, leaves/2, node_prediction_training_data_indices/3,
          get_projection_weights/3, get_projection_weights/4, extract_raw_node_data/3]).
--export([plot_residuals_qq/1, plot_residuals/3, plot_y_vs_yhat/3, plot_convergence_diagnostics/1, plot_convergence_diagnostics/2,
-         plot_sigsq_histogram/2, plot_var_importance/2, plot_interactions/2, plot_rmse_by_num_trees/1, plot_permutation_test/2,
-         plot_variable_selection/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
+-export([plot_check_assumption_error_normality/1, plot_check_assumption_homoskedasticity/3, plot_y_vs_yhat/3, plot_convergence_diagnostics/1, plot_convergence_diagnostics/2,
+         plot_sigsqs_histogram/2, plot_investigate_var_importance/2, plot_interaction_investigator/2, plot_rmse_by_num_trees/1, plot_cov_importance_test/2,
+         plot_var_selection_by_permute/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
 
 -export_type([extended/0, bcf/0, multiclass/0, wrapper/0, results/0, model/0, table/0, response/0, options/0, reason/0, stop/0, figure/0, number_or_missing/0]).
 
@@ -80,7 +80,7 @@ Models are freed by the garbage collector.
 -type result(T) :: {ok, T} | {error, reason()}.
 
 -define(MISSING(V), (V =:= nan orelse V =:= nil orelse V =:= undefined orelse V =:= null)).
--define(LOSSES, [brier, log, misclassification]).  % in the order of BART_LOSS_...
+-define(LOSSES, [brier, log, misclassification, rps]).  % in the order of BART_LOSS_...
 -define(CV_OPTIONS, [num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share,
                      share_models]).
 -define(CALL, [progress, stop, verbose]).
@@ -204,12 +204,19 @@ two different ones. The model then predicts the probability of the option `targe
 (`<<"yes">>`, `true`). More than two classes (and no `target`) give a multiclass model, as R's `bartMachine()` does: see `bart_machine_multiclass/3`.
 
 Options: those of `default_options/0`, and `target`, `progress`, `stop` and `verbose` (`true` prints what R's `bartMachine(verbose = TRUE)` prints before
-the sampler starts). With `response_transform => log` the model is that of `bart_machine_extended/3`.
+the sampler starts); and `print_tree_illustrations`: `true` also draws the trees to PNG files in the working directory (`file:get_cwd/0`), a file per
+posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... At a split is its rule, which sends a row to the left, at a
+leaf its value. This is slow, and there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
+With `response_transform => log` the model is that of `bart_machine_extended/3`.
 """.
 -spec bart_machine(table(), response(), options()) -> result(model() | multiclass() | extended()).
 bart_machine(X, Y, Opts) ->
     case is_multiclass(Y, Opts) of
-        true -> bart_machine_multiclass(X, Y, Opts);
+        true ->
+            guarded(fun() ->
+                refuse_illustrations(Opts),
+                bart_machine_multiclass(X, Y, maps:remove(print_tree_illustrations, Opts))
+            end);
         false ->
             case is_log(Opts) of
                 true -> bart_machine_extended(X, Y, Opts);
@@ -228,15 +235,35 @@ is_multiclass(_, _) -> false.
 
 fit_two(X, Y, Opts) ->
     guarded(fun() ->
-        {Table, Response, Options} = Problem = problem(X, Y, Opts, [target]),
+        {Table, Response, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations]),
+        Draw = flag(print_tree_illustrations, Opts, false),
         {Columns, N, _} = Table,
         {YBin, _, Classes} = Response,
         verbose(Opts) andalso message(fit_messages(Problem, Y, Opts)),
         case bartmachine_nif:fit(Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)) of
-            {ok, Ref} -> {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
+            {ok, Ref} ->
+                Draw andalso illustrate(Ref, Opts),
+                {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
             Error -> Error
         end
     end).
+
+%% print_tree_illustrations => true: the trees of a model that was just built, to files in Erlang's working directory
+illustrate(Ref, Opts) ->
+    verbose(Opts) andalso message(bartmachine_nif:tree_illustrations(Ref, message, caller_flag(), undefined)),
+    {ok, Folder} = file:get_cwd(),
+    case bartmachine_nif:tree_illustrations(Ref, unicode:characters_to_binary(Folder), caller_flag(), user_flag(Opts)) of
+        ok -> true;
+        Error -> throw_error(Error)
+    end.
+
+%% the same for a model of bart_machine_extended/3: the trees of f(x)
+illustrate_extended(Ref, Threads, Opts) ->
+    {ok, Trees} = bartmachine_nif:extended_call(Ref, trees, Threads, caller_flag(), undefined),
+    illustrate(Trees, Opts).
+
+refuse_illustrations(Opts) ->
+    flag(print_tree_illustrations, Opts, false) andalso invalid("print_tree_illustrations is not available for models of more than two classes").
 
 %% What R prints before it builds a model. The target level is the class whose probability is predicted.
 fit_messages({_, {_, _, Classes}, _} = Problem, Y, Opts) ->
@@ -273,6 +300,7 @@ R's `bartMachineArr(Model, R = NumModels)`: the model of `bart_machine/3` and `N
 bart_machine_arr(X, Y, NumModels, Opts) ->
     guarded(fun() ->
         is_integer(NumModels) andalso NumModels >= 1 orelse invalid("there must be at least one model"),
+        is_map(Opts) andalso is_map_key(print_tree_illustrations, Opts) andalso invalid("print_tree_illustrations is not available for arrays of models"),
         First = case bart_machine(X, Y, Opts) of
                     {ok, {bartmachine_model, _, _, _} = M} -> M;
                     {ok, _} -> invalid("an array is of models for regression or two classes");
@@ -554,9 +582,13 @@ Returns `#{values, averages, figure}`: `averages` has for every value the list o
 multiclass model they are the class probabilities: a list of `{Class, Averages}` in the order of `classes`, with such a list of lists for each. `figure` is R's
 plot of them with a credible band, with a panel per class of a multiclass model, for `figure_png/2`.
 
+Of a model of `bart_machine_ordinal/4`, `J` is one of the features of its `extended_trees/1` or a linear covariate, `averages` are the probabilities of the levels, a list of
+`{Level, Averages}` from the lowest, and `latent` has the averages of the latent mean, whose larger values mean higher levels.
+
 Options: `conf_level` (0.95), the probability of the band; `plot` (`true`; `false` leaves the figure out); `stop`, `verbose`.
 """.
--spec pd_plot(model() | multiclass(), table(), name() | pos_integer(), [number()], options()) -> result(map()).
+-spec pd_plot(model() | multiclass() | extended(), table(), name() | pos_integer(), [number()], options()) -> result(map()).
+pd_plot({bartmachine_extended, _, _} = Model, X, J, Values, Opts) -> ordinal_pd_plot(Model, X, J, Values, Opts);
 pd_plot(Model, X, J, Values, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [conf_level, plot, stop, verbose]),
@@ -907,31 +939,20 @@ the target), `points` (as maps), `folds` (the fold of every row) and the errors,
   `misclassification`), and `best`, the number of the point with the smallest, from 1 (`undefined` if no error is defined).
 
 `bart_machine_cv/3` also builds the model with the best setting.
+
+With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, this is R's `k_fold_cv()` of an ordered factor. `predictions` are then, by point, a list per row of the probabilities of the levels, and
+`class` the number of the most probable one, from 1; the errors are `confusion_matrix`, `misclassification_error`, `ranked_probability_score`, `brier_score` and `log_loss`. The default
+`loss_function` is `rps`, the ranked probability score, and a grid cannot have `nu` and `q`. The options `ordinal_link`, `linear_covariates` and
+`random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec k_fold_cv(table(), response(), options()) -> result(map()).
+k_fold_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_k_fold_cv(X, Y, Levels, Opts);
 k_fold_cv(X, Y, Opts) ->
     guarded(fun() ->
         {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class]),
         Grid = maps:get(grid, Opts, #{}),
         Settings = [k, q, nu, alpha, num_trees],
-        Points = case Grid of
-                     [First | _] when is_map(First) ->
-                         %% the points themselves, for settings that go together, such as R's pairs of nu and q
-                         lists:all(fun(P) -> is_map(P) andalso lists:sort(maps:keys(P)) =:= lists:sort(maps:keys(First)) end, Grid)
-                             orelse invalid("every point of a grid must be a map of the same settings"),
-                         maps:keys(First) -- Settings =:= [] orelse invalid("a grid can have k, q, nu, alpha and num_trees"),
-                         Grid;
-                     #{} ->
-                         maps:keys(Grid) -- Settings =:= [] orelse invalid("a grid can have k, q, nu, alpha and num_trees"),
-                         lists:foldl(fun(Key, Acc) ->
-                                         case Grid of
-                                             #{Key := Values} when is_list(Values), Values =/= [] -> [P#{Key => V} || P <- Acc, V <- Values];
-                                             #{Key := _} -> invalid("the values of a grid must be lists that are not empty");
-                                             _ -> Acc
-                                         end
-                                     end, [#{}], Settings);
-                     _ -> invalid("a grid is a map of the values to try, or a list of points")
-                 end,
+        Points = points_of(Grid, Settings),
         Of = fun(Key) -> case hd(Points) of #{Key := _} -> [maps:get(Key, P) || P <- Points]; _ -> [] end end,
         Folds = folds_given(Opts, N),
         What = {cross_validate, length(Points), doubles(k, Of(k)), doubles(q, Of(q)), doubles(nu, Of(nu)), doubles(alpha, Of(alpha)),
@@ -953,6 +974,29 @@ k_fold_cv(X, Y, Opts) ->
             Error -> Error
         end
     end).
+
+%% The points of a grid of these settings
+points_of(Grid, Settings) ->
+    case Grid of
+        [First | _] when is_map(First) ->
+            %% the points themselves, for settings that go together, such as R's pairs of nu and q
+            lists:all(fun(P) -> is_map(P) andalso lists:sort(maps:keys(P)) =:= lists:sort(maps:keys(First)) end, Grid)
+                orelse invalid("every point of a grid must be a map of the same settings"),
+            maps:keys(First) -- Settings =:= [] orelse unknown_setting(Settings),
+            Grid;
+        #{} ->
+            maps:keys(Grid) -- Settings =:= [] orelse unknown_setting(Settings),
+            lists:foldl(fun(Key, Acc) ->
+                            case Grid of
+                                #{Key := Values} when is_list(Values), Values =/= [] -> [P#{Key => V} || P <- Acc, V <- Values];
+                                #{Key := _} -> invalid("the values of a grid must be lists that are not empty");
+                                _ -> Acc
+                            end
+                        end, [#{}], Settings);
+        _ -> invalid("a grid is a map of the values to try, or a list of points")
+    end.
+
+unknown_setting(Settings) -> invalid(["a grid can have ", lists:join(", ", [atom_to_list(S) || S <- Settings])]).
 
 whole(Values) -> [round(V) || V <- Values].
 
@@ -983,7 +1027,8 @@ what is not given has R's default:
   values, with the work of `search_budget` settings (by default the size of the grid);
 - `cv_chain_share`: the share of the burn-in and the samples that the models of the folds have (1);
 - `share_models`: whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`);
-- `verbose`: print R's lines about the settings tried, the one chosen and the model built with it.
+- `verbose`: print R's lines about the settings tried, the one chosen and the model built with it;
+- `print_tree_illustrations`: draw the trees of the model that is built, as in `bart_machine/3`.
 
 Returns `#{model, cv_stats, folds, cv_trials}`: the model, like any other; the settings tried as a map of columns (lists), in the order of their errors,
 the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest), `alpha`, `num_cuts` (`nan`: the values of the data) and
@@ -995,21 +1040,28 @@ A response of more than two classes gives a multiclass model, from a grid of `nu
 `oos_error` and `percent_diff`.
 
 With `response_transform => log` the model is that of `bart_machine_extended/3`, and as in R the errors are on the logarithmic scale.
+
+With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are those of `bart_machine_ordinal/4`, compared by the ranked probability score (`rps`) unless `loss_function` names another. There are
+no `nu_q_cvs`, and with the link `cloglog`, whose prior has no `k`, `k_cvs` has at most one value. The options `ordinal_link`, `linear_covariates` and
+`random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec bart_machine_cv(table(), response(), options()) ->
           result(#{model := model() | multiclass() | extended(), cv_stats := results(), folds := [pos_integer()], cv_trials := undefined | results()}).
+bart_machine_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_cv(X, Y, Levels, Opts);
 bart_machine_cv(X, Y, Opts) ->
     guarded(fun() ->
         is_map(Opts) orelse invalid("the options must be a map"),
         case is_multiclass(Y, Opts) of
             true ->
-                multiclass_problem(X, Y, Opts, ?CV_OPTIONS, fun(Call, N, Threads) ->
+                refuse_illustrations(Opts),
+                multiclass_problem(X, Y, maps:remove(print_tree_illustrations, Opts), ?CV_OPTIONS, fun(Call, N, Threads) ->
                     Cv = cv_options(Opts, N),
                     verbose(Opts) andalso message(Call({cv_messages, Cv})),
                     cv_result(Call({fit_cv, Cv}), fun(Ref) -> {bartmachine_multiclass, Ref, Threads} end, Opts, fun(_) -> Call(fit_messages) end)
                 end);
             false ->
-                {{_, N, _}, {_, _, Classes}, Options} = Problem = problem(X, Y, Opts, [target | ?CV_OPTIONS]),
+                {{_, N, _}, {_, _, Classes}, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations | ?CV_OPTIONS]),
+                Draw = flag(print_tree_illustrations, Opts, false),
                 Cv = cv_options(Opts, N),
                 verbose(Opts) andalso message(study({cv_messages, Cv}, Problem, quiet(Opts))),
                 Messages = fun(#{num_trees := [Trees | _], num_cuts := [Cuts | _]}) ->
@@ -1021,7 +1073,15 @@ bart_machine_cv(X, Y, Opts) ->
                             true -> fun(Ref) -> {bartmachine_extended, Ref, Threads} end;
                             false -> fun(Ref) -> {bartmachine_model, Ref, Classes, Threads} end
                         end,
-                cv_result(study({fit_cv, Cv}, Problem, Opts), Model, Opts, Messages)
+                case cv_result(study({fit_cv, Cv}, Problem, Opts), Model, Opts, Messages) of
+                    {ok, #{model := Built}} = Fit ->
+                        Draw andalso case Built of
+                                         {bartmachine_extended, Ref, _} -> illustrate_extended(Ref, Threads, Opts);
+                                         {bartmachine_model, Ref, _, _} -> illustrate(Ref, Opts)
+                                     end,
+                        Fit;
+                    Error -> Error
+                end
         end
     end).
 
@@ -1075,8 +1135,13 @@ probability 1/2), that of the permuted models (those done), and (b + 1) / (permu
 For a response of more than two classes (and no `target`) the models are multiclass models, as those of `bart_machine/3`, and the fits are in-sample multiclass
 Brier scores, so the smaller the better. The options of `default_multiclass_options/0` may be given too; `stop_alpha` is not used, as in R, and the
 sequential method reports its progress only at the end.
+
+With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the fits are in-sample ranked probability scores, so the smaller the better, and `covariates` can also name linear covariates
+and the column of the random intercepts. The options `ordinal_link`, `linear_covariates` and
+`random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec cov_importance_test(table(), response(), options()) -> result(#{fit := float(), permuted_fits := [float()], p_value := float()}).
+cov_importance_test(X, Y, #{levels := Levels} = Opts) -> ordinal_permutation_test(X, Y, Levels, Opts);
 cov_importance_test(X, Y, Opts) ->
     guarded(fun() ->
         case is_multiclass(Y, Opts) of
@@ -1173,7 +1238,7 @@ dummify_data(X, Opts) ->
 %% ---- convergence diagnostics and the nodes of the trees (bartMachine 2.3.0) ---------------------------------------------------------------
 
 -doc #{equiv => bart_machine_convergence_diagnostics(Model, Training, #{})}.
--spec bart_machine_convergence_diagnostics(model() | multiclass(), table() | undefined) -> result(#{results := results(), text := binary()}).
+-spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training) -> bart_machine_convergence_diagnostics(Model, Training, #{}).
 
 -doc """
@@ -1197,8 +1262,12 @@ Of a multiclass model the quantities are the number of leaves of every forest (`
 (`quantity` 4, all rows of the first class first), and the results have also `class`, the class of each quantity by its number in the `classes` of
 `multiclass_info/1`, from 1 (for the leaves, the class of the forest). It needs `Training`, and a model from a file, which has no record of its chains,
 is an error.
+
+Of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, f(x) is that of the whole model, with the linear part and the random intercepts (whose columns
+`Training` needs), unlike that of `extended_trees/1`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for which
+`log_response` is 1.
 """.
--spec bart_machine_convergence_diagnostics(model() | multiclass(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
+-spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold, max_rows_shown, stop]),
@@ -1217,6 +1286,16 @@ bart_machine_convergence_diagnostics(Model, Training, Opts) ->
                 What = list_to_tuple([convergence_diagnostics, Columns, N | tuple_to_list(Settings)]),
                 case bartmachine_nif:multiclass_call(Ref, What, Threads, caller_flag(), user_flag(Opts)) of
                     {ok, {Items, Text}} -> {ok, #{results => from_one(results_of(Items), [class]), text => Text}};
+                    Error -> Error
+                end;
+            {bartmachine_extended, Ref, Threads} ->
+                {Columns, N} = case Training of
+                                   undefined -> {undefined, 0};
+                                   _ -> {C, Count, _} = table(Training), {C, Count}
+                               end,
+                What = list_to_tuple([convergence_diagnostics, Columns, N | tuple_to_list(Settings)]),
+                case bartmachine_nif:extended_call(Ref, What, Threads, caller_flag(), user_flag(Opts)) of
+                    {ok, {Items, Text}} -> {ok, #{results => results_of(Items), text => Text}};
                     Error -> Error
                 end;
             _ ->
@@ -1351,8 +1430,12 @@ power for weak effects, so the local rule is the one to use when weak effects ma
 
 Returns a map with `features`, their `inclusion`, the names chosen by the rules `local` (the least strict), `global_max` (the strictest) and
 `global_se`, and what a share must exceed to be chosen: `local_cutoffs`, `global_max_cutoff`, `global_se_cutoffs`.
+
+With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal, with a chain per thread as in R; the selection is among the features of the trees. The options `ordinal_link`, `linear_covariates` and
+`random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec var_selection_by_permute(table(), response(), options()) -> result(map()).
+var_selection_by_permute(X, Y, #{levels := Levels} = Opts) -> ordinal_selection(X, Y, Levels, Opts);
 var_selection_by_permute(X, Y, Opts) ->
     guarded(fun() ->
         Problem = problem(X, Y, options_of_models(Opts, [num_trees, alpha]), [target, num_replicates, num_permutations]),
@@ -1395,8 +1478,12 @@ the map `options`, as for `var_selection_by_permute/3`.
 Returns a map with `best_method` (`local`, `global_max` or `global_se`), `important_vars_cv` (the names of the features that it selects, possibly none),
 `error_by_method` (a list per fold with the squared error, or the number of rows misclassified, of the rules in that order), `folds` (of every row), and
 from all rows `features`, their `inclusion` (average shares) and `chosen` (a list per rule of 1 or 0 per feature).
+
+With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal and `error_by_method` has ranked probability scores, summed over the rows of a fold; `prob_rule_class` is not used. The options `ordinal_link`, `linear_covariates` and
+`random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec var_selection_by_permute_cv(table(), response(), options()) -> result(map()).
+var_selection_by_permute_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_selection_cv(X, Y, Levels, Opts);
 var_selection_by_permute_cv(X, Y, Opts) ->
     guarded(fun() ->
         {{_, N, _}, _, _} = Problem = problem(X, Y, options_of_models(Opts, [num_trees, alpha]),
@@ -1408,15 +1495,18 @@ var_selection_by_permute_cv(X, Y, Opts) ->
                 int(num_trees_final, maps:get(num_trees_final, Opts, 50)), number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5))},
         case study(What, Problem, Opts) of
             {ok, Items} ->
-                #{best_method := [Best], important_vars_cv := Selected, error_by_method := Errors, folds := FoldOf, inclusion := Inclusion,
-                  chosen := Chosen} = results_of(Items),
-                %% the engine numbers the rules and the features from 0
-                {ok, #{best_method => lists:nth(round(Best) + 1, [local, global_max, global_se]),
-                       important_vars_cv => [lists:nth(J + 1, Features) || J <- whole(Selected)], error_by_method => Errors, folds => whole(FoldOf),
-                       features => Features, inclusion => Inclusion, chosen => [whole(Rule) || Rule <- transpose(Chosen)]}};
+                {ok, selected_by_cv(Items, Features)};
             Error -> Error
         end
     end).
+
+selected_by_cv(Items, Features) ->
+    #{best_method := [Best], important_vars_cv := Selected, error_by_method := Errors, folds := FoldOf, inclusion := Inclusion,
+      chosen := Chosen} = results_of(Items),
+    %% the engine numbers the rules and the features from 0
+    #{best_method => lists:nth(round(Best) + 1, [local, global_max, global_se]),
+           important_vars_cv => [lists:nth(J + 1, Features) || J <- whole(Selected)], error_by_method => Errors, folds => whole(FoldOf),
+           features => Features, inclusion => Inclusion, chosen => [whole(Rule) || Rule <- transpose(Chosen)]}.
 
 twenty_trees(Opts) when is_map(Opts) -> maps:merge(#{num_trees => 20}, Opts);
 twenty_trees(_) -> invalid("the options must be a map").
@@ -1424,8 +1514,12 @@ twenty_trees(_) -> invalid("the options must be a map").
 -doc """
 The share of every feature among the splits (`type => trees`: among the trees that use it) in `num_replicates` (5) models of the data with `num_trees`
 trees (here 20 by default, as in R), as R's `investigate_var_importance()`. Returns `#{features, shares, mean, sd}`; `shares` has a list per model.
+
+With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal; linear covariates and random intercepts are no features. The options `ordinal_link`, `linear_covariates` and
+`random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec investigate_var_importance(table(), response(), options()) -> result(map()).
+investigate_var_importance(X, Y, #{levels := Levels} = Given) -> ordinal_importance(X, Y, Levels, Given);
 investigate_var_importance(X, Y, Given) ->
     guarded(fun() ->
         Opts = twenty_trees(Given),
@@ -1433,24 +1527,29 @@ investigate_var_importance(X, Y, Given) ->
         Features = features_of(Problem, Opts),
         Models = int(num_replicates, maps:get(num_replicates, Opts, 5)),
         case study({replicate_inclusion, Models, by_trees(Opts)}, Problem, Opts) of
-            {ok, Bin} ->
-                ByFeature = chunks(floats(Bin), Models),
-                {ok, Mean} = reduce(transpose(ByFeature), #{}),   % as R's investigate_var_importance(): the engine's column means
-                SD = [case Models of
-                          1 -> nan;
-                          _ -> math:sqrt(lists:sum([(V - M) * (V - M) || V <- Column]) / (Models - 1))
-                      end || {Column, M} <- lists:zip(ByFeature, Mean)],
-                {ok, #{features => Features, shares => transpose(ByFeature), mean => Mean, sd => SD}};
+            {ok, Bin} -> {ok, shares_of(chunks(floats(Bin), Models), Features, Models)};
             Error -> Error
         end
     end).
+
+shares_of(ByFeature, Features, Models) ->
+    {ok, Mean} = reduce(transpose(ByFeature), #{}),   % as R's investigate_var_importance(): the engine's column means
+    SD = [case Models of
+              1 -> nan;
+              _ -> math:sqrt(lists:sum([(V - M) * (V - M) || V <- Column]) / (Models - 1))
+          end || {Column, M} <- lists:zip(ByFeature, Mean)],
+    #{features => Features, shares => transpose(ByFeature), mean => Mean, sd => SD}.
 
 -doc """
 How often pairs of features interact, over `num_replicates` (5) models of the data with `num_trees` trees (here 20 by default, as in R), as R's
 `interaction_investigator()`. Returns
 `#{features, num_replicates, mean, sd}`: lists of rows, of which only elements (i, j) with i <= j are counted; the others are `nan`.
+
+With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal. The options `ordinal_link`, `linear_covariates` and
+`random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec interaction_investigator(table(), response(), options()) -> result(map()).
+interaction_investigator(X, Y, #{levels := Levels} = Given) -> ordinal_interactions(X, Y, Levels, Given);
 interaction_investigator(X, Y, Given) ->
     guarded(fun() ->
         Opts = twenty_trees(Given),
@@ -1487,12 +1586,12 @@ rmse_by_num_trees(X, Y, Opts) ->
 %% ---- plots ----------------------------------------------------------------------------------------------------------------------------
 
 -doc "The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality.".
--spec plot_residuals_qq([number()]) -> result(figure()).
-plot_residuals_qq(Residuals) -> figure(fun() -> {residuals_qq, doubles(residuals, Residuals)} end).
+-spec plot_check_assumption_error_normality([number()]) -> result(figure()).
+plot_check_assumption_error_normality(Residuals) -> figure(fun() -> {residuals_qq, doubles(residuals, Residuals)} end).
 
 -doc "The residuals against `X`: the fitted values (`fitted`) or the response (`response`).".
--spec plot_residuals([number()], [number()], fitted | response) -> result(figure()).
-plot_residuals(X, Residuals, Against) when Against =:= fitted; Against =:= response ->
+-spec plot_check_assumption_homoskedasticity([number()], [number()], fitted | response) -> result(figure()).
+plot_check_assumption_homoskedasticity(X, Residuals, Against) when Against =:= fitted; Against =:= response ->
     figure(fun() -> {residuals_vs, doubles(x, X), doubles(residuals, Residuals), Against =:= fitted} end).
 
 -doc """
@@ -1539,29 +1638,29 @@ plot_convergence_diagnostics(Model, Opts) ->
     end).
 
 -doc "The histogram of the draws of sigma^2, or with `sigma => true` of sigma, with a credible interval of `conf_level` (0.95), for regression.".
--spec plot_sigsq_histogram(model(), options()) -> result(figure()).
-plot_sigsq_histogram(Model, Opts) ->
+-spec plot_sigsqs_histogram(model(), options()) -> result(figure()).
+plot_sigsqs_histogram(Model, Opts) ->
     figure(fun() ->
         check_keys(Opts, [conf_level, sigma]),
         {sigsq_histogram, ref(Model), number(conf_level, maps:get(conf_level, Opts, 0.95)), maps:get(sigma, Opts, false) =:= true}
     end).
 
 -doc "The mean shares of the splits of the `num_var_plot` most used features, with error bars if there are several models: of `investigate_var_importance/3`. Or the average shares over the forests of a multiclass model: of `investigate_var_importance/2`.".
--spec plot_var_importance(map(), options()) -> result(figure()).
-plot_var_importance(#{features := Features, by_forest := _, mean := Mean}, Opts) ->
+-spec plot_investigate_var_importance(map(), options()) -> result(figure()).
+plot_investigate_var_importance(#{features := Features, by_forest := _, mean := Mean}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
         {multiclass_var_importance, Features, doubles(mean, Mean), int(num_var_plot, maps:get(num_var_plot, Opts, length(Features)))}
     end);
-plot_var_importance(#{features := Features, shares := Shares, mean := Mean, sd := SD}, Opts) ->
+plot_investigate_var_importance(#{features := Features, shares := Shares, mean := Mean, sd := SD}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
         {var_importance, Features, doubles(mean, Mean), doubles(sd, SD), length(Shares), int(num_var_plot, maps:get(num_var_plot, Opts, length(Features)))}
     end).
 
 -doc "The `num_var_plot` (20) pairs of features that interact most: of `interaction_investigator/3`.".
--spec plot_interactions(map(), options()) -> result(figure()).
-plot_interactions(#{features := Features, num_replicates := Models, mean := Mean, sd := SD}, Opts) ->
+-spec plot_interaction_investigator(map(), options()) -> result(figure()).
+plot_interaction_investigator(#{features := Features, num_replicates := Models, mean := Mean, sd := SD}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
         {interactions, Features, by_columns(mean, Mean), by_columns(sd, SD), Models, int(num_var_plot, maps:get(num_var_plot, Opts, 20))}
@@ -1589,25 +1688,30 @@ plot_rmse_by_num_trees(#{tree_counts := Counts, in_sample := InSample, rmse := R
 
 -doc """
 The fits of the permuted models and that of the model itself: of `cov_importance_test/3`. Options: `num_rows` (of the data; required), `classification`
-and `title`. For a test of more than two classes `multiclass => true`, which needs no `num_rows`.
+and `title`. For a test of more than two classes `multiclass => true` and for one of an ordinal response `ordinal => true`, which need no `num_rows`.
 """.
--spec plot_permutation_test(map(), options()) -> result(figure()).
-plot_permutation_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, #{multiclass := true} = Opts) ->
+-spec plot_cov_importance_test(map(), options()) -> result(figure()).
+plot_cov_importance_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, #{multiclass := true} = Opts) ->
     figure(fun() ->
         check_keys(Opts, [multiclass, num_rows, title]),
         {multiclass_permutation_test, Fit, doubles(permuted_fits, Fits), P,
          text(maps:get(title, Opts, <<"bartMachine omnibus test for covariate importance (multiclass)">>))}
     end);
-plot_permutation_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, Opts) ->
+plot_cov_importance_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, #{ordinal := true} = Opts) ->
     figure(fun() ->
-        check_keys(Opts, [num_rows, classification, title, multiclass]),
+        check_keys(Opts, [ordinal, num_rows, title]),
+        {ordinal_permutation_test, Fit, doubles(permuted_fits, Fits), P, text(maps:get(title, Opts, <<"bartMachine omnibus test for covariate importance">>))}
+    end);
+plot_cov_importance_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [num_rows, classification, title, multiclass, ordinal]),
         {permutation_test, Fit, doubles(permuted_fits, Fits), P, maps:get(classification, Opts, false) =:= true,
          int(num_rows, maps:get(num_rows, Opts, undefined)), text(maps:get(title, Opts, <<"bartMachine omnibus test for covariate importance">>))}
     end).
 
 -doc "The local and the global procedures of a variable selection, in two panels, for the `num_var_plot` most used features: of `var_selection_by_permute/3`.".
--spec plot_variable_selection(map(), options()) -> result(figure()).
-plot_variable_selection(#{features := Features, inclusion := Inclusion, chosen := Chosen, local_cutoffs := Local, global_max_cutoff := Max,
+-spec plot_var_selection_by_permute(map(), options()) -> result(figure()).
+plot_var_selection_by_permute(#{features := Features, inclusion := Inclusion, chosen := Chosen, local_cutoffs := Local, global_max_cutoff := Max,
                           global_se_cutoffs := SE}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_var_plot]),
@@ -2250,7 +2354,7 @@ investigate_var_importance(M) -> investigate_var_importance(M, #{}).
 How much the forests of a multiclass model use every feature (R's `investigate_var_importance()` of such a model, which fits no other models):
 `#{features, mean, forests, by_forest}`. `by_forest` is, for every forest, the share of every feature among the splits, or with the option
 `type => trees` among the uses by trees; `mean` their average, by which R sorts the features; `forests` the class of every forest, of the sequential
-method followed by ` vs later`. A model from a file has it too. `plot_var_importance/2` draws it. For other models see `investigate_var_importance/3`.
+method followed by ` vs later`. A model from a file has it too. `plot_investigate_var_importance/2` draws it. For other models see `investigate_var_importance/3`.
 """.
 -spec investigate_var_importance(multiclass(), options()) -> result(#{features := [binary()], mean := [float()], forests := [binary()], by_forest := [[float()]]}).
 investigate_var_importance({bartmachine_multiclass, Ref, Threads} = M, Opts) ->
@@ -2298,13 +2402,13 @@ heteroskedastic noise need a regression. The options, besides those of `bart_mac
 - `heteroskedastic`: `true` if the standard deviation of the noise depends on the predictors, by a forest of `num_variance_trees` (50) trees;
 - `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
-`verbose` prints what R prints before it builds such a model. An ordinal response has `bart_machine_ordinal/4`.
+`verbose` prints what R prints before it builds such a model, and `print_tree_illustrations` draws the trees of f(x), without the other parts of the model. An ordinal response has `bart_machine_ordinal/4`.
 """.
 -spec bart_machine_extended(table(), response(), options()) -> result(extended()).
 bart_machine_extended(X, Y, Opts) ->
     guarded(fun() ->
         {{Columns, N, _}, {YBin, _, Classes}, Options} =
-            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, prob_rule_class | ?PARTS]),
+            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, prob_rule_class, print_tree_illustrations | ?PARTS]),
         is_map_key(censored, Opts) andalso is_map_key(y_upper, Opts) andalso invalid("give censored or y_upper, not both"),
         Upper = case Opts of
                     #{y_upper := U} -> #{y_upper => rows_of(y_upper, U, N)};
@@ -2332,17 +2436,22 @@ highest, at least three, each of which occurs. A latent variable is cut at point
 -spec bart_machine_ordinal(table(), [binary() | atom()], [binary() | atom()], options()) -> result(extended()).
 bart_machine_ordinal(X, Y, Levels, Opts) ->
     guarded(fun() ->
-        is_map(Opts) orelse invalid("the options must be a map"),
-        check_keys(Opts, maps:keys(default_options()) ++ [ordinal_link | ?PARTS] ++ ?CALL),
-        {Columns, N, Names} = table(X),
-        is_list(Y) andalso length(Y) =:= N orelse invalid(io_lib:format("the response must have ~b rows, as the data", [N])),
-        is_list(Levels) orelse invalid("the levels must be a list"),
-        Texts = [text(L) || L <- Levels],
-        length(lists:usort(Texts)) =:= length(Texts) orelse invalid("the levels must be different"),
-        Codes = [case index_of(V, Texts) of undefined -> invalid(["\"", V, "\" is not one of the levels"]); I -> I end || V <- [text(V) || V <- Y]],
-        Extended = (parts_of(Opts))#{labels => Texts, ordinal_link => choice(ordinal_link, maps:get(ordinal_link, Opts, probit), [probit, cloglog])},
-        extended_model({ordinal, false}, {Columns, N}, int32s(levels, Codes), engine_options(Opts, Names, false, []), Extended, Opts)
+        {_, Table, Codes, Options, Extended} = ordinal_problem(X, Y, Levels, Opts, [print_tree_illustrations]),
+        extended_model({ordinal, false}, Table, Codes, Options, Extended, Opts)
     end).
+
+%% The levels as texts, and the arguments of the engine; More: the names of what a function takes besides the options of the model
+ordinal_problem(X, Y, Levels, Opts, More) ->
+    is_map(Opts) orelse invalid("the options must be a map"),
+    check_keys(Opts, maps:keys(default_options()) ++ [ordinal_link | ?PARTS] ++ ?CALL ++ More),
+    {Columns, N, Names} = table(X),
+    is_list(Y) andalso length(Y) =:= N orelse invalid(io_lib:format("the response must have ~b rows, as the data", [N])),
+    is_list(Levels) orelse invalid("the levels must be a list"),
+    Texts = [text(L) || L <- Levels],
+    length(lists:usort(Texts)) =:= length(Texts) orelse invalid("the levels must be different"),
+    Codes = [case index_of(V, Texts) of undefined -> invalid(["\"", V, "\" is not one of the levels"]); I -> I end || V <- [text(V) || V <- Y]],
+    Extended = (parts_of(Opts))#{labels => Texts, ordinal_link => choice(ordinal_link, maps:get(ordinal_link, Opts, probit), [probit, cloglog])},
+    {Texts, {Columns, N}, int32s(levels, Codes), engine_options(Opts, Names, false, []), Extended}.
 
 parts_of(Opts) ->
     Linear = case maps:get(linear_covariates, Opts, []) of
@@ -2355,14 +2464,157 @@ parts_of(Opts) ->
     end.
 
 extended_model({What, Integers}, {Columns, N}, Y, Options, Extended, Opts) ->
+    Draw = flag(print_tree_illustrations, Opts, false),
     verbose(Opts) andalso begin
         Target = case Extended of #{labels := [T, _]} when What =:= extended -> T; _ -> <<>> end,
         message(bartmachine_nif:fit_extended({fit_messages, What, Target, Integers}, Columns, N, Y, Options, Extended, undefined, caller_flag(), undefined))
     end,
     case bartmachine_nif:fit_extended(What, Columns, N, Y, Options, Extended, progress(Opts), caller_flag(), user_flag(Opts)) of
-        {ok, Ref} -> {ok, {bartmachine_extended, Ref, maps:get(num_threads, Options)}};
+        {ok, Ref} ->
+            Draw andalso illustrate_extended(Ref, maps:get(num_threads, Options), Opts),
+            {ok, {bartmachine_extended, Ref, maps:get(num_threads, Options)}};
         Error -> Error
     end.
+
+%% ---- Many ordinal models: what the functions with the option levels do, as R's of an ordered factor
+
+ordinal_study(What, {_, {Columns, N}, Codes, Options, Extended}, Opts) ->
+    bartmachine_nif:fit_extended({ordinal, What}, Columns, N, Codes, Options, Extended, progress(Opts), caller_flag(), user_flag(Opts)).
+
+%% What the trees split on: linear covariates and the random intercepts are no features
+ordinal_features(Problem, Opts) ->
+    {ok, Names} = ordinal_study(feature_names, Problem, maps:without([progress], Opts)),
+    binary:split(Names, <<0>>, [global, trim_all]).
+
+ordinal_k_fold_cv(X, Y, Levels, Opts) ->
+    guarded(fun() ->
+        {Texts, {_, N}, _, _, _} = Problem = ordinal_problem(X, Y, Levels, Opts, [levels, grid, k_folds, folds_vec, loss_function]),
+        Points = points_of(maps:get(grid, Opts, #{}), [k, alpha, num_trees]),
+        Of = fun(Key) -> case hd(Points) of #{Key := _} -> [maps:get(Key, P) || P <- Points]; _ -> [] end end,
+        What = {cross_validate, length(Points), doubles(k, Of(k)), doubles(alpha, Of(alpha)), int32s(num_trees, Of(num_trees)), folds_given(Opts, N),
+                choice(loss_function, maps:get(loss_function, Opts, rps), ?LOSSES)},
+        case ordinal_study(What, Problem, Opts) of
+            {ok, Items} ->
+                R = results_of(Items),
+                K = length(Texts),
+                Errors = maps:with([misclassification_error, ranked_probability_score, brier_score, log_loss, oos_error], R),
+                Best = case maps:get(best, R) of [B] when is_number(B) -> round(B) + 1; _ -> undefined end,
+                {ok, Errors#{predictions => beside(maps:get(phat, R), K), class => [[C + 1 || C <- whole(P)] || P <- transpose(maps:get(y_hat, R))],
+                             confusion_matrix => beside(maps:get(confusion_matrix, R), K + 1), classes => Texts, points => Points,
+                             folds => whole(maps:get(folds, R)), best => Best}};
+            Error -> Error
+        end
+    end).
+
+%% The matrices of so many columns that lie side by side in one
+beside(Rows, Columns) -> transpose([chunks(Row, Columns) || Row <- Rows]).
+
+ordinal_cv(X, Y, Levels, Opts) ->
+    guarded(fun() ->
+        {_, {Columns, N}, Codes, Options, Extended} = Problem = ordinal_problem(X, Y, Levels, Opts, [levels, print_tree_illustrations | ?CV_OPTIONS]),
+        Cv = maps:merge(#{loss => choice(loss_function, rps, ?LOSSES)}, cv_options(Opts, N)),
+        verbose(Opts) andalso message(ordinal_study({cv_messages, Cv}, Problem, quiet(Opts))),
+        Messages = fun(#{num_trees := [Trees | _], num_cuts := [Cuts | _]}) ->
+                       Best = Options#{num_trees => round(Trees), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end},
+                       bartmachine_nif:fit_extended({fit_messages, ordinal, <<>>, false}, Columns, N, Codes, Best, Extended, undefined, caller_flag(), undefined)
+                   end,
+        Draw = flag(print_tree_illustrations, Opts, false),
+        Threads = maps:get(num_threads, Options),
+        case cv_result(ordinal_study({fit_cv, Cv}, Problem, Opts), fun(Ref) -> {bartmachine_extended, Ref, Threads} end, Opts, Messages) of
+            {ok, #{model := {bartmachine_extended, Ref, _}}} = Fit ->
+                Draw andalso illustrate_extended(Ref, Threads, Opts),
+                Fit;
+            Error -> Error
+        end
+    end).
+
+ordinal_permutation_test(X, Y, Levels, Opts) ->
+    guarded(fun() ->
+        Problem = ordinal_problem(X, Y, Levels, Opts, [levels, covariates, num_permutations, stop_alpha]),
+        {_, _, Names} = table(X),
+        Columns = int32s(covariates, [position(Name, Names) || Name <- maps:get(covariates, Opts, [])]),
+        NumPermutations = int(num_permutations, maps:get(num_permutations, Opts, 100)),
+        {ok, StopAfter} = permutation_stop_after(maps:get(stop_alpha, Opts, undefined), NumPermutations),
+        permutations_result(ordinal_study({permutation_test, Columns, NumPermutations, StopAfter}, Problem, Opts))
+    end).
+
+ordinal_importance(X, Y, Levels, Given) ->
+    guarded(fun() ->
+        Opts = twenty_trees(Given),
+        Problem = ordinal_problem(X, Y, Levels, Opts, [levels, num_replicates, type]),
+        Models = int(num_replicates, maps:get(num_replicates, Opts, 5)),
+        case ordinal_study({replicate_inclusion, Models, by_trees(Opts)}, Problem, Opts) of
+            {ok, Items} -> {ok, shares_of(transpose(maps:get(inclusion, results_of(Items))), ordinal_features(Problem, Opts), Models)};
+            Error -> Error
+        end
+    end).
+
+ordinal_interactions(X, Y, Levels, Given) ->
+    guarded(fun() ->
+        Opts = twenty_trees(Given),
+        Problem = ordinal_problem(X, Y, Levels, Opts, [levels, num_replicates]),
+        Models = int(num_replicates, maps:get(num_replicates, Opts, 5)),
+        case ordinal_study({replicate_interactions, Models}, Problem, Opts) of
+            {ok, Items} -> {ok, (maps:with([mean, sd], results_of(Items)))#{features => ordinal_features(Problem, Opts), num_replicates => Models}};
+            Error -> Error
+        end
+    end).
+
+ordinal_selection(X, Y, Levels, Opts) ->
+    guarded(fun() ->
+        Problem = ordinal_problem(X, Y, Levels, options_of_models(Opts, [num_trees, alpha]), [levels, num_replicates, num_permutations]),
+        {Permutations, Trees, Alpha} = selection_of(Opts),
+        case ordinal_study({select_variables, int(num_replicates, maps:get(num_replicates, Opts, 10)), Permutations, Trees, Alpha}, Problem, Opts) of
+            {ok, Items} ->
+                #{chosen := Chosen, global_max_cutoff := [Max]} = R = results_of(Items),
+                Features = ordinal_features(Problem, Opts),
+                [ByLocal, ByMax, BySE] = Rules = [whole(Rule) || Rule <- transpose(Chosen)],
+                Names = fun(Rule) -> [F || {F, 1} <- lists:zip(Features, Rule)] end,
+                {ok, (maps:with([inclusion, local_cutoffs, global_se_cutoffs], R))#{features => Features, local => Names(ByLocal), global_max => Names(ByMax),
+                                                                                   global_se => Names(BySE), chosen => Rules, global_max_cutoff => Max}};
+            Error -> Error
+        end
+    end).
+
+ordinal_selection_cv(X, Y, Levels, Opts) ->
+    guarded(fun() ->
+        {_, {_, N}, _, _, _} = Problem = ordinal_problem(X, Y, Levels, options_of_models(Opts, [num_trees, alpha]),
+                                                         [levels, k_folds, folds_vec, num_replicates, num_permutations, num_trees_final]),
+        Folds = folds_given(Opts, N),
+        {Permutations, Trees, Alpha} = selection_of(Opts),
+        What = {select_variables_cv, Folds, int(num_replicates, maps:get(num_replicates, Opts, 5)), Permutations, Trees, Alpha,
+                int(num_trees_final, maps:get(num_trees_final, Opts, 50))},
+        case ordinal_study(What, Problem, Opts) of
+            {ok, Items} -> {ok, selected_by_cv(Items, ordinal_features(Problem, Opts))};
+            Error -> Error
+        end
+    end).
+
+ordinal_pd_plot({_, Ref, _} = Model, X, J, Values, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [conf_level, plot, stop, verbose]),
+        Level = #{conf_level => number(conf_level, maps:get(conf_level, Opts, 0.95))},
+        #{kind := Kind, labels := Labels, num_samples := S, linear_covariates := Linear} = bartmachine_nif:extended_info(Ref),
+        Kind =:= ordinal orelse invalid("pd_plot is for ordinal models here: R has none for the others with additions to the sampler"),
+        is_list(Values) andalso Values =/= [] orelse invalid("there are no values"),
+        {ok, Trees} = extended_trees(Model),
+        {ok, #{features := Features}} = info(Trees),
+        Names = Features ++ Linear,
+        Index = feature_index(J, Names),
+        {Columns, N, _} = table(X),
+        case extended_call(Model, {partial_dependence, Columns, N, Index, doubles(values, Values)}, maps:with([stop, verbose], Opts)) of
+            {ok, #{averages := Rows, latent := Latent}} ->
+                Averages = lists:zip(Labels, beside(Rows, S)),
+                Made = #{values => Values, averages => Averages, latent => Latent},
+                case flag(plot, Opts, true) of
+                    false -> {ok, Made};
+                    true ->
+                        {ok, Figure} = partial_dependence_figure(Values, Averages, lists:nth(Index + 1, Names), Level),
+                        {ok, Made#{figure => Figure}}
+                end;
+            Error -> Error
+        end
+    end).
 
 %% the numbers of a binary, each as its bytes
 doubles_of(Bin) -> [V || <<V:8/binary>> <= Bin].
@@ -2599,8 +2851,8 @@ check_assumption_homoskedasticity(Model, Training, Opts) ->
         case Made of
             {ok, #{residuals := E, fitted := F} = Checks} when Plot ->
                 {ok, Figure} = case Against of
-                    0 -> plot_residuals(F, E, fitted);
-                    1 -> plot_residuals([A + B || {A, B} <- lists:zip(F, E)], E, response)
+                    0 -> plot_check_assumption_homoskedasticity(F, E, fitted);
+                    1 -> plot_check_assumption_homoskedasticity([A + B || {A, B} <- lists:zip(F, E)], E, response)
                 end,
                 {ok, Checks#{figure => Figure}};
             _ -> Made
@@ -2666,7 +2918,7 @@ check_assumption_error_normality(Model, Opts) ->
         Plot = flag(plot, Opts, true),
         case check(Model, normality, #{}) of
             {ok, #{residuals := Residuals} = Checks} when Plot ->
-                {ok, Figure} = plot_residuals_qq(Residuals),
+                {ok, Figure} = plot_check_assumption_error_normality(Residuals),
                 {ok, Checks#{figure => Figure}};
             Made -> Made
         end

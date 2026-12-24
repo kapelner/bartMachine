@@ -203,6 +203,47 @@ int main(int argc, char** argv) {
   CHECK(bart_plot_acceptance(classifier, &f));
   save(f, "acceptance_classification", 800, 550);
   CHECK(bart_plot_sigsqs(classifier, &f) == BART_INVALID ? BART_OK : BART_FAILED);
+  { /* the trees of samples: stumps and small ones, deep ones, and more than fit side by side */
+    const struct {
+      const char* name;
+      int trees, samples;
+      double alpha, beta;
+    } kinds[] = {{"trees_few", 3, 4, 0.95, 2}, {"trees_deep", 2, 1, 0.99, 0.1}, {"trees_many", 150, 1, 0.95, 2}};
+    o.classification = 0;
+    o.num_burn_in = 100;
+    o.num_chains = 1;
+    for (i = 0; i < 3; i++) {
+      bart_model* m;
+      size_t size;
+      char* json;
+      char path[1024];
+      unsigned char* png;
+      FILE* file;
+      o.num_trees = kinds[i].trees;
+      o.num_samples = kinds[i].samples;
+      o.alpha = kinds[i].alpha;
+      o.beta = kinds[i].beta;
+      CHECK(bart_fit(table, y, &o, 1, NULL, NULL, &m));
+      if (i == 0) {
+        CHECK(bart_print_tree_illustrations(m, dir, NULL, NULL));
+        CHECK(bart_print_tree_illustrations(m, "no/such/directory", NULL, NULL) == BART_FAILED ? BART_OK : BART_FAILED);
+      }
+      CHECK(bart_tree_layout_json(m, 0, NULL, &size));
+      json = malloc(size);
+      CHECK(bart_tree_layout_json(m, 0, json, &size));
+      free(json);
+      CHECK(bart_tree_illustration(m, 0, NULL, &size));
+      png = malloc(size);
+      CHECK(bart_tree_illustration(m, 0, png, &size));
+      snprintf(path, sizeof path, "%s/%s.png", dir, kinds[i].name);
+      file = fopen(path, "wb");
+      fwrite(png, 1, size, file);
+      fclose(file);
+      free(png);
+      CHECK(bart_tree_illustration(m, kinds[i].samples, NULL, &size) == BART_INVALID ? BART_OK : BART_FAILED);
+      bart_free(m);
+    }
+  }
   printf("figures written to %s\n", dir);
   bart_free(classifier);
   bart_free(model);

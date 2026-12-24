@@ -30,9 +30,9 @@ final class PlotsTests: XCTestCase {
 
     func testEveryPlotOfAModel() throws {
         let fitted = try model.predict(regression.data), residuals = zip(y, fitted).map { $0 - $1 }
-        try check(try Plots.residualsQq(residuals), "p-val")
-        try check(try Plots.residualsVs(fitted, residuals: residuals), "Fitted Values")
-        try check(try Plots.residualsVs(y, residuals: [Double](repeating: 0, count: 60), xIsFitted: false), "Actual Values")
+        try check(try Plots.checkAssumptionErrorNormality(residuals), "p-val")
+        try check(try Plots.checkAssumptionHomoskedasticity(fitted, residuals: residuals), "Fitted Values")
+        try check(try Plots.checkAssumptionHomoskedasticity(y, residuals: [Double](repeating: 0, count: 60), xIsFitted: false), "Actual Values")
         let sampler = try Plots.plotConvergenceDiagnostics(model), figures = try [sampler.sigsqs, sampler.mhAcceptance, sampler.numNodes, sampler.treeDepths].map { try XCTUnwrap($0) }
         for (figure, what) in zip(figures, ["points", "layers", "layers", "layers"]) { try check(figure, what) }
         XCTAssertEqual(Set(try figures.map { try $0.json() }).count, 4)
@@ -42,8 +42,8 @@ final class PlotsTests: XCTestCase {
         for kind in [Plots.IntervalKind.none, .credible, .prediction] {
             try check(try Plots.plotYVsYhat(model, data: regression.data, y: y, intervals: kind, confLevel: 0.9), "Fitted")
         }
-        try check(try Plots.sigsqHistogram(model), "bars")
-        try check(try Plots.sigsqHistogram(model, confLevel: 0.9, sigma: true), "bars")
+        try check(try Plots.sigsqsHistogram(model), "bars")
+        try check(try Plots.sigsqsHistogram(model, confLevel: 0.9, sigma: true), "bars")
         try check(try XCTUnwrap(try model.pdPlot(regression.data, j: "x1", values: [0.1, 0.3, 0.5, 0.7, 0.9]).figure), "x1")
         try check(try XCTUnwrap(try classifier.pdPlot(classification.data, j: "x2", values: [0.2, 0.8]).figure), "x2")
     }
@@ -56,16 +56,16 @@ final class PlotsTests: XCTestCase {
         XCTAssertEqual(importance.inclusion.row(1).reduce(0, +), 1, accuracy: 1e-12)
         XCTAssertEqual(importance.inclusion.column(0).reduce(0, +) / 3, importance.mean[0], accuracy: 1e-15)
         XCTAssertGreaterThan(importance.sd[0], 0)
-        try check(try Plots.variableImportance(importance), "x1")
+        try check(try Plots.investigateVarImportance(importance), "x1")
         let single = try Bart.investigateVarImportance(regression.data, regression.response, options: small, numReplicates: 1, type: .trees, run: one)
         XCTAssertTrue(single.sd[0].isNaN)
-        try check(try Plots.variableImportance(single, numVarPlot: 3), "x1")
+        try check(try Plots.investigateVarImportance(single, numVarPlot: 3), "x1")
 
         let interactions = try Bart.interactionInvestigator(regression.data, regression.response, options: small, numReplicates: 3, numTrees: small.numTrees, run: one)
         XCTAssertEqual(interactions.mean.rowCount, 5)
         XCTAssertTrue(interactions.mean[0, 1] > 0 && interactions.mean[1, 0].isNaN)
-        try check(try Plots.interactions(interactions, numVarPlot: 6), "x1 x x2")
-        try check(try Plots.interactions(interactions), "x1 x x2")
+        try check(try Plots.interactionInvestigator(interactions, numVarPlot: 6), "x1 x x2")
+        try check(try Plots.interactionInvestigator(interactions), "x1 x x2")
 
         let numTrees = [2, 10, 20]
         let errors = try Bart.rmseByNumTrees(regression.data, regression.response, options: small, numTrees: numTrees, numReplicates: 2, run: one)
@@ -88,14 +88,14 @@ final class PlotsTests: XCTestCase {
                                                numReplicates: 4, holdoutShare: 0.3, run: one).values)
 
         let test = try Bart.covImportanceTest(regression.data, regression.response, options: small, covariates: ["x1"], numPermutations: 9, run: one)
-        try check(try Plots.permutationTest(test, classification: false, rowCount: 60, title: "a test of x1"), "a test of x1")
+        try check(try Plots.covImportanceTest(test, classification: false, rowCount: 60, title: "a test of x1"), "a test of x1")
 
         let selection = try Bart.varSelectionByPermute(regression.data, regression.response, options: small, numReplicates: 2, numPermutations: 19,
                                                  numTrees: 10, run: one)
-        let json = try Plots.variableSelection(selection).json()
+        let json = try Plots.varSelectionByPermute(selection).json()
         let panels = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["panels"] as? [Any]
         XCTAssertEqual(panels?.count, 2, "a panel for the local and one for the global rules")
-        try check(try Plots.variableSelection(selection, numVarPlot: 3), "x2")
+        try check(try Plots.varSelectionByPermute(selection, numVarPlot: 3), "x2")
     }
 
     func testTheRecordOfTheSampler() throws {
@@ -134,7 +134,7 @@ final class PlotsTests: XCTestCase {
         XCTAssertTrue(ofLoaded.sigsqs == nil && ofLoaded.mhAcceptance == nil)
         try check(try XCTUnwrap(ofLoaded.numNodes), "layers")
         try check(try XCTUnwrap(ofLoaded.treeDepths), "layers")
-        try check(try Plots.sigsqHistogram(loaded), "bars")
+        try check(try Plots.sigsqsHistogram(loaded), "bars")
     }
 
     func testShapiroWilkIsRs() throws {
@@ -148,8 +148,97 @@ final class PlotsTests: XCTestCase {
     func testWrongFigures() throws {
         let figure = try XCTUnwrap(try Plots.plotConvergenceDiagnostics(model).treeDepths)
         XCTAssertThrowsError(try figure.image(width: 0, height: 10))
-        XCTAssertThrowsError(try Plots.residualsVs([1, 2, 3], residuals: [1, 2]))
-        XCTAssertThrowsError(try Plots.residualsQq([]))
+        XCTAssertThrowsError(try Plots.checkAssumptionHomoskedasticity([1, 2, 3], residuals: [1, 2]))
+        XCTAssertThrowsError(try Plots.checkAssumptionErrorNormality([]))
         XCTAssertThrowsError(try Plots.plotYVsYhat(y: [1, 2], yHat: [1, 2], ends: nil, intervals: .credible))
+    }
+
+    /// The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations)
+    func testTreesAreDrawnToFiles() throws {
+        let files = FileManager.default, before = files.currentDirectoryPath
+        let data = regression.data, response = regression.response, y = self.y
+        let layouts = try String(contentsOf: Reference.root.appendingPathComponent("illustrations/layouts.txt"), encoding: .utf8)
+        var sizes: [[Int]] = []
+        var sizesOfLog: [[Int]] = []
+        for line in layouts.split(separator: "\n") where line.hasPrefix("size\tsmall") {
+            let fields: [Substring] = line.split(separator: "\t")
+            let size = [Int(fields[3])!, Int(fields[4])!]
+            if fields[1] == "small" { sizes.append(size) } else { sizesOfLog.append(size) }
+        }
+        XCTAssertEqual([sizes.count, sizesOfLog.count], [4, 4])
+        let folder = files.temporaryDirectory.appendingPathComponent("illustrations-\(UUID().uuidString)")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertTrue(files.changeCurrentDirectoryPath(folder.path))
+        defer {
+            _ = files.changeCurrentDirectoryPath(before)
+            try? files.removeItem(at: folder)
+        }
+        func names() throws -> [String] { try files.contentsOfDirectory(atPath: folder.path).sorted() }
+        func clear() throws { for name in try names() { try files.removeItem(atPath: name) } }
+        func options(_ trees: Int, _ burnIn: Int, _ samples: Int, _ seed: Int32) -> BartOptions {
+            var o = BartOptions()
+            (o.numTrees, o.numBurnIn, o.numSamples, o.numChains, o.seed) = (trees, burnIn, samples, 1, seed)
+            return o
+        }
+        let small = options(3, 50, 4, 5), drawing = RunOptions(threads: 1, printTreeIllustrations: true)
+        let plain = try Bart.bartMachine(data, response, options: small, run: one).serialized()
+        XCTAssertEqual(try names(), [])
+        var drawn: BartModel?
+        let said = try StudiesTests.printed {
+            drawn = try Bart.bartMachine(data, response, options: small, run: RunOptions(threads: 1, verbose: true, printTreeIllustrations: true))
+        }
+        XCTAssertTrue(said.out.hasSuffix("printing the illustrations of the trees of 4 posterior samples, which is slow...\n"), said.out)
+        XCTAssertEqual(try XCTUnwrap(drawn).serialized(), plain)
+        XCTAssertEqual(try names(), (1...4).map { "BART_sample_0000\($0).png" })
+        for (name, size) in zip(try names(), sizes) {
+            let png = [UInt8](try Data(contentsOf: folder.appendingPathComponent(name)))
+            func at(_ i: Int) -> Int { png[i..<(i + 4)].reduce(0) { (sum: Int, byte: UInt8) -> Int in sum * 256 + Int(byte) } }
+            XCTAssertEqual(Array(png[0..<8]), [0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10])
+            XCTAssertEqual([at(16), at(20)], size)
+            XCTAssertEqual(Array(png[37..<41]), Array("PLTE".utf8))
+            let end = 813 + 12 + at(813) + 4  // of the data, then the size and the name of the last part
+            XCTAssertEqual(Array(png[end..<(end + 4)]), Array("IEND".utf8))
+        }
+        try clear()
+        let few = options(2, 5, 2, 1), two = ["BART_sample_00001.png", "BART_sample_00002.png"]
+        let thirds = y.map { $0 < 5 ? "a" : $0 < 9 ? "b" : "c" }
+        var heteroskedastic = ExtendedOptions()
+        heteroskedastic.heteroskedastic = true
+        _ = try Bart.bartMachineExtended(data, response, options: few, extendedOptions: heteroskedastic, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        _ = try Bart.bartMachineOrdinal(data, thirds, labels: ["a", "b", "c"], options: few, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        var cv = CvOptions()
+        (cv.numTreesCvs, cv.kCvs, cv.kFolds) = ([2], [2], 2)
+        _ = try Bart.bartMachineCV(data, response, options: few, cvOptions: cv, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        _ = try Bart.bartMachineCV(data, thirds, labels: ["a", "b", "c"], options: few, cvOptions: cv, run: drawing)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        // with a response transform, by bartMachineExtended() and by the cross-validation: once
+        let lowest = y.min()!, positive = Response.numeric(y.map { $0 - lowest + 1 })
+        var ofLog = small, fewOfLog = few
+        ofLog.responseTransform = .log
+        fewOfLog.responseTransform = .log
+        _ = try Bart.bartMachineExtended(data, positive, options: ofLog, run: drawing)
+        let found = try names().map { name -> [Int] in
+            let png = [UInt8](try Data(contentsOf: folder.appendingPathComponent(name)))
+            return [16, 20].map { i in png[i..<(i + 4)].reduce(0) { (sum: Int, byte: UInt8) -> Int in sum * 256 + Int(byte) } }
+        }
+        XCTAssertEqual(found, sizesOfLog)
+        try clear()
+        let saidOfLog = try StudiesTests.printed {
+            _ = try Bart.bartMachineExtendedCV(data, positive, options: fewOfLog, cvOptions: cv, run: RunOptions(threads: 1, verbose: true, printTreeIllustrations: true))
+        }
+        XCTAssertEqual(saidOfLog.out.components(separatedBy: "printing the illustrations of the trees of 2 posterior samples").count, 2)
+        XCTAssertEqual(try names(), two)
+        try clear()
+        XCTAssertThrowsError(try Bart.bartMachineClasses(data, Response.classes(thirds), options: few, run: drawing))
+        XCTAssertThrowsError(try Bart.bartMachineHurdle(data, y: y.map { abs($0) }, options: few, run: drawing))
+        XCTAssertThrowsError(try Bart.bartMachineArr(data, response, options: few, numModels: 2, run: drawing))
+        XCTAssertEqual(try names(), [])
     }
 }

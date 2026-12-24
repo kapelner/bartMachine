@@ -973,7 +973,7 @@ depend on them.
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here the model
 itself and 19 new ones with its settings, those of the cross-validated model). `Bart.InvestigateVarImportance` builds the new ones, and
-`Plots.VariableImportance` draws the averages with 95% confidence intervals:
+`Plots.InvestigateVarImportance` draws the averages with 95% confidence intervals:
 
 ```csharp
 VariableImportance replicates = Bart.InvestigateVarImportance(x, y, cvOptions, 19, cvOptions.NumTrees, CountType.Splits, threads);
@@ -988,7 +988,7 @@ for (int j = 0; j < own.Length; j++)
     }
 }
 var importance = new VariableImportance(replicates.FeatureNames, shares);
-Plots.VariableImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
+Plots.InvestigateVarImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
 ```
 
 ![Inclusion proportions](vignette-figures/variable_importance.png)
@@ -1038,7 +1038,7 @@ for (int t = 0; t < covariateSets.Length; t++)
 {
     PermutationTestResult covTest = Bart.CovImportanceTest(x, y, cvOptions, covariateSets[t], 100, threads);
     Console.WriteLine($"{titles[t]}: p = {Report.Signif(covTest.PValue, 7)}");
-    Plots.PermutationTest(covTest, false, x.Rows, $"bartMachine test for importance of {titles[t]}")
+    Plots.CovImportanceTest(covTest, false, x.Rows, $"bartMachine test for importance of {titles[t]}")
         .SavePng(Path.Combine(figures, $"cov_test_{titles[t]}.png"), 600, 450);
 }
 ```
@@ -1221,7 +1221,7 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 
 ```csharp
 VariableSelection vs = Bart.VarSelectionByPermute(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
-Plots.VariableSelection(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
+Plots.VarSelectionByPermute(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
 IEnumerable<string> ByInclusion(IEnumerable<string> features) => features.OrderByDescending(f => vs.Inclusion[vs.FeatureNames.ToList().IndexOf(f)]);
 Console.WriteLine($"local:      {string.Join(", ", ByInclusion(vs.Local))}");
 Console.WriteLine($"global max: {string.Join(", ", ByInclusion(vs.GlobalMax))}");
@@ -1343,7 +1343,7 @@ for (int i = 0; i < p; i++)
     }
 }
 var interactions = new Interactions(others.FeatureNames, mean, sd, 25);
-Plots.Interactions(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
+Plots.InteractionInvestigator(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
 ```
 
 ![The ten most important interactions](vignette-figures/interactions.png)
@@ -1712,7 +1712,7 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ```csharp
 PermutationTestResult ageTest = Bart.CovImportanceTest(xPima, diabetesResponse, pimaOptions, ["age"], 100, threads);
 Console.WriteLine($"p = {Report.Signif(ageTest.PValue, 7)}");
-Plots.PermutationTest(ageTest, true, xPima.Rows, "bartMachine test for importance of age").SavePng(Path.Combine(figures, "cov_test_age.png"), 600, 450);
+Plots.CovImportanceTest(ageTest, true, xPima.Rows, "bartMachine test for importance of age").SavePng(Path.Combine(figures, "cov_test_age.png"), 600, 450);
 ```
 
 ```text

@@ -8,6 +8,7 @@ use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\BcfModel;
 use Kapelner\BartMachine\BcfOptions;
 use Kapelner\BartMachine\ClosedModelException;
+use Kapelner\BartMachine\ConvergenceDiagnostics;
 use Kapelner\BartMachine\CvOptions;
 use Kapelner\BartMachine\DataTable;
 use Kapelner\BartMachine\ExtendedModel;
@@ -88,7 +89,7 @@ final class ExtendedTest extends TestCase
         return match ($name) {
             'mixed' => $of(self::$y, new ExtendedOptions(linearCovariates: ['x2'], randomIntercepts: 'g')),
             'mixed_class' => $of(Response::classes(self::$columns['event']), new ExtendedOptions(randomIntercepts: 'g')),
-            'censored' => $of(array_map(log(...), self::numbers('time')), new ExtendedOptions(censored: self::censored())),
+            'censored' => $of(NodesTest::numbersOf(self::$folder . '/censored_response.txt')['log_time'], new ExtendedOptions(censored: self::censored())),
             'interval' => $of(self::$y, new ExtendedOptions(linearCovariates: ['x2'],
                 yUpper: array_map(static fn (float $v, int $i): float => $v + ($i % 3 === 0 ? 0.5 : 0), self::$y, array_keys(self::$y)))),
             'ordinal' => $ordinal(new ExtendedOptions(linearCovariates: ['x2'])),
@@ -111,6 +112,38 @@ final class ExtendedTest extends TestCase
         return [['mixed', ModelKind::RandomIntercepts], ['mixed_class', ModelKind::RandomIntercepts], ['censored', ModelKind::Censored],
             ['interval', ModelKind::LinearPart], ['ordinal', ModelKind::Ordinal], ['ordinal_cloglog', ModelKind::Ordinal],
             ['heteroskedastic', ModelKind::Heteroskedastic], ['of_log', ModelKind::LogResponse], ['of_log_mixed', ModelKind::LogResponse]];
+    }
+
+    private static function sameDiagnostics(string $name, ConvergenceDiagnostics $d): void
+    {
+        $values = [];
+        foreach (NodesTest::numbersOf(self::$folder . '/convergence.txt') as $key => $numbers) {
+            if (str_starts_with($key, "$name.")) {
+                $values[substr($key, strlen($name) + 1)] = $numbers;
+            }
+        }
+        ConvergenceTest::checkValues($values, $name, $d);
+        self::assertSame(StudiesTest::textsOf(self::$folder . '/convergence_messages.txt')[$name], explode("\n", substr($d->text, 0, -1)), $name);
+    }
+
+    #[DataProvider('models')]
+    public function testTheConvergenceDiagnosticsAreOfTheWholeModel(string $name, ModelKind $kind): void
+    {
+        $model = self::fit($name, 2);
+        self::sameDiagnostics($name, $model->bartMachineConvergenceDiagnostics(self::everyRow(), numThreads: 2));
+        self::assertSame([$kind === ModelKind::LogResponse ? 1.0 : 0.0], $model->bartMachineConvergenceDiagnostics()->values->values('log_response'));
+        if (in_array($name, ['mixed', 'ordinal', 'of_log'], true)) {
+            $loaded = Bart::bartMachineLoad(self::$folder . "/$name.bart");
+            self::assertInstanceOf(ExtendedModel::class, $loaded);
+            self::sameDiagnostics("{$name}_loaded", $loaded->bartMachineConvergenceDiagnostics());
+        }
+        if ($name === 'mixed') {
+            self::sameDiagnostics('mixed_rows', $model->bartMachineConvergenceDiagnostics(self::everyRow(), rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05,
+                gewekeFrac1: 0.2, gewekeFrac2: 0.4, gewekeZThreshold: 1.0, maxRowsShown: 1));
+            $this->expectException(\InvalidArgumentException::class);
+            $this->expectExceptionMessage('x2');
+            $model->bartMachineConvergenceDiagnostics(DataTable::fromColumns(['x1' => self::numbers('x1')]));
+        }
     }
 
     #[DataProvider('models')]

@@ -342,7 +342,7 @@ public sealed unsafe class MulticlassModel : ISavedModel
     {
         double[,,] averages = Averages(data, j, values, numThreads, cancellationToken);
         double[] given = values.ToArray();
-        return new MulticlassPartialDependence(given, averages, plot ? Plots.MulticlassPartialDependence(given, averages, ClassLabels, j, confLevel) : null);
+        return new MulticlassPartialDependence(given, averages, plot ? Plots.PdPlotMulticlass(given, averages, ClassLabels, j, confLevel) : null);
     }
 
     private double[,,] Averages(BartData data, string j, IReadOnlyList<double> values, int numThreads, CancellationToken cancellationToken)

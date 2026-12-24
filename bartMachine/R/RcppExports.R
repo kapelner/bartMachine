@@ -217,8 +217,8 @@ bart_reduce_cpp <- function(x, of_rows, mean, na_rm) {
     .Call(`_bartMachine_bart_reduce_cpp`, x, of_rows, mean, na_rm)
 }
 
-bart_summarize_rows_cpp <- function(draws, coverage) {
-    .Call(`_bartMachine_bart_summarize_rows_cpp`, draws, coverage)
+bart_summarize_rows_cpp <- function(draws, coverage, num_cores) {
+    .Call(`_bartMachine_bart_summarize_rows_cpp`, draws, coverage, num_cores)
 }
 
 bart_build_augmented_cpp <- function(x, y, settings, augment, num_cores, in_sample, verbose) {
@@ -289,8 +289,8 @@ bart_bcf_causal_effects_cpp <- function(mu, effect, x, coverage, num_cores) {
     .Call(`_bartMachine_bart_bcf_causal_effects_cpp`, mu, effect, x, coverage, num_cores)
 }
 
-bart_aft_curves_cpp <- function(means, variances, times, log_scale, horizon, coverage) {
-    .Call(`_bartMachine_bart_aft_curves_cpp`, means, variances, times, log_scale, horizon, coverage)
+bart_aft_curves_cpp <- function(means, variances, times, log_scale, horizon, coverage, num_cores) {
+    .Call(`_bartMachine_bart_aft_curves_cpp`, means, variances, times, log_scale, horizon, coverage, num_cores)
 }
 
 bart_multiclass_cross_validate_cpp <- function(x, y, settings, num_classes, method, class_order, reference_class, folds, num_mc, num_cores) {
@@ -303,5 +303,41 @@ bart_multiclass_permuted_losses_cpp <- function(x, y, settings, num_classes, met
 
 bart_multiclass_partial_dependence_cpp <- function(model, x, column, values, num_mc, num_cores) {
     .Call(`_bartMachine_bart_multiclass_partial_dependence_cpp`, model, x, column, values, num_mc, num_cores)
+}
+
+bart_ordinal_errors_cpp <- function(level, prob) {
+    .Call(`_bartMachine_bart_ordinal_errors_cpp`, level, prob)
+}
+
+bart_ordinal_cross_validate_cpp <- function(x, settings, augment, fold, num_folds, grid, num_cores, verbose) {
+    .Call(`_bartMachine_bart_ordinal_cross_validate_cpp`, x, settings, augment, fold, num_folds, grid, num_cores, verbose)
+}
+
+bart_ordinal_search_cpp <- function(x, settings, augment, fold, num_folds, ranges, method, budget, loss, seed, num_cores, verbose) {
+    .Call(`_bartMachine_bart_ordinal_search_cpp`, x, settings, augment, fold, num_folds, ranges, method, budget, loss, seed, num_cores, verbose)
+}
+
+bart_ordinal_replicate_inclusion_cpp <- function(x, settings, augment, num_models, count_trees, num_cores, verbose) {
+    .Call(`_bartMachine_bart_ordinal_replicate_inclusion_cpp`, x, settings, augment, num_models, count_trees, num_cores, verbose)
+}
+
+bart_ordinal_replicate_interactions_cpp <- function(x, settings, augment, num_models, num_cores, verbose) {
+    .Call(`_bartMachine_bart_ordinal_replicate_interactions_cpp`, x, settings, augment, num_models, num_cores, verbose)
+}
+
+bart_ordinal_permuted_inclusion_cpp <- function(x, settings, augment, num_for_average, num_permuted, num_cores, verbose) {
+    .Call(`_bartMachine_bart_ordinal_permuted_inclusion_cpp`, x, settings, augment, num_for_average, num_permuted, num_cores, verbose)
+}
+
+bart_ordinal_permuted_losses_cpp <- function(x, settings, augment, predictors, linear, groups, num_permuted, stop_alpha, limit, num_cores, verbose) {
+    .Call(`_bartMachine_bart_ordinal_permuted_losses_cpp`, x, settings, augment, predictors, linear, groups, num_permuted, stop_alpha, limit, num_cores, verbose)
+}
+
+bart_ordinal_cross_validate_selection_cpp <- function(x, settings_permuted, settings_final, augment, fold, num_folds, num_for_average, num_permuted, alpha, num_cores, verbose) {
+    .Call(`_bartMachine_bart_ordinal_cross_validate_selection_cpp`, x, settings_permuted, settings_final, augment, fold, num_folds, num_for_average, num_permuted, alpha, num_cores, verbose)
+}
+
+bart_ordinal_partial_dependence_cpp <- function(forest, augmented, x, linear, group, column, linear_column, zeroed, values, prop_data, seed, num_cores) {
+    .Call(`_bartMachine_bart_ordinal_partial_dependence_cpp`, forest, augmented, x, linear, group, column, linear_column, zeroed, values, prop_data, seed, num_cores)
 }
 

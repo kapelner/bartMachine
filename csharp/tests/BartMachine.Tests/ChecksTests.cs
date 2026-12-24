@@ -77,11 +77,11 @@ public class ChecksTests
             // the plot shows the residuals that were tested, against their fitted values or the response
             foreach (AssumptionChecks checks in new[] { h, folds })
             {
-                using Figure figure = checks.Figure!, same = Plots.ResidualsVs(checks.Fitted!, checks.Residuals);
+                using Figure figure = checks.Figure!, same = Plots.CheckAssumptionHomoskedasticity(checks.Fitted!, checks.Residuals);
                 Assert.Equal(same.Json(), figure.Json());
             }
             using Figure ys = model.CheckAssumptionHomoskedasticity(r.Data, outOfFold with { Tests = ["white"], HeteroPlot = "ys" }, threads).Figure!,
-                actual = Plots.ResidualsVs(folds.Fitted!.Zip(folds.Residuals, (a, b) => a + b).ToArray(), folds.Residuals, false);
+                actual = Plots.CheckAssumptionHomoskedasticity(folds.Fitted!.Zip(folds.Residuals, (a, b) => a + b).ToArray(), folds.Residuals, false);
             Assert.Equal(actual.Json(), ys.Json());
             Same(want, "independence", model.CheckAssumptionIndependence(independence, threads));
             Assert.NotEmpty(shares.All);
@@ -127,12 +127,12 @@ public class ChecksTests
             "CrossValidate", "SelectVariables", "SelectVariablesCv", "ModelMatrix", "BuildInfo", "Load", "Save", "Probabilities", "ProbabilityDraws", "Classify",
             "CausalEffects", "EventCurves", "Recurrent", "Hurdle", "HazardRatio", "Posterior", "CredibleIntervals", "PredictionIntervals", "PartialDependence", "Sigsqs",
             "SplitCounts", "InclusionProportions", "LinearPart", "Cutpoints", "AftSurvival", "NodeTable", "SameLeaf", "ProjectionWeights", "ScaledProjectionWeights",
-            "ConvergenceDiagnostics", "Acceptance", "YVsYhat", "SummaryText", "Results", "Residuals", "CheckHomoskedasticity", "CheckIndependence", "CheckErrorNormality"];
+            "ConvergenceDiagnostics", "Acceptance", "YVsYhat", "SummaryText", "Results", "Residuals", "CheckHomoskedasticity", "CheckIndependence", "CheckErrorNormality",
+            "ResidualsQq", "ResidualsVs", "SigsqHistogram", "VariableImportance", "Interactions", "PermutationTest", "MulticlassPermutationTest", "VariableSelection"];
         Type[] models = [typeof(BartModel), typeof(MulticlassModel), typeof(ExtendedModel), typeof(WrapperModel), typeof(BcfModel)];
         Assert.Empty(models.Append(typeof(Bart)).Append(typeof(Plots)).SelectMany(t => t.GetMethods()).Select(m => m.Name).Intersect(old));
-        // BartModel.FitAsync is gone, WrapperModel.FitAsync, which starts any fit, is not; these stay as names of plots of given numbers
-        string[] others = ["FitAsync", "VariableImportance", "Interactions", "PermutationTest"];
-        Assert.Empty(new[] { typeof(Bart), typeof(BartModel), typeof(MulticlassModel) }.SelectMany(t => t.GetMethods()).Select(m => m.Name).Intersect(others));
+        // BartModel.FitAsync is gone, WrapperModel.FitAsync, which starts any fit, is not
+        Assert.DoesNotContain("FitAsync", new[] { typeof(Bart), typeof(BartModel), typeof(MulticlassModel) }.SelectMany(t => t.GetMethods()).Select(m => m.Name));
     }
 
     /// <summary>bart_predict_for_test_data() of the training data has the errors of summary().</summary>
@@ -400,7 +400,7 @@ public class ChecksTests
                     "probit" => ["hi", "mid"],
                     _ => new[] { "hi", "lo", "mid" },
                 }, importance.Forests);
-                PlotsTests.Check(Plots.VariableImportance(importance, 2), importance.FeatureNames[order[0]]);
+                PlotsTests.Check(Plots.InvestigateVarImportance(importance, 2), importance.FeatureNames[order[0]]);
             }
         }
         Refused("no feature", () => model.PdPlot(data, "x9", values));
@@ -418,7 +418,7 @@ public class ChecksTests
             SameTest("test_g", Bart.CovImportanceTest(data, response, MulticlassTests.Options, ["g"], 7, 2));
             Refused("early stop", () => Bart.CovImportanceTest(data, response, MulticlassTests.Options, ["g"], 7, 2, stopAlpha: 0.05));
         }
-        PlotsTests.Check(Plots.MulticlassPermutationTest(one, "a test of g"), "a test of g");
+        PlotsTests.Check(Plots.CovImportanceTestMulticlass(one, "a test of g"), "a test of g");
     }
 
     [Theory]
@@ -435,6 +435,80 @@ public class ChecksTests
         Assert.Equal(["hi", "lo", "mid"], summary.Classes);
         var test = new HeldOutData(MulticlassTests.Table(0, MulticlassTests.Rows), Reversed(MulticlassTests.Data["y"]));
         SameErrors(Numbers("multiclass"), "errors_" + method, summary, model.SummaryValues(test, 2), model.Summary(), model.Summary(test));
+    }
+
+    /// <summary>The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations). Here, as this collection runs alone.</summary>
+    [Fact]
+    public void TreesAreDrawnToFiles()
+    {
+        var regression = new Reference("regression");
+        var options = new BartOptions { NumTrees = 3, NumBurnIn = 50, NumSamples = 4, NumChains = 1, Seed = 5 };
+        int[][] sizes = File.ReadLines(Path.Combine(Reference.Root(), "illustrations", "layouts.txt")).Where(line => line.StartsWith("size\tsmall\t", StringComparison.Ordinal))
+            .Select(line => line.Split('\t').Skip(3).Select(int.Parse).ToArray()).ToArray();
+        Assert.Equal(4, sizes.Length);
+        string before = Directory.GetCurrentDirectory();
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("illustrations");
+        string[] Names() => folder.GetFiles().Select(f => f.Name).Order(StringComparer.Ordinal).ToArray();
+        void Two(IDisposable fitted)
+        {
+            fitted.Dispose();
+            Assert.Equal(["BART_sample_00001.png", "BART_sample_00002.png"], Names());
+            Array.ForEach(folder.GetFiles(), f => f.Delete());
+        }
+        Directory.SetCurrentDirectory(folder.FullName);
+        try
+        {
+            using BartModel plain = Bart.BartMachine(regression.Data, regression.Response, options, 1);
+            Assert.Empty(Names());
+            BartModel? drawn = null;
+            (string said, _) = StudiesTests.Printed(() => drawn = Bart.BartMachine(regression.Data, regression.Response, options, 1, verbose: true, printTreeIllustrations: true));
+            Assert.EndsWith("printing the illustrations of the trees of 4 posterior samples, which is slow...\n", said);
+            Assert.Equal(plain.ToBytes(), drawn!.ToBytes());
+            drawn.Dispose();
+            Assert.Equal(["BART_sample_00001.png", "BART_sample_00002.png", "BART_sample_00003.png", "BART_sample_00004.png"], Names());
+            for (int g = 0; g < 4; g++)
+            {
+                byte[] file = File.ReadAllBytes($"BART_sample_0000{g + 1}.png");
+                Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10 }, file[..8]);
+                int At(int i) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(i));
+                Assert.Equal(sizes[g], new[] { At(16), At(20) });
+                using var pixels = new System.IO.Compression.ZLibStream(new MemoryStream(file, 821, At(813)), System.IO.Compression.CompressionMode.Decompress);
+                using var rows = new MemoryStream();
+                pixels.CopyTo(rows);
+                Assert.Equal((sizes[g][0] + 1L) * sizes[g][1], rows.Length);
+            }
+            Array.ForEach(folder.GetFiles(), f => f.Delete());
+            var few = new BartOptions { NumTrees = 2, NumBurnIn = 5, NumSamples = 2, NumChains = 1, Seed = 1 };
+            double[] y = regression.Column("data.csv", "y");
+            string[] thirds = y.Select(v => v < 5 ? "a" : v < 9 ? "b" : "c").ToArray();
+            Two(Bart.BartMachineExtended(regression.Data, regression.Response, few, new ExtendedOptions { Heteroskedastic = true }, 1, printTreeIllustrations: true));
+            Two(Bart.BartMachineOrdinal(regression.Data, thirds, ["a", "b", "c"], few, numThreads: 1, printTreeIllustrations: true));
+            Two(Bart.BartMachineClassesCV(regression.Data, regression.Response, few, new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, printTreeIllustrations: true));
+            Two(Bart.BartMachineCV(regression.Data, thirds, ["a", "b", "c"], few, null, new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, printTreeIllustrations: true));
+            // with a response transform, by BartMachineExtended() and by the cross-validation: once
+            Response positive = Response.Numeric(y.Select(v => v - y.Min() + 1).ToArray());
+            Bart.BartMachineExtended(regression.Data, positive, options with { ResponseTransform = ResponseTransform.Log }, new ExtendedOptions(), 1, printTreeIllustrations: true).Dispose();
+            Assert.Equal(File.ReadLines(Path.Combine(Reference.Root(), "illustrations", "layouts.txt")).Where(line => line.StartsWith("size\tsmall_log\t", StringComparison.Ordinal))
+                .Select(line => string.Join('x', line.Split('\t').Skip(3))), Names().Select(name =>
+                {
+                    byte[] file = File.ReadAllBytes(name);
+                    int At(int i) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(i));
+                    return $"{At(16)}x{At(20)}";
+                }));
+            Assert.Equal(4, Names().Length);
+            Array.ForEach(folder.GetFiles(), f => f.Delete());
+            (string saidOfLog, _) = StudiesTests.Printed(() => Two(Bart.BartMachineExtendedCV(regression.Data, positive, few with { ResponseTransform = ResponseTransform.Log },
+                new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, verbose: true, printTreeIllustrations: true)));
+            Assert.Equal(2, saidOfLog.Split("printing the illustrations of the trees of 2 posterior samples").Length);
+            Refused("three or more classes", () => Bart.BartMachineClasses(regression.Data, Response.Classes(thirds), few, 1, printTreeIllustrations: true));
+            Refused("three or more classes", () => Bart.BartMachineClassesCV(regression.Data, Response.Classes(thirds), few, null, 1, printTreeIllustrations: true));
+            Assert.Empty(Names());
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+            folder.Delete(true);
+        }
     }
 
     [Fact]

@@ -127,6 +127,7 @@ public final class MulticlassModel: @unchecked Sendable {
                               methodCode: Int32? = nil,
                               _ body: (OpaquePointer, [Int32], UnsafePointer<UnsafePointer<CChar>?>, Int32, UnsafePointer<bart_options>,
                                        UnsafePointer<bart_multiclass_options>, bart_progress?, UnsafeMutableRawPointer?) throws -> Void) throws {
+        try run.refuseTreeIllustrations("models of three or more classes")
         guard let classes = response.allClasses else {
             throw BartError.invalidArgument("a multiclass model needs three or more classes; use Bart.bartMachine() for two")
         }
@@ -236,7 +237,7 @@ public final class MulticlassModel: @unchecked Sendable {
         let averages = Dictionary(uniqueKeysWithValues: classLabels.enumerated().map { k, label in
             (label, Matrix(rowCount: values.count, columnCount: numDraws, values: Array(all[(block * k)..<(block * (k + 1))])))
         })
-        let figure = plot ? try Plots.multiclassPartialDependence(values: values, averages: all, numDraws: numDraws, classLabels: classLabels, feature: j,
+        let figure = plot ? try Plots.pdPlotMulticlass(values: values, averages: all, numDraws: numDraws, classLabels: classLabels, feature: j,
                                                                   confLevel: confLevel) : nil
         return MulticlassPartialDependence(values: values, averages: averages, figure: figure)
     }

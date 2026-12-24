@@ -31,7 +31,7 @@ function handle(model::BartModel)
 end
 
 """
-    bart_machine(X, y; target = nothing, progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine(X, y; target = nothing, progress = nothing, stop = nothing, verbose = false, print_tree_illustrations = false, options...)
 
 Builds a model of `y` at the rows of `X`.
 
@@ -44,6 +44,9 @@ Builds a model of `y` at the rows of `X`.
   `InterruptException`.
 - `stop`: a [`StopFlag`](@ref), with which another task stops the call. Ctrl+C stops it too.
 - `verbose`: print what R's `bartMachine(verbose = TRUE)` prints before the sampler starts.
+- `print_tree_illustrations`: also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by side:
+  `BART_sample_00001.png`, `BART_sample_00002.png`, .... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there
+  are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
 - `options`: see [`default_options`](@ref), for example `num_trees = 100, seed = 1`.
 
 ```jldoctest
@@ -68,10 +71,12 @@ julia> round.(predict(model, (x = [0.5], group = ["a"])), digits = 1)
 bart_machine(X, y; options...) = fit(BartModel, X, y; options...)
 
 "The method of `StatsAPI.fit` that [`bart_machine`](@ref) calls."
-function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false,
+        options...)
+    is_multiclass(y, target) && print_tree_illustrations && no_illustrations()
     is_multiclass(y, target) && return fit(BartMulticlassModel, X, y; progress, stop, verbose, options...)
     o = merged(options)
-    o.response_transform === :log && return bart_machine_extended(X, y; target, progress, stop, verbose, options...)
+    o.response_transform === :log && return bart_machine_extended(X, y; target, progress, stop, verbose, print_tree_illustrations, options...)
     data, response = problem(X, y, target)
     out = Ref{Ptr{Cvoid}}(C_NULL)
     whole_numbers = nonmissingtype(eltype(y)) <: Integer
@@ -82,7 +87,9 @@ function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = noth
                 table, y, c, threads, progress, user, out)
         end
     end
-    return BartModel(out[], response.classes, o.num_threads)
+    model = BartModel(out[], response.classes, o.num_threads)
+    print_tree_illustrations && illustrate(model, stop, verbose)
+    return model
 end
 
 # Whether a model of y is a multiclass model: more than two classes, as for R's bartMachine()
@@ -126,6 +133,7 @@ R's `bartMachineArr(model, R = num_models)`: the model of [`bart_machine`](@ref)
 """
 function bart_machine_arr(X, y, num_models::Integer = 10; target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
     num_models >= 1 || throw(ArgumentError("there must be at least one model"))
+    merged(options)  # refuses what is not an option of all of them, before anything is built
     first_model = fit(BartModel, X, y; target, progress, stop, verbose, options...)
     first_model isa BartModel || throw(ArgumentError("an array is of models for regression or two classes"))
     num_models == 1 && return [first_model]
