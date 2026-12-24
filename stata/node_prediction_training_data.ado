@@ -21,7 +21,7 @@ program define node_prediction_training_data, rclass
     local bm_options `"`options'"'
     tempname bm_m_leaves bm_m_same
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin leaves
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

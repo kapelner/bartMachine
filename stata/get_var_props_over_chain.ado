@@ -8,7 +8,7 @@ program define get_var_props_over_chain, rclass
     local bm_options `"`options'"'
     tempname bm_m_importance
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin var_props
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

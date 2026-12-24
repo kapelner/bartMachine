@@ -10,14 +10,16 @@ from conftest import STATA
 
 VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "bartMachine" / "DESCRIPTION").read_text(encoding="utf-8"), re.M).group(1) + "-beta"
 ADOS = sorted(p for p in STATA.glob("*.ado") if not p.name.startswith("_"))  # the commands
-HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_load, _bartmachine_plugin, _bartmachine_run
+HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_run
 HELPS = sorted(STATA.glob("*.sthlp"))
 # commands without a help file of their own, as Stata installs only so many files: MOST_FILES
 SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_gpu_devices": "set_bart_machine_gpu"}
-MOST_FILES = 108  # StataNow 19.5 refuses 109 lines f, g and h with "package file too long", r(640), however short they are
+# StataNow 19.5 installs at most 100 files of a package: more are refused with "package file too long", r(640). The files that count are the lines f and
+# the plugin of the user's computer; the lines g of other computers, h and d do not. (Each measured with packages of 95 to 107 files, 2026-12-24.)
+MOST_FILES = 100
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
 SOURCE = (STATA / "plugin" / "commands.cpp").read_text(encoding="utf-8")
-CALLS = """    _bartmachine_load
+CALLS = """    _bartmachine_run load
     plugin call _bartmachine_plugin, begin {command}
     _bartmachine_run
     plugin call _bartmachine_plugin, finish
@@ -60,7 +62,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, the overview (help bartmachine) and that of the vignette
-    assert len(ADOS) == 47 and len(HELPERS) == 3 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 47 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
     assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
 
@@ -91,7 +93,10 @@ def test_the_package_file_lists_every_file():
         assert (STATA / name).is_file(), name
     installed = {p.name for pattern in ("*.ado", "*.sthlp", "*.do") for p in STATA.glob(pattern)}
     assert set(listed) == installed
-    assert sum(line[0] in "fFgGh" for line in lines) <= MOST_FILES
+    # those listed, the plugin of the user's computer, and bartmachine_licenses.sthlp, which scripts/place_stata_package.sh adds
+    count = len(listed) + 2
+    assert count <= MOST_FILES, (f"the package installs {count} files, and Stata's net install takes at most {MOST_FILES} (r(640)): let a new command share a help "
+                                 "file (SHARED_HELP)")
     # a plugin for every platform of Stata, under one name on the user's computer, without which nothing is installed
     plugins = dict(re.findall(r"^g (\S+) (\S+) bartmachine\.plugin$", "\n".join(lines), re.M))
     assert set(plugins) == {"WIN64", "WIN64A", "LINUX64", "LINUX64P", "MACARM64", "OSX.ARM64", "MACINTEL64", "OSX.X8664"}
@@ -107,7 +112,7 @@ def test_the_package_file_lists_every_file():
 
 def test_the_version_is_the_same_everywhere():
     # the engine's version (bartMachine/DESCRIPTION, which scripts/sync_version.py writes everywhere), as a beta
-    assert host.VERSION == VERSION and f'local wanted "{VERSION}"' in (STATA / "_bartmachine_load.ado").read_text(encoding="utf-8")
+    assert host.VERSION == VERSION and f'local wanted "{VERSION}"' in (STATA / "_bartmachine_run.ado").read_text(encoding="utf-8")
     for path in ADOS + HELPERS:
         assert path.read_text(encoding="utf-8").startswith(f"*! version {VERSION} "), path.name
     assert f"## {VERSION}" in (STATA / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -121,9 +126,8 @@ def test_ado_file(path):
     assert re.match(r"\*! version \d+\.\d+\.\d+\S*\s+\d{2}[a-z]{3}\d{4}\s+\S", lines[0])
     assert "BETA" in lines[1] and "StataNow 19.5 MP" in lines[1] and "not yet tried" in lines[1] and ISSUES in lines[2]
     programs = re.findall(r"^program define (\w+)", text, re.M)
-    if path.stem == "_bartmachine_plugin":  # it defines the plugin and nothing else
-        assert lines[-1] == 'program _bartmachine_plugin, plugin using("bartmachine.plugin")'
-        return
+    if path in HELPERS:  # defines the plugin
+        assert '\n    program _bartmachine_plugin, plugin using("bartmachine.plugin")\n' in text and "' plugin\n" in text
     assert programs and programs[0] == path.stem
     assert len(programs) == len(re.findall(r"^end\s*$", text, re.M))
     assert sum(line.strip() == "version 14" for line in lines) == len(programs)

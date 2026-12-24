@@ -15,7 +15,7 @@ program define extract_raw_node_data, rclass
     local bm_options `"`options'"'
     tempname bm_m_nodes
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin nodes
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

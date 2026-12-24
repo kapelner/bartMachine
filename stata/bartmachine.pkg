@@ -18,8 +18,6 @@ d Support: https://github.com/kapelner/bartMachine/issues
 d
 d Distribution-Date: 20261222
 d
-f _bartmachine_load.ado
-f _bartmachine_plugin.ado
 f _bartmachine_run.ado
 f bart_machine.ado
 f bart_machine_aft_survival.ado

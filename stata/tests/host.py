@@ -312,7 +312,7 @@ def _call(command, **macros):
     return out
 
 
-VERSION = re.match(r"\*! version (\S+)", (STATA / "_bartmachine_load.ado").read_text(encoding="utf-8")).group(1)
+VERSION = re.match(r"\*! version (\S+)", (STATA / "_bartmachine_run.ado").read_text(encoding="utf-8")).group(1)
 DESCRIPTION = json.loads(_call("describe")["description"])
 ENGINE_OPTIONS = {name: tuple(option) for name, option in DESCRIPTION["engine_options"].items()}  # Stata's name -> (the engine's, kind)
 COMMON_OPTIONS = DESCRIPTION["common_options"]

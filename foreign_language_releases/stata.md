@@ -151,6 +151,10 @@ g LINUX64 bartmachine_linux64.plugin bartmachine.plugin
 ([help ado update](https://www.stata.com/help.cgi?ado+update)). Change it at every release. The real `.pkg` lists every ado-file and help
 file, the two do-files and the plugins.
 
+`net install` takes at most 100 files (measured in StataNow 19.5; more fail with "package file too long", r(640)): the `f` lines, with the licenses' help
+file that `scripts/place_stata_package.sh` adds, and the plugin of the user's computer. The package has 99. A command needs an ado file of its own, and
+`help <command>` a help file of its own. That script and `stata/tests/test_static.py` fail above 100.
+
 The script's check that every listed file exists replaces the old by-hand loop; looking through `temp_install/stata/out/net/` (step 2) is
 the check that nothing is left out.
 

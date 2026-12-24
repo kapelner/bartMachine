@@ -1,14 +1,27 @@
-*! version 2.3.0-beta  22dec2026  bartMachine for Stata: runs a command of the plugin
+*! version 2.3.0-beta  22dec2026  bartMachine for Stata: loads the plugin and runs its commands
 *! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 * A plugin can neither create variables and matrices nor read value labels. So the plugin says what it needs, in local macros of this program, and
 * this program gives it: see plugin/host.hpp. An ado file calls it between "begin" and "finish", with its own local macros:
-*     _bartmachine_load
+*     _bartmachine_run load
 *     plugin call _bartmachine_plugin, begin <command>
 *     _bartmachine_run
 *     plugin call _bartmachine_plugin, finish
+* The helpers are one file, as net install takes at most 100 (tests/test_static.py).
+
+* bartmachine.plugin holds the engine; net install takes the one of this computer (bartmachine.pkg). Every ado file calls it, so it has to be defined
+* outside of programs: Stata keeps what an ado file or its programs define to that file. LoadPlugin runs this file as a do-file for that.
+if "`1'" == "plugin" {
+    program _bartmachine_plugin, plugin using("bartmachine.plugin")
+    exit
+}
+
 program define _bartmachine_run
     version 14
+    if "`0'" == "load" {
+        LoadPlugin
+        exit
+    }
     local variables
     local bm_passed
     while 1 {
@@ -86,5 +99,26 @@ program define _bartmachine_run
             local made `made' `v'
         }
         plugin call _bartmachine_plugin `bm_create', store
+    }
+end
+
+program define LoadPlugin
+    version 14
+    local wanted "2.3.0-beta"
+    capture plugin call _bartmachine_plugin, version "`wanted'"
+    if _rc == 199 {
+        * Not loaded, or unloaded by clear all: running this file with the argument plugin defines it. It keeps its models as long as Stata runs.
+        capture findfile _bartmachine_run.ado
+        capture run `"`r(fn)'"' plugin
+        capture plugin call _bartmachine_plugin, version "`wanted'"
+    }
+    if _rc == 498 {
+        plugin call _bartmachine_plugin, version "`wanted'"
+    }
+    if _rc {
+        display as error "the plugin of bartmachine for this computer (`c(os)', `c(machine_type)') is not installed or could not be loaded."
+        display as error "It exists for Windows and Linux (64-bit x86-64) and for macOS (Apple Silicon and Intel), Stata 14.1 or later."
+        display as error "Install the package again with net install; {help bartmachine##install:help bartmachine} says more."
+        exit 601
     }
 end

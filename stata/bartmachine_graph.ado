@@ -17,7 +17,7 @@ program define bartmachine_graph
     local bm_stata = c(stata_version)
     * First the plugin computes the figure from the model and the data in memory
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin graph
     _bartmachine_run
     plugin call _bartmachine_plugin, finish
@@ -30,7 +30,7 @@ program define bartmachine_graph
     preserve
     quietly drop _all
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin graph_data
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

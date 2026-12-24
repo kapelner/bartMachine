@@ -38,7 +38,7 @@ program define dummify_data, rclass
     local bm_touse `touse'
     local bm_options `"`options'"'
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin dummify
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

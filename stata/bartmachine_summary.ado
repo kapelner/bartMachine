@@ -9,7 +9,7 @@ program define bartmachine_summary, rclass
     local bm_clevel = c(level)
     tempname bm_m_k bm_m_confusion bm_m_tidy
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin summary_values
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

@@ -80,7 +80,7 @@ manifests() {
             echo 'rust/bartmachine/Cargo.toml|^bartmachine-sys = \{ version = "([^"]*)"|'"$VERSION" ;;
         erlang) echo 'erlang/src/bartmachine.app.src|^ *\{vsn, "([^"]*)"\},$|'"$VERSION" ;;
         stata)
-            echo 'stata/_bartmachine_load.ado|^    local wanted "([^"]*)"$|'"$VERSION-beta"
+            echo 'stata/_bartmachine_run.ado|^    local wanted "([^"]*)"$|'"$VERSION-beta"
             echo 'stata/bartmachine.pkg|^d bartmachine ([^:]*):|'"$VERSION-beta" ;;
         go | php | swift) ;;   # no version in a file
     esac

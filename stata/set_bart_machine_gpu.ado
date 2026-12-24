@@ -6,7 +6,7 @@ program define set_bart_machine_gpu, rclass
     syntax [anything(name=names id="auto, off, nvidia, amd, intel or apple")]
     local bm_names `names'
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin set_gpu
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

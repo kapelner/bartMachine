@@ -60,7 +60,7 @@ def engine_options():
     """Stata's name of every option of the engine -> (the engine's name, its kind), from the plugin"""
     import json
 
-    for command in ("_bartmachine_load", "plugin call _bartmachine_plugin, begin describe", "plugin call _bartmachine_plugin, run",
+    for command in ("_bartmachine_run load", "plugin call _bartmachine_plugin, begin describe", "plugin call _bartmachine_plugin, run",
                     "plugin call _bartmachine_plugin, finish"):
         sfi.SFIToolkit.stata(command)
     return json.loads(sfi.Macro.getLocal("bm_description"))["engine_options"]

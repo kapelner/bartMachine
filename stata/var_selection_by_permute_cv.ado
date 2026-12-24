@@ -14,7 +14,7 @@ program define var_selection_by_permute_cv, rclass
     local bm_options `"`options'"'
     tempname bm_m_select bm_m_errors
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin select_cv
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

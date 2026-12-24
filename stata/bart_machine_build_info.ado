@@ -8,7 +8,7 @@ program define bart_machine_build_info, rclass
     return scalar ok = 0
     display as text _newline "bartmachine setup check"
     display as text "  [ok]   Stata `c(stata_version)' (14.1 or later is needed) on `c(os)', `c(machine_type)'"
-    capture noisily _bartmachine_load
+    capture noisily _bartmachine_run load
     if _rc {
         display as error "  [fail] the plugin of bartmachine does not load"
         exit

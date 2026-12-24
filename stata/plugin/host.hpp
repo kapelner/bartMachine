@@ -3,7 +3,7 @@
 // A plugin can neither create a variable or a matrix, nor read value labels, nor run a command of Stata. So a command is a conversation between its ado
 // file, the helper _bartmachine_run.ado and this plugin (all state between the calls is in Session):
 //
-//   version <version> from _bartmachine_load.ado: fails if the plugin is of another version
+//   version <version> from the helper (load): fails if the plugin is of another version
 //   begin <command>   from the ado file: reads its local macros bm_... (Session::INPUTS)
 //   run               from the helper, again and again: runs the command. The first time it asks for a variable that it was not given, it stops
 //                     (NeedData) and names in bm_need all that it needs so far; the helper passes them, with the value labels as string variables, and runs it

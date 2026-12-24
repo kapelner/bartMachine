@@ -44,7 +44,7 @@ program define bart_machine_survival, eclass
     local bm_clevel = c(level)
     tempname bm_m_results
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin survival
     _bartmachine_run
     plugin call _bartmachine_plugin, finish
@@ -80,7 +80,7 @@ program define bart_machine_survival, eclass
     local bm_model `bm_name'
     local bm_probrule 0.5
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin summary
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

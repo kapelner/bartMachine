@@ -15,8 +15,8 @@ if(EXISTS ${BART_ENGINE}/c/bart_c.cpp)
 else()
   set(BART_C_DIR ${BART_ENGINE})
 endif()
-# the version of the package is in the first line of _bartmachine_load.ado, where scripts/sync_version.py writes it
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../_bartmachine_load.ado FIRST_LINE LIMIT_COUNT 1)
+# the version of the package is in the first line of _bartmachine_run.ado, where scripts/sync_version.py writes it
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../_bartmachine_run.ado FIRST_LINE LIMIT_COUNT 1)
 string(REGEX MATCH "version ([^ ]+)" _ "${FIRST_LINE}")
 set(PACKAGE_VERSION ${CMAKE_MATCH_1})
 get_target_property(BART_DEFINITIONS bart COMPILE_DEFINITIONS)

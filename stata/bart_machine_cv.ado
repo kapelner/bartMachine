@@ -53,7 +53,7 @@ program define bart_machine_cv, eclass
     local bm_options `"`options'"'
     tempname bm_m_inclusion bm_m_cv_stats bm_m_cv_trials
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin fit_cv
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

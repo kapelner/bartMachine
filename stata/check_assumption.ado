@@ -18,7 +18,7 @@ program define check_assumption, rclass
     local bm_stata = c(stata_version)
     tempname bm_m_tests
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin check
     _bartmachine_run
     plugin call _bartmachine_plugin, finish
@@ -38,7 +38,7 @@ program define check_assumption, rclass
     preserve
     quietly drop _all
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin graph_data
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

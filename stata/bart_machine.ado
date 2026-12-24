@@ -62,7 +62,7 @@ program define bart_machine, eclass
     local bm_options `"`options'"'
     tempname bm_m_inclusion
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin fit
     _bartmachine_run
     plugin call _bartmachine_plugin, finish
@@ -137,7 +137,7 @@ program define Display
     local bm_model `"`e(model_name)'"'
     local bm_probrule `prob_rule_class'
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin summary
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

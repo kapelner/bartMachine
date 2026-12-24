@@ -15,7 +15,7 @@ program define plot_y_vs_yhat
     local bm_clevel = c(level)
     local bm_stata = c(stata_version)
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin plot_y_vs_yhat
     _bartmachine_run
     plugin call _bartmachine_plugin, finish
@@ -28,7 +28,7 @@ program define plot_y_vs_yhat
     preserve
     quietly drop _all
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_load
+    _bartmachine_run load
     plugin call _bartmachine_plugin, begin graph_data
     _bartmachine_run
     plugin call _bartmachine_plugin, finish

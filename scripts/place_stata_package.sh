@@ -23,4 +23,7 @@ done
 awk '/^f / && !d { print "d License: MIT; that and those of the code of others in the plugin: help bartmachine_licenses\nd"; d = 1 }
      /^g / && !f { print "f bartmachine_licenses.sthlp"; f = 1 } { print }' "$stata/bartmachine.pkg" > "$out/bartmachine.pkg"
 grep -q '^f bartmachine_licenses.sthlp$' "$out/bartmachine.pkg"
+# Stata's net install takes at most 100 files, the lines f and the plugin of the computer; it refuses more with r(640) (stata/tests/test_static.py)
+files=$(($(grep -c '^[fF] ' "$out/bartmachine.pkg") + 1))
+[ "$files" -le 100 ] || { echo "the package installs $files files, and Stata's net install takes at most 100" >&2; exit 1; }
 echo "$out: $(ls "$out" | wc -l) files, $(ls "$out" | grep -c '\.plugin$') plugin(s)"
