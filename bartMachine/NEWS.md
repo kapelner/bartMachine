@@ -90,7 +90,9 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   `loss_function = "RPS"`, the ranked probability score, which is their default; `"Brier"`, `"Log"` and `"misclassification"` can be chosen.
   `investigate_var_importance()` and `var_selection_by_permute()` work as for binary classification, `cov_importance_test()` compares
   in-sample ranked probability scores, and `pd_plot()` shows the partial dependence of every level's probability and returns that of the latent mean.
-  Models that also have `linear_covariates` or `random_intercepts` still stop with a message.
+* Ordinal models: `bartMachineCV()` also searches (`search = "random"`, `"halving"`, `"bayesopt"`), `interaction_investigator()` and `var_selection_by_permute_cv()` (whose rules are compared by the
+  ranked probability score) work, and all functions that build many models, `cov_importance_test()` and `pd_plot()` take models with `linear_covariates` and `random_intercepts` too. The covariate test can
+  be of a linear covariate or of the groups, and `pd_plot()` can be of a linear covariate; importance and selection are among the predictors of the trees.
 
 ## Multiclass classification
 
@@ -193,8 +195,11 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * The packages for the other 13 languages offer what R's bartMachine offers: also Bayesian causal forests, linear parts, random intercepts, censored and ordinal responses, heteroskedastic
   noise, `bartMachineCV()` with its searches, variable selection by cross-validation, the checks of the assumptions about the noise, `tidy()`, `glance()` and R's messages.
   Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.
-  Not there yet: `print_tree_illustrations`, and tuning, tests, importance and partial dependence of ordinal models.
   `bindings/LANGUAGES.md` has the table, and what only R has, with the reason.
+* The packages for the other 13 languages have these functions for ordinal responses, with R's numbers: `k_fold_cv`, `bart_machine_cv` with its searches, `cov_importance_test`, `pd_plot`, `investigate_var_importance`,
+  `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`. The default loss is the ranked probability score.
+* The packages for the other 13 languages draw the trees of a model to PNG files too, as `bartMachine(print_tree_illustrations = TRUE)` does: one file per posterior sample, with R's file names,
+  nodes, rules and values. Off by default; a package in a browser (JavaScript) has no files and refuses it. The vignette has a section on it, "Drawing the Trees".
 * `bindings/LANGUAGES.md` says how to install bartMachine in each of its 14 languages, what each can do compared with R, and what each
   calls R's functions and arguments. `llms.txt` lists the 13 packages, every language's README has a section for coding agents, and the
   Agent Skill has tested recipes in all 14 languages.

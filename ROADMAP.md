@@ -95,25 +95,11 @@ What is left for Julia is in `foreign_language_releases/julia.md`, "To do for th
 
 ### The other languages: what R does that they don't yet
 
-Every function of R's has its counterpart, under R's name, in the 13 languages (FINISHED.md, 2.3.0). What is still missing is the `missing` cells of
-`bindings/parity.csv`; `scripts/check_parity.py` (in `scripts/dev/run checks`) fails when such a cell has no item in this file.
+Nothing: every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0).
+`scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-- [ ] **Ordinal models in the other languages: cross-validation, importance, partial dependence, the covariate test and variable selection**: `k_fold_cv()`,
-      `bartMachineCV()`, `cov_importance_test()`, `pd_plot()`, `investigate_var_importance()` and `var_selection_by_permute()` take (ordinal) models in R and
-      are missing in every language. First their loops move from `R/bart_package_ordinal.R` into the engine (as `multiclass_cross_validate()` and
-      `multiclass_permuted_losses()` are), then into the C and C++ interfaces with reference numbers made by R, then into the 13 packages. The ranked
-      probability score (`loss_function = "RPS"`) is the default loss and the statistic of the test; `pd_plot()` gives every level's probability and the
-      latent mean.
-- [ ] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)`, which draws every tree of the posterior to PNG files, is in every
-      language missing. `extract_raw_node_data` has the numbers.
-- [ ] **The parity check on GitHub**: `scripts/check_parity.py` in `.github/workflows/cpp-checks.yaml` beside the other checks, with a trigger on the
-      language folders and `bindings/` (`scripts/test_checks.py`, which that workflow runs, includes it, but the workflow does not run when only a
-      language changes).
-
-### Smaller items
-
-- [ ] **Ordinal models in R, what is left**: `var_selection_by_permute_cv()` and `interaction_investigator()`; searches other than the grid in `bartMachineCV()`;
-      and ordinal models with a linear part or random intercepts in the functions that tune and test them.
+- [ ] **The section "Drawing the Trees" in the languages' vignettes**: it is written (`changes/tree-illustrations-vignette.src.md`; its first lines say where it goes). Put it into
+      `bindings/vignette/vignette.src.md` and Julia's vignette, and renew `r_outputs.txt`, whose blocks are numbered by the lines of R's vignette, which has the section already.
 
 ### The MCP server without R or a clone of the repository
 
