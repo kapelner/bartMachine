@@ -2993,7 +2993,12 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 
 ### GPU backend (portable CUDA: NVIDIA, AMD, Intel and Apple)
 
-Done in December 2026 on the branch `gpu-backend`; the merge into v2.3.0, a run on an AMD GPU and prebuilt libraries are open in ROADMAP.md, 2.5.0.
+Done in December 2026 and released with 2.3.0, earlier than planned (merged into v2.3.0 on 2026-12-24, 721c94c). A run on an AMD GPU and prebuilt libraries
+are open in ROADMAP.md, 2.5.0.
+
+Tested before the merge, with v2.3.0 merged in: static checks, engine tests 36 of 36, address and thread sanitizers 29 of 29 each, R tests 4,345 passed and 1
+skipped, seeded fits identical to those of 090767e (`bit_identity_fits.R` and `bit_identity_fits_added.R`), `R CMD check --as-cran` without any GPU tool, and
+the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 too).
 
 - [x] **The choice of AdaptiveCpp.** One source in portable CUDA (PCUDA, AdaptiveCpp 26.10.0) is compiled at run time for the GPU that is found, by any of the
       four vendors. Run on an NVIDIA Quadro T2000 and an Intel UHD 630 with every kernel, and on an Apple GPU (a GitHub runner) with the first prediction kernel;

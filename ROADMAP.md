@@ -35,7 +35,7 @@ work).
 | 2.4.0 | A default prior that does not overfit in long chains | Yes, only defaults | Not estimated | Not assessed |
 | 2.4.0 | Quantile BART and nonparametric errors, on the weights and offsets per record of 2.3.0 | Yes | Not estimated | Not assessed |
 | 2.4.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
-| 2.5.0 | GPU backend: merge the branch `gpu-backend` (written and tested: FINISHED.md, 2.5.0), a run on an AMD GPU, prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
+| 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 | 2.5.0 | First releases of the packages for the 13 other languages (written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -195,10 +195,9 @@ steps before the first release on a registry are done (FINISHED.md, 2.5.0).
 
 ### GPU backend: what is left
 
-The GPU backend is written and tested on the branch `gpu-backend`: what it does, the design and the times are in FINISHED.md, 2.5.0. It is off by default,
+The GPU backend is in v2.3.0 (merged on 2026-12-24): what it does, the design and the times are in FINISHED.md, 2.5.0. It is off by default,
 serves all 14 languages, and models are still fitted on the CPU.
 
-- [ ] Merge `gpu-backend` into v2.3.0, once the engine, R, bit-identity and language tests of the joined code pass.
 - [ ] Run `test_gpu "[real]"` on an AMD GPU (`scripts/gpu/amd/`). The first kernels compile to AMD's machine code, but no AMD GPU was available to run them.
 - [ ] Run all kernels in single precision on a Mac. Only the first prediction kernel ran there (a GitHub runner; largest difference from the CPU 6.4e-07).
       AdaptiveCpp still calls its Metal backend experimental.
@@ -206,7 +205,8 @@ serves all 14 languages, and models are still fitted on the CPU.
       more. Causal effects and projection weights, which gain only 2x on the T2000, depend most on it.
 - [ ] Prebuilt GPU libraries for Linux, Windows and macOS. CRAN can build neither CUDA nor AdaptiveCpp, so the library is built separately
       (`gpu/build.sh`), which does not work on Windows yet.
-- [ ] The paragraph "GPUs of all major vendors" of the vignette says that there is no GPU support.
+- [ ] The paragraph "GPUs of all major vendors" of the vignette says that there is no GPU support. Before the CRAN release of 2.3.0, with the languages' vignettes.
+- [ ] Stata installs at most 108 files (found with StataNow 19.5), and the package has 108: the next command shares a help file, or the package is split.
 
 #### Training on the GPU: only as a sampler of its own
 

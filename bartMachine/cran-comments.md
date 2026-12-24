@@ -8,6 +8,9 @@ is replaced by a C++ engine, as announced in 1.4.5. The package no longer needs 
 * Two reverse dependencies are affected, bartMan and bartXViz (below).
   <!-- TODO before submission: send the drafts in metadata/maintainer_notes/ at least two weeks ahead, then add:
   "Their maintainers were told on DATE, with a fix." -->
+* Predictions can use a GPU through a separate library, which is not part of the package. It is loaded only if the user asks for it with
+  `set_bart_machine_gpu()` or the environment variable `BARTMACHINE_GPU`, and has installed it. The package downloads and builds nothing for it, and
+  without it everything runs on the CPU, as in all checks below.
 * After this version no package on CRAN uses bartMachineJARs (same maintainer), so it can be archived.
 
 Details are in NEWS.md.
