@@ -23,20 +23,22 @@ from .data import Table, ToolError, column_of, histories_of, is_missing, is_text
 DEFINITIONS: list[dict[str, Any]] = json.loads(files(__package__).joinpath("tools.json").read_text(encoding="utf-8"))
 
 R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")'
-#: What only the R server has: arguments, and tools for ordinal models
+#: The arguments that only the R server has
 R_ARGUMENTS = {"load_model": {"allow_rds": "reading RDS files"}}
 R_VALUES = {("save_model", "format", "rds"): "the format rds"}
-ORDINAL_IN_R = ("variable_importance", "variable_selection", "importance_test")
 
 #: What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
 NOT_FOR_BCF = ("sparse", "use_missing_data", "missing_indicators")
 #: The names by which R's server takes a text column for true
 TRUE_TEXTS = ("TRUE", "true", "1", "yes")
+#: The arguments that cross_validate takes for an ordinal model only
+ORDINAL_PARTS = ("ordinal_link", "linear_covariates", "random_intercepts")
 #: The arguments of fit_model that make the sampler do more than the trees
 ADDITIONS = ("censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts")
 BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed", "k", "alpha", "beta", "q", "nu", "sparse", "use_missing_data", "missing_indicators")
 #: Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
 LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
+ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 #: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
 QUANTITIES = ("sigsq", "k", "num_leaves")
@@ -60,6 +62,7 @@ class Fitted:
     settings: dict[str, Any] = field(default_factory=dict)
     fit_errors: dict[str, Any] = field(default_factory=dict)  # of the training data
     multiclass: dict[str, Any] = field(default_factory=dict)  # the options of a multiclass model besides the settings
+    ordinal: dict[str, Any] = field(default_factory=dict)  # the levels of an ordinal model and its options besides the settings
     conf_level: float = 0.95  # of the intervals of a Bayesian causal forest
     log: bool = False  # a model of log(y); y is the response as it was given
 
@@ -330,11 +333,8 @@ class Session:
 
     def _get_plain(self, a: Arguments, tool: str, kinds: tuple[str, ...]) -> Fitted:
         """A model that its data and settings give again, for the tools that fit more of them"""
-        fitted = self._get(a)
-        if fitted.kind == "ordinal" and tool in ORDINAL_IN_R:
-            raise ToolError(f"{tool} of an ordinal model is not available in this server; {R_SERVER}")
         fitted = self._get_with_data(a, tool, kinds)
-        if fitted.additions:
+        if fitted.additions and fitted.kind != "ordinal":
             raise ToolError(f"{tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise")
         return fitted
 
@@ -345,7 +345,9 @@ class Session:
 
     @staticmethod
     def _response(fitted: Fitted) -> dict[str, Any]:
-        """How the functions of the package shall take the response"""
+        """How the functions of the package shall take the response, and for an ordinal model its parts"""
+        if fitted.kind == "ordinal":
+            return fitted.ordinal
         return {"classification": True, "positive_class": fitted.labels[0]} if fitted.kind == "classification" else {"classification": False}
 
     def _summary(self, id: str, f: Fitted) -> dict[str, Any]:
@@ -511,22 +513,35 @@ class Session:
         return out
 
     def _fit_ordinal(self, X: Table, column: Any, parts: dict[str, Any], settings: dict[str, Any], a: Arguments) -> Fitted:
-        levels = a["ordered_levels"]
-        if a.get("tune"):
-            raise ToolError(f"tune of an ordinal model is not available in this server; {R_SERVER}")
         for name in ("censored_column", "upper_column", "heteroskedastic"):
             if a.get(name):
                 raise ToolError(f"{name}: only for a regression")
+        y, ordinal = self._ordered(column, a, parts)
+        if a.get("tune"):  # R's bartMachineCV: the setting with the smallest out-of-fold ranked probability score
+            folds = a.get("k_folds", 5)
+            self._check_folds(folds, len(y))
+            trees = {"num_trees_cvs": [settings.pop("num_trees")]} if "num_trees" in settings else {}
+            cv = bm.bart_machine_cv(X, y, k_folds=folds, **trees, **ordinal, **settings, **self.threads)
+            model = cv.model
+            settings["num_trees"] = int(cv.cv_stats["num_trees"][0])
+            if ordinal.get("ordinal_link") != "cloglog":  # which has no k
+                settings["k"] = float(cv.cv_stats["k"][0])
+        else:
+            model = bm.bart_machine_ordinal(X, y, **ordinal, **settings, **self.threads)
+        error = float(model.fit_results()["misclassification_error"].ravel()[0])
+        return Fitted(model, "ordinal", X=X, y=y, settings=settings, fit_errors={"misclassification_error": error}, ordinal=ordinal)
+
+    @staticmethod
+    def _ordered(column: Any, a: Arguments, parts: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+        """The response of an ordinal model as texts, and its levels, link and parts as the package takes them"""
+        levels = a["ordered_levels"]
         if len(levels) < 3 or len(set(levels)) < len(levels):
             raise ToolError("ordered_levels must be three or more different levels; a response of two is a classification without it")
         y = [text(v) for v in column]
         unlisted = [v for v in dict.fromkeys(y) if v not in levels]
         if unlisted:
             raise ToolError(f"ordered_levels: the response has values not listed: {', '.join(unlisted)}")
-        link = {"ordinal_link": a["ordinal_link"]} if "ordinal_link" in a else {}
-        model = bm.bart_machine_ordinal(X, y, levels, **link, **parts, **settings, **self.threads)
-        error = float(model.fit_results()["misclassification_error"].ravel()[0])
-        return Fitted(model, "ordinal", X=X, y=y, settings=settings, fit_errors={"misclassification_error": error})
+        return y, {"levels": levels, **({"ordinal_link": a["ordinal_link"]} if "ordinal_link" in a else {}), **parts}
 
     @staticmethod
     def _no_options_of_classes(multiclass: dict[str, Any], a: Arguments) -> None:
@@ -836,17 +851,18 @@ class Session:
             shares = f.model.investigate_var_importance()
             rows = table_rows(predictor=shares.features, inclusion_proportion=list(shares.mean.values()))
             return with_plot(a, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}, shares.figure, width_for(f))
-        f = self._get_plain(a, "variable_importance", ("regression", "classification", "multiclass"))
+        f = self._get_plain(a, "variable_importance", ("regression", "classification", "multiclass", "ordinal"))
         imp = bm.investigate_var_importance(f.X, f.modelled, num_replicates=a.get("num_replicates", 5), **self._response(f), **self._without_trees(f), **self.threads)
         rows = table_rows(predictor=imp.features, inclusion_proportion=list(imp.mean.values()), sd=list(imp.sd.values()))
         return with_plot(a, with_scale(f, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}), imp.figure, width_for(f))
 
     def variable_selection(self, a: Arguments) -> Any:
-        f = self._get_plain(a, "variable_selection", ("regression", "classification"))
+        f = self._get_plain(a, "variable_selection", ("regression", "classification", "ordinal"))
         permutations = a.get("num_permutations", 50)
-        options: Any = {**self._without_trees(f), **({"num_chains": 1} if f.kind == "regression" else {})}  # as in R
-        found = bm.var_selection_by_permute(f.X, f.modelled, num_permutations=permutations, num_replicates=a.get("num_replicates", 5), **self._response(f),
-                                            options=options, **self.threads)
+        # as in R; the package gives those of an ordinal response, also as in R, a chain per thread, whatever num_chains is
+        options: Any = {**self._without_trees(f), **({"num_chains": 1} if f.kind == "regression" else {}), **f.ordinal}
+        found = bm.var_selection_by_permute(f.X, f.modelled, num_permutations=permutations, num_replicates=a.get("num_replicates", 5),
+                                            **({} if f.kind == "ordinal" else self._response(f)), options=options, **self.threads)
         note = "local is the most inclusive rule, global_max the most conservative"
         if permutations < 19:
             note += "; with fewer than 19 permutations no rule keeps its level of 5%: use more"
@@ -854,7 +870,7 @@ class Session:
         return with_plot(a, with_scale(f, answer), found.figure, width_for(f), 800)
 
     def importance_test(self, a: Arguments) -> Any:
-        f = self._get_plain(a, "importance_test", ("regression", "classification", "multiclass"))
+        f = self._get_plain(a, "importance_test", ("regression", "classification", "multiclass", "ordinal"))
         tested = a.get("predictors") or None
         unknown = [name for name in tested or [] if name not in f.model.columns]
         if unknown:
@@ -865,11 +881,12 @@ class Session:
         y, response = (self._array(f.y), {"classification": True}) if of_classes else (f.modelled, self._response(f))
         t = bm.cov_importance_test(f.X, y, tested, num_permutations=a.get("num_permutations", 100), **response, **f.settings, **f.multiclass, **self.threads)
         shares = (0, 0.05, 0.5, 0.95, 1)
+        error = {"multiclass": "the multiclass Brier score", "ordinal": "the ranked probability score"}.get(
+            f.kind, "the pseudo-R^2 for regression and the misclassification error for classification")
         answer = {"pval": t.p_value, "observed_error_estimate": t.fit,
                   "permuted_error": dict(zip(("0%", "5%", "50%", "95%", "100%"), np.quantile(t.permuted_fits, shares).tolist())),
                   "tested": tested or "all predictors (omnibus)",
-                  "note": f"the error is {'the multiclass Brier score' if of_classes else 'the pseudo-R^2 for regression and the misclassification error for classification'}; "
-                          "a small pval means the predictors matter"}
+                  "note": f"the error is {error}; a small pval means the predictors matter"}
         return with_plot(a, with_scale(f, answer), t.figure)
 
     def error_assumptions(self, a: Arguments) -> Any:
@@ -976,12 +993,13 @@ class Session:
         return with_plot(a, with_scale(f, answer), lambda: bm.plots.plot_convergence_diagnostics(f.trees), 1000, 750)
 
     def partial_dependence(self, a: Arguments) -> Any:
-        f = self._get_plain(a, "partial_dependence", ("regression", "classification"))
+        f = self._get_plain(a, "partial_dependence", ("regression", "classification", "ordinal"))
         name, level = a["predictor"], conf_level_of(a)
         assert f.X is not None
         columns = f.model.columns
         numeric = [c for c, levels in columns.items() if levels is None]
-        indicators = {f"{c}_{v}": (c, v) for c, levels in columns.items() if levels is not None for v in levels}
+        group = f.ordinal.get("random_intercepts")  # not among the predictors of the trees
+        indicators = {f"{c}_{v}": (c, v) for c, levels in columns.items() if levels is not None and c != group for v in levels}
         if name in numeric:
             x = np.array(f.X[name], dtype=float)
         elif name in indicators:
@@ -992,10 +1010,18 @@ class Session:
         values = np.unique(np.quantile(x[~np.isnan(x)], PD_QUANTILES))
         if len(values) < 2:
             raise ToolError(f'"{name}" has the same value at all the quantiles: there is no dependence to show')
-        result = undrawn(lambda: f.trees.pd_plot(f.X, name, values, conf_level=level, plot=bool(a.get("plot")), **self.threads))
-        draws = result.averages
-        lower, upper = np.quantile(draws, ((1 - level) / 2, 1 - (1 - level) / 2), axis=1)
-        out = {"predictor": name, "partial_dependence": table_rows(value=values, average_prediction=draws.mean(axis=1), lower=lower, upper=upper)}
+        result = undrawn(lambda: (f.model if f.kind == "ordinal" else f.trees).pd_plot(f.X, name, values, conf_level=level, plot=bool(a.get("plot")), **self.threads))
+
+        def band(draws: Any) -> Rows:
+            """The averages of values x draws, with their intervals"""
+            lower, upper = np.quantile(draws, ((1 - level) / 2, 1 - (1 - level) / 2), axis=1)
+            return table_rows(value=values, average_prediction=draws.mean(axis=1), lower=lower, upper=upper)
+
+        if f.kind == "ordinal":
+            of_levels = [{"level": c, **row} for i, c in enumerate(f.ordinal["levels"]) for row in band(result.averages[:, :, i])]
+            answer = {"predictor": name, "partial_dependence": of_levels, "latent": band(result.latent), "note": ORDINAL_DEPENDENCE}
+            return with_plot(a, answer, lambda: result.figure)
+        out: dict[str, Any] = {"predictor": name, "partial_dependence": band(result.averages)}
         if f.kind == "classification":
             out["note"] = f'on the probit scale of the probability of "{f.labels[0]}"'
         if f.log:
@@ -1011,6 +1037,16 @@ class Session:
         folds = a.get("k_folds", 5)
         self._check_folds(folds, len(column))
         settings = {"num_trees": 50, **bart_settings(a)}
+        if "ordered_levels" in a:
+            wants_log(a, column, False)
+            y, ordinal = self._ordered(column, a, self._parts(a, table, X))
+            p = bm.k_fold_cv(X, y, k_folds=folds, **ordinal, **settings, **self.threads)
+            codes = [ordinal["levels"].index(v) for v in y]
+            return {"task": "ordinal", "confusion_matrix": confusion(ordinal["levels"], codes, p.predictions[:, :, 0].argmax(axis=1).tolist()),
+                    **{name: float(p.errors[name][0]) for name in ("misclassification_error", "ranked_probability_score", "brier_score", "log_loss")}}
+        only_ordinal = [name for name in ORDINAL_PARTS if name in a]
+        if only_ordinal:
+            raise ToolError(f"{', '.join(only_ordinal)}: cross_validate takes these for an ordinal model only: give ordered_levels, the levels of the response from lowest to highest")
         labelled = self._labelled(a, column)
         given = {"response_transform": "log"} if wants_log(a, column, not labelled) else {}
         if labelled:
