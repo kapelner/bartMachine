@@ -482,15 +482,16 @@ build_bart_machine_cv_multiclass = function(X, y, dots, num_trees_cvs, k_cvs, nu
 	common = c(list(num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin), build_dots)
 	#the preprocessing and the settings of the engine, as build_bart_machine_multiclass makes them
 	y_levels = levels(y)
-	template = do.call(build_bart_machine_without_gibbs_sampling,
-		c(list(X = X, y = factor(ifelse(y == y_levels[1], 1, 0), levels = c(1, 0)), verbose = FALSE), common))
 	method = if (is.null(mc$multiclass_method)) "probit_independent" else mc$multiclass_method
 	assert_choice(method, MULTICLASS_METHODS)
+	if (method == "logit"){
+		stop_log_linear_settings(common, "multiclass_method = \"logit\"")
+		common$sample_k = FALSE #the template is a binary model, whose default draws k
+	}
+	template = do.call(build_bart_machine_without_gibbs_sampling,
+		c(list(X = X, y = factor(ifelse(y == y_levels[1], 1, 0), levels = c(1, 0)), verbose = FALSE), common))
 	class_order = if (method == "sequential") multiclass_class_order(y_levels, mc$class_order) else NULL
 	reference_class = if (method == "probit") multiclass_reference_class(y_levels, mc$reference_class) else NULL
-	if (method == "logit"){
-		stop_log_linear_settings(c(build_dots, list(dispersed_starts = dispersed_starts)), "multiclass_method = \"logit\"")
-	}
 	if (is.null(k_cvs)){ #logit: about the prior standard deviations that Murray (2021) cross-validates over
 		k_cvs = if (method == "logit") c(1, 2, 3.5) else if (isTRUE(template$engine_settings$sample_k)) 2 else c(0.5, 1, 2) #with sample_k, k is only the start of the chains
 	}
