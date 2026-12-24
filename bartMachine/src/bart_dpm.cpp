@@ -13,9 +13,9 @@ namespace bart {
 
 namespace {
 
-const double EULER_GAMMA = 0.57721566490153286;
-const double LN_PI = 1.1447298858494002;
-const int CONCENTRATION_GRID = 100;
+const double DPM_EULER_GAMMA = 0.57721566490153286;
+const double DPM_LN_PI = 1.1447298858494002;
+const int DPM_GRID = 100;
 
 void require_errors(bool ok, const char* message) {
   if (!ok) {
@@ -198,15 +198,15 @@ ErrorMixture::ErrorMixture(const ErrorPrior& resolved_prior, int n)
   // The prior of alpha of the paper, which is that of Rossi's bayesm: the closed forms exp(digamma(I) - log(gamma + log n)) for the alpha with which I is about
   // the most likely number of clusters. digamma(I) = 1 + 1/2 + ... + 1 / (I - 1) - gamma for an integer
   require_errors(!std::isnan(prior_.most_clusters), "the errors' prior is incomplete");
-  const double divisor = EULER_GAMMA + portable_log(static_cast<double>(n));
-  const double least = portable_exp(-EULER_GAMMA) / divisor;
-  double digamma = -EULER_GAMMA;
+  const double divisor = DPM_EULER_GAMMA + portable_log(static_cast<double>(n));
+  const double least = portable_exp(-DPM_EULER_GAMMA) / divisor;
+  double digamma = -DPM_EULER_GAMMA;
   for (int i = 1; i < std::min(prior_.most_clusters, static_cast<double>(std::max(2, n))); i++) {
     digamma += 1.0 / i;
   }
   const double most = portable_exp(digamma) / divisor;
-  for (int g = 0; g < CONCENTRATION_GRID; g++) {  // the end of the grid has the prior probability 0
-    const double share = static_cast<double>(g) / CONCENTRATION_GRID;
+  for (int g = 0; g < DPM_GRID; g++) {  // the end of the grid has the prior probability 0
+    const double share = static_cast<double>(g) / DPM_GRID;
     const double alpha = least + share * (most - least);
     grid_.push_back(alpha);
     ln_grid_.push_back(portable_log(alpha));
@@ -219,11 +219,11 @@ void ErrorMixture::sample_concentration(Rng& rng) {
     return;
   }
   work_.resize(std::max(work_.size(), grid_.size()));
-  for (int g = 0; g < CONCENTRATION_GRID; g++) {
+  for (int g = 0; g < DPM_GRID; g++) {
     work_[g] = ln_grid_prior_[g] + num_clusters() * ln_grid_[g];
   }
-  const double total = exps_of_logs(work_, CONCENTRATION_GRID);
-  concentration_ = grid_[draw_in_proportion(rng, work_, CONCENTRATION_GRID, total)];
+  const double total = exps_of_logs(work_, DPM_GRID);
+  concentration_ = grid_[draw_in_proportion(rng, work_, DPM_GRID, total)];
 }
 
 // log(Gamma((nu_c + 1) / 2) / Gamma(nu_c / 2)) for a cluster of so many records
@@ -484,7 +484,7 @@ double beta_fraction(double a, double b, double x, double ln_factor) {
 }
 
 // -log B(nu / 2, 1 / 2)
-double ln_t_factor(double nu) { return log_gamma(nu / 2 + 0.5) - log_gamma(nu / 2) - 0.5 * LN_PI; }
+double ln_t_factor(double nu) { return log_gamma(nu / 2 + 0.5) - log_gamma(nu / 2) - 0.5 * DPM_LN_PI; }
 
 double t_cdf(double t, double nu, double ln_factor) {
   if (std::isinf(t)) {
@@ -635,8 +635,8 @@ ErrorDensity error_density(const ErrorDraws& errors, std::vector<double> grid, d
   const ErrorComponents all(errors, range);
   const int num = static_cast<int>(all.weight.size());
   // log of the constants of the densities: 1 / sqrt(2 pi) and that of the t distribution
-  const double ln_normal = -0.5 * (LN_PI + portable_log(2.0));
-  const double ln_t = log_gamma((all.nu + 1) / 2) - log_gamma(all.nu / 2) - 0.5 * (LN_PI + portable_log(all.nu)) - portable_log(all.new_scale);
+  const double ln_normal = -0.5 * (DPM_LN_PI + portable_log(2.0));
+  const double ln_t = log_gamma((all.nu + 1) / 2) - log_gamma(all.nu / 2) - 0.5 * (DPM_LN_PI + portable_log(all.nu)) - portable_log(all.new_scale);
   const double normal_constant = portable_exp(ln_normal);
   out.draws.assign(static_cast<std::size_t>(points) * samples, 0.0);
   out.mean.assign(points, 0.0);
