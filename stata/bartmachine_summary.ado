@@ -3,7 +3,11 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_summary, rclass
     version 14
-    syntax [, *]
+    syntax [varlist(max=1 numeric default=none)] [if] [in] [, *]
+    * With a response, the observations are test data, for the held-out errors
+    marksample touse, novarlist
+    local bm_depvar `varlist'
+    local bm_touse `touse'
     local bm_model `"`e(model_name)'"'
     local bm_options `"`options'"'
     local bm_clevel = c(level)
@@ -37,6 +41,11 @@ program define bartmachine_summary, rclass
     return scalar normality_p_val = `bm_normality_p_val'
     return scalar zero_mean_p_val = `bm_zero_mean_p_val'
     return scalar misclassification_error = `bm_misclassification_error'
+    return scalar held_out_n = `bm_held_out_n'
+    return scalar held_out_rmse = `bm_held_out_rmse'
+    return scalar held_out_coverage = `bm_held_out_coverage'
+    return scalar held_out_misclassification_error = `bm_held_out_error'
+    return scalar held_out_brier_score = `bm_held_out_brier'
     return local pred_type "`bm_pred_type'"
     if "`bm_has_k'" == "1" {
         return matrix k = `bm_m_k'

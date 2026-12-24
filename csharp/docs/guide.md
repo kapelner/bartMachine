@@ -149,12 +149,14 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     50 of 50 rows with R-hat > 1.01: 123 (1.457), 46 (1.429), 38 (1.382), 107 (1.358), 103 (1.351), 78 (1.344), 176 (1.330), 50 (1.311), 90 (1.299), 17 (1.292), ...
     Geweke max|z|: median 4.66, max 9.35;  46 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 48 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 ```
 
-These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
-settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (`NumBurnIn`) and keeping only every tenth draw (`Thin`) help
-somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
+Such numbers are common for BART, whose chains mix slowly: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
+settled, and the four chains disagree. That is no reason by itself for a longer burn-in (`NumBurnIn`), which can predict better or worse: compare settings by their error
+on held-out data, which `Summary(test: ...)` and `KFoldCv` give. Here a longer burn-in and keeping only every tenth draw (`Thin`) bring R-hat down
+somewhat, though it is still above 1.05, and the predictions change by about as much as the noise:
 
 ```csharp
 using (BartModel settled = Bart.BartMachine(x, yTrain, options with { NumBurnIn = 2000, Thin = 10 }))

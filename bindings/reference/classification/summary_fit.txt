@@ -5,7 +5,7 @@ k sampled: posterior mean 1.19, 95% interval 0.36 to 2.20
 training data size: n = 60 and p = 9 
 built in 0 secs on 1 core, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
-split R-hat for num leaves: 1.245 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for f(x), largest of 50 training rows: 2.383 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
 confusion matrix:
 
@@ -13,4 +13,6 @@ confusion matrix:
 actual 1            40           0            0
 actual 0             0          20            0
 use errors           0           0            0
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 

@@ -250,7 +250,8 @@ assert(isa(d, 'bartmachine.ConvergenceDiagnostics'));
 for field = fieldnames(d.Results)'
     assert(isequaln(double(d.Results.(field{1})(:)), want.([name '_' field{1}])), 'the diagnostic %s of %s is not R''s', field{1}, name);
 end
-assert(isequal(d.Results.log_response, double(strncmp(name, 'of_log', 6))) && numel(fieldnames(d.Results)) == 23);
+assert(isequal(d.Results.log_response, double(strncmp(name, 'of_log', 6))) && ...
+    numel(fieldnames(d.Results)) == 23 + isfield(want, [name '_censored']) + isfield(want, [name '_k_fold_cv'])); % these two only where they say something
 printed = strrep(fileread(fullfile(referenceFolder('extended'), 'convergence_messages.txt')), sprintf('\r'), '');
 assert(~isempty(strfind([printed '== '], [sprintf('== %s\n', name) text(d, 'MaxRowsShown', shown) '== '])), 'the text of %s is not R''s', name);
 end

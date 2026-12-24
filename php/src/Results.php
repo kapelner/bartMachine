@@ -75,6 +75,14 @@ final class Results implements \ArrayAccess, \Countable, \IteratorAggregate
         return $copy;
     }
 
+    /** @internal these arrays and then the others */
+    public function with(?self $others): self
+    {
+        $copy = clone $this;
+        $copy->arrays = [...$this->arrays, ...($others === null ? [] : $others->arrays)];
+        return $copy;
+    }
+
     /**
      * @return list<int>
      * @internal the numbers of an array of whole numbers

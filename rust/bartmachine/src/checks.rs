@@ -364,7 +364,7 @@ pub struct SummaryValues {
     pub version: String,
     /// `regression`, `classification`, `ordinal` or `multiclass`
     pub pred_type: &'static str,
-    /// What `rhat` is of: `sigsq` or `num leaves`; `None` for ordinal and multiclass models, which have none
+    /// What `rhat` is of: `f(x)`, the largest split R-hat at 50 training rows (NaN for a loaded model); `None` for ordinal and multiclass models, which have none
     pub rhat_of: Option<&'static str>,
     /// The classes of a multiclass model; else empty
     pub classes: Vec<String>,
@@ -380,8 +380,7 @@ pub struct SummaryValues {
 impl SummaryValues {
     fn new(pred_type: &'static str, values: Results) -> Self {
         let rhat_of = match pred_type {
-            "regression" => Some("sigsq"),
-            "classification" => Some("num leaves"),
+            "regression" | "classification" => Some("f(x)"),
             _ => None,
         };
         SummaryValues { version: engine_version(), pred_type, rhat_of, classes: Vec::new(), multiclass_method: None, values }
@@ -418,7 +417,7 @@ pub struct Glance {
     pub num_trees: usize,
     pub num_samples: usize,
     pub num_chains: usize,
-    /// The split R-hat of sigma^2 or, for classification, of the number of leaves
+    /// The largest split R-hat of f(x) at 50 training rows; `None` for a loaded model
     pub rhat: Option<f64>,
     /// Regression: the square root of the posterior mean of sigma^2
     pub sigma: Option<f64>,

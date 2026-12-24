@@ -258,9 +258,9 @@ final class StudiesTests: XCTestCase {
             refused("loaded") { _ = try loaded.splitProbabilities() }
             refused("loaded") { _ = try loaded.splitConcentrations() }
             XCTAssertEqual(try loaded.getVarCountsOverChain(type: .trees), counts)
-            var plain = r.options
-            plain.sparse = false
-            let uniform = try Bart.bartMachine(r.data, r.response, options: plain, run: two)
+            var withoutSparse = r.options
+            withoutSparse.sparse = false
+            let uniform = try Bart.bartMachine(r.data, r.response, options: withoutSparse, run: two)
             refused("sparse") { _ = try uniform.splitProbabilities() }
             XCTAssertEqual(expected.left, [])
         }

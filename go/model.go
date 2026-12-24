@@ -737,7 +737,8 @@ func (m *Model) InteractionCounts() (*Matrix[int32], error) {
 
 // A Convergence says how well the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves.
 type Convergence struct {
-	// RHat is the split R-hat, which is near 1 when the chains agree. More than about 1.05 asks for a longer burn-in.
+	// RHat is the split R-hat, which is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can
+	// predict better or worse; Summary has that of f(x).
 	RHat float64
 	// ESSBulk and ESSTail are the numbers of independent draws that would tell as much about the center and the tails of the distribution.
 	ESSBulk, ESSTail float64
@@ -798,18 +799,18 @@ func PredictBartMachineArr(ctx context.Context, models []*Model, x *Table) ([]fl
 
 // Summary returns R's summary() (and print()) of the model: the text of R's summary.bartMachine, line for line. A classification model names its
 // classes in the confusion matrix (those of Classes, else "1" and "0") and uses the cut-off 0.5; see SummaryWith. A loaded model, as in R, has no
-// in-sample statistics. String gives a line instead.
-func (m *Model) Summary() (string, error) {
+// in-sample statistics. String gives a line instead. With test data, one HeldOutData, it also has the held-out errors, as R's summary(new_data = , new_y = ).
+func (m *Model) Summary(test ...HeldOutData) (string, error) {
 	var classes []string
 	if other, target, known := m.Classes(); known {
 		classes = []string{other, target}
 	}
-	return m.SummaryWith(classes, 0.5)
+	return m.SummaryWith(classes, 0.5, test...)
 }
 
 // SummaryWith is Summary with the names of the two classes, nil or in the order of Classes (other, then target, whose probability is predicted:
 // R's level coded 1), and the cut-off probRuleClass of the confusion matrix (R's prob_rule_class).
-func (m *Model) SummaryWith(classes []string, probRuleClass float64) (string, error) {
+func (m *Model) SummaryWith(classes []string, probRuleClass float64, test ...HeldOutData) (string, error) {
 	if classes != nil && len(classes) != 2 {
 		return "", invalid("a classification model has two classes, not %d", len(classes))
 	}
@@ -834,7 +835,11 @@ func (m *Model) SummaryWith(classes []string, probRuleClass float64) (string, er
 		}
 		return nil
 	})
-	return string(out), err
+	if err != nil {
+		return "", err
+	}
+	_, text, err := m.heldOut(test, classes, probRuleClass, string(out))
+	return text, err
 }
 
 // NumRows returns the number of rows of the training data, or 0 for a loaded model, whose file does not keep it.

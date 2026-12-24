@@ -226,7 +226,7 @@ func TestSummaryGlanceAndTidyAreRs(t *testing.T) {
 		}
 		v := must(model.SummaryValues(0.5))(t)
 		r.summary("summary", v)
-		if v.PredType != kind || (v.RhatOf == "sigsq") != (kind == "regression") || !(v.Values.Values("time_to_build")[0] >= 0) {
+		if v.PredType != kind || v.RhatOf != "f(x)" || !(v.Values.Values("time_to_build")[0] >= 0) {
 			t.Error(v)
 		}
 		// the errors of predictions of the training data are R's in-sample ones, but for the last bits: the summary's are of the sampler's own sums of the trees
@@ -266,6 +266,20 @@ func TestSummaryGlanceAndTidyAreRs(t *testing.T) {
 			r.same(name+".inclusion_proportion", shares...)
 			r.same(name+".count", counts...)
 		}
+		held := HeldOutData{NewData: referenceTable(t, kind), NewY: reversed(y.y)}
+		if kind == "classification" {
+			held = HeldOutData{NewData: held.NewData, NewLabels: reversed(y.labels)}
+		}
+		text := r.heldOut("errors", must(model.SummaryValues(0.5, held))(t), must(model.Summary())(t), must(model.Summary(held))(t))
+		lines := func(text string) []string {
+			return slices.DeleteFunc(strings.Split(text, "\n"), func(line string) bool { return strings.HasPrefix(line, "built in") })
+		}
+		if want := string(referenceFile(t, kind, "summary_held_out.txt")); !slices.Equal(lines(text), lines(want)) {
+			t.Error(text, want)
+		}
+		if _, err := model.Summary(HeldOutData{NewData: held.NewData}); err == nil {
+			t.Error("test data without responses")
+		}
 		if kind == "classification" {
 			_, err := model.CheckAssumptionErrorNormality(nil)
 			wantError(t, err, "regression")
@@ -274,6 +288,74 @@ func TestSummaryGlanceAndTidyAreRs(t *testing.T) {
 			r.nothingIsLeft()
 		}
 	}
+}
+
+func reversed[T any](x []T) []T {
+	out := slices.Clone(x)
+	slices.Reverse(out)
+	return out
+}
+
+// heldOut compares the errors of data given as test data, in the list and in the text.
+func (r *studyReference) heldOut(name string, v *SummaryValues, without, with string) string {
+	r.t.Helper()
+	for _, what := range r.of(name) {
+		r.same(name+"."+what, v.Values.Values(what)...)
+	}
+	if len(r.of(name)) != 3 || !strings.Contains(with, "held-out statistics (n = ") || strings.Contains(with, "held-out error:") || !strings.Contains(without, "held-out error:") {
+		r.t.Error(name, without, with)
+	}
+	return with
+}
+
+func TestHeldOutErrorsOfTheExtendedModelsAreRs(t *testing.T) {
+	r, d := checksReference(t, "extended"), readWrapperData(t)
+	x, y, time := d.table(t, 0, d.n()), floats(t, d.columns["y"]), floats(t, d.columns["time"])
+	levels := make([]string, len(y))
+	censored := make([]bool, len(y))
+	for i, v := range y {
+		levels[i] = map[bool]string{true: "low", false: map[bool]string{true: "mid", false: "high"}[v <= 1.6]}[v <= 0.8]
+		censored[i] = d.columns["event"][i] == "0"
+	}
+	fit := func(response Response, change func(o *Options, e *ExtendedOptions)) *ExtendedModel {
+		o, e := smallExtended(2), DefaultExtendedOptions()
+		change(o, e)
+		return must(BartMachineExtended(background, x, response, o, e))(t)
+	}
+	linear := func(e *ExtendedOptions) { e.LinearCovariates = []string{"x2"} }
+	ordinalOptions := DefaultExtendedOptions()
+	linear(ordinalOptions)
+	for name, c := range map[string]struct {
+		model *ExtendedModel
+		test  HeldOutData
+	}{
+		"mixed": {fit(Values(y), func(_ *Options, e *ExtendedOptions) { linear(e); e.RandomIntercepts = "g" }), HeldOutData{NewY: reversed(y)}},
+		"mixed_class": {fit(Classes(d.columns["event"]), func(_ *Options, e *ExtendedOptions) { e.RandomIntercepts = "g" }),
+			HeldOutData{NewLabels: reversed(d.columns["event"])}},
+		"ordinal": {must(BartMachineOrdinal(background, x, levels, []string{"low", "mid", "high"}, smallExtended(2), ordinalOptions))(t),
+			HeldOutData{NewLabels: reversed(levels)}},
+		"heteroskedastic": {fit(Values(y), func(_ *Options, e *ExtendedOptions) { e.Heteroskedastic, e.NumVarianceTrees = true, 5 }), HeldOutData{NewY: reversed(y)}},
+		"of_log":          {fit(Values(time), func(o *Options, _ *ExtendedOptions) { o.ResponseTransform = LogTransform }), HeldOutData{NewY: reversed(time)}},
+	} {
+		c.test.NewData = x
+		text := r.heldOut("errors_"+name, must(c.model.SummaryValues(c.test))(t), must(c.model.Summary())(t), must(c.model.Summary(c.test))(t))
+		if strings.Contains(text, "on the scale of y") != (name == "of_log") {
+			t.Error(text)
+		}
+		c.model.Close()
+	}
+	r.nothingIsLeftOf("errors_")
+	time = slices.Clone(time)
+	for i := range time {
+		time[i] = math.Log(time[i])
+	}
+	model := fit(Values(time), func(_ *Options, e *ExtendedOptions) { e.Censored = censored })
+	defer model.Close()
+	if text := must(model.Summary())(t); strings.Contains(text, "held-out error:") {
+		t.Error(text)
+	}
+	_, err := model.Summary(HeldOutData{NewData: x, NewY: y})
+	wantError(t, err, "censored")
 }
 
 func TestTidyAndAugmentOfACausalModelAreRs(t *testing.T) {
@@ -322,8 +404,12 @@ func TestMulticlassSummariesAreRs(t *testing.T) {
 	r := checksReference(t, "multiclass")
 	for _, method := range []string{"sequential", "probit_independent", "probit"} {
 		opts, options := multiclassOptions(t, 2, method)
-		v := must(must(BartMachineMulticlass(background, multiclassTable(t, d, len(d["y"])), d["y"], opts, options))(t).SummaryValues())(t)
+		x := multiclassTable(t, d, len(d["y"]))
+		model := must(BartMachineMulticlass(background, x, d["y"], opts, options))(t)
+		v := must(model.SummaryValues())(t)
 		r.summary("summary_"+method, v)
+		test := HeldOutData{NewData: x, NewLabels: reversed(d["y"])}
+		r.heldOut("errors_"+method, must(model.SummaryValues(test))(t), must(model.Summary())(t), must(model.Summary(test))(t))
 		if v.PredType != "multiclass" || v.MulticlassMethod != method || !slices.Equal(v.Classes, []string{"hi", "lo", "mid"}) {
 			t.Error(v)
 		}

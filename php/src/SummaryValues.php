@@ -10,12 +10,12 @@ final class SummaryValues
     /**
      * @param string $version the version of the engine
      * @param string $predType regression, classification, ordinal or multiclass
-     * @param ?string $rhatOf what rhat is of: sigsq or num leaves; null for ordinal and multiclass models, which have none
+     * @param ?string $rhatOf what rhat is of: f(x), the largest split R-hat at 50 training rows (NAN for a loaded model); null for ordinal and multiclass models, which have none
      * @param list<string> $classes multiclass: the classes; else empty
      * @param ?string $multiclassMethod multiclass: the method by R's name; else null
      * @param Results $values the numbers by R's names: n, p, num_trees, num_burn_in, num_samples, num_chains, thin, time_to_build (seconds),
      *     use_missing_data, rhat, k (if it was sampled: mean and 95% interval); regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq,
-     *     normality_p_val, zero_mean_p_val; classification: confusion_matrix, misclassification_error. NAN is R's NA. What the model does not know, as a
+     *     normality_p_val, zero_mean_p_val; classification: confusion_matrix, misclassification_error; with newData and newY the held-out errors. NAN is R's NA. What the model does not know, as a
      *     loaded one its fit to the training data, is not there.
      */
     public function __construct(
@@ -31,7 +31,7 @@ final class SummaryValues
     /** @internal */
     public static function of(string $predType, Results $values): self
     {
-        return new self(Bart::engineVersion(), $predType, ['regression' => 'sigsq', 'classification' => 'num leaves'][$predType] ?? null, [], null, $values);
+        return new self(Bart::engineVersion(), $predType, in_array($predType, ['regression', 'classification'], true) ? 'f(x)' : null, [], null, $values);
     }
 
     /** @internal R's glance() is made of these */

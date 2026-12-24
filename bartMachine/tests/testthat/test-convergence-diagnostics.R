@@ -195,7 +195,7 @@ test_that("short burn-in with dispersed starts is flagged", {
   expect_true(any(grepl("<-- R-hat > 1.01", out)))
   #summary and print show the one-line verdict
   s_out <- capture.output(summary(m))
-  expect_true(any(grepl("split R-hat for sigsq: [0-9.]+ \\(4 chains\\)  > 1.01: the chains disagree", s_out)))
+  expect_true(any(grepl("split R-hat for f\\(x\\), largest of 50 training rows: [0-9.]+ \\(4 chains\\)  > 1.01, common for BART", s_out)))
 })
 
 test_that("convergence diagnostics work for classification", {
@@ -211,7 +211,7 @@ test_that("convergence diagnostics work for classification", {
   expect_true(all(is.finite(d$diagnostics$geweke_z_max)))
   expect_equal(dim(d$geweke_z), c(2L + 5L, 2L))
   expect_true(any(grepl("latent \\(probit\\) scale", capture.output(print(d)))))
-  expect_true(any(grepl("split R-hat for num leaves", capture.output(summary(m)))))
+  expect_true(any(grepl("split R-hat for f\\(x\\), largest of 40 training rows", capture.output(summary(m)))))
 })
 
 test_that("convergence diagnostics work with one chain", {
@@ -236,7 +236,7 @@ test_that("too few draws per chain give NA without failing", {
   expect_false(any(d$diagnostics$geweke_flag))
   expect_true(is.na(d$converged))
   expect_true(any(grepl("not available", out)))
-  expect_true(any(grepl("split R-hat for sigsq: NA", capture.output(summary(m)))))
+  expect_true(any(grepl("split R-hat for f\\(x\\): NA \\(too few draws per chain\\)", capture.output(summary(m)))))
 })
 
 

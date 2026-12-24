@@ -384,32 +384,53 @@ final class Model
 
     /**
      * The text R's summary() and print() show for the model, line for line: the settings, the size of the training data, how long the build took,
-     * sigma^2 or the convergence of the chains and, for a model built in this script, how well it fits its training data (for classification the confusion
+     * sigma^2, the largest split R-hat of f(x) at 50 training rows and, for a model built in this script, how well it fits its training data (for classification the confusion
      * matrix). A model that was loaded does not keep its training data, so its text says so, as in R. (string) $model stays one line.
      *
      * @param ?array{string, string} $classLabels the names of the classes, the other one first, as for Bart::bartMachineLoad(); null: those the model knows, else
      *     "0" and "1". Ignored for regression.
      * @param float $probRuleClass the probability above which the confusion matrix predicts the positive class (R's prob_rule_class)
+     * @param ?DataTable $newData rows that the model was not fitted to (this is not checked), for the held-out errors as R's summary(new_data = , new_y = ): the RMSE
+     *     and the coverage of the 95% prediction intervals or, for classification, the share misclassified and the Brier score; null: none
+     * @param ?list<int|float|string|bool> $newY their responses
+     * @param int $numThreads the threads of the predictions of these rows
      * @return string the text, ending in a newline
      */
-    public function summary(?array $classLabels = null, float $probRuleClass = 0.5): string
+    public function summary(?array $classLabels = null, float $probRuleClass = 0.5, ?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): string
     {
         $names = $this->isClassification ? ($classLabels ?? $this->classLabels) : null;
         $one = $names === null ? null : (string) $names[1];
         $zero = $names === null ? null : (string) $names[0];
         $model = $this->handle();
-        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRuleClass, $buffer, $size));
+        $text = Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRuleClass, $buffer, $size));
+        return $this->heldOut($newData, $newY, $text, $names, $probRuleClass, $numThreads)?->text ?? $text;
+    }
+
+    /** @param ?array{string, string} $names */
+    private function heldOut(?DataTable $newData, ?array $newY, string $text, ?array $names, float $probRuleClass, int $numThreads): ?HeldOut
+    {
+        if ($this->isClassification && $names === null && $newData !== null) {
+            throw new \LogicException(self::NO_LABELS);
+        }
+        $classes = $this->isClassification && $names !== null ? array_map(strval(...), array_values($names)) : null;
+        return HeldOut::of($newData, $newY, $text, $classes, false, fn (CData $table, CData $y, CData $out): int =>
+            $this->ffi->bart_held_out_errors($this->handle(), $table, $y, $probRuleClass, Native::threads($numThreads), $out));
     }
 
     /**
      * The list that R's summary() returns, unrounded: the numbers behind summary().
      *
      * @param float $probRuleClass as for summary()
+     * @param ?DataTable $newData as for summary(): the list then has held_out_n and held_out_rmse, held_out_coverage or held_out_misclassification_error,
+     *     held_out_brier_score
+     * @param ?list<int|float|string|bool> $newY as for summary()
      */
-    public function summaryValues(float $probRuleClass = 0.5): SummaryValues
+    public function summaryValues(float $probRuleClass = 0.5, ?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): SummaryValues
     {
-        return SummaryValues::of($this->isClassification ? 'classification' : 'regression',
-            $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_summary_values($model, $probRuleClass, $out)));
+        $values = $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_summary_values($model, $probRuleClass, $out));
+        $errors = $newData === null && $newY === null ? null
+            : $this->heldOut($newData, $newY, $this->summary(null, $probRuleClass), $this->classLabels, $probRuleClass, $numThreads)->errors;
+        return SummaryValues::of($this->isClassification ? 'classification' : 'regression', $values->with($errors));
     }
 
     /** R's generics::glance(): the size, fit and convergence of the model in one row. */

@@ -82,7 +82,7 @@ built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. sam
 
 sigsq est for y beforehand: 6.124 
 avg sigsq estimate after burn-in: 0.99771 
-split R-hat for sigsq: 1.646 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.707 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 91.47 
@@ -91,6 +91,8 @@ in-sample statistics:
  Pseudo-Rsq = 0.9878
 p-val for shapiro-wilk test of normality of residuals: 0.12688 
 p-val for zero-mean noise: 0.99455 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 ```
 
@@ -220,7 +222,8 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     20 of 20 rows with R-hat > 1.01: 1 (1.707), 116 (1.703), 85 (1.464), 22 (1.428), 95 (1.418), 158 (1.319), 200 (1.245), 137 (1.242), 11 (1.222), 127 (1.188), ...
     Geweke max|z|: median 3.91, max 8.58;  18 of 20 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 20 of 22 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 ```
 
 ### Plots

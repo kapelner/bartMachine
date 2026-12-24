@@ -761,7 +761,7 @@ public final class BartModel implements SavedModel {
 
     /**
      * The text R's {@code summary()} and {@code print()} show for the model, line for line: the settings, the size of the training data, how long
-     * the build took, sigma^2 or the convergence of the chains and, for a model of {@link Bart#bartMachineClasses}, how well it fits its training data (for
+     * the build took, sigma^2, the largest split R-hat of f(x) at 50 training rows and, for a model of {@link Bart#bartMachineClasses}, how well it fits its training data (for
      * classification the confusion matrix at probability 0.5). A model that was loaded does not keep its training data, so its text says so, as in R.
      * {@link #toString()} stays one line.
      *
@@ -792,6 +792,42 @@ public final class BartModel implements SavedModel {
                 return new String(buffer.asSlice(0, size.get(JAVA_LONG, 0) - 1).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
             }
         });
+    }
+
+    /**
+     * The text of {@link #summary()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the text, ending in a newline
+     */
+    public String summary(HeldOutData test) {
+        return summary(labels, 0.5, test, RunOptions.defaults());
+    }
+
+    /**
+     * The text of {@link #summary(ClassLabels, double)} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param labels the names of the classes, or null: those the model knows; ignored for regression
+     * @param probRuleClass the positive class is predicted where its probability is above this, such as 0.5
+     * @param test rows that the model was not fitted to, and their responses
+     * @param run the number of threads
+     * @return the text, ending in a newline
+     */
+    public String summary(ClassLabels labels, double probRuleClass, HeldOutData test, RunOptions run) {
+        ClassLabels names = labels != null ? labels : this.labels;
+        return use(model -> test.in(summary(names, probRuleClass), classesFromNegative(names), false, (table, y, out) ->
+                (int) Native.HELD_OUT_ERRORS.invokeExact(model, table, y, probRuleClass, run.numThreads(), out)));
+    }
+
+    /** The classes with codes 0 and 1; null for a regression. */
+    private List<String> classesFromNegative(ClassLabels names) {
+        if (!classification) {
+            return null;
+        }
+        if (names == null) {
+            requireLabels();
+        }
+        return List.of(names.negative(), names.positive());
     }
 
     /**
@@ -1084,6 +1120,29 @@ public final class BartModel implements SavedModel {
     public SummaryValues summaryValues(double probRuleClass) {
         return SummaryValues.of(classification ? "classification" : "regression",
                 results((model, out) -> (int) Native.SUMMARY_VALUES.invokeExact(model, probRuleClass, out)));
+    }
+
+    /**
+     * The list of {@link #summaryValues()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the numbers behind {@link #summary(HeldOutData)}
+     */
+    public SummaryValues summaryValues(HeldOutData test) {
+        return summaryValues(0.5, test, RunOptions.defaults());
+    }
+
+    /**
+     * The list of {@link #summaryValues(double)} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param probRuleClass classification: the probability above which the positive class is predicted
+     * @param test rows that the model was not fitted to, and their responses
+     * @param run the number of threads
+     * @return the numbers behind {@link #summary(ClassLabels, double, HeldOutData, RunOptions)}
+     */
+    public SummaryValues summaryValues(double probRuleClass, HeldOutData test, RunOptions run) {
+        return summaryValues(probRuleClass).with(use(model -> test.values(classesFromNegative(labels), false, (table, y, out) ->
+                (int) Native.HELD_OUT_ERRORS.invokeExact(model, table, y, probRuleClass, run.numThreads(), out))));
     }
 
     /**

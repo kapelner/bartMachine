@@ -245,8 +245,8 @@ public class StudiesTests
         Refused("loaded", () => loaded.SplitProbabilities());
         Refused("loaded", () => loaded.SplitConcentrations());
         Assert.Equal(model.GetVarCountsOverChain(CountType.Trees), loaded.GetVarCountsOverChain(CountType.Trees));
-        using BartModel plain = Bart.BartMachine(r.Data, r.Response, r.Options with { Sparse = false }, Threads);
-        Refused("sparse", () => plain.SplitProbabilities());
+        using BartModel uniform = Bart.BartMachine(r.Data, r.Response, r.Options with { Sparse = false }, Threads);
+        Refused("sparse", () => uniform.SplitProbabilities());
         Assert.Empty(expected.Left);
     }
 

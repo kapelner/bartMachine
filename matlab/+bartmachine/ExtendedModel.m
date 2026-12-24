@@ -196,21 +196,27 @@ classdef ExtendedModel < handle
             model = bartmachine.BartModel(bartmachine.internal.bartmex('xtrees', obj.Id));
         end
 
-        function text = summary(obj)
+        function text = summary(obj, varargin)
             %SUMMARY R's summary() (and print()) of the model, line for line: a char array. disp(model), and typing the model's name, show it.
-            text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('xsummary', obj.Id));
+            %   With 'NewData' and 'NewY' also the held-out errors, as summary of a bartmachine.BartModel: on the scale of y for a model of log(y); of an ordinal model
+            %   the share misclassified and the multiclass Brier score. They are an error for a censored model.
+            call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
+            errors = bartmachine.internal.heldOut(obj, call, 'xheld_out', obj.Id, []);
+            text = bartmachine.internal.withHeldOut(bartmachine.internal.utf8text(bartmachine.internal.bartmex('xsummary', obj.Id)), errors);
         end
 
-        function s = summaryValues(obj)
+        function s = summaryValues(obj, varargin)
             %SUMMARYVALUES The numbers of summary as a struct with R's names, as summaryValues of a bartmachine.BartModel. An ordinal model has no rhat, and
             %   its misclassification_error is not rounded.
-            of = {'pred_type', 'regression', 'rhat_of', 'sigsq'};
+            call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
+            errors = bartmachine.internal.heldOut(obj, call, 'xheld_out', obj.Id, []);
+            of = {'pred_type', 'regression', 'rhat_of', 'f(x)'};
             if obj.Ordinal
                 of = {'pred_type', 'ordinal'};
             elseif obj.Classification
-                of = {'pred_type', 'classification', 'rhat_of', 'num leaves'};
+                of{2} = 'classification';
             end
-            s = bartmachine.internal.summaryList(bartmachine.internal.bartmex('xsummary_values', obj.Id), of{:});
+            s = bartmachine.internal.withHeldOut(bartmachine.internal.summaryList(bartmachine.internal.bartmex('xsummary_values', obj.Id), of{:}), errors);
         end
 
         function t = tidy(obj, varargin)

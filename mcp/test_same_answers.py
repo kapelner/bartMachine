@@ -29,7 +29,7 @@ class Server:
 
 
 # what differs by design: texts, times, and what R's server gives in another form or to more digits
-SKIP = {"model_id", "note", "prediction_is", "printed_summary", "time_to_build", "num_cores", "confusion_matrix", "advice", "written_to", "saved", "warnings",
+SKIP = {"model_id", "note", "prediction_is", "printed_summary", "time_to_build", "num_cores", "confusion_matrix", "written_to", "saved", "warnings",
         "residual_sd_by_fitted",  # R puts tied fitted values, which can differ in the last bit, into different bins
         "version", "fitted_decile", "normality_p_val", "zero_mean_p_val", "num_chains"}
 # R rounds the misclassification errors of its models to 3 decimals

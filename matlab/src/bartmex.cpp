@@ -1013,6 +1013,23 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const bart::ConvergenceOptions o = convergence_options_of(in);
     const int threads = integer_of(in[9], "NumThreads");
     watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.convergence_diagnostics(training ? &training->table : nullptr, o, threads)); });
+  } else if (command == "held_out" || command == "xheld_out" || command == "mheld_out") {
+    // (model, data, y, threads; of a plain model also prob rule): the held-out errors of R's summary() with new_data and new_y. y: numbers, or the classes from 0
+    arguments(command == "held_out" ? 5 : 4);
+    const Data data(in[2]);
+    const std::vector<double> y = numbers_of(in[3]);
+    const int threads = integer_of(in[4], "NumThreads");
+    if (static_cast<int>(y.size()) != data.table.num_rows) {
+      throw std::invalid_argument("NewY needs one value for every row of NewData");
+    }
+    watched(nullptr, [&](const bart::ShareDone&) {
+      out[0] = results_of(command == "held_out"    ? model_of(in[1]).held_out_errors(data.table, y.data(), scalar_of(in[5]), threads)
+                          : command == "xheld_out" ? found_in(extended_models(), in[1]).held_out_errors(data.table, y.data(), threads)
+                                                   : found_in(multiclasses(), in[1]).held_out_errors(data.table, integers_of(in[3], "NewY").data(), threads));
+    });
+  } else if (command == "summary_with_held_out") {  // (text of a summary, those results)
+    arguments(2);
+    out[0] = text(bart::summary_with_held_out(text_of(in[1]), results_from(in[2])));
   } else if (command == "convergence_text") {  // (results, max rows shown): R's print() of convergence diagnostics
     arguments(2);
     out[0] = text(bart::BartModel::convergence_text(results_from(in[1]), integer_of(in[2], "MaxRowsShown")));

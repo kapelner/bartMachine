@@ -556,7 +556,9 @@ BART_API bart_status bart_multiclass_summary(const bart_multiclass* model, char*
  * of leaves, 3 f(x)), row (from 1; NaN but for f(x)), rhat, ess_bulk, ess_tail, flag (1: rhat > rhat_threshold), geweke_z_max (the largest
  * |z| over the chains), geweke_flag (1: geweke_z_max > geweke_z_threshold), geweke_z (Q x num_chains; NaN for a chain not used); and
  * max_rhat, converged (1, 0; NaN when no R-hat could be computed), num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f (the
- * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification.
+ * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification; and, only
+ * for a model with a censored response, censored (1), and for a model that R's k_fold_cv() refuses (a linear part, random intercepts, a censored
+ * response or heteroskedastic noise, but for an ordinal model), k_fold_cv (0).
  * A statistic is NaN (R's NA) when a chain has fewer than 4 draws or a quantity does not vary. */
 BART_API bart_status bart_convergence_diagnostics(const bart_model* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
                                                   double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,
@@ -958,8 +960,10 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
 /* ---- The list of R's summary(), and the assumptions about the noise (added in 2.3.0) ------------------------------------------------------ */
 
 /* The numbers of the list that R's summary() returns, unrounded, under its names; what summary() leaves out is not there. Always: n, p (the features), num_trees,
- * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary: of
- * sigma^2, or of the number of leaves for classification; NaN: too few draws); k (3 numbers: posterior mean and 95% interval) if it was sampled. Regression:
+ * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary, R's
+ * rhat_of = "f(x)": the largest split R-hat of f(x) at the 50 training rows that bart_convergence_diagnostics() checks with num_rows 50, for which a fitted
+ * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model); k (3 numbers:
+ * posterior mean and 95% interval) if it was sampled. Regression:
  * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val. Classification: confusion_matrix (3 x 3: actual classes in
  * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).
  * Of a loaded model n, num_burn_in, num_cores and time_to_build are NaN, and k, sig_sq_est and what is in sample are not there. prob_rule: 0.5 in R.
@@ -973,6 +977,19 @@ BART_API bart_status bart_extended_summary_values(const bart_extended* model, ba
 /* Multiclass: n, num_trees, num_burn_in, num_samples, time_to_build (NaN for a loaded model: n, num_burn_in, time_to_build) and, in sample,
  * confusion_matrix ((K + 1) x (K + 1)) */
 BART_API bart_status bart_multiclass_summary_values(const bart_multiclass* model, bart_results** out);
+/* The held-out errors of R's summary(new_data = , new_y = ): of the predictions at rows that the model was not fitted to (this is not checked). data: every column
+ * of the training data; y: one response per row, none missing: a number, 1 or 0 of a classification, the level from 0 of an ordinal model, the class from 0 of
+ * a multiclass one. The results, each one number: held_out_n (the rows) and, regression, held_out_rmse and held_out_coverage (the share of y within the 95%
+ * prediction interval), both on the scale of y also for a model of log(y); otherwise held_out_misclassification_error and held_out_brier_score (ordinal and
+ * multiclass: the multiclass Brier score), not rounded. A model with a censored response is BART_INVALID. R's list has them after those of bart_summary_values(). */
+BART_API bart_status bart_held_out_errors(const bart_model* model, const bart_table* data, const double* y, double prob_rule, int32_t num_threads,
+                                          bart_results** out);
+BART_API bart_status bart_extended_held_out_errors(const bart_extended* model, const bart_table* data, const double* y, int32_t num_threads, bart_results** out);
+BART_API bart_status bart_multiclass_held_out_errors(const bart_multiclass* model, const bart_table* data, const int32_t* y, int32_t num_threads,
+                                                     bart_results** out);
+/* The text of R's summary(new_data = , new_y = ): summary, the text of bart_summary(), bart_extended_summary() or bart_multiclass_summary(), with held_out, the
+ * errors of the same model, in place of the line that says how to get them. buffer, size: as bart_figure_json() */
+BART_API bart_status bart_summary_with_held_out(const char* summary, const bart_results* held_out, char* buffer, size_t* size);
 /* out: n x 4, the posterior mean, standard deviation, lower and upper end of the central interval of each row of draws (n x num_draws): R's tidy() of a causal
  * model at another conf_level than the model's, with its ate_draws, att_draws and atc_draws as the rows */
 BART_API bart_status bart_summarize_draws(const double* draws, int32_t n, int32_t num_draws, double conf_level, double* out);

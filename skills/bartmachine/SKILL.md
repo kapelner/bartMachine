@@ -38,8 +38,10 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
 6. **Intervals**: `calc_credible_intervals()` is for f(x), the mean, with columns `ci_lower`, `ci_upper`.
    `calc_prediction_intervals()` is for a new y, with columns `pi_lower`, `pi_upper`. Use the prediction interval when the
    question is where a new observation will fall.
-7. **Convergence**: for anything you will report, fit with `num_chains = 4` and check
-   `bart_machine_convergence_diagnostics(fit)$converged`. If it is `FALSE`, raise `num_burn_in` and `num_samples`.
+7. **Convergence**: for anything you will report, fit with `num_chains = 4` and look at the R-hat of f(x) in
+   `bart_machine_convergence_diagnostics(fit)` or `summary(fit)`. Above 1.01 is common for BART. Do not raise `num_burn_in` for
+   that alone, as it can predict better or worse: compare settings by held-out error, `summary(fit, new_data = , new_y = )` (2.3.0) or
+   `k_fold_cv()`.
 8. **Tuning**: `bartMachineCV()` cross-validates the prior (`k`, `nu`/`q`) and the number of trees, and returns the refit best
    model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most.
 9. **Saving**: `saveRDS()` and `readRDS()` keep a model fully usable in R. `bart_machine_save()` and `bart_machine_load()` (2.3.0)

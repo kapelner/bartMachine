@@ -360,6 +360,10 @@ final class Native {
     static final MethodHandle SUMMARY_VALUES = returnsInt("bart_summary_values", ADDRESS, JAVA_DOUBLE, ADDRESS);
     static final MethodHandle EXTENDED_SUMMARY_VALUES = returnsInt("bart_extended_summary_values", ADDRESS, ADDRESS);
     static final MethodHandle MULTICLASS_SUMMARY_VALUES = returnsInt("bart_multiclass_summary_values", ADDRESS, ADDRESS);
+    static final MethodHandle HELD_OUT_ERRORS = returnsInt("bart_held_out_errors", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle EXTENDED_HELD_OUT_ERRORS = returnsInt("bart_extended_held_out_errors", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle MULTICLASS_HELD_OUT_ERRORS = returnsInt("bart_multiclass_held_out_errors", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle SUMMARY_WITH_HELD_OUT = returnsInt("bart_summary_with_held_out", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SUMMARIZE_DRAWS = returnsInt("bart_summarize_draws", ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE, ADDRESS);
     static final MethodHandle EXTENDED_FIT_MESSAGES = returnsInt("bart_extended_fit_messages", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT,
             ADDRESS, ADDRESS);

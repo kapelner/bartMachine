@@ -180,6 +180,48 @@ def test_summary_values_tidy_and_glance_are_rs(kind):
             model.check_assumption_error_normality()
 
 
+def held_out(want, name, model, X, y):
+    """The errors of summary() at data given as test data are R's, in the list and in the text"""
+    given = {"new_data": X, "new_y": y[::-1]}
+    got = {key: value for key, value in model.summary_values(num_threads=2, **given).items() if key.startswith("held_out")}
+    same_values(want, name, got)
+    assert {key: value for key, value in model.summary_values(num_threads=2, **given).items() if key not in got}.keys() == model.summary_values().keys()
+    text = model.summary(**given)
+    assert "held-out error:" not in text and f"held-out statistics (n = {len(y)}" in text and "held-out error:" in model.summary()
+    return text
+
+
+@pytest.mark.parametrize("kind", ["regression", "classification"])
+def test_the_held_out_errors_are_rs(kind):
+    ref = reference(kind)
+    y = np.asarray(ref.y)
+    model = bartmachine.bart_machine(ref.X, y, classification=ref.classification or None, num_threads=2, **ref.options)
+    text = held_out(NUMBERS[kind], "errors", model, ref.X, y)
+    lines = [line for line in (REFERENCE / kind / "summary_held_out.txt").read_text().splitlines() if not line.startswith("built in")]
+    assert [line for line in text.splitlines() if not line.startswith("built in")] == lines
+    assert model.summary_values()["rhat_of"] == "f(x)"
+    for given in ({"new_data": ref.X}, {"new_y": y}):
+        with pytest.raises(ValueError, match="both new_data and new_y"):
+            model.summary(**given)
+    with pytest.raises(ValueError, match="one value for every row"):
+        model.summary(new_data=ref.X, new_y=y[1:])
+
+
+@pytest.mark.parametrize("name", ["mixed", "mixed_class", "ordinal", "heteroskedastic", "of_log"])
+def test_the_held_out_errors_of_the_extended_models_are_rs(name):
+    model = test_extended.MODELS[name](num_threads=2, **test_extended.OPTIONS)
+    y = {"mixed_class": test_extended.OF["event"], "ordinal": test_extended.LEVEL, "of_log": test_extended.OF["time"]}.get(name, test_extended.Y)
+    text = held_out(NUMBERS["extended"], f"errors_{name}", model, test_extended.X, y)
+    assert ("on the scale of y" in text) == (name == "of_log")
+
+
+def test_a_censored_model_has_no_held_out_error():
+    model = test_extended.MODELS["censored"](num_threads=2, **test_extended.OPTIONS)
+    assert "held-out error:" not in model.summary()
+    with pytest.raises(ValueError, match="censored"):
+        model.summary(new_data=test_extended.X, new_y=test_extended.Y)
+
+
 def messages():
     texts = {}
     for line in (FOLDER / "messages.txt").read_text().splitlines():
@@ -256,7 +298,7 @@ def test_the_extended_models_are_rs(name, capsys):
             model.check_assumption_error_normality()
     glance = model.glance()
     assert glance["nobs"] == test_extended.N and glance["pred_type"] == {"mixed_class": "classification", "ordinal": "ordinal"}.get(name, "regression")
-    assert math.isnan(glance["rhat"]) == (name in ("ordinal", "heteroskedastic")) and model.tidy()["count"] == model.trees.tidy()["count"]
+    assert math.isnan(glance["rhat"]) == (name == "ordinal") and model.tidy()["count"] == model.trees.tidy()["count"]
     if name == "mixed":
         options = {**test_extended.OPTIONS, "num_trees": 5, "num_effect_trees": 2, "num_burn_in": 5, "num_samples": 10, "verbose": True}
         given = (test_extended.X, test_extended.OF["treatment"], test_extended.Y)
@@ -293,6 +335,7 @@ def test_summary_values_of_a_multiclass_model():
         values = test_multiclass.fit(method, num_threads=2).summary_values()
         same_values(NUMBERS["multiclass"], f"summary_{method}", values)
         assert (values["multiclass_method"], values["classes"]) == (method, ["hi", "lo", "mid"])
+        held_out(NUMBERS["multiclass"], f"errors_{method}", test_multiclass.fit(method, num_threads=2), test_multiclass.X, np.asarray(test_multiclass.Y))
 
 
 @pytest.mark.parametrize("method", test_multiclass.METHODS)
