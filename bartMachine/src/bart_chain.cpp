@@ -231,7 +231,7 @@ bool Chain::advance() {
   }
   if (!s_.classification) {
     if (fixed_sigsq_) {
-      sigsqs_[iteration_] = sigsq_;
+      sigsqs_[iteration_] = std::isnan(reported_sigsq_) ? sigsq_ : reported_sigsq_;
     } else {
       sample_sigsq();
     }

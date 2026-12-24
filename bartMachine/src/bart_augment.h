@@ -4,6 +4,7 @@
 #include "bart_core.h"
 
 #include "bart_chain.h"
+#include "bart_dpm.h"
 #include "bart_forest.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
@@ -56,6 +57,9 @@ struct Augmentation {
   std::vector<double> treatment;
   int effect_trees = 50;
   double effect_alpha = 0.25, effect_beta = 3, effect_k = 2;
+  // nonparametric errors (bart_dpm.h): regression, with a linear part or without; the trees then see y* less the mean of the record's cluster, with the
+  // weight 1 / its variance, sigma^2 being fixed at 1
+  ErrorPrior errors;
   // for checks of the sampler: fixed weights of the records (record i has the variance sigma^2 / w_i), and a fixed sigma^2 (NaN: sampled)
   std::vector<double> weights;
   double fixed_sigsq = NaN;
@@ -80,6 +84,8 @@ class ChainExtension {
   // the kept trees of the second forest, if there is one
   virtual ForestArrays* second_forest() { return nullptr; }
   virtual Chain* second_chain() { return nullptr; }  // for tests
+  // the error distributions of the kept samples, if the errors are nonparametric
+  virtual const ErrorDraws* error_draws() const { return nullptr; }
 
  protected:
   std::vector<double> kept_;
@@ -106,7 +112,8 @@ struct AugmentedFit {
   bool has_effect_forest = false;    // Bayesian causal forests
   bool log_response = false;         // the model is one of log(y): scale, sigma^2 and all that is here are on the logarithmic scale
   std::vector<double> draws;         // Augmentation::draws_per_sample() x num_samples, by sample
-  std::vector<double> kept_sigsqs;   // sigma^2 of the kept samples, on the scale of the response
+  std::vector<double> kept_sigsqs;   // sigma^2 of the kept samples, on the scale of the response; with nonparametric errors: their variance
+  ErrorDraws errors;                 // nonparametric errors
   int draws_per_sample() const { return num_linear + (num_groups > 0 ? num_groups + 1 : 0) + (num_levels > 0 ? num_levels - 1 : 0); }
 };
 
@@ -159,6 +166,9 @@ void to_response_means(double* draws, int n, int num_samples, const double* vari
 // exp() of every value, the engine's, which gives the same bits everywhere: the ends of an interval of log(y) to those of y
 void exp_in_place(double* values, std::size_t size);
 
+// The same for the response of a model at n rows, whatever its errors: from the draws and noise_variance of its augmented_posterior (regression)
+std::vector<double> response_intervals(const AugmentedFit& fit, const AugmentedPosterior& posterior, double conf, int num_cores);
+
 // The draws of the linear part on the scale of the response (classification and ordinal: the probit scale): beta per unit of each covariate
 // (num_samples x num_linear), the random intercepts (num_samples x num_groups) and their variance tau^2 (num_samples), all column-major
 struct LinearPartDraws {
@@ -179,10 +189,10 @@ EffectPosterior treatment_effects(const ForestView& effect_forest, const Respons
 
 // The model file (bart_model_file.h, kinds 30-34): an AugmentedFit as the numbers of a StoredModel ("num_samples", "num_linear",
 // "linear_center", "linear_scale", "num_groups", "num_levels", "heteroskedastic", "variance_base", "has_effect_forest", "draws",
-// "kept_sigsqs"), and back. The scale comes from the forest of the given role ("model", or "mu" for a Bayesian causal forest).
+// "kept_sigsqs", and those of store_error_draws), and back. The scale comes from the forest of the given role ("model", or "mu" for a Bayesian causal forest).
 void store_augmented_fit(const AugmentedFit& fit, StoredModel& model);
 AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role);
-// The kind of a model with additions: log_response, bcf, ordinal, heteroskedastic, random_intercepts, linear_part or (none of these: a censored fit)
+// The kind of a model with additions: log_response, bcf, ordinal, nonparametric_errors, heteroskedastic, random_intercepts, linear_part or (none of these: a censored fit)
 // censored, the first that applies
 ModelKind augmented_kind(const AugmentedFit& fit);
 

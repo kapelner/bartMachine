@@ -67,6 +67,9 @@ class Model {
       if (ForestArrays* second = chain.extension()->second_forest()) {
         r.second_forest = std::move(*second);
       }
+      if (const ErrorDraws* errors = chain.extension()->error_draws()) {
+        r.error_draws = *errors;
+      }
     }
   }
 
@@ -114,6 +117,7 @@ class Model {
       }
       append(out.num_leaves, r.num_leaves);
       append(out.augmentation_draws, r.augmentation_draws);
+      out.error_draws.append(r.error_draws);
       if (r.second_forest.tree_start.size() > 1) {
         ForestArrays& g = out.second_forest;
         const int second_shift = static_cast<int>(g.split_attribute.size());
@@ -150,6 +154,7 @@ class Model {
     std::vector<double> in_sample_hi, in_sample_lo;
     std::vector<double> augmentation_draws;
     ForestArrays second_forest;
+    ErrorDraws error_draws;
   };
   template <class T>
   static void append(std::vector<T>& to, const std::vector<T>& from) {
@@ -336,6 +341,28 @@ void run_builds(int num_builds, int num_chains, int num_threads, const std::stri
         }
       },
       num_chains);
+}
+
+double largest_residual(const Columns& x, const std::vector<double>& y, bool impute, bool variance_only) {
+  std::vector<double> residuals;
+  if (!variance_only && x.p < x.n) {
+    residuals = LeastSquares(x, impute).residuals(y);
+  }
+  if (residuals.empty()) {  // also if every record misses a predictor
+    double mean = 0;
+    for (double v : y) {
+      mean += v;
+    }
+    mean /= static_cast<double>(y.size());
+    for (double v : y) {
+      residuals.push_back(v - mean);
+    }
+  }
+  double largest = 0;
+  for (double r : residuals) {
+    largest = std::max(largest, std::fabs(r));
+  }
+  return largest / (*std::max_element(y.begin(), y.end()) - *std::min_element(y.begin(), y.end()));
 }
 
 std::vector<double> ols_residuals(const Columns& x, const std::vector<double>& y, bool impute) {

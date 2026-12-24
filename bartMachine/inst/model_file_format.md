@@ -120,9 +120,10 @@ Nothing may follow. The entries a kind needs are checked when it is written and 
 | 34 | Bayesian causal forest | 3 | `mu` (regression; its last feature `propensity`), `effect` (the effect forest, as `variance` above; effect = sum x (y_max - y_min) of `mu`), `propensity` (the probit model of the treatment on the covariates, if the propensities were estimated) | the `AugmentedFit` (`has_effect_forest` 1), `num_units`, `num_treated`, `ate_draws`, `num_effect_trees` | `features` (of `mu`) |
 | 35 | censored regression (AFT or interval censoring) without the other parts | 3 | `model` | as 30, `censored` 1 | as 30 |
 | 36 | regression of log(y) that predicts on the scale of y (`response_transform = "log"`), with any of the parts of 30, 31 and 33 or none | 3 | `model`, and `variance` if heteroskedastic | as 30, `censored` 0 | as 30 |
-| 37-39 | reserved: additions to the sampler | | | | |
+| 38 | regression with nonparametric errors (`nonparametric_errors = TRUE`), with a linear part or without | 3 | `model` | as 30 (`kept_sigsqs`: the variances of the errors), and `error_base` (4), `error_concentration` (one per sample), `error_num_clusters` (one per sample) and `error_clusters` (size, mean and variance of every cluster, sample after sample), as in `export_format.md` ("Nonparametric errors") | as 30 |
+| 37, 39 | reserved: additions to the sampler | | | | |
 
-The code of a model with additions names its most specific part, in the order 36, 34, 32, 33, 31, 30, 35 (`bart::augmented_kind`); kinds
+The code of a model with additions names its most specific part, in the order 36, 34, 32, 38, 33, 31, 30, 35 (`bart::augmented_kind`); kinds
 30-33, 35 and 36 store the same entries, so any combination of parts is held. The training columns of these kinds include the column of the
 random intercepts, which is not a feature of the trees. A forest of version 3 may have no sigma^2 draws (the variance and effect
 forests). The engine converts an `AugmentedFit` to these numbers and back with `store_augmented_fit()` / `augmented_fit_of()`.
@@ -133,6 +134,10 @@ the forests `forest_1`, ... in order (K - 1, or K for kind 21; binary probit for
 sequential order of the classes is `forest_class` followed by `last_class`; the class probabilities are computed as in `export_format.md`
 ("Component `multiclass`"), by `bart::multiclass_probabilities` (`src/bart_multiclass.h`, with `stored_multiclass()` and
 `multiclass_of_stored()` to convert). The other entries are for display and for `print()`.
+
+**Kind 38.** The numbers of the error distributions have a variable length: a reader checks that every count is an integer from 1 to the number of records, that `error_clusters` holds
+exactly three numbers for each of the clusters that `error_num_clusters` counts, and that the sizes of a sample's clusters add up to the number of records (`bart::error_draws_of`).
+Only this kind has these numbers; a file of another kind with them is refused.
 
 **Kind 36.** Every number of the file (`y_min`, `y_max`, the trees, `kept_sigsqs`, `draws`) belongs to the model of log(y). With `f` a draw of the regression and `v` the variance of
 its noise at the row, a draw of `E(y | x)` is `exp(f + v / 2)`: predictions are the mean of these draws and credible intervals their quantiles. The ends of a prediction interval of `y` are

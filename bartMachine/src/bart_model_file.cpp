@@ -1,6 +1,8 @@
 #include "bart_core.h"
 #include "bart_model_file.h"
 
+#include "bart_dpm.h"
+
 #include "bart_parallel.h"
 
 #include <cmath>
@@ -399,6 +401,7 @@ void check_stored_kind(const StoredModel& m) {
     case ModelKind::heteroskedastic:
     case ModelKind::censored:
     case ModelKind::log_response:
+    case ModelKind::nonparametric_errors:
     case ModelKind::bcf: {
       // the AugmentedFit (bart_augment.h, store_augmented_fit): its draws fit its dimensions and the forests
       const bool bcf = m.kind == ModelKind::bcf;
@@ -422,6 +425,10 @@ void check_stored_kind(const StoredModel& m) {
                              (heteroskedastic || num_levels > 0 || m.forest(main).classification ||
                               m.numbers.at("kept_sigsqs").size() == num_samples),
                          "the additions of the model file do not fit its forests");
+      const bool own_errors = error_draws_of(m.numbers, m.forest(main).num_samples).any();  // throws unless its numbers fit together
+      model_file_require(own_errors == (m.kind == ModelKind::nonparametric_errors) &&
+                             (!own_errors || (num_groups == 0 && num_levels == 0 && !heteroskedastic && !m.forest(main).classification)),
+                         "the error distribution of the model file does not fit its kind");
       if (heteroskedastic) {
         model_file_require(m.forest("variance").num_samples == num_samples, "the variance forest has other samples than the model");
       }
@@ -503,6 +510,7 @@ bool known_kind(std::int64_t code) {
     case ModelKind::ordinal:
     case ModelKind::heteroskedastic:
     case ModelKind::censored:
+    case ModelKind::nonparametric_errors:
     case ModelKind::bcf:
       return true;
   }
