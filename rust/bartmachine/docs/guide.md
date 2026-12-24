@@ -104,7 +104,7 @@ let options = Options::new().num_chains(4).seed(1).num_threads(1);
 let c = options.bart_machine(&table, &d.y)?.convergence()?;
 assert_eq!(format!("R-hat {:.3}, effective sample sizes {:.0} and {:.0}", c.rhat, c.ess_bulk, c.ess_tail), "R-hat 1.080, effective sample sizes 33 and 424");
 
-// This is the R-hat of sigma^2, which is often large in BART, and no reason by itself for a longer burn-in, which can predict worse:
+// This is the R-hat of sigma^2, which is often large in BART, and no reason by itself for a longer burn-in, which can predict better or worse:
 // compare settings by their error on held-out data (`Model::summary_held_out`, `Options::k_fold_cv`). A longer burn-in with thinning:
 let longer = options.clone().num_burn_in(3000).thin(5).bart_machine(&table, &d.y)?;
 let c = longer.convergence()?;

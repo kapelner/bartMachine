@@ -71,7 +71,7 @@ option `conf_level` changes the 95%.
 %% #{rhat => 1.080, ess_bulk => 33, ess_tail => 424} (rounded)
 ```
 
-This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict worse.
+This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict better or worse.
 `bartmachine:summary/1` gives that of f(x), and with `new_data` and `new_y` the error on held-out data, by which to compare settings. A longer burn-in and thinning may bring R-hat down:
 
 ```erlang

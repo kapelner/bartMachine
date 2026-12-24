@@ -80,7 +80,7 @@ The draws are only as good as the chains that made them. `convergence` compares 
 convergence(model)
 ```
 
-This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict worse. `summary(model)`
+This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict better or worse. `summary(model)`
 gives that of f(x), and with `new_data` and `new_y` the error on held-out data, which is what to compare settings by. A longer burn-in and thinning do bring R-hat down:
 
 ```@example guide

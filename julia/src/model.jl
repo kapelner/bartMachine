@@ -577,7 +577,7 @@ interaction_counts(model::BartModel) = filled(model, :bart_interaction_counts, M
     convergence(model)
 
 `(; rhat, ess_bulk, ess_tail)` of the draws of sigma^2 or, for classification, of the number of leaves: the split R-hat, which is near 1 when the
-chains agree (that of sigma^2 is often large and is no reason by itself for a longer burn-in, which can predict worse; [`summary`](@ref) has that of f(x)), and the numbers of independent draws that would tell as much about the center and the
+chains agree (that of sigma^2 is often large and is no reason by itself for a longer burn-in, which can predict better or worse; [`summary`](@ref) has that of f(x)), and the numbers of independent draws that would tell as much about the center and the
 tails of the distribution.
 """
 function convergence(model::BartModel)

@@ -1370,7 +1370,7 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
     }
     out += "\n";
   } else {
-    out += "WARNING: R-hat > " + thr + ": the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse";
+    out += "WARNING: R-hat > " + thr + ": the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse";
     // neither summary() nor k_fold_cv() gives the held-out error of a model with a censored response
     const auto has = [&r](const char* name, double value) {
       return std::any_of(r.begin(), r.end(), [&](const NamedArray& a) { return a.name == name && a.values == std::vector<double>{value}; });

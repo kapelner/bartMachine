@@ -156,12 +156,12 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     50 of 50 rows with R-hat > 1.01: 98 (1.506), 127 (1.358), 172 (1.320), 21 (1.319), 159 (1.311), 38 (1.298), 123 (1.289), 147 (1.284), 74 (1.272), 131 (1.264), ...
     Geweke max|z|: median 3.97, max 9.08;  45 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 47 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 ```
 
 Such numbers are common for BART, whose chains mix slowly: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
-settled, and the four chains disagree. That is no reason by itself for a longer burn-in (`numBurnIn`), which can predict worse: compare settings by their error
+settled, and the four chains disagree. That is no reason by itself for a longer burn-in (`numBurnIn`), which can predict better or worse: compare settings by their error
 on held-out data, which `summary(HeldOutData)` and `kFoldCv` give. Here a longer burn-in and keeping only every tenth draw (`thin`) bring R-hat down
 somewhat, though it is still above 1.05, and the predictions change by about as much as the noise:
 

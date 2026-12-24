@@ -173,7 +173,7 @@ the chains, a within-chain test that works even with one chain and agrees with `
 none of BART, dbarts, BayesTree, stochtree and flexBART computes R-hat or ESS.
 
 BART chains mix slowly, so R-hat is often above 1.01 at the default chain lengths. More burn-in and more draws per chain bring it down, but can
-predict worse: compare settings by their error on held-out data (`k_fold_cv()`, or `summary()` with `new_data` and `new_y`), not by R-hat.
+predict better or worse: compare settings by their error on held-out data (`k_fold_cv()`, or `summary()` with `new_data` and `new_y`), not by R-hat.
 The chains all start from stumps. The package's study on the calibration datasets (summarised in [FINISHED.md](FINISHED.md)) found that
 chains forgot their start within about 25 iterations, and that dispersed starts did not make non-convergence easier to see.
 

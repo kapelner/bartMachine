@@ -16,7 +16,7 @@ pub struct Interval {
 /// How well the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Convergence {
-    /// Split R-hat, which is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can predict worse;
+    /// Split R-hat, which is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can predict better or worse;
     /// [`Model::summary`] has that of f(x).
     pub rhat: f64,
     /// The number of independent draws that would tell as much about the center of the distribution

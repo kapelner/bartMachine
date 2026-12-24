@@ -3,5 +3,5 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
   sigsq        R-hat   1.387  ESS bulk       6  ESS tail      19  Geweke max|z|  2.16  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
   num_leaves   R-hat   1.529  ESS bulk       5  ESS tail       6  Geweke max|z|  7.06  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 2 of 2 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.

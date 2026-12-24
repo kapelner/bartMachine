@@ -291,14 +291,14 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
     check(lib.bart_extended_serialize(m, file, c.byref(size)))
     loaded = ptr()
     check(lib.bart_extended_deserialize(file, size, c.byref(loaded)))
-    both = "can predict worse:\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n"
-    ends = {"censored": "can predict worse.\n", "ordinal": both, "of_log": both}
+    both = "can predict better or worse:\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n"
+    ends = {"censored": "can predict better or worse.\n", "ordinal": both, "of_log": both}
     for model in (m, loaded):
         trees, d = ptr(), ptr()
         check(lib.bart_extended_trees(model, c.byref(trees)))
         check(lib.bart_convergence_diagnostics(trees, None, 0, None, f64(1.0), f64(0.1), f64(0.5), f64(1.96), 2, c.byref(d)))
         said = text_of(lib.bart_convergence_text, d, 10)
-        assert said.endswith(ends.get(name, "can predict worse:\n  compare settings by their held-out error (test data), not by R-hat.\n")), (name, said)
+        assert said.endswith(ends.get(name, "can predict better or worse:\n  compare settings by their held-out error (test data), not by R-hat.\n")), (name, said)
         assert name != "censored" or "held-out" not in said, said
     if name == "censored":
         refused(lib.bart_extended_held_out_errors(m, data, reverse, 1, c.byref(ptr())), "censored")

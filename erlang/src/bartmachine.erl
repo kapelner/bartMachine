@@ -852,7 +852,7 @@ interaction_counts(Model) ->
 
 -doc """
 Whether the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves: `#{rhat, ess_bulk, ess_tail}`. The
-split R-hat is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can predict worse; `summary/1` has that of f(x).
+split R-hat is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can predict better or worse; `summary/1` has that of f(x).
 """.
 -spec convergence(model()) -> result(#{rhat := number_or_missing(), ess_bulk := number_or_missing(), ess_tail := number_or_missing()}).
 convergence(Model) ->

@@ -992,7 +992,7 @@ class Session:
         if good is None:
             advice = "R-hat not available: each chain needs at least 4 draws after burn-in"
         elif not good:
-            advice = "not converged, which is common for BART: a longer burn-in can predict worse"
+            advice = "not converged, which is common for BART: a longer burn-in can predict better or worse"
             if "censored" not in r:
                 advice += "; compare settings by their held-out error (cross_validate where it takes the model, or predict at rows left out of the fit), not by R-hat"
         answer = {**one, "converged": good, "diagnostics": table[:MAX_DIAGNOSTICS], "advice": advice}

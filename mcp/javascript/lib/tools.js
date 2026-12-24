@@ -933,7 +933,7 @@ export class Session {
     });
     const heldOut = "; compare settings by their held-out error (cross_validate where it takes the model, or predict at rows left out of the fit), not by R-hat";
     const advice = good === null ? "R-hat not available: each chain needs at least 4 draws after burn-in" : good ? "converged"
-      : `not converged, which is common for BART: a longer burn-in can predict worse${r.censored ? "" : heldOut}`;
+      : `not converged, which is common for BART: a longer burn-in can predict better or worse${r.censored ? "" : heldOut}`;
     const answer = {
       converged: good, max_rhat: one("max_rhat"), rhat_threshold: one("rhat_threshold"), num_chains: one("num_chains"), draws_per_chain: one("draws_per_chain"),
       diagnostics: table.slice(0, MAX_DIAGNOSTICS), advice,

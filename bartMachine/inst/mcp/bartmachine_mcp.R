@@ -754,7 +754,7 @@ TOOLS <- list(
         converged = d$converged, max_rhat = d$max_rhat, rhat_threshold = d$rhat_threshold, num_chains = d$num_chains,
         draws_per_chain = d$draws_per_chain, diagnostics = utils::head(d$diagnostics, 20),
         advice = if (is.na(d$converged)) "R-hat not available: each chain needs at least 4 draws after burn-in" else if (d$converged) "converged"
-                 else paste0("not converged, which is common for BART: a longer burn-in can predict worse",
+                 else paste0("not converged, which is common for BART: a longer burn-in can predict better or worse",
                              if (!d$censored) "; compare settings by their held-out error (cross_validate where it takes the model, or predict at rows left out of the fit), not by R-hat")))
     }),
 

@@ -738,7 +738,7 @@ func (m *Model) InteractionCounts() (*Matrix[int32], error) {
 // A Convergence says how well the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves.
 type Convergence struct {
 	// RHat is the split R-hat, which is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can
-	// predict worse; Summary has that of f(x).
+	// predict better or worse; Summary has that of f(x).
 	RHat float64
 	// ESSBulk and ESSTail are the numbers of independent draws that would tell as much about the center and the tails of the distribution.
 	ESSBulk, ESSTail float64

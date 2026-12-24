@@ -8,7 +8,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     40 of 50 rows with R-hat > 1.01: 27 (1.253), 20 (1.231), 3 (1.192), 77 (1.183), 12 (1.165), 4 (1.147), 9 (1.137), 80 (1.128), 35 (1.118), 46 (1.109), ...
     Geweke max|z|: median 1.94, max 5.24;  25 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 27 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == mixed_rows
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -20,7 +20,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     1 of 5 rows with R-hat > 1.05: 60 (1.060)
     Geweke max|z|: median 1.12, max 2.39;  3 of 5 rows with |z| > 1
 Geweke z (within each chain, mean of the first 20% vs the last 40% of the draws): 5 of 7 quantities with max|z| > 1 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.05: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.05: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == mixed_uneven
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -33,7 +33,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     1 of 7 rows with R-hat > 1.01: 80 (1.012)
     Geweke max|z|: median 1.15, max 2.61;  2 of 7 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 4 of 10 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == linear
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -45,7 +45,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     40 of 50 rows with R-hat > 1.01: 25 (1.244), 14 (1.217), 74 (1.174), 4 (1.140), 32 (1.139), 16 (1.125), 22 (1.112), 20 (1.102), 43 (1.100), 77 (1.097), ...
     Geweke max|z|: median 1.92, max 5.48;  23 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 24 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == intercepts
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -57,7 +57,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     39 of 50 rows with R-hat > 1.01: 19 (1.253), 77 (1.190), 56 (1.158), 20 (1.123), 67 (1.106), 24 (1.099), 33 (1.066), 41 (1.064), 72 (1.057), 11 (1.055), ...
     Geweke max|z|: median 1.81, max 4.97;  22 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 23 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == mixed_class
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -69,7 +69,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     49 of 50 rows with R-hat > 1.01: 28 (1.733), 20 (1.473), 27 (1.382), 74 (1.326), 80 (1.318), 14 (1.316), 77 (1.315), 12 (1.272), 48 (1.265), 61 (1.261), ...
     Geweke max|z|: median 1.65, max 5.38;  14 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 16 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == censored
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -81,7 +81,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     47 of 50 rows with R-hat > 1.01: 78 (1.278), 45 (1.275), 65 (1.251), 7 (1.157), 69 (1.140), 56 (1.115), 36 (1.111), 16 (1.109), 9 (1.106), 19 (1.105), ...
     Geweke max|z|: median 2.26, max 5.91;  31 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 33 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse.
 == interval
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
 2 chains of 50 post burn-in draws each, all started from stumps
@@ -92,7 +92,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     39 of 50 rows with R-hat > 1.01: 17 (1.138), 3 (1.137), 41 (1.133), 46 (1.118), 9 (1.111), 19 (1.106), 78 (1.096), 40 (1.090), 57 (1.087), 59 (1.071), ...
     Geweke max|z|: median 2.44, max 5.92;  33 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 35 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse.
 == ordinal
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
 2 chains of 50 post burn-in draws each, all started from stumps
@@ -102,7 +102,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     44 of 50 rows with R-hat > 1.01: 19 (1.338), 67 (1.301), 35 (1.283), 4 (1.236), 9 (1.231), 69 (1.211), 20 (1.207), 53 (1.200), 41 (1.178), 80 (1.174), ...
     Geweke max|z|: median 1.50, max 3.39;  19 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 19 of 51 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 == ordinal_cloglog
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -113,7 +113,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     46 of 50 rows with R-hat > 1.01: 35 (1.495), 12 (1.352), 57 (1.319), 80 (1.300), 16 (1.250), 61 (1.220), 4 (1.200), 67 (1.176), 9 (1.176), 40 (1.169), ...
     Geweke max|z|: median 2.32, max 5.99;  32 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 33 of 51 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 == heteroskedastic
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -125,7 +125,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     46 of 50 rows with R-hat > 1.01: 74 (1.812), 14 (1.764), 20 (1.644), 46 (1.579), 22 (1.556), 43 (1.491), 9 (1.481), 32 (1.471), 19 (1.376), 48 (1.322), ...
     Geweke max|z|: median 3.41, max 9.02;  36 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 37 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == of_log
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -137,7 +137,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     34 of 50 rows with R-hat > 1.01: 59 (1.105), 57 (1.096), 65 (1.090), 1 (1.089), 48 (1.087), 80 (1.085), 9 (1.080), 61 (1.077), 16 (1.074), 41 (1.067), ...
     Geweke max|z|: median 1.68, max 5.62;  21 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 21 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 == of_log_mixed
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -149,7 +149,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     41 of 50 rows with R-hat > 1.01: 11 (1.215), 32 (1.157), 16 (1.156), 7 (1.125), 80 (1.122), 12 (1.116), 41 (1.105), 14 (1.098), 3 (1.097), 78 (1.092), ...
     Geweke max|z|: median 1.53, max 11.09;  17 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 17 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == mixed_loaded
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -157,14 +157,14 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
   sigsq        R-hat   1.034  ESS bulk      44  ESS tail      49  Geweke max|z|  2.50  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
   num_leaves   R-hat   1.440  ESS bulk       5  ESS tail      28  Geweke max|z|  3.10  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 2 of 2 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == ordinal_loaded
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
 2 chains of 50 post burn-in draws each, all started from stumps
   num_leaves   R-hat   1.124  ESS bulk      13  ESS tail      37  Geweke max|z|  1.94  <-- R-hat > 1.01
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 0 of 1 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 == of_log_loaded
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
@@ -172,5 +172,5 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
   sigsq        R-hat   1.009  ESS bulk      64  ESS tail      81  Geweke max|z|  0.95
   num_leaves   R-hat   1.161  ESS bulk      10  ESS tail      34  Geweke max|z|  1.76  <-- R-hat > 1.01
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 0 of 2 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.

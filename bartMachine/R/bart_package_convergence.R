@@ -63,10 +63,12 @@
 #' \eqn{\sigma^2} stayed between 1.06 and 1.15 even with 1000 burn-in iterations and 5000 draws per chain, and dbarts
 #' gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down, as does thinning
 #' (\code{thin} in \code{\link{bartMachine}}), which lets each chain run more sweeps for the same number of kept draws.
-#' That does not make the predictions better. \eqn{\sigma^2} drifts down for 10,000 and more iterations, and the posterior that the chains
-#' then reach fits part of the noise: with \eqn{n = 1000} and the defaults, 20,000 burn-in iterations instead of 250 raised the RMSE of \eqn{f}
-#' by 13.5\% and lowered the coverage of 95\% prediction intervals from 0.97 to 0.94 (calibration/sigma_drift/ in the package's
-#' repository). So a large \eqn{\hat{R}}{R-hat}, of \eqn{\sigma^2} above all, is no reason by itself to lengthen the burn-in. Look at the
+#' That can make the predictions better or worse. \eqn{\sigma^2} drifts down for 10,000 and more iterations, and the posterior that the chains
+#' then reach fits the data more closely, noise included. In the package's study of regression with the defaults (calibration/stationary_prior/ in
+#' its repository), 20,000 burn-in iterations instead of 250 raised the RMSE of \eqn{f} by 3\% over simulated functions (by 17\% on the Friedman
+#' function with \eqn{n = 1000}) and lowered the test RMSE by 7\% on average over 48 real data sets, but by 0.5\% in the median: a minority
+#' with little noise gained much. The coverage of 95\% prediction intervals fell from 0.96 to 0.94 and from 0.95 to 0.94.
+#' So a large \eqn{\hat{R}}{R-hat}, of \eqn{\sigma^2} above all, is no reason by itself to lengthen the burn-in. Look at the
 #' \eqn{\hat{R}}{R-hat} of \eqn{f(x)}, and compare settings by their error on held-out data (\code{\link{k_fold_cv}}, or \code{new_data} and
 #' \code{new_y} of \code{\link{summary.bartMachine}}).
 #'
@@ -373,7 +375,7 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 		}
 		cat("\n")
 	} else {
-		cat(sprintf("WARNING: R-hat > %s: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse%s\n", thr,
+		cat(sprintf("WARNING: R-hat > %s: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse%s\n", thr,
 			#neither summary() nor k_fold_cv() gives the held-out error of a model with a censored response
 			if (isTRUE(x$censored)) "." else
 				paste0(":\n  compare settings by their held-out error (", if (!isFALSE(x$k_fold_cv)) "k_fold_cv() or ", "test data), not by R-hat.")))

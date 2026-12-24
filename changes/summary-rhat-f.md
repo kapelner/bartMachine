@@ -13,7 +13,7 @@ The bullet of version 1.4.5 ("`summary()` and `print()` show the R-hat of σ² (
 ## NEWS: Other
 * The R-hat that `summary()` and `print()` show is the largest split R-hat of f(x) at 50 evenly spaced training rows, those that `bart_machine_convergence_diagnostics()` checks by
   default, and f(x) includes `linear_covariates` and `random_intercepts`. It was that of sigma^2 or, for classification, of the number of leaves. sigma^2 drifts for 10,000 and more
-  iterations, and the chains then reach a posterior that can predict worse, so its R-hat is large and does not say what to do. `rhat` of the list that `summary()` returns and
+  iterations, and the chains then reach a posterior that can predict better or worse, so its R-hat is large and does not say what to do. `rhat` of the list that `summary()` returns and
   of `glance()` is this number. It is `NA`, and the printed line says why, for a model loaded from a file and with fewer than 4 draws per chain.
   `plot_convergence_diagnostics()` still shows the R-hat of sigma^2.
 * Where R-hat is above 1.01, which is common for BART, `summary()` and `bart_machine_convergence_diagnostics()` no longer say only that the chains disagree or advise a longer

@@ -40,7 +40,7 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
    question is where a new observation will fall.
 7. **Convergence**: for anything you will report, fit with `num_chains = 4` and look at the R-hat of f(x) in
    `bart_machine_convergence_diagnostics(fit)` or `summary(fit)`. Above 1.01 is common for BART. Do not raise `num_burn_in` for
-   that alone, as it can predict worse: compare settings by held-out error, `summary(fit, new_data = , new_y = )` (2.3.0) or
+   that alone, as it can predict better or worse: compare settings by held-out error, `summary(fit, new_data = , new_y = )` (2.3.0) or
    `k_fold_cv()`.
 8. **Tuning**: `bartMachineCV()` cross-validates the prior (`k`, `nu`/`q`) and the number of trees, and returns the refit best
    model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most.

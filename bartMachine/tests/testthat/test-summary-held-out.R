@@ -202,7 +202,7 @@ test_that("the diagnostics of a censored model do not point to the held-out erro
   out <- capture.output(d <- bart_machine_convergence_diagnostics(m))
   expect_true(d$censored)
   expect_false(d$converged)
-  expect_true("WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse." %in% out)
+  expect_true("WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse." %in% out)
   expect_false(any(grepl("held-out", out)))
   expect_false(bart_machine_convergence_diagnostics(cov_fit(s$X, s$y), verbose = FALSE)$censored)
 })

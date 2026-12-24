@@ -44,7 +44,7 @@ the user can inspect how much variance was explained.
 
 It also prints the largest rank-normalised split \eqn{\hat{R}}{R-hat} over the MCMC chains of \eqn{f(x)} at 50 evenly spaced training rows
 (regression and classification), those that \code{\link{bart_machine_convergence_diagnostics}} checks by default, with a note if it is above 1.01.
-That is common for BART at the default chain lengths and no reason by itself for a longer burn-in, which can predict worse (see there). Up to version
+That is common for BART at the default chain lengths and no reason by itself for a longer burn-in, which can predict better or worse (see there). Up to version
 2.2.0 it was the \eqn{\hat{R}}{R-hat} of \eqn{\sigma^2} or of the number of leaves. With \code{linear_covariates} or \code{random_intercepts},
 \eqn{f(x)} includes them. It is \code{NA}, with the reason in the printed line, for a model loaded from a file, which has no training data, and
 with fewer than 4 draws per chain.

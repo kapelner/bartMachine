@@ -106,7 +106,7 @@ func Example() {
 	fmt.Printf("R-hat %.3f, effective sample sizes %.0f and %.0f, sigma about %.2f\n", convergence.RHat, convergence.ESSBulk, convergence.ESSTail,
 		math.Sqrt(bartmachine.Mean(sigsqs))) // the mean as R computes it
 
-	// This is the R-hat of sigma^2, which is often large in BART, and no reason by itself for a longer burn-in, which can predict worse. With these data, whose
+	// This is the R-hat of sigma^2, which is often large in BART, and no reason by itself for a longer burn-in, which can predict better or worse. With these data, whose
 	// little noise makes the chains of sigma^2 slow, it stays above 1.05 even with a longer burn-in and thinning, while the predictions hardly move. Compare
 	// settings by their error on held-out data: Summary with HeldOutData, or KFoldCv.
 	opts := exampleOptions()
@@ -573,7 +573,7 @@ func ExampleModel_BartMachineConvergenceDiagnostics() {
 	//     20 of 20 rows with R-hat > 1.01: 64 (1.814), 11 (1.765), 43 (1.580), ...
 	//     Geweke max|z|: median 5.43, max 10.19;  20 of 20 rows with |z| > 1.96
 	// Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 22 of 22 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-	// WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse:
+	// WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
 	//   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 	// converged: false; largest R-hat of f(x): 1.814
 }
