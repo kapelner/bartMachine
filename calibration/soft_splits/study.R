@@ -107,13 +107,20 @@ real_data <- function(name) {
     triazine = { e <- new.env(); utils::data("benchmark_datasets", package = "bartMachine", envir = e); e$triazine },
     wine_red = { e <- new.env(); utils::data("benchmark_datasets", package = "bartMachine", envir = e); e$wine.red },
     cpus = local({ v <- from("MASS", "cpus")[, 2:8]; v }),
-    hitters = local({ v <- na.omit(from("ISLR", "Hitters")); v$y <- log(v$Salary); v$Salary <- NULL; v }))
-  names(d)[ncol(d)] <- "y"
+    hitters = local({ v <- na.omit(from("ISLR", "Hitters")); v$y <- log(v$Salary); v$Salary <- NULL; v }),
+    auto = local({ v <- from("ISLR", "Auto"); cbind(v[, 2:7], origin = factor(v$origin), y = v$mpg) }),
+    abalone = local({ v <- from("AppliedPredictiveModeling", "abalone"); set.seed(1); v[sample(nrow(v), 1000), ] }),
+    fuel = local({ e <- new.env(); utils::data("FuelEconomy", package = "AppliedPredictiveModeling", envir = e); v <- na.omit(e$cars2010); cbind(v[, names(v) != "FE"], y = v$FE) }),
+    diamonds = local({ v <- as.data.frame(from("ggplot2", "diamonds")); set.seed(1); v <- v[sample(nrow(v), 1000), ]; for (j in c("cut", "color", "clarity")) v[[j]] <- as.integer(v[[j]]); cbind(v[, names(v) != "price"], y = log(v$price)) }),
+    airquality = local({ v <- na.omit(datasets::airquality); cbind(v[, -1], y = log(v$Ozone)) }),
+    servo = local({ v <- from("mlbench", "Servo"); v[] <- lapply(v, function(x) if (is.factor(x)) factor(x, ordered = FALSE) else x); v }))
+  names(d) <- c(paste0(names(d)[-ncol(d)], "_"), "y") # diamonds has a predictor called y
   X <- d[, -ncol(d), drop = FALSE]; names(X) <- make.names(names(X))
+  rownames(X) <- NULL
   X[] <- lapply(X, function(v) if (is.integer(v)) as.numeric(v) else v)
   list(X = X, y = as.numeric(d$y))
 }
-REAL <- c("boston", "concrete", "triazine", "wine_red", "cpus", "hitters")
+REAL <- c("boston", "concrete", "triazine", "wine_red", "cpus", "hitters", "auto", "abalone", "fuel", "diamonds", "airquality", "servo")
 units <- if (WHAT == "real") {
   g <- expand.grid(fold = 1:5, setting = list_of("SETTINGS", paste(REAL, collapse = ",")), rep = seq(FROM, length.out = REPS), stringsAsFactors = FALSE)
   lapply(seq_len(nrow(g)), function(i) list(setting = g$setting[i], rep = 10 * g$rep[i] + g$fold[i], id = sprintf("real_%s_%d_%d", g$setting[i], g$rep[i], g$fold[i]), split = g$rep[i], fold = g$fold[i],
