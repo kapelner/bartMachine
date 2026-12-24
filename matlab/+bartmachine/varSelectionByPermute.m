@@ -6,6 +6,8 @@ function result = varSelectionByPermute(X, y, varargin)
 %   result.LocalCutoffs, result.GlobalMaxCutoff and result.GlobalSeCutoffs are what the share of a feature must exceed to be chosen by each rule.
 %   bartmachine.plot(result) draws the shares with these cutoffs.
 %
+%   As in R, the models have one chain for a regression and one per thread for a classification, whatever 'NumChains' says, at most 250
+%   iterations of burn-in and at least 100 samples; so the result for a classification depends on 'NumThreads', also with a seed.
 %   The models always have uniform split probabilities, so 'Sparse' in 'Model' is ignored: the sparse prior piles the splits of every model,
 %   null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
 %

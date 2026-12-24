@@ -1361,6 +1361,8 @@ Finds the features that the trees use more often than in models of permuted resp
 so, as in R. The other options of the models are options too; those that share their name with one here, as the `alpha` of the prior of the trees, go into the
 map `options`.
 
+As in R, the models have one chain for a regression and one per thread for a classification, whatever `num_chains` says, at most 250
+iterations of burn-in and at least 100 samples; so the result for a classification depends on `num_threads`, also with a seed.
 The models always have uniform split probabilities, so a `sparse` among the options is ignored: the sparse prior piles the splits of every model, null
 ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
 
