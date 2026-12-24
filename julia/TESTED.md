@@ -3,11 +3,12 @@
 ## The model types of MLJ, 2026-12-24
 
 `scripts/dev/run test-lang julia` (Julia 1.13.5, MLJModelInterface 1.12.2, MLJBase 1.16.0): **ok**, all tests passed, and the recipes ran.
-`julia/test/mlj.jl` has 200 tests: MLJTestInterface 0.2.9's generic tests of both types (regression,
+After the merge of the GPU functions and the summary's new R-hat it passed again, with 206 tests in `julia/test/mlj.jl` (200 before): MLJTestInterface 0.2.9's generic tests of both types (regression,
 two and three classes; tables of columns and of rows), and that predictions, probabilities, intervals and saved machines are those of the package's functions for the
-same seed (`==`; the mean and the quantiles of the mixtures of Distributions.jl up to rounding). They also passed on Julia 1.10.10 with MLJModelInterface 1.10.0 and
+same seed (`==`; the mean and the quantiles of the mixtures of Distributions.jl up to rounding). The 200 also passed on Julia 1.10.10 with MLJModelInterface 1.10.0 and
 MLJBase 1.5.0, the oldest MLJModelInterface that `[compat]` allows (that file only, with `Pkg.develop` of the stand-in). MLJModelRegistryTools 0.1.6 found both types and accepted their traits.
-The manual was built (`docs/make.jl`), with MLJ 0.24, so the examples of its page MLJ ran.
+The manual was built (`docs/make.jl`), with MLJ 0.24, so the examples of its page MLJ ran. After that merge all of the manual ran but four blocks of the vignette, which compare
+the text of `summary()` with R's outputs from before the new R-hat (`bindings/vignette/r_outputs.txt`).
 
 The time of `using BartMachine` in a new process (`julia --startup-file=no -e`), 7 runs on a machine with other work: 40 to 59 ms before (median 47), 625 to 1030 ms with
 MLJModelInterface (median 764). `@time_imports` gives 339 ms to Julia's own REPL library, which an interactive session has loaded already, 44 ms to Dates and 10 ms to
