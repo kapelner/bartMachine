@@ -9,18 +9,18 @@ bart_machine_survival(
   X,
   time,
   event,
-  num_time_points = NULL,
   conf_level = 0.95,
-  ...
+  ...,
+  num_time_points = NULL
 )
 
 bart_machine_competing_risks(
   X,
   time,
   event,
-  num_time_points = NULL,
   conf_level = 0.95,
-  ...
+  ...,
+  num_time_points = NULL
 )
 }
 \arguments{
@@ -31,13 +31,13 @@ bart_machine_competing_risks(
 \item{event}{For \code{bart_machine_survival}: 1 (or \code{TRUE}) for an event, 0 for a censored time.
 For \code{bart_machine_competing_risks}: 0 for a censored time and 1, ..., C for the type of event.}
 
-\item{num_time_points}{If given, the grid is this many quantiles of the times instead of all distinct times, which makes the expanded
-data smaller (the number of records is the sum of the subjects' positions in the grid).}
-
 \item{conf_level}{The posterior probability of the credible intervals.}
 
 \item{...}{Arguments of \code{\link{bartMachine}} for the models, as listed in \code{\link{bart_machine_causal}}; for
 \code{cov_prior_vec} and \code{interaction_constraints}, the column \code{time} comes after the covariates (see the Details there).}
+
+\item{num_time_points}{If given, the grid is this many quantiles of the times instead of all distinct times, which makes the expanded
+data smaller (the number of records is the sum of the subjects' positions in the grid). It must be given by its full name.}
 }
 \value{
 An object of class \code{bartMachineSurvival}, a list with the engine's models (\code{models}, one per type of event), their

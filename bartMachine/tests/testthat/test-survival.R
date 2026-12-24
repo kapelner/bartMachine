@@ -76,6 +76,53 @@ test_that("competing risks: a model per event type, cumulative incidences that a
 	expect_error(bart_machine_competing_risks(X_surv, time_surv, event_surv * 2L, num_samples = 10, num_burn_in = 5), "every event code")
 })
 
+#num_time_points came before ... once, so that R completed nu, an argument of the fits, to it
+small_surv = list(num_trees = 5, num_burn_in = 10, num_samples = 20, seed = 1)
+cause_surv = ifelse(event_surv == 1, 1L + (X_surv$x1 > 0.5), 0L)
+events_surv = lapply(time_surv, function(t) if (t > 2) c(1, 2) else numeric(0))
+small_fits = list(
+	bart_machine_survival = function(...) do.call(bart_machine_survival, c(list(X_surv, time_surv, event_surv, ...), small_surv)),
+	bart_machine_competing_risks = function(...) do.call(bart_machine_competing_risks, c(list(X_surv, time_surv, cause_surv, ...), small_surv)),
+	bart_machine_recurrent = function(...) do.call(bart_machine_recurrent, c(list(X_surv, events_surv, time_surv, ...), small_surv)))
+for (f in names(small_fits)){
+	fit = small_fits[[f]]
+	test_that(paste0(f, "(): nu is the prior's, not the number of time points"), {
+		default = fit()
+		with_nu = fit(nu = 10)
+		expect_gt(length(default$times), 10)
+		expect_identical(with_nu$times, default$times)
+		expect_identical(default$settings$nu, 3)
+		expect_identical(with_nu$settings$nu, 10)
+		expect_identical(with_nu$models, default$models) #probit models have no noise variance, so its prior changes nothing
+		both = fit(nu = 10, num_time_points = 6)
+		expect_length(both$times, 6)
+		expect_identical(both$settings$nu, 10)
+	})
+	test_that(paste0(f, "(): num_time_points by position is an error"), {
+		expect_error(fit(6), "conf_level")
+		expect_error(fit(6, 0.9), "must be named")
+		expect_error(fit(0.9, 6), "must be named")
+	})
+}
+
+test_that("the settings of the models hand nu to the engine", {
+	expect_identical(bartMachine:::wrapper_settings(list(nu = 10), X_surv, "time")$options$nu, 10)
+})
+
+test_that("no function that passes ... on to the fits has an argument before ... that a name of bartMachine() would be completed to", {
+	#the exported functions whose ... goes to a fit
+	passes_on = c("bartMachineCV", "build_bart_machine_cv", "k_fold_cv", "linearity_test", "bart_machine_causal", "bart_machine_survival",
+		"bart_machine_competing_risks", "bart_machine_recurrent", "bart_machine_hurdle")
+	fit_arguments = setdiff(names(formals(bartMachine)), "...")
+	for (f in passes_on){
+		arguments = names(formals(getExportedValue("bartMachine", f)))
+		before_dots = arguments[seq_len(match("...", arguments) - 1L)]
+		passed = setdiff(fit_arguments, arguments) #a full name of one of the function's own arguments is matched first
+		taken = before_dots[vapply(before_dots, function(a) any(startsWith(a, passed)), NA)]
+		expect_identical(taken, character(0), info = f)
+	}
+})
+
 test_that("survival input errors", {
 	expect_error(bart_machine_survival(X_surv, -time_surv, event_surv), "time")
 	expect_error(bart_machine_survival(X_surv, time_surv, event_surv + 1L), "event")

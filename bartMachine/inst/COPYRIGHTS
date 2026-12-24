@@ -14,6 +14,17 @@ A compiled bartMachine contains code of these headers. Eigen is used unchanged; 
 (https://www.mozilla.org/MPL/2.0/), is in the R package RcppEigen (https://cran.r-project.org/package=RcppEigen) and at
 https://gitlab.com/libeigen/eigen. The full texts of the licenses are in the file bindings/LICENSES of https://github.com/kapelner/bartMachine.
 
+Code that follows that of others (src/bart_elementary.h, src/bart_kernels_vector.h):
+
+- the logarithm: its reduction, the two parts of ln 2 and the order of the final sum are those of e_log.c of fdlibm (the correction in log1p: s_log1p.c):
+
+    Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+    Developed at SunSoft, a Sun Microsystems, Inc. business.
+    Permission to use, copy, modify, and distribute this
+    software is freely granted, provided that this notice
+    is preserved.
+
 Algorithms written from published sources (src/bart_math.cpp, src/bart_rng.cpp):
 
 - the normal distribution function: W. J. Cody (1969), Rational Chebyshev approximations for the error function

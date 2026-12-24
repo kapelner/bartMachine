@@ -655,7 +655,32 @@ std::string fixed(double x, int digits) {
   return buffer;
 }
 
-// The regularized incomplete beta function I_x(a, b), by the continued fraction of Lentz's method
+// The regularized incomplete beta function I_x(a, b), by the continued fraction of Lentz's method. This is an altered version of incbeta() of Lewis Van
+// Winkle (https://github.com/codeplea/incbeta): the order of the arguments, the tolerances, the number of steps and the values at the ends differ. The
+// notice of the original:
+//
+// zlib License
+//
+// Regularized Incomplete Beta Function
+//
+// Copyright (c) 2016, 2017 Lewis Van Winkle
+// http://CodePlea.com
+//
+// This software is provided 'as-is', without any express or implied
+// warranty. In no event will the authors be held liable for any damages
+// arising from the use of this software.
+//
+// Permission is granted to anyone to use this software for any purpose,
+// including commercial applications, and to alter it and redistribute it
+// freely, subject to the following restrictions:
+//
+// 1. The origin of this software must not be misrepresented; you must not
+//    claim that you wrote the original software. If you use this software
+//    in a product, an acknowledgement in the product documentation would be
+//    appreciated but is not required.
+// 2. Altered source versions must be plainly marked as such, and must not be
+//    misrepresented as being the original software.
+// 3. This notice may not be removed or altered from any source distribution.
 double incomplete_beta(double x, double a, double b) {
   if (x <= 0) {
     return 0;
