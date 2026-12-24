@@ -108,6 +108,19 @@ test_that("a linear part, missing data and the settings of the prior", {
 	expect_gt(mean(get_error_density(many)$num_clusters), mean(get_error_density(fit_skewed)$num_clusters))
 })
 
+test_that("error_prior = NULL is the prior with the documented defaults", {
+	#max_clusters: a tenth of the 400 records. concentration has no value to give, as it is sampled
+	given = dpm_fit(X_dpm, y_dpm, error_prior = list(nu = 10, q = 0.95, mean_scale = 10, max_clusters = 40, power = 0.5))
+	expect_identical(given$fit$augmented, fit_skewed$fit$augmented)
+	expect_identical(given$fit$forest, fit_skewed$fit$forest)
+	#fewer than 20 records: at least 2 clusters
+	few = 1 : 15
+	expect_identical(dpm_fit(X_dpm[few, ], y_dpm[few], error_prior = list(max_clusters = 2))$fit$augmented, dpm_fit(X_dpm[few, ], y_dpm[few])$fit$augmented)
+	#a tenth is rounded down
+	expect_identical(dpm_fit(X_dpm[1 : 39, ], y_dpm[1 : 39], error_prior = list(max_clusters = 3))$fit$augmented,
+		dpm_fit(X_dpm[1 : 39, ], y_dpm[1 : 39])$fit$augmented)
+})
+
 test_that("what does not go with nonparametric errors is refused", {
 	quick = function(...) build_bart_machine(..., nonparametric_errors = TRUE, num_trees = 5, num_burn_in = 5, num_samples = 5, verbose = FALSE)
 	expect_error(quick(X_dpm, y_dpm, heteroskedastic = TRUE), "heteroskedastic")

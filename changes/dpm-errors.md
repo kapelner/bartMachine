@@ -2,7 +2,8 @@
 
 ## NEWS: New options
 * `bartMachine(..., nonparametric_errors = TRUE)`: the errors of a regression are a Dirichlet-process mixture of normals instead of normal (DPMBART, George et al. 2019), so
-  they may be skewed, have several modes or heavy tails; `error_prior` changes the prior, whose defaults are the paper's. Predictions are E(y | x), prediction intervals the
+  they may be skewed, have several modes or heavy tails; `error_prior` changes the prior, whose defaults are the paper's: `nu = 10` and `q = 0.95` for the clusters' variances,
+  `mean_scale = 10` for their means, `max_clusters` a tenth of the records and `power = 0.5` for the concentration, which is sampled. Predictions are E(y | x), prediction intervals the
   quantiles of the mixture. `get_error_density()` gives the estimated density of the errors with its credible intervals and the number of clusters in every draw. It can be
   combined with `linear_covariates`; other additions to the sampler are refused. Such models are saved as a kind of their own (38). See "Nonparametric errors" in `?bartMachine`.
 
@@ -33,7 +34,8 @@
         width; on simulated skewed and heavy-tailed errors the RMSE of f is 10-16% (n = 250) and 17-39% (n = 1000) lower than the default's; on normal errors nothing is lost. A fit takes
         about as long as a heteroskedastic one. With an x-dependent spread the heteroskedastic model is much better.
       - A finding on the way: without the split-merge step the chains stayed at one cluster on 1,000 records with two well-separated modes.
-      Left as it is: with two narrow modes the paper's base measure widens the clusters; `error_prior = list(nu = 3, q = 0.9)` was better there (interval score 3.62 against 3.93).
+      Decided by the user (2026-12-24): the paper's prior stays the default. With two narrow modes the paper's base measure widens the clusters; `error_prior = list(nu = 3, q = 0.9)` was better there (interval score 3.62 against 3.93), but had a
+      higher RMSE for heavy tails at n = 250 (0.625 against 0.583); `?bartMachine` says when to change it.
 
 ## ROADMAP
 - Remove "DPMBART-style errors" from "Quantile BART and nonparametric errors" (2.4.0), and add there:

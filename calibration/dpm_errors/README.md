@@ -69,7 +69,8 @@ Means with standard errors in parentheses; the interval score (smaller is better
   0.950 with intervals 36% wider. Ten folds with a few extreme fires decide the interval score, whose differences are within one standard error.
 - **Errors whose spread depends on x**: the heteroskedastic model is much better (interval score 4.7 against 6.7), as expected: here one distribution is assumed for all rows.
 - **The base measure**: `nu = 3, q = 0.9` is as good or a little better for skewed errors and clearly better for two narrow modes, which the paper's prior (`nu = 10, q = 0.95`) widens:
-  the scale of a component is tied to that of all errors together. For heavy tails at n = 250 its RMSE is higher (0.625 against 0.583). The default is the paper's; this is the setting to change for narrow clusters.
+  the scale of a component is tied to that of all errors together. For heavy tails at n = 250 its RMSE is higher (0.625 against 0.583). The user decided (2026-12-24) that the paper's prior
+  stays the default; `?bartMachine` names this setting for narrow clusters.
 - **Two modes need the split-merge step.** An earlier version that moved only one record at a time stayed at about one cluster (1.5 on average) with bimodal errors at n = 1000: RMSE 0.398,
   interval score 4.31 (10 replicates), against 0.283 and 3.93 now.
 

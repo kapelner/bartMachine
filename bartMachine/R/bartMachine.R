@@ -203,8 +203,9 @@
 #'   \code{linear_covariates}, not with \code{heteroskedastic}, \code{random_intercepts}, censoring, \code{response_transform} or \code{num_warm_start}.
 #'   Default \code{FALSE}: normal errors.
 #' @param error_prior With \code{nonparametric_errors = TRUE}: a list with any of the parts \code{nu}, \code{q}, \code{mean_scale}, \code{max_clusters},
-#'   \code{power} and \code{concentration} of the prior, which the section Nonparametric errors explains. \code{NULL} (the default) and parts that are not given:
-#'   the defaults of George et al. (2019).
+#'   \code{power} and \code{concentration} of the prior, which the section Nonparametric errors explains. \code{NULL} (the default), and parts that are not
+#'   given, take the values of George et al. (2019): \code{nu = 10}, \code{q = 0.95}, \code{mean_scale = 10}, \code{max_clusters} a tenth of the number of
+#'   records (rounded down, at least 2), \code{power = 0.5}, and no \code{concentration}: it is then sampled. The model's own \code{nu} and \code{q} are not used.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -293,11 +294,16 @@
 #'     its median of \eqn{\sigma^2} is 0.42 times the estimate, instead of 0.25. \code{nu} must be above 2.
 #'   \item \code{mean_scale} (10), which sets \eqn{\kappa}: \eqn{\sqrt{\lambda / \kappa}}, the scale of the t distribution of \eqn{\mu}, is the largest absolute residual of
 #'     the linear regression on the predictors (of the mean if \code{s_sq_y = "var"} or there are not more records than predictors) divided by \code{mean_scale}.
-#'   \item \code{max_clusters} (a tenth of the records, at least 2) and \code{power} (0.5): the prior of \eqn{\alpha} is proportional to
+#'   \item \code{max_clusters} (a tenth of the number of records, rounded down, at least 2) and \code{power} (0.5): the prior of \eqn{\alpha} is proportional to
 #'     \eqn{(1 - (\alpha - \alpha_{min}) / (\alpha_{max} - \alpha_{min}))^{power}} on a grid of 100 values from \eqn{\alpha_{min}} to \eqn{\alpha_{max}}, with which about 1 and
 #'     about \code{max_clusters} clusters are the most likely number.
-#'   \item \code{concentration}: a fixed \eqn{\alpha} instead of that prior.
+#'   \item \code{concentration} (not set: \eqn{\alpha} is sampled with that prior): a fixed \eqn{\alpha} instead.
 #' }
+#' The defaults are those of George et al. (2019). When to change them: the base measure ties the spread of every cluster to that of all errors together, so it widens narrow
+#' clusters. In the package's simulations \code{error_prior = list(nu = 3, q = 0.9)}, the prior of \eqn{\sigma^2} with normal errors, did better for errors with two narrow
+#' modes (a 95\% interval score of 3.62 against 3.93 and an RMSE of \eqn{f} of 0.25 against 0.28 at \eqn{n = 1000}), but had a higher RMSE for heavy-tailed errors at
+#' \eqn{n = 250} (0.63 against 0.58); elsewhere the two were close.
+#'
 #' Only the sum of \eqn{f(x)} and the mean of the errors is identified. What \code{predict}, the posterior draws, the credible intervals and the residuals of the model
 #' use is \eqn{E(y | x)}, in every draw \eqn{f(x)} plus the mean of the errors of that draw, and the errors have the mean 0. Prediction intervals are quantiles
 #' of the mixture itself, without simulation, including the chance that a new record starts a cluster of its own. \code{\link{get_sigsqs}}, \code{summary} and the convergence
