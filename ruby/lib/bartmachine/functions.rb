@@ -86,6 +86,28 @@ module BartMachine
       { "version" => engine_version, **info.transform_values { |v| { "true" => true, "false" => false }.fetch(v, v) } }
     end
 
+    # Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's set_bart_machine_gpu()). It needs
+    # the GPU library, whose path is the environment variable BARTMACHINE_GPU_LIBRARY. The CPU does the work whenever a GPU cannot: {bart_machine_gpu_status} says why.
+    # @param gpu [String, Symbol] "auto" for the best one there is, "nvidia", "amd", "intel", "apple", or "off", with which a process starts
+    # @return [nil]
+    def set_bart_machine_gpu(gpu = "auto")
+      Core.set_gpu(gpu.to_s)
+      nil
+    end
+
+    # @return [String] the GPU that predicted last, or CPU and why; before the first prediction, what would be used (R's bart_machine_gpu_status())
+    def bart_machine_gpu_status = Core.gpu_status
+
+    # The GPUs of this computer, best first (R's bart_machine_gpu_devices()); none without the GPU library. :precision is "double" or "single", :integrated
+    # whether it is part of the processor, which "auto" leaves out, and :memory in bytes.
+    # @return [Array<Hash{Symbol => String, Boolean, Integer}>]
+    def bart_machine_gpu_devices
+      Core.gpu_devices.lines(chomp: true).map do |line|
+        name, vendor, backend, precision, integrated, memory = line.split("\t")
+        { name: name, vendor: vendor, backend: backend, precision: precision, integrated: integrated == "true", memory: memory.to_i }
+      end
+    end
+
     # The average of the predictions of several models at the rows of x, by the engine (R's predict() of a bartMachineArr): of the response or, for
     # classification, of the probability of the last of their classes. The models must have the same columns (as models of the same data do) and be
     # all regressions or all classifications.
@@ -287,6 +309,8 @@ module BartMachine
 
     # Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
     #
+    # As in R, the models have one chain for a regression and one per thread for a classification, whatever num_chains says, at most 250
+    # iterations of burn-in and at least 100 samples; so the result for a classification depends on num_threads, also with a seed.
     # The models always have uniform split probabilities, so sparse in options is ignored: the sparse prior piles the splits of every model, null ones
     # included, onto a few features, which raises the cutoffs until hardly anything is selected.
     #

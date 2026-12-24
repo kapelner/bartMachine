@@ -184,6 +184,12 @@ public class StudiesTests
             Assert.True(shares.All[0] >= 0 && shares.All[^1] <= 1);
         }
 
+        VariableSelection plain = Bart.VarSelectionByPermute(r.Data, r.Response, r.Options, 2, 39, 10, 0.05, Threads);
+        expected.Same("select.inclusion", plain.Inclusion);
+        expected.Same("select.chosen", new[] { plain.Local, plain.GlobalMax, plain.GlobalSe }.SelectMany(rule => plain.FeatureNames.Select(f => rule.Contains(f) ? 1.0 : 0)));
+        expected.Same("select.local_cutoffs", plain.LocalCutoffs);
+        expected.Same("select.global_max_cutoff", [plain.GlobalMaxCutoff]);
+        expected.Same("select.global_se_cutoffs", plain.GlobalSeCutoffs);
         VariableSelectionCv selection = Bart.VarSelectionByPermuteCv(r.Data, r.Response, r.Options, 3, null, 2, 39, 10, 0.05, 10, 0.5, Threads);
         expected.Same("selection.error_by_method", Flat(selection.ErrorByMethod));
         expected.Same("selection.best_method", [(double)(int)selection.BestMethod]);

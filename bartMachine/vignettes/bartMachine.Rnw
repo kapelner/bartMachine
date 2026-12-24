@@ -3545,8 +3545,8 @@ R> generics::tidy(causal)
 the model of the response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its
 effect is small the prior can give it too little weight. Table~\ref{tab:causal_sparse} shows the trade-off: without the sparse prior a small effect is hardly
 shrunk, its intervals cover at their stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and
-slightly so when the effect is large, so set \code{sparse = TRUE} if you expect one of the two. When treatment is more likely for units with a higher expected
-response, the default overestimates the effect more than the sparse prior does. Binary responses were not studied.
+slightly so when the effect is large, so set \code{sparse = TRUE} if you expect one of the two. When treatment was more likely for units with a higher expected
+response, the default overestimated absent and small effects somewhat, mostly with 20 covariates. Binary responses were not studied.
 %
 \begin{table}[!htb]
 \centering
@@ -3902,7 +3902,7 @@ leaf that \pkg{BART} allows.) The data were:
 
 Unless another source is named, the numbers of this section are from the runs of
 December 23, 2026 with a development version of 2.3.0 (commit \texttt{a5c75b0}) on
-\proglang{GitHub}'s Linux machines with four cores. Two earlier runs (commits \texttt{ee7013c} and \texttt{ab89ff4}) gave the same regression, multiclass and other models' results. Every fit of the study keeps 1{,}000 draws,
+\proglang{GitHub}'s Linux machines with four cores. Two earlier runs (commits \texttt{ee7013c} and \texttt{ab89ff4}) gave the same regression, multiclass and other models' results. Those of \code{bart\_machine\_causal} are of December 24 (commit \texttt{98d11ae}), with its new default. Every fit of the study keeps 1{,}000 draws,
 except that \pkg{bartMachine} at its defaults keeps 1{,}500 for two classes, as a user gets. With 1{,}000, as in the earlier runs, these models
 were as accurate, but had fewer effective draws.
 
@@ -4158,9 +4158,9 @@ responses and with the variance forest, and at most slightly worse elsewhere. At
  & & \multicolumn{2}{c}{Defaults} & \multicolumn{2}{c}{Same model} & \multicolumn{3}{c}{Other package} \\
 Model & Estimated & RMSE & Cov. & RMSE & Cov. & & RMSE & Cov. \\
 \hline
-Causal, nonlinear & unit effects & 0.347 & 97.9 & 0.329 & 97.6 & \pkg{bartCause} & 0.342 & 96.1 \\
-Causal, targeted & unit effects & 0.366 & 98.6 & 0.395 & 96.9 & \pkg{bartCause} & 0.395 & 94.8 \\
-Causal, binary $y$ & unit effects & 0.092 & 95.6 & 0.101 & 96.2 & \pkg{bartCause} & 0.099 & 92.9 \\
+Causal, nonlinear & unit effects & 0.346 & 97.8 & 0.329 & 97.6 & \pkg{bartCause} & 0.342 & 96.1 \\
+Causal, targeted & unit effects & 0.352 & 98.5 & 0.395 & 96.9 & \pkg{bartCause} & 0.395 & 94.8 \\
+Causal, binary $y$ & unit effects & 0.091 & 96.2 & 0.101 & 96.2 & \pkg{bartCause} & 0.099 & 92.9 \\
 Causal forest & unit effects & 0.616 & 95.2 & 0.676 & 93.1 & \pkg{stochtree} & 0.715 & 87.2 \\
 Survival & survival curve & 0.085 & 97.5 & 0.097 & 99.0 & \pkg{BART} & 0.096 & 98.5 \\
 Competing risks & incidence, cause 1 & 0.080 & 99.6 & 0.104 & 99.0 & \pkg{BART} & 0.102 & 99.2 \\
@@ -4174,7 +4174,7 @@ Heteroskedastic & $f(\x)$ & 0.436 & 98.5 & 0.506 & 98.3 & \pkg{stochtree} & 0.56
 Ordinal, probit & probabilities & 0.068 & 98.4 &  &  &  &  &  \\
 \hline
 \end{tabular}
-\caption{RMSE and coverage in percent of the 95\% credible intervals, against the truth of simulations with $n = 500$ (survival and competing risks 300; recurrent events 150 subjects). \qu{Defaults}: \pkg{bartMachine} with 200 trees and otherwise its defaults, 100 data sets. \qu{Same model}: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are \code{bartc} of \pkg{bartCause}; \code{surv.bart}, \code{crisk.bart}, \code{pbart} and \code{abart} of \pkg{BART}; \code{rbart\_vi} of \pkg{dbarts}; and \code{bcf} and \code{bart} of \pkg{stochtree}. The first three rows at the defaults are from before \code{sparse = FALSE} became the default of \code{bart\_machine\_causal}: they have \code{sparse = TRUE}.}
+\caption{RMSE and coverage in percent of the 95\% credible intervals, against the truth of simulations with $n = 500$ (survival and competing risks 300; recurrent events 150 subjects). \qu{Defaults}: \pkg{bartMachine} with 200 trees and otherwise its defaults, 100 data sets. \qu{Same model}: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are \code{bartc} of \pkg{bartCause}; \code{surv.bart}, \code{crisk.bart}, \code{pbart} and \code{abart} of \pkg{BART}; \code{rbart\_vi} of \pkg{dbarts}; and \code{bcf} and \code{bart} of \pkg{stochtree}.}
 \label{tab:results_models}
 \end{table}
 
@@ -4194,15 +4194,15 @@ predictor, by most when the effect was the same for all units.
 Simulation & Method & Sets & Bias & Cov. & Width & RMSE & Cov. \\
 \hline
 \multicolumn{8}{l}{\textit{\code{bart\_machine\_causal} and other packages, $n = 500$}} \\
-nonlinear & \pkg{bartMachine} & 100 & -0.032 (0.010) & 97 & 0.45 & 0.347 (0.006) & 97.9 \\
+nonlinear & \pkg{bartMachine} & 100 & -0.047 (0.010) & 98 & 0.47 & 0.346 (0.006) & 97.8 \\
  & \quad same model & 10 & -0.043 (0.035) & 90 & 0.47 & 0.329 (0.020) & 97.6 \\
  & \pkg{bartCause} & 10 & -0.032 (0.036) & 90 & 0.44 & 0.342 (0.017) & 96.1 \\
  & \pkg{grf} & 10 & -0.011 (0.041) & 90 & 0.45 & 0.420 (0.015) & 70.8 \\
-targeted selection & \pkg{bartMachine} & 100 & 0.021 (0.014) & 94 & 0.58 & 0.366 (0.008) & 98.6 \\
+targeted selection & \pkg{bartMachine} & 100 & 0.006 (0.014) & 95 & 0.57 & 0.352 (0.008) & 98.5 \\
  & \quad same model & 10 & 0.065 (0.045) & 90 & 0.55 & 0.395 (0.031) & 96.9 \\
  & \pkg{bartCause} & 10 & -0.023 (0.044) & 100 & 0.55 & 0.395 (0.028) & 94.8 \\
  & \pkg{grf} & 10 & 0.418 (0.049) & 10 & 0.51 & 0.555 (0.034) & 60.9 \\
-binary $y$ & \pkg{bartMachine} & 100 & -0.018 (0.004) & 95 & 0.17 & 0.092 (0.002) & 95.6 \\
+binary $y$ & \pkg{bartMachine} & 100 & -0.017 (0.004) & 96 & 0.17 & 0.091 (0.002) & 96.2 \\
  & \quad same model & 10 & -0.054 (0.011) & 80 & 0.18 & 0.101 (0.004) & 96.2 \\
  & \pkg{bartCause} & 10 & -0.048 (0.010) & 100 & 0.17 & 0.099 (0.004) & 92.9 \\
  & \pkg{grf} & 10 & -0.040 (0.009) & 90 & 0.16 & 0.106 (0.004) & 76.2 \\
@@ -4217,7 +4217,7 @@ varying effect, $n = 2{,}000$ & causal forest & 100 & 0.002 (0.006) & 98 & 0.26 
  & one forest & 100 & 0.009 (0.006) & 97 & 0.27 & 0.347 (0.004) & 97.4 \\
 \hline
 \end{tabular}
-\caption{Effects of a binary treatment: bias, coverage and mean width of the 95\% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column \qu{Sets}. The simulations of the two parts differ; those of the second have targeted selection. \qu{Same model}: \pkg{bartMachine} with the model of \pkg{bartCause}. The rows \pkg{bartMachine} of the first part have \code{sparse = TRUE}, the default until \code{sparse = FALSE} replaced it.}
+\caption{Effects of a binary treatment: bias, coverage and mean width of the 95\% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column \qu{Sets}. The simulations of the two parts differ; those of the second have targeted selection. \qu{Same model}: \pkg{bartMachine} with the model of \pkg{bartCause}.}
 \label{tab:results_effects}
 \end{table}
 

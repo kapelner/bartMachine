@@ -534,9 +534,26 @@ export function createApi(core, io) {
 
   // The numbers of the list that R's summary() returns, single ones as numbers; NaN is R's NA
   function summaryValuesOf(entries, first) {
-    const values = Object.entries(results(entries)).map(([name, v]) => [name, v instanceof Matrix || v.length !== 1 ? v : name === "use_missing_data" ? v[0] !== 0 : v[0]]);
-    return { version: core.engine_version, ...first, ...Object.fromEntries(values) };
+    return { version: core.engine_version, ...first, ...singles(entries) };
   }
+  function singles(entries) {
+    if (entries === null) return {};
+    return Object.fromEntries(Object.entries(results(entries)).map(([name, v]) => [name, v instanceof Matrix || v.length !== 1 ? v : name === "use_missing_data" ? v[0] !== 0 : v[0]]));
+  }
+
+  // The held-out errors of R's summary() with new_data and new_y, as the core gives them, or null without test data. table: () => the core's table; codes(y): the responses
+  // as the core takes them
+  function heldOut(coreModel, { newData: x, newY, ...options }, table, codes, ...more) {
+    if (!given(x) && !given(newY)) return null;
+    if (!given(x) || !given(newY)) throw invalid("The held-out error needs both newData and newY.");
+    return guardedCore(() => coreModel.held_out_errors(...table(x), codes(newY), threads(options), ...more));
+  }
+  const withHeldOut = (text, errors) => (errors === null ? text : guardedCore(() => core.summary_with_held_out(text, errors)));
+  // 1 for classes[1], the class whose probability is predicted
+  const classCodes = (y, classes) => {
+    knownLabels(y, classes);
+    return Float64Array.from(y, (v) => (String(v) === String(classes[1]) ? 1 : 0));
+  };
 
   // R's glance(), made of these
   function glanceOf(s) {
@@ -550,6 +567,22 @@ export function createApi(core, io) {
   function bartMachineBuildInfo() {
     const pairs = core.build_info().trimEnd().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]);
     return { version: core.engine_version, ...Object.fromEntries(pairs.map(([name, value]) => [name, value === "true" ? true : value === "false" ? false : value])) };
+  }
+
+  // Whether predictions are computed on a GPU, for all models of the process (R's set_bart_machine_gpu())
+  function setBartMachineGpu(gpu = "auto") {
+    core.set_gpu(String(gpu));
+  }
+
+  function bartMachineGpuStatus() {
+    return core.gpu_status();
+  }
+
+  function bartMachineGpuDevices() {
+    return core.gpu_devices().split("\n").filter(Boolean).map((line) => {
+      const [name, vendor, backend, precision, integrated, memory] = line.split("\t");
+      return { name, vendor, backend, precision, integrated: integrated === "true", memory: Number(memory) };
+    });
   }
 
   class BartMachine {
@@ -753,7 +786,8 @@ export function createApi(core, io) {
     // R's summary() (and print()) of the model, line for line. labels: for classification, the names of the class whose probability is predicted
     // and of the other (R's levels coded 1 and 0); by default `classes` (second, then first), or "1" and "0" for a model without them.
     // probRuleClass: the class is predicted where its probability is above it, for the confusion matrix (R's prob_rule_class).
-    summary({ labels = null, probRuleClass = 0.5 } = {}) {
+    // newData, newY: test data, for the held-out errors
+    summary({ labels = null, probRuleClass = 0.5, ...test } = {}) {
       let names = [];
       if (labels !== null && labels !== undefined) {
         names = Array.from(labels, String);
@@ -761,16 +795,22 @@ export function createApi(core, io) {
       } else if (this.classification && this.classes !== null) {
         names = [String(this.classes[1]), String(this.classes[0])];
       }
-      return guardedCore(() => this.#alive().summary(names, Number(probRuleClass)));
+      const errors = this.#heldOut(test, probRuleClass);
+      return withHeldOut(guardedCore(() => this.#alive().summary(names, Number(probRuleClass))), errors);
+    }
+    #heldOut(test, probRuleClass) {
+      const codes = (y) => (this.classification ? classCodes(y, this.classes ?? [0, 1]) : floats(y, "newY"));
+      return heldOut(this.#alive(), test, (x) => newTable(x, this.columns), codes, Number(probRuleClass));
     }
     // the number of rows of the training data; 0 for a loaded model
     get numRows() {
       return this.#alive().num_rows();
     }
     // The numbers of summary(), unrounded, by the names of the list that R's summary() returns
-    summaryValues({ probRuleClass = 0.5 } = {}) {
-      const first = this.classification ? { pred_type: "classification", rhat_of: "num leaves" } : { pred_type: "regression", rhat_of: "sigsq" };
-      return summaryValuesOf(guardedCore(() => this.#alive().summary_values(Number(probRuleClass))), first);
+    summaryValues({ probRuleClass = 0.5, ...test } = {}) {
+      const first = { pred_type: this.classification ? "classification" : "regression", rhat_of: "f(x)" };
+      const errors = this.#heldOut(test, probRuleClass);
+      return { ...summaryValuesOf(guardedCore(() => this.#alive().summary_values(Number(probRuleClass))), first), ...singles(errors) };
     }
     // R's tidy(): a record per feature, the most used first; type: "splits", or "trees" to count the trees that use the feature
     tidy({ type = "splits" } = {}) {
@@ -1156,13 +1196,27 @@ export function createApi(core, io) {
     fitResults() {
       return results(this.#alive().fit_results());
     }
-    // R's summary() (and print()) of the model, line for line
-    summary() {
-      return guardedCore(() => this.#alive().summary());
+    // R's summary() (and print()) of the model, line for line; newData, newY: test data, for the held-out errors
+    summary(test = {}) {
+      const errors = this.#heldOut(test);
+      return withHeldOut(guardedCore(() => this.#alive().summary()), errors);
+    }
+    #heldOut(test) {
+      return heldOut(this.#alive(), test, (x) => newTable(x, this.columns), (y) => this.#codes(y));
+    }
+    #codes(y) {
+      const index = new Map(this.classes.map((c, k) => [c, k]));
+      const texts = new Map(this.classes.map((c, k) => [String(c), k]));
+      return Int32Array.from(y, (v) => {
+        const k = index.get(v) ?? texts.get(String(v));
+        if (k === undefined) throw invalid(`${String(v)} is not a class of the model`);
+        return k;
+      });
     }
     // The numbers of summary() by the names of the list that R's summary() returns
-    summaryValues() {
-      return summaryValuesOf(this.#alive().summary_values(), { pred_type: "multiclass", multiclass_method: this.method, classes: [...this.classes] });
+    summaryValues(test = {}) {
+      const first = { pred_type: "multiclass", multiclass_method: this.method, classes: [...this.classes] }, errors = this.#heldOut(test);
+      return { ...summaryValuesOf(this.#alive().summary_values(), first), ...singles(errors) };
     }
     covariances() {
       return this.#alive().covariances();
@@ -1232,13 +1286,7 @@ export function createApi(core, io) {
       };
     }
     errors(y, probabilities) {
-      const index = new Map(this.classes.map((c, k) => [c, k]));
-      const texts = new Map(this.classes.map((c, k) => [String(c), k]));
-      const codes = Int32Array.from(y, (v) => {
-        const k = index.get(v) ?? texts.get(String(v));
-        if (k === undefined) throw invalid(`${String(v)} is not a class of the model`);
-        return k;
-      });
+      const codes = this.#codes(y);
       const data = probabilities instanceof Matrix ? probabilities.data : Float64Array.from(probabilities);
       return results(guardedCore(() => core.multiclass_errors(codes, data, this.numClasses)));
     }
@@ -1388,13 +1436,23 @@ export function createApi(core, io) {
     fitResults() {
       return results(this.#alive().fit_results());
     }
-    summary() {
-      return guardedCore(() => this.#alive().summary());
+    summary(test = {}) {
+      const errors = this.#heldOut(test);
+      return withHeldOut(guardedCore(() => this.#alive().summary()), errors);
+    }
+    #heldOut(test) {
+      const levels = (y) => {
+        knownLabels(y, this.classes);
+        return Float64Array.from(y, (v) => this.classes.map(String).indexOf(String(v)));
+      };
+      const codes = (y) => (this.ordinal ? levels(y) : this.classification ? classCodes(y, this.classes) : floats(y, "newY"));
+      return heldOut(this.#alive(), test, (x) => this.#table(x, {}), codes);
     }
     // The numbers of summary(), and R's tidy() and glance(), as BartMachine's
-    summaryValues() {
-      const first = this.ordinal ? { pred_type: "ordinal" } : this.classification ? { pred_type: "classification", rhat_of: "num leaves" } : { pred_type: "regression", rhat_of: "sigsq" };
-      return summaryValuesOf(this.#alive().summary_values(), first);
+    summaryValues(test = {}) {
+      const first = this.ordinal ? { pred_type: "ordinal" } : { pred_type: this.classification ? "classification" : "regression", rhat_of: "f(x)" };
+      const errors = this.#heldOut(test);
+      return { ...summaryValuesOf(this.#alive().summary_values(), first), ...singles(errors) };
     }
     tidy(options = {}) {
       return this.trees().tidy(options);
@@ -2134,7 +2192,8 @@ export function createApi(core, io) {
   }
 
   return {
-    BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, bartMachineBuildInfo, bartMachine, bartMachineLoad, fromBytes, kFoldCv,
+    BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, bartMachineBuildInfo, setBartMachineGpu,
+    bartMachineGpuStatus, bartMachineGpuDevices, bartMachine, bartMachineLoad, fromBytes, kFoldCv,
     bartMachineCV, varSelectionByPermuteCv,
     covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
     bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, MulticlassModel, bartMachineMulticlass,

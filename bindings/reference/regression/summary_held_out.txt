@@ -1,0 +1,21 @@
+bartMachine v2.3.0 for regression
+
+training data size: n = 60 and p = 5 
+built in 0.1 secs on 1 core, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 3 
+avg sigsq estimate after burn-in: 0.62723 
+split R-hat for f(x), largest of 50 training rows: 1.572 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+
+in-sample statistics:
+ L1 = 27.13 
+ L2 = 17.9 
+ rmse = 0.55 
+ Pseudo-Rsq = 0.9808
+p-val for shapiro-wilk test of normality of residuals: 0.52473 
+p-val for zero-mean noise: 0.99869 
+
+held-out statistics (n = 60):
+ rmse = 5.1746
+ coverage of 95% prediction intervals = 0.3
+

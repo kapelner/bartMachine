@@ -1,6 +1,6 @@
 //! R's checks of the assumptions about the noise, the list that its `summary()` returns, and `tidy()`, `glance()` and `augment()` (bartMachine 2.3.0)
 
-use crate::engine::{check, int, text, RawTable};
+use crate::engine::{c_text, check, int, text, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::model::text_of;
 use crate::plot::{self, Against, Figure};
@@ -364,7 +364,7 @@ pub struct SummaryValues {
     pub version: String,
     /// `regression`, `classification`, `ordinal` or `multiclass`
     pub pred_type: &'static str,
-    /// What `rhat` is of: `sigsq` or `num leaves`; `None` for ordinal and multiclass models, which have none
+    /// What `rhat` is of: `f(x)`, the largest split R-hat at 50 training rows (NaN for a loaded model); `None` for ordinal and multiclass models, which have none
     pub rhat_of: Option<&'static str>,
     /// The classes of a multiclass model; else empty
     pub classes: Vec<String>,
@@ -380,8 +380,7 @@ pub struct SummaryValues {
 impl SummaryValues {
     fn new(pred_type: &'static str, values: Results) -> Self {
         let rhat_of = match pred_type {
-            "regression" => Some("sigsq"),
-            "classification" => Some("num leaves"),
+            "regression" | "classification" => Some("f(x)"),
             _ => None,
         };
         SummaryValues { version: engine_version(), pred_type, rhat_of, classes: Vec::new(), multiclass_method: None, values }
@@ -418,7 +417,7 @@ pub struct Glance {
     pub num_trees: usize,
     pub num_samples: usize,
     pub num_chains: usize,
-    /// The split R-hat of sigma^2 or, for classification, of the number of leaves
+    /// The largest split R-hat of f(x) at 50 training rows; `None` for a loaded model
     pub rhat: Option<f64>,
     /// Regression: the square root of the posterior mean of sigma^2
     pub sigma: Option<f64>,
@@ -623,4 +622,45 @@ fn unit_effects(fit: &Results, treatment: &[f64]) -> Result<Vec<UnitEffect>> {
 pub fn bart_machine_build_info() -> Result<BTreeMap<String, String>> {
     let text = text_of(|buffer, size| unsafe { ffi::bart_build_info(buffer, size) })?;
     Ok(text.lines().filter_map(|line| line.split_once('=')).map(|(name, value)| (name.into(), value.into())).collect())
+}
+
+/// Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's `set_bart_machine_gpu()`): `"auto"` for the
+/// best one there is, `"nvidia"`, `"amd"`, `"intel"`, `"apple"`, or `"off"`, with which a process starts. It needs the GPU library, whose path is the environment variable
+/// `BARTMACHINE_GPU_LIBRARY`. The CPU does the work whenever a GPU cannot: [`bart_machine_gpu_status`] says why.
+pub fn set_bart_machine_gpu(gpu: &str) -> Result<()> {
+    let choice = c_text(gpu)?;
+    check(unsafe { ffi::bart_set_gpu(choice.as_ptr()) })
+}
+
+/// The GPU that predicted last, or `CPU` and why; before the first prediction, what would be used (R's `bart_machine_gpu_status()`)
+pub fn bart_machine_gpu_status() -> Result<String> {
+    text_of(|buffer, size| unsafe { ffi::bart_gpu_status(buffer, size) })
+}
+
+/// A GPU that predictions can use: [`bart_machine_gpu_devices`]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GpuDevice {
+    pub name: String,
+    /// `nvidia`, `amd`, `intel`, `apple` or `other`
+    pub vendor: String,
+    /// The interface that it is used through, such as `cuda`
+    pub backend: String,
+    /// `double` or `single`
+    pub precision: String,
+    /// Part of the processor, which `"auto"` leaves out
+    pub integrated: bool,
+    /// In bytes
+    pub memory: u64,
+}
+
+/// The GPUs of this computer, best first (R's `bart_machine_gpu_devices()`); none without the GPU library
+pub fn bart_machine_gpu_devices() -> Result<Vec<GpuDevice>> {
+    let text = text_of(|buffer, size| unsafe { ffi::bart_gpu_devices(buffer, size) })?;
+    let device = |line: &str| {
+        let mut values = line.split('\t').map(String::from);
+        let mut next = || values.next().unwrap_or_default();
+        GpuDevice { name: next(), vendor: next(), backend: next(), precision: next(), integrated: next() == "true", memory: next().parse().unwrap_or(0) }
+    };
+    Ok(text.lines().map(device).collect())
 }

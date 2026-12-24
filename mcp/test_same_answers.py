@@ -9,9 +9,10 @@ import json, math, os, random, shlex, subprocess, sys, tempfile
 
 
 class Server:
-    def __init__(self, command):
+    def __init__(self, command, threads=None):
         self.command, self.count = command, 0
-        self.process = subprocess.Popen(shlex.split(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+        env = {**os.environ, "BARTMACHINE_MCP_THREADS": str(threads)} if threads else None
+        self.process = subprocess.Popen(shlex.split(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env)
 
     def request(self, method, params):
         self.count += 1
@@ -28,7 +29,7 @@ class Server:
 
 
 # what differs by design: texts, times, and what R's server gives in another form or to more digits
-SKIP = {"model_id", "note", "prediction_is", "printed_summary", "time_to_build", "num_cores", "confusion_matrix", "advice", "written_to", "saved", "warnings",
+SKIP = {"model_id", "note", "prediction_is", "printed_summary", "time_to_build", "num_cores", "confusion_matrix", "written_to", "saved", "warnings",
         "residual_sd_by_fitted",  # R puts tied fitted values, which can differ in the last bit, into different bins
         "version", "fitted_decile", "normality_p_val", "zero_mean_p_val", "num_chains"}
 # R rounds the misclassification errors of its models to 3 decimals
@@ -36,15 +37,15 @@ ROUNDED = ("misclassification", "observed_error_estimate", "permuted_error")
 compared = 0
 
 
-def differences(a, b, where=""):
+def differences(a, b, where="", rounded=ROUNDED):
     global compared
     if isinstance(a, dict) and isinstance(b, dict):
-        return [d for key in a.keys() & b.keys() - SKIP for d in differences(a[key], b[key], f"{where}.{key}")]
+        return [d for key in a.keys() & b.keys() - SKIP for d in differences(a[key], b[key], f"{where}.{key}", rounded)]
     if isinstance(a, list) and isinstance(b, list):
-        return [f"{where}: lengths {len(a)} and {len(b)}"] if len(a) != len(b) else [d for i, (x, y) in enumerate(zip(a, b)) for d in differences(x, y, f"{where}[{i}]")]
+        return [f"{where}: lengths {len(a)} and {len(b)}"] if len(a) != len(b) else [d for i, (x, y) in enumerate(zip(a, b)) for d in differences(x, y, f"{where}[{i}]", rounded)]
     compared += 1
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        tolerance = 6e-4 if any(name in where for name in ROUNDED) and max(abs(a), abs(b)) <= 1 else 1e-6 * max(1, abs(a))
+        tolerance = 6e-4 if any(name in where for name in rounded) and max(abs(a), abs(b)) <= 1 else 1e-6 * max(1, abs(a))
         return [] if abs(a - b) <= tolerance else [f"{where}: {a} and {b}"]
     return [] if a == b else [f"{where}: {a!r} and {b!r}"]
 
@@ -93,6 +94,8 @@ FITS = {
     "heteroskedastic": ("fit_model", dict(data=data("y"), response="y", heteroskedastic=True, num_chains=2)),
     "ordinal": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["low", "mid", "top"], num_chains=2)),
     "ordinal, cloglog": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["top", "mid", "low"], ordinal_link="cloglog", num_chains=1)),
+    "ordinal, linear part and random intercepts": ("fit_model", dict(data=data("kind", "w"), response="kind", ordered_levels=["low", "mid", "top"], linear_covariates=["w"],
+                                                                     random_intercepts="g", num_chains=2)),
     "linear part": ("fit_model", dict(data=data("y", "w"), response="y", linear_covariates=["w"], num_chains=2)),
     "random intercepts": ("fit_model", dict(data=data("y"), response="y", random_intercepts="g", num_chains=2)),
     "linear part and random intercepts": ("fit_model", dict(data=data("label", "w"), response="label", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
@@ -100,7 +103,12 @@ FITS = {
     "log, heteroskedastic": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", heteroskedastic=True, num_chains=2)),
     "log, linear part and random intercepts": ("fit_model", dict(data=data("pay", "w"), response="pay", response_transform="log", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
 }
-WITH_PARTS = ("linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts")
+WITH_PARTS = ("linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts",
+              "ordinal, linear part and random intercepts")
+OF_ORDINAL = [("variable_importance", dict(num_replicates=3)), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)),
+              ("partial_dependence", dict(predictor="x1", conf_level=0.9)), ("partial_dependence", dict(predictor="f_TRUE")), ("summarize_model", {})]
+OF_MIXED_ORDINAL = [*OF_ORDINAL, ("importance_test", dict(predictors=["w"], num_permutations=9)), ("importance_test", dict(predictors=["g"], num_permutations=9)),
+                    ("partial_dependence", dict(predictor="w"))]
 
 
 def predictions(server, kind, id):
@@ -134,7 +142,7 @@ def compare(what, answers):
             print("FAIL:", what, *said)
             failed.append(what)
     for server, answer in zip(servers[1:], answers[1:]):
-        found = differences(answers[0], answer)
+        found = differences(answers[0], answer, rounded=ROUNDED[:1] if "ordinal" in what else ROUNDED)  # the ranked probability score has all its digits
         print("ok:" if not found else "FAIL:", f"{what}: {servers[0].command.split()[0]} and {server.command.split()[0]}", *found[:4])
         failed.extend(found)
 
@@ -177,8 +185,9 @@ with tempfile.TemporaryDirectory() as folder:
         refits = {
             "regression": of_regression, "log": of_regression, "log, heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "censored": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
-            "ordinal": [("convergence_diagnostics", {}), ("summarize_model", {})],
             **{part: [("convergence_diagnostics", {}), ("summarize_model", {})] for part in WITH_PARTS},
+            "ordinal": [("convergence_diagnostics", {}), *OF_ORDINAL], "ordinal, cloglog": OF_ORDINAL,
+            "ordinal, linear part and random intercepts": [("convergence_diagnostics", {}), *OF_MIXED_ORDINAL],
             "log, linear part and random intercepts": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "multiclass": [("variable_importance", {}), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("summarize_model", {})],
@@ -198,6 +207,28 @@ compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), 
 compare("log, fit_model with tune", [server.tool("fit_model", data=data("pay"), response="pay", response_transform="log", tune=True, k_folds=3, num_burn_in=50, num_samples=100)
                                      for server in servers])
 compare("fit_model with tune", [server.tool("fit_model", data=data("y"), response="y", tune=True, k_folds=3, num_chains=1, num_burn_in=50, num_samples=100) for server in servers])
+ORDINAL = {kind: {name: value for name, value in arguments.items() if name != "num_chains"} for kind, (_, arguments) in FITS.items() if kind.startswith("ordinal")}
+for kind, arguments in ORDINAL.items():
+    compare(f"{kind}: cross_validate", [server.tool("cross_validate", num_trees=10, k_folds=3, **arguments) for server in servers])
+    answers = [server.tool("fit_model", tune=True, k_folds=3, num_burn_in=50, num_samples=100, **arguments) for server in servers]
+    compare(f"{kind}: fit_model with tune", [{**d, "predictors": sorted(d["predictors"])} for d in answers])
+    compare(f"{kind}: importance_test of the tuned model", [server.tool("importance_test", model_id=d["model_id"], predictors=["x1"], num_permutations=3) for server, d in zip(servers, answers)])
+# variable_selection of an ordinal model fits models with one chain per thread: the same numbers for the same number of threads. JavaScript's has one
+for threads in (1, 3):
+    alike = [server for server in servers if threads == 1 or not server.command.startswith("node")]
+    if len(alike) < 2:
+        continue
+    selecting = [Server(server.command, threads) for server in alike]
+    for kind in ORDINAL:
+        ids = [server.tool("fit_model", **{**SIZE, **FITS[kind][1]})["model_id"] for server in selecting]
+        chosen = [server.tool("variable_selection", model_id=id, num_permutations=20, num_replicates=2) for server, id in zip(selecting, ids)]
+        for server, answer in zip(selecting[1:], chosen[1:]):
+            found = differences(chosen[0], answer)
+            print("ok:" if not found else "FAIL:", f"{kind}: variable_selection, threads: {threads}", *found[:4])
+            failed.extend(found)
+    for server in selecting:
+        server.process.stdin.close()
+        server.process.wait(timeout=30)
 if "allow_rds" not in tools[0]["load_model"]:  # R's server refuses three or more classes
     for name in ("kind",):
         answers = [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers]

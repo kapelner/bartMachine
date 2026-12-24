@@ -116,10 +116,7 @@ System.out.println(Arrays.toString(model.splitProbabilities()));
 
 ```java
 BartModel chains = Bart.bartMachine(train, yTrain, options.toBuilder().numChains(4).build(), run);
-Convergence c = chains.convergence();                                           // R-hat and effective sample sizes
-if (c.rhat() > 1.05) {
-    System.out.println("not converged: raise numBurnIn and numSamples");
-}
+System.out.print(chains.summary(HeldOutData.of(test, yTest)));       // R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 System.out.print(chains.bartMachineConvergenceDiagnostics(train).text());                  // R's text; a MulticlassModel has it too
 System.out.println(chains.glance());                                            // size, fit and convergence; summaryValues() has R's summary() list
 AssumptionChecks noise = chains.checkAssumptionHomoskedasticity(train, HomoskedasticityOptions.defaults().withPermutations(19, 20).withSeed(1),

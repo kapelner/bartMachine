@@ -20,7 +20,7 @@ Floats = NDArray[np.float64]
 TESTS = _core.assumption_tests()
 HOMOSKEDASTICITY_TESTS = ("breusch_pagan", "white", "bart")
 INDEPENDENCE_TESTS = tuple(name for name, structure in TESTS if structure)
-_COUNTS = ("n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin")
+_COUNTS = ("n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "held_out_n")
 
 
 @dataclass(frozen=True)

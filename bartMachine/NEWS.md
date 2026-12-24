@@ -229,8 +229,8 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * The MCP server (`mcp_serve()`) fits, tunes, summarizes, tests, saves and loads the models of 2.3.0, and returns plots as images with `plot: true`. It
   writes the engine's model file by default, which every language of bartMachine reads and which cannot run code; RDS files are written with
   `format: "rds"` and read only with `allow_rds: true`. The server also comes in Python and JavaScript (`mcp/python`, `mcp/javascript`), for machines
-  without R, and as extensions for Claude Desktop. These two have the same tools, give the same numbers and read each other's and R's model files. Ordinal
-  models are tuned, and their predictors ranked, selected and tested, only by R's server, which also alone reads RDS files.
+  without R, and as extensions for Claude Desktop. These two have the same tools, give the same numbers and read each other's and R's model files; only R's
+  server reads RDS files. Ordinal models are tuned, cross-validated and tested, their predictors ranked and selected, and their partial dependence shown.
 * On Windows, a program that unloads the library right after a parallel computation, as PHP does at its end, no longer crashes.
 * bartMachine for Stata (`stata/`) does not need the Python package: the engine is in a plugin, which `net install` chooses for the computer. It needs
   Stata 14.1 or later and nothing else.

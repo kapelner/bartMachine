@@ -108,10 +108,7 @@ print_r($model->splitProbabilities());
 
 ```php
 $chains = Bart::bartMachine($train, $yTrain, $options->with(numChains: 4), numThreads: 2);
-$c = $chains->convergence();                                                     // R-hat and effective sample sizes
-if ($c->rhat > 1.05) {
-    echo "not converged: raise numBurnIn and numSamples\n";
-}
+echo $chains->summary(newData: $test, newY: $yTest);                    // R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 echo $chains->bartMachineConvergenceDiagnostics($train);                                    // R's text; a MulticlassModel has it too
 printf("rmse %.2f, pseudo-R^2 %.2f\n", $chains->glance()->rmse, $chains->glance()->rSquared);   // R's glance(); summaryValues(): its summary() list
 foreach ($chains->checkAssumptionHomoskedasticity($train, numPermutations: 19, seed: 1)->tests as $t) {   // constant variance? ->figure is the plot

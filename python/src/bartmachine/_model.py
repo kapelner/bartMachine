@@ -287,33 +287,48 @@ class BartMachine:
     def __str__(self) -> str:
         return self.summary()
 
-    def summary(self, labels: Sequence[Any] | None = None, prob_rule_class: float = 0.5) -> str:
+    def _held_out(self, new_data: Any, new_y: Any, prob_rule_class: float, num_threads: int | None) -> list[tuple[str, Floats]] | None:
+        if not _both_given(new_data, new_y):
+            return None
+        y = _codes_of_two_classes(new_y, self._classes) if self.classification else _numbers(new_y, "new_y")
+        return self._core.held_out_errors(*self._table(new_data), y, float(prob_rule_class), _threads(num_threads))
+
+    def summary(self, labels: Sequence[Any] | None = None, prob_rule_class: float = 0.5, *, new_data: Any = None, new_y: Any = None,
+                num_threads: int | None = None) -> str:
         """R's ``summary()`` (and ``print()``) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2
-        before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix.
+        before and after, the largest split R-hat of f(x) at 50 training rows, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix.
         ``print(model)`` shows it. A loaded model has no in-sample information, as in R.
 
         :param labels: for classification, the names of the class whose probability is predicted and of the other (R's levels coded 1 and 0); by
             default :attr:`classes` (second, then first), or "1" and "0" if the model has none.
-        :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix."""
+        :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix.
+        :param new_data: test data, rows that the model was not fitted to (this is not checked), for the held-out errors, as in R: the RMSE and the coverage of
+            the 95% prediction intervals or, for classification, the share misclassified and the Brier score.
+        :param new_y: their responses, as for :meth:`bart_predict_for_test_data`."""
+        held_out = self._held_out(new_data, new_y, prob_rule_class, num_threads)
         if labels is None:
             names = [] if self._classes is None or not self.classification else [_label(self._classes[1]), _label(self._classes[0])]
         else:
             names = [_label(v) for v in labels]
             if len(names) != 2:
                 raise ValueError("labels must be the names of the two classes: that whose probability is predicted, then the other")
-        return self._core.summary(names, float(prob_rule_class))
+        text = self._core.summary(names, float(prob_rule_class))
+        return text if held_out is None else _core.summary_with_held_out(text, held_out)
 
-    def summary_values(self, prob_rule_class: float = 0.5) -> dict[str, Any]:
+    def summary_values(self, prob_rule_class: float = 0.5, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> dict[str, Any]:
         """The numbers of :meth:`summary`, unrounded, by R's names (the list that R's ``summary()`` returns): ``version``, ``pred_type``, ``rhat_of`` (what
-        ``rhat`` is of: ``"sigsq"`` or ``"num leaves"``), ``n``, ``p`` (the features), ``num_trees``, ``num_burn_in``, ``num_samples``, ``num_chains``, ``num_cores``,
+        ``rhat`` is of: ``"f(x)"``, the largest over 50 training rows; ``rhat`` is NaN for a loaded model), ``n``, ``p`` (the features), ``num_trees``, ``num_burn_in``, ``num_samples``, ``num_chains``, ``num_cores``,
         ``thin``, ``time_to_build`` (seconds), ``use_missing_data``, ``rhat`` and, if it was sampled, ``k`` (posterior mean and 95% interval); regression:
         ``sig_sq_est``, ``sigsq_mean``, ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq``, ``normality_p_val``, ``zero_mean_p_val``; classification:
         ``confusion_matrix`` (3 x 3: the actual classes in rows, the class whose probability is predicted first, the shares of errors in the margins) and
         ``misclassification_error``. What a loaded model does not know is NaN or not there, as in R.
 
-        :param prob_rule_class: as for :meth:`summary`."""
-        return summary_values_of(self._core.summary_values(float(prob_rule_class)), _core.engine_version, "classification" if self.classification else "regression",
-                                 "num leaves" if self.classification else "sigsq")
+        With ``new_data`` and ``new_y`` also ``held_out_n`` and ``held_out_rmse``, ``held_out_coverage`` or, for classification,
+        ``held_out_misclassification_error``, ``held_out_brier_score``.
+
+        The parameters are those of :meth:`summary`."""
+        pairs = self._core.summary_values(float(prob_rule_class)) + (self._held_out(new_data, new_y, prob_rule_class, num_threads) or [])
+        return summary_values_of(pairs, _core.engine_version, "classification" if self.classification else "regression", "f(x)")
 
     def tidy(self, type: str = "splits") -> dict[str, list[Any]]:
         """R's ``tidy()``: a row per feature, the most used first, as the columns ``term``, ``inclusion_proportion`` and ``count``, e.g. for
@@ -648,9 +663,7 @@ class BartMachine:
         if not self.classification:
             return {"y_hat": predicted, **regression_errors(new_y, predicted), "e": _numbers(new_y, "new_y") - predicted}
         classes = (0, 1) if self._classes is None else self._classes
-        actual = np.asarray(new_y).ravel().tolist()
-        _known_labels(actual, classes)
-        errors = classification_errors([label == classes[1] or _label(label) == _label(classes[1]) for label in actual], predicted, prob_rule_class)
+        errors = classification_errors(_codes_of_two_classes(new_y, self._classes), predicted, prob_rule_class)
         return {"y_hat": np.array(classes)[(predicted > prob_rule_class).astype(int)], "p_hat": predicted, **errors}
 
     # ---- Files
@@ -690,6 +703,20 @@ def _pd_plot(model: Any, X: Any, j: int | str, values: Sequence[float] | Floats,
         figure = _plots._partial_dependence(model, at, averages, model.features[number], conf_level)
         draw_or_warn(figure, 3, ax)
     return PartialDependence(np.array(at), averages, figure)
+
+
+def _both_given(new_data: Any, new_y: Any) -> bool:
+    if (new_data is None) != (new_y is None):
+        raise ValueError("The held-out error needs both new_data and new_y.")
+    return new_data is not None
+
+
+def _codes_of_two_classes(new_y: Any, given: Sequence[Any] | None) -> Floats:
+    """1.0 where the label is that whose probability is predicted; given: None for a model loaded without its labels, which are then 0 and 1"""
+    classes = (0, 1) if given is None else given
+    actual = np.asarray(new_y).ravel().tolist()
+    _known_labels(actual, classes)
+    return np.array([label == classes[1] or _label(label) == _label(classes[1]) for label in actual], dtype=np.float64)
 
 
 def _known_labels(given: Sequence[Any], classes: Sequence[Any]) -> None:
@@ -1274,6 +1301,9 @@ def var_selection_by_permute(
     procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any
     false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
     :func:`var_selection_by_permute_cv` chooses the rule by cross-validation.
+
+    As in R, the models have one chain for a regression and one per thread for a classification, whatever ``num_chains`` says, at most 250
+    iterations of burn-in and at least 100 samples; so the result for a classification depends on ``num_threads``, also with a seed.
 
     An ordinal response (an ordered pandas categorical, or any labels with ``levels`` among the options) takes the options of :func:`bart_machine_ordinal` too. The
     selection is among the features of the trees: linear covariates and random intercepts are in every model. As in R the models have one chain per thread then, so the

@@ -17,6 +17,11 @@ bart_machine price mpg weight length turn i.foreign, seed(1) num_chains(4)
 * Whether the installation works, and how the engine was compiled (R's bart_machine_build_info())
 bart_machine_build_info
 
+* Whether predictions use a GPU (they do not by default): the GPUs of this computer, the choice, and what is used
+bart_machine_gpu_devices
+set_bart_machine_gpu off
+bart_machine_gpu_status
+
 * The model again, and what it stored
 bart_machine
 ereturn list

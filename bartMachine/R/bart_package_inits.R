@@ -41,6 +41,85 @@ set_bart_machine_num_cores = function(num_cores, verbose = getOption("bartMachin
 	}
 }
 
+#' Predict on a GPU
+#'
+#' @description
+#' Chooses whether predictions, posterior draws and credible intervals are computed on a graphics processor by NVIDIA, AMD, Intel or Apple, for all models of
+#' the session. The CPU does the work whenever that is not possible. Models are always built on the CPU.
+#'
+#' @details
+#' The GPU needs a library that is not part of this package: the folder \code{gpu} of its repository has the sources and instructions. The environment variable
+#' \code{BARTMACHINE_GPU_LIBRARY} is its path. Without it, without such a GPU, for small data or if the GPU fails, the CPU is used, and
+#' \code{\link{bart_machine_gpu_status}} says why. The environment variable \code{BARTMACHINE_GPU} makes the same choice before R starts.
+#'
+#' Results of a GPU with double precision agree with the CPU's to about 1e-15 (posterior draws: bit for bit), those of others to about 1e-6 of the range of
+#' the response.
+#'
+#' @param gpu \code{"auto"} for the best GPU there is (but not one that is part of an Intel processor, which is slower than its cores), \code{"nvidia"},
+#'   \code{"amd"}, \code{"intel"} or \code{"apple"} for the best one of a vendor, or \code{"off"} for the CPU, which is what a session starts with.
+#' @param verbose If TRUE, prints what will be used. The default is \code{getOption("bartMachine.verbose", TRUE)}.
+#'
+#' @return
+#' None.
+#'
+#' @seealso
+#' \code{\link{bart_machine_gpu_status}}, \code{\link{bart_machine_gpu_devices}}
+#'
+#' @examples
+#' set_bart_machine_gpu("off")
+#' \dontrun{
+#' set_bart_machine_gpu("auto")
+#' }
+#' @export
+set_bart_machine_gpu = function(gpu = "auto", verbose = getOption("bartMachine.verbose", TRUE)){
+	assert_choice(gpu, c("auto", "off", "nvidia", "amd", "intel", "apple"))
+	assert_flag(verbose)
+
+	bart_set_gpu_cpp(gpu)
+	if (verbose){
+		cat("bartMachine predicts on: ", bart_gpu_status_cpp(), "\n", sep = "")
+	}
+}
+
+#' The GPU That Predictions Use
+#'
+#' @description
+#' Says which GPU computed the last prediction, or that the CPU did and why; before the first prediction, what would be used.
+#'
+#' @return
+#' A line of text, such as \code{"Quadro T2000 (nvidia, cuda, double precision)"} or \code{"CPU (no GPU was asked for)"}.
+#'
+#' @seealso
+#' \code{\link{set_bart_machine_gpu}}
+#'
+#' @examples
+#' bart_machine_gpu_status()
+#' @export
+bart_machine_gpu_status = function(){
+	bart_gpu_status_cpp()
+}
+
+#' The GPUs of This Computer
+#'
+#' @description
+#' Lists the GPUs that bartMachine can predict on, the best first.
+#'
+#' @return
+#' A data frame with a row per GPU, and none without the GPU library (see \code{\link{set_bart_machine_gpu}}): \code{name}; \code{vendor}
+#' (\code{"nvidia"}, \code{"amd"}, \code{"intel"}, \code{"apple"} or \code{"other"}); \code{backend}, the interface that it is used through;
+#' \code{precision}, \code{"double"} or \code{"single"}; \code{integrated}, whether it is part of the processor, which \code{"auto"} leaves out; and
+#' \code{memory} in bytes.
+#'
+#' @seealso
+#' \code{\link{set_bart_machine_gpu}}
+#'
+#' @examples
+#' bart_machine_gpu_devices()
+#' @export
+bart_machine_gpu_devices = function(){
+	as.data.frame(bart_gpu_devices_cpp(), stringsAsFactors = FALSE)
+}
+
 ##get number of cores in use
 DEFAULT_BART_NUM_CORES = 1
 #' Get Number of Cores Used by BART
@@ -300,6 +379,9 @@ bart_machine_upgrade = function(bart_machine){
 #' \code{kernels}: \code{"avx2"}, \code{"vector"} or \code{"scalar"}), and all versions give the same results too. Builds by GCC on 64-bit
 #' Windows (Rtools) have no \code{"avx2"}: that compiler cannot keep the stack 32-byte aligned there for the AVX registers it spills (GCC bug
 #' 54412), and the AVX2 versions crashed the first fit, so these builds use \code{"vector"}.
+#'
+#' @seealso
+#' \code{\link{bart_machine_gpu_status}} for the GPU that predictions use.
 #'
 #' @return
 #' A named list.

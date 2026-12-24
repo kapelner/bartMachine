@@ -116,7 +116,39 @@ end
     else
         @test occursin("regression", message(() -> check_assumption_error_normality(model)))
     end
-    @test glance(model).nobs == length(EX.y) && isnan(glance(model).rhat) == (name in ("ordinal", "heteroskedastic")) && tidy(model) == tidy(tree_model(model))
+    @test glance(model).nobs == length(EX.y) && isnan(glance(model).rhat) == (name == "ordinal") && tidy(model) == tidy(tree_model(model))
+end
+
+# The held-out errors of data given as test data, in the list and in the text
+function same_errors(kind, name, model, X, y)
+    given = (new_data = X, new_y = reverse(y))
+    r = summary_values(model; given...)
+    errors = NamedTuple(k => r[k] for k in keys(r) if startswith(String(k), "held_out"))
+    same_list(kind, name, errors)
+    @test setdiff(keys(r), keys(errors)) == collect(keys(summary_values(model)))
+    text = summary(model; given...)
+    @test occursin("held-out statistics (n = $(length(y))", text) && !occursin("held-out error:", text) && occursin("held-out error:", summary(model))
+    return text
+end
+
+@testset "held-out errors: $name" for name in ("regression", "classification")
+    X, y = reference_data(name)
+    model = fit_reference(name, 2)
+    without_time(text) = [line for line in split(rstrip(text, '\n'), '\n') if !startswith(line, "built in")]
+    @test without_time(same_errors(name, "errors", model, X, y)) == without_time(read(joinpath(REFERENCE, name, "summary_held_out.txt"), String))
+    @test summary_values(model).rhat_of === Symbol("f(x)")
+    @test occursin("both new_data and new_y", message(() -> summary(model; new_data = X)))
+    @test occursin("one value for every row", message(() -> summary(model; new_data = X, new_y = y[2:end])))
+end
+
+@testset "held-out errors of the extended models: $name" for name in ("mixed", "mixed_class", "ordinal", "heteroskedastic", "of_log")
+    y = name == "mixed_class" ? [e == 1 ? "1" : "0" for e in EX.event] : name == "ordinal" ? EX_LEVELS : name == "of_log" ? EX.time : EX.y
+    @test occursin("on the scale of y", same_errors("extended", "errors_$name", fit_extended_reference(name), EX.X, y)) == (name == "of_log")
+end
+
+@testset "a censored model has no held-out error" begin
+    model = fit_extended_reference("censored")
+    @test !occursin("held-out error:", summary(model)) && occursin("censored", message(() -> summary(model; new_data = EX.X, new_y = EX.y)))
 end
 
 @testset "messages of the extended models with more options" begin
@@ -167,6 +199,7 @@ end
         r = summary_values(bart_machine_multiclass(X, d["y"]; multiclass_method = method, EX_OPTIONS..., num_threads = 2, extra...))
         same_list("multiclass", "summary_$method", r)
         @test r.multiclass_method === method && r.classes == ["hi", "lo", "mid"]
+        same_errors("multiclass", "errors_$method", bart_machine_multiclass(X, d["y"]; multiclass_method = method, EX_OPTIONS..., num_threads = 2, extra...), X, d["y"])
     end
 end
 
@@ -223,6 +256,21 @@ end
     @test printed(() -> bart_machine_bcf(EX.X, EX.treatment, EX.y; num_effect_trees = 2, small...))[1] == ""
     info = bart_machine_build_info()
     @test keys(info) == (:version, :compiler, :openmp, :kernels, :fast_math) && info.version == engine_version() && info.fast_math === false
+end
+
+@testset "the choice of a GPU" begin
+    withenv("BARTMACHINE_GPU_LIBRARY" => "/no/such/library") do
+        try
+            set_bart_machine_gpu("off")
+            @test bart_machine_gpu_status() == "CPU (no GPU was asked for)"
+            set_bart_machine_gpu()
+            @test startswith(bart_machine_gpu_status(), "CPU (") && occursin("library", bart_machine_gpu_status())
+            @test isempty(bart_machine_gpu_devices())
+            @test_throws "gpu must be auto, off" set_bart_machine_gpu("cuda")
+        finally
+            set_bart_machine_gpu("off")
+        end
+    end
 end
 
 @testset "print_tree_illustrations" begin

@@ -191,14 +191,18 @@ class BartModel {
   const std::vector<double>& split_probabilities() const;
   const std::vector<double>& split_concentrations() const;
   void interaction_counts(int* counts) const;  // num_features x num_features, upper triangle
-  // of sigma^2 or, for classification, of the number of leaves
+  // of sigma^2 or, for classification, of the number of leaves (that of the summary is of f(x), see summary())
   Convergence convergence() const;
   // R's summary(): the text summary.bartMachine prints, for the engine version given. labels: none, or the names of a classification
   // model's levels coded 1 and 0 (R's y_levels; none: labels() or, without them, "1" and "0"); prob_rule: R's prob_rule_class, for the confusion matrix. A model
-  // fitted in this program keeps what R prints about its training data and build; a loaded one, as in R, does not.
+  // fitted in this program keeps what R prints about its training data and build, and the 50 rows whose f(x) gives the R-hat; a loaded one, as in R, does not.
   std::string summary(const std::string& version, const std::vector<std::string>& labels = {}, double prob_rule = 0.5) const;
   // The numbers of the list that R's summary() returns, by its names (bart.h, bart_summary_values(), lists them); glance() takes its row from them
   Results summary_values(double prob_rule = 0.5) const;
+  // The held-out errors of R's summary(new_data = , new_y = ), at rows the model was not fitted to: held_out_n and, regression, held_out_rmse and
+  // held_out_coverage (the share of y within the 95% prediction interval), classification held_out_misclassification_error and held_out_brier_score.
+  // y: one per row of data; classification 1 or 0. summary_with_held_out() puts them into the text of the summary
+  Results held_out_errors(const Table& data, const double* y, double prob_rule, int num_threads) const;
   int num_rows() const;  // of the training data; 0 for a loaded model
 
   // The assumptions about the noise, of a regression fitted in this program, which knows its response and in-sample fit (bart.h lists the results).
@@ -241,6 +245,9 @@ class BartModel {
   // convergence_diagnostics() with the draws of f(x) from f_draws, at the rows of the table it gets: rows x num_samples; probabilities: they are pnorm(f(x))
   using DrawsAt = std::function<std::vector<double>(const Table&)>;
   Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws) const;
+  // summary() and summary_values() with the R-hat of that f(x)
+  std::string summary_with_f(const std::string& version, const std::vector<std::string>& labels, double prob_rule, const DrawsAt& f_draws) const;
+  Results summary_values_with_f(double prob_rule, const DrawsAt& f_draws) const;
   friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built
   struct Data;  // in bart.cpp
   explicit BartModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
@@ -307,6 +314,10 @@ std::vector<double> reduce_matrix(const double* x, int n, int m, bool of_rows, b
 // causal model at another conf_level): n x 4, the columns mean, sd, lower, upper
 std::vector<double> summarize_draws(const double* draws, int n, int num_draws, double conf_level);
 
+// The text of the summary of a model (of any class that has held_out_errors()) with these errors in place of the line that says how to get them, as R's
+// summary() with new_data and new_y
+std::string summary_with_held_out(const std::string& summary, const Results& held_out);
+
 // R's in-sample errors of a model (summary(), the engine's regression_errors / classification_errors) bit for bit.
 // Regression: {L1, L2, rmse, pseudo R^2} of the predictions for y.
 std::vector<double> regression_error_values(const double* y, const double* prediction, int n);
@@ -338,6 +349,12 @@ std::string fit_messages(const Table& data, const FitOptions& options, const std
 // How this library was built (R's bart_machine_build_info()), a line "name=value" each: compiler, openmp (true or false), kernels (the vectorized version of the
 // inner loops in use on this processor), fast_math (always false: results would differ)
 std::string build_info();
+// Prediction on a GPU (gpu/README.md): R's set_bart_machine_gpu(), bart_machine_gpu_status() and bart_machine_gpu_devices(). choice: auto, off, nvidia, amd,
+// intel or apple; anything else is an error. The status is one line of text: the GPU, or CPU and why. The devices are a line each, best first, with tabs
+// between name, vendor, backend, precision (double or single), integrated (true or false) and memory (bytes)
+void set_gpu(const std::string& choice);
+std::string gpu_status();
+std::string gpu_devices_text();
 // R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
 std::string permutations_warning(int num_permutations, double alpha);
 

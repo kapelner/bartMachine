@@ -10,6 +10,9 @@ from importlib.metadata import version as _version
 from ._core import Interrupted
 from ._core import build_info as _build_info
 from ._core import engine_version as _engine_version
+from ._core import gpu_devices as _gpu_devices
+from ._core import gpu_status as _gpu_status
+from ._core import set_gpu as _set_gpu
 from . import plots
 from ._model import (
     Convergence,
@@ -78,6 +81,26 @@ def bart_machine_build_info() -> dict[str, str | bool]:
     return {"version": _engine_version, **{name: value == "true" if value in ("true", "false") else value for name, value in pairs}}
 
 
+def set_bart_machine_gpu(gpu: str = "auto") -> None:
+    """Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's ``set_bart_machine_gpu()``):
+    ``"auto"`` for the best one there is, ``"nvidia"``, ``"amd"``, ``"intel"``, ``"apple"``, or ``"off"``, with which a process starts. It needs the GPU library,
+    whose path is the environment variable ``BARTMACHINE_GPU_LIBRARY``. The CPU does the work whenever a GPU cannot: :func:`bart_machine_gpu_status` says why."""
+    _set_gpu(gpu)
+
+
+def bart_machine_gpu_status() -> str:
+    """The GPU that predicted last, or ``CPU`` and why; before the first prediction, what would be used."""
+    return _gpu_status()
+
+
+def bart_machine_gpu_devices() -> list[dict[str, str | bool | int]]:
+    """The GPUs that are found, best first: ``name``, ``vendor``, ``backend``, ``precision`` (``"double"`` or ``"single"``), ``integrated`` (part of the processor,
+    which ``"auto"`` leaves out) and ``memory`` in bytes. Empty without the GPU library."""
+    rows = (line.split("\t") for line in _gpu_devices().splitlines())
+    return [{"name": name, "vendor": vendor, "backend": backend, "precision": precision, "integrated": integrated == "true", "memory": int(memory)}
+            for name, vendor, backend, precision, integrated, memory in rows]
+
+
 __all__ = [
     "AssumptionCheck",
     "BartMachine",
@@ -116,6 +139,9 @@ __all__ = [
     "VarImportance",
     "predict_bart_machine_arr",
     "bart_machine_build_info",
+    "bart_machine_gpu_devices",
+    "bart_machine_gpu_status",
+    "set_bart_machine_gpu",
     "classification_errors",
     "k_fold_cv",
     "default_options",

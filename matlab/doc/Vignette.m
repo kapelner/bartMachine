@@ -1155,8 +1155,8 @@ check(3534, 'tidy', reshape(estimates', 1, []));
 % the response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect is small the
 % prior can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its intervals cover at
 % their stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when the effect is
-% large, so set |'Sparse', true| if you expect one of the two. When treatment is more likely for units with a higher expected response, the default
-% overestimates the effect more than the sparse prior does. Binary responses were not studied.
+% large, so set |'Sparse', true| if you expect one of the two. When treatment was more likely for units with a higher expected response, the default
+% overestimated absent and small effects somewhat, mostly with 20 covariates. Binary responses were not studied.
 %
 %   Average effect  Sparse prior            Bias   RMSE  Coverage   Found
 %   ---------------------------------------------------------------------

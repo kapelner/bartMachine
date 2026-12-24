@@ -2,6 +2,7 @@ package bartmachine
 
 // R's checks of the assumptions about the noise, the list that its summary() returns, and tidy(), glance() and augment() (bartMachine 2.3.0)
 
+// #include <stdlib.h>
 // #include "bridge.h"
 import "C"
 
@@ -10,6 +11,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 )
@@ -335,7 +337,7 @@ type SummaryValues struct {
 	Version string
 	// PredType is regression, classification, ordinal or multiclass.
 	PredType string
-	// RhatOf is what rhat is of: sigsq or num leaves; "" for ordinal and multiclass models, which have none.
+	// RhatOf is what rhat is of: f(x), the largest split R-hat at 50 training rows (NaN for a model from a file); "" for ordinal and multiclass models, which have none.
 	RhatOf string
 	// Classes and MulticlassMethod (R's name) of a multiclass model
 	Classes          []string
@@ -351,13 +353,13 @@ func summaryValues(predType string, values Results, err error) (*SummaryValues, 
 	if err != nil {
 		return nil, err
 	}
-	rhatOf := map[string]string{"regression": "sigsq", "classification": "num leaves"}[predType]
+	rhatOf := map[string]string{"regression": "f(x)", "classification": "f(x)"}[predType]
 	return &SummaryValues{Version: EngineVersion(), PredType: predType, RhatOf: rhatOf, Values: values}, nil
 }
 
 // SummaryValues returns the list that R's summary() returns, unrounded: the numbers behind SummaryWith. probRuleClass, for a classification, is the probability
-// above which the target class is predicted (0.5 in R).
-func (m *Model) SummaryValues(probRuleClass float64) (*SummaryValues, error) {
+// above which the target class is predicted (0.5 in R). With test data, one HeldOutData, the list has the held-out errors too.
+func (m *Model) SummaryValues(probRuleClass float64, test ...HeldOutData) (*SummaryValues, error) {
 	predType := "regression"
 	if m.IsClassification() {
 		predType = "classification"
@@ -365,11 +367,17 @@ func (m *Model) SummaryValues(probRuleClass float64) (*SummaryValues, error) {
 	r, err := m.results(func(out **C.bart_results) C.bart_status {
 		return C.bart_summary_values(m.model, C.double(probRuleClass), out)
 	})
+	if err == nil && len(test) > 0 {
+		var errors Results
+		errors, err = m.heldOutErrors(test, probRuleClass)
+		r = append(r, errors...)
+	}
 	return summaryValues(predType, r, err)
 }
 
 // SummaryValues returns the list that R's summary() returns, unrounded. An ordinal model has misclassification_error, but no rhat.
-func (m *ExtendedModel) SummaryValues() (*SummaryValues, error) {
+// With test data, one HeldOutData, the list has the held-out errors too.
+func (m *ExtendedModel) SummaryValues(test ...HeldOutData) (*SummaryValues, error) {
 	predType := "regression"
 	if m.Kind() == KindOrdinal {
 		predType = "ordinal"
@@ -381,17 +389,27 @@ func (m *ExtendedModel) SummaryValues() (*SummaryValues, error) {
 		r, err = s.results(func(out **C.bart_results) C.bart_status { return C.bart_extended_summary_values(m.model, out) })
 		return err
 	})
+	if err == nil && len(test) > 0 {
+		var errors Results
+		errors, err = heldOutErrors(test, m.Summary, m.heldOut)
+		r = append(r, errors...)
+	}
 	return summaryValues(predType, r, err)
 }
 
 // SummaryValues returns the list that R's summary() returns: n, num_trees, num_burn_in, num_samples, time_to_build and, unless the model is from a file,
-// confusion_matrix ((K + 1) x (K + 1)).
-func (m *MulticlassModel) SummaryValues() (*SummaryValues, error) {
+// confusion_matrix ((K + 1) x (K + 1)). With test data, one HeldOutData, it has the held-out errors too.
+func (m *MulticlassModel) SummaryValues(test ...HeldOutData) (*SummaryValues, error) {
 	var r Results
 	err := m.use(context.Background(), func(s *session) (err error) {
 		r, err = s.results(func(out **C.bart_results) C.bart_status { return C.bart_multiclass_summary_values(m.model, out) })
 		return err
 	})
+	if err == nil && len(test) > 0 {
+		var errors Results
+		errors, err = heldOutErrors(test, m.Summary, m.heldOut)
+		r = append(r, errors...)
+	}
 	v, err := summaryValues("multiclass", r, err)
 	if err == nil {
 		v.Classes = m.ClassLabels()
@@ -408,7 +426,7 @@ type Glance struct {
 	// NObs is the number of training rows; 0 if it is not known, for a model from a file.
 	NObs                                           int
 	NumPredictors, NumTrees, NumSamples, NumChains int
-	// Rhat is the split R-hat of sigma^2 or, for classification, of the number of leaves.
+	// Rhat is the largest split R-hat of f(x) at 50 training rows; NaN for a model from a file.
 	Rhat float64
 	// Sigma, RMSE and RSquared are of a regression: the square root of the posterior mean of sigma^2, the in-sample error and the pseudo-R^2.
 	Sigma, RMSE, RSquared float64
@@ -623,4 +641,56 @@ func BartMachineBuildInfo() (map[string]string, error) {
 		return err
 	})
 	return info, err
+}
+
+// SetBartMachineGpu chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's
+// set_bart_machine_gpu()): "auto" for the best one there is, "nvidia", "amd", "intel", "apple", or "off", with which a process starts. It needs the GPU library, whose
+// path is the environment variable BARTMACHINE_GPU_LIBRARY. The CPU does the work whenever a GPU cannot: BartMachineGpuStatus says why.
+func SetBartMachineGpu(gpu string) error {
+	return run(context.Background(), func(s *session) error {
+		choice := C.CString(gpu)
+		s.cleanups = append(s.cleanups, func() { C.free(unsafe.Pointer(choice)) })
+		return s.check(C.bart_set_gpu(choice))
+	})
+}
+
+// BartMachineGpuStatus returns the GPU that predicted last, or CPU and why; before the first prediction, what would be used (R's bart_machine_gpu_status()).
+func BartMachineGpuStatus() (string, error) {
+	var status string
+	err := run(context.Background(), func(s *session) (err error) {
+		status, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status { return C.bart_gpu_status(buffer, size) })
+		return err
+	})
+	return status, err
+}
+
+// A GpuDevice is a GPU that predictions can use.
+type GpuDevice struct {
+	Name string
+	// Vendor is nvidia, amd, intel, apple or other.
+	Vendor string
+	// Backend is the interface that it is used through, such as cuda.
+	Backend string
+	// Precision is double or single.
+	Precision string
+	// Integrated: it is part of the processor, which "auto" leaves out.
+	Integrated bool
+	// Memory in bytes.
+	Memory int64
+}
+
+// BartMachineGpuDevices returns the GPUs of this computer, best first (R's bart_machine_gpu_devices()); none without the GPU library.
+func BartMachineGpuDevices() ([]GpuDevice, error) {
+	var devices []GpuDevice
+	err := run(context.Background(), func(s *session) error {
+		text, err := s.text(func(buffer *C.char, size *C.size_t) C.bart_status { return C.bart_gpu_devices(buffer, size) })
+		for _, line := range strings.Split(text, "\n") {
+			if v := strings.Split(line, "\t"); len(v) == 6 {
+				memory, _ := strconv.ParseInt(v[5], 10, 64)
+				devices = append(devices, GpuDevice{v[0], v[1], v[2], v[3], v[4] == "true", memory})
+			}
+		}
+		return err
+	})
+	return devices, err
 }

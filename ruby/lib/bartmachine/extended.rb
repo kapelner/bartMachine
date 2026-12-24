@@ -128,17 +128,25 @@ module BartMachine
     #   model, class_probs, class (from 0) and misclassification_error
     def fit_results = WrapperModel.results(@core.fit_results)
 
-    # @return [String] R's summary() (and print()) of the model, line for line
-    def summary = @core.summary
+    # R's summary() (and print()) of the model, line for line
+    # @param new_data [Hash, nil] rows that the model was not fitted to, for the held-out errors as {Model#summary}: on the scale of y for a model of log(y); an ordinal
+    #   model has the share misclassified and the multiclass Brier score; an error for a censored model
+    # @param new_y [Array, nil] their responses, or labels among {#classes}
+    # @return [String]
+    def summary(new_data: nil, new_y: nil, num_threads: nil)
+      errors = held_out(new_data, new_y, num_threads)
+      Broom.with_held_out(@core.summary, errors)
+    end
 
     # @return [Hash{String => Object}] the numbers of {#summary} by R's names, as {Model#summary_values}. An ordinal model has no "rhat", and its
     #   "misclassification_error" is not rounded.
-    def summary_values
+    #   The parameters are those of {#summary}.
+    def summary_values(new_data: nil, new_y: nil, num_threads: nil)
+      errors = held_out(new_data, new_y, num_threads)
       of = if ordinal? then { "pred_type" => "ordinal" }
-           elsif classification? then { "pred_type" => "classification", "rhat_of" => "num leaves" }
-           else { "pred_type" => "regression", "rhat_of" => "sigsq" }
+           else { "pred_type" => classification? ? "classification" : "regression", "rhat_of" => "f(x)" }
            end
-      Broom.summary_values(@core.summary_values, of)
+      Broom.summary_values(@core.summary_values + (errors || []), of)
     end
 
     # The tests of R's check_assumption_error_normality() of a regression, as {Checkable#check_assumption_error_normality} of a {Model}
@@ -173,6 +181,14 @@ module BartMachine
     def inspect = "#<BartMachine::ExtendedModel #{kind}, #{num_samples} draws, #{expected.size} columns>"
 
     private
+
+    # as Model's
+    def held_out(new_data, new_y, num_threads)
+      return unless Broom.both_given?(new_data, new_y)
+
+      y = ordinal? || classification? ? Broom.codes(new_y, classes) : new_y.to_a.map { |v| Float(v) }
+      @core.held_out_errors(*table(new_data, false), y.pack("d*"), BartMachine.threads(num_threads))
+    end
 
     # The columns as those of the core of a {Model}, which has no others
     def expected

@@ -24588,8 +24588,8 @@ estimates and the units’ effects as data frames:</p>
 the model of the response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its
 effect is small the prior can give it too little weight. Table <a href="#tab-causal_sparse">7</a> shows the trade-off: without the sparse prior a small effect is hardly
 shrunk, its intervals cover at their stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and
-slightly so when the effect is large, so set <code>sparse = TRUE</code> if you expect one of the two. When treatment is more likely for units with a higher expected
-response, the default overestimates the effect more than the sparse prior does. Binary responses were not studied.</p>
+slightly so when the effect is large, so set <code>sparse = TRUE</code> if you expect one of the two. When treatment was more likely for units with a higher expected
+response, the default overestimated absent and small effects somewhat, mostly with 20 covariates. Binary responses were not studied.</p>
 <div id="tab-causal_sparse">
 <table>
 <caption><strong>Table 7:</strong> The sparse prior in <code>bart_machine_causal</code>: bias (standard error in parentheses) and RMSE of the average effect, coverage of its 95% interval, and the percentage of data sets whose interval excludes 0 (“found”; for no effect that is an error). Each row is an average over 12 settings of 100 simulated data sets: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (<code>calibration/causal/small_effects/</code> in the repository).</caption>
@@ -24911,7 +24911,7 @@ leaf that <strong>BART</strong> allows.) The data were:</p>
 <h3>12.3 Results</h3>
 <p>Unless another source is named, the numbers of this section are from the runs of
 December 23, 2026 with a development version of 2.3.0 (commit <code>a5c75b0</code>) on
-<span class="sans-serif">GitHub</span>’s Linux machines with four cores. Two earlier runs (commits <code>ee7013c</code> and <code>ab89ff4</code>) gave the same regression, multiclass and other models’ results. Every fit of the study keeps 1<span>,</span>000 draws,
+<span class="sans-serif">GitHub</span>’s Linux machines with four cores. Two earlier runs (commits <code>ee7013c</code> and <code>ab89ff4</code>) gave the same regression, multiclass and other models’ results. Those of <code>bart_machine_causal</code> are of December 24 (commit <code>98d11ae</code>), with its new default. Every fit of the study keeps 1<span>,</span>000 draws,
 except that <strong>bartMachine</strong> at its defaults keeps 1<span>,</span>500 for two classes, as a user gets. With 1<span>,</span>000, as in the earlier runs, these models
 were as accurate, but had fewer effective draws.</p>
 <p>In the tables, “repository” is the 28 data sets of the package’s repository, a number in
@@ -25941,7 +25941,7 @@ responses and with the variance forest, and at most slightly worse elsewhere. At
 <strong>BART</strong> for survival, competing risks and recurrent events, also on the same 10 data sets. The comparisons with other packages rest on 10 data sets each.</p>
 <div id="tab-results_models">
 <table>
-<caption><strong>Table 14:</strong> RMSE and coverage in percent of the 95% credible intervals, against the truth of simulations with <span class="math inline">\(n = 500\)</span> (survival and competing risks 300; recurrent events 150 subjects). “Defaults”: <strong>bartMachine</strong> with 200 trees and otherwise its defaults, 100 data sets. “Same model”: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are <code>bartc</code> of <strong>bartCause</strong>; <code>surv.bart</code>, <code>crisk.bart</code>, <code>pbart</code> and <code>abart</code> of <strong>BART</strong>; <code>rbart_vi</code> of <strong>dbarts</strong>; and <code>bcf</code> and <code>bart</code> of <strong>stochtree</strong>. The first three rows at the defaults are from before <code>sparse = FALSE</code> became the default of <code>bart_machine_causal</code>: they have <code>sparse = TRUE</code>.</caption>
+<caption><strong>Table 14:</strong> RMSE and coverage in percent of the 95% credible intervals, against the truth of simulations with <span class="math inline">\(n = 500\)</span> (survival and competing risks 300; recurrent events 150 subjects). “Defaults”: <strong>bartMachine</strong> with 200 trees and otherwise its defaults, 100 data sets. “Same model”: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are <code>bartc</code> of <strong>bartCause</strong>; <code>surv.bart</code>, <code>crisk.bart</code>, <code>pbart</code> and <code>abart</code> of <strong>BART</strong>; <code>rbart_vi</code> of <strong>dbarts</strong>; and <code>bcf</code> and <code>bart</code> of <strong>stochtree</strong>.</caption>
 <tbody>
 <tr>
 <td style="text-align: left;"></td>
@@ -25964,8 +25964,8 @@ responses and with the variance forest, and at most slightly worse elsewhere. At
 <tr>
 <td style="text-align: left;">Causal, nonlinear</td>
 <td style="text-align: left;">unit effects</td>
-<td style="text-align: right;">0.347</td>
-<td style="text-align: right;">97.9</td>
+<td style="text-align: right;">0.346</td>
+<td style="text-align: right;">97.8</td>
 <td style="text-align: right;">0.329</td>
 <td style="text-align: right;">97.6</td>
 <td style="text-align: left;"><strong>bartCause</strong></td>
@@ -25975,8 +25975,8 @@ responses and with the variance forest, and at most slightly worse elsewhere. At
 <tr>
 <td style="text-align: left;">Causal, targeted</td>
 <td style="text-align: left;">unit effects</td>
-<td style="text-align: right;">0.366</td>
-<td style="text-align: right;">98.6</td>
+<td style="text-align: right;">0.352</td>
+<td style="text-align: right;">98.5</td>
 <td style="text-align: right;">0.395</td>
 <td style="text-align: right;">96.9</td>
 <td style="text-align: left;"><strong>bartCause</strong></td>
@@ -25986,8 +25986,8 @@ responses and with the variance forest, and at most slightly worse elsewhere. At
 <tr>
 <td style="text-align: left;">Causal, binary <span class="math inline">\(y\)</span></td>
 <td style="text-align: left;">unit effects</td>
-<td style="text-align: right;">0.092</td>
-<td style="text-align: right;">95.6</td>
+<td style="text-align: right;">0.091</td>
+<td style="text-align: right;">96.2</td>
 <td style="text-align: right;">0.101</td>
 <td style="text-align: right;">96.2</td>
 <td style="text-align: left;"><strong>bartCause</strong></td>
@@ -26125,7 +26125,7 @@ little more than that. The Bayesian causal forest (Section <a href="#subsec-bcf
 predictor, by most when the effect was the same for all units.</p>
 <div id="tab-results_effects">
 <table>
-<caption><strong>Table 15:</strong> Effects of a binary treatment: bias, coverage and mean width of the 95% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column “Sets”. The simulations of the two parts differ; those of the second have targeted selection. “Same model”: <strong>bartMachine</strong> with the model of <strong>bartCause</strong>. The rows <strong>bartMachine</strong> of the first part have <code>sparse = TRUE</code>, the default until <code>sparse = FALSE</code> replaced it.</caption>
+<caption><strong>Table 15:</strong> Effects of a binary treatment: bias, coverage and mean width of the 95% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column “Sets”. The simulations of the two parts differ; those of the second have targeted selection. “Same model”: <strong>bartMachine</strong> with the model of <strong>bartCause</strong>.</caption>
 <tbody>
 <tr>
 <td style="text-align: left;"></td>
@@ -26151,11 +26151,11 @@ predictor, by most when the effect was the same for all units.</p>
 <td style="text-align: left;">nonlinear</td>
 <td style="text-align: left;"><strong>bartMachine</strong></td>
 <td style="text-align: right;">100</td>
-<td style="text-align: right;">-0.032 (0.010)</td>
-<td style="text-align: right;">97</td>
-<td style="text-align: right;">0.45</td>
-<td style="text-align: right;">0.347 (0.006)</td>
-<td style="text-align: right;">97.9</td>
+<td style="text-align: right;">-0.047 (0.010)</td>
+<td style="text-align: right;">98</td>
+<td style="text-align: right;">0.47</td>
+<td style="text-align: right;">0.346 (0.006)</td>
+<td style="text-align: right;">97.8</td>
 </tr>
 <tr>
 <td style="text-align: left;"></td>
@@ -26191,11 +26191,11 @@ predictor, by most when the effect was the same for all units.</p>
 <td style="text-align: left;">targeted selection</td>
 <td style="text-align: left;"><strong>bartMachine</strong></td>
 <td style="text-align: right;">100</td>
-<td style="text-align: right;">0.021 (0.014)</td>
-<td style="text-align: right;">94</td>
-<td style="text-align: right;">0.58</td>
-<td style="text-align: right;">0.366 (0.008)</td>
-<td style="text-align: right;">98.6</td>
+<td style="text-align: right;">0.006 (0.014)</td>
+<td style="text-align: right;">95</td>
+<td style="text-align: right;">0.57</td>
+<td style="text-align: right;">0.352 (0.008)</td>
+<td style="text-align: right;">98.5</td>
 </tr>
 <tr>
 <td style="text-align: left;"></td>
@@ -26231,11 +26231,11 @@ predictor, by most when the effect was the same for all units.</p>
 <td style="text-align: left;">binary <span class="math inline">\(y\)</span></td>
 <td style="text-align: left;"><strong>bartMachine</strong></td>
 <td style="text-align: right;">100</td>
-<td style="text-align: right;">-0.018 (0.004)</td>
-<td style="text-align: right;">95</td>
+<td style="text-align: right;">-0.017 (0.004)</td>
+<td style="text-align: right;">96</td>
 <td style="text-align: right;">0.17</td>
-<td style="text-align: right;">0.092 (0.002)</td>
-<td style="text-align: right;">95.6</td>
+<td style="text-align: right;">0.091 (0.002)</td>
+<td style="text-align: right;">96.2</td>
 </tr>
 <tr>
 <td style="text-align: left;"></td>

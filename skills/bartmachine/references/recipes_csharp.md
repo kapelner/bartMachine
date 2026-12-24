@@ -110,11 +110,7 @@ Console.WriteLine(string.Join(", ", model.SplitProbabilities()));
 
 ```csharp
 using BartModel chains = Bart.BartMachine(train, yTrain, options with { NumChains = 4 }, numThreads: 2);
-Convergence c = chains.Convergence();                                   // R-hat and effective sample sizes
-if (c.Rhat > 1.05)
-{
-    Console.WriteLine("not converged: raise NumBurnIn and NumSamples");
-}
+Console.Write(chains.Summary(test: new HeldOutData(test, yTest)));       // R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 Console.Write(chains.BartMachineConvergenceDiagnostics(train).Text);               // R's text; a MulticlassModel has it too
 Console.WriteLine(chains.Glance());                                     // size, fit and convergence; SummaryValues() has R's summary() list
 AssumptionChecks noise = chains.CheckAssumptionHomoskedasticity(train, new HomoskedasticityOptions { NumPermutations = 19, Seed = 1 });   // constant variance; noise.Figure is the plot

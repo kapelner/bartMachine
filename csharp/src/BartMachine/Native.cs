@@ -392,10 +392,17 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_summary_values(ModelHandle model, double probRule, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_summary_values(ExtendedHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_multiclass_summary_values(MulticlassHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_held_out_errors(ModelHandle model, TableHandle data, double* y, double probRule, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_extended_held_out_errors(ExtendedHandle model, TableHandle data, double* y, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_held_out_errors(MulticlassHandle model, TableHandle data, int* y, int numThreads, nint* results);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_summary_with_held_out(string summary, nint heldOut, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_summarize_draws(double* draws, int n, int numDraws, double confLevel, double* result);
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_extended_fit_messages(TableHandle data, Options* options, ExtendedOptions* extendedOptions, int ordinal, string? targetLevel, int integerResponse, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_bcf_fit_messages(BcfOptions* bcfOptions, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_build_info(byte* buffer, nuint* size);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_set_gpu(string choice);
+    [LibraryImport(Library)] internal static partial int bart_gpu_status(byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_gpu_devices(byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial byte* bart_assumption_test_name(int test);
     [LibraryImport(Library)] internal static partial byte* bart_assumption_test_structure(int test);
     [LibraryImport(Library)] internal static partial int bart_check_homoskedasticity(ModelHandle model, TableHandle training, int* tests, int numTests, int numFolds, int numPermutations, int numTrees, int* seed, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* results);

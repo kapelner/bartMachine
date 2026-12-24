@@ -163,6 +163,7 @@ check([q["quantity"] for q in lines[:4]] == ["sigsq", "num_leaves", "f(x_1)", "f
       and all(q["quantity"] == f"f(x_{q['row']})" for q in lines[2:]) and all(q["rhat"] > 0.9 and q["geweke_z_max"] >= 0 for q in lines)
       and all(q["flag"] == (q["rhat"] > d["rhat_threshold"]) and q["geweke_flag"] == (q["geweke_z_max"] > 1.96) for q in lines)
       and d["max_rhat"] >= max(q["rhat"] for q in lines), "convergence_diagnostics checks sigma^2, the leaves and f(x), with Geweke's z")
+check(d["advice"] == "converged" if d["converged"] else "held-out error" in d["advice"] and "refit" not in d["advice"], "convergence_diagnostics advises held-out errors, no longer burn-in")
 err, pd = tool("partial_dependence", model_id=fit["model_id"], predictor="x1")
 pdv = [r["average_prediction"] for r in pd["partial_dependence"]]
 check(not err and pdv[-1] > pdv[0], "partial_dependence rises with x1")
@@ -324,9 +325,13 @@ check(not err and all(q["ci_lower"] < q["prediction"] < q["ci_upper"] for q in p
 err, msg = tool("predict", model_id=lf["model_id"], data=[{k: v for k, v in r.items() if k != "g"} for r in regression[:5]])
 check(err and "g" in msg, "new data without the column of the groups are an error")
 for parts in (dict(linear_covariates=["x2"]), dict(random_intercepts="g"), dict(linear_covariates=["x2"], random_intercepts="g")):
-    err, d = tool("convergence_diagnostics", model_id=tool("fit_model", data=regression, response="y", num_chains=2, **parts, **SMALL)[1]["model_id"])
+    with_parts = tool("fit_model", data=regression, response="y", num_chains=2, **parts, **SMALL)[1]["model_id"]
+    err, d = tool("convergence_diagnostics", model_id=with_parts)
     check(not err and d["num_chains"] == 2 and [q["quantity"] for q in d["diagnostics"]][:3] == ["sigsq", "num_leaves", "f(x_1)"]
           and d["max_rhat"] >= max(q["rhat"] for q in d["diagnostics"]), f"convergence_diagnostics with {' and '.join(parts)}")
+    err, s = tool("summarize_model", model_id=with_parts)
+    check(not err and s["summary"]["rhat_of"] == "f(x)" and max(q["rhat"] for q in d["diagnostics"][2:]) <= s["summary"]["rhat"] <= d["max_rhat"],
+          f"the rhat of summarize_model is of the whole f(x) with {' and '.join(parts)}")
 err, p = tool("fit_model", data=[dict(r, g=i % 12) for i, r in enumerate(regression)], response="y", random_intercepts="g", **SMALL)
 err2, q = tool("predict", model_id=p["model_id"], data=[dict(regression[0], g=11), dict(regression[0], g=99)])
 check(not err and not err2 and len(q["predictions"]) == 2 and (R_SERVER or "99" in q["warnings"][0]),  # R's server writes its warnings to its log
@@ -443,15 +448,62 @@ with tempfile.TemporaryDirectory() as d:
         new = regression[:3]
         ok = ok and tool("predict", model_id=m["model_id"], data=new) == tool("predict", model_id=back["model_id"], data=new)
     check(ok, "models with additions to the sampler through the engine's file")
-if R_SERVER:
-    err, t = tool("importance_test", model_id=of["model_id"], predictors=["x1"], num_permutations=9)
-    err2, tuned = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], num_trees=5, num_burn_in=20, num_samples=50,
-                       tune=True, k_folds=2)
-    check(not err and t["pval"] == 0.1 and not err2 and tuned["task"] == "ordinal", "importance test and tuning of ordinal models")
-else:
-    only_in_r("fit_model", "tuning of ordinal models", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], tune=True)
-    for name in ("importance_test", "variable_importance", "variable_selection"):
-        only_in_r(name, f"{name} of ordinal models", model_id=of["model_id"])
+LEVELS_3 = ["C", "B", "A"]
+graded = [dict(r, w=random.gauss(0, 1), g=random.choice("abc")) for r in ordinal]
+mixed = dict(data=graded, response="grade", ordered_levels=LEVELS_3, linear_covariates=["w"], random_intercepts="g")
+err, msg = tool("fit_model", ordinal_link="cloglog", **mixed, **SMALL)
+check(err and "cloglog" in msg, "the link cloglog with a linear part or random intercepts, which the engine does not have, is a clear error")
+err, om = tool("fit_model", **mixed, **SMALL)
+check(not err and om["task"] == "ordinal" and sorted(om["predictors"]) == ["g", "w", "x1", "x2"], "ordinal model with a linear part and random intercepts")
+for what, m, tested in (("ordinal model", of, ["x1"]), ("cloglog model", cl, ["x1"]), ("ordinal model with a linear part and random intercepts", om, ["x1"])):
+    err, t = tool("importance_test", model_id=m["model_id"], predictors=tested, num_permutations=9)
+    check(not err and t["pval"] == 0.1 and t["tested"] == tested and "ranked probability score" in t["note"]
+          and 0 < t["observed_error_estimate"] < t["permuted_error"]["0%"], f"importance_test, {what}")
+    err, imp = tool("variable_importance", model_id=m["model_id"], num_replicates=3)
+    check(not err and [i["predictor"] for i in imp["importance"]] == ["x1", "x2"] and abs(sum(i["inclusion_proportion"] for i in imp["importance"]) - 1) < 1e-6
+          and all(i["sd"] >= 0 for i in imp["importance"]), f"variable_importance, {what}: the predictors of the trees")
+    err, sel = tool("variable_selection", model_id=m["model_id"], num_permutations=20, num_replicates=2)
+    check(not err and "x1" in sel["selected_local"] and all(set(sel[k]) <= {"x1", "x2"} for k in ("selected_local", "selected_global_max", "selected_global_se")),
+          f"variable_selection, {what}")
+    err, pd = tool("partial_dependence", model_id=m["model_id"], predictor="x1")
+    level_rows = {c: [r for r in pd["partial_dependence"] if r["level"] == c] for c in LEVELS_3} if not err else {}
+    check(not err and [r["level"] for r in pd["partial_dependence"][::11]] == LEVELS_3 and len(pd["latent"]) == 11
+          and all(abs(sum(level_rows[c][i]["average_prediction"] for c in LEVELS_3) - 1) < 1e-6 for i in range(11))
+          and all(r["lower"] <= r["average_prediction"] <= r["upper"] for r in pd["latent"])
+          and all(0 <= r["lower"] <= r["upper"] <= 1 and 0 <= r["average_prediction"] <= 1 for r in pd["partial_dependence"])  # the mean of draws near 0 can be above their band
+          and level_rows["A"][-1]["average_prediction"] > level_rows["A"][0]["average_prediction"]
+          and pd["latent"][-1]["average_prediction"] > pd["latent"][0]["average_prediction"], f"partial_dependence, {what}: probabilities of the levels, and the latent mean")
+for tested in (["w"], ["g"], None):
+    err, t = tool("importance_test", model_id=om["model_id"], num_permutations=9, **({"predictors": tested} if tested else {}))
+    check(not err and 0 < t["pval"] <= 1 and t["tested"] == (tested or "all predictors (omnibus)"), f"importance_test of an ordinal model: {tested or 'all'}")
+err, pd = tool("partial_dependence", model_id=om["model_id"], predictor="w", conf_level=0.8)
+check(not err and len(pd["partial_dependence"]) == 33, "partial_dependence of an ordinal model on a predictor of the linear part")
+for name in ("g_a", "g", "nope"):
+    check(tool("partial_dependence", model_id=om["model_id"], predictor=name)[0], f"partial_dependence of an ordinal model refuses the groups and unknown predictors: {name}")
+for name, more, size in (("variable_importance", {}, (800, 600)), ("variable_selection", dict(num_permutations=19, num_replicates=2), (800, 800)),
+                         ("importance_test", dict(num_permutations=5), (800, 600)), ("partial_dependence", dict(predictor="x1"), (800, 600))):
+    err, c = content_of(name, model_id=om["model_id"], plot=True, **more)
+    check(not err and len(c) == 2 and c[1]["mimeType"] == "image/png" and png_size(base64.b64decode(c[1]["data"])) == size, f"{name} of an ordinal model with its plot")
+    check(json.loads(c[0]["text"]) == tool(name, model_id=om["model_id"], **more)[1], f"{name} of an ordinal model: the same numbers with the plot")
+SHORT = dict(num_burn_in=20, num_samples=50, tune=True, k_folds=2)
+for what, arguments in (("an ordinal model", dict(data=ordinal, response="grade", ordered_levels=LEVELS_3)), ("a mixed ordinal model", mixed),
+                        ("a cloglog model", dict(data=ordinal, response="grade", ordered_levels=LEVELS_3, ordinal_link="cloglog"))):
+    err, tuned = tool("fit_model", num_trees=5, **arguments, **SHORT)
+    err2, chosen = tool("fit_model", **arguments, **SHORT)
+    err3, t = tool("importance_test", model_id=tuned["model_id"], predictors=["x1"], num_permutations=3) if not err else (True, None)
+    check(not err and tuned["task"] == "ordinal" and tuned["num_trees"] == 5 and not err2 and chosen["num_trees"] in (50, 200) and not err3, f"tuning of {what}")
+CV_ERRORS = ("misclassification_error", "ranked_probability_score", "brier_score", "log_loss")
+for what, arguments in (("probit", dict(data=ordinal)), ("cloglog", dict(data=ordinal, ordinal_link="cloglog")),
+                        ("with a linear part and random intercepts", dict(data=graded, linear_covariates=["w"], random_intercepts="g"))):
+    err, cv = tool("cross_validate", response="grade", ordered_levels=LEVELS_3, k_folds=2, num_trees=10, **arguments)
+    check(not err and all(cv[k] > 0 for k in CV_ERRORS) and cv["ranked_probability_score"] < 0.4 and "rmse" not in cv, f"cross_validate of an ordinal response, {what}")
+for says, arguments in (("ordinal", dict(data=regression, response="y", random_intercepts="g")), ("ordinal", dict(data=ordinal, response="grade", ordinal_link="cloglog")),
+                        ("three", dict(data=[r for r in ordinal if r["grade"] != "A"], response="grade", ordered_levels=["C", "B"])),
+                        ("not listed", dict(data=ordinal, response="grade", ordered_levels=["C", "B", "D"])),
+                        ("only for a regression", dict(data=ordinal, response="grade", ordered_levels=LEVELS_3, response_transform="log"))):
+    err, msg = tool("cross_validate", k_folds=2, num_trees=10, **arguments)
+    check(err and says in msg, f"cross_validate refuses arguments that do not go with the response: {says}")
+if not R_SERVER:
     # the servers in Python and JavaScript check the arguments, which R's leaves to the functions of the package
     err, msg = tool("fit_model", data=regression, response="y", trees=10)
     check(err and "trees" in msg and "num_trees" in msg, "an unknown argument is an error that names the ones there are")
@@ -548,6 +600,16 @@ SEEDED = [
     ("fit_model", dict(data=skewed, response="pay", response_transform="log", **size)),
     ("importance_test", dict(model_id="m10", num_permutations=5)),
     ("cross_validate", dict(data=skewed, response="pay", response_transform="log", k_folds=2, num_trees=10)),
+    # ordinal models; not variable_selection, whose models have one chain per thread for them, as in R
+    ("variable_importance", dict(model_id="m7", num_replicates=2)),
+    ("importance_test", dict(model_id="m7", num_permutations=5)),
+    ("partial_dependence", dict(model_id="m7", predictor="x1")),
+    ("fit_model", dict(**mixed, **size)),
+    ("variable_importance", dict(model_id="m11", num_replicates=2)),
+    ("importance_test", dict(model_id="m11", predictors=["w", "g"], num_permutations=5)),
+    ("partial_dependence", dict(model_id="m11", predictor="w")),
+    ("cross_validate", dict(k_folds=2, num_trees=10, **mixed)),
+    ("fit_model", dict(num_trees=5, **mixed, **SHORT)),
 ]
 
 def seeded(threads):
@@ -557,7 +619,8 @@ def seeded(threads):
                           env={**os.environ, "BARTMACHINE_MCP_THREADS": str(threads)})
     return [json.loads(line)["result"] for line in done.stdout.splitlines()]
 one, three_threads = seeded(1), seeded(3)
-check(len(one) == len(three_threads) == len(SEEDED) and not any(r["isError"] for r in one), "the tools that fit models answer")
+wrong = [f"{name}: {r['content'][0]['text']}" for (name, _), r in zip(SEEDED, one) if r["isError"]]
+check(len(one) == len(three_threads) == len(SEEDED) and not wrong, "the tools that fit models answer" + "".join(f", but not {w}" for w in wrong))
 depends = [name for (name, _), a, b in zip(SEEDED, one, three_threads) if a != b]
 check(not depends, "a seed gives the same answer for any BARTMACHINE_MCP_THREADS" + "".join(f", but not {name}" for name in depends))
 ms = tool("list_models")[1]

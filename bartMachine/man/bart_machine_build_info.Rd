@@ -26,3 +26,6 @@ Windows (Rtools) have no \code{"avx2"}: that compiler cannot keep the stack 32-b
 \examples{
 bart_machine_build_info()$compiler
 }
+\seealso{
+\code{\link{bart_machine_gpu_status}} for the GPU that predictions use.
+}

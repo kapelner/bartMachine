@@ -2,6 +2,7 @@
 #include "bart_summaries.h"
 
 #include "bart_elementary.h"
+#include "bart_gpu.h"
 #include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_parallel.h"
@@ -53,6 +54,13 @@ void credible_intervals(const DrawsOfRows& draws, int n, int num_draws, double c
       }
     };
   });
+}
+
+void forest_credible_intervals(const ForestView& forest, const ResponseScale& scale, const double* x, int n, double coverage, int num_threads,
+                               double* intervals) {
+  if (!gpu_credible_intervals(forest, scale, x, n, coverage, num_threads, intervals)) {
+    credible_intervals(draws_of_forest(forest, scale, x, n), n, forest.num_samples, coverage, num_threads, intervals);
+  }
 }
 
 double mixture_quantile(const double* means, const double* precisions, int n, double p, double* z, double* cdfs) {
@@ -166,6 +174,13 @@ void prediction_intervals(const DrawsOfRows& draws, int n, int num_draws, const 
       }
     };
   });
+}
+
+void forest_prediction_intervals(const ForestView& forest, const ResponseScale& scale, const double* x, int n, const double* sigsqs, double coverage, int num_samples,
+                                 std::int32_t seed, int num_threads, double* intervals) {
+  if (num_samples != 0 || !gpu_prediction_intervals(forest, scale, x, n, sigsqs, coverage, num_threads, intervals)) {
+    prediction_intervals(draws_of_forest(forest, scale, x, n), n, forest.num_samples, sigsqs, coverage, num_samples, seed, num_threads, intervals);
+  }
 }
 
 std::vector<double> average_prediction(const std::vector<ForestView>& forests, const std::vector<ResponseScale>& scales, const double* x, int n,
@@ -448,6 +463,24 @@ std::vector<double> projection_weights(const ForestView& f, const double* x, int
     std::vector<double> table;          // or, for each leaf, what its training records add to every new row: a weight or 0 (leaf is then the
                                         // number of the leaf among the leaves)
   };
+  const double all = static_cast<double>(f.num_samples) * f.num_trees;
+  const auto finish = [&](std::vector<double>& sums) {
+    for (double& w : sums) {
+      w = (w + without_split / n) / all;
+    }
+  };
+  if (gpu_may_help(n)) {
+    std::vector<int> trees;
+    std::vector<double> counts, of_gpu(static_cast<std::size_t>(n_star) * n);
+    for (const Run& run : runs) {
+      trees.push_back(run.tree);
+      counts.push_back(run.count);
+    }
+    if (gpu_leaf_weights(f, x, n, x_star, n_star, trees, counts, num_threads, of_gpu.data())) {
+      finish(of_gpu);
+      return of_gpu;
+    }
+  }
   const int MOST_NODES = 9;  // of the trees of a batch on average, for the tables: 5 leaves. In larger trees most of a table is 0
   const int num_runs = static_cast<int>(runs.size());
   constexpr int batch = 64;
@@ -535,10 +568,7 @@ std::vector<double> projection_weights(const ForestView& f, const double* x, int
       };
     });
   }
-  const double all = static_cast<double>(f.num_samples) * f.num_trees;
-  for (double& w : weights) {
-    w = (w + without_split / n) / all;
-  }
+  finish(weights);
   return weights;
 }
 

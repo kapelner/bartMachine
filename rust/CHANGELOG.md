@@ -15,6 +15,9 @@ Also: `Grid::from_points`, a grid of its points, for settings that go together, 
 
 Added since the first draft:
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary_held_out(new_data, new_y, ...)`, whose `HeldOutSummary` has R's text and list: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: `Options::k_fold_cv_ordinal`, `bart_machine_ordinal_cv`,
   `cov_importance_test_ordinal`, `investigate_var_importance_ordinal`, `interaction_investigator_ordinal`, `var_selection_by_permute_ordinal`,
   `var_selection_by_permute_cv_ordinal`, `ExtendedModel::pd_plot` and `plot::cov_importance_test_ordinal`. The loss is the ranked probability score
@@ -33,6 +36,8 @@ Added since the first draft:
   The first and the last draw R's plot (`AssumptionChecks::figure`) unless the option `plot` is false.
 - `summary_values`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance` and `tidy` of R's generics, `tidy` and
   `augment` of a causal `WrapperModel`; `bart_machine_build_info`.
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - With `verbose`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` print R's messages too.
 - The models whose sampler does more than the trees: `Options::bart_machine_extended` and `bart_machine_ordinal` with `ExtendedOptions` (`linear_covariates`,
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `num_variance_trees`, `ordinal_link`) give an `ExtendedModel` with `predict`,

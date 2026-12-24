@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `bartmachine_summary`: `r(rhat)` is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `bartmachine_summary depvar if ...` (`r(held_out_rmse)`, `r(held_out_coverage)`, ...): also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - the option `print_tree_illustrations` of `bart_machine` and `bart_machine_cv`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -12,6 +15,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
   outlive `clear all` and `discard`; the Break key ends every call; `bart_machine_load` finds the values of a response with value labels of three or
   more classes, which `bart_machine_save` now writes beside the model. `bart_machine_build_info` returns `r(engine_version)`, and no longer `r(python)`.
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - `bart_machine` takes `linear_covariates()`, `random_intercepts()`, `censored()` or `y_upper()`, `heteroskedastic` with `num_variance_trees()`, and `ordinal` with `ordinal_link()`:
   R's `bartMachine()` with a linear part, random intercepts, a censored response, unequal variances or an ordered factor. `predict` gives their predictions, with `sd`,
   `sddraws` and `outcome()`; `get_linear_part` and `get_cutpoints` write their draws.

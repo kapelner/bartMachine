@@ -8,6 +8,9 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary(test: HeldOutData(...))` and `summaryValues(test: HeldOutData(...))`: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - `RunOptions.printTreeIllustrations`, for `bartMachine`, `bartMachineAsync`, `bartMachineExtended`, `bartMachineOrdinal`, `bartMachineCV` and `bartMachineExtendedCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -20,6 +23,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   (`.rankedProbability`). `CvOptions.lossFunction` is optional now: `nil`, the default, is R's loss of the kind of response.
 - `summaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance` and `tidy` of R's generics, `tidy`
   and `augment` of a causal model; `Bart.bartMachineBuildInfo` (`bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `Bart.setBartMachineGpu` chooses it, `Bart.bartMachineGpuStatus` says what is used
+  and why, `Bart.bartMachineGpuDevices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - With `verbose` the fits of an `ExtendedModel` and a `BcfModel` print R's messages too.
 - Multiclass models: `MulticlassModel.pdPlot` (`pd_plot()`), `MulticlassModel.investigateVarImportance` (`investigate_var_importance()`,
   a `MulticlassImportance`) and `MulticlassModel.covImportanceTest` (`cov_importance_test()`; `Bart.covImportanceTest` passes three or more classes on to it),

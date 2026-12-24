@@ -129,7 +129,7 @@ program define Display
     }
     display as text "  R-hat = " as result %6.3f e(rhat) as text "   ESS bulk = " as result %6.0f e(ess_bulk) as text "   ESS tail = " as result %6.0f e(ess_tail)
     if e(rhat) > 1.05 & e(rhat) < . {
-        display as text "note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples()."
+        display as text "note: this is common for BART and no reason by itself for a longer num_burn_in(), which can predict better or worse. See the R-hat of f(x) and the held-out error below."
     }
     display as text "Model " as result "`e(model_name)'" as text " is in memory (engine `e(engine_version)'); see {help bartmachine} for what can be done with it."
     * the summary() of R (what its print() shows), from the engine: settings, size, time, sigma^2, R-hat and the in-sample errors or the confusion

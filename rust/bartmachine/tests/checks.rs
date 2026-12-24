@@ -68,6 +68,19 @@ impl Expected {
     }
 }
 
+impl Expected {
+    /// The errors at data given as test data, in the list and in the text; `without`: the text of the summary without them
+    fn held_out(&self, name: &str, got: &HeldOutSummary, without: &str) {
+        let names: Vec<&str> = self.0.keys().filter_map(|key| key.strip_prefix(name)?.strip_prefix('.')).collect();
+        assert_eq!(names.len(), 3, "{name}");
+        for what in names {
+            self.near(&format!("{name}.{what}"), &got.values.values[what].values, 0.0);
+        }
+        assert!(got.text.contains("held-out statistics (n = ") && !got.text.contains("held-out error:"), "{}", got.text);
+        assert!(without.contains("held-out error:"), "{without}");
+    }
+}
+
 /// The columns of a data.csv
 fn columns(kind: &str) -> HashMap<String, Vec<String>> {
     let text = fs::read_to_string(folder(kind).join("data.csv")).unwrap();
@@ -182,7 +195,7 @@ fn summary_glance_and_tidy_are_rs() {
         let loaded = Model::from_bytes(&model.to_bytes().unwrap()).unwrap();
         let summary = model.summary_values(0.5).unwrap();
         want.summary("summary", &summary);
-        assert_eq!((summary.pred_type, summary.rhat_of), (kind, Some(if kind == "regression" { "sigsq" } else { "num leaves" })));
+        assert_eq!((summary.pred_type, summary.rhat_of), (kind, Some("f(x)")));
         assert!(summary.values["time_to_build"].values[0] >= 0.0);
         // the errors of predictions of the training data are R's in-sample ones, but for the last bits: the summary's are of the sampler's own sums
         let d = columns(kind);
@@ -220,6 +233,18 @@ fn summary_glance_and_tidy_are_rs() {
             want.same(&format!("{name}.inclusion_proportion"), rows.iter().map(|r| r.inclusion_proportion));
             want.same(&format!("{name}.count"), rows.iter().map(|r| r.count as f64));
         }
+        let held_out = if kind == "regression" {
+            let y: Vec<f64> = numbers(&d["y"]).into_iter().rev().collect();
+            assert!(message(model.summary_held_out(&training, &y[1..], 0.5)).contains("rows"));
+            model.summary_held_out(&training, &y, 0.5)
+        } else {
+            let y: Vec<&String> = d["y"].iter().rev().collect();
+            model.summary_held_out(&training, Response::test_classes(&y), 0.5)
+        }
+        .unwrap();
+        want.held_out("errors", &held_out, &model.summary().unwrap());
+        let lines = |text: &str| text.lines().filter(|line| !line.starts_with("built in")).map(String::from).collect::<Vec<_>>();
+        assert_eq!(lines(&held_out.text), lines(&fs::read_to_string(folder(kind).join("summary_held_out.txt")).unwrap()));
         if kind == "classification" {
             assert!(message(model.check_assumption_error_normality(&NormalityOptions::new())).contains("regression"));
             assert!(message(model.summary_values(1.0)).contains("prob_rule"));
@@ -277,6 +302,7 @@ fn extended(name: &str, verbose: bool) -> ExtendedModel {
             let labels: Vec<&str> = y.iter().map(|&v| if v <= 0.8 { "low" } else if v <= 1.6 { "mid" } else { "high" }).collect();
             options.bart_machine_ordinal(&x, &labels, &["low", "mid", "high"], &parts.linear_covariates(["x2"]))
         }
+        "of_log" => options.response_transform(ResponseTransform::Log).bart_machine_extended(&x, &numbers(&d["time"]), &parts),
         "interval" => {
             let upper: Vec<f64> = y.iter().enumerate().map(|(i, v)| if i % 3 == 0 { v + 0.5 } else { *v }).collect();
             options.bart_machine_extended(&x, &y, &parts.linear_covariates(["x2"]).y_upper(upper))
@@ -297,6 +323,31 @@ fn extended(name: &str, verbose: bool) -> ExtendedModel {
         _ => options.bart_machine_extended(&x, &y, &parts.heteroskedastic(true).num_variance_trees(5)),
     };
     fitted.unwrap()
+}
+
+#[test]
+fn held_out_errors_of_the_extended_models_are_rs() {
+    let (want, d) = (Expected::new("extended"), columns("wrappers"));
+    let x = table(&d, "g");
+    let y: Vec<f64> = numbers(&d["y"]).into_iter().rev().collect();
+    let time: Vec<f64> = numbers(&d["time"]).into_iter().rev().collect();
+    let levels: Vec<&str> = y.iter().map(|&v| if v <= 0.8 { "low" } else if v <= 1.6 { "mid" } else { "high" }).collect();
+    let event: Vec<&String> = d["event"].iter().rev().collect();
+    for name in ["mixed", "mixed_class", "ordinal", "heteroskedastic", "of_log"] {
+        let model = extended(name, false);
+        let got = match name {
+            "mixed_class" => model.summary_held_out(&x, Response::test_classes(&event)),
+            "ordinal" => model.summary_held_out(&x, Response::test_classes(&levels)),
+            "of_log" => model.summary_held_out(&x, &time),
+            _ => model.summary_held_out(&x, &y),
+        };
+        let got = got.unwrap();
+        want.held_out(&format!("errors_{name}"), &got, &model.summary().unwrap());
+        assert_eq!(got.text.contains("on the scale of y"), name == "of_log");
+    }
+    let censored = extended("censored", false);
+    assert!(!censored.summary().unwrap().contains("held-out error:"));
+    assert!(message(censored.summary_held_out(&x, &y)).contains("censored"));
 }
 
 #[test]
@@ -334,7 +385,10 @@ fn summaries_of_the_other_models_are_rs() {
         ("probit_independent", MulticlassOptions::new()),
         ("probit", MulticlassOptions::new().multiclass_method(MulticlassMethod::Probit).reference_class("lo")),
     ] {
-        let summary = small(7).bart_machine_multiclass(&table(&d, "g"), &d["y"], &options).unwrap().summary_values().unwrap();
+        let model = small(7).bart_machine_multiclass(&table(&d, "g"), &d["y"], &options).unwrap();
+        let summary = model.summary_values().unwrap();
+        let reversed: Vec<&String> = d["y"].iter().rev().collect();
+        want.held_out(&format!("errors_{name}"), &model.summary_held_out(&table(&d, "g"), &reversed).unwrap(), &model.summary().unwrap());
         want.summary(&format!("summary_{name}"), &summary);
         assert_eq!((summary.pred_type, summary.multiclass_method, summary.classes.len()), ("multiclass", Some(name), 3));
     }
@@ -473,4 +527,15 @@ fn the_build_of_the_engine() {
     let info = bart_machine_build_info().unwrap();
     assert_eq!(info.keys().map(String::as_str).collect::<Vec<_>>(), ["compiler", "fast_math", "kernels", "openmp", "version"]);
     assert_eq!(info["version"], engine_version());
+}
+
+#[test]
+fn the_choice_of_a_gpu() {
+    set_bart_machine_gpu("off").unwrap();
+    assert_eq!(bart_machine_gpu_status().unwrap(), "CPU (no GPU was asked for)");
+    set_bart_machine_gpu("auto").unwrap();
+    assert!(!bart_machine_gpu_status().unwrap().is_empty());
+    assert!(bart_machine_gpu_devices().unwrap().iter().all(|gpu| gpu.memory > 0));
+    assert!(set_bart_machine_gpu("cuda").unwrap_err().to_string().contains("gpu must be auto, off"));
+    set_bart_machine_gpu("off").unwrap();
 }

@@ -216,6 +216,11 @@ selection_test_() -> [?T(selection(Kind)) || Kind <- ["regression", "classificat
 selection(Kind) ->
     {X, Y} = data(Kind),
     O = options(Kind),
+    %% the models have R's chains, whatever num_chains says
+    {ok, Plain} = bartmachine:var_selection_by_permute(X, Y, O#{num_chains => 5, num_replicates => 2, num_permutations => 39, num_trees => 10}),
+    #{inclusion := Shares, chosen := ByRule, local_cutoffs := Local, global_max_cutoff := Max, global_se_cutoffs := SE} = Plain,
+    same_all(<<"select">>, expected(Kind), #{inclusion => Shares, chosen => lists:append(ByRule), local_cutoffs => Local, global_max_cutoff => [Max],
+                                             global_se_cutoffs => SE}),
     {ok, #{best_method := Best, important_vars_cv := Selected, error_by_method := Errors, folds := Folds, features := Features, chosen := Chosen,
            inclusion := Inclusion}} =
         bartmachine:var_selection_by_permute_cv(X, Y, O#{k_folds => 3, num_replicates => 2, num_permutations => 39, num_trees => 10,

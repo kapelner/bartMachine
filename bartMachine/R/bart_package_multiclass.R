@@ -293,7 +293,7 @@ var_importance_multiclass = function(bart_machine, type, plot, num_var_plot, bot
 	invisible(list(avg_var_props = avg_var_props, sd_var_props = NULL, by_forest = by_forest[, names(avg_var_props), drop = FALSE], plot = plot_obj))
 }
 
-summary_multiclass = function(object, verbose){
+summary_multiclass = function(object, verbose, held_out = NULL){
 	if (verbose){
 		cat(paste("bartMachine v", packageVersion("bartMachine"), " for multiclass classification (", length(object$y_levels), " classes, method \"",
 			object$multiclass_method, "\")\n\n", sep = ""))
@@ -312,12 +312,13 @@ summary_multiclass = function(object, verbose){
 			cat("confusion matrix:\n\n")
 			print(object$confusion_matrix)
 		}
+		cat(held_out_text(object, held_out))
 	}
-	invisible(list(version = as.character(packageVersion("bartMachine")), pred_type = "multiclass", classes = object$y_levels,
+	invisible(c(list(version = as.character(packageVersion("bartMachine")), pred_type = "multiclass", classes = object$y_levels,
 		multiclass_method = object$multiclass_method, n = object$n, num_trees = object$num_trees, num_burn_in = object$num_burn_in,
 		num_samples = object$num_iterations_after_burn_in,
 		time_to_build = if (is.null(object$time_to_build)) NA_real_ else as.numeric(object$time_to_build, units = "secs"),
-		confusion_matrix = object$confusion_matrix))
+		confusion_matrix = object$confusion_matrix), held_out))
 }
 
 ##private: stops a function that has no multiclass version

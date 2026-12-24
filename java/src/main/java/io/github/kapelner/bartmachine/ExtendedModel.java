@@ -492,6 +492,22 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
+     * The text of {@link #summary()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the text, ending in a newline
+     */
+    public String summary(HeldOutData test) {
+        return handle.use(model -> test.in(summary(), codedClasses(), false, (table, y, out) ->
+                (int) Native.EXTENDED_HELD_OUT_ERRORS.invokeExact(model, table, y, RunOptions.defaults().numThreads(), out)));
+    }
+
+    /** The classes in the order of their codes; null for a regression. */
+    private List<String> codedClasses() {
+        return kind == ModelKind.ORDINAL ? labels : classification ? List.of(labels.get(1), labels.get(0)) : null;
+    }
+
+    /**
      * The list that R's {@code summary()} returns, unrounded. An ordinal model has {@code misclassification_error}, but no {@code rhat}.
      *
      * @return the numbers behind {@link #summary()}
@@ -499,6 +515,17 @@ public final class ExtendedModel implements SavedModel {
     public SummaryValues summaryValues() {
         String predType = kind == ModelKind.ORDINAL ? "ordinal" : classification ? "classification" : "regression";
         return SummaryValues.of(predType, handle.results((model, out, arena) -> (int) Native.EXTENDED_SUMMARY_VALUES.invokeExact(model, out)));
+    }
+
+    /**
+     * The list of {@link #summaryValues()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the numbers behind {@link #summary(HeldOutData)}
+     */
+    public SummaryValues summaryValues(HeldOutData test) {
+        return summaryValues().with(handle.use(model -> test.values(codedClasses(), false, (table, y, out) ->
+                (int) Native.EXTENDED_HELD_OUT_ERRORS.invokeExact(model, table, y, RunOptions.defaults().numThreads(), out))));
     }
 
     /**

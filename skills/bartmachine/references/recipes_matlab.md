@@ -95,8 +95,7 @@ disp(splitProbabilities(model))
 
 ```matlab
 chains = bartmachine.bartMachine(Xtr, y(train), 'Seed', 1, 'NumChains', 4);
-c = convergence(chains);                                                     % R-hat and effective sample sizes
-if c.Rhat > 1.05, disp('not converged: raise NumBurnIn and NumSamples'), end
+disp(summary(chains, 'NewData', Xte, 'NewY', y(test)))                       % R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 disp(bartMachineConvergenceDiagnostics(chains, Xtr))                                    % R's text; a model of three or more classes has it too
 ```
 

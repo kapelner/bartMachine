@@ -8,7 +8,7 @@ summary.num_cores 2
 summary.thin 1
 summary.use_missing_data 1
 summary.k 1.1943038678443165 0.35699108318129602 2.203783108921487
-summary.rhat 1.2453520966261298
+summary.rhat 2.3825314906999688
 summary.confusion_matrix 40 0 0 0 20 0 0 0 0
 summary.misclassification_error 0
 summary_loaded.n nan
@@ -19,7 +19,7 @@ summary_loaded.num_samples 100
 summary_loaded.num_chains 2
 summary_loaded.thin 1
 summary_loaded.use_missing_data 1
-summary_loaded.rhat 1.2453520966261298
+summary_loaded.rhat nan
 tidy.term 1 0 3 4 5 8 6 2 7
 tidy.inclusion_proportion 0.42350332594235035 0.33481152993348118 0.095343680709534362 0.059866962305986697 0.04878048780487805 0.021433850702143386 0.010347376201034738 0.0059127864005912786 0
 tidy.count 573 453 129 81 66 29 14 8 0
@@ -31,5 +31,8 @@ glance.num_predictors 9
 glance.num_trees 10
 glance.num_samples 100
 glance.num_chains 2
-glance.rhat 1.2453520966261298
+glance.rhat 2.3825314906999688
 glance.misclassification_error 0
+errors.held_out_n 60
+errors.held_out_misclassification_error 0.40000000000000002
+errors.held_out_brier_score 0.34709159735443335

@@ -380,15 +380,17 @@ public final class BartModel: @unchecked Sendable {
     }
 
     /// The text R's `summary()` and `print()` show for the model, line for line: the settings, the size of the training data, how long the build
-    /// took, sigma^2 or the convergence of the chains and, for a model of ``Bart/bartMachine(_:_:options:run:)``, how well it fits its training data (for
+    /// took, sigma^2, the largest split R-hat of f(x) at 50 training rows and, for a model of ``Bart/bartMachine(_:_:options:run:)``, how well it fits its training data (for
     /// classification the confusion matrix). A model that was loaded does not keep its training data, so its text says so, as in R.
     /// ``description`` stays one line.
     ///
     /// - Parameters:
     ///   - classLabels: the names of the classes; nil: ``classLabels``, else "1" and "0". Ignored for regression.
     ///   - probRuleClass: the probability above which the confusion matrix predicts the positive class (R's `prob_rule_class`)
+    ///   - test: rows that the model was not fitted to and their responses, for the held-out errors, as R's `summary(new_data = , new_y = )`; `nil`: none
+    ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
     /// - Returns: the text, ending in a newline
-    public func summary(classLabels: ClassLabels? = nil, probRuleClass: Double = 0.5) throws -> String {
+    public func summary(classLabels: ClassLabels? = nil, probRuleClass: Double = 0.5, test: HeldOutData? = nil, threads: Int? = nil) throws -> String {
         let names = isClassification ? classLabels ?? self.classLabels : nil
         func call(_ one: UnsafePointer<CChar>?, _ zero: UnsafePointer<CChar>?) throws -> String {
             var size = 0
@@ -397,8 +399,10 @@ public final class BartModel: @unchecked Sendable {
             try check(bart_summary(model, one, zero, probRuleClass, &text, &size))
             return String(cString: text)
         }
-        guard let names else { return try call(nil, nil) }
-        return try names.positive.withCString { one in try names.negative.withCString { zero in try call(one, zero) } }
+        let text = try names.map { names in
+            try names.positive.withCString { one in try names.negative.withCString { zero in try call(one, zero) } }
+        } ?? call(nil, nil)
+        return try test.map { try heldOut($0, text, names, probRuleClass, threads).text } ?? text
     }
 
     /// The number of rows of the training data of a model of ``Bart/bartMachine(_:_:options:run:)``; 0 for a model that was loaded.

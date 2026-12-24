@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary(model, 'NewData', X, 'NewY', y)` and `summaryValues` with these options: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - `'PrintTreeIllustrations', true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -17,6 +20,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   draw R's plots of the residuals (`'Plot', false`: they do not).
 - The numbers of R's `summary()`, `summaryValues`, of every kind of model, whose `summary` is the text that R prints; R's `tidy` and `glance`; `tidy` and `augment` of a causal model and a causal forest;
   `bartmachine.bartMachineBuildInfo` (R's `bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `bartmachine.setBartMachineGpu` chooses it, `bartmachine.bartMachineGpuStatus` says what is used
+  and why, `bartmachine.bartMachineGpuDevices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - `pdPlot` returns the values and averages of R's `pd_plot()` and draws them (`'Plot', false`: it does not); `bartPredictForTestData` of plain and multiclass
   models (R's `bart_predict_for_test_data()`); `bartMachineGetSdPosterior` of a heteroskedastic model (R's `bart_machine_get_sd_posterior()`).
 - More than two classes: `pdPlot` and `investigateVarImportance` of a `MulticlassModel`, and `bartmachine.covImportanceTest` (R's `pd_plot()`,

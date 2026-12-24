@@ -159,6 +159,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel#summary` | `summary(::BartBcfModel)` | `BcfModel::summary` | `summary(bcf)` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) |
+| `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` |
+| `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` |
+| `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` |
 | `mcp_serve` | `bartmachine-mcp (mcp/python)` | – | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.pd_plot` | `MulticlassModel#pd_plot` | `pd_plot(::BartMulticlassModel)` | `MulticlassModel::pd_plot` | `pd_plot(multiclass)` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.investigate_var_importance` | `MulticlassModel#investigate_var_importance` | `investigate_var_importance(::BartMulticlassModel)` | `MulticlassModel::investigate_var_importance` | `investigate_var_importance(multiclass)` |
@@ -166,6 +169,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `calc_credible_intervals (multiclass)` | `MulticlassModel.calc_credible_intervals` | `MulticlassModel#calc_credible_intervals` | `calc_credible_intervals(::BartMulticlassModel)` | `MulticlassModel::calc_credible_intervals` | `calc_credible_intervals(multiclass)` |
 | `bart_machine_get_posterior (multiclass)` | `MulticlassModel.bart_machine_get_posterior` | `MulticlassModel#bart_machine_get_posterior` | `bart_machine_get_posterior(::BartMulticlassModel)` | `MulticlassModel::bart_machine_get_posterior` | `bart_machine_get_posterior(multiclass)` |
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.bart_predict_for_test_data` | `MulticlassModel#bart_predict_for_test_data` | `bart_predict_for_test_data(::BartMulticlassModel)` | `MulticlassModel::bart_predict_for_test_data` | `bart_predict_for_test_data(multiclass)` |
+| `summary.bartMachine (new_data)` | `new_data` (option) | `new_data` (option) | `new_data` (option) | `Model::summary_held_out` | `new_data` (option) |
 | `predict.bartMachineCausal (draws)` | `CausalModel.predict` | `CausalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_causal` | `predict(wrapper)` |
 | `predict.bartMachineHurdle (draws)` | `HurdleModel.predict` | `HurdleModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_hurdle` | `predict(wrapper)` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.bcf_effects` | `BcfModel#bcf_effects` | `bcf_effects(::BartBcfModel)` | `BcfModel::bcf_effects` | `bcf_effects(bcf)` |
@@ -260,6 +264,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel::summary` | `BcfModel.summary` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `RunOptions.threads` | `numThreads` (option) | `threads` (option) |
+| `set_bart_machine_gpu` | `setBartMachineGpu` | `bartmachine.setBartMachineGpu` | `Bart.setBartMachineGpu` | `Bart::setBartMachineGpu` | `Bart.setBartMachineGpu` |
+| `bart_machine_gpu_status` | `bartMachineGpuStatus` | `bartmachine.bartMachineGpuStatus` | `Bart.bartMachineGpuStatus` | `Bart::bartMachineGpuStatus` | `Bart.bartMachineGpuStatus` |
+| `bart_machine_gpu_devices` | `bartMachineGpuDevices` | `bartmachine.bartMachineGpuDevices` | `Bart.bartMachineGpuDevices` | `Bart::bartMachineGpuDevices` | `Bart.bartMachineGpuDevices` |
 | `mcp_serve` | `bartmachine-mcp (mcp/javascript)` | – | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.pdPlot` | `MulticlassModel.pdPlot` | `MulticlassModel.pdPlot` | `MulticlassModel::pdPlot` | `MulticlassModel.pdPlot` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.investigateVarImportance` | `MulticlassModel.investigateVarImportance` | `MulticlassModel.investigateVarImportance` | `MulticlassModel::investigateVarImportance` | `MulticlassModel.investigateVarImportance` |
@@ -267,6 +274,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `calc_credible_intervals (multiclass)` | `MulticlassModel.calcCredibleIntervals` | `MulticlassModel.calcCredibleIntervals` | `MulticlassModel.calcCredibleIntervals` | `MulticlassModel::calcCredibleIntervals` | `MulticlassModel.calcCredibleIntervals` |
 | `bart_machine_get_posterior (multiclass)` | `MulticlassModel.bartMachineGetPosterior` | `MulticlassModel.bartMachineGetPosterior` | `MulticlassModel.bartMachineGetPosterior` | `MulticlassModel::bartMachineGetPosterior` | `MulticlassModel.bartMachineGetPosterior` |
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel::bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` |
+| `summary.bartMachine (new_data)` | `newData` (option) | `NewData` (option) | `HeldOutData` | `newData` (option) | `HeldOutData` |
 | `predict.bartMachineCausal (draws)` | `CausalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCausal` | `WrapperModel::predictCausal` | `WrapperModel.predictCausal` |
 | `predict.bartMachineHurdle (draws)` | `HurdleModel.predict` | `WrapperModel.predict` | `WrapperModel.predictHurdle` | `WrapperModel::predictHurdle` | `WrapperModel.predictHurdle` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel::bcfEffects` | `BcfModel.bcfEffects` |
@@ -361,6 +369,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.Summary` | `BCFModel.Summary` | `bart_machine_bcf` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `bart_machine, verbose` |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `bart_machine, threads` |
+| `set_bart_machine_gpu` | `Bart.SetBartMachineGpu` | `SetBartMachineGpu` | `set_bart_machine_gpu` |
+| `bart_machine_gpu_status` | `Bart.BartMachineGpuStatus` | `BartMachineGpuStatus` | `bart_machine_gpu_status` |
+| `bart_machine_gpu_devices` | `Bart.BartMachineGpuDevices` | `BartMachineGpuDevices` | `bart_machine_gpu_devices` |
 | `mcp_serve` | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.PdPlot` | `MulticlassModel.PdPlot` | `pd_plot (multiclass)` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.InvestigateVarImportance` | `MulticlassModel.InvestigateVarImportance` | `investigate_var_importance (multiclass)` |
@@ -368,6 +379,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `calc_credible_intervals (multiclass)` | `MulticlassModel.CalcCredibleIntervals` | `MulticlassModel.CalcCredibleIntervals` | `predict, credible (multiclass)` |
 | `bart_machine_get_posterior (multiclass)` | `MulticlassModel.BartMachineGetPosterior` | `MulticlassModel.BartMachineGetPosterior` | `predict, draws (multiclass)` |
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.BartPredictForTestData` | `MulticlassModel.BartPredictForTestData` | `bart_predict_for_test_data (multiclass)` |
+| `summary.bartMachine (new_data)` | `HeldOutData` | `HeldOutData` | `bartmachine_summary` |
 | `predict.bartMachineCausal (draws)` | `WrapperModel.PredictCausal` | `WrapperModel.PredictCausal` | `predict, draws` |
 | `predict.bartMachineHurdle (draws)` | `WrapperModel.PredictHurdle` | `WrapperModel.PredictHurdle` | `predict, draws` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.BcfEffects` | `BCFModel.BcfEffects` | `predict, draws` |
