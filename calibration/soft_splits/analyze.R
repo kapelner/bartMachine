@@ -1,9 +1,9 @@
 #!/usr/bin/env Rscript
-# Tables of study.R's results: Rscript analyze.R <directory of results>[,<another>...] [baseline = hard]. Ratios are per replicate, against the baseline on the same data:
+# Tables of study.R's results: Rscript analyze.R <directory of results or a file made of one (collect.R)>[,<another>...] [baseline = hard]. Ratios are per replicate, against the baseline on the same data:
 # exp(mean log ratio), and the standard error of the mean log ratio in parentheses. Differences of coverage and width are paired too.
 args <- commandArgs(trailingOnly = TRUE)
 base <- if (length(args) > 1) args[2] else "hard"
-files <- list.files(strsplit(args[1], ",")[[1]], "\\.csv$", full.names = TRUE)
+files <- unlist(lapply(strsplit(args[1], ",")[[1]], function(f) if (dir.exists(f)) list.files(f, "\\.csv$", full.names = TRUE) else f))
 d <- do.call(rbind, lapply(files, read.csv))
 d <- d[!duplicated(d[, c("setting", "n", "rep", "method", "metric")]), ] # a method that ran in two of the directories, on the same data and seed
 d$cell <- if (any(d$metric == "rmse_y")) d$setting else paste(d$setting, d$n)

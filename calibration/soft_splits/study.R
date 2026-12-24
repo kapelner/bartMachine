@@ -27,6 +27,18 @@ bm <- function(...) { extra <- list(...); function(X, y, Xt, seed) {
   list(draws = draws, sigsq = m$fit$kept_sigsqs, fit = t1 - t0, predict = proc.time()[["elapsed"]] - t1, bandwidth = if (isTRUE(m$soft_splits)) mean(m$fit$forest$bandwidth) else NA,
     leaves = mean(m$fit$num_leaves[-seq_len(BURN_IN + 1), ]) / TREES)
 } }
+# a soft model with other settings of its bandwidths than the package's, through the engine's routine: one with bandwidth 1e-6 has the prior of the soft trees but hard splits
+soft_with <- function(soft) function(X, y, Xt, seed) {
+  t <- bartMachine(X, y, num_trees = TREES, num_burn_in = 1, num_samples = 1, num_chains = 1, seed = seed, soft_splits = TRUE, run_in_sample = FALSE, verbose = FALSE)
+  s <- t$engine_settings
+  s[c("num_burn_in", "num_samples", "num_chains")] <- list(BURN_IN, CHAINS * DRAWS, CHAINS)
+  t0 <- proc.time()[["elapsed"]]
+  t$fit <- bartMachine:::bart_soft_build_cpp(unname(t$model_matrix_training_data[, seq_len(t$p), drop = FALSE]), y, s, soft, 1L, FALSE, FALSE)
+  t$fit$id <- bartMachine:::bart_fresh_id_cpp()
+  t1 <- proc.time()[["elapsed"]]
+  draws <- bart_machine_get_posterior(t, Xt)$y_hat_posterior_samples
+  list(draws = draws, sigsq = t$fit$kept_sigsqs, fit = t1 - t0, predict = proc.time()[["elapsed"]] - t1, bandwidth = mean(t$fit$forest$bandwidth), leaves = mean(t$fit$num_leaves[-seq_len(BURN_IN + 1), ]) / TREES)
+}
 bartisan_with <- function(...) { extra <- list(...); function(X, y, Xt, seed) {
   control <- do.call(bartisan_control, c(list(num_trees = TREES, chains = CHAINS, num_burn = BURN_IN, num_draws = DRAWS), extra))
   set.seed(seed)
@@ -43,6 +55,8 @@ METHODS <- list(
   # what explains the differences
   hard_k = bm(sample_k = TRUE), soft_k = bm(sample_k = TRUE, soft_splits = TRUE), hard_k3 = bm(k = 3), soft_k3 = bm(k = 3, soft_splits = TRUE),
   soft_uniform_k = bm(sparse = FALSE, sample_k = TRUE, soft_splits = TRUE),
+  soft_hardened = soft_with(list(bandwidth_mean = 1e-6, sample_bandwidth = FALSE)), soft_range = soft_with(list(bandwidth_mean = 0.1, quantile_scale = FALSE)),
+  soft_fixed_bandwidth = soft_with(list(bandwidth_mean = 0.1, sample_bandwidth = FALSE)),
   bartisan_logistic = bartisan_with(gate = "logistic"), bartisan_hard = bartisan_with(gate = "hard"), bartisan_range = bartisan_with(x_transform = "range"),
   bartisan_fixed_leaf = bartisan_with(update_sigma_mu = FALSE))
 MAIN <- c("hard", "soft", "bartisan_sparse", "hard_uniform", "soft_uniform", "bartisan")
