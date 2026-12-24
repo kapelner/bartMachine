@@ -139,6 +139,18 @@ def test_cv_is_rs(stata, ref, expected):
             assert compared == {key for key in expected if key.startswith(name + ".")}
 
 
+def test_select_is_rs(stata, ref, expected):
+    fit(stata, ref)
+    stata.ok("select", model="bartmachine", options="num_replicates(2) num_permutations(39) num_trees(10) num_chains(5) threads(2) nolog")  # with R's chains all the same
+    values, rows, cols = stata.matrix("m_select")
+    assert cols == ["proportion", "local_cutoff", "global_max_cutoff", "global_se_cutoff", "local", "global_max", "global_se"]
+    column = by_columns(values)
+    p = len(rows)
+    for j, name in enumerate(("inclusion", "local_cutoffs", "global_max_cutoff", "global_se_cutoffs")):
+        assert column[j * p:(j + 1) * p] == (expected["select." + name] * p if name == "global_max_cutoff" else expected["select." + name])
+    assert column[4 * p:] == expected["select.chosen"]
+
+
 def test_select_cv_is_rs(stata, ref, expected):
     fit(stata, ref)
     result = stata.ok("select_cv", model="bartmachine",

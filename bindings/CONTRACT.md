@@ -163,7 +163,7 @@ and so does `model_v1.bart` (the version 1 file of 2.2); that saving gives the s
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
 printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
 (exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/checks/` for items 16 and 17 (exactly, but the
-Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection by cross-validation for classification, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
+Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection for classification, by permutation and by cross-validation, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
 ## The guide

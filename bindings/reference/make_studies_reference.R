@@ -8,6 +8,8 @@
 #                         k_folds = 3): the columns of cv_stats, folds, and prediction, that of the chosen model at the first 9 rows
 #   cv_more.<what>        the same with alpha_cvs = c(0.95, 0.5), num_cuts_cvs = list(NULL, 20), cv_chain_share = 0.5 (classification: loss_function = "Log")
 #   <method>.<what>       the same as cv with search = "random", "halving" or "bayesopt" and search_budget = 6: also trial_<column> of cv_trials
+#   select.<what>         var_selection_by_permute(model, num_replicates = 2, num_permutations = 39, num_trees = 10): inclusion, chosen (features x 3 rules, 1 or 0),
+#                         local_cutoffs, global_max_cutoff, global_se_cutoffs
 #   selection.<what>      var_selection_by_permute_cv(model, k_folds = 3, num_replicates = 2, num_permutations = 39, num_trees = 10, num_trees_final = 10):
 #                         error_by_method, best_method (from 0), important_vars_cv (numbers from 0)
 #   tree_counts, tree_shares, split_shares, split_probs, split_concentrations   of the model (get_var_counts_over_chain(), get_var_props_over_chain(), fit$...)
@@ -55,6 +57,16 @@ study = function(name, X, y, options, regression) {
 		lines = c(lines, cv_lines(method, cv(search = method, search_budget = 6), X))
 	}
 	model = call(bartMachine, num_trees = 10, num_chains = 2, verbose = FALSE)
+	features = model$training_data_features_with_missing_features
+	props = bartMachine:::bart_permuted_inclusion_cpp(bartMachine:::training_predictors(model), bartMachine:::engine_response(model),
+		bartMachine:::permutation_settings(model, 10), bartMachine:::prior_variance_settings(model), 2L, 39L, 2L, FALSE)
+	cutoffs = bartMachine:::bart_select_variables_cpp(props, 0.05)
+	s = var_selection_by_permute(model, num_replicates = 2, num_permutations = 39, num_trees = 10, plot = FALSE, verbose = FALSE)
+	stopifnot(identical(unname(s$var_true_props_avg[features]), props[1, ]))
+	chosen = vapply(c("local", "global_max", "global_se"), function(rule) features %in% s[[paste0("important_vars_", rule, "_names")]], features == "")
+	lines = c(lines, line("select.inclusion", props[1, ]), line("select.chosen", chosen), line("select.local_cutoffs", cutoffs$local_cutoff),
+		line("select.global_max_cutoff", cutoffs$global_max_cutoff),
+		line("select.global_se_cutoffs", cutoffs$permuted_mean + cutoffs$global_se_constant * pmax(cutoffs$permuted_se, cutoffs$se_floor)))
 	selected = var_selection_by_permute_cv(model, k_folds = 3, num_replicates = 2, num_permutations = 39, num_trees = 10, num_trees_final = 10, verbose = FALSE)
 	folds = bartMachine:::check_or_draw_folds(NULL, 3, nrow(X), model$seed)
 	errors = bartMachine:::bart_cross_validate_selection_cpp(bartMachine:::training_predictors(model), bartMachine:::engine_response(model),
