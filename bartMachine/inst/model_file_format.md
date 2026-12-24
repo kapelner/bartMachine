@@ -120,10 +120,11 @@ Nothing may follow. The entries a kind needs are checked when it is written and 
 | 34 | Bayesian causal forest | 3 | `mu` (regression; its last feature `propensity`), `effect` (the effect forest, as `variance` above; effect = sum x (y_max - y_min) of `mu`), `propensity` (the probit model of the treatment on the covariates, if the propensities were estimated) | the `AugmentedFit` (`has_effect_forest` 1), `num_units`, `num_treated`, `ate_draws`, `num_effect_trees` | `features` (of `mu`) |
 | 35 | censored regression (AFT or interval censoring) without the other parts | 3 | `model` | as 30, `censored` 1 | as 30 |
 | 36 | regression of log(y) that predicts on the scale of y (`response_transform = "log"`), with any of the parts of 30, 31 and 33 or none | 3 | `model`, and `variance` if heteroskedastic | as 30, `censored` 0 | as 30 |
-| 37-39 | reserved: additions to the sampler | | | | |
+| 37 | regression of a quantile (`quantile` in R), with any of the parts of 30 and 31 or none | 3 | `model` | as 30, `censored` 0, and `quantile`, strictly between 0 and 1 (no other kind has it) | as 30 |
+| 38-39 | reserved: additions to the sampler | | | | |
 
-The code of a model with additions names its most specific part, in the order 36, 34, 32, 33, 31, 30, 35 (`bart::augmented_kind`); kinds
-30-33, 35 and 36 store the same entries, so any combination of parts is held. The training columns of these kinds include the column of the
+The code of a model with additions names its most specific part, in the order 37, 36, 34, 32, 33, 31, 30, 35 (`bart::augmented_kind`); kinds
+30-33 and 35-37 store the same entries (37 also `quantile`), so any combination of parts is held. The training columns of these kinds include the column of the
 random intercepts, which is not a feature of the trees. A forest of version 3 may have no sigma^2 draws (the variance and effect
 forests). The engine converts an `AugmentedFit` to these numbers and back with `store_augmented_fit()` / `augmented_fit_of()`.
 
@@ -137,6 +138,10 @@ sequential order of the classes is `forest_class` followed by `last_class`; the 
 **Kind 36.** Every number of the file (`y_min`, `y_max`, the trees, `kept_sigsqs`, `draws`) belongs to the model of log(y). With `f` a draw of the regression and `v` the variance of
 its noise at the row, a draw of `E(y | x)` is `exp(f + v / 2)`: predictions are the mean of these draws and credible intervals their quantiles. The ends of a prediction interval of `y` are
 `exp()` of those of `log(y)`.
+
+**Kind 37.** A draw of the regression is a draw of the quantile of `y`; there are no prediction intervals. `y_min` and `y_max` of the forest are the range of the
+training `y` shifted by one number, so that a sum of trees of 0 is the sample quantile: they convert the trees as in every regression but are not the smallest and
+largest `y`. `kept_sigsqs` are the variances of the asymmetric Laplace errors of the working model, `s^2 (1 - 2p + 2p^2) / (p (1 - p))^2`.
 
 ## Classes
 
