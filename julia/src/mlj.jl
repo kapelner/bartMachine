@@ -262,7 +262,8 @@ $(mlj_list((MLJ_SHARED..., MLJ_REGRESSION...)))
 
 - `predict(mach, Xnew)`: the posterior predictive distribution of a new response at every row of `Xnew`: a `MixtureModel` of Distributions.jl, with equal weights, of the
   normal distributions of all posterior draws. So it holds the uncertainty of the trees and of the noise, and need not be symmetric. It has `mean`, `quantile`, `pdf`, `rand`, ....
-  Each has as many components as there are draws, about 16 kB for 1000.
+  Each has as many components as there are draws, about 16 kB for 1000. MLJ's measures of continuous distributions, such as `log_loss`, do not take mixtures: give `evaluate`
+  and `TunedModel` a measure of the means, such as `rms`, or a function of your own.
 
 - `predict_mean(mach, Xnew)`: the posterior means, exactly those of the package's `predict`, without making the distributions.
 
@@ -297,6 +298,8 @@ mach = machine(model, X, y) |> fit!
 
 Xnew, _ = make_regression(3, 4; rng=2)
 predict_mean(mach, Xnew)
+
+using Distributions: quantile
 quantile.(predict(mach, Xnew), 0.9)
 feature_importances(mach)
 
