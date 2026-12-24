@@ -37,8 +37,12 @@ def run_program(blocks):
     body = "".join((f"{b}\n" if not b.startswith("// declarations") else "") + f"Console.WriteLine(\"@@{i}@@\");\n" for i, b in enumerate(blocks))
     types = "".join(b for b in blocks if b.startswith("// declarations"))
     (HERE / "VignetteRunner" / "Program.cs").write_text(head + body + "\n" + types)
-    run = subprocess.run(["dotnet", "run", "--project", str(HERE / "VignetteRunner"), "-c", "Release", "-v", "q", "--nologo", "-maxcpucount:1"],
-                         capture_output=True, text=True, cwd=HERE)
+    # built by a command of its own, so that no message of the build (a NuGet warning, with its local paths) gets into the outputs
+    project = str(HERE / "VignetteRunner")
+    build = subprocess.run(["dotnet", "build", project, "-c", "Release", "-v", "q", "--nologo", "-maxcpucount:1"], capture_output=True, text=True, cwd=HERE)
+    if build.returncode != 0:
+        sys.exit(build.stdout + build.stderr)
+    run = subprocess.run(["dotnet", "run", "--no-build", "--project", project, "-c", "Release"], capture_output=True, text=True, cwd=HERE)
     if run.returncode != 0:
         sys.exit(run.stdout[-3000:] + run.stderr)
     return run.stdout

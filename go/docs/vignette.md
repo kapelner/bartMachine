@@ -379,7 +379,7 @@ fmt.Println(Must(bartMachine.Summary()))
 bartMachine v2.3.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -1255,6 +1255,46 @@ Over most of the range of `horsepower`, the price is predicted to increase by ab
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear.
 
+## Drawing the trees
+
+The sections above summarize a model over all its trees. The trees themselves can be drawn: with `PrintTreeIllustrations`, a fit draws, after the
+model is built, the trees of every posterior sample side by side into a PNG file in the working directory: `BART_sample_00001.png`,
+`BART_sample_00002.png`, and so on, in the place of files of these names. A default model would write 1,000 pictures of 50 trees, and a picture grows
+wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
+and four posterior samples:
+
+```go
+drawing := func(o *bartmachine.Options) {
+	o.NumTrees, o.NumSamples, o.PrintTreeIllustrations = 3, 4, true
+}
+Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(10, 1, drawing)))
+pictures := Must(filepath.Glob("BART_sample_*.png"))
+fmt.Println(strings.Join(pictures, " "))
+if err := os.Rename(pictures[0], filepath.Join("docs", "vignette", "tree_illustrations.png")); err != nil {
+	panic(err)
+}
+for _, name := range pictures[1:] {
+	os.Remove(name)
+}
+```
+```text
+BART_sample_00001.png BART_sample_00002.png BART_sample_00003.png BART_sample_00004.png
+```
+
+![The trees of the first posterior sample](vignette/tree_illustrations.png)
+
+A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
+a leaf (blue). A nominal predictor is split through the indicators of its levels, so `wheel_drive_fwd <= 0` sends the cars without front-wheel drive
+to the left. For regression, the value of a leaf is on the scale of the response (here the logarithm of the price), as if its tree were the whole
+model, rounded to three significant digits. The prediction of the sample is the sum of the three values that a record reaches less twice ($m - 1$
+times) the middle of the range of $y$, around which every tree is centered. For classification the values are those of the trees on the probit scale.
+For a model that handles missing values, the picture does not show the side to which a split sends them; `ExtractRawNodeData` returns it, with
+everything else about the nodes.
+
+The option works for regression, for two classes, for ordinal responses and for the extensions of the model (a linear part, random intercepts,
+censoring, heteroskedastic noise), whose picture has the trees of $f$ only, and for the model that the cross-validated fit finally builds. Models of
+more than two classes and those built on the fits (causal effects, survival, recurrent events, hurdles) refuse it.
+
 # Missing data and variable selection
 
 This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
@@ -1277,7 +1317,7 @@ bartMachine v2.3.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -1293,7 +1333,7 @@ p-val for zero-mean noise: 0.94426
 
 
 ```
-<!-- R: 1934 -->
+<!-- R: 1996 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
 value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -1324,7 +1364,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 ```text
 8.62 8.9
 ```
-<!-- R: 1999 -->
+<!-- R: 2061 -->
 
 ```go
 for j := range xStar {
@@ -1337,7 +1377,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 ```text
 8.61 9.31
 ```
-<!-- R: 2007 -->
+<!-- R: 2069 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -1433,7 +1473,11 @@ bartMachineInformed := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y
 fmt.Println(R7(RMSE(Must(bartMachine.Predict(ctx, xTest)), yTest)))
 fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 ```
-<!-- R: 2193 2202 -->
+```text
+1.570589
+1.247462
+```
+<!-- R: 2255 2264 -->
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
 informed prior improves the predictions substantially. Which predictors matter is often unknown; with `Sparse` the weights are parameters with the
@@ -1445,7 +1489,10 @@ sparse := func(o *bartmachine.Options) { o.Sparse = bartmachine.Bool(true) }
 bartMachineSparse := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
 fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 ```
-<!-- R: 2220 -->
+```text
+1.230399
+```
+<!-- R: 2282 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
 and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the package does not return them. By default the weights of the
@@ -1494,7 +1541,7 @@ fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 1.218388
 1.181743
 ```
-<!-- R: 2342 2353 -->
+<!-- R: 2404 2415 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -1520,7 +1567,7 @@ fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest))
 42.26121
 36.35189
 ```
-<!-- R: 2379 2395 -->
+<!-- R: 2441 2457 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -1547,7 +1594,7 @@ fmt.Println(R7(RMSE(yHatArr, yTest)))
 ```text
 1.187795
 ```
-<!-- R: 2747 -->
+<!-- R: 2809 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
@@ -1575,7 +1622,7 @@ fmt.Println(slices.Equal(Must(Must(bartmachine.BartMachineLoad(demo)).(*bartmach
 1.29143
 true
 ```
-<!-- R: 2862 -->
+<!-- R: 2924 -->
 
 In a new program:
 
@@ -1587,7 +1634,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 ```text
 11.793451 22.800002 17.371068 4.943553
 ```
-<!-- R: 2785 -->
+<!-- R: 2847 -->
 
 The functions that need the training data, such as `KFoldCv` and `CovImportanceTest`, take it as an argument, so they work with a model that was
 loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the
@@ -1699,7 +1746,7 @@ fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 ```text
 bartMachine CV win: k: 2 m: 200
 ```
-<!-- R: 2998 -->
+<!-- R: 3060 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
 training data, with the error rates of the rows and of the columns. `ConfusionMatrix` makes the same table of other predictions (the out-of-fold ones
@@ -1738,7 +1785,7 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.6 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
@@ -1751,7 +1798,7 @@ use errors        0.154         0.165        0.157
 
 
 ```
-<!-- R: 3009 -->
+<!-- R: 3071 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
@@ -1766,7 +1813,7 @@ for _, g := range order {
 2 200 0.1577
 2 50 0.1580
 ```
-<!-- R: 3036 -->
+<!-- R: 3098 -->
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
 
@@ -1797,7 +1844,7 @@ use errors        0.064         0.326        0.178
 
 
 ```
-<!-- R: 3076 -->
+<!-- R: 3138 -->
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
@@ -1817,7 +1864,7 @@ use errors         0.199          0.302          0.226
 brier_score 0.148596
 log_loss 0.4595751
 ```
-<!-- R: 3106 3116 -->
+<!-- R: 3168 3178 -->
 
 Probabilities of "No" and class labels:
 
@@ -1832,7 +1879,7 @@ fmt.Println(strings.Join(probabilitiesOfNo, " "))
 ```text
 0.363 0.902
 ```
-<!-- R: 3137 -->
+<!-- R: 3199 -->
 
 ```go
 fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
@@ -1853,7 +1900,7 @@ SavePNG("cov_test_age.png", figure, err, 800, 600)
 ```text
 p_val =  0.07920792
 ```
-<!-- R: 3166 -->
+<!-- R: 3228 -->
 
 ![The test of age](vignette/cov_test_age.png)
 
@@ -1877,7 +1924,7 @@ fmt.Println(Ends(Must(model.CalcCredibleIntervals(ctx, firstTwo, 0.95)), 3))
 0.106 0.697
 0.698 0.990
 ```
-<!-- R: 3214 -->
+<!-- R: 3276 -->
 
 `BartMachineGetPosterior` returns the draws of the probabilities.
 
@@ -1959,13 +2006,13 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
 ```
 ```text
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 14 units
            estimate        sd  lower_95  upper_95         n
-      ATE     1.285    0.1055     1.086     1.484       500
-      ATT     1.303    0.1133     1.080     1.522       263
-      ATC     1.265    0.1114     1.050     1.477       237
+      ATE     1.278   0.09898     1.091     1.480       500
+      ATT     1.299   0.10657     1.080     1.517       263
+      ATC     1.253   0.10702     1.048     1.464       237
 ```
-<!-- R: 3439 -->
+<!-- R: 3501 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
@@ -1976,17 +2023,38 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
 ```
 ```text
            estimate std.error  conf.low conf.high         n
-      ATE  1.284945 0.1055155  1.085628  1.484092       500
-      ATT  1.302571 0.1133435  1.079901  1.521823       263
-      ATC  1.265386 0.1114281  1.050448  1.477195       237
+      ATE  1.277571 0.09897919  1.090626  1.479518       500
+      ATT  1.299431 0.10657320  1.080369  1.516910       263
+      ATC  1.253312 0.10701538  1.048388  1.464290       237
 ```
-<!-- R: 3472 -->
+<!-- R: 3534 -->
 
 `PredictCausal` gives the individual effects at new rows, and `FitResults` those at the training rows (`cate_mean`, `cate_lower`, ...).
 
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`WrapperOptions.OverlapRule`: `OverlapSD` or
 `OverlapChisq`), and are left out of the averages with `ExcludeFlagged: true`.
+
+The sparse prior (see *Informed prior information on covariates*), the default of the other models, is off here (`Sparse = bartmachine.Bool(false)`),
+in the model of the response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect
+is small the prior can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its
+intervals cover at their stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when
+the effect is large, so set `Sparse = bartmachine.Bool(true)` if you expect one of the two. When treatment is more likely for units with a higher
+expected response, the default overestimates the effect more than the sparse prior does. Binary responses were not studied.
+
+| Average effect | Sparse prior | Bias | RMSE | Coverage | Found |
+|---|---|---|---|---|---|
+| 0 | off (default) | 0.025 (0.005) | 0.176 | 96.4% | 3.6% |
+| | on | 0.016 (0.003) | 0.112 | 99.2% | 0.8% |
+| 0.5 | off (default) | -0.010 (0.005) | 0.185 | 95.1% | 72.7% |
+| | on | -0.060 (0.006) | 0.211 | 92.4% | 51.6% |
+| 1.5 | off (default) | -0.019 (0.006) | 0.190 | 95.3% | 100.0% |
+| | on | -0.014 (0.005) | 0.177 | 95.9% | 99.8% |
+
+Bias (its standard error in parentheses) and RMSE are those of the average effect, the coverage is that of its 95% interval, and an effect is found if
+that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
+engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
+repository).
 
 ## Bayesian causal forests
 
@@ -2065,7 +2133,7 @@ for i := range 2 {
 [1,] 0.937 0.880 0.824 0.771 0.722 0.677
 [2,] 0.969 0.938 0.907 0.877 0.849 0.822
 ```
-<!-- R: 3563 -->
+<!-- R: 3651 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -2079,7 +2147,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", Format(curves.
         1       284       210       363
         2       457       301       624
 ```
-<!-- R: 3578 -->
+<!-- R: 3666 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
@@ -2093,7 +2161,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", RColumn(curves
         1     256.0      15.2     224.5     286.2
         2     300.7      15.4     267.9     327.9
 ```
-<!-- R: 3586 -->
+<!-- R: 3674 -->
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
@@ -2113,7 +2181,7 @@ fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower")
 ```text
 21 average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
-<!-- R: 3605 -->
+<!-- R: 3693 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -2168,7 +2236,7 @@ for c := range 2 {
 [2,] 0.267 0.531 0.700
 
 ```
-<!-- R: 3627 -->
+<!-- R: 3715 -->
 
 ### Recurrent events
 
@@ -2202,7 +2270,7 @@ fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects
         2     0.808        29         2     3.651     0.377     2.955     4.391
         3     0.385        42         1     2.121     0.393     1.281     2.857
 ```
-<!-- R: 3664 -->
+<!-- R: 3752 -->
 
 ## Responses with many zeros
 
@@ -2231,7 +2299,7 @@ fmt.Println(TableText([]string{"1", "2"}, hurdleColumns...))
         1     1.379     0.589     2.453         0     9.013     0.745     5.417
         2     3.309     2.354     4.550         0     9.544     0.192     4.102
 ```
-<!-- R: 3698 -->
+<!-- R: 3786 -->
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
 rows. The probability of a zero falls from 0.745 to 0.192 between the two rows.
@@ -2265,11 +2333,11 @@ fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate
 ```
 ```text
            estimate        sd     lower     upper         n
-    1 ATE  1.476154 0.1073488  1.269804  1.679612       500
-    2 ATT  1.476154 0.1073488  1.269804  1.679612       247
-    3 ATC  1.476154 0.1073488  1.269804  1.679612       253
+    1 ATE  1.454538 0.1076921  1.247077  1.678727       500
+    2 ATT  1.454538 0.1076921  1.247077  1.678727       247
+    3 ATC  1.454538 0.1076921  1.247077  1.678727       253
 ```
-<!-- R: 3741 -->
+<!-- R: 3829 -->
 
 The individual effects are all the same:
 
@@ -2278,9 +2346,9 @@ cate := Must(constrainedCausal.FitResults()).Values("cate_mean")
 fmt.Println(R7(slices.Min(cate)), R7(slices.Max(cate)))
 ```
 ```text
-1.476154 1.476154
+1.454538 1.454538
 ```
-<!-- R: 3759 -->
+<!-- R: 3847 -->
 
 # Calibration and other packages
 
@@ -2319,7 +2387,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
 ```text
 11.786411 22.810381 17.655042 4.929971
 ```
-<!-- R: 4437 -->
+<!-- R: 4525 -->
 
 # Discussion
 
