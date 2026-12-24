@@ -84,13 +84,18 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 	if (object$pred_type == "regression"){
 		result$sig_sq_est = if (is.numeric(object$sig_sq_est)) object$sig_sq_est else NULL
 		result$sigsq_mean = sigsq_est(object)
+		if (has_nonparametric_errors(object)){
+			result$num_clusters_mean = engine_mean(as.numeric(object$fit$augmented$errors$error_num_clusters))
+		}
 		if (isTRUE(object$run_in_sample)){
 			es = object$residuals
 			result$L1_err = object$L1_err_train
 			result$L2_err = object$L2_err_train
 			result$rmse = object$rmse_train
 			result$PseudoRsq = object$PseudoRsq
-			result$normality_p_val = shapiro.test(normality_sample(es))$p.value
+			if (!has_nonparametric_errors(object)){
+				result$normality_p_val = shapiro.test(normality_sample(es))$p.value
+			}
 			result$zero_mean_p_val = t.test(es)$p.value
 		}
 	} else if (object$pred_type == "classification" && isTRUE(object$run_in_sample)){
@@ -153,7 +158,11 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 			if (is.numeric(object$sig_sq_est)){
 				cat(paste("\nsigsq est for y beforehand:", round(object$sig_sq_est, 3), "\n"))
 			}
-			cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
+			if (has_nonparametric_errors(object)){
+				cat(paste("nonparametric errors: avg variance after burn-in:", round(sigsq_est, 5), "with avg number of clusters:", round(result$num_clusters_mean, 1), "\n"))
+			} else {
+				cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
+			}
 			convergence_line = convergence_summary_line(object, stats = convergence)
 			if (!is.null(convergence_line)){
 				cat(convergence_line, "\n")
@@ -167,7 +176,11 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 						"Pseudo-Rsq =", round(object$PseudoRsq, 4))
 				
 				normal_p_val = result$normality_p_val
-				cat("\np-val for shapiro-wilk test of normality of residuals:", round(normal_p_val, 5), "\n")
+				if (is.null(normal_p_val)){
+					cat("\n")
+				} else {
+					cat("\np-val for shapiro-wilk test of normality of residuals:", round(normal_p_val, 5), "\n")
+				}
 				
 				centered_p_val = result$zero_mean_p_val
 				cat("p-val for zero-mean noise:", round(centered_p_val, 5), "\n")	

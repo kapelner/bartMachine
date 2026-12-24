@@ -524,6 +524,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_largest_residual_cpp
+double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, bool variance_only);
+RcppExport SEXP _bartMachine_bart_largest_residual_cpp(SEXP xSEXP, SEXP ySEXP, SEXP imputeSEXP, SEXP variance_onlySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< bool >::type impute(imputeSEXP);
+    Rcpp::traits::input_parameter< bool >::type variance_only(variance_onlySEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_largest_residual_cpp(x, y, impute, variance_only));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_settings_cpp
 Rcpp::List bart_settings_cpp(Rcpp::List options, Rcpp::List matrix, bool classification, double sample_var_y, int num_cores);
 RcppExport SEXP _bartMachine_bart_settings_cpp(SEXP optionsSEXP, SEXP matrixSEXP, SEXP classificationSEXP, SEXP sample_var_ySEXP, SEXP num_coresSEXP) {
@@ -895,6 +909,36 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type conf(confSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     rcpp_result_gen = Rcpp::wrap(bart_mixture_intervals_cpp(means, variances, conf, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_error_intervals_cpp
+Rcpp::NumericMatrix bart_error_intervals_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, double conf, int num_cores);
+RcppExport SEXP _bartMachine_bart_error_intervals_cpp(SEXP forestSEXP, SEXP augmentedSEXP, SEXP meansSEXP, SEXP confSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type augmented(augmentedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type means(meansSEXP);
+    Rcpp::traits::input_parameter< double >::type conf(confSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_error_intervals_cpp(forest, augmented, means, conf, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_error_density_cpp
+Rcpp::List bart_error_density_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::RObject grid, double conf, int num_cores);
+RcppExport SEXP _bartMachine_bart_error_density_cpp(SEXP forestSEXP, SEXP augmentedSEXP, SEXP gridSEXP, SEXP confSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type augmented(augmentedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type grid(gridSEXP);
+    Rcpp::traits::input_parameter< double >::type conf(confSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_error_density_cpp(forest, augmented, grid, conf, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1363,6 +1407,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_cross_validate_selection_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_selection_cpp, 13},
     {"_bartMachine_bart_prior_variance_cpp", (DL_FUNC) &_bartMachine_bart_prior_variance_cpp, 4},
     {"_bartMachine_bart_ols_residuals_cpp", (DL_FUNC) &_bartMachine_bart_ols_residuals_cpp, 2},
+    {"_bartMachine_bart_largest_residual_cpp", (DL_FUNC) &_bartMachine_bart_largest_residual_cpp, 4},
     {"_bartMachine_bart_settings_cpp", (DL_FUNC) &_bartMachine_bart_settings_cpp, 5},
     {"_bartMachine_bart_sigsq_prior_quantiles_cpp", (DL_FUNC) &_bartMachine_bart_sigsq_prior_quantiles_cpp, 2},
     {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 4},
@@ -1387,6 +1432,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_build_augmented_cpp", (DL_FUNC) &_bartMachine_bart_build_augmented_cpp, 7},
     {"_bartMachine_bart_augmented_posterior_cpp", (DL_FUNC) &_bartMachine_bart_augmented_posterior_cpp, 8},
     {"_bartMachine_bart_mixture_intervals_cpp", (DL_FUNC) &_bartMachine_bart_mixture_intervals_cpp, 4},
+    {"_bartMachine_bart_error_intervals_cpp", (DL_FUNC) &_bartMachine_bart_error_intervals_cpp, 5},
+    {"_bartMachine_bart_error_density_cpp", (DL_FUNC) &_bartMachine_bart_error_density_cpp, 5},
     {"_bartMachine_bart_log_response_cpp", (DL_FUNC) &_bartMachine_bart_log_response_cpp, 1},
     {"_bartMachine_bart_response_means_cpp", (DL_FUNC) &_bartMachine_bart_response_means_cpp, 2},
     {"_bartMachine_bart_exp_cpp", (DL_FUNC) &_bartMachine_bart_exp_cpp, 1},

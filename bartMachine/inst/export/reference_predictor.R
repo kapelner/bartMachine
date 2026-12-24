@@ -10,6 +10,7 @@
 #   ref$bart_export_predict(exported, new_data)             # as predict(bart_machine, new_data)
 #   ref$bart_export_posterior(exported, new_data)           # as bart_machine_get_posterior(bart_machine, new_data)
 #   ref$bart_export_multiclass_posterior(exported, new_data) # the same for a multiclass model (format version 2)
+#   ref$bart_export_error_cdf(exported, new_data, y)        # P(new response <= y) of a model with nonparametric errors (version 2, "additions")
 #   ref$bart_export_ordinal_probs(exported, new_data)       # the class probabilities of an ordinal model (version 2, "additions")
 #   ref$bart_export_bcf_effects(exported, new_data)         # the treatment effects of a Bayesian causal forest (version 2, "additions")
 
@@ -297,7 +298,40 @@ bart_export_additions_sums = function(exported, new_data){
 			out[known, s] = out[known, s] + draws[fit$num_linear + code[known], s]
 		}
 	}
+	if (!is.null(fit$errors)){ # nonparametric errors: the regression function has the mean of the errors of each sample
+		out = sweep(out, 2, vapply(bart_export_error_samples(exported), `[[`, 0, "mean"), "+")
+	}
 	out
+}
+
+# A model with nonparametric errors (version 2, "additions" with fit$errors): for each sample the distribution of a new error on the scale of the trees:
+# normals with the weights, means and variances of the clusters, and a t distribution around 0 with nu degrees of freedom, new_scale and new_weight. mean: that
+# of the whole, which belongs to the regression function
+bart_export_error_samples = function(exported){
+	e = exported$additions$fit$errors
+	nu = e$error_base[1]; lambda = e$error_base[2]; kappa = e$error_base[3]; n = e$error_base[4]
+	ends = cumsum(e$error_num_clusters)
+	clusters = matrix(e$error_clusters, nrow = 3)
+	lapply(seq_along(ends), function(s){
+		own = clusters[, seq.int(to = ends[s], length.out = e$error_num_clusters[s]), drop = FALSE]
+		all = n + e$error_concentration[s]
+		list(weight = own[1, ] / all, means = own[2, ], variances = own[3, ], new_weight = e$error_concentration[s] / all, nu = nu,
+			new_scale = sqrt(lambda * (kappa + 1) / kappa), mean = sum(own[1, ] * own[2, ]) / all)
+	})
+}
+
+# P(Y <= y) for a new response at each row of new_data (y: a number per row) under a model with nonparametric errors: the predictive distribution whose
+# quantiles are the ends of calc_prediction_intervals()
+bart_export_error_cdf = function(exported, new_data, y){
+	exported = bart_export_read(exported)
+	draws = bart_export_posterior(exported, new_data)$y_hat_posterior_samples
+	range = exported$response$y_max - exported$response$y_min
+	samples = bart_export_error_samples(exported)
+	rowMeans(matrix(vapply(seq_along(samples), function(s){
+		d = samples[[s]]
+		e = (y - draws[, s]) / range + d$mean
+		vapply(e, function(v) sum(d$weight * pnorm(v, d$means, sqrt(d$variances))) + d$new_weight * pt(v / d$new_scale, d$nu), 0)
+	}, numeric(length(y))), nrow = length(y)))
 }
 
 # An ordinal model (version 2, "additions", num_levels K >= 3): the posterior means of the class probabilities at the rows of new_data, an

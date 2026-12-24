@@ -272,7 +272,7 @@ export_list = function(bart_machine){
 	if (!is.null(bart_machine$additions)){ #version 2: a model with additions to the sampler (2.3.0), see export_format.md
 		export$format_version = 2L
 		export$additions = list(
-			description = c(bart_machine$additions[intersect(c("ordinal", "ordinal_link", "heteroskedastic", "num_variance_trees", "linear", "group"), names(bart_machine$additions))],
+			description = c(bart_machine$additions[intersect(c("ordinal", "ordinal_link", "heteroskedastic", "num_variance_trees", "linear", "group", "nonparametric_errors"), names(bart_machine$additions))],
 				list(censored = !is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored)),
 				if (models_log_response(bart_machine)) list(response_transform = "log")),
 			fit = bart_machine$fit$augmented

@@ -196,6 +196,15 @@
 #'   assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
 #'   multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
 #'   be combined with censoring.
+#' @param nonparametric_errors If \code{TRUE}, the errors are not assumed normal: their distribution is a Dirichlet-process mixture of normals, estimated with the
+#'   trees (DPMBART, George et al. 2019), so they may be skewed, have several modes or heavy tails, but their distribution is the same at every \eqn{x}.
+#'   Every record's error has the mean and variance of its cluster, \eqn{y_i = f(x_i) + \mu_i + \sigma_i z_i}; see the section Nonparametric errors.
+#'   \code{\link{get_error_density}} gives the estimated density and the number of clusters. Regression only; it can be combined with
+#'   \code{linear_covariates}, not with \code{heteroskedastic}, \code{random_intercepts}, censoring, \code{response_transform} or \code{num_warm_start}.
+#'   Default \code{FALSE}: normal errors.
+#' @param error_prior With \code{nonparametric_errors = TRUE}: a list with any of the parts \code{nu}, \code{q}, \code{mean_scale}, \code{max_clusters},
+#'   \code{power} and \code{concentration} of the prior, which the section Nonparametric errors explains. \code{NULL} (the default) and parts that are not given:
+#'   the defaults of George et al. (2019).
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -233,7 +242,7 @@
 #' (\code{kept_sigsqs}), the number of leaves (\code{num_leaves}), the draws of the split probabilities and of their concentration with
 #' \code{sparse = TRUE} (\code{split_probs}, \code{split_concentrations}), the draws of \code{k} when it is sampled (\code{ks}, see
 #' \code{sample_k}), and, for models with \code{linear_covariates}, \code{random_intercepts}, \code{censored}, \code{y_upper},
-#' \code{heteroskedastic} or an ordinal response, \code{augmented}: the draws of the linear part, of the random intercepts and their
+#' \code{heteroskedastic}, \code{nonparametric_errors} or an ordinal response, \code{augmented}: the draws of the linear part, of the random intercepts and their
 #' variance and of the cutpoints (read them with \code{\link{get_linear_part}} and \code{\link{get_cutpoints}}). With
 #' \code{heteroskedastic = TRUE}, \code{second_forest} holds the trees of the variance forest (read their posterior with
 #' \code{\link{bart_machine_get_sd_posterior}}). The component \code{additions} records these settings. A multiclass model has instead
@@ -267,8 +276,33 @@
 #' MT Pratola, HA Chipman, EI George, and RE McCulloch. Heteroscedastic BART via Multiplicative Regression Trees. Journal of
 #' Computational and Graphical Statistics, 29(2): 405--417, 2020. \doi{10.1080/10618600.2019.1677243}
 #'
+#' E George, P Laud, B Logan, R McCulloch, and R Sparapani. Fully Nonparametric Bayesian Additive Regression Trees. Topics in Identification, Limited Dependent
+#' Variables, Partial Observability, Experimentation, and Flexible Modeling: Part B (Advances in Econometrics, 40B), 89--110, 2019.
+#' \doi{10.1108/S0731-90532019000040B006}
+#'
 #' V Dorie, G Perrett, JL Hill, and B Goodrich. Stan and BART for Causal Inference: Estimating Heterogeneous Treatment Effects Using the
 #' Power of Stan and the Flexibility of Machine Learning. Entropy, 24(12): 1782, 2022. \doi{10.3390/e24121782}
+#'
+#' @section Nonparametric errors:
+#' With \code{nonparametric_errors = TRUE} the pairs \eqn{(\mu_i, \sigma_i^2)} come from a distribution \eqn{G} with a Dirichlet-process prior of concentration
+#' \eqn{\alpha} around the base measure \eqn{\sigma^2 \sim \nu\lambda / \chi^2_\nu}, \eqn{\mu | \sigma^2 \sim N(0, \sigma^2 / \kappa)}. The arguments \code{nu} and
+#' \code{q} are not used; \code{error_prior} has instead
+#' \itemize{
+#'   \item \code{nu} (10) and \code{q} (0.95), which set \eqn{\lambda} as \code{nu} and \code{q} do for normal errors: \eqn{\sigma^2} is below its data-based estimate
+#'     (\code{sig_sq_est}) with probability \code{q}. The prior is tighter than that of normal errors (3 and 0.9), as several clusters can make up a wide distribution;
+#'     its median of \eqn{\sigma^2} is 0.42 times the estimate, instead of 0.25. \code{nu} must be above 2.
+#'   \item \code{mean_scale} (10), which sets \eqn{\kappa}: \eqn{\sqrt{\lambda / \kappa}}, the scale of the t distribution of \eqn{\mu}, is the largest absolute residual of
+#'     the linear regression on the predictors (of the mean if \code{s_sq_y = "var"} or there are not more records than predictors) divided by \code{mean_scale}.
+#'   \item \code{max_clusters} (a tenth of the records, at least 2) and \code{power} (0.5): the prior of \eqn{\alpha} is proportional to
+#'     \eqn{(1 - (\alpha - \alpha_{min}) / (\alpha_{max} - \alpha_{min}))^{power}} on a grid of 100 values from \eqn{\alpha_{min}} to \eqn{\alpha_{max}}, with which about 1 and
+#'     about \code{max_clusters} clusters are the most likely number.
+#'   \item \code{concentration}: a fixed \eqn{\alpha} instead of that prior.
+#' }
+#' Only the sum of \eqn{f(x)} and the mean of the errors is identified. What \code{predict}, the posterior draws, the credible intervals and the residuals of the model
+#' use is \eqn{E(y | x)}, in every draw \eqn{f(x)} plus the mean of the errors of that draw, and the errors have the mean 0. Prediction intervals are quantiles
+#' of the mixture itself, without simulation, including the chance that a new record starts a cluster of its own. \code{\link{get_sigsqs}}, \code{summary} and the convergence
+#' diagnostics show the variance of the errors where they show \eqn{\sigma^2} for normal errors. The added time per iteration is proportional to the number of records times
+#' the number of clusters.
 #'
 #' @section Number of chains for large training sets:
 #' The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
@@ -431,6 +465,8 @@ bartMachine = function(
 	reference_class = NULL,
 	keep_leaf_y_avg = FALSE,
 	response_transform = "none",
+	nonparametric_errors = FALSE,
+	error_prior = NULL,
 		...,
 		num_iterations_after_burn_in){ #the old name of num_samples: bartXViz looks for it in the list of arguments
   accept_old_names(c(list(...), if (!missing(num_iterations_after_burn_in)) list(num_iterations_after_burn_in = num_iterations_after_burn_in)))
@@ -524,7 +560,9 @@ bartMachine = function(
 			class_order = class_order,
 			reference_class = reference_class,
 			keep_leaf_y_avg = keep_leaf_y_avg,
-			response_transform = response_transform
+			response_transform = response_transform,
+			nonparametric_errors = nonparametric_errors,
+			error_prior = error_prior
 	   )
 }
 
