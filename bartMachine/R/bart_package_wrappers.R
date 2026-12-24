@@ -8,7 +8,7 @@ WRAPPER_FIT_ARGUMENTS = c("num_trees", "num_burn_in", "num_samples", "alpha", "b
 
 ##private: the options and the prior of the engine from the arguments in ..., with the defaults of bartMachine(). X: the covariates;
 ##added: the names of the columns the wrapper adds after them, which interaction_constraints may name too (see bart_wrappers.h)
-wrapper_settings = function(dots, X, added = character()){
+wrapper_settings = function(dots, X, added = character(), own_defaults = list()){
 	assert_data_frame(X, min.rows = 1, min.cols = 1, .var.name = "X")
 	if (length(dots) && (is.null(names(dots)) || any(names(dots) == ""))){
 		stop("The arguments in ... must be named.", call. = FALSE)
@@ -19,6 +19,7 @@ wrapper_settings = function(dots, X, added = character()){
 			paste(WRAPPER_FIT_ARGUMENTS, collapse = ", "), ".", call. = FALSE)
 	}
 	defaults = lapply(as.list(formals(build_bart_machine))[WRAPPER_FIT_ARGUMENTS], eval)
+	defaults[names(own_defaults)] = own_defaults #where a model's differ from those of bartMachine()
 	a = defaults
 	for (name in names(dots)){
 		a[name] = list(dots[[name]])

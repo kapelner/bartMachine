@@ -1785,11 +1785,15 @@ dedicated study `calibration/causal/`.
       by +0.51 and its CATE intervals covered 0.50 to 0.80.
 - [x] "Consider `tidy()` / `augment()`": done, as methods of the generics of the package generics (Suggests, registered lazily), with broom's
       argument names (`conf.int`, `conf.level`); `augment()` adds `.fitted`, `.mu_0`, `.mu_1`, `.cate`, its sd and interval, and `.flagged`.
+- [x] **`sparse = FALSE` as the default of `bart_machine_causal()`**, in R and in the 13 other languages, and `fit_causal` of the MCP servers. Study:
+      `calibration/causal/small_effects/` (36 settings of 100 data sets, 14,400 fits). The unset state is -1 in the engine's `Options::sparse`, which `model_spec()`
+      takes as on, so that every fit and refit that does not say otherwise has the sparse prior; only `WrapperModel::fit_causal()` of `bindings/cpp/`
+      turns it off before (R passes its own default). No reference model changes, as those of `bindings/reference/wrappers/` set `sparse=1`.
 
 #### Discrete-time survival
 
 - [x] "Discrete-time survival first, as a pure-R wrapper": done as an engine routine instead (the plan changed: every computation in
-      C++ for the bindings). `bart_machine_survival(X, time, event, num_time_points = NULL, conf_level, ...)`: grid of all distinct times or
+      C++ for the bindings). `bart_machine_survival(X, time, event, conf_level, ..., num_time_points = NULL)`: grid of all distinct times or
       `num_time_points` type-1 quantiles (times move up to the next grid point, censored subjects at risk at their time, as BART's
       `surv.pre.bart`), person-time expansion (`expand_survival`), probit fit. `bart_machine_hazard_ratio(object, new_data_1, new_data_0)`:
       the ratio of average hazards at every grid time and of their sums.
@@ -1799,6 +1803,15 @@ dedicated study `calibration/causal/`.
 - [x] "Calibration study ... compared with the BART package": component `sim-survival` (Weibull PH with a nonlinear risk score, 32%
       censored, 20-point grid). Local run, 6 replicates (3 for BART): RMSE of S(t | x) 0.093 (surv.bart 0.089), 95% interval coverage 0.991
       (0.992), RMST coverage 0.997 (1.00); 1.5 s against 25 s. The full run is on CI.
+- [x] **`nu` was taken for `num_time_points`**: `bart_machine_survival()`, `bart_machine_competing_risks()` and
+      `bart_machine_recurrent()` had `num_time_points` before `...`, so R's partial matching completed `nu = 10`, the prior's
+      degrees of freedom, to it: the grid became 10 quantiles of the times, `nu` stayed 3, and nothing was said. (These are probit
+      models, whose noise variance is fixed, so `nu` itself changes nothing in them: the harm was the coarser grid.)
+      `num_time_points` now comes after `...`, as the own arguments of `bartMachineCV()` and `k_fold_cv()` do, and is matched by
+      its full name only. A number given by position in its old place goes to `conf_level`, which refuses it (a grid has at least
+      2 points). No caller in the repository gave it by position. Tests in `test-survival.R`: `nu` arrives as `nu` and leaves the
+      grid and the models alone, and no exported function that passes `...` on to a fit has an argument before `...` that the name
+      of an argument of `bartMachine()` would be completed to.
 
 #### Competing risks and recurrent events
 
@@ -2567,6 +2580,8 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       Reference: `bindings/reference/extended/convergence.txt` and `convergence_messages.txt`, by R (`make_convergence_reference.R`): 16 cases. `cpp_tests/test_extended.py` compares all of
       them with `==` and the texts byte for byte, and each language's tests compare 13 of them. The three MCP servers no longer refuse these models; `mcp/test_same_answers.py`
       compares their answers, now also the R-hat of ordinal models, which it had to leave out before.
+- [x] **The section "Drawing the Trees" in the vignettes of all 13 languages** (d0f75b5), with each language's code and R's renewed outputs (`bindings/vignette/r_outputs.txt`), after
+      the section of R's vignette. `vignette_source.py check` passes.
 
 ### The vignette for 2.3.0
 

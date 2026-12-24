@@ -79,7 +79,9 @@
 #'   \code{alpha}, \code{beta}, \code{k}, \code{q}, \code{nu}, \code{mh_prob_steps}, \code{num_chains}, \code{thin}, \code{num_cuts},
 #'   \code{dispersed_starts}, \code{change_any_node}, \code{sample_k}, \code{num_warm_start}, \code{sparse}, \code{mem_cache_for_speed},
 #'   \code{seed}, \code{s_sq_y}, \code{sig_sq_est}, \code{impute_for_lm}, \code{cov_prior_vec}, \code{interaction_constraints},
-#'   \code{use_missing_data} and \code{missing_indicators} (see Details), with the same defaults. The models use the cores set by
+#'   \code{use_missing_data} and \code{missing_indicators} (see Details), with the same defaults but \code{sparse = FALSE}: the sparse
+#'   prior shrinks small average effects towards 0, so that their intervals cover too rarely (\code{sparse = TRUE} is
+#'   more accurate where there is no effect). The models use the cores set by
 #'   \code{\link{set_bart_machine_num_cores}}.
 #'
 #' @return An object of class \code{bartMachineCausal}, a list with
@@ -134,7 +136,8 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 	if (method == "bcf"){
 		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...)))
 	}
-	settings = wrapper_settings(list(...), X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"))
+	settings = wrapper_settings(list(...), X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
+		own_defaults = list(sparse = FALSE)) #the sparse prior shrinks small average effects (calibration/causal/small_effects)
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	n = nrow(X)
 	z = binary_treatment(treatment, n)

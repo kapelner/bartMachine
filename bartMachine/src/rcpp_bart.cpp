@@ -293,7 +293,7 @@ bart::Options read_options(const Rcpp::List& options) {
     o.keep_leaf_y_avg = Rcpp::as<bool>(options["keep_leaf_y_avg"]);
   }
   if (given("sparse")) {  // else the engine's default
-    o.sparse = Rcpp::as<bool>(options["sparse"]);
+    o.sparse = Rcpp::as<bool>(options["sparse"]) ? 1 : 0;
   }
   if (given("sample_k")) {  // else the engine's default: for binary classification only
     o.sample_k = Rcpp::as<bool>(options["sample_k"]) ? 1 : 0;

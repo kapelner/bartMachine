@@ -137,6 +137,22 @@ public class WrapperTests
     }
 
     [Theory]
+    [InlineData("causal", false)]
+    [InlineData("hurdle", true)]
+    public void SparseIsOffByDefaultForCausalEffectsOnly(string kind, bool byDefault)
+    {
+        Assert.Null(new BartOptions().Sparse);
+        byte[] Bytes(bool? sparse)
+        {
+            using WrapperModel model = Fit(kind, Settings.Options with { Sparse = sparse }, OptionsOf(kind), 1);
+            return model.ToBytes();
+        }
+        Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, $"{kind}.bart")), Bytes(true));
+        Assert.Equal(Bytes(byDefault), Bytes(null));
+        Assert.NotEqual(Bytes(!byDefault), Bytes(null));
+    }
+
+    [Theory]
     [InlineData("causal", 1)]
     [InlineData("causal", 4)]
     [InlineData("survival", 1)]

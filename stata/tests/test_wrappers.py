@@ -93,6 +93,24 @@ def test_a_fit_gives_the_bytes_of_the_reference_and_predict_its_numbers(stata, k
     assert stata.column("p")[10:] == [None] * 70
 
 
+def test_sparse_is_off_by_default_for_causal_effects_only(stata, tmp_path):
+    stata.set_data(wrapper_data())
+    given = stata_options(WRAPPERS / "options.txt")
+    assert " sparse " in f" {given} "
+
+    def saved(kind, sparse):
+        command, roles = FITS[kind]
+        words = [w for w in given.split() if w != "sparse"] + [sparse]
+        stata.ok(command, indepvars="x1 x2 g", factorvars="g", options=" ".join(words), m_results="__res", **roles)
+        (tmp_path / "s.bart").unlink(missing_ok=True)
+        stata.ok("save", model="bartmachine", file=str(tmp_path / "s.bart"), options="")
+        return (tmp_path / "s.bart").read_bytes()
+
+    for kind, by_default, other in (("causal", "nosparse", "sparse"), ("hurdle", "sparse", "nosparse")):
+        assert saved(kind, "sparse") == (WRAPPERS / f"{kind}.bart").read_bytes()
+        assert saved(kind, "") == saved(kind, by_default) != saved(kind, other)
+
+
 def test_the_estimates_of_a_causal_model_and_the_grid_of_a_survival_model(stata):
     stata.set_data(wrapper_data())
     stata.ok("causal", depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", options=stata_options(WRAPPERS / "options.txt"),

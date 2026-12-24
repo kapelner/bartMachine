@@ -303,7 +303,7 @@ func testStudy(t *testing.T, kind string) {
 	wantError(t, err, "loaded")
 	_, err = loaded.SplitConcentrations()
 	wantError(t, err, "loaded")
-	uniform := must(BartMachine(background, x, y, with(func(o *Options) { o.Sparse = false })))(t)
+	uniform := must(BartMachine(background, x, y, with(func(o *Options) { o.Sparse = Bool(false) })))(t)
 	defer uniform.Close()
 	_, err = uniform.SplitProbabilities()
 	wantError(t, err, "sparse")

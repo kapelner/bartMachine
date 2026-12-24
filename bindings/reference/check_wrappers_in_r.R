@@ -8,7 +8,7 @@ d = read.csv(file.path(here, "data.csv"), stringsAsFactors = FALSE, colClasses =
 X = data.frame(x1 = d$x1, x2 = d$x2, g = factor(d$g, levels = c("a", "b", "c")))
 h = read.csv(file.path(here, "event_times.csv"))
 histories = lapply(seq_len(nrow(d)), function(i) h$time[h$subject == i])
-s = list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
+s = list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, sparse = TRUE) #options.txt
 expected = function(kind){
   l = strsplit(readLines(file.path(here, paste0(kind, "_predictions.txt"))), " ")
   setNames(lapply(l, function(v) as.numeric(v[-1])), vapply(l, `[`, "", 1))

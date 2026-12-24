@@ -233,7 +233,7 @@ struct Options {
 #define FLAG(member) (get(#member) && get_flag(env, value, &o.member))
     if (!(FLAG(classification) && INT(num_trees) && INT(num_burn_in) && INT(num_samples) && NUMBER(alpha) && NUMBER(beta) && NUMBER(k) && NUMBER(q) &&
           NUMBER(nu) && INT(num_chains) && INT(thin) && INT(num_cuts) && FLAG(dispersed_starts) && FLAG(change_any_node) &&
-          FLAG(sparse) && INT(num_warm_start) && INT(factor_orders) && FLAG(use_missing_data) && FLAG(missing_indicators))) {
+          INT(num_warm_start) && INT(factor_orders) && FLAG(use_missing_data) && FLAG(missing_indicators))) {
       return false;
     }
 #undef INT
@@ -248,6 +248,9 @@ struct Options {
     o.response_transform = is_atom(env, value, "log") ? BART_TRANSFORM_LOG : BART_TRANSFORM_NONE;
     // undefined: the engine's default, which depends on the kind of model
     if (!get("sample_k") || !(is_atom(env, value, "undefined") || get_flag(env, value, &o.sample_k))) {
+      return false;
+    }
+    if (!get("sparse") || !(is_atom(env, value, "undefined") || get_flag(env, value, &o.sparse))) {
       return false;
     }
     const ERL_NIF_TERM* steps;
@@ -485,7 +488,7 @@ ERL_NIF_TERM options_map(ErlNifEnv* env, const bart_options& o) {
   put("keep_leaf_y_avg", flag(o.keep_leaf_y_avg));
   put("response_transform", atom(env, o.response_transform == BART_TRANSFORM_LOG ? "log" : "none"));
   put("sample_k", o.sample_k < 0 ? atom(env, "undefined") : flag(o.sample_k));
-  put("sparse", flag(o.sparse));
+  put("sparse", o.sparse < 0 ? atom(env, "undefined") : flag(o.sparse));
   put("num_warm_start", enif_make_int(env, o.num_warm_start));
   put("factor_orders", enif_make_int(env, o.factor_orders));
   put("use_missing_data", flag(o.use_missing_data));

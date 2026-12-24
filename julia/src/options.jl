@@ -40,7 +40,7 @@ function c_defaults()
     return o[]
 end
 
-const FLAGS = (:dispersed_starts, :change_any_node, :sparse, :keep_leaf_y_avg, :use_missing_data, :missing_indicators)
+const FLAGS = (:dispersed_starts, :change_any_node, :keep_leaf_y_avg, :use_missing_data, :missing_indicators)
 const NUMBERS = (:num_trees, :num_burn_in, :num_samples, :alpha, :beta, :k, :q, :nu, :num_chains, :thin, :num_cuts, :num_warm_start, :factor_orders)
 
 """
@@ -63,7 +63,7 @@ The options of a model with their defaults, which are the engine's. Every functi
 | `dispersed_starts` | start the chains at trees drawn from the prior |
 | `change_any_node` | let the CHANGE step choose any split, not only those right above leaves |
 | `sample_k` | give `k` a prior and sample it: `true`, `false` (keep `k` fixed), or `nothing`, the engine's default, which samples it for classification only |
-| `sparse` | Linero's prior for many predictors of which few matter |
+| `sparse` | Linero's prior for many predictors of which few matter: `true`, `false`, or `nothing`, the default of the model: on, but off for [`bart_machine_causal`](@ref), whose small average effects it shrinks |
 | `num_warm_start` | so many of the first iterations grow whole trees at once |
 | `factor_orders` | 0: an indicator per level of a factor; otherwise a factor becomes so many random orders of its levels |
 | `use_missing_data` | let the trees send missing values left or right; without it missing values are an error |
@@ -91,6 +91,7 @@ function options_of(c::COptions)
         mh_prob_steps = c.mh_prob_steps,
         (name => getfield(c, name) != 0 for name in FLAGS)...,
         sample_k = c.sample_k < 0 ? nothing : c.sample_k != 0,
+        sparse = c.sparse < 0 ? nothing : c.sparse != 0,
         s_sq_y = c.s_sq_y == 1 ? :variance : :ols,
         response_transform = c.response_transform == 1 ? :log : :none,
         sig_sq_est = isnan(c.sig_sq_est) ? nothing : c.sig_sq_est,
@@ -135,7 +136,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
         c = COptions(
             d.size, classification, int32(:num_trees, o.num_trees), int32(:num_burn_in, o.num_burn_in), int32(:num_samples, o.num_samples),
             o.alpha, o.beta, o.k, o.q, o.nu, Tuple(Float64.(collect(o.mh_prob_steps))), int32(:num_chains, o.num_chains), int32(:thin, o.thin),
-            int32(:num_cuts, o.num_cuts), o.dispersed_starts, o.change_any_node, o.sample_k === nothing ? d.sample_k : Int32(o.sample_k), o.sparse, int32(:num_warm_start, o.num_warm_start),
+            int32(:num_cuts, o.num_cuts), o.dispersed_starts, o.change_any_node, o.sample_k === nothing ? d.sample_k : Int32(o.sample_k), o.sparse === nothing ? d.sparse : Int32(o.sparse), int32(:num_warm_start, o.num_warm_start),
             int32(:factor_orders, o.factor_orders), o.use_missing_data, o.missing_indicators, o.s_sq_y === :variance ? 1 : 0,
             o.sig_sq_est === nothing ? NaN : o.sig_sq_est, o.seed !== nothing, o.seed === nothing ? 0 : int32(:seed, o.seed),
             o.cov_prior_vec === nothing ? C_NULL : pointer(weights), length(starts) - 1,

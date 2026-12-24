@@ -79,8 +79,11 @@ export interface ModelOptions {
    * classification only
    */
   sampleK?: number | boolean | null;
-  /** Learn which predictors to split on (Linero's sparse Dirichlet prior; the default since engine 2.3.0), for many predictors of which few matter */
-  sparse?: boolean | null;
+  /**
+   * Learn which predictors to split on (Linero's sparse Dirichlet prior), for many predictors of which few matter: true (or 1), false (or 0), or -1 (the
+   * default): on, but off for {@link bartMachineCausal}, whose small average effects it shrinks
+   */
+  sparse?: number | boolean | null;
   /** So many burn-in iterations build every tree anew from its root, to start from good trees */
   numWarmStart?: number | null;
   /** Split a factor of many levels by so many random orders of its levels; 0: an indicator per level */
@@ -700,7 +703,7 @@ export interface WrapperFitOptions extends ModelOptions, CallOptions, VerboseOpt
 }
 
 /**
- * Of {@link bartMachineCausal}; every option of the engine's default when it is left out. The groups of `interactionConstraints` may name the columns that a
+ * Of {@link bartMachineCausal}; every option of the engine's default when it is left out (`sparse`: false). The groups of `interactionConstraints` may name the columns that a
  * model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the covariates.
  */
 export interface CausalFitOptions extends WrapperFitOptions {

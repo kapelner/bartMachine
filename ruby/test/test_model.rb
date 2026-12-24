@@ -16,7 +16,7 @@ class TestModel < Minitest::Test
     assert_equal BartMachine.engine_version.split(".").first(2), BartMachine::VERSION.split(".").first(2)
     assert_match(/\A\d+\.\d+\.\d+\z/, BartMachine.engine_version)
     defaults = BartMachine.default_options
-    assert_equal [50, [2.5, 2.5, 4.0], nil, true], defaults.values_at(:num_trees, :mh_prob_steps, :seed, :sparse)
+    assert_equal [50, [2.5, 2.5, 4.0], nil, -1], defaults.values_at(:num_trees, :mh_prob_steps, :seed, :sparse)
     assert_equal MODEL.to_bytes, BartMachine.bart_machine(X, Y, **defaults, **SMALL).to_bytes
   end
 

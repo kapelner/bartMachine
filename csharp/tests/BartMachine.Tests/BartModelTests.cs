@@ -69,7 +69,7 @@ public class BartModelTests(Models models) : IClassFixture<Models>
         Assert.Equal([1, 2, 3, 9, 10, 11, 12, 13], [all.NumTrees, all.NumBurnIn, all.NumSamples, all.NumChains, all.Thin, all.NumCuts, all.NumWarmStart, all.FactorOrders]);
         Assert.Equal([0.4, 5, 6, 0.7, 8], [all.Alpha, all.Beta, all.K, all.Q, all.Nu]);
         Assert.Equal((1, 2, 3), all.MhProbSteps);
-        Assert.True(all.DispersedStarts && all.ChangeAnyNode && all.SampleK == true && !all.Sparse && all.UseMissingData && all.MissingIndicators);
+        Assert.True(all.DispersedStarts && all.ChangeAnyNode && all.SampleK == true && all.Sparse == false && all.UseMissingData && all.MissingIndicators);
         Assert.Equal(VarianceEstimate.Variance, all.VarianceEstimate);
         Assert.Equal(14, all.SigSqEst);
         Assert.Equal(-15, all.Seed);

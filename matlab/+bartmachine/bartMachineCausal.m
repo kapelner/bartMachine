@@ -3,7 +3,7 @@ function model = bartMachineCausal(X, treatment, y, varargin)
 %   model = bartmachine.bartMachineCausal(X, treatment, y) fits a BART model of y given the covariates X and the treatment (0 or 1 per row, both present) and,
 %   by default, a probit model of the propensity score. X is as for bartmachine.bartMachine. It returns a bartmachine.WrapperModel of kind 'causal'.
 %
-%   bartmachine.bartMachineCausal(..., Name, Value) takes every option of bartmachine.bartMachine (for every forest; not FactorOrders), 'NumThreads', 'Progress', and:
+%   bartmachine.bartMachineCausal(..., Name, Value) takes every option of bartmachine.bartMachine (for every forest; not FactorOrders; Sparse is off here unless it is given), 'NumThreads', 'Progress', and:
 %     'Binary'          y is 0/1 and the effects are differences of P(y = 1)
 %     'Propensity'      true (the default): estimate it; false: none; or the propensity scores of the rows
 %     'OverlapRule'     'sd' (the default) or 'chisq' (Hill and Su 2013)

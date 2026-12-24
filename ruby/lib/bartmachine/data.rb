@@ -146,7 +146,7 @@ module BartMachine
           when :mh_prob_steps, :cov_prior_vec then value.map { |v| Float(v) }.pack("d*")
           when :interaction_constraints then value.map { |group| group.map { |c| index(c, names) }.pack("l*") }
           when :s_sq_y, :response_transform then value.to_s
-          when :sample_k then [true, false].include?(value) ? (value ? 1 : 0) : checked(name, value, defaults[name])
+          when :sample_k, :sparse then [true, false].include?(value) ? (value ? 1 : 0) : checked(name, value, defaults[name])
           else checked(name, value, defaults[name])
           end
       end

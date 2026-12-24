@@ -3474,7 +3474,7 @@ available in every language that the engine is bound to; the
 \proglang{R} functions convert the data and name the results. The
 models take the arguments of \code{bartMachine} that set the prior and
 the chains (\code{num\_trees}, \code{num\_samples}, \code{seed}, \dots),
-with the same defaults, and use the cores set by
+with the same defaults (but \code{sparse}, which is off for causal effects, Section~\ref{subsec:causal}), and use the cores set by
 \code{set\_bart\_machine\_num\_cores}. Prior weights of the covariates,
 interaction constraints and missing covariate values work as in
 \code{bartMachine} (Section~\ref{subsec:wrapper_options}).
@@ -3510,12 +3510,12 @@ R> causal
 \begin{CodeOutput}
 bartMachine causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 14 units
 
- estimand estimate     sd lower_95 upper_95   n
-      ATE    1.285 0.1055    1.086    1.484 500
-      ATT    1.303 0.1133    1.080    1.522 263
-      ATC    1.265 0.1114    1.050    1.477 237
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.278 0.09898    1.091    1.480 500
+      ATT    1.299 0.10657    1.080    1.517 263
+      ATC    1.253 0.10702    1.048    1.464 237
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -3535,14 +3535,40 @@ estimates and the units' effects as data frames:
 R> generics::tidy(causal)
 \end{CodeInput}
 \begin{CodeOutput}
-  term estimate std.error conf.low conf.high   n
-1  ATE 1.284945 0.1055155 1.085628  1.484092 500
-2  ATT 1.302571 0.1133435 1.079901  1.521823 263
-3  ATC 1.265386 0.1114281 1.050448  1.477195 237
+  term estimate  std.error conf.low conf.high   n
+1  ATE 1.277571 0.09897919 1.090626  1.479518 500
+2  ATT 1.299431 0.10657320 1.080369  1.516910 263
+3  ATC 1.253312 0.10701538 1.048388  1.464290 237
 \end{CodeOutput}
 \end{CodeChunk}
 
-\noindent With \code{method = "bcf"} the effects come from the Bayesian causal
+\noindent The sparse prior of Section~\ref{subsec:cov_prior}, the default of the other models, is off here (\code{sparse = FALSE}), in
+the model of the response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its
+effect is small the prior can give it too little weight. Table~\ref{tab:causal_sparse} shows the trade-off: without the sparse prior a small effect is hardly
+shrunk, its intervals cover at their stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and
+slightly so when the effect is large, so set \code{sparse = TRUE} if you expect one of the two. When treatment is more likely for units with a higher expected
+response, the default overestimates the effect more than the sparse prior does. Binary responses were not studied.
+%
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{llrrrr}
+\hline
+Average effect & \code{sparse} & Bias & RMSE & Coverage & Found \\
+\hline
+0 & \code{FALSE} (default) & 0.025 (0.005) & 0.176 & 96.4 & 3.6 \\
+ & \code{TRUE} & 0.016 (0.003) & 0.112 & 99.2 & 0.8 \\
+0.5 & \code{FALSE} (default) & -0.010 (0.005) & 0.185 & 95.1 & 72.7 \\
+ & \code{TRUE} & -0.060 (0.006) & 0.211 & 92.4 & 51.6 \\
+1.5 & \code{FALSE} (default) & -0.019 (0.006) & 0.190 & 95.3 & 100.0 \\
+ & \code{TRUE} & -0.014 (0.005) & 0.177 & 95.9 & 99.8 \\
+\hline
+\end{tabular}
+\caption{The sparse prior in \code{bart\_machine\_causal}: bias (standard error in parentheses) and RMSE of the average effect, coverage of its 95\% interval, and the percentage of data sets whose interval excludes 0 (\qu{found}; for no effect that is an error). Each row is an average over 12 settings of 100 simulated data sets: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (\code{calibration/causal/small\_effects/} in the repository).}
+\label{tab:causal_sparse}
+\end{table}
+
+With \code{method = "bcf"} the effects come from the Bayesian causal
 forest of Section~\ref{subsec:bcf} instead: $f(\x, 0) = \mu(\x)$ and
 $f(\x, 1) = \mu(\x) + b(\x)$, whose second forest shrinks the effect
 toward homogeneity. The averages, the overlap flags, \code{predict} and
@@ -3814,15 +3840,15 @@ R> causal$estimates
 \end{CodeInput}
 \begin{CodeOutput}
   estimand estimate        sd    lower    upper   n
-1      ATE 1.476154 0.1073488 1.269804 1.679612 500
-2      ATT 1.476154 0.1073488 1.269804 1.679612 247
-3      ATC 1.476154 0.1073488 1.269804 1.679612 253
+1      ATE 1.454538 0.1076921 1.247077 1.678727 500
+2      ATT 1.454538 0.1076921 1.247077 1.678727 247
+3      ATC 1.454538 0.1076921 1.247077 1.678727 253
 \end{CodeOutput}
 \begin{CodeInput}
 R> range(causal$cate$estimate)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.476154 1.476154
+[1] 1.454538 1.454538
 \end{CodeOutput}
 \end{CodeChunk}
 
@@ -4149,7 +4175,7 @@ Heteroskedastic & $f(\x)$ & 0.436 & 98.5 & 0.506 & 98.3 & \pkg{stochtree} & 0.56
 Ordinal, probit & probabilities & 0.068 & 98.4 &  &  &  &  &  \\
 \hline
 \end{tabular}
-\caption{RMSE and coverage in percent of the 95\% credible intervals, against the truth of simulations with $n = 500$ (survival and competing risks 300; recurrent events 150 subjects). \qu{Defaults}: \pkg{bartMachine} with 200 trees and otherwise its defaults, 100 data sets. \qu{Same model}: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are \code{bartc} of \pkg{bartCause}; \code{surv.bart}, \code{crisk.bart}, \code{pbart} and \code{abart} of \pkg{BART}; \code{rbart\_vi} of \pkg{dbarts}; and \code{bcf} and \code{bart} of \pkg{stochtree}.}
+\caption{RMSE and coverage in percent of the 95\% credible intervals, against the truth of simulations with $n = 500$ (survival and competing risks 300; recurrent events 150 subjects). \qu{Defaults}: \pkg{bartMachine} with 200 trees and otherwise its defaults, 100 data sets. \qu{Same model}: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are \code{bartc} of \pkg{bartCause}; \code{surv.bart}, \code{crisk.bart}, \code{pbart} and \code{abart} of \pkg{BART}; \code{rbart\_vi} of \pkg{dbarts}; and \code{bcf} and \code{bart} of \pkg{stochtree}. The first three rows at the defaults are from before \code{sparse = FALSE} became the default of \code{bart\_machine\_causal}: they have \code{sparse = TRUE}.}
 \label{tab:results_models}
 \end{table}
 
@@ -4192,7 +4218,7 @@ varying effect, $n = 2{,}000$ & causal forest & 100 & 0.002 (0.006) & 98 & 0.26 
  & one forest & 100 & 0.009 (0.006) & 97 & 0.27 & 0.347 (0.004) & 97.4 \\
 \hline
 \end{tabular}
-\caption{Effects of a binary treatment: bias, coverage and mean width of the 95\% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column \qu{Sets}. The simulations of the two parts differ; those of the second have targeted selection. \qu{Same model}: \pkg{bartMachine} with the model of \pkg{bartCause}.}
+\caption{Effects of a binary treatment: bias, coverage and mean width of the 95\% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column \qu{Sets}. The simulations of the two parts differ; those of the second have targeted selection. \qu{Same model}: \pkg{bartMachine} with the model of \pkg{bartCause}. The rows \pkg{bartMachine} of the first part have \code{sparse = TRUE}, the default until \code{sparse = FALSE} replaced it.}
 \label{tab:results_effects}
 \end{table}
 

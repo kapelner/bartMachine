@@ -44,7 +44,7 @@ func multiclassOptions(t *testing.T, threads int, method string) (*Options, *Mul
 			case "seed":
 				opts.Seed = Seed(int32(value))
 			case "sparse":
-				opts.Sparse = value != 0
+				opts.Sparse = Bool(value != 0)
 			case "sample_k":
 				opts.SampleK = nil
 				if value >= 0 {

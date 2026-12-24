@@ -45,7 +45,7 @@ fn options(num_threads: usize) -> Options {
             "num_samples" => o.num_samples = value as usize,
             "num_chains" => o.num_chains = value as usize,
             "seed" => o.seed = Some(value),
-            "sparse" => o.sparse = value != 0,
+            "sparse" => o.sparse = Some(value != 0),
             "sample_k" => o.sample_k = (value >= 0).then_some(value != 0),
             _ => panic!("unknown option {name}"),
         }

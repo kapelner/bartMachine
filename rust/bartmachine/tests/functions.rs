@@ -151,7 +151,7 @@ fn every_option_reaches_the_engine() {
     other("dispersed_starts", b().dispersed_starts(true));
     other("change_any_node", b().change_any_node(true));
     other("sample_k", b().sample_k(true));
-    other("sparse", b().sparse(!Options::new().sparse));
+    other("sparse", b().sparse(false));
     other("num_warm_start", b().num_warm_start(3));
     other("factor_orders", b().factor_orders(4));
     other("s_sq_y", b().s_sq_y(VarianceEstimate::Variance));

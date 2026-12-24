@@ -79,7 +79,8 @@ typedef struct {
   int32_t num_cuts; /* 0: the split values are the data's */
   int32_t dispersed_starts, change_any_node;
   int32_t sample_k; /* 1: draw the variance of the leaf values in every iteration, 0: keep k fixed, -1 (default): draw it for classification only */
-  int32_t sparse;   /* Linero's sparse Dirichlet prior of the split probabilities: 1 (default) or 0 */
+  int32_t sparse;   /* Linero's sparse Dirichlet prior of the split probabilities: 1, 0, or -1 (default): the default of the model, which is 1 but for
+                       bart_fit_causal() 0, as the prior shrinks small average effects towards 0 */
   int32_t num_warm_start, factor_orders;
   int32_t use_missing_data;                   /* 0: missing values in the data are an error */
   int32_t missing_indicators;

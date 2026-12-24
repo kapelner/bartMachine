@@ -320,7 +320,7 @@ func fitWrapper(ctx context.Context, x *Table, kind Kind, opts *Options, w *Wrap
 }
 
 // BartMachineCausal estimates individual and average treatment effects (R's bart_machine_causal()): treatment is 0 or 1 per row, y the response (0 or 1
-// with WrapperOptions.Binary). Like every fit of this package, it stops when ctx is done and calls Options.Progress.
+// with WrapperOptions.Binary). Options.Sparse is off here unless it is given. Like every fit of this package, it stops when ctx is done and calls Options.Progress.
 func BartMachineCausal(ctx context.Context, x *Table, treatment, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
 	if err := sameRows("treatment", len(treatment), x); err != nil {
 		return nil, err

@@ -119,8 +119,9 @@ public sealed unsafe record BartOptions
     /// only.</summary>
     public bool? SampleK { get => o.SampleK < 0 ? null : o.SampleK != 0; init => o.SampleK = value is bool b ? (b ? 1 : 0) : -1; }
 
-    /// <summary>Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter.</summary>
-    public bool Sparse { get => o.Sparse != 0; init => o.Sparse = value ? 1 : 0; }
+    /// <summary>Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter.
+    /// Null (the default): that of the model, which is true, but false for causal effects, whose small averages it shrinks.</summary>
+    public bool? Sparse { get => o.Sparse < 0 ? null : o.Sparse != 0; init => o.Sparse = value is bool b ? (b ? 1 : 0) : -1; }
 
     /// <summary>How many of the first burn-in iterations grow every tree anew from its root, which helps with many predictors or strong signals.</summary>
     public int NumWarmStart { get => o.NumWarmStart; init => o.NumWarmStart = value; }

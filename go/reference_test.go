@@ -97,7 +97,7 @@ func referenceProblem(t *testing.T, name string, threads int) (*Options, Respons
 		case "seed":
 			opts.Seed = Seed(int32(value))
 		case "sparse":
-			opts.Sparse = value != 0
+			opts.Sparse = Bool(value != 0)
 		case "sample_k":
 			opts.SampleK = nil
 			if value >= 0 {

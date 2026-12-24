@@ -638,6 +638,38 @@ Over most of the range of `horsepower`, the price is predicted to increase by ab
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear.
 
+## Drawing the trees
+
+The sections above summarize a model over all its trees. The trees themselves can be drawn: with `print_tree_illustrations`, a fit draws, after the
+model is built, the trees of every posterior sample side by side into a PNG file in the working directory: `BART_sample_00001.png`,
+`BART_sample_00002.png`, and so on, in the place of files of these names. A default model would write 1,000 pictures of 50 trees, and a picture grows
+wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
+and four posterior samples:
+
+```stata
+quietly bart_machine log_price `predictors', num_trees(3) num_samples(4) num_chains(1) seed(10) nolog print_tree_illustrations
+local pictures : dir "." files "BART_sample_*.png"
+local pictures : list sort pictures
+display `"`pictures'"'
+copy BART_sample_00001.png tree_illustrations.png, replace
+foreach picture of local pictures {
+    erase "`picture'"
+}
+```
+<!-- R: 1925 -->
+
+A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
+a leaf (blue). A nominal predictor is split through the indicators of its levels, so `wheel_drive_fwd <= 0` sends the cars without front-wheel drive
+to the left. For regression, the value of a leaf is on the scale of the response (here the logarithm of the price), as if its tree were the whole
+model, rounded to three significant digits. The prediction of the sample is the sum of the three values that a record reaches less twice (m - 1 times)
+the middle of the range of y, around which every tree is centered. For classification the values are those of the trees on the probit scale. For a
+model that handles missing values, the picture does not show the side to which a split sends them; `extract_raw_node_data` returns it, with everything
+else about the nodes.
+
+The option works for regression, for two classes, for ordinal responses and for the extensions of the model (a linear part, random intercepts,
+censoring, heteroskedastic noise), whose picture has the trees of f only, and for the model that the cross-validated fit finally builds. Models of
+more than two classes and those built on the fits (causal effects, survival, recurrent events, hurdles) refuse it.
+
 # Missing data and variable selection
 
 This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
@@ -654,7 +686,7 @@ sends the rows with a missing value to the left or to the right, or splits on wh
 import delimited using "`data'/automobile.csv", clear
 bart_machine log_price `predictors', use_missing_data missing_indicators seed(1) threads(4) name(missing) nolog
 ```
-<!-- R: 1934 -->
+<!-- R: 1996 -->
 
 The model has the 41 rows with missing values, and p rose from 41 to 50. (For the least-squares estimate of σ² in the summary, a missing value is
 replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -665,7 +697,7 @@ local new_features `e(features)'
 local new : list new_features - features_complete
 display "`new'"
 ```
-<!-- R: 1966 -->
+<!-- R: 2028 -->
 
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
@@ -675,7 +707,7 @@ bart_machine log_price `predictors', use_missing_data seed(1) num_chains(4) thre
 predict lo hi in 20, credible
 list lo hi in 20
 ```
-<!-- R: 1999 -->
+<!-- R: 2061 -->
 
 ```stata
 preserve
@@ -685,7 +717,7 @@ predict lo_m hi_m in 20, credible
 list lo_m hi_m in 20
 restore
 ```
-<!-- R: 2007 -->
+<!-- R: 2069 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -705,7 +737,7 @@ chain, as in R:
 var_selection_by_permute, num_chains(1) nolog
 bartmachine_graph var_selection_by_permute
 ```
-<!-- R: 2037 -->
+<!-- R: 2099 -->
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule. The package has it as [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv), with
@@ -740,7 +772,7 @@ predict yhat_u
 bart_predict_for_test_data y yhat_u
 display "RMSE, uninformed: " %9.7f r(rmse)
 ```
-<!-- R: 2193 -->
+<!-- R: 2255 -->
 
 ```stata
 estimates restore informed
@@ -748,7 +780,7 @@ predict yhat_i
 bart_predict_for_test_data y yhat_i
 display "RMSE, informed: " %9.7f r(rmse)
 ```
-<!-- R: 2202 -->
+<!-- R: 2264 -->
 
 Both models turn off the sparse prior (`nosparse`), which is on by default since bartMachine 2.3.0, so that the weights are the only prior
 information. A correctly informed prior improves the predictions substantially. Which predictors matter is often unknown; with `sparse` the weights
@@ -761,7 +793,7 @@ predict yhat_s
 bart_predict_for_test_data y yhat_s
 display "RMSE, sparse prior: " %9.7f r(rmse)
 ```
-<!-- R: 2220 -->
+<!-- R: 2282 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
 and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; the package does not return them. By default the weights of the indicators of a
@@ -783,7 +815,7 @@ estimates store fr10
 interaction_investigator, num_replicates(25) num_trees(20) nolog
 bartmachine_graph interaction_investigator, num_var_plot(10)
 ```
-<!-- R: 2279 -->
+<!-- R: 2341 -->
 
 The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂). Which of these
 interactions are *significant* is not addressed here.
@@ -804,7 +836,7 @@ predict yhat_d
 bart_predict_for_test_data y yhat_d
 display "RMSE, default: " %9.7f r(rmse)
 ```
-<!-- R: 2342 -->
+<!-- R: 2404 -->
 
 ```stata
 estimates restore constrained
@@ -812,7 +844,7 @@ predict yhat_c
 bart_predict_for_test_data y yhat_c
 display "RMSE, constrained: " %9.7f r(rmse)
 ```
-<!-- R: 2353 -->
+<!-- R: 2415 -->
 
 The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed prior does.
 
@@ -834,7 +866,7 @@ predict yhat_h
 bart_predict_for_test_data y yhat_h
 display "RMSE, default: " %9.5f r(rmse)
 ```
-<!-- R: 2379 -->
+<!-- R: 2441 -->
 
 ```stata
 estimates restore grid
@@ -842,7 +874,7 @@ predict yhat_g
 bart_predict_for_test_data y yhat_g
 display "RMSE, grid of 100 cuts: " %9.5f r(rmse)
 ```
-<!-- R: 2395 -->
+<!-- R: 2457 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -871,7 +903,7 @@ predict yhat_arr, average(`arr')
 bart_predict_for_test_data y yhat_arr
 display "RMSE of the average of the 10 models: " %9.6f r(rmse)
 ```
-<!-- R: 2747 -->
+<!-- R: 2809 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
@@ -898,14 +930,14 @@ bart_machine_load using "`model'", name(demo)
 predict yhat_demo in 1/4
 list yhat_demo in 1/4
 ```
-<!-- R: 2785 -->
+<!-- R: 2847 -->
 
 ```stata
 checksum "`model'"
 display "size of the file: " %8.5f r(filelen) / 1e6 " MB"
 count if yhat_demo != yhat_fit in 1/4
 ```
-<!-- R: 2862 -->
+<!-- R: 2924 -->
 
 The commands that fit models again (`k_fold_cv`, `cov_importance_test`, ...) take the data in memory, so they work with a model that was loaded, given
 the data. A loaded model predicts and gives intervals, and has its draws of σ² and its trees; what it does not have is the record of its sampler (the
@@ -923,7 +955,7 @@ bart_machine y x1-x10, num_chains(4) seed(1) threads(1) name(one) nolog
 predict p_one
 count if p_four != p_one
 ```
-<!-- R: 2946 -->
+<!-- R: 3008 -->
 
 The seed also decides every random step of the commands that use it: the folds of `k_fold_cv`, the permutations of `cov_importance_test` and
 `var_selection_by_permute`, and the models of `investigate_var_importance` and `interaction_investigator`. Calling one of them twice gives the same
@@ -961,7 +993,7 @@ display "the winner: `best'"
 bart_machine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) threads(4) name(pima) nolog
 estimates store pima
 ```
-<!-- R: 2998 -->
+<!-- R: 3060 -->
 
 With k drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
 
@@ -972,7 +1004,7 @@ the error rates of the rows and of the columns. `bart_predict_for_test_data` mak
 estimates restore pima
 bart_machine
 ```
-<!-- R: 3009 -->
+<!-- R: 3071 -->
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
@@ -983,7 +1015,7 @@ bart_machine diabetes npreg glu bp skin bmi ped age, classification positive(1) 
 estimates store pima07
 bart_machine, prob_rule_class(0.7)
 ```
-<!-- R: 3076 -->
+<!-- R: 3138 -->
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
@@ -994,13 +1026,13 @@ k_fold_cv, k_folds(10) loss_function(brier) num_chains(4) generate(oofp) nolog
 bart_predict_for_test_data diabetes oofp1, classification positive(1)
 matrix list r(counts)
 ```
-<!-- R: 3106 -->
+<!-- R: 3168 -->
 
 ```stata
 display "brier_score = " %9.7f r(brier_score)
 display "log_loss = " %9.7f r(log_loss)
 ```
-<!-- R: 3116 -->
+<!-- R: 3178 -->
 
 Probabilities of "No" and class labels:
 
@@ -1011,7 +1043,7 @@ predict c in 1/2, class
 label values c diabetes
 list pr c in 1/2
 ```
-<!-- R: 3137 -->
+<!-- R: 3199 -->
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-R², and the p value is the share
 of samples, again counting the model itself, with a *lower or equal* error. For `age`:
@@ -1020,7 +1052,7 @@ of samples, again counting the model itself, with a *lower or equal* error. For 
 cov_importance_test age, nolog
 bartmachine_graph cov_importance_test
 ```
-<!-- R: 3166 -->
+<!-- R: 3228 -->
 
 Its effect, controlling for the other predictors, is not significant at the 5% level (p = 8/101 ≈ 0.079): 7 of the 100 null samples, built without the
 information in `age`, classify at least as well as the model. Partial dependence is on the probit scale of the probability of "No", which falls with
@@ -1029,7 +1061,7 @@ glucose roughly linearly:
 ```stata
 pd_plot glu
 ```
-<!-- R: 3188 -->
+<!-- R: 3250 -->
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
@@ -1037,7 +1069,7 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 predict lo hi in 1/2, credible
 list lo hi in 1/2
 ```
-<!-- R: 3214 -->
+<!-- R: 3276 -->
 
 ## More than two classes
 
@@ -1079,7 +1111,7 @@ import delimited using "`data'/causal.csv", clear
 bart_machine_causal y z x1 x2, seed(1) num_chains(4) threads(`threads') name(causal) nolog
 display "n = " e(N) " (" e(num_treated) " treated); overlap rule sd flags " e(num_flagged) " units"
 ```
-<!-- R: 3439 -->
+<!-- R: 3501 -->
 
 The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the same
 table:
@@ -1087,13 +1119,34 @@ table:
 ```stata
 matrix list e(estimates), format(%10.7f)
 ```
-<!-- R: 3472 -->
+<!-- R: 3534 -->
 
 `predict` with `cate` gives the individual effects.
 
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`overlap_rule(sd)` or `overlap_rule(chisq)`), and are
 left out of the averages with `exclude_flagged`.
+
+The sparse prior (see *Informed prior information on covariates*), the default of the other models, is off here (`nosparse`), in the model of the
+response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect is small the prior
+can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its intervals cover at their
+stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when the effect is large, so
+set `sparse` if you expect one of the two. When treatment is more likely for units with a higher expected response, the default overestimates the
+effect more than the sparse prior does. Binary responses were not studied.
+
+<!-- smcl:     Average effect  Sparse prior            Bias   RMSE  Coverage   Found -->
+<!-- smcl:     --------------------------------------------------------------------- -->
+<!-- smcl:     0               off (default)  0.025 (0.005)  0.176     96.4%    3.6% -->
+<!-- smcl:                     on             0.016 (0.003)  0.112     99.2%    0.8% -->
+<!-- smcl:     0.5             off (default) -0.010 (0.005)  0.185     95.1%   72.7% -->
+<!-- smcl:                     on            -0.060 (0.006)  0.211     92.4%   51.6% -->
+<!-- smcl:     1.5             off (default) -0.019 (0.006)  0.190     95.3%  100.0% -->
+<!-- smcl:                     on            -0.014 (0.005)  0.177     95.9%   99.8% -->
+
+Bias (its standard error in parentheses) and RMSE are those of the average effect, the coverage is that of its 95% interval, and an effect is found if
+that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
+engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
+repository).
 
 ## Bayesian causal forests
 
@@ -1142,7 +1195,7 @@ predict s5, survival(5)
 predict s6, survival(6)
 list s1 s2 s3 s4 s5 s6
 ```
-<!-- R: 3563 -->
+<!-- R: 3651 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time, a time of the grid:
 
@@ -1150,7 +1203,7 @@ The first row is a man, the second a woman, both 62 years old with ECOG score 1.
 predict median, median
 list median
 ```
-<!-- R: 3578 -->
+<!-- R: 3666 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year, with its credible interval:
 
@@ -1159,7 +1212,7 @@ predict rmst, rmst rmst_horizon(365)
 predict rmst_lo rmst_hi, credible rmst_horizon(365)
 list rmst rmst_lo rmst_hi
 ```
-<!-- R: 3586 -->
+<!-- R: 3674 -->
 
 ## Competing risks and recurrent events
 
@@ -1182,7 +1235,7 @@ import delimited using "`data'/competing_risks.csv", clear
 bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog
 matrix list e(times)
 ```
-<!-- R: 3627 -->
+<!-- R: 3715 -->
 
 ### Recurrent events
 
@@ -1214,7 +1267,7 @@ predict pzero, probzero
 predict pmean, positive
 list yhat ci_lo ci_hi pi_lo pi_hi pzero pmean
 ```
-<!-- R: 3698 -->
+<!-- R: 3786 -->
 
 `yhat` (`predict` with `mean`) is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero
 for both rows. The probability of a zero (`probzero`) falls from 0.745 to 0.192 between the two rows; `positive` gives the mean of the positive part.
@@ -1236,7 +1289,7 @@ cannot depend on the covariates:
 import delimited using "`data'/wrapper_options.csv", clear
 bart_machine_causal y z x1 x2, use_missing_data interaction_constraints(x1 x2 propensity_score, treatment) seed(1) num_chains(4) threads(`threads') name(options) nolog
 ```
-<!-- R: 3741 -->
+<!-- R: 3829 -->
 
 The individual effects are all the same:
 
@@ -1244,7 +1297,7 @@ The individual effects are all the same:
 predict cate, cate
 summarize cate
 ```
-<!-- R: 3759 -->
+<!-- R: 3847 -->
 
 # Calibration and other packages
 

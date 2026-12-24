@@ -32,7 +32,7 @@ report what fails, and what works, at
 {synopt:{opt threads(#)}}threads; default all processors{p_end}
 {synopt:{opt nolog}}no dots while the model is fitted{p_end}
 {synopt:{opt verbose}}taken as by {helpb bart_machine}, but R prints nothing when it builds this model, and neither does this command{p_end}
-{synopt:{it:engine options}}those of {helpb bart_machine} ({opt num_trees(#)}, {opt num_samples(#)}, {opt seed(#)}, {opt use_missing_data}, ...), for every forest; not {opt factor_orders()}{p_end}
+{synopt:{it:engine options}}those of {helpb bart_machine} ({opt num_trees(#)}, {opt num_samples(#)}, {opt seed(#)}, {opt use_missing_data}, ...), for every forest; not {opt factor_orders()}. {opt sparse} is off here unless it is given{p_end}
 {synoptline}
 {p 4 6 2}
 Covariates are variables or {cmd:i.}{it:variable} (a factor); string variables are factors. Options are written in full and in lowercase.

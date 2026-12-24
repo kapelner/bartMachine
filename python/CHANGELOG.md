@@ -79,6 +79,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `phi_df`, `phi_scale`, `num_mc`; probabilities, their draws and intervals, `predict_class`, `fit_results`, `errors`, `covariances`, pickle. The
   file holds the labels of the classes.
 - `sample_k` takes -1 (the engine's new default: for classification only), 0 or 1 as well as booleans; `sparse` is on by default (engine 2.3.0).
+- `sparse` takes -1, 0 or 1 as well as booleans and is -1 by default, which means the default of the model: the sparse prior is on, but off for
+  `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0).
 
 - The models built on the fits of bartMachine 2.3.0: `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`,
   with every option of `bart_machine` and of the engine's wrapper options, progress and Ctrl+C; `CausalModel`, `SurvivalModel` (also competing risks),

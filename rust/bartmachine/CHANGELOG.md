@@ -76,6 +76,8 @@ Added since the first draft:
   errors and covariances, saving and loading with the class labels; `bart_machine_load` reads kinds 20-22 (`AnyModel::Multiclass`).
 - `Options::sample_k` is an `Option<bool>`: `None` is the engine's default, which now samples k for classification only; the setter
   `sample_k(bool)` sets it. The other defaults are the engine's too (`sparse` is now on by default).
+- `Options::sparse` is an `Option<bool>` (the setter `sparse(bool)` sets it), `None` by default, which means the default of the model: the sparse prior is on, but off for
+  `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0).
 - `bartmachine-sys` declares the new functions of `bart.h` (`bart_save_version`, `bart_serialize_version`, `bart_fit_causal`, ...,
   `bart_wrapper_*`, `bart_kind_*`, `bart_results_*`).
 - `WrapperModel::summary` and `MulticlassModel::summary`: R's `print()` of the models built on the fits and of multiclass models, line for

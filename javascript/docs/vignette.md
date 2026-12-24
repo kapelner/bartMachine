@@ -94,7 +94,7 @@ from the response.
 
 <!-- helper -->
 ```js
-import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -913,6 +913,41 @@ yet nonlinear.
 `partialDependence` returns the average for every posterior draw (a row per value and a column per draw), for plots of your own; R's `prop_data`, a
 random share of the rows, is a subset of the rows here.
 
+## Drawing the trees
+
+The sections above summarize a model over all its trees. The trees themselves can be drawn: with `printTreeIllustrations`, a fit draws, after the
+model is built, the trees of every posterior sample side by side into a PNG file in the working directory: `BART_sample_00001.png`,
+`BART_sample_00002.png`, and so on, in the place of files of these names. A default model would write 1,000 pictures of 50 trees, and a picture grows
+wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
+and four posterior samples:
+
+```js
+await bm.bartMachine(X, y, { numTrees: 3, numSamples: 4, numChains: 1, seed: 10, printTreeIllustrations: true });
+const pictures = readdirSync(".").filter((name) => name.startsWith("BART_sample_")).sort();
+console.log(pictures.join(" "));
+renameSync(pictures[0], "images/tree_illustrations.png");
+for (const name of pictures.slice(1)) unlinkSync(name);
+```
+
+```
+BART_sample_00001.png BART_sample_00002.png BART_sample_00003.png BART_sample_00004.png
+```
+
+![The trees of the first posterior sample](images/tree_illustrations.png)
+
+A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
+a leaf (blue). A nominal predictor is split through the indicators of its levels, so `wheel_drive_fwd <= 0` sends the cars without front-wheel drive
+to the left. For regression, the value of a leaf is on the scale of the response (here the logarithm of the price), as if its tree were the whole
+model, rounded to three significant digits. The prediction of the sample is the sum of the three values that a record reaches less twice (m - 1 times)
+the middle of the range of y, around which every tree is centered. For classification the values are those of the trees on the probit scale. For a
+model that handles missing values, the picture does not show the side to which a split sends them; `extractRawNodeData` returns it, with everything
+else about the nodes.
+
+The option works for regression, for two classes, for ordinal responses and for the extensions of the model (a linear part, random intercepts,
+censoring, heteroskedastic noise), whose picture has the trees of f only, and for the model that the cross-validated fit finally builds. Models of
+more than two classes and those built on the fits (causal effects, survival, recurrent events, hurdles) refuse it. So does the package in a browser,
+which has no files to write to.
+
 # Missing data and variable selection
 
 This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
@@ -929,7 +964,7 @@ const automobileAll = readCsv(`${DATA}/automobile.csv`);
 y = automobileAll.log_price;
 X = without(automobileAll, "log_price");
 bartMachine = await bm.bartMachine(X, y, { useMissingData: true, missingIndicators: true, seed: 1, numThreads: 4 });
-summary(bartMachine, 1934);
+summary(bartMachine, 1996);
 ```
 
 ```
@@ -962,7 +997,7 @@ replaced by the mean of its column.) The nine new predictors are a level of `eng
 const completeFeatures = (await bm.bartMachine(without(complete(automobileAll), "log_price"), complete(automobileAll).log_price,
   { numSamples: 10, numBurnIn: 10, seed: 1 })).features;
 const newFeatures = bartMachine.features.filter((f) => !completeFeatures.includes(f));
-check(1966, { names: newFeatures });
+check(2028, { names: newFeatures });
 console.log(newFeatures);
 ```
 
@@ -987,12 +1022,12 @@ indicators, and suppose that `curb_weight` and `symboling` of the 20th automobil
 bartMachine = await bm.bartMachine(X, y, { useMissingData: true, seed: 1, numChains: 4 });
 const xStar = rows(X, [19]);
 let ciStar = await bartMachine.calcCredibleIntervals(xStar);
-check(1999, { ci: ciStar.row(0) });
+check(2061, { ci: ciStar.row(0) });
 console.log(round(ciStar.row(0), 2));
 xStar.curb_weight = [null];
 xStar.symboling = [null];
 ciStar = await bartMachine.calcCredibleIntervals(xStar);
-check(2007, { ci: ciStar.row(0) });
+check(2069, { ci: ciStar.row(0) });
 console.log(round(ciStar.row(0), 2));
 ```
 
@@ -1016,9 +1051,9 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 ```js
 const vs = await bm.varSelectionByPermute(X, y, { model: { useMissingData: true, seed: 1, numChains: 1 } });
 const byShare = (names) => [...names].sort((a, b) => vs.inclusionProportions[b] - vs.inclusionProportions[a]);
-check(2037, { names: byShare(vs.local) });
-check(2047, { names: byShare(vs.globalMax) });
-check(2053, { names: byShare(vs.globalSe) });
+check(2099, { names: byShare(vs.local) });
+check(2109, { names: byShare(vs.globalMax) });
+check(2115, { names: byShare(vs.globalSe) });
 console.log(byShare(vs.local));
 console.log(byShare(vs.globalMax));
 console.log(byShare(vs.globalSe));
@@ -1085,8 +1120,8 @@ let yTest2 = testData.y, XTest2 = without(testData, "y");
 bartMachine = await bm.bartMachine(X, y, { sparse: false, seed: 1, numChains: 4 });
 const bartMachineInformed = await bm.bartMachine(X, y, { covPriorVec: prior, sparse: false, seed: 1, numChains: 4 });
 const rmseDefault = rmse(await bartMachine.predict(XTest2), yTest2), rmseInformed = rmse(await bartMachineInformed.predict(XTest2), yTest2);
-check(2193, { rmse: rmseDefault });
-check(2202, { rmse: rmseInformed });
+check(2255, { rmse: rmseDefault });
+check(2264, { rmse: rmseInformed });
 console.log(rmseDefault, rmseInformed);
 ```
 
@@ -1102,7 +1137,7 @@ prior means:
 ```js
 const bartMachineSparse = await bm.bartMachine(X, y, { sparse: true, seed: 1, numChains: 4 });
 const rmseSparse = rmse(await bartMachineSparse.predict(XTest2), yTest2);
-check(2220, { rmse: rmseSparse });
+check(2282, { rmse: rmseSparse });
 console.log(rmseSparse);
 ```
 
@@ -1166,8 +1201,8 @@ testData = readCsv(`${DATA}/friedman_interactions_test.csv`);
 yTest2 = testData.y; XTest2 = without(testData, "y");
 const bartMachineConstrained = await bm.bartMachine(X, y, { interactionConstraints: [["X1", "X2"], ["X3"], ["X4"], ["X5"]], seed: 1, numChains: 4 });
 const rmseFree = rmse(await bartMachine.predict(XTest2), yTest2), rmseConstrained = rmse(await bartMachineConstrained.predict(XTest2), yTest2);
-check(2342, { rmse: rmseFree });
-check(2353, { rmse: rmseConstrained });
+check(2404, { rmse: rmseFree });
+check(2415, { rmse: rmseConstrained });
 console.log(rmseFree, rmseConstrained);
 ```
 
@@ -1189,8 +1224,8 @@ const bartMachineDefault = await bm.bartMachine(without(heavy, "y"), heavy.y, { 
 const bartMachineGrid = await bm.bartMachine(without(heavy, "y"), heavy.y, { numCuts: 100, seed: 2, numChains: 4 });
 const rmseNoGrid = rmse(await bartMachineDefault.predict(without(heavyTest, "y")), heavyTest.y);
 const rmseGrid = rmse(await bartMachineGrid.predict(without(heavyTest, "y")), heavyTest.y);
-check(2379, { rmse: rmseNoGrid });
-check(2395, { rmse: rmseGrid });
+check(2441, { rmse: rmseNoGrid });
+check(2457, { rmse: rmseGrid });
 console.log(rmseNoGrid, rmseGrid);
 ```
 
@@ -1221,7 +1256,7 @@ const arrTrain = readCsv(`${DATA}/friedman_interactions_train.csv`), arrTest = r
 const bartMachineArr = await bm.bartMachineArr(without(arrTrain, "y"), arrTrain.y, 10, { seed: 1, numChains: 4 }); // R's bartMachineArr(bart_machine, R = 10)
 const yHatArr = await bm.predictBartMachineArr(bartMachineArr, without(arrTest, "y"));
 const rmseArr = Math.sqrt(mean(Array.from(yHatArr, (v, i) => (v - arrTest.y[i]) ** 2)));
-check(2747, { rmse: rmseArr });
+check(2809, { rmse: rmseArr });
 console.log(rmseArr);
 ```
 
@@ -1250,8 +1285,8 @@ const first4 = await loaded.predict(rows(X, range(0, 4)));
 const size = statSync(path).size / 1e6;
 const original4 = await bartMachine.predict(rows(X, range(0, 4)));
 const sameBits = first4.every((v, i) => v === original4[i]);
-check(2785, { y_hat: first4 });
-check(2862, { size, same: Number(sameBits) });
+check(2847, { y_hat: first4 });
+check(2924, { size, same: Number(sameBits) });
 console.log(round(first4, 6), size, sameBits);
 ```
 
@@ -1273,7 +1308,7 @@ const bm4 = await bm.bartMachine(X, y, { numChains: 4, seed: 1, numThreads: 4 })
 const bm1 = await bm.bartMachine(X, y, { numChains: 4, seed: 1, numThreads: 1 });
 const p4 = await bm4.predict(X), p1 = await bm1.predict(X);
 const same = p4.every((v, i) => v === p1[i]);
-check(2946, { same });
+check(3008, { same });
 console.log(same);
 ```
 
@@ -1338,7 +1373,7 @@ async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200]
 ```js
 const classification = await cvModelClassification(X, y, { positiveClass: "No" });
 bartMachineCv = classification.model;
-check(2998, { k: classification.best.k, num_trees: classification.best.numTrees });
+check(3060, { k: classification.best.k, num_trees: classification.best.numTrees });
 console.log(classification.best);
 ```
 
@@ -1367,7 +1402,7 @@ function confusionMatrix(n, classes = ["No", "Yes"]) {
 ```
 
 ```js
-summary(bartMachineCv, 3009); // R's print(bart_machine_cv): its confusion matrix in the training data
+summary(bartMachineCv, 3071); // R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
 ```
@@ -1375,7 +1410,7 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.6 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
@@ -1392,7 +1427,7 @@ use errors        0.154         0.165        0.157
 The out-of-fold Brier score of each grid point, from the lowest:
 
 ```js
-check(3036, { table: classification.cvStats.flatMap((s) => [s.k, s.numTrees, s.oosError]) });
+check(3098, { table: classification.cvStats.flatMap((s) => [s.k, s.numTrees, s.oosError]) });
 console.log(classification.cvStats.map((s) => ({ k: s.k, numTrees: s.numTrees, oosError: round(s.oosError, 4) })));
 ```
 
@@ -1413,7 +1448,7 @@ threshold does not change the model, only its labels. The threshold (R's `prob_r
 
 ```js
 const bartMachine07 = await bm.bartMachine(X, y, { positiveClass: "No", seed: 1, numThreads: 4 });
-summary(bartMachine07, 3076, 0.7);
+summary(bartMachine07, 3138, 0.7);
 ```
 
 ```
@@ -1421,7 +1456,7 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
@@ -1443,10 +1478,10 @@ cv = await bm.kFoldCv(X, y, {}, { kFolds: 10, seed: 1, numChains: 4, positiveCla
 const pNo = Array.from(cv.predictions.column(0));
 const oosErrors = bm.classificationErrors(y.map((v) => v === "No"), pNo); // the counts, Brier score and log loss, by the engine as R's
 const oosTable = confusionMatrix(oosErrors.counts);
-check(3106, { table: oosTable.table.flat() });
+check(3168, { table: oosTable.table.flat() });
 console.log(oosTable.text);
 const { brier_score: brierScore, log_loss: logLoss } = oosErrors;
-check(3116, { brier_score: brierScore, log_loss: logLoss });
+check(3178, { brier_score: brierScore, log_loss: logLoss });
 console.log({ brierScore: round(brierScore, 7), logLoss: round(logLoss, 7) });
 ```
 
@@ -1463,8 +1498,8 @@ Probabilities of "No" and class labels:
 ```js
 const first2 = rows(X, [0, 1]);
 const prob = await bartMachineCv.predict(first2), labels = await bartMachineCv.predictClass(first2);
-check(3137, { prob });
-check(3143, { labels });
+check(3199, { prob });
+check(3205, { labels });
 console.log(round(prob, 3), labels);
 ```
 
@@ -1477,7 +1512,7 @@ of samples, again counting the model itself, with a *lower or equal* error. For 
 
 ```js
 const ageTest = await bm.covImportanceTest(X, y, { covariates: "age", positiveClass: "No", ...classification.best, seed: 1, numChains: 4 });
-check(3166, { pval: ageTest.pValue });
+check(3228, { pval: ageTest.pValue });
 console.log(round(ageTest.pValue, 3));
 await ageTest.figure().save("images/permutation_test_age.png", { width: 600, height: 450 });
 ```
@@ -1503,7 +1538,7 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 
 ```js
 const ciPima = await bartMachineCv.calcCredibleIntervals(first2);
-check(3214, { ci: [...ciPima.row(0), ...ciPima.row(1)] });
+check(3276, { ci: [...ciPima.row(0), ...ciPima.row(1)] });
 console.log(ciPima.toArrays().map((r) => round(r, 3)));
 ```
 
@@ -1529,8 +1564,9 @@ are drawn with the trees. The package fits it by `bm.bartMachineOrdinal`; for th
 bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
 and responses with many zeros. In JavaScript they are `bm.bartMachineCausal`, `bm.bartMachineSurvival`, `bm.bartMachineCompetingRisks`,
 `bm.bartMachineRecurrent` and `bm.bartMachineHurdle`. They take the options of `bm.bartMachine` that set the prior and the chains (`numTrees`,
-`numSamples`, `seed`, ...), with the same defaults; as above, `numChains: 4` stands for R's 4 cores. Their results are objects under R's names, with a
-`Float64Array` for a vector and a `Matrix` for a matrix. Their files are version 3 of the model file, which R reads too.
+`numSamples`, `seed`, ...), with the same defaults (but the sparse prior, which is off for causal effects); as above, `numChains: 4` stands for R's 4
+cores. Their results are objects under R's names, with a `Float64Array` for a vector and a `Matrix` for a matrix. Their files are version 3 of the
+model file, which R reads too.
 
 ## Causal effects
 
@@ -1554,7 +1590,7 @@ console.log(`n = ${causalSummary.num_units[0]} (${causalSummary.num_treated[0]} 
 console.log(`overlap rule "sd" flags ${causalSummary.num_flagged[0]} units`);
 const estimateRows = (e) => e.estimand.map((_, i) => [e.estimate[i], e.sd[i], e.lower[i], e.upper[i], e.n[i]]);
 let causalEstimates = estimateRows(causal.estimates());
-check(3439, { estimates: causalEstimates.flat(), treated: causalSummary.num_treated, flagged: causalSummary.num_flagged });
+check(3501, { estimates: causalEstimates.flat(), treated: causalSummary.num_treated, flagged: causalSummary.num_flagged });
 console.table(Object.fromEntries(["ATE", "ATT", "ATC"].map((name, i) => [name,
   { estimate: round(causalEstimates[i][0], 3), sd: round(causalEstimates[i][1], 4), lower: round(causalEstimates[i][2], 3),
     upper: round(causalEstimates[i][3], 3), n: causalEstimates[i][4] }])));
@@ -1562,13 +1598,13 @@ console.table(Object.fromEntries(["ATE", "ATT", "ATC"].map((name, i) => [name,
 
 ```
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 14 units
 ┌─────────┬──────────┬────────┬───────┬───────┬─────┐
 │ (index) │ estimate │ sd     │ lower │ upper │ n   │
 ├─────────┼──────────┼────────┼───────┼───────┼─────┤
-│ ATE     │ 1.285    │ 0.1055 │ 1.086 │ 1.484 │ 500 │
-│ ATT     │ 1.303    │ 0.1133 │ 1.08  │ 1.522 │ 263 │
-│ ATC     │ 1.265    │ 0.1114 │ 1.05  │ 1.477 │ 237 │
+│ ATE     │ 1.278    │ 0.099  │ 1.091 │ 1.48  │ 500 │
+│ ATT     │ 1.299    │ 0.1066 │ 1.08  │ 1.517 │ 263 │
+│ ATC     │ 1.253    │ 0.107  │ 1.048 │ 1.464 │ 237 │
 └─────────┴──────────┴────────┴───────┴───────┴─────┘
 ```
 
@@ -1576,19 +1612,19 @@ The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy(
 `causal.estimates()` is an object of columns, here as a table with broom's names:
 
 ```js
-check(3472, { tidy: causalEstimates.flat() });
+check(3534, { tidy: causalEstimates.flat() });
 console.table(["ATE", "ATT", "ATC"].map((term, i) => ({ term, estimate: causalEstimates[i][0], "std.error": causalEstimates[i][1],
   "conf.low": causalEstimates[i][2], "conf.high": causalEstimates[i][3], n: causalEstimates[i][4] })));
 ```
 
 ```
-┌─────────┬───────┬───────────────────┬─────────────────────┬────────────────────┬────────────────────┬─────┐
-│ (index) │ term  │ estimate          │ std.error           │ conf.low           │ conf.high          │ n   │
-├─────────┼───────┼───────────────────┼─────────────────────┼────────────────────┼────────────────────┼─────┤
-│ 0       │ 'ATE' │ 1.2849449249383   │ 0.10551548371345641 │ 1.0856282704925766 │ 1.4840924287492412 │ 500 │
-│ 1       │ 'ATT' │ 1.302570590996548 │ 0.11334350055916538 │ 1.079900546745909  │ 1.5218226522716443 │ 263 │
-│ 2       │ 'ATC' │ 1.26538564150657  │ 0.11142805712757792 │ 1.050447610781267  │ 1.4771950704512424 │ 237 │
-└─────────┴───────┴───────────────────┴─────────────────────┴────────────────────┴────────────────────┴─────┘
+┌─────────┬───────┬────────────────────┬─────────────────────┬────────────────────┬────────────────────┬─────┐
+│ (index) │ term  │ estimate           │ std.error           │ conf.low           │ conf.high          │ n   │
+├─────────┼───────┼────────────────────┼─────────────────────┼────────────────────┼────────────────────┼─────┤
+│ 0       │ 'ATE' │ 1.2775709283606138 │ 0.0989791887647064  │ 1.0906259809349597 │ 1.479518223833486  │ 500 │
+│ 1       │ 'ATT' │ 1.2994313223989737 │ 0.10657319780381336 │ 1.0803693622164998 │ 1.5169097815012393 │ 263 │
+│ 2       │ 'ATC' │ 1.2533123476345038 │ 0.1070153835340341  │ 1.048388484990331  │ 1.4642897246864042 │ 237 │
+└─────────┴───────┴────────────────────┴─────────────────────┴────────────────────┴────────────────────┴─────┘
 ```
 
 `causal.predict` gives the individual effects at new rows, and `causal.fitResults()` those at the training rows (`cate_mean`, `cate_lower`, ...).
@@ -1596,6 +1632,27 @@ console.table(["ATE", "ATT", "ATC"].map((term, i) => ({ term, estimate: causalEs
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`overlapRule: "sd"` or `"chisq"`), and are left out of
 the averages with `excludeFlagged: true`.
+
+The sparse prior (see *Informed prior information on covariates*), the default of the other models, is off here (`sparse: false`), in the model of the
+response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect is small the prior
+can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its intervals cover at their
+stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when the effect is large, so
+set `sparse: true` if you expect one of the two. When treatment is more likely for units with a higher expected response, the default overestimates
+the effect more than the sparse prior does. Binary responses were not studied.
+
+| Average effect | Sparse prior | Bias | RMSE | Coverage | Found |
+|---|---|---|---|---|---|
+| 0 | off (default) | 0.025 (0.005) | 0.176 | 96.4% | 3.6% |
+| | on | 0.016 (0.003) | 0.112 | 99.2% | 0.8% |
+| 0.5 | off (default) | -0.010 (0.005) | 0.185 | 95.1% | 72.7% |
+| | on | -0.060 (0.006) | 0.211 | 92.4% | 51.6% |
+| 1.5 | off (default) | -0.019 (0.006) | 0.190 | 95.3% | 100.0% |
+| | on | -0.014 (0.005) | 0.177 | 95.9% | 99.8% |
+
+Bias (its standard error in parentheses) and RMSE are those of the average effect, the coverage is that of its 95% interval, and an effect is found if
+that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
+engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
+repository).
 
 ## Bayesian causal forests
 
@@ -1637,7 +1694,7 @@ const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) 
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { rmstHorizon: 365 });
 const firstTimes = Array.from(curves.times.slice(0, 6));
 const survivalRows = [0, 1].map((r) => range(0, 6).map((j) => curves.survival_mean.get(j, r)));
-check(3563, { times: firstTimes, survival: survivalRows.flat() });
+check(3651, { times: firstTimes, survival: survivalRows.flat() });
 console.log(firstTimes.join(" "));
 for (const row of survivalRows) console.log(round(row, 3).join(" "));
 ```
@@ -1653,7 +1710,7 @@ grid:
 
 ```js
 const medianRows = [0, 1].map((i) => [curves.median_estimate[i], curves.median_lower[i], curves.median_upper[i]]);
-check(3578, { median: medianRows.flat() });
+check(3666, { median: medianRows.flat() });
 console.log(medianRows);
 ```
 
@@ -1665,7 +1722,7 @@ The restricted mean survival time up to 365 days, the expected days alive in the
 
 ```js
 const rmstRows = [0, 1].map((i) => [curves.rmst_mean[i], curves.rmst_sd[i], curves.rmst_lower[i], curves.rmst_upper[i]]);
-check(3586, { rmst: rmstRows.flat() });
+check(3674, { rmst: rmstRows.flat() });
 console.log(rmstRows.map((r) => round(r, 1)));
 ```
 
@@ -1679,7 +1736,7 @@ and over the whole grid (the last value, R's row `"average"`), by `surv.bartMach
 ```js
 const hr = await surv.bartMachineHazardRatio({ ...lungX, sex: lungX.sex.map(() => 2) }, { ...lungX, sex: lungX.sex.map(() => 1) });
 const average = ["mean", "median", "lower", "upper"].map((name) => hr[name].at(-1));
-check(3605, { average });
+check(3693, { average });
 console.log(average);
 ```
 
@@ -1716,7 +1773,7 @@ const risks = await bm.bartMachineCompetingRisks({ x1: risksData.x1, x2: risksDa
 const risksPred = await risks.predict({ x1: [0.9, 0.1], x2: [0.1, 0.9] });
 const at = [4, 9, 14];
 const incidence = [0, 1].map((c) => [0, 1].map((r) => at.map((j) => risksPred.incidence_mean.get(j, 2 * c + r))));
-check(3627, { times: at.map((j) => risksPred.times[j]), event_1: incidence[0].flat(), event_2: incidence[1].flat() });
+check(3715, { times: at.map((j) => risksPred.times[j]), event_1: incidence[0].flat(), event_2: incidence[1].flat() });
 incidence.forEach((table, c) => console.log(`event_${c + 1}`, at.map((j) => risksPred.times[j]), table.map((row) => round(row, 3))));
 ```
 
@@ -1744,7 +1801,7 @@ const recurrent = await bm.bartMachineRecurrent({ x: subjects.x }, eventTimes, s
 const expected = await recurrent.predict({ x: subjects.x }, eventTimes, subjects.end_time);
 const recurrentRows = [0, 1, 2].map((i) => [subjects.x[i], subjects.end_time[i], eventTimes[i].length, expected.expected_mean[i], expected.expected_sd[i],
   expected.expected_lower[i], expected.expected_upper[i]]);
-check(3664, { table: recurrentRows.flat() });
+check(3752, { table: recurrentRows.flat() });
 console.log(recurrentRows.map((r) => round(r, 3)));
 ```
 
@@ -1786,7 +1843,7 @@ const hurdleData = readCsv(`${DATA}/hurdle.csv`);
 const hurdle = await bm.bartMachineHurdle({ x1: hurdleData.x1, x2: hurdleData.x2 }, hurdleData.y, { seed: 1, numChains: 4 });
 const h = await hurdle.predict({ x1: [0.1, 0.9], x2: [0.5, 0.5] });
 const hurdleRows = [0, 1].map((i) => ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"].map((k) => h[k][i]));
-check(3698, { summary: hurdleRows.flat() });
+check(3786, { summary: hurdleRows.flat() });
 console.table(hurdleRows.map((r) => Object.fromEntries(["y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"].map((k, j) => [k, round(r[j], 3)]))));
 console.log(`y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, which have a zero with probability ${h.prob_zero[0].toFixed(3)} and ${h.prob_zero[1].toFixed(3)}.`);
 ```
@@ -1821,38 +1878,38 @@ const optionsData = readCsv(`${DATA}/wrapper_options.csv`);
 causal = await bm.bartMachineCausal({ x1: optionsData.x1, x2: optionsData.x2 }, optionsData.z, optionsData.y,
   { seed: 1, numChains: 4, useMissingData: true, interactionConstraints: [["x1", "x2", "propensity_score"], ["treatment"]] });
 causalEstimates = estimateRows(causal.estimates());
-check(3741, { estimates: causalEstimates.flat() });
+check(3829, { estimates: causalEstimates.flat() });
 console.log(causalEstimates);
 const cateMean = Array.from(causal.fitResults().cate_mean);
-check(3759, { range: [Math.min(...cateMean), Math.max(...cateMean)] });
+check(3847, { range: [Math.min(...cateMean), Math.max(...cateMean)] });
 console.log(Math.min(...cateMean), Math.max(...cateMean));
 ```
 
 ```
 [
   [
-    1.4761544966165665,
-    0.1073488115751523,
-    1.2698041463754606,
-    1.6796120957746337,
+    1.4545380748367538,
+    0.10769211761733567,
+    1.247077075095752,
+    1.6787268298137532,
     500
   ],
   [
-    1.476154496616567,
-    0.10734881157515257,
-    1.2698041463754683,
-    1.6796120957746474,
+    1.4545380748367538,
+    0.10769211761733545,
+    1.2470770750957476,
+    1.6787268298137465,
     247
   ],
   [
-    1.476154496616567,
-    0.10734881157515255,
-    1.2698041463754688,
-    1.6796120957746479,
+    1.4545380748367538,
+    0.1076921176173355,
+    1.2470770750957467,
+    1.6787268298137468,
     253
   ]
 ]
-1.476154496616566 1.4761544966165678
+1.4545380748367531 1.4545380748367545
 ```
 
 The individual effects are all the same.
@@ -1878,7 +1935,7 @@ const columnNames = Object.keys(friedmanX);
 writeFileSync(csvPath, [columnNames.join(","), ...range(0, 4).map((i) => columnNames.map((n) => Number(friedmanX[n][i].toPrecision(15))).join(","))].join("\n") + "\n");
 const demo = await bm.bartMachineLoad(path); // the file of bart_machine_save, from R or any other language
 const yNew = await demo.predict(readCsv(csvPath));
-check(4437, { y_hat: yNew });
+check(4525, { y_hat: yNew });
 console.log(round(yNew, 6));
 ```
 

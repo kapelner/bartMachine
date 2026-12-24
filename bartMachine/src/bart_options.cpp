@@ -38,6 +38,7 @@ void check(const Options& o) {
   require(o.num_warm_start >= 0 && o.num_warm_start <= o.num_burn_in, "num_warm_start must be between 0 and num_burn_in");
   require(o.num_cuts >= 0 && o.num_cuts <= 1000000, "num_cuts must be between 1 and 1000000");
   require(o.sample_k >= -1 && o.sample_k <= 1, "sample_k must be 1 (TRUE), 0 (FALSE) or -1 (for binary classification only)");
+  require(o.sparse >= -1 && o.sparse <= 1, "sparse must be 1 (TRUE), 0 (FALSE) or -1 (the default of the model)");
 }
 
 std::vector<double> default_weights(const ModelMatrix& matrix) {
@@ -96,7 +97,7 @@ ModelSpec model_spec(const Options& o, const ModelMatrix& matrix, bool classific
   s.prob_prune = o.step_weights[1] / total;
   s.change_any_node = o.change_any_node;
   s.sample_k = o.sample_k < 0 ? classification : o.sample_k != 0;
-  s.sparse = o.sparse;
+  s.sparse = o.sparse != 0;  // -1, not chosen: on
   s.keep_leaf_y_avg = o.keep_leaf_y_avg;
   s.num_warm_start = o.num_warm_start;
   s.dispersed_starts = o.dispersed_starts;

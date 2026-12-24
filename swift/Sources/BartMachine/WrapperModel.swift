@@ -540,7 +540,7 @@ extension Bart {
     ///   - covariates: the covariates
     ///   - treatment: 0 or 1 per row
     ///   - y: the response
-    ///   - options: the settings of the fits; classification is not one of them
+    ///   - options: the settings of the fits; classification is not one of them, and ``BartOptions/sparse`` is `false` here unless it is given
     ///   - wrapperOptions: the settings of the model
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineCausal(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BartOptions(),

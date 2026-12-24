@@ -98,9 +98,6 @@ What is left for Julia is in `foreign_language_releases/julia.md`, "To do for th
 Nothing: every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0).
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-- [ ] **The section "Drawing the Trees" in the languages' vignettes**: it is written (`changes/tree-illustrations-vignette.src.md`; its first lines say where it goes). Put it into
-      `bindings/vignette/vignette.src.md` and Julia's vignette, and renew `r_outputs.txt`, whose blocks are numbered by the lines of R's vignette, which has the section already.
-
 ### The MCP server without R or a clone of the repository
 
 The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python and JavaScript (`mcp/python`, `mcp/javascript`), so MCP clients

@@ -2001,6 +2001,7 @@ struct Tuned {
     options.alpha = alpha;
     options.num_trees = num_trees;
     options.num_cuts = num_cuts;
+    options.sparse = options.sparse != 0;  // resolved: -1, the default of the model, is on for all models that are tuned
   }
 };
 
