@@ -4896,16 +4896,24 @@ Section~\ref{subsec:multiclass} prove insufficient, and, as a research
 project, soft splits \citep{Linero2018soft}, which suit smooth functions
 better.
 
-\textbf{GPUs of all major vendors (2.5.0).} Prediction passes every record
-down every tree of every posterior draw, which suits a graphics processing
-unit (GPU). The package has no GPU support at present. We plan to add it
-with the aim of supporting NVIDIA, AMD, Intel and Apple devices. The GPU code
-will be written once, in CUDA, the language of NVIDIA devices. The compiler
-\pkg{AdaptiveCpp} can translate the same code for AMD and Intel devices when
-the program runs \citep{Alpay2026}, so that one build of the package could
-serve all three. Apple devices will come last: they do not compute in
-double precision, so they need a version of the code in single precision,
-and the support for them in \pkg{AdaptiveCpp} is still experimental.
+\textbf{GPUs of all major vendors (2.3.0 and later).} Prediction passes every
+record down every tree of every posterior draw, which suits a graphics
+processing unit (GPU). Since version 2.3.0 posterior means, posterior draws and
+credible intervals can be computed on a GPU. On one that computes in double
+precision so can prediction intervals, the class probabilities and partial
+dependence of multiclass probit models, causal effects and projection weights.
+This is off by default: \code{set\_bart\_machine\_gpu("auto")} turns it on, and
+\code{bart\_machine\_gpu\_status()} says which device was used, or why it was
+the CPU. It needs a library that is not part of the package and that the user
+has to build; the folder \code{gpu} of the repository has the sources and
+instructions. Without the library or a suitable GPU, and for small data, the
+CPU does the work. The code is written once, in CUDA, the language of NVIDIA
+devices, and the compiler \pkg{AdaptiveCpp} translates it for the device that
+it finds when the program runs \citep{Alpay2026}. We have run it on an NVIDIA
+and an Intel device. On an Apple device, which computes in single precision
+only, we have run only a first version of the prediction code, and we have not
+yet run any of it on an AMD device. Tests on these two, and libraries that
+need not be built by the user, are planned.
 
 Building a model suits a GPU less. The Gibbs sampler updates one tree at a
 time, and each update needs the residuals left by the one before it
@@ -4913,9 +4921,10 @@ time, and each update needs the residuals left by the one before it
 the same time. Each is also small: a few passes over the data, which for
 most data sets take less time than starting a computation on a GPU. What
 runs in parallel is whole chains, for which a CPU with several cores is
-well suited. For very large data sets a sampler designed for a GPU reports
-large gains \citep{Petrillo2024}, and we will examine whether that is
-worthwhile.
+well suited. We measured what a tree update would cost if only its passes over the data ran
+on a GPU, and it was not worthwhile, so models are always built on the CPU. For
+very large data sets a sampler designed for a GPU reports large gains
+\citep{Petrillo2024}, and we will examine whether that is worthwhile.
 
 \textbf{The other languages (2.5.0).} Their packages offer the models of
 \proglang{R} except the additions to the sampler of

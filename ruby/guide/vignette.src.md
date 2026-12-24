@@ -1512,8 +1512,9 @@ mostly a few lines of Ruby, as this page shows. Every function of R's package ha
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
-project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple. The labels of a model of two classes will also be
-stored in the model file.
+project, soft splits. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the repository); it is off by
+default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0. The labels of a
+model of two classes will also be stored in the model file.
 
 # Sampling to Modify Tree Structure
 
