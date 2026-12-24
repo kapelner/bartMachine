@@ -8,7 +8,7 @@ bart_machine_save(object, file)
 }
 \arguments{
 \item{object}{A model: of class ``bartMachine'' (multiclass models included), ``bartMachineBCF'', ``bartMachineCausal'',
-``bartMachineSurvival'' (also competing risks and recurrent events) or ``bartMachineHurdle''.}
+``bartMachineSurvival'' (also competing risks and recurrent events), ``bartMachineHurdle'' or ``bartMachineCount''.}
 
 \item{file}{The file to write.}
 }
@@ -21,8 +21,9 @@ other languages of bartMachine: a model built in R can be used there and the oth
 For the same data, settings and seed every language writes the same bytes. It takes the models of \code{\link{bartMachine}}
 (regression, classification, ordinal and multiclass, also with additions to the sampler such as a linear part or heteroskedastic
 noise), of \code{\link{bart_machine_bcf}} and of the models built on the fits: \code{\link{bart_machine_causal}},
-\code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}}, \code{\link{bart_machine_recurrent}} and
-\code{\link{bart_machine_hurdle}}.
+\code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}}, \code{\link{bart_machine_recurrent}},
+\code{\link{bart_machine_hurdle}} and \code{\link{bart_machine_count}}. Count models and multiclass models of method \code{"logit"} can so far be
+read in R only; the other languages refuse their files.
 }
 \details{
 The file holds what prediction needs: the trees of the kept samples, the \eqn{\sigma^2} draws (regression), the columns of the

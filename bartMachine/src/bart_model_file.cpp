@@ -403,6 +403,20 @@ void check_stored_kind(const StoredModel& m) {
       needs("positive");
       needs_numbers("log_transform");
       break;
+    case ModelKind::count: {
+      needs("intensity");
+      needs_numbers("ln_base_rate");
+      needs_numbers("dispersion");
+      const StoredForest& f = m.forest("intensity");
+      const std::vector<double>&base = m.numbers.at("ln_base_rate"), &dispersion = m.numbers.at("dispersion");
+      model_file_require(!f.classification && f.y_min == -0.5 && f.y_max == 0.5 && base.size() == 1 && std::isfinite(base[0]) &&
+                             (dispersion.empty() || dispersion.size() == static_cast<std::size_t>(f.num_samples)),
+                         "the numbers of a count model do not fit its forest");
+      for (double v : dispersion) {
+        model_file_require(v > 0 && std::isfinite(v), "the dispersion of a count model must be positive");
+      }
+      break;
+    }
     case ModelKind::linear_part:
     case ModelKind::random_intercepts:
     case ModelKind::ordinal:
@@ -473,6 +487,7 @@ void check_stored_kind(const StoredModel& m) {
     }
     case ModelKind::multiclass_sequential:
     case ModelKind::multiclass_probit_independent:
+    case ModelKind::multiclass_logit:
     case ModelKind::multiclass_probit: {
       // the class labels in order, the class of every forest (forest_1, ... in this order), the class left to the end (sequential) or
       // the reference class (probit), and the covariances of the probit
@@ -482,7 +497,7 @@ void check_stored_kind(const StoredModel& m) {
       const auto num_classes = static_cast<double>(m.texts.at("class_labels").size());
       const std::vector<double>& forest_class = m.numbers.at("forest_class");
       const std::size_t d = m.forests.size();
-      const bool independent = m.kind == ModelKind::multiclass_probit_independent;
+      const bool independent = m.kind == ModelKind::multiclass_probit_independent || m.kind == ModelKind::multiclass_logit;
       model_file_require(static_cast<double>(d) == (independent ? num_classes : num_classes - 1) && forest_class.size() == d,
                          "the model file has the wrong number of forests for its classes");
       for (std::size_t k = 0; k < d; k++) {
@@ -558,6 +573,8 @@ bool known_kind(std::int64_t code) {
     case ModelKind::multiclass_sequential:
     case ModelKind::multiclass_probit_independent:
     case ModelKind::multiclass_probit:
+    case ModelKind::multiclass_logit:
+    case ModelKind::count:
     case ModelKind::linear_part:
     case ModelKind::log_response:
     case ModelKind::quantile:

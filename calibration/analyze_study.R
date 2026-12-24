@@ -694,7 +694,7 @@ multiclass <- d[d$component %in% c("sim-multiclass", "bench-multiclass", "bench-
 if (nrow(multiclass)) {
   emit("## Multiclass classification (reported only, never gated)")
   emit("")
-  emit("bartMachine's methods at their defaults: `sequential` (seq), `probit_independent` (mnpi) and `probit` (mnp), with",
+  emit("bartMachine's methods at their defaults: `sequential` (seq), `probit_independent` (mnpi), `probit` (mnp) and `logit`, with",
     " ranger's probability forest as a reference that is not BART. Simulations have known class probabilities (`mae_p_*`,",
     " `cov_ci_p_*` of the 95% credible intervals); real data are cross-validated. `order_mad_seq` / `ref_mad_mnp`: mean",
     " absolute change of the probabilities when the class order is reversed / the reference class is the first instead of",
@@ -702,7 +702,7 @@ if (nrow(multiclass)) {
   emit("")
   metrics_mc <- c("brier", "log_loss", "accuracy", "mae_p", "cov_ci_p", "width_ci_p", "ess_p", "secs", "cpu", "mem")
   for (what in metrics_mc) {
-    ms <- paste0(what, "_", c("seq", "mnpi", "mnp", "ranger"))
+    ms <- paste0(what, "_", c("seq", "mnpi", "mnp", "logit", "ranger"))
     if (!any(ms %in% multiclass$metric)) next
     emit("### ", what)
     emit("")
@@ -717,10 +717,10 @@ if (nrow(multiclass)) {
       " and the same trees, on the same replicates or folds (the first ones only). `cpu`: CPU seconds of the fit, all threads",
       " (mbart runs its chains one after another on one core, so compare these rather than `secs`); `mem`: peak MB of the fit in a",
       " fresh R process, first replicate or fold only. bartMachine's defaults (`sparse = TRUE`) are",
-      " not compared with mbart. BART::mbart2 (a multinomial logit) and mpbart fit other models and are not run.")
+      " not compared with mbart. BART::mbart2 (K separate one-against-the-rest logit models) is run only if asked for; mpbart is not run.")
     emit("")
     for (what in metrics_mc) {
-      ms <- paste0(what, "_", c("seq_matched", "mbart"))
+      ms <- paste0(what, "_", c("seq_matched", "mbart", "mbart2"))
       if (!any(ms %in% multiclass$metric)) next
       emit("#### ", what)
       emit("")

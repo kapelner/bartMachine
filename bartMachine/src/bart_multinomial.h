@@ -44,6 +44,11 @@ struct MultinomialResult {
 MultinomialResult build_multinomial(const MultinomialSpec& spec, std::shared_ptr<const Predictors> x, const std::vector<int>& y,
                                     int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
 
+namespace multinomial_detail {
+// Adds the trees of a chain to those of the chains before it; empties from
+void append_forest(ForestArrays& to, ForestArrays& from);
+}  // namespace multinomial_detail
+
 // The class probabilities of one row and draw given the utility means g (K of them), with Sigma = I. scratch is reused.
 void independent_probabilities(const double* g, int num_classes, double* p, std::vector<double>& scratch);
 // The same with a full covariance: g has the K - 1 utilities of the classes other than the reference (the last class); lz holds
@@ -58,9 +63,10 @@ std::vector<double> cholesky(const double* a, int d);
 // The class probabilities of n rows (x is n x p, column-major) under the kept samples of a model: forests are those of the
 // utilities; covariances as in MultinomialResult (null for Sigma = I). draws (n x num_samples x K) and mean (n x K) may be null.
 // column_class: where the probability of each class in the model's order (the utilities, then the reference) goes; null: in that order.
+// logit: the forests are the logarithms of the class weights of the multinomial logistic model (bart_log_linear.h; no covariances).
 void multinomial_probabilities(const std::vector<ForestView>& forests, const double* covariances, int num_classes,
                                const double* x, int n, int num_mc, int num_cores, double* draws, double* mean,
-                               const int* column_class = nullptr);
+                               const int* column_class = nullptr, bool logit = false);
 // The averages over the rows of the probabilities with the column set to each value (values x samples x classes), if a GPU can do it; else false, and out is not written
 bool multinomial_partial_dependence_on_gpu(const std::vector<ForestView>& forests, const double* covariances, int num_classes, const double* x, int n, int column,
                                            const std::vector<double>& values, int num_mc, int num_cores, double* out, const int* column_class);

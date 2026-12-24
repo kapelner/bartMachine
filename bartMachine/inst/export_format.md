@@ -275,10 +275,10 @@ A model of an unordered factor response with more than two levels (`?bartMachine
 
 | Field | Type | Content |
 |---|---|---|
-| `method` | character | `"sequential"`, `"probit_independent"` or `"probit"` |
+| `method` | character | `"sequential"`, `"probit_independent"`, `"probit"` or `"logit"` |
 | `class_labels` | character | the K class labels, in their order (as `response$y_levels`) |
 | `forest_class` | character | the label of the class of each forest, in the order of `forests` |
-| `last_class` | character or absent | sequential: the class left to the end; probit: the reference class (utility 0); absent for probit_independent |
+| `last_class` | character or absent | sequential: the class left to the end; probit: the reference class (utility 0); absent for probit_independent and logit |
 | `class_order` | character or absent | sequential: all K labels in the order of the binary models |
 | `reference_class` | character or absent | probit: the reference class |
 | `probit_num_mc` | integer | the number of normal vectors with which bartMachine simulates the probabilities of the probit |
@@ -303,8 +303,10 @@ every forest: P(forest_class[k]) = q_k prod_{j < k} (1 - q_j), and P(last_class)
   pairs) that are fixed for each posterior sample (drawn from a seed derived from the sample's number), so draws computed elsewhere
   agree with its own to within that simulation error.
 
-The posterior means are the means of these draws. `inst/export/reference_predictor.R` implements all three
-(`bart_export_multiclass_posterior`). The engine's binary model file holds multiclass models as kinds 20-22 (`model_file_format.md`).
+**Multinomial logistic** (`"logit"`, K forests): forest d is the log weight g_d of class `forest_class[d]`, the sum of its trees; P(class k) = exp(g_k) / sum_l exp(g_l).
+
+The posterior means are the means of these draws. `inst/export/reference_predictor.R` implements all four
+(`bart_export_multiclass_posterior`). The engine's binary model file holds multiclass models as kinds 20-23 (`model_file_format.md`).
 
 ## What the file does not hold
 

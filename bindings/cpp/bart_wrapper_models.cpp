@@ -579,6 +579,16 @@ WrapperModel WrapperModel::fit_hurdle(const Table& covariates, const double* y, 
   return WrapperModel(shared);
 }
 
+namespace {
+
+// The log-linear models (bart_log_linear.h), which only R fits and reads so far
+void refuse_log_linear(ModelKind kind) {
+  wrapper_require(kind != ModelKind::count && kind != ModelKind::multiclass_logit,
+                  "the file holds a " + kind_name(static_cast<int>(kind)) + " model, which only the R package reads so far");
+}
+
+}  // namespace
+
 std::vector<unsigned char> WrapperModel::serialize() const { return serialize_model(data_->stored); }
 
 WrapperModel WrapperModel::deserialize(const unsigned char* bytes, std::size_t size) {
@@ -591,6 +601,7 @@ WrapperModel WrapperModel::deserialize(const unsigned char* bytes, std::size_t s
   wrapper_require(d.kind() < KIND_LINEAR_PART, "the file holds a " + kind_name(d.kind()) + " model: load it as an " +
                                                    (d.kind() == KIND_BCF ? "BcfModel" : "ExtendedModel"));
   wrapper_require(!is_multiclass_kind(d.stored.kind), "the file holds a " + kind_name(d.kind()) + " model: load it as a Multiclass model");
+  refuse_log_linear(d.stored.kind);
   for (const StoredColumn& c : d.stored.columns) {
     d.columns.push_back({c.name, c.is_factor, c.levels});
   }
@@ -876,6 +887,8 @@ std::string kind_name(int kind) {
     case KIND_MULTICLASS_SEQUENTIAL: return "multiclass_sequential";
     case KIND_MULTICLASS_PROBIT_INDEPENDENT: return "multiclass_probit_independent";
     case KIND_MULTICLASS_PROBIT: return "multiclass_probit";
+    case static_cast<int>(ModelKind::multiclass_logit): return "multiclass_logit";
+    case static_cast<int>(ModelKind::count): return "count";
     case KIND_LINEAR_PART: return "linear_part";
     case KIND_RANDOM_INTERCEPTS: return "random_intercepts";
     case KIND_ORDINAL: return "ordinal";
@@ -1120,6 +1133,7 @@ Multiclass Multiclass::deserialize(const unsigned char* bytes, std::size_t size)
   wrapper_require(bytes != nullptr, "this is not a file of a bartMachine model");
   const StoredModel stored = deserialize_model(bytes, size);
   wrapper_require(is_multiclass_kind(stored.kind), "the file holds a " + kind_name(static_cast<int>(stored.kind)) + " model, not a multiclass one");
+  refuse_log_linear(stored.kind);
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
   d.model = multiclass_of_stored(stored, &d.info);

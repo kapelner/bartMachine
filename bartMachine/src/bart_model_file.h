@@ -32,9 +32,12 @@ enum class ModelKind : std::int64_t {
   competing_risks = 12, // forests "event_1", ..., "event_C"
   recurrent = 13,       // forest "intensity"
   hurdle = 14,          // forests "zero" and "positive"
+  count = 15,           // forest "intensity": log f(x) of a Poisson or negative binomial model with the mean exposure exp(ln_base_rate) f(x)
+                        // (bart_log_linear.h); numbers "ln_base_rate" and "dispersion" (kappa of every kept sample, empty: Poisson)
   multiclass_sequential = 20,          // forests "forest_1", ..., "forest_<K-1>": the binary models (bart_multiclass.h)
   multiclass_probit_independent = 21,  // forests "forest_1", ..., "forest_<K>": the utilities
   multiclass_probit = 22,              // forests "forest_1", ..., "forest_<K-1>": the utilities, and their covariance
+  multiclass_logit = 23,               // forests "forest_1", ..., "forest_<K>": the log class weights of the multinomial logistic model
   // the additions to the sampler (bart_augment.h). One forest "model" (the mean forest, as a regression or probit model) and the AugmentedFit
   // as numbers (store_augmented_fit in bart_augment.h); the code names the most specific addition, in this order: ordinal, heteroskedastic,
   // random intercepts, linear part (a model may combine them; all four store the same)
@@ -52,7 +55,7 @@ enum class ModelKind : std::int64_t {
                                        // or none of them. The range (y_min, y_max) of its forest is shifted (Settings::centered_quantile)
   nonparametric_errors = 38,           // a regression whose errors are a Dirichlet-process mixture of normals (bart_dpm.h, store_error_draws), with a
                                        // linear part (as 30) or without
-  // reserved: 23-29 multiclass, 39 additions to the sampler
+  // reserved: 24-29 multiclass, 39 additions to the sampler
 };
 // The kinds this version reads
 bool known_kind(std::int64_t code);

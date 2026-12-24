@@ -1,6 +1,8 @@
 #include "bart_core.h"
 #include "bart_wrappers.h"
 
+#include "bart_log_linear.h"
+
 #include "bart_augment.h"
 
 #include "bart_data.h"
@@ -1155,6 +1157,75 @@ HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positiv
   });
   if (!keep_draws) {
     out.draws = HurdleDraws();
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Count regression
+
+CountFit fit_count(const std::vector<DataColumn>& covariates, int n, const double* y, const CountOptions& o, int num_threads,
+                   const BetweenSlices& between_slices) {
+  const ModelMatrix m = covariate_matrix(covariates, n, o);
+  const int p = static_cast<int>(m.names.size()), D = static_cast<int>(covariates.size());
+  check_column_options(o, p, D, 0);
+  const ModelColumns columns = model_columns(o, m, p, D);
+  CountSpec spec;
+  spec.model = model_spec(multiclass_options(columns.options), m, true, num_threads);
+  spec.model.settings.interaction_groups = columns.groups;
+  spec.negative_binomial = o.negative_binomial;
+  spec.exposure = o.exposure;
+  spec.prior_sd = o.prior_sd;
+  spec.dispersion_a = o.dispersion_a;
+  spec.dispersion_b = o.dispersion_b;
+  CountResult r = build_count(spec, std::make_shared<const Predictors>(Predictors::without_values(m.x.data(), m.n, p, num_threads)),
+                              std::vector<double>(y, y + n), num_threads, between_slices);
+  CountFit out;
+  out.features = m.names;
+  out.model.spec = spec.model;
+  out.model.spec.settings.classification = false;  // the forest gives log f(x) itself, not a probability
+  out.model.p = p;
+  out.model.result = std::move(r.model);
+  // the model file holds a variance per sample of a forest that is not probit, and the draws of sigma^2 of R's lists: 1 stands for them
+  out.model.result.kept_sigsqs.assign(static_cast<std::size_t>(spec.model.num_samples), 1.0);
+  out.model.result.sigsqs.assign((static_cast<std::size_t>(spec.model.num_iterations()) + 1) * spec.model.num_chains, 1.0);
+  out.ln_base_rate = r.ln_base_rate;
+  out.prior_sd = r.prior_sd;
+  out.dispersion = std::move(r.dispersion);
+  out.dispersion_trace = std::move(r.dispersion_trace);
+  return out;
+}
+
+CountPrediction count_at(const ModelView& model, double ln_base_rate, const double* dispersion, const std::vector<std::string>& features,
+                         const std::vector<DataColumn>& covariates, int n, const double* exposure, double coverage, bool keep_draws, int num_threads) {
+  check_coverage(coverage);
+  const int G = model.forest.num_samples;
+  std::vector<double> ln_expected(n, ln_base_rate);
+  for (int i = 0; exposure != nullptr && i < n; i++) {
+    check_argument(exposure[i] > 0 && std::isfinite(exposure[i]), "the exposures must be positive and finite");
+    ln_expected[i] += portable_log(exposure[i]);
+  }
+  const ModelMatrix m = covariate_matrix(covariates, n, &features);
+  std::vector<double> draws = draws_of(model, m, num_threads);
+  CountPrediction out;
+  out.pi_lower.resize(n);
+  out.pi_upper.resize(n);
+  out.prob_zero.resize(n);
+  parallel_blocks(n, num_threads, [&]() {
+    return [&, means = std::vector<double>(G)](int i) mutable {
+      for (int g = 0; g < G; g++) {
+        means[g] = portable_exp(ln_expected[i] + draws[at(i, g, n)]);
+        draws[at(i, g, n)] = means[g];
+      }
+      const CountPredictive p = count_predictive(means.data(), dispersion, G, coverage);
+      out.pi_lower[i] = p.lower;
+      out.pi_upper[i] = p.upper;
+      out.prob_zero[i] = p.prob_zero;
+    };
+  });
+  out.mean = summarize_rows(draws, n, G, coverage, num_threads);
+  if (keep_draws) {
+    out.mean_draws = std::move(draws);
   }
   return out;
 }
