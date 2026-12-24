@@ -269,6 +269,94 @@ void ErrorMixture::remove_cluster(int c) {
   }
 }
 
+int ErrorMixture::free_slot() {
+  if (free_slots_.empty()) {
+    at_.push_back(0);
+    return static_cast<int>(at_.size()) - 1;
+  }
+  const int slot = free_slots_.back();
+  free_slots_.pop_back();
+  return slot;
+}
+
+double ErrorMixture::ln_weight(const Group& g, double e) {
+  const double kappa = prior_.kappa + g.size, m = g.sum / kappa;
+  const double spread = (prior_.nu * prior_.lambda + std::max(0.0, g.squares - g.sum * m)) * (kappa + 1) / kappa;
+  return predictive_constant(g.size) + portable_log(g.size / std::sqrt(spread)) - (prior_.nu + g.size + 1) / 2 * portable_log(1 + (e - m) * (e - m) / spread);
+}
+
+double ErrorMixture::ln_marginal(const Group& g) const {
+  const double kappa = prior_.kappa + g.size, a = prior_.nu / 2, b = prior_.nu * prior_.lambda / 2;
+  const double rate = b + std::max(0.0, g.squares - g.sum * g.sum / kappa) / 2;
+  return a * portable_log(b) - log_gamma(a) + log_gamma(a + 0.5 * g.size) - (a + 0.5 * g.size) * portable_log(rate) + 0.5 * portable_log(prior_.kappa / kappa);
+}
+
+// Two records are drawn. If they share a cluster, it is proposed to split it: each starts a part, to which the other records of the cluster are added one by one
+// in a random order, in proportion to the parts' sizes times their predictive densities. If they do not, it is proposed to merge their clusters; the reverse
+// proposal's probability is that of such a sequence that ends in the clusters as they are.
+void ErrorMixture::split_or_merge(Rng& rng, const std::vector<double>& errors) {
+  if (n_ < 2) {
+    return;
+  }
+  const int i = static_cast<int>(rng.uniform() * n_);
+  int j = static_cast<int>(rng.uniform() * (n_ - 1));
+  j += j >= i ? 1 : 0;
+  const int slot_i = label_[i], slot_j = label_[j];
+  const bool split = slot_i == slot_j;
+  members_.clear();
+  for (int r = 0; r < n_; r++) {
+    if (r != i && r != j && (label_[r] == slot_i || label_[r] == slot_j)) {
+      members_.push_back(r);
+    }
+  }
+  for (int k = static_cast<int>(members_.size()) - 1; k > 0; k--) {
+    std::swap(members_[k], members_[static_cast<int>(rng.uniform() * (k + 1))]);
+  }
+  second_.resize(members_.size());
+  Group first, second, all;
+  first.add(errors[i]), second.add(errors[j]), all.add(errors[i]), all.add(errors[j]);
+  double ln_proposal = 0;
+  for (std::size_t k = 0; k < members_.size(); k++) {
+    const double e = errors[members_[k]];
+    const double d = ln_weight(second, e) - ln_weight(first, e);  // the log odds of the second part
+    const bool to_second = split ? portable_log(1 / rng.uniform() - 1) < d : label_[members_[k]] == slot_j;
+    const double against = to_second ? -d : d;
+    ln_proposal -= against > 30 ? against + portable_exp(-against) : portable_log1p(portable_exp(against));
+    second_[k] = to_second ? 1 : 0;
+    (to_second ? second : first).add(e);
+    all.add(e);
+  }
+  // of the state with two clusters over that with one, and over the probability of proposing it
+  const double ln_ratio = portable_log(concentration_) + log_gamma(first.size) + log_gamma(second.size) - log_gamma(all.size) + ln_marginal(first) +
+                          ln_marginal(second) - ln_marginal(all) - ln_proposal;
+  if (!(portable_log(rng.uniform()) < (split ? ln_ratio : -ln_ratio))) {
+    return;
+  }
+  const auto becomes = [&](int c, const Group& g) {
+    size_[c] = g.size, sum_[c] = g.sum, squares_[c] = g.squares;
+    refresh(c);
+  };
+  if (split) {
+    const int slot = free_slot();
+    add_cluster(slot);
+    label_[j] = slot;
+    for (std::size_t k = 0; k < members_.size(); k++) {
+      if (second_[k] != 0) {
+        label_[members_[k]] = slot;
+      }
+    }
+    becomes(at_[slot_i], first);
+    becomes(at_[slot], second);
+  } else {
+    label_[j] = slot_i;
+    for (int r : members_) {
+      label_[r] = slot_i;
+    }
+    remove_cluster(at_[slot_j]);
+    becomes(at_[slot_i], all);
+  }
+}
+
 void ErrorMixture::start(Rng& rng) {
   at_.assign(1, 0);
   add_cluster(0);
@@ -294,6 +382,7 @@ void ErrorMixture::update(Rng& rng, const std::vector<double>& errors) {
     }
   };
   sums_afresh();
+  split_or_merge(rng, errors);
   const Kernels& kernel = kernels();
   const double new_spread = prior_.nu * prior_.lambda * (prior_.kappa + 1) / prior_.kappa;
   const double new_ln_factor = predictive_constant(0) + portable_log(concentration_ / std::sqrt(new_spread));
@@ -325,14 +414,7 @@ void ErrorMixture::update(Rng& rng, const std::vector<double>& errors) {
     const double total = exps_of_logs(work_, num + 1);
     const int to = draw_in_proportion(rng, work_, num + 1, total);
     if (to == num) {
-      int slot = static_cast<int>(at_.size());
-      if (free_slots_.empty()) {
-        at_.push_back(0);
-      } else {
-        slot = free_slots_.back();
-        free_slots_.pop_back();
-      }
-      add_cluster(slot);
+      add_cluster(free_slot());
     }
     label_[i] = slot_[to];
     size_[to]++;

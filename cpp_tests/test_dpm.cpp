@@ -276,6 +276,27 @@ TEST_CASE("the partitions of the Dirichlet process have their exact posterior pr
   }
 }
 
+TEST_CASE("two modes are found from one cluster") {
+  for (int seed = 1; seed <= 5; seed++) {
+    bart::Rng rng(seed);
+    std::vector<double> errors(1000);
+    for (double& e : errors) {
+      e = (rng.uniform() < 0.5 ? -0.1 : 0.1) + 0.033 * rng.gaussian();
+    }
+    bart::ErrorPrior prior;
+    prior.on = true;
+    prior.resolve(errors, 0.011);
+    bart::ErrorMixture mixture(prior, 1000);
+    mixture.start(rng);
+    int found = 0;
+    for (int t = 0; t < 300; t++) {
+      mixture.update(rng, errors);
+      found += t >= 100 && mixture.num_clusters() >= 2 ? 1 : 0;
+    }
+    CHECK(found == 200);
+  }
+}
+
 TEST_CASE("Student's t distribution function") {
   // t distributions with closed forms for 1 and 3 degrees of freedom, and R's pt() for others
   for (double t : {-30.0, -2.0, -0.3, 0.0, 1e-9, 0.7, 5.0}) {

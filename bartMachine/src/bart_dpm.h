@@ -59,8 +59,10 @@ struct ErrorDraws {
 void store_error_draws(const ErrorDraws& errors, std::map<std::string, std::vector<double>>& numbers);
 ErrorDraws error_draws_of(const std::map<std::string, std::vector<double>>& numbers, int num_samples);
 
-// The Gibbs steps of the errors given the trees: the cluster of every record in turn with the means and variances integrated out (Neal 2000, algorithm 3),
-// then the means and variances, then alpha (on a grid of 100 values). An update costs the number of records times the number of clusters
+// The steps of the errors given the trees: a Metropolis-Hastings step that splits a cluster or merges two (the sequentially allocated proposal of Dahl 2005),
+// the cluster of every record in turn (Neal 2000, algorithm 3), both with the means and variances integrated out, then the means and variances, then alpha (on a
+// grid of 100 values). Without the first, moving one record at a time hardly ever splits a cluster of many records: with two well-separated modes and 1000 records the
+// chains stayed at one cluster (calibration/dpm_errors). An update costs the number of records times the number of clusters
 class ErrorMixture {
  public:
   ErrorMixture(const ErrorPrior& resolved_prior, int n);
@@ -73,7 +75,16 @@ class ErrorMixture {
   void record(ErrorDraws& draws) const;
 
  private:
+  struct Group {  // records of a proposal
+    int size = 0;
+    double sum = 0, squares = 0;
+    void add(double e) { size++, sum += e, squares += e * e; }
+  };
   double predictive_constant(int size);
+  double ln_weight(const Group& g, double e);    // log of the size times the predictive density of e, but for a constant
+  double ln_marginal(const Group& g) const;      // of the group's errors, but for factors (2 pi)^(-size / 2)
+  void split_or_merge(Rng& rng, const std::vector<double>& errors);
+  int free_slot();
   void refresh(int c);
   void add_cluster(int slot);
   void remove_cluster(int c);
@@ -91,6 +102,8 @@ class ErrorMixture {
   std::vector<int> label_, at_, free_slots_;
   std::vector<double> predictive_constants_;                        // by size; NaN: not needed yet
   std::vector<double> work_;
+  std::vector<int> members_;                                        // of split_or_merge
+  std::vector<char> second_;
   double concentration_ = 1;
   std::vector<double> grid_, ln_grid_, ln_grid_prior_;              // of alpha: with the factors that do not depend on the number of clusters
 };
