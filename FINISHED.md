@@ -2830,6 +2830,11 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 - [x] **All of the R server's 21 tools in the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`), on the packages' own functions.
       `mcp/test_server.py` tests the same calls in the three servers, and `mcp/test_same_answers.py` compares the numbers between every pair, now
       also for models with a linear part or random intercepts and for loaded Bayesian causal forests, which R's server could not predict with before.
+- [x] **Ordinal models in the MCP servers in Python and JavaScript as in R's**, and in all three `partial_dependence` and `cross_validate` of them. Only RDS
+      files are left to R's server. `mcp/test_server.py` checks the answers and plots for the links probit and cloglog and for a model with a linear part and
+      random intercepts, and that 1 and 3 threads answer the same; `mcp/test_same_answers.py` compares every number between every pair of servers for the
+      three kinds of ordinal model, the ranked probability scores to 1e-6. `variable_selection` of an ordinal model, which fits models with
+      one chain per thread, is compared with 1 thread (all pairs) and with 3 (R and Python).
 - [x] **A hook that refreshes the graft index.** `scripts/refresh_graft_index.sh`, called by the `post-merge` and `post-rewrite` hooks (merges,
       pulls, rebases; not amends), runs `graft build` detached, as it takes 6 to 7 s with graft's cache and 70 s without. One build runs and at
       most one waits; it takes graft's own lock (`graft/.cache/.sync.lock`), so it never overlaps the refresh of graft's agent hooks either. It
