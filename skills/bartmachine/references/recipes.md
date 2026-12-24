@@ -132,8 +132,8 @@ fit_loaded <- bart_machine_load(model_file)     # predicts; has no training data
 stopifnot(identical(predict(fit_loaded, X[test, ]), yhat))
 class_file <- tempfile(fileext = ".bart")
 bart_machine_save(fit_class, class_file)
-fit_class_loaded <- bart_machine_load(class_file, y_levels = levels(y_class))   # a binary model's file has no class labels: give them
-stopifnot(identical(predict(fit_class_loaded, X[test, ], type = "prob"), p_high))
+fit_class_loaded <- bart_machine_load(class_file)   # with the class labels (y_levels = is for files without them, of bartMachine 2.2)
+stopifnot(identical(predict(fit_class_loaded, X[test, ], type = "prob"), p_high), identical(fit_class_loaded$y_levels, levels(y_class)))
 ```
 
 ## 11. Causal effects of a binary treatment (2.3.0)

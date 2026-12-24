@@ -272,14 +272,16 @@ final class WrapperTests: XCTestCase {
             let model = try ref.fit(threads: 1)
             let v1 = try Data(contentsOf: ref.directory.appendingPathComponent("model_v1.bart"))
             XCTAssertEqual(v1, try model.serialized(version: 1))
-            XCTAssertEqual(try Data(contentsOf: ref.directory.appendingPathComponent("model.bart")), try model.serialized(version: 2))
-            XCTAssertThrowsError(try model.serialized(version: 3))
+            // versions 1 and 2 have no names of the classes
+            let v2 = try Data(contentsOf: ref.directory.appendingPathComponent(model.isClassification ? "model_v2.bart" : "model.bart"))
+            XCTAssertEqual(v2, try model.serialized(version: 2))
+            XCTAssertThrowsError(try model.serialized(version: model.isClassification ? 4 : 3))
             guard case .bart(let loaded) = try Bart.bartMachineLoad(serialized: v1) else { return XCTFail("not a plain model") }
             XCTAssertEqual(loaded.kind, name == "regression" ? .regression : .classification)
             XCTAssertEqual(try loaded.predict(ref.data, threads: 1), try ref.column("predictions.csv", "mean"))
             XCTAssertEqual(try loaded.calcCredibleIntervals(ref.data, threads: 4).lower, try ref.column("predictions.csv", "credible_lower"))
             XCTAssertEqual(try loaded.bartMachineGetPosterior(ref.data, threads: 1).row(0), try ref.column("posterior_row1.csv", "draw"))
-            XCTAssertEqual(try Data(contentsOf: ref.directory.appendingPathComponent("model.bart")), try loaded.serialized())
+            XCTAssertEqual(v2, try loaded.serialized())
         }
     }
 }

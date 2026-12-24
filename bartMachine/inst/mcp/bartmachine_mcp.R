@@ -25,7 +25,6 @@ if (utils::packageVersion("bartMachine") < "2.3.0") {
 threads <- suppressWarnings(as.integer(Sys.getenv("BARTMACHINE_MCP_THREADS", "2")))
 invisible(utils::capture.output(set_bart_machine_num_cores(if (is.na(threads) || threads < 1) 2L else threads)))
 models <- new.env()
-saved_labels <- new.env()     # class labels of binary models saved in this session, by file, for load_model
 next_id <- 0L
 
 log_err <- function(...) cat(..., "\n", sep = "", file = stderr())
@@ -827,9 +826,8 @@ TOOLS <- list(
 
   save_model = list(
     description = paste("Save a model to a file, to load it later with load_model. The default format, bart, is the engine's model file, which",
-                        "bartMachine reads in R, Python, Julia and every other language, and which cannot run code. A binary classification",
-                        "model's file has no class labels: the answer gives them, to pass to load_model in another session. rds (R only) keeps",
-                        "everything, training data included."),
+                        "bartMachine reads in R, Python, Julia and every other language, and which cannot run code. It keeps the",
+                        "class labels of a classification. rds (R only) keeps everything, training data included."),
     inputSchema = schema(c("model_id", "path"), model_id_prop, list(
       path = list(type = "string"),
       format = list(type = "string", enum = list("bart", "rds"), description = "Default bart."))),
@@ -846,28 +844,28 @@ TOOLS <- list(
       quietly(bart_machine_save(object, a$path))
       if (kind_of(fit) == "classification" && is.null(fit$additions)) {
         out$class_labels <- I(fit$y_levels)
-        assign(normalizePath(a$path), fit$y_levels, envir = saved_labels)
       }
       out
     }),
 
   load_model = list(
     description = paste("Load a model saved by save_model, by bart_machine_save in R or by bart_save in any other language of bartMachine.",
-                        "A loaded model predicts and summarizes but has no training data. A binary classification model needs its",
-                        "class_labels (known automatically for files saved in this session). rds files (allow_rds) can run code: load only",
+                        "A loaded model predicts and summarizes but has no training data. The file has the class labels;",
+                        "class_labels is only for files of bartMachine 2.2, which have none. rds files (allow_rds) can run code: load only",
                         "files you trust."),
     inputSchema = schema("path", list(
       path = list(type = "string"),
-      class_labels = list(type = "array", items = list(type = "string"), description = "Binary classification: the two labels, the one whose probability the model predicts first."),
+      class_labels = list(type = "array", items = list(type = "string"), description = "Binary classification, for a file without labels: the two labels, the one whose probability the model predicts first. Labels that contradict the file are an error."),
       allow_rds = list(type = "boolean", description = "Also accept an R RDS file (default false)."))),
     run = function(a) {
       if (!file.exists(a$path)) stop("path: no file at ", a$path)
       magic <- readBin(a$path, "raw", 8)
       if (identical(magic, charToRaw("BARTMOD\n"))) {
-        key <- normalizePath(a$path)
         labels <- if (!is.null(a$class_labels)) as.character(unlist(a$class_labels))
-                  else if (exists(key, envir = saved_labels, inherits = FALSE)) get(key, envir = saved_labels) else c("1", "0")
         fit <- quietly(bart_machine_load(a$path, y_levels = labels))
+        if (isTRUE(fit$y_levels_unknown)) {
+          return(c(new_model(fit), list(note = "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others")))
+        }
       } else {
         if (!isTRUE(a$allow_rds)) stop("the file is not a bartMachine model file; if it is an RDS file you trust, call again with allow_rds true")
         fit <- readRDS(a$path)

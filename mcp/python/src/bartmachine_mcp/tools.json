@@ -1102,7 +1102,7 @@
 },
 {
  "name": "save_model",
- "description": "Save a model to a file, to load it later with load_model. The file is the engine's model file, which bartMachine reads in R, Python, JavaScript and every other language, and which cannot run code. A binary classification model's file has no class labels: the answer gives them, to pass to load_model in another session.",
+ "description": "Save a model to a file, to load it later with load_model. The file is the engine's model file, which bartMachine reads in R, Python, JavaScript and every other language, and which cannot run code. It keeps the class labels of a classification.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1129,7 +1129,7 @@
 },
 {
  "name": "load_model",
- "description": "Load a model saved by save_model of any bartMachine MCP server, by bart_machine_save in R or by any other language of bartMachine. A loaded model predicts and summarizes but has no training data. A binary classification model needs its class_labels (known automatically for files saved in this session).",
+ "description": "Load a model saved by save_model of any bartMachine MCP server, by bart_machine_save in R or by any other language of bartMachine. A loaded model predicts and summarizes but has no training data. The file has the class labels; class_labels is only for files of bartMachine 2.2, which have none.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1144,7 +1144,7 @@
     "items": {
      "type": "string"
     },
-    "description": "Binary classification: the two labels, the one whose probability the model predicts first."
+    "description": "Binary classification, for a file without labels: the two labels, the one whose probability the model predicts first. Labels that contradict the file are an error."
    }
   }
  }

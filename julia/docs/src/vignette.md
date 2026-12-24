@@ -1046,8 +1046,8 @@ The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 ## Saving models, and sharing them with other languages
 
 A model is written to a file, or turned into bytes, in the engine's own format, which the packages for every language read alike: R reads it with
-`bart_machine_import()`, and a model built here predicts the same in R, Python or Rust. The training data are not in the file, nor the names of the
-two classes of a classification model (give them with `set_classes!` after reading).
+`bart_machine_import()`, and a model built here predicts the same in R, Python or Rust. The file has the names of the
+two classes of a classification model, but not the training data.
 
 ```@example vignette
 bm = bart_machine(X, y; seed = 1, num_chains = 4, num_threads)

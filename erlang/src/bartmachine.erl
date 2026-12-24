@@ -244,11 +244,20 @@ fit_two(X, Y, Opts) ->
         verbose(Opts) andalso message(fit_messages(Problem, Y, Opts)),
         case bartmachine_nif:fit(Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)) of
             {ok, Ref} ->
+                give_classes(Ref, Classes),
                 Draw andalso illustrate(Ref, Opts),
                 {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
             Error -> Error
         end
     end).
+
+%% The engine writes the names of the classes into the file, that of the class coded 1 first. An error if the model has others, or these in the other order.
+give_classes(_, undefined) -> ok;
+give_classes(Ref, {Other, Target}) ->
+    case bartmachine_nif:set_labels(Ref, [text(Target), text(Other)]) of
+        ok -> ok;
+        Error -> throw_error(Error)
+    end.
 
 %% print_tree_illustrations => true: the trees of a model that was just built, to files in Erlang's working directory
 illustrate(Ref, Opts) ->
@@ -285,7 +294,9 @@ replicates(X, Y, NumModels, Opts) ->
         {Columns, N, _} = Table,
         {YBin, _, Classes} = Response,
         case bartmachine_nif:replicates(Columns, N, YBin, Options, NumModels, progress(Opts), caller_flag(), user_flag(Opts)) of
-            {ok, Refs} -> {ok, [{bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} || Ref <- Refs]};
+            {ok, Refs} ->
+                [give_classes(Ref, Classes) || Ref <- Refs],
+                {ok, [{bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} || Ref <- Refs]};
             Error -> Error
         end
     end).
@@ -465,7 +476,7 @@ predict_class({bartmachine_model, _, Classes, _} = Model, X, Opts) ->
         {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, [prob_rule_class]),
         ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
         case Classes of
-            undefined -> invalid("the model has no names of classes; give those of a classification model from a file to set_classes/3");
+            undefined -> invalid("the file of the model has no names of its classes: give them to set_classes/3");
             {Other, Target} -> {ok, [case P > ProbRule of true -> Target; false -> Other end || P <- floats(Bin)]}
         end
     end);
@@ -502,7 +513,7 @@ bart_predict_for_test_data({bartmachine_model, _, Classes, _} = Model, NewData, 
         ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
         {ok, #{classification := Classification}} = info(Model),
         Classification andalso Classes =:= undefined
-            andalso invalid("the model has no names of classes; give those of a classification model from a file to set_classes/3"),
+            andalso invalid("the file of the model has no names of its classes: give them to set_classes/3"),
         Classification andalso known_classes(NewY, [text(C) || C <- tuple_to_list(Classes)]),
         {ok, Mean} = predict(Model, NewData, case Classification of true -> maps:remove(prob_rule_class, Opts); false -> Opts end),
         is_list(NewY) andalso length(Mean) =:= length(NewY) orelse invalid("new_y must have an element per row of the data"),
@@ -771,20 +782,33 @@ maybe_info(Model, Key) ->
     end.
 
 -doc """
-The two classes of a classification model, `{Other, Target}`; the model predicts the probability of `Target`. `undefined` for regression, and for a
-model from a file, which does not hold the names, until `set_classes/3`.
+The two classes of a classification model, `{Other, Target}`; the model predicts the probability of `Target`. Those of a
+model from a file are the binaries that it holds. `undefined` for regression, and for a model from a file without names until `set_classes/3`.
 """.
 -spec classes(model()) -> undefined | {term(), term()}.
 classes({bartmachine_model, _, Classes, _}) -> Classes.
 
--doc "Names the two classes of a classification model that came from a file. The model predicts the probability of `Target`.".
+-doc """
+Names the two classes of a classification model that came from a file without their names (of bartMachine 2.2, or of version 1 or 2). The model predicts the
+probability of `Target`. The names of a model that has some must be the same in the same order, else it is an error; the result then has them as they are
+given, such as atoms.
+""".
 -spec set_classes(model(), term(), term()) -> result(model()).
 set_classes({bartmachine_model, Ref, _, Threads} = Model, Other, Target) ->
-    case info(Model) of
-        {ok, #{classification := true}} -> {ok, {bartmachine_model, Ref, {Other, Target}, Threads}};
-        {ok, _} -> {error, {invalid, <<"a regression model has no classes">>}};
-        Error -> Error
-    end.
+    guarded(fun() ->
+        case info(Model) of
+            {ok, #{classification := false}} -> invalid("a regression model has no classes");
+            {ok, #{labels := []}} ->  % other processes may use this model, so the names are for a copy
+                {ok, Bin} = bartmachine_nif:serialize(Ref),
+                {ok, Copy} = bartmachine_nif:deserialize(Bin),
+                give_classes(Copy, {Other, Target}),
+                {ok, {bartmachine_model, Copy, {Other, Target}, Threads}};
+            {ok, _} ->
+                give_classes(Ref, {Other, Target}),
+                {ok, {bartmachine_model, Ref, {Other, Target}, Threads}};
+            Error -> Error
+        end
+    end).
 
 -doc "Sets how many threads predictions use: at first those of the options, or all for a model from a file. The results do not depend on it.".
 -spec set_num_threads(model(), pos_integer()) -> model().
@@ -887,8 +911,8 @@ in_model(_, _, _) -> {error, {invalid, <<"this is not a model">>}}.
 %% ---- files ----------------------------------------------------------------------------------------------------------------------------
 
 -doc """
-The model as the bytes of a file that bartMachine's packages for all languages read. The training data are not in it, nor are the names of the two
-classes of a classification model: keep them, and give them to `set_classes/3` after reading.
+The model as the bytes of a file that bartMachine's packages for all languages read. It has the names of the two classes of a
+classification model, as texts (`true` comes back as `<<"true">>`), but not the training data.
 """.
 -spec to_binary(model() | wrapper() | multiclass() | extended() | bcf()) -> result(binary()).
 to_binary({bartmachine_model, Ref, _, _}) -> guarded(fun() -> bartmachine_nif:serialize(Ref) end);
@@ -899,15 +923,16 @@ to_binary({bartmachine_bcf, Ref, _}) -> guarded(fun() -> bartmachine_nif:bcf_ser
 to_binary(_) -> {error, {invalid, <<"this is not a model">>}}.
 
 -doc """
-The bytes of version `Version` of the model file: 2 (what `to_binary/1` gives, the compact trees) or 1 (the layout of bartMachine 2.2, for
-programs that read only that). `from_binary/1` reads both. For regression and classification models.
+The bytes of version `Version` of the model file: 1 (the layout of bartMachine 2.2, for programs that read only that) or 2 (the compact trees), which hold no
+names of classes (give them to `set_classes/3` after reading), 3 (a classification with them), or 0, what `to_binary/1` gives: the version that holds all of the
+model. `from_binary/1` reads all of them. For regression and classification models.
 """.
--spec to_binary(model(), 1 | 2) -> result(binary()).
+-spec to_binary(model(), 0 | 1 | 2 | 3) -> result(binary()).
 to_binary({bartmachine_model, Ref, _, _}, Version) -> guarded(fun() -> bartmachine_nif:serialize_version(Ref, int(version, Version)) end);
 to_binary(_, _) -> {error, {invalid, <<"this is not a regression or classification model">>}}.
 
 -doc "Writes version `Version` of the model file; see `to_binary/2`.".
--spec bart_machine_save(model(), file:name_all(), 1 | 2) -> ok | {error, reason() | file:posix()}.
+-spec bart_machine_save(model(), file:name_all(), 0 | 1 | 2 | 3) -> ok | {error, reason() | file:posix()}.
 bart_machine_save(Model, Path, Version) ->
     case to_binary(Model, Version) of
         {ok, Bin} -> file:write_file(Path, Bin);
@@ -1073,7 +1098,7 @@ bart_machine_cv(X, Y, Opts) ->
                 Threads = maps:get(num_threads, Options),
                 Model = case is_log(Opts) of
                             true -> fun(Ref) -> {bartmachine_extended, Ref, Threads} end;
-                            false -> fun(Ref) -> {bartmachine_model, Ref, Classes, Threads} end
+                            false -> fun(Ref) -> give_classes(Ref, Classes), {bartmachine_model, Ref, Classes, Threads} end
                         end,
                 case cv_result(study({fit_cv, Cv}, Problem, Opts), Model, Opts, Messages) of
                     {ok, #{model := Built}} = Fit ->
@@ -2158,7 +2183,7 @@ kind(Model) ->
 kind_of(Bin) when is_binary(Bin) -> guarded(fun() -> bartmachine_nif:kind_of(Bin) end);
 kind_of(_) -> {error, {invalid, <<"the bytes of a model must be a binary">>}}.
 
--doc "A model of any kind from the bytes of a file (`to_binary/1`), as `kind_of/1` tells it. The names of the two classes of a classification: `set_classes/3`.".
+-doc "A model of any kind from the bytes of a file (`to_binary/1`), as `kind_of/1` tells it.".
 -spec from_binary(binary()) -> result(model() | wrapper() | multiclass() | extended() | bcf()).
 from_binary(Bin) ->
     Made = fun(Tag, Deserialize) ->
@@ -2173,7 +2198,11 @@ from_binary(Bin) ->
         {ok, Kind} when Kind =:= regression; Kind =:= classification ->
             guarded(fun() ->
                 {ok, Ref} = bartmachine_nif:deserialize(Bin),
-                {ok, {bartmachine_model, Ref, undefined, default_threads()}}
+                Classes = case bartmachine_nif:info(Ref) of
+                              #{labels := [Target, Other]} -> {Other, Target};
+                              _ -> undefined
+                          end,
+                {ok, {bartmachine_model, Ref, Classes, default_threads()}}
             end);
         {ok, Kind} when Kind =:= multiclass_sequential; Kind =:= multiclass_probit_independent; Kind =:= multiclass_probit ->
             Made(bartmachine_multiclass, fun bartmachine_nif:multiclass_deserialize/1);

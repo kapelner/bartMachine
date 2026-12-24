@@ -392,17 +392,16 @@ assert_eq!(loaded.training_columns()[4].levels, ["east", "north", "south"]);
 ```
 
 The file is the engine's own format, which the packages for every language read (R: `bart_machine_import()`): a model built in Rust predicts the same
-in Python or Julia. Three things are not in the file:
+in Python or Julia. The file has the names of the two classes of a classification model. Two things are not in it:
 
 - the training data;
-- the names of the two classes of a classification model: after loading, give them to [`Model::with_classes`](crate::Model::with_classes);
 - the record of the sampler, which the plots of sigma^2 and of the acceptance by iteration need.
 
 [`Model::to_bytes`](crate::Model::to_bytes) and [`Model::from_bytes`](crate::Model::from_bytes) do the same in memory.
 
-`bart_machine_save` writes version 2 of the model file (compact trees). For a program that reads only the files of bartMachine 2.2, write version 1 with
-[`Model::save_version`](crate::Model::save_version)`(path, 1)`. [`bart_machine_load`](crate::bart_machine_load)
-reads both, and a file of any kind, regression and classification as well as the models of the next section, and says which it is.
+`bart_machine_save` writes version 2 of the model file (compact trees), or for a classification version 3, which holds the names of the classes. For a program that reads only the files of bartMachine 2.2, write version 1 with
+[`Model::save_version`](crate::Model::save_version)`(path, 1)`; it has no names of classes: after loading, give them to [`Model::with_classes`](crate::Model::with_classes).
+[`bart_machine_load`](crate::bart_machine_load) reads all of them, and a file of any kind, regression and classification as well as the models of the next section, and says which it is.
 
 # Models built on the fits: causal effects, survival, hurdles
 

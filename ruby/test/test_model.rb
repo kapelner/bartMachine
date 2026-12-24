@@ -71,7 +71,9 @@ class TestModel < Minitest::Test
     end
     assert_match(/was not trained on: maybe/, error_message(ArgumentError) { model.bart_predict_for_test_data(new, ["maybe"] * 30) })
     loaded = BartMachine.from_bytes(model.to_bytes)
-    assert_match(/without the labels/, error_message(ArgumentError) { loaded.bart_predict_for_test_data(new, labels.last(30)) })
+    assert_equal model.bart_predict_for_test_data(new, labels.last(30)), loaded.bart_predict_for_test_data(new, labels.last(30))
+    loaded = BartMachine.from_bytes(model.to_bytes(version: 2))
+    assert_match(/no labels of its classes/, error_message(ArgumentError) { loaded.bart_predict_for_test_data(new, labels.last(30)) })
   end
 
   def test_the_names_are_rs
@@ -129,16 +131,57 @@ class TestModel < Minitest::Test
     assert_equal %w[yes no], other.classes
     assert_equal [false, true], BartMachine.bart_machine(X, Y.map { |v| v > middle }, **SMALL).classes
     numbers = BartMachine.bart_machine(X, Y.map { |v| v > middle ? 10 : 9 }, classification: true, **SMALL)
-    assert_equal [[9, 10], model.to_bytes], [numbers.classes, numbers.to_bytes]
-    loaded = BartMachine.from_bytes(model.to_bytes)
-    assert_nil loaded.classes
-    assert_match(/without the labels/, error_message(ArgumentError) { loaded.predict_class(X) })
-    assert_equal model.predict_class(X), BartMachine.from_bytes(model.to_bytes, classes: %w[no yes]).predict_class(X)
+    assert_equal [[9, 10], model.to_bytes(version: 2)], [numbers.classes, numbers.to_bytes(version: 2)]
     again = Marshal.load(Marshal.dump(model))
     assert_equal [model.to_bytes, model.classes], [again.to_bytes, again.classes]
     assert_match(/two classes, and has 1/, error_message(ArgumentError) { BartMachine.bart_machine(X, ["a"] * 80) })
     assert_match(/positive_class/, error_message(ArgumentError) { BartMachine.bart_machine(X, labels, positive_class: "maybe") })
     assert_match(/no classes/, error_message(ArgumentError) { BartMachine.from_bytes(MODEL.to_bytes, classes: %w[a b]) })
+  end
+
+  def test_the_file_has_the_labels
+    middle = Y.sum / Y.size
+    fitted = ->(a, b) { BartMachine.bart_machine(X, Y.map { |v| v > middle ? b : a }, classification: true, **SMALL) }
+    model = fitted.call("no", "yes")
+    loaded = BartMachine.from_bytes(model.to_bytes)
+    assert_equal [%w[no yes], model.predict_class(X), model.to_bytes], [loaded.classes, loaded.predict_class(X), loaded.to_bytes]
+    # labels that contradict the file
+    message = error_message(ArgumentError) { BartMachine.from_bytes(model.to_bytes, classes: %w[yes no]) }
+    assert_match(/the classes of the model are "yes", whose probability it predicts, and "no".*in the other order/, message)
+    assert_match(/the labels given are "b" and "a"/, error_message(ArgumentError) { BartMachine.from_bytes(model.to_bytes, classes: %w[a b]) })
+    # labels are text in the file: given again they have their types, and Marshal keeps them
+    { [9, 10] => %w[9 10], [false, true] => %w[false true], [0.5, 2.0] => %w[0.5 2], ["", "\u662f \u{1f333}"] => ["", "\u662f \u{1f333}"] }.each do |kinds, texts|
+      typed = fitted.call(*kinds)
+      assert_equal texts, BartMachine.from_bytes(typed.to_bytes).classes
+      assert_equal [kinds] * 2, [BartMachine.from_bytes(typed.to_bytes, classes: kinds), Marshal.load(Marshal.dump(typed))].map(&:classes)
+    end
+  end
+
+  def test_files_without_labels
+    middle = Y.sum / Y.size
+    model = BartMachine.bart_machine(X, Y.map { |v| v > middle ? "yes" : "no" }, **SMALL)
+    [1, 2].each do |version|
+      saved = model.to_bytes(version: version)
+      loaded = BartMachine.from_bytes(saved)
+      assert_nil loaded.classes
+      assert_equal [model.predict(X), saved, model.to_bytes(version: 2)], [loaded.predict(X), loaded.to_bytes(version: version), loaded.to_bytes]
+      assert_match(/no labels of its classes/, error_message(ArgumentError) { loaded.predict_class(X) })
+      named = BartMachine.from_bytes(saved, classes: %w[no yes])
+      assert_equal [model.predict_class(X), model.to_bytes], [named.predict_class(X), named.to_bytes]
+      assert_match(/version/, error_message(ArgumentError) { loaded.to_bytes(version: 3) })
+    end
+  end
+
+  def test_damaged_labels_are_refused
+    middle = Y.sum / Y.size
+    head = BartMachine.bart_machine(X, Y.map { |v| v > middle ? "b" : "a" }, **SMALL).to_bytes[0...-26] # without the number of labels, and the two with their lengths
+    file = ->(labels) { head + [labels.size].pack("q<") + labels.map { |l| [l.bytesize].pack("q<") + l.b }.join }
+    assert_equal %w[a b], BartMachine.from_bytes(file.call(%w[b a])).classes
+    [[], %w[a], %w[a b c], %w[a a], ["a", "\xFF"], ["\xC3(", "a"], ["a\0b", "a"]].each do |labels|
+      assert_match(/label/, error_message(ArgumentError) { BartMachine.from_bytes(file.call(labels)) })
+    end
+    longer = head + [2, 1].pack("q<2") + "a" + [10**6].pack("q<") + "b"
+    assert_match(/cut short/, error_message(ArgumentError) { BartMachine.from_bytes(longer) })
   end
 
   def test_cross_validation

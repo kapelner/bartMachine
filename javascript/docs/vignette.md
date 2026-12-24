@@ -1274,7 +1274,7 @@ This section saves a model and reads it back, also in another language, and gets
 
 A model is written to a file (`bartMachineSave`), or turned into bytes (`toBytes()`, read by `fromBytes()`, e.g. in a browser), in the engine's own
 format, which the packages for every language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python
-or Julia. The training data are not in the file, nor the names of the two classes of a classification model (give them to `bartMachineLoad`).
+or Julia. The file has the names of the two classes of a classification model, but not the training data.
 
 ```js
 bartMachine = await bm.bartMachine(X, y, { seed: 1, numChains: 4 }); // R's bartMachine(X, y, seed = 1), on the Friedman data above
@@ -1962,8 +1962,7 @@ R's vignette ends with what is planned for bartMachine; the versions and their o
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
 project, soft splits. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the repository); it is off by
-default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0. The labels of a
-model of two classes will also be stored in the model file.
+default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0.
 
 
 

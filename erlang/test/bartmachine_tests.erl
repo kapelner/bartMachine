@@ -94,7 +94,17 @@ reference_test_() ->
         check_reference(Name, Loaded),
         ?assert(bartmachine:to_binary(Loaded) =:= {ok, Bytes}),
         ?assertEqual({ok, [{<<"x1">>, []}, {<<"x2">>, []}, {<<"group">>, [<<"blue">>, <<"green">>, <<"red">>]}]}, bartmachine:training_columns(Loaded)),
-        Name =:= "classification" andalso ?assertEqual({<<"0">>, <<"1">>}, bartmachine:classes(fit_reference(Name, 1)))
+        Name =:= "classification" andalso
+            begin
+                ?assertEqual({<<"0">>, <<"1">>}, bartmachine:classes(fit_reference(Name, 1))),
+                ?assertEqual({<<"0">>, <<"1">>}, bartmachine:classes(Loaded)),
+                {ok, Without} = file:read_file(filename:join([?REFERENCE, Name, "model_v2.bart"])),
+                {ok, Unnamed} = bartmachine:from_binary(Without),
+                check_reference(Name, Unnamed),
+                ?assert({undefined, {ok, Without}} =:= {bartmachine:classes(Unnamed), bartmachine:to_binary(Unnamed)}),
+                {ok, Named} = bartmachine:set_classes(Unnamed, <<"0">>, <<"1">>),
+                ?assert(bartmachine:to_binary(Named) =:= {ok, Bytes})
+            end
     end)} || Name <- ["regression", "classification"]].
 
 %% R's print() of the reference fit (1 thread) and of the file, with the build time masked
@@ -230,6 +240,8 @@ options_test_() ->
         ?assertEqual({ok, [<<"x1">>, <<"M_x1">>]}, bartmachine:feature_names(M1))
     end).
 
+again(Model) -> {ok, Bytes} = bartmachine:to_binary(Model), {ok, Loaded} = bartmachine:from_binary(Bytes), Loaded.
+
 classes_test_() ->
     ?T(begin
         {X, Y} = data(),
@@ -251,11 +263,42 @@ classes_test_() ->
         has(bartmachine:get_sigsqs(Model), <<"sigma">>),
         has(bartmachine:calc_prediction_intervals(Model, X), <<"classification">>),
         {ok, Bytes} = bartmachine:to_binary(Model),
+        %% the file has the names, as texts
         {ok, Loaded} = bartmachine:from_binary(Bytes),
-        ?assertEqual(undefined, bartmachine:classes(Loaded)),
-        has(bartmachine:predict_class(Loaded, X), <<"set_classes">>),
-        {ok, Named} = bartmachine:set_classes(Loaded, <<"high">>, <<"low">>),
-        ?assertEqual({ok, Predicted}, bartmachine:predict_class(Named, X)),
+        ?assertEqual({<<"high">>, <<"low">>}, bartmachine:classes(Loaded)),
+        ?assertEqual({ok, Predicted}, bartmachine:predict_class(Loaded, X)),
+        ?assertEqual({ok, Bytes}, bartmachine:to_binary(Loaded)),
+        ?assertEqual({<<"low">>, <<"high">>}, bartmachine:classes(again(High))),
+        ?assertEqual({<<"false">>, <<"true">>}, bartmachine:classes(again(Flags))),
+        {ok, Typed} = bartmachine:set_classes(again(Flags), false, true),
+        ?assertEqual({false, true}, bartmachine:classes(Typed)),
+        {ok, Odd} = bartmachine:bart_machine(X, [case L of <<"low">> -> <<"是 🌳"/utf8>>; _ -> <<>> end || L <- Labels], ?SMALL),
+        ?assertEqual({<<>>, <<"是 🌳"/utf8>>}, bartmachine:classes(again(Odd))),
+        %% names that contradict it
+        has(bartmachine:set_classes(Loaded, <<"low">>, <<"high">>), <<"in the other order">>),
+        has(bartmachine:set_classes(Loaded, a, b), <<"the classes of the model are \"low\"">>),
+        %% files without names: versions 1 and 2
+        {ok, Without} = bartmachine:to_binary(Model, 2),
+        [begin
+             {ok, Plain} = bartmachine:to_binary(Model, Version),
+             {ok, Unnamed} = bartmachine:from_binary(Plain),
+             ?assertEqual(undefined, bartmachine:classes(Unnamed)),
+             ?assertEqual({{ok, Plain}, {ok, Without}}, {bartmachine:to_binary(Unnamed, Version), bartmachine:to_binary(Unnamed)}),
+             has(bartmachine:predict_class(Unnamed, X), <<"set_classes">>),
+             {ok, Named} = bartmachine:set_classes(Unnamed, <<"high">>, <<"low">>),
+             ?assertEqual({ok, Predicted}, bartmachine:predict_class(Named, X)),
+             ?assertEqual({ok, Bytes}, bartmachine:to_binary(Named)),
+             ?assertEqual({ok, Without}, bartmachine:to_binary(Unnamed))  % which is not changed
+         end || Version <- [1, 2]],
+        %% damaged names: "low" and "high" end the file
+        Head = binary:part(Bytes, 0, byte_size(Bytes) - 31),
+        Damaged = fun(Names) ->
+                      bartmachine:from_binary(iolist_to_binary([Head, <<(length(Names)):64/little>> | [[<<(byte_size(V)):64/little>>, V] || V <- Names]]))
+                  end,
+        {ok, Swapped} = Damaged([<<"b">>, <<"a">>]),
+        ?assertEqual({<<"a">>, <<"b">>}, bartmachine:classes(Swapped)),
+        [has(Damaged(Names), <<"label">>)
+         || Names <- [[], [<<"a">>], [<<"a">>, <<"b">>, <<"c">>], [<<"a">>, <<"a">>], [<<"a">>, <<255>>], [<<"a", 0, "b">>, <<"a">>]]],
         %% three classes: a multiclass model, as in R; with a target, a refusal
         {ok, Multi} = bartmachine:bart_machine(X, element(2, lists:nth(3, X)), ?SMALL),
         ?assertEqual(multiclass_probit_independent, bartmachine:kind(Multi)),

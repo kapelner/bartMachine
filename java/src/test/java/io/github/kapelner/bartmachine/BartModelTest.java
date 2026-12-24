@@ -256,15 +256,58 @@ class BartModelTest {
         assertThrows(NullPointerException.class, () -> Response.classes(new String[] {"a", null, "b"}));
         assertThrows(IllegalStateException.class, () -> model.predictClass(regression.data, 0.5));
 
-        // a file does not hold the names, and says so
-        try (BartModel loaded = BartModel.fromBytes(classifier.toBytes())) {
+        // the file has the names; others, or these in the other order, are an error
+        byte[] saved = classifier.toBytes();
+        try (BartModel loaded = BartModel.fromBytes(saved)) {
+            assertEquals(classifier.classLabels(), loaded.classLabels());
+            assertArrayEquals(classes, loaded.predictClass(classification.data, 0.5));
+            assertArrayEquals(saved, loaded.toBytes());
+            loaded.withClassLabels(new ClassLabels("0", "1")).close();
+            assertMessage("in the other order", assertThrows(IllegalArgumentException.class, () -> loaded.withClassLabels(new ClassLabels("1", "0"))));
+            assertMessage("the classes of the model are \"1\"",
+                    assertThrows(IllegalArgumentException.class, () -> loaded.withClassLabels(new ClassLabels("no", "yes"))));
+        }
+        // names of any text, and the first in sorted order as the class whose probability is predicted
+        String[] odd = new String[y.length];
+        for (int i = 0; i < y.length; i++) {
+            odd[i] = y[i] == 1 ? "" : "\u662f \ud83c\udf33";
+        }
+        try (BartModel m = Bart.bartMachine(classification.data, Response.classes(odd, ""), SMALL.toBuilder().useMissingData(true).build(), RUN);
+                BartModel loaded = BartModel.fromBytes(m.toBytes())) {
+            assertEquals(new ClassLabels("\u662f \ud83c\udf33", ""), loaded.classLabels());
+        }
+        // damaged names: "1" and "0" end the file
+        byte[] head = Arrays.copyOf(saved, saved.length - 26);
+        try (BartModel swapped = BartModel.fromBytes(withLabels(head, "b", "a"))) {
+            assertEquals(new ClassLabels("a", "b"), swapped.classLabels());
+        }
+        for (String[] labels : new String[][] {{}, {"a"}, {"a", "b", "c"}, {"a", "a"}, {"a\0b", "a"}, {"a", "\u00ff"}}) {
+            assertMessage("label", assertThrows(IllegalArgumentException.class, () -> BartModel.fromBytes(withLabels(head, labels))));
+        }
+
+        // a file of version 1 or 2 does not hold the names, and says so
+        try (BartModel loaded = BartModel.fromBytes(classifier.toBytes(2))) {
+            assertArrayEquals(classifier.toBytes(2), loaded.toBytes());
             assertNull(loaded.classLabels());
             assertMessage("withClassLabels", assertThrows(IllegalStateException.class, () -> loaded.predictClass(classification.data, 0.5)));
             try (BartModel named = loaded.withClassLabels(classifier.classLabels())) {
                 assertArrayEquals(classes, named.predictClass(classification.data, 0.5));
+                assertArrayEquals(saved, named.toBytes());
             }
+            assertNull(loaded.classLabels());
             assertArrayEquals(p, loaded.predict(classification.data));
         }
+    }
+
+    /** The file of a classification up to its labels, and these: in Latin-1, so that one above U+007F is not valid UTF-8. */
+    private static byte[] withLabels(byte[] head, String... labels) {
+        java.nio.ByteBuffer out = java.nio.ByteBuffer.allocate(head.length + 8 + 100).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        out.put(head).putLong(labels.length);
+        for (String label : labels) {
+            byte[] text = label.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+            out.putLong(text.length).put(text);
+        }
+        return Arrays.copyOf(out.array(), out.position());
     }
 
     @Test

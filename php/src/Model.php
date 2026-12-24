@@ -13,12 +13,11 @@ use FFI\CData;
  * Its memory is outside PHP's (it does not count for memory_limit) and is freed when the object is destroyed, or by close(). Predictions are on
  * the scale of the response or, for classification, the probability of the positive class.
  *
- * serialize() and unserialize() work, and keep the names of the classes. bartMachineSave() writes the file that the packages for all languages read, which
- * does not hold these names.
+ * serialize() and unserialize() work. bartMachineSave() writes the file that the packages for all languages read. Both keep the names of the classes.
  */
 final class Model
 {
-    private const NO_LABELS = 'the file of a model does not hold the names of its classes: give them to Bart::bartMachineLoad()';
+    private const NO_LABELS = 'the file of the model has no names of its classes: give them to Bart::bartMachineLoad()';
 
     private ?CData $model;
     /** Kept so that the library outlives the model at the end of the script */
@@ -31,15 +30,31 @@ final class Model
     public readonly array $featureNames;
     /** @var list<TrainingColumn> the columns of the data that the model was built with, which new data need too */
     public readonly array $trainingColumns;
+    /** @var ?array{string, string} the names of the classes: the other one, and the one whose probability is predicted; null for regression, and for a model
+     * from a file without them */
+    public readonly ?array $classLabels;
 
     /**
      * @param ?array{string, string} $classLabels
      */
-    private function __construct(CData $model, public readonly ?array $classLabels)
+    private function __construct(CData $model, ?array $classLabels)
     {
         $this->ffi = $ffi = Library::ffi();
         $this->model = $model;
         $this->isClassification = $ffi->bart_is_classification($model) !== 0;
+        if ($classLabels !== null) { // for the engine, which writes them into the file; an error if the file has others, or these in the other order
+            [$names, $texts] = DataTable::texts([$classLabels[1], $classLabels[0]]);
+            try {
+                Native::check($ffi->bart_set_labels($model, $names));
+            } catch (\Throwable $e) {
+                $this->close();
+                throw $e;
+            }
+            unset($texts);
+        } elseif ($ffi->bart_num_labels($model) === 2) {
+            $classLabels = [$ffi->bart_label($model, 1), $ffi->bart_label($model, 0)];
+        }
+        $this->classLabels = $classLabels;
         $this->numDraws = $ffi->bart_num_samples($model);
         $this->numTrees = $ffi->bart_num_trees($model);
         $features = [];
@@ -56,10 +71,6 @@ final class Model
             $columns[] = new TrainingColumn($ffi->bart_column_name($model, $j), $levels);
         }
         $this->trainingColumns = $columns;
-        if ($classLabels !== null && !$this->isClassification) {
-            $this->close();
-            throw new \InvalidArgumentException('a regression model has no classes');
-        }
     }
 
     /**
@@ -94,11 +105,11 @@ final class Model
     }
 
     /**
-     * Saves the model in a file that the packages for all languages read. It does not hold the training data, nor the names of the classes of a
-     * classification model: keep $classLabels yourself and give them to Bart::bartMachineLoad().
+     * Saves the model in a file that the packages for all languages read. It has the names of the classes of a classification model, but not
+     * the training data.
      *
-     * @param ?int $version of the model file: null for the engine's (2, compact trees), or 1 (the layout of bartMachine 2.2, for programs that read
-     *     only that). Every version of the engine reads both.
+     * @param ?int $version of the model file: null for that which holds all of the model (3 for a classification with names, else 2), 2 (compact trees) or
+     *     1 (the layout of bartMachine 2.2, for programs that read only that), which hold no names of classes, or 3. The engine reads all of them.
      */
     public function bartMachineSave(string $file, ?int $version = null): void
     {

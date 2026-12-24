@@ -222,7 +222,8 @@ else
     assert(isequal([r.brier_score r.log_loss], [e.brier_score e.log_loss]));
     strict = bartPredictForTestData(model, ref.X, ref.y, 'ProbRuleClass', 0.95);
     assert(isequal(strict.YHat, predictClass(model, ref.X, 'ProbRuleClass', 0.95)) && isequal(sum(strict.counts(:, 1)), sum(ref.predictions.mean > 0.95)));
-    expectError(@() bartPredictForTestData(loaded, ref.X, ref.y), 'without the labels', 'bartmachine:invalid');
+    unnamed = bartmachine.fromBytes(toBytes(model, 2));
+    expectError(@() bartPredictForTestData(unnamed, ref.X, ref.y), 'no labels of its classes', 'bartmachine:invalid');
 end
 sameList(kind, 'glance', glance(model));
 g = glance(loaded);

@@ -409,7 +409,6 @@ std::vector<BartModel> BartModel::replicates(const Table& data, const double* y,
 
 
 std::vector<unsigned char> BartModel::serialize(int version) const {
-  require(version == 1 || version == 2, "the model file has versions 1 and 2 for this kind of model");
   const Data& m = *data_;
   SavedModel s;
   s.classification = m.spec_.settings.classification;
@@ -429,12 +428,14 @@ std::vector<unsigned char> BartModel::serialize(int version) const {
   s.forest = m.forest_;
   s.forest.leaf_y_avg.clear();
   s.sigsqs = m.kept_sigsqs_;
+  s.labels = labels_;
   return write_model_file(s, version);
 }
 
 BartModel BartModel::deserialize(const unsigned char* data, std::size_t size) {
   require(data != nullptr, "this is not a file of a bartMachine model");
-  require(model_file_version(data, size) != 3, "the file holds another kind of model (causal effects, survival, ...): load it as a WrapperModel");
+  const std::int64_t kind = model_file_kind_code(data, size);
+  require(kind == 0 || kind == static_cast<std::int64_t>(ModelKind::classification), "the file holds another kind of model (causal effects, survival, ...): load it as a WrapperModel");
   SavedModel s = read_model_file(data, size);
   const auto shared = std::make_shared<Data>();
   Data& m = *shared;
@@ -455,7 +456,21 @@ BartModel BartModel::deserialize(const unsigned char* data, std::size_t size) {
   m.features_ = std::move(s.features);
   m.forest_ = std::move(s.forest);
   m.kept_sigsqs_ = std::move(s.sigsqs);
-  return BartModel(shared);
+  BartModel model(shared);
+  model.labels_ = std::move(s.labels);
+  return model;
+}
+
+void BartModel::set_labels(const std::vector<std::string>& labels) {
+  require(classification(), "a regression has no classes to label");
+  check_class_labels(labels);
+  const auto quoted = [](const std::string& s) { return "\"" + s + "\""; };
+  if (!labels_.empty()) {
+    require(labels == labels_, "the classes of the model are " + quoted(labels_[0]) + ", whose probability it predicts, and " + quoted(labels_[1]) + ", and the labels given are " +
+                                   quoted(labels[0]) + " and " + quoted(labels[1]) + (labels[0] == labels_[1] && labels[1] == labels_[0] ? ", in the other order" : ""));
+    return;
+  }
+  labels_ = labels;
 }
 
 std::vector<double> BartModel::Data::encode(const Table& data) const {
@@ -993,8 +1008,9 @@ std::string BartModel::summary(const std::string& version, const std::vector<std
   return summary_with_f(version, labels, prob_rule, ModelAssembly::draws_of_trees(*this, ModelAssembly::num_threads(*this)));
 }
 
-std::string BartModel::summary_with_f(const std::string& version, const std::vector<std::string>& labels, double prob_rule, const DrawsAt& f_draws) const {
+std::string BartModel::summary_with_f(const std::string& version, const std::vector<std::string>& given_labels, double prob_rule, const DrawsAt& f_draws) const {
   const Data& m = *data_;
+  const std::vector<std::string>& labels = given_labels.empty() ? labels_ : given_labels;
   const bool classification = m.scale_.classification;
   require(labels.empty() || labels.size() == 2, "a classification model has two labels, of the levels coded 1 and 0");
   require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");

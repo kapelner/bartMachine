@@ -194,7 +194,9 @@ final class ChecksTest extends TestCase
             self::assertSame($model->predictClass($r->data, 0.7), $strict->yHatLabels);
             self::assertEquals(Bart::classificationErrors($r->response->values, $tested->pHat, 0.7), $strict->classificationErrors);
             StudiesTest::refused('new_y has levels the model was not trained on: x', static fn () => $model->bartPredictForTestData($r->data, array_fill(0, $r->data->rows, 'x')));
-            StudiesTest::refused('names of its classes', static fn () => $loaded->bartPredictForTestData($r->data, $r->raw['y']), \LogicException::class);
+            self::assertSame($tested->yHatLabels, $loaded->bartPredictForTestData($r->data, $r->raw['y'])->yHatLabels);
+            $unnamed = Model::fromBytes($model->toBytes(2));
+            StudiesTest::refused('names of its classes', static fn () => $unnamed->bartPredictForTestData($r->data, $r->raw['y']), \LogicException::class);
         }
         StudiesTest::refused('newY has 1 values', static fn () => $model->bartPredictForTestData($r->data, [1]));
         if ($name === 'classification') {

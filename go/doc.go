@@ -76,12 +76,11 @@
 //
 // # Saving
 //
-// [Model.BartMachineSave] writes the engine's own format, which the packages for all languages read (R: bart_machine_import()). The file does not hold the
-// training data, the names of the two classes of a classification model (give them to [Model.SetClasses] after [BartMachineLoad]), nor the record of the
-// sampler, which PlotConvergenceDiagnostics needs. A Model is also an encoding.BinaryMarshaler.
+// [Model.BartMachineSave] writes the engine's own format, which the packages for all languages read (R: bart_machine_import()). The file has the names of the
+// two classes of a classification model, but neither the training data nor the record of the sampler, which PlotConvergenceDiagnostics needs. A Model is also an encoding.BinaryMarshaler.
 //
-// [Model.BartMachineSave] writes version 2 of the model file (compact trees); [Model.SaveVersion] with version 1 writes the layout of bartMachine 2.2, for
-// programs that read only that. [BartMachineLoad] reads both; it reads a model file of any kind, as [KindOfFile] tells it, and returns a *Model or a
+// [Model.BartMachineSave] writes version 2 of the model file (compact trees), or for a classification version 3; [Model.SaveVersion] with version 1 writes the layout
+// of bartMachine 2.2, for programs that read only that, without names of classes (give them to [Model.SetClasses]). [BartMachineLoad] reads all of them; it reads a model file of any kind, as [KindOfFile] tells it, and returns a *Model or a
 // *WrapperModel.
 //
 // # Indexing

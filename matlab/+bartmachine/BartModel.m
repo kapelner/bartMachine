@@ -46,7 +46,7 @@ classdef BartModel < handle
 
     properties (SetAccess = private)
         Classification  % true for a classification
-        Classes         % the two labels, the one whose probability is predicted last; [] for a regression and for a model loaded without them
+        Classes         % the two labels, the one whose probability is predicted last; [] for a regression and for a model from a file without labels
         NumTrees        % the number of trees
         NumSamples      % the number of posterior draws
         Columns         % struct array with Name and Levels (a cellstr; {} for numbers) of the columns of the training data
@@ -74,7 +74,11 @@ classdef BartModel < handle
             if nargin > 1 && ~isempty(classes)
                 if ~info.classification, bartmachine.internal.fail('a regression has no classes'); end
                 if numel(classes) ~= 2 || isequal(classes(1), classes(2)), bartmachine.internal.fail('Classes must be two different labels'); end
+                texts = {bartmachine.internal.labelText(classes(2)), bartmachine.internal.labelText(classes(1))};  % that coded 1 first
+                bartmachine.internal.bartmex('set_labels', id, texts);  % an error if the file has others
                 obj.Classes = reshape(classes, 1, 2);
+            elseif ~isempty(info.labels)
+                obj.Classes = reshape(bartmachine.internal.utf8text(info.labels([2 1])), 1, 2);
             end
         end
 
@@ -98,7 +102,7 @@ classdef BartModel < handle
             %PREDICTCLASS The label of each row of X: Classes(2) where its probability is above 'ProbRuleClass' (R's prob_rule_class; 0.5 by default).
             call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRuleClass', 0.5, 'Verbose', false));
             if ~obj.Classification, bartmachine.internal.fail('the model is a regression'); end
-            if isempty(obj.Classes), bartmachine.internal.fail('the model was loaded without the labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes'); end
+            if isempty(obj.Classes), bartmachine.internal.fail('the file of the model has no labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes'); end
             p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
             labels = reshape(obj.Classes(1 + (p > call.ProbRuleClass)), [], 1);
         end
@@ -116,7 +120,7 @@ classdef BartModel < handle
                 r.e = double(y(:)) - r.YHat;
                 e = bartmachine.regressionErrors(y, r.YHat);
             else
-                if isempty(obj.Classes), bartmachine.internal.fail('the model was loaded without the labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes'); end
+                if isempty(obj.Classes), bartmachine.internal.fail('the file of the model has no labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes'); end
                 codes = bartmachine.internal.codesOf(y, obj.Classes);
                 p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
                 r = struct('YHat', {reshape(obj.Classes(1 + (p > call.ProbRuleClass)), [], 1)}, 'PHat', p);
@@ -290,7 +294,7 @@ classdef BartModel < handle
             %   the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model has no in-sample
             %   information, as in R. disp(model), and typing the model's name, show it.
             %   SUMMARY(..., 'Labels', {name1, name0}) names the class whose probability is predicted and the other (R's levels coded 1 and 0);
-            %   by default Classes(2) and Classes(1), or '1' and '0' for a model loaded without them. SUMMARY(..., 'ProbRuleClass', p): the class is
+            %   by default Classes(2) and Classes(1), or '1' and '0' for a model without them. SUMMARY(..., 'ProbRuleClass', p): the class is
             %   predicted where its probability is above p, for the confusion matrix (R's prob_rule_class, 0.5).
             %   SUMMARY(..., 'NewData', X, 'NewY', y), with rows that the model was not fitted to (this is not checked) and their responses, also gives the
             %   held-out errors, as R: the RMSE and the coverage of the 95% prediction intervals or, for classification, the share misclassified and the
@@ -508,16 +512,17 @@ classdef BartModel < handle
 
         function bytes = toBytes(obj, version)
             %TOBYTES The model in the engine's format, which its versions for all languages read: a uint8 row.
-            %   It has neither the training data nor the labels of the classes. toBytes(model, 1) writes version 1 of the format, the layout of
-            %   bartMachine 2.2, for programs that read only that; the default is version 2 (compact trees). Both load.
-            if nargin < 2, version = 2; end
+            %   It has the labels of the classes, as text, but not the training data. toBytes(model, version) writes that version of the format: 1 is the
+            %   layout of bartMachine 2.2, for programs that read only that, and 2 has compact trees; neither holds labels. The default (0) is that which
+            %   holds all of the model: 3 for a classification with labels, else 2. All of them load.
+            if nargin < 2, version = 0; end
             bytes = bartmachine.internal.bartmex('serialize', obj.number(), version);
         end
 
         function bartMachineSave(obj, path, varargin)
             %BARTMACHINESAVE Writes toBytes(model) to a file; bartMachineSave(model, path, 'Version', 1) writes version 1.
-            %   Note the labels of the classes, which the file does not hold, and give them to bartmachine.bartMachineLoad.
-            call = bartmachine.internal.ownOptions(varargin, struct('Version', 2));
+            %   Labels that are not texts come back as texts, 1 as '1', unless they are given to bartmachine.bartMachineLoad.
+            call = bartmachine.internal.ownOptions(varargin, struct('Version', 0));
             bytes = obj.toBytes(call.Version);
             file = fopen(path, 'w');
             if file < 0, error('bartmachine:file', 'cannot write %s', path); end

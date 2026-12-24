@@ -64,7 +64,7 @@ components that a reader can ignore do not need a bump, so readers must ignore c
 | Field | Type | Content |
 |---|---|---|
 | `y_min`, `y_max` | double | Regression: the minimum and maximum of the training `y`, as the engine holds them (for models built by releases before 1.4.5, which sent the data to Java as text, they can differ from `min(y)` / `max(y)` in the last digits). `NA` for classification |
-| `y_levels` | character or `NULL` | Classification: the two levels of `y`; the model predicts the probability of the first. `NULL` for regression |
+| `y_levels` | character or `NULL` | Classification: the two levels of `y`; the model predicts the probability of the first. `NULL` for regression. The engine's binary model file holds them under the same name and in the same order (`model_file_format.md`, "Classes") |
 | `prob_rule_class` | double | Classification: a probability above it predicts the first level |
 
 Regression trees are fitted to `y_trans = (y - y_min) / (y_max - y_min) - 0.5`; a sum of trees `s` maps back to

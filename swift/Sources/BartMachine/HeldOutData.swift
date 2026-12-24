@@ -61,7 +61,7 @@ public struct HeldOutData: Sendable {
 extension BartModel {
     func heldOut(_ test: HeldOutData, _ summary: String, _ names: ClassLabels?, _ probRuleClass: Double, _ threads: Int?) throws -> (values: Results, text: String) {
         if isClassification && names == nil {
-            throw BartError.invalidArgument("the file of a model does not hold the names of its classes: give them when loading it")
+            throw BartError.invalidArgument("the file of the model has no names of its classes: give them when loading it")
         }
         return try test.errors(in: summary, classes: isClassification ? names.map { [$0.negative, $0.positive] } : nil, threads: threads) {
             bart_held_out_errors(model, $0, $1, probRuleClass, $2, &$3)

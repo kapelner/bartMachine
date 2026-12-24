@@ -91,9 +91,9 @@ def test_predictions_for_test_data_are_rs(ref):
     for rule in (0.5, 0.7):
         got = model.bart_predict_for_test_data(ref.X, ref.y, prob_rule_class=rule)
         errors = bartmachine.classification_errors(ref.y, want, rule)
-        assert list(got) == ["y_hat", "p_hat", *errors] and np.array_equal(got["p_hat"], want) and got["y_hat"].tolist() == (want > rule).astype(int).tolist()
+        assert list(got) == ["y_hat", "p_hat", *errors] and np.array_equal(got["p_hat"], want) and got["y_hat"].tolist() == ["1" if p > rule else "0" for p in want]
         assert np.array_equal(got["counts"], errors["counts"]) and all(got[name] == errors[name] for name in errors if name != "counts")
-    named = bartmachine.bart_machine_load(ref.path, classes=["no", "yes"]).bart_predict_for_test_data(ref.X, np.where(ref.y == 1, "yes", "no"))
+    named = bartmachine.bart_machine_load(ref.path.with_name("model_v2.bart"), classes=["no", "yes"]).bart_predict_for_test_data(ref.X, np.where(ref.y == 1, "yes", "no"))
     assert named["log_loss"] == bartmachine.classification_errors(ref.y, want)["log_loss"] and set(named["y_hat"]) <= {"no", "yes"}
     with pytest.raises(ValueError, match="levels the model was not trained on: maybe. Drop those rows"):
         model.bart_predict_for_test_data(ref.X, ["maybe"] * len(ref.y))
@@ -103,8 +103,23 @@ def test_the_version_1_file_of_the_reference_loads(ref):
     """model_v1.bart, the layout of bartMachine 2.2, predicts the same as the reference"""
     model = bartmachine.bart_machine_load(ref.path.with_name("model_v1.bart"))
     check(model, ref, 1)
+    if ref.classification:  # without labels, which the user gives
+        assert model.classes is None and model.to_bytes() == ref.path.with_name("model_v2.bart").read_bytes()
+        model = bartmachine.bart_machine_load(ref.path.with_name("model_v1.bart"), classes=(0, 1))
     assert model.to_bytes() == ref.bytes
     assert model.to_bytes(version=1) == ref.path.with_name("model_v1.bart").read_bytes()
+
+
+def test_the_file_without_labels_loads(ref):
+    """model_v2.bart, a classification without the labels of its classes, as the development versions of 2.3.0 wrote it"""
+    if not ref.classification:
+        return
+    path = ref.path.with_name("model_v2.bart")
+    model = bartmachine.bart_machine_load(path)
+    check(model, ref, 1)
+    assert model.classes is None and model.to_bytes() == path.read_bytes()
+    assert bartmachine.bart_machine_load(ref.path).classes == ("0", "1")
+    assert bartmachine.bart_machine_load(path, classes=(0, 1)).to_bytes() == ref.bytes
 
 
 def test_pandas_gives_the_same_model(ref):

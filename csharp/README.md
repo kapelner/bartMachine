@@ -174,7 +174,7 @@ These two snippets were not compiled here: neither library is a dependency of th
 
 - A model's memory is outside the managed heap: dispose of models (`using`) instead of leaving them to the finalizer.
 - `IProgress<double>.Report` is called on the thread of the fit. `Progress<T>` posts to the synchronization context it was made in, as usual.
-- A file of a model does not hold the names of the classes of a classification model, nor the record of the sampler; see the guide.
+- A file of a model does not hold the record of the sampler; see the guide.
 - With `NumChains` 0 (the default: one chain per thread), a model depends on the number of threads. Set `NumChains` and `Seed` for results that
   are the same everywhere.
 

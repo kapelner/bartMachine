@@ -303,6 +303,10 @@ extern "C" {
     pub fn bart_serialize_version(model: *const bart_model, version: i32, buffer: *mut c_uchar, size: *mut usize) -> bart_status;
     pub fn bart_deserialize(buffer: *const c_uchar, size: usize, out: *mut *mut bart_model) -> bart_status;
 
+    pub fn bart_num_labels(model: *const bart_model) -> i32;
+    pub fn bart_label(model: *const bart_model, i: i32) -> *const c_char;
+    pub fn bart_set_labels(model: *mut bart_model, labels: *const *const c_char) -> bart_status;
+
     pub fn bart_is_classification(model: *const bart_model) -> i32;
     pub fn bart_num_samples(model: *const bart_model) -> i32;
     pub fn bart_num_trees(model: *const bart_model) -> i32;

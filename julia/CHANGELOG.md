@@ -107,3 +107,6 @@ Added since the first draft:
 - `response_transform = :log` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on the
   scale of y. It is a `BartExtendedModel` (`is_log_response`).
 - `bart_machine_cv` with `verbose = true` also prints what R prints of the model that it builds with the chosen setting.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `set_classes!` takes names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

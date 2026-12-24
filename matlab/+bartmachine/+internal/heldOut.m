@@ -5,7 +5,7 @@ if isempty(call.NewData) && isempty(call.NewY), return, end
 if isempty(call.NewData) || isempty(call.NewY), bartmachine.internal.fail('The held-out error needs both NewData and NewY.'); end
 two = ~isa(model, 'bartmachine.MulticlassModel') && model.Classification;
 if two && isempty(model.Classes)
-    bartmachine.internal.fail('the model was loaded without the labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes');
+    bartmachine.internal.fail('the file of the model has no labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes');
 end
 if isempty(model.Classes)
     y = double(call.NewY(:));

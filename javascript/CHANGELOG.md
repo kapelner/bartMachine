@@ -109,3 +109,6 @@ The first version, on the engine of bartMachine 2.2.0.
 - `kFoldCv` also takes a list of points as its grid, e.g. to pair `nu` with `q` as R's `nu_q_cvs` does.
 - `docs/vignette.md`, the counterpart of R's vignette, made by `scripts/build_vignette.mjs` with real outputs and checked against R's numbers by
   `scripts/check_vignette.py`. TypeDoc now writes the API pages into `docs/api` and includes the vignette.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `bartMachineLoad(path, { classes })` and `fromBytes` take names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

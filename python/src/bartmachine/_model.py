@@ -274,6 +274,9 @@ class BartMachine:
                 raise ValueError("a regression has no classes")
             if len(classes) != 2 or classes[0] == classes[1]:
                 raise ValueError("classes must be two different labels")
+            core.set_labels([_label(classes[1]), _label(classes[0])])  # an error if the file has others
+        elif core.labels:
+            classes = (core.labels[1], core.labels[0])
         self._core = core
         self._classes: tuple[Any, Any] | None = None if classes is None else (classes[0], classes[1])
 
@@ -297,7 +300,7 @@ class BartMachine:
         ``print(model)`` shows it. A loaded model has no in-sample information, as in R.
 
         :param labels: for classification, the names of the class whose probability is predicted and of the other (R's levels coded 1 and 0); by
-            default :attr:`classes` (second, then first), or "1" and "0" if the model was loaded without them.
+            default :attr:`classes` (second, then first), or "1" and "0" if the model has none.
         :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix.
         :param new_data: test data, rows that the model was not fitted to (this is not checked), for the held-out errors, as in R: the RMSE and the coverage of
             the 95% prediction intervals or, for classification, the share misclassified and the Brier score.
@@ -419,8 +422,8 @@ class BartMachine:
 
     @property
     def classes(self) -> tuple[Any, Any] | None:
-        """The labels of the two classes; :meth:`predict` gives the probability of the second. None for a regression, and for a model that was
-        loaded without them."""
+        """The labels of the two classes; :meth:`predict` gives the probability of the second. Of a loaded model they are the strings that its file
+        holds, unless it was loaded with ``classes``. None for a regression, and for a model from a file without labels (see :func:`from_bytes`)."""
         return self._classes
 
     @property
@@ -626,7 +629,7 @@ class BartMachine:
         if not self.classification:
             raise ValueError("the model is a regression")
         if self._classes is None:
-            raise ValueError("the model was loaded without the labels of its classes: give them to bart_machine_load() or from_bytes()")
+            raise ValueError("the file of the model has no labels of its classes: give them to bart_machine_load() or from_bytes()")
         probabilities = self._core.predict(*self._table(X, verbose), _threads(num_threads))
         labels: NDArray[Any] = np.array(self._classes)[(probabilities > prob_rule_class).astype(int)]
         return labels
@@ -653,7 +656,7 @@ class BartMachine:
         :func:`regression_errors` gives and ``e``, the errors ``new_y - y_hat``. Classification: ``y_hat`` (the labels predicted), ``p_hat`` (the probabilities of ``classes[1]``) and what
         :func:`classification_errors` gives.
 
-        :param new_y: the responses; for classification the labels of :attr:`classes`, or 1 and 0 if the model was loaded without them (1 is the class
+        :param new_y: the responses; for classification the labels of :attr:`classes`, or 1 and 0 if the model has none (1 is the class
             whose probability is predicted).
         :param prob_rule_class: as in :meth:`predict_class`."""
         predicted = self.predict(new_data, num_threads=num_threads, verbose=verbose)
@@ -665,17 +668,17 @@ class BartMachine:
 
     # ---- Files
 
-    def to_bytes(self, version: int = 2) -> bytes:
-        """The model in the engine's format, which its versions for all languages read. It has neither the training data nor the labels of
-        the classes.
+    def to_bytes(self, version: int | None = None) -> bytes:
+        """The model in the engine's format, which its versions for all languages read. It has the labels of the classes, as text, but not the
+        training data.
 
-        :param version: of the format: 2 (the default) has compact trees; 1 is the layout of bartMachine 2.2, for programs that read only
-            that. Every version of this package reads both."""
-        return self._core.serialize(int(version))
+        :param version: of the format. By default that which holds all of the model: 3 for a classification with labels, else 2. 2 has compact trees, and
+            1 is the layout of bartMachine 2.2, for programs that read only that; neither holds labels. Every version of this package reads all of them."""
+        return self._core.serialize(0 if version is None else int(version))
 
-    def bart_machine_save(self, path: str | os.PathLike[str], version: int = 2) -> None:
-        """R's ``bart_machine_save()``: writes :meth:`to_bytes` (of that version) to a file. Note the labels of the classes, which the file does not hold, and give them to
-        :func:`bart_machine_load`; pickle keeps them."""
+    def bart_machine_save(self, path: str | os.PathLike[str], version: int | None = None) -> None:
+        """R's ``bart_machine_save()``: writes :meth:`to_bytes` (of that version) to a file, which :func:`bart_machine_load` reads. Labels that are not strings come
+        back as strings, ``1`` as ``"1"``; pickle keeps them as they are."""
         Path(path).write_bytes(self.to_bytes(version))
 
 
@@ -730,10 +733,11 @@ def _label(value: Any) -> str:
 
 
 def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
-    """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification (version 1 or 2 of the
-    format), a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
+    """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification, a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
     :class:`RecurrentModel`, :class:`HurdleModel`, :class:`ExtendedModel`, :class:`BcfModel`).
-    classes: the two labels of a classification, the one whose probability is predicted last."""
+    classes: the two labels of a classification whose file has none (of bartMachine 2.2, or saved with ``version`` 1 or 2), the one whose probability is predicted
+    last. For a file with labels they are not needed, and must be the same in the same order, else it is an error; the model then has them with
+    their types, such as numbers."""
     from ._extended import BcfModel, ExtendedModel, is_bcf_kind, is_extended_kind
     from ._multiclass import MulticlassModel, is_multiclass_kind
     from ._wrappers import _wrapper_from_bytes, is_wrapper_kind

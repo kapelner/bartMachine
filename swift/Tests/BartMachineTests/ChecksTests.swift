@@ -177,7 +177,9 @@ final class ChecksTests: XCTestCase {
                 refused("newY has 1 values") { _ = try model.bartPredictForTestData(r.data, ["1"]) }
                 refused("new_y has levels the model was not trained on: x") { _ = try model.bartPredictForTestData(r.data, classes.map { _ in "x" }) }
                 refused("give the classes") { _ = try model.bartPredictForTestData(r.data, pHat) }
-                refused("names of its classes") { _ = try loaded.bartPredictForTestData(r.data, classes) }
+                XCTAssertEqual(try loaded.bartPredictForTestData(r.data, classes).pHat, pHat)
+                let unnamed = try BartModel(serialized: try model.serialized(version: 2))
+                refused("names of its classes") { _ = try unnamed.bartPredictForTestData(r.data, classes) }
             }
             if name == "classification" {
                 refused("regression") { _ = try model.checkAssumptionErrorNormality() }

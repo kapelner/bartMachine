@@ -171,7 +171,7 @@ public class ChecksTests
         Assert.Equal(Numbers("classification")["summary.confusion_matrix"], classifier.SummaryValues().Values.Vector("confusion_matrix"));
         Refused("new_y has levels the model was not trained on: zebra", () => classifier.BartPredictForTestData(c.Data, y.Select((v, i) => i == 0 ? "zebra" : v).ToArray()));
         Refused("labels", () => classifier.BartPredictForTestData(c.Data, new double[c.Data.Rows]));
-        using BartModel unnamed = BartModel.FromBytes(classifier.ToBytes());
+        using BartModel unnamed = BartModel.FromBytes(classifier.ToBytes(2));
         Assert.Throws<InvalidOperationException>(() => unnamed.BartPredictForTestData(c.Data, y));
         string file = Path.Combine(Reference.Root(), "classification", "model.bart");
         using var named = (BartModel)Bart.BartMachineLoad(file, labels);

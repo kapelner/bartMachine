@@ -57,12 +57,13 @@ final class ReferenceTest extends TestCase
             self::assertTrue($expected === file_get_contents($file));
             $version1 = file_get_contents("{$r->directory}/model_v1.bart");
             self::assertTrue($version1 === $model->toBytes(1));
-            self::assertTrue($expected === $model->toBytes(2));
+            self::assertTrue(file_get_contents("{$r->directory}/" . ($model->isClassification ? 'model_v2.bart' : 'model.bart')) === $model->toBytes(2));
+            self::assertTrue($expected === $model->toBytes(0));
             $model->bartMachineSave($file, 1);
             self::assertTrue($version1 === file_get_contents($file));
             try {
-                $model->toBytes(3);
-                self::fail('version 3 of a plain model');
+                $model->toBytes($model->isClassification ? 4 : 3);
+                self::fail('a version that this model does not have');
             } catch (\InvalidArgumentException) {
             }
         } finally {
@@ -128,6 +129,13 @@ final class ReferenceTest extends TestCase
         self::assertSame($name === 'regression' ? ModelKind::Regression : ModelKind::Classification, $model->kind());
         $this->check($r, $model, 1);
         $this->check($r, $model, 4);
+        if ($model->isClassification) { // without names, as model_v2.bart; with those the user gives it is model.bart
+            self::assertNull($model->classLabels);
+            $without = file_get_contents("{$r->directory}/model_v2.bart");
+            self::assertTrue($without === $model->toBytes());
+            $model = Model::fromBytes($without, ['0', '1']);
+            $this->check($r, $model, 1);
+        }
         self::assertTrue(file_get_contents("{$r->directory}/model.bart") === $model->toBytes());
     }
 }

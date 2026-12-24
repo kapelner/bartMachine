@@ -102,3 +102,6 @@ macOS (see `TESTED.md`). Reports of what fails and what works are welcome at htt
   numbers with R's.
 - `k_fold_cv`: `nu_q_cvs()`, pairs of nu and q as R's `nu_q_cvs`, and `loss_function(brier|log|misclassification)` for classifications; the losses
   are shown with 7 significant digits.
+- The file of a classification of two classes holds the names of its classes (the value labels of the response, else its values), so a model of another language is
+  loaded with them. `bart_machine_load` needs `classes()` only for names that are not numbers, and for files of bartMachine 2.2, which have none; values that contradict the
+  file, also in the other order, are an error.

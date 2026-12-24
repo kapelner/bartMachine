@@ -184,6 +184,9 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial void bart_free(nint model);
     [LibraryImport(Library)] internal static partial int bart_serialize(ModelHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_deserialize(byte* buffer, nuint size, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_num_labels(ModelHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_label(ModelHandle model, int i);
+    [LibraryImport(Library)] internal static partial int bart_set_labels(ModelHandle model, byte** labels);
     [LibraryImport(Library)] internal static partial int bart_serialize_version(ModelHandle model, int version, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_is_classification(ModelHandle model);
     [LibraryImport(Library)] internal static partial int bart_num_samples(ModelHandle model);

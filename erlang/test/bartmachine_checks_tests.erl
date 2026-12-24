@@ -193,7 +193,10 @@ broom(Kind) ->
             {ok, #{y_hat := Strict}} = bartmachine:bart_predict_for_test_data(Model, X, Y, #{prob_rule_class => 0.7}),
             ?assertEqual({ok, Strict}, bartmachine:predict_class(Model, X, #{prob_rule_class => 0.7})),
             has(bartmachine:bart_predict_for_test_data(Model, X, [zebra | tl(Y)]), "new_y has levels the model was not trained on: zebra"),
-            has(bartmachine:bart_predict_for_test_data(Loaded, X, Y), "set_classes")
+            ?assertEqual(bartmachine:bart_predict_for_test_data(Model, X, Y), bartmachine:bart_predict_for_test_data(Loaded, X, Y)),
+            {ok, Without} = bartmachine:to_binary(Model, 2),
+            {ok, Unnamed} = bartmachine:from_binary(Without),
+            has(bartmachine:bart_predict_for_test_data(Unnamed, X, Y), "set_classes")
     end,
     case Kind of
         "classification" ->

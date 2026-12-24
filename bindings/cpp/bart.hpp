@@ -135,11 +135,18 @@ class BartModel {
                                            const ShareDone& progress = nullptr);
 
   // A model as the bytes of a model file (bartMachine/inst/model_file_format.md), on any machine. The training data are not kept.
-  // version 2 (compact trees) is the default; version 1 is the layout of 2.2, which every version reads. Both are read.
-  std::vector<unsigned char> serialize(int version = 2) const;
+  // version 0, the default, writes the version that holds all of the model: 3 for a classification with labels, else 2 (compact trees). Versions 2
+  // and 1 (the layout of 2.2) leave the labels out, and 3 needs them. All are read.
+  std::vector<unsigned char> serialize(int version = 0) const;
   static BartModel deserialize(const unsigned char* bytes, std::size_t size);
 
   bool classification() const;
+  // The labels of the two classes, that of the class coded 1 (whose probability is predicted) first; empty if they are not known (a fit of 0/1 codes
+  // or a file without them), and for a regression
+  const std::vector<std::string>& labels() const { return labels_; }
+  // Gives a classification its labels, in that order, before the model is shared between threads; serialize() then writes them. Throws
+  // std::invalid_argument for a regression, for labels that no file can hold, and if the model has other labels or these in the other order.
+  void set_labels(const std::vector<std::string>& labels);
   int num_samples() const;
   int num_trees() const;
   // The columns of the training data, in their order
@@ -187,7 +194,7 @@ class BartModel {
   // of sigma^2 or, for classification, of the number of leaves (that of the summary is of f(x), see summary())
   Convergence convergence() const;
   // R's summary(): the text summary.bartMachine prints, for the engine version given. labels: none, or the names of a classification
-  // model's levels coded 1 and 0 (R's y_levels; none: "1" and "0"); prob_rule: R's prob_rule_class, for the confusion matrix. A model
+  // model's levels coded 1 and 0 (R's y_levels; none: labels() or, without them, "1" and "0"); prob_rule: R's prob_rule_class, for the confusion matrix. A model
   // fitted in this program keeps what R prints about its training data and build, and the 50 rows whose f(x) gives the R-hat; a loaded one, as in R, does not.
   std::string summary(const std::string& version, const std::vector<std::string>& labels = {}, double prob_rule = 0.5) const;
   // The numbers of the list that R's summary() returns, by its names (bart.h, bart_summary_values(), lists them); glance() takes its row from them
@@ -245,6 +252,7 @@ class BartModel {
   struct Data;  // in bart.cpp
   explicit BartModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
   std::shared_ptr<const Data> data_;  // copies of a model share it
+  std::vector<std::string> labels_;
 };
 
 // A grid of hyperparameters: every vector has num_points elements or is empty, which means the value in the options

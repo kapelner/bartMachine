@@ -362,6 +362,9 @@ Model deserialize(VALUE given) {
 
 VALUE serialize(const Model& model, int version) { return packed(model.serialize(version)); }
 VALUE features(const Model& model) { return texts(model.features()); }
+// of the two classes, that whose probability is predicted first; empty if there are none
+VALUE labels(const Model& model) { return texts(model.labels()); }
+void set_labels(Model& model, VALUE given) { model.set_labels(texts(given)); }
 VALUE sigsqs(const Model& model) { return packed(model.sigsqs()); }
 
 VALUE columns_of(const Model& model) {
@@ -1917,7 +1920,9 @@ void Init_bartmachine() {
         .define_method("classification?", &Model::classification)
         .define_method("num_samples", &Model::num_samples)
         .define_method("num_trees", &Model::num_trees)
-        .define_method("serialize", &serialize, value, Rice::Arg("version") = 2)
+        .define_method("serialize", &serialize, value, Rice::Arg("version") = 0)
+        .define_method("labels", &labels, value)
+        .define_method("set_labels", &set_labels, given("labels"))
         .define_method("features", &features, value)
         .define_method("columns", &columns_of, value)
         .define_method("sigsqs", &sigsqs, value)

@@ -18,6 +18,14 @@ public sealed unsafe class BartModel : ISavedModel
     private BartModel(nint handle, ClassLabels? labels)
     {
         model = new Native.ModelHandle(handle);
+        if (labels != null) // for the engine, which writes them into the file; an error if the file has others, or these in the other order
+        {
+            Native.WithTexts([labels.Positive, labels.Negative], names => Native.Check(Native.bart_set_labels(model, names)));
+        }
+        else if (Native.bart_num_labels(model) == 2)
+        {
+            labels = new ClassLabels(Native.Text(Native.bart_label(model, 1))!, Native.Text(Native.bart_label(model, 0))!);
+        }
         Labels = labels;
         IsClassification = Native.bart_is_classification(model) != 0;
         NumDraws = Native.bart_num_samples(model);
@@ -44,7 +52,7 @@ public sealed unsafe class BartModel : ISavedModel
     /// <summary>Whether the model is one for classification.</summary>
     public bool IsClassification { get; }
 
-    /// <summary>The names of the classes, or null for regression or a model that was loaded without them.</summary>
+    /// <summary>The names of the classes, or null for regression or a model from a file without them.</summary>
     public ClassLabels? Labels { get; }
 
     /// <summary>The number of posterior draws.</summary>
@@ -166,7 +174,8 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary>Reads a model from the bytes that <see cref="ToBytes()"/> gives.</summary>
     /// <param name="bytes">The content of a file of a model.</param>
-    /// <param name="labels">The names of the classes of a classification model, which the bytes do not hold.</param>
+    /// <param name="labels">The names of the classes, for the bytes of a classification model without them (of bartMachine 2.2, or of version 1 or 2). If the
+    /// bytes have names, these must be the same in the same order.</param>
     /// <returns>The model.</returns>
     public static BartModel FromBytes(ReadOnlySpan<byte> bytes, ClassLabels? labels = null)
     {
@@ -176,29 +185,24 @@ public sealed unsafe class BartModel : ISavedModel
         {
             Native.Check(Native.bart_deserialize(buffer == null ? &none : buffer, (nuint)bytes.Length, &handle));
         }
-        var loaded = new BartModel(handle, labels);
-        if (labels != null && !loaded.IsClassification)
-        {
-            loaded.Dispose();
-            throw new ArgumentException("a regression model has no classes", nameof(labels));
-        }
-        return loaded;
+        return new BartModel(handle, labels);
     }
 
     /// <summary>Which kind of model it is: <see cref="ModelKind.Regression"/> or <see cref="ModelKind.Classification"/>.</summary>
     public ModelKind Kind => IsClassification ? ModelKind.Classification : ModelKind.Regression;
 
     /// <summary>
-    /// Saves the model in a file that the packages for all languages read: version 2 of the model file. It does not hold the training data, nor the names of the classes of a classification
-    /// model: keep <see cref="Labels"/> yourself and give them to <see cref="Bart.BartMachineLoad"/>.
+    /// Saves the model in a file that the packages for all languages read: version 2 of the model file, or for a classification version 3, which has the names of the
+    /// classes. It does not hold the training data.
     /// </summary>
     /// <param name="path">The file.</param>
     public void BartMachineSave(string path) => File.WriteAllBytes(path, ToBytes());
 
-    /// <summary>Saves the model in a given version of the model file: 2 (the default, compact trees) or 1 (the layout of bartMachine 2.2, for programs that
-    /// read only that). Every version of the engine reads both.</summary>
+    /// <summary>Saves the model in a given version of the model file: 2 (compact trees) or 1 (the layout of bartMachine 2.2, for programs that read only
+    /// that), which hold no names of classes (give them to <see cref="Bart.BartMachineLoad"/>), or 3 (a classification with them). 0 is the default: the version that holds
+    /// all of the model. The engine reads all of them.</summary>
     /// <param name="path">The file.</param>
-    /// <param name="version">1 or 2.</param>
+    /// <param name="version">0, 1, 2 or 3.</param>
     public void BartMachineSave(string path, int version) => File.WriteAllBytes(path, ToBytes(version));
 
     /// <summary>The content of the file that <see cref="BartMachineSave(string)"/> writes.</summary>
@@ -216,7 +220,7 @@ public sealed unsafe class BartModel : ISavedModel
     }
 
     /// <summary>The content of the file that <see cref="BartMachineSave(string, int)"/> writes.</summary>
-    /// <param name="version">1 or 2.</param>
+    /// <param name="version">0, 1, 2 or 3.</param>
     /// <returns>The bytes.</returns>
     public byte[] ToBytes(int version)
     {
@@ -286,7 +290,7 @@ public sealed unsafe class BartModel : ISavedModel
         {
             throw new InvalidOperationException("a regression model has no classes");
         }
-        return Labels ?? throw new InvalidOperationException("the file of a model does not hold the names of its classes: give them to Bart.BartMachineLoad()");
+        return Labels ?? throw new InvalidOperationException("the file of the model has no names of its classes: give them to Bart.BartMachineLoad()");
     }
 
     private static string[] ClassesOf(double[] p, ClassLabels labels, double probRuleClass) =>

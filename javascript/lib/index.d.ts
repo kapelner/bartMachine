@@ -253,7 +253,8 @@ export interface NodeTable {
 export class BartMachine {
   private constructor();
   readonly classification: boolean;
-  /** The labels of the two classes; `predict` gives the probability of the second. null for a regression, and for a model that was loaded without them. */
+  /** The labels of the two classes; `predict` gives the probability of the second. Of a loaded model they are the
+   * strings that its file holds, unless it was loaded with `classes`. null for a regression, and for a model from a file without labels. */
   readonly classes: readonly [Label, Label] | null;
   readonly numTrees: number;
   /** The number of posterior draws */
@@ -367,7 +368,7 @@ export class BartMachine {
   pdPlot(x: Data, j: string | number, values: ArrayLike<number>, options?: PdPlotOptions): Promise<PartialDependence>;
   /**
    * R's `bart_predict_for_test_data()`: the predictions for data whose response is known, and their errors. newY: the responses; for classification the labels of
-   * `classes`, or 1 and 0 if the model was loaded without them (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}.
+   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}.
    */
   bartPredictForTestData(newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number }): Promise<TestPredictions>;
   /** The depth of the deepest leaf of every tree: draws x trees */
@@ -380,12 +381,13 @@ export class BartMachine {
    */
   samplerRecord(): { numIterations: number; numChains: number; numBurnIn: number; thin: number; sigsqs: Matrix | null; acceptance: Matrix | null };
   /**
-   * The model in the engine's format, which its versions for all languages read. It has neither the training data nor the labels of the classes. version: 2
-   * (the default) has compact trees; 1 is the layout of bartMachine 2.2, for programs that read only that. Every version of this package reads both.
+   * The model in the engine's format, which its versions for all languages read. It has the labels of the classes, as text, but not the
+   * training data. version: by default that which holds all of the model, 3 for a classification with labels, else 2. 2 has compact trees, and 1 is the layout of
+   * bartMachine 2.2, for programs that read only that; neither holds labels. Every version of this package reads all of them.
    */
-  toBytes(options?: { version?: 1 | 2 }): Uint8Array;
-  /** Writes `toBytes()` (of that version) to a file (Node). Note the labels of the classes, which the file does not hold, and give them to {@link bartMachineLoad}. */
-  bartMachineSave(path: string, options?: { version?: 1 | 2 }): Promise<void>;
+  toBytes(options?: { version?: 1 | 2 | 3 }): Uint8Array;
+  /** Writes `toBytes()` (of that version) to a file (Node). Labels that are not strings come back as strings, 1 as "1". */
+  bartMachineSave(path: string, options?: { version?: 1 | 2 | 3 }): Promise<void>;
   /** Gives the memory of the model back now and not when the garbage collector gets to it. The model cannot be used afterwards. */
   free(): void;
 }

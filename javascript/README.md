@@ -505,8 +505,8 @@ savePng(byTrees.figure(), "rmse.png", { width: 900, height: 500 });
 
 `toBytes()` gives a model in the engine's own format, which the packages for all languages read: a model built in JavaScript predicts the same
 numbers in Python, Ruby, MATLAB and the others, and one built in Node works in a browser. `bartMachineSave(path)` writes it to a file (Node), and `bartMachineLoad` reads
-a file or, in a browser, a URL. The bytes hold the trees and what is needed to predict, not the training data, and not the labels of the classes:
-give those to `bartMachineLoad` or `fromBytes`.
+a file or, in a browser, a URL. The bytes hold the trees, what is needed to predict and the labels of the classes, as
+texts, but not the training data.
 
 ```js
 import { tmpdir } from "node:os";
@@ -516,19 +516,19 @@ const path = join(tmpdir(), "model.bart");
 await model.bartMachineSave(path);
 const loaded = await bart.bartMachineLoad(path);
 console.log(model.toBytes().length, "bytes; same predictions:", (await loaded.predict(xTest)).every((v, i) => v === yHat[i]));
-console.log(bart.fromBytes(classifier.toBytes()).classes, bart.fromBytes(classifier.toBytes(), { classes: ["low", "high"] }).classes);
+console.log(bart.fromBytes(classifier.toBytes()).classes);
 loaded.free(); // gives the memory back now and not when the garbage collector gets to it
 ```
 
 ```
 1360107 bytes; same predictions: true
-null [ 'low', 'high' ]
+[ 'low', 'high' ]
 ```
 
 A loaded model predicts and gives intervals, split counts and the draws of sigma^2. It has no record of its sampler, so the convergence plots
 need the model that was fitted.
 
-`toBytes()` and `bartMachineSave` write version 2 of the format, with compact trees; `{ version: 1 }` writes the layout of bartMachine 2.2, for programs
+`toBytes()` and `bartMachineSave` write version 2 of the format, with compact trees, or for a classification version 3, with the labels of its classes; `{ version: 1 }` writes the layout of bartMachine 2.2, for programs
 that read only that. Both load:
 
 ```js

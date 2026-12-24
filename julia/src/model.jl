@@ -13,8 +13,28 @@ mutable struct BartModel <: StatsAPI.RegressionModel
     num_threads::Int
     function BartModel(pointer::Ptr{Cvoid}, classes, num_threads)
         pointer == C_NULL && error("bartMachine: the engine gave no model")
-        return finalizer(close, new(pointer, classes, num_threads))
+        model = finalizer(close, new(pointer, classes, num_threads))
+        # the classes of the response go to the engine, which writes them into the file; those of a file come from it
+        classes === nothing ? (model.classes = labels_of(pointer)) : set_labels(pointer, classes)
+        return model
     end
+end
+
+# The engine lists the class whose probability is predicted first, and the package last
+function labels_of(pointer::Ptr{Cvoid})
+    ccall(sym(:bart_num_labels), Int32, (Ptr{Cvoid},), pointer) == 2 || return nothing
+    label(i) = unsafe_string(ccall(sym(:bart_label), Cstring, (Ptr{Cvoid}, Int32), pointer, i))
+    return (label(1), label(0))
+end
+
+# An error if the model has other labels, or these in the other order
+function set_labels(pointer::Ptr{Cvoid}, (other, target))
+    labels = [string(target), string(other)]
+    GC.@preserve labels begin
+        names = Cstring[Base.unsafe_convert(Cstring, label) for label in labels]
+        engine((_, _) -> ccall(sym(:bart_set_labels), Int32, (Ptr{Cvoid}, Ptr{Cstring}), pointer, names))
+    end
+    return nothing
 end
 
 function Base.close(model::BartModel)
@@ -159,19 +179,19 @@ end
 # ---- files
 
 """
-    bytes(model; version = 2)
+    bytes(model; version = nothing)
 
 The model as the bytes of a file that bartMachine's packages for all languages read. `BartModel(bytes)` makes a model of them again; `write(path, model)`
 and `read(path, BartModel)` do the same with a file.
 
-`version` of the model file: 2 (the compact trees), or 1 (the layout of bartMachine 2.2, for programs that read only that:
-`write(path, bytes(model; version = 1))`). Both are read.
+`version` of the model file: by default that which holds all of the model, 3 for a classification, with the names of its classes, else 2. 2 (the compact
+trees) and 1 (the layout of bartMachine 2.2, for programs that read only that: `write(path, bytes(model; version = 1))`) hold no names of
+classes. All of them are read.
 
-The training data are not in it, **nor are the names of the two classes** of a classification model: keep them, and give them to
-[`set_classes!`](@ref) after reading.
+The names of the classes are texts in it: `true` comes back as `"true"`. The training data are not in it.
 """
-function bytes(model::BartModel; version::Integer = 2)
-    v = int32(:version, version)
+function bytes(model::BartModel; version::Union{Nothing, Integer} = nothing)
+    v = int32(:version, something(version, 0))
     GC.@preserve model begin
         size = Ref{Csize_t}(0)
         engine() do _, _
@@ -242,18 +262,21 @@ end
 """
     class_names(model)
 
-The two classes of a classification model: the other one and the one whose probability is predicted. `nothing` for regression, and for a model from a
-file until [`set_classes!`](@ref).
+The two classes of a classification model: the other one and the one whose probability is predicted. Those of a model from a file are
+the texts that it holds. `nothing` for regression, and for a model from a file without names until [`set_classes!`](@ref).
 """
 class_names(model::BartModel) = model.classes
 
 """
     set_classes!(model, other, target)
 
-Names the two classes of a classification model that came from a file, which does not hold them. `target` is the one whose probability is predicted.
+Names the two classes of a classification model that came from a file without their names (of bartMachine 2.2, or of version 1 or 2). `target` is the one whose
+probability is predicted. The names of a model that has some must be the same in the same order, else it is an error; the model then has them as they are
+given, `true` and not `"true"`.
 """
 function set_classes!(model::BartModel, other, target)
     is_classification(model) || throw(ArgumentError("a regression model has no classes"))
+    GC.@preserve model set_labels(handle(model), (other, target))
     model.classes = (other, target)
     return model
 end

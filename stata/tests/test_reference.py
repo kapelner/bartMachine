@@ -119,7 +119,9 @@ def test_the_file_of_the_reference_loads_and_predicts_the_same(stata, ref, group
     assert result.macros["indepvars_out"] == "x1 x2 group"
     assert result.macros["factorvars_out"] == "group"
     assert result.macros["classification"] == ("1" if ref.classification else "0")
-    assert ("no classes" in result.shown) == ref.classification
+    assert "no classes" not in result.shown
+    if ref.classification:  # the file has the names of the classes, which are numbers
+        assert (result.macros["class0"], result.macros["class1"]) == ("0", "1")
     check_predictions(stata, ref, 1)
     stata.ok("save", file=str(tmp_path / "again.bart"), model="bartmachine", options="")
     assert (tmp_path / "again.bart").read_bytes() == ref.bytes
@@ -127,15 +129,21 @@ def test_the_file_of_the_reference_loads_and_predicts_the_same(stata, ref, group
 
 @pytest.mark.parametrize("group", ["string", "labelled"])
 def test_the_version_1_file_of_the_reference_loads(stata, ref, group, tmp_path):
-    """model_v1.bart is the same fit in the layout of bartMachine 2.2: it loads, predicts the same numbers, and saving it writes version 2,
-    the bytes of model.bart. (bart_machine_save writes only version 2, so there is no version 1 to compare.)"""
+    """model_v1.bart is the same fit in the layout of bartMachine 2.2: it loads, predicts the same numbers, and saving it writes the bytes of
+    model.bart, once the classes of a classification, which version 1 does not have, are given. (bart_machine_save does not write version 1.)"""
     load(stata, ref, group)
     shutil.copy(ref.path.with_name("model_v1.bart"), tmp_path / "model_v1.bart")
     result = stata.ok("use", file=str(tmp_path / "model_v1.bart"), options="")
     assert result.macros["indepvars_out"] == "x1 x2 group"
     assert result.macros["classification"] == ("1" if ref.classification else "0")
+    assert ("no classes" in result.shown) == ref.classification
     check_predictions(stata, ref, 1)
     stata.ok("save", file=str(tmp_path / "again.bart"), model="bartmachine", options="")
+    if ref.classification:
+        assert (tmp_path / "again.bart").read_bytes() == ref.path.with_name("model_v2.bart").read_bytes()
+        assert "no classes" in stata.ok("use", file=str(ref.path.with_name("model_v2.bart")), options="").shown
+        assert "no classes" not in stata.ok("use", file=str(ref.path.with_name("model_v2.bart")), options="classes(0 1)").shown
+        stata.ok("save", file=str(tmp_path / "again.bart"), model="bartmachine", options="replace")
     assert (tmp_path / "again.bart").read_bytes() == ref.bytes
 
 

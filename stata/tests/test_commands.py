@@ -590,11 +590,28 @@ def test_save_and_use(classification, tmp_path):
     result = stata.call("plot_convergence", model="back", options="", clevel="95")
     assert result.rc == 198 and "no record of its sampler" in result.error
 
-    # without the JSON file (a model of another language): the classes and the response are given
+    # without the JSON file (a model of another language): the file has the classes, and the response is given
+    result = stata.call("use", file=str(path), options="classes(1 0)")
+    assert result.rc == 198 and "in the other order" in result.error
     (tmp_path / "model.bart.json").unlink()
     result = stata.ok("use", file=str(tmp_path / "model"), options="")
-    assert result.macros["class1"] == "." and "no classes" in result.shown
+    assert (result.macros["class0"], result.macros["class1"]) == ("0", "1") and "no classes" not in result.shown
+    result = stata.call("use", file=str(path), options="classes(1 0)")
+    assert result.rc == 198 and 'the classes of the model are "1", whose probability it predicts, and "0"' in result.error and "in the other order" in result.error
+    assert stata.call("use", file=str(path), options="classes(2 3)").rc == 198
+    # classes that are not numbers, as of a model from Python: their values are given, and the output says which is which
+    model = bartmachine.bart_machine_load(path)
+    named = tmp_path / "named.bart"
+    named.write_bytes(bartmachine.from_bytes(model.to_bytes(2), classes=["no", "yes"]).to_bytes())
+    result = stata.ok("use", file=str(named), options="")
+    assert result.macros["class1"] == "." and 'the classes of the file are "no" and "yes"' in result.shown
     assert stata.call("predict", newvars="k3", model="bartmachine", options="class", clevel="95").rc == 198
+    assert '1 the class "yes", whose probability is predicted' in stata.ok("use", file=str(named), options="classes(0 1)").shown
+    stata.ok("predict", newvars="k4", model="bartmachine", options=f"class threads({THREADS})", clevel="95")
+    assert stata.column("k4") == stata.column("k")
+    stata.ok("save", file=str(tmp_path / "named_again.bart"), model="bartmachine", options="")
+    assert (tmp_path / "named_again.bart").read_bytes() == named.read_bytes()
+    result = stata.ok("use", file=str(path), options="")
     result = stata.call("permtest", vars="", model="bartmachine", options=REFIT)
     assert result.rc == 198 and "depvar()" in result.error
     stata.ok("use", file=str(path), options="classes(0 1) depvar(c)")

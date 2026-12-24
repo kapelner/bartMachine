@@ -849,8 +849,9 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "info") {
     arguments(1);
     const bart::BartModel& m = model_of(in[1]);
-    const char* names[] = {"classification", "num_trees", "num_samples", "features", "column_names", "column_levels", "is_factor"};
-    out[0] = mxCreateStructMatrix(1, 1, 7, names);
+    const char* names[] = {"classification", "num_trees", "num_samples", "features", "column_names", "column_levels", "is_factor", "labels"};
+    out[0] = mxCreateStructMatrix(1, 1, 8, names);
+    mxSetField(out[0], 0, "labels", texts(m.labels()));
     mxSetField(out[0], 0, "classification", mxCreateLogicalScalar(m.classification()));
     mxSetField(out[0], 0, "num_trees", mxCreateDoubleScalar(m.num_trees()));
     mxSetField(out[0], 0, "num_samples", mxCreateDoubleScalar(m.num_samples()));
@@ -867,9 +868,13 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     mxSetField(out[0], 0, "column_names", column_names);
     mxSetField(out[0], 0, "column_levels", levels);
     mxSetField(out[0], 0, "is_factor", is_factor);
+  } else if (command == "set_labels") {  // (model, {label of the class whose probability is predicted, the other})
+    arguments(2);
+    model_of(in[1]);  // an error if there is none
+    models().at(scalar_of(in[1])).set_labels(texts_of(in[2]));
   } else if (command == "serialize") {  // (model[, version])
     require(nrhs == 2 || nrhs == 3, "the number of arguments is wrong");
-    const std::vector<unsigned char> b = model_of(in[1]).serialize(nrhs == 3 ? integer_of(in[2], "Version") : 2);
+    const std::vector<unsigned char> b = model_of(in[1]).serialize(nrhs == 3 ? integer_of(in[2], "Version") : 0);
     out[0] = bytes(b.data(), b.size());
   } else if (command == "sigsqs") {
     arguments(1);

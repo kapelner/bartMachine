@@ -520,7 +520,10 @@ PYBIND11_MODULE(_core, m) {
              const std::vector<unsigned char> bytes = model.serialize(version);
              return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
            },
-           py::arg("version") = 2)
+           py::arg("version") = 0)
+      // of the two classes, that of the class whose probability is predicted first; empty if there are none
+      .def_property_readonly("labels", [](const bart::BartModel& model) { return model.labels(); })
+      .def("set_labels", &bart::BartModel::set_labels)
       .def_static("deserialize",
                   [](const py::bytes& given) {
                     const std::string_view bytes = given;

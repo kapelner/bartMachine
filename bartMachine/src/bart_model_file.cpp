@@ -375,6 +375,14 @@ void check_stored_kind(const StoredModel& m) {
     model_file_require(m.numbers.count(name) == 1, "the model file has no \"" + name + "\"");
   };
   switch (m.kind) {
+    case ModelKind::classification: {  // version 3: with its labels (without them it is version 1 or 2)
+      needs("model");
+      model_file_require(m.forests.size() == 1 && m.forests[0].second.classification, "a classification model is one forest of a classification");
+      const auto labels = m.texts.find("y_levels");
+      model_file_require(labels != m.texts.end(), "the model file has no \"y_levels\"");
+      check_class_labels(labels->second);
+      break;
+    }
     case ModelKind::causal:
       needs("outcome");
       needs_numbers("binary");
@@ -483,7 +491,41 @@ void check_stored_kind(const StoredModel& m) {
 
 bool single_forest_kind(ModelKind kind) { return kind == ModelKind::regression || kind == ModelKind::classification; }
 
+// UTF-8 in its only valid form (no overlong codes, surrogates or codes above U+10FFFF), without null characters
+bool file_valid_text(const std::string& text) {
+  const std::size_t size = text.size();
+  const auto byte = [&](std::size_t i) { return static_cast<unsigned int>(static_cast<unsigned char>(text[i])); };
+  for (std::size_t i = 0; i < size;) {
+    const unsigned int first = byte(i);
+    if (first >= 1 && first < 0x80) {
+      i++;
+      continue;
+    }
+    const std::size_t more = first >= 0xC2 && first <= 0xDF ? 1 : (first & 0xF0) == 0xE0 ? 2 : first >= 0xF0 && first <= 0xF4 ? 3 : 0;
+    if (more == 0 || more >= size - i) {
+      return false;
+    }
+    for (std::size_t j = 1; j <= more; j++) {
+      if ((byte(i + j) & 0xC0) != 0x80) {
+        return false;
+      }
+    }
+    const unsigned int second = byte(i + 1);
+    if ((first == 0xE0 && second < 0xA0) || (first == 0xED && second > 0x9F) || (first == 0xF0 && second < 0x90) || (first == 0xF4 && second > 0x8F)) {
+      return false;
+    }
+    i += more + 1;
+  }
+  return true;
+}
+
 }  // namespace
+
+void check_class_labels(const std::vector<std::string>& labels) {
+  model_file_require(labels.size() == 2, "a classification model has two labels of its classes, not " + std::to_string(labels.size()));
+  model_file_require(labels[0] != labels[1], "the two classes of a model have the same label");
+  model_file_require(file_valid_text(labels[0]) && file_valid_text(labels[1]), "the label of a class is not valid UTF-8, or has a null character");
+}
 
 bool known_kind(std::int64_t code) {
   switch (static_cast<ModelKind>(code)) {
@@ -548,13 +590,17 @@ std::vector<std::uint8_t> serialize_model(const StoredModel& m, int single_fores
   }
   FileWriter w;
   w.bytes.assign(FILE_MAGIC, FILE_MAGIC + sizeof FILE_MAGIC);
-  if (single_forest_kind(m.kind)) {
+  const bool has_labels = m.kind == ModelKind::classification && m.texts.count("y_levels") == 1;
+  model_file_require(single_forest_version >= 0 && single_forest_version <= 3, "the model file has versions 1, 2 and 3");
+  if (single_forest_kind(m.kind) && !(has_labels && (single_forest_version == 0 || single_forest_version == FILE_VERSION_KINDS))) {
     // versions 1 and 2, as the bindings wrote them
-    model_file_require(m.forests.size() == 1 && m.numbers.empty() && m.texts.empty(), "a regression or classification model is one forest and nothing else");
-    model_file_require(single_forest_version == 1 || single_forest_version == 2, "a regression or classification model is written in version 1 or 2");
+    model_file_require(m.forests.size() == 1 && m.numbers.empty() && (m.texts.empty() || (has_labels && m.texts.size() == 1)),
+                       "a regression or classification model is one forest and nothing else but the labels of the classes");
+    model_file_require(single_forest_version != FILE_VERSION_KINDS, "version 3 of the model file holds a classification model with the labels of its classes, "
+                                                                    "or another kind of model: this one is written in version 1 or 2");
     const StoredForest& f = m.forests[0].second;
     model_file_require(f.classification == (m.kind == ModelKind::classification), "the forest does not match the kind of model");
-    w.integer(single_forest_version);
+    w.integer(single_forest_version == 0 ? FILE_VERSION_COMPACT : single_forest_version);
     write_forest_settings(w, f);
     w.integer(m.use_missing_data);
     w.integer(m.missing_indicators);
@@ -604,6 +650,13 @@ int model_file_version(const std::uint8_t* bytes, std::size_t size) {
   return static_cast<int>(version);
 }
 
+std::int64_t model_file_kind_code(const std::uint8_t* bytes, std::size_t size) {
+  if (model_file_version(bytes, size) != FILE_VERSION_KINDS) {
+    return 0;
+  }
+  return FileReader(bytes + sizeof FILE_MAGIC + 8, size - sizeof FILE_MAGIC - 8).integer();
+}
+
 StoredModel deserialize_model(const std::uint8_t* bytes, std::size_t size) {
   const int version = model_file_version(bytes, size);
   FileReader r(bytes + sizeof FILE_MAGIC + 8, size - sizeof FILE_MAGIC - 8);
@@ -626,7 +679,7 @@ StoredModel deserialize_model(const std::uint8_t* bytes, std::size_t size) {
     return m;
   }
   const std::int64_t kind = r.integer();
-  model_file_require(known_kind(kind) && !single_forest_kind(static_cast<ModelKind>(kind)),
+  model_file_require(known_kind(kind) && static_cast<ModelKind>(kind) != ModelKind::regression,
                      "the model file holds a kind of model that this version of bartMachine does not know (" + std::to_string(kind) + ")");
   m.kind = static_cast<ModelKind>(kind);
   m.use_missing_data = r.flag();
@@ -682,13 +735,15 @@ StoredModel stored_of(const SavedModel& s) {
   f.forest.leaf_y_avg.clear();
   f.kept_sigsqs = s.sigsqs;
   m.forests.emplace_back("model", std::move(f));
+  if (!s.labels.empty()) {
+    m.texts["y_levels"] = s.labels;
+  }
   return m;
 }
 
 }  // namespace
 
 std::vector<unsigned char> write_model_file(const SavedModel& model, int version) {
-  model_file_require(version == 1 || version == 2, "write_model_file writes version 1 or 2");
   return serialize_model(stored_of(model), version);
 }
 
@@ -714,6 +769,9 @@ SavedModel read_model_file(const unsigned char* data, std::size_t size) {
   s.features = f.features;
   s.forest = f.forest;
   s.sigsqs = f.kept_sigsqs;
+  if (m.kind == ModelKind::classification && m.texts.count("y_levels") == 1) {
+    s.labels = m.texts.at("y_levels");
+  }
   return s;
 }
 

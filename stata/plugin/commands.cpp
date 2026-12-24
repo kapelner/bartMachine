@@ -624,6 +624,20 @@ void model_results(const std::string& name, const Fitted& fitted) {
   s.add_matrix("m_inclusion", {inclusion_proportions(m)}, {"proportion"}, features);
 }
 
+// The names of the two classes of a classification, that whose probability is predicted first: the value labels of the response, else its values
+Texts names_of_two(const Fitted& fitted) {
+  return !fitted.labels.empty() ? fitted.labels : fitted.classes.empty() ? Texts() : Texts{shortest(fitted.classes[1]), shortest(fitted.classes[0])};
+}
+
+// The engine writes them into the file of the model, from which every language has them. An error if the model has others, or these in the other order.
+void give_labels(const Fitted& fitted) {
+  const Texts names = names_of_two(fitted);
+  if (fitted.model != nullptr && !names.empty()) {
+    const char* const pointers[] = {names[0].c_str(), names[1].c_str()};
+    check(bart_set_labels(fitted.model.get(), pointers));
+  }
+}
+
 // The response of a classification as the engine takes it, and the two classes in `classes`, the second the one whose probability is predicted
 Numbers zero_one(const Numbers& y, const double* positive, Numbers& classes) {
   classes = y;
@@ -1350,6 +1364,7 @@ void fit_model(bool by_cv) {
   if (!texts.empty()) {
     fitted->labels = {texts.at(classes[1]), texts.at(classes[0])};
   }
+  give_labels(*fitted);
   models()[name] = fitted;
   model_results(name, *fitted);
 }
@@ -1369,7 +1384,7 @@ Training training_data(const Fitted& fitted, const Json& options, const Texts& o
     throw Fail(198, "the model was loaded from a file without its response: give bart_machine_load the option depvar()");
   }
   if (fitted.classification() && fitted.classes.empty()) {
-    throw Fail(198, "the model was loaded without its classes: give bart_machine_load the option classes()");
+    throw Fail(198, "the file of the model does not say which values of the response its classes are: give bart_machine_load the option classes()");
   }
   Texts more = others;
   more.push_back(fitted.depvar);
@@ -1453,6 +1468,7 @@ void arr() {
     next->labels = fitted.labels;
     next->options = fitted.options;
     next->num_rows = fitted.num_rows;
+    give_labels(*next);
     names.push_back(name + "_" + std::to_string(names.size() + 1));
     models()[names.back()] = next;
   }
@@ -2051,7 +2067,7 @@ void predict() {
   }
   kind = kind == "pr" ? "mean" : kind;
   if (kind == "class" && fitted.classes.empty()) {
-    throw Fail(198, "the model was loaded without its classes: give bart_machine_load the option classes()");
+    throw Fail(198, "the file of the model does not say which values of the response its classes are: give bart_machine_load the option classes()");
   }
   if (kind == "prediction" && classification) {
     throw Fail(198, "prediction intervals are for regressions; the model is a classification");
@@ -2127,8 +2143,8 @@ void predict() {
   Texts labels;
   if (kind == "mean") {
     std::string label = classification ? "Pr(second class)" : "Posterior mean";
-    if (!fitted.classes.empty()) {
-      label = "Pr(" + (fitted.depvar.empty() ? "y" : fitted.depvar) + " = " + shortest(fitted.classes[1]) + ")";
+    if (!fitted.classes.empty() || !fitted.labels.empty()) {
+      label = "Pr(" + (fitted.depvar.empty() ? "y" : fitted.depvar) + " = " + (fitted.classes.empty() ? fitted.labels[0] : shortest(fitted.classes[1])) + ")";
     }
     if (!averaged.empty()) {
       label[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(label[0])));
@@ -3758,7 +3774,7 @@ void cv() {
         shown.push_back(class_text(ordinal->labels()[k]));
       }
     } else {
-      shown = {fitted.labels.empty() ? shortest(fitted.classes[1]) : fitted.labels[0], fitted.labels.empty() ? shortest(fitted.classes[0]) : fitted.labels[1]};
+      shown = names_of_two(fitted);
     }
     const Numbers all = r["confusion_matrix"];  // side x side num_points
     Rows confusion;
@@ -4064,8 +4080,8 @@ void save() {
                    : fitted.extended != nullptr   ? bytes_of(fitted.extended.get(), bart_extended_serialize)
                    : fitted.bcf != nullptr        ? bytes_of(fitted.bcf.get(), bart_bcf_serialize)
                                                   : bytes_of(fitted.wrapper.get(), bart_wrapper_serialize));
-  // The model file is the engine's and is read by its packages for every language. It holds neither the classes nor which Stata variable was what, so these are
-  // written beside it.
+  // The model file is the engine's and is read by its packages for every language. It holds the names of the classes, but neither the values of
+  // the response that they stand for nor which Stata variable was what, so these are written beside it.
   const std::string kind = fitted.kind();
   Json beside = Json::object();
   beside.set("format", Json(1));
@@ -4171,6 +4187,40 @@ bool takes_missing(const Fitted& fitted) {
   return bart_predict(fitted.model.get(), at.get(), 1, &prediction) == BART_OK;
 }
 
+// The values of the response that the two classes of a loaded classification are, that whose probability is predicted last; none if they are not known. The file has
+// the names of the classes (but those of versions 1 and 2), the JSON file beside it, if Stata saved the model, their values, and classes(# #) gives them for the files
+// of other languages whose names are not numbers. What contradicts is an error, so that the classes cannot be swapped unnoticed.
+Numbers classes_of_file(Fitted& fitted, const Numbers& given, const Numbers& beside) {
+  Texts names;  // that of the class whose probability is predicted first
+  if (fitted.model != nullptr) {
+    for (int i = 0; i < bart_num_labels(fitted.model.get()); i++) {
+      names.emplace_back(bart_label(fitted.model.get(), i));
+    }
+  } else {
+    for (int i = 0; i < bart_extended_num_labels(fitted.extended.get()); i++) {
+      names.emplace_back(bart_extended_label(fitted.extended.get(), i));
+    }
+  }
+  Numbers known = beside;
+  if (known.empty() && names.size() == 2 && is_number(names[0]) && is_number(names[1])) {
+    known = {std::strtod(names[1].c_str(), nullptr), std::strtod(names[0].c_str(), nullptr)};
+  }
+  if (!given.empty() && !known.empty() && !names.empty() && given != known) {
+    throw Fail(198, "option classes(): the classes of the model are \"" + shortest(known[1]) + "\", whose probability it predicts, and \"" + shortest(known[0]) +
+                        "\", and the labels given are \"" + shortest(given[1]) + "\" and \"" + shortest(given[0]) + "\"" +
+                        (given[0] == known[1] && given[1] == known[0] ? ", in the other order" : ""));
+  }
+  const Numbers classes = !given.empty() ? given : known;
+  if (names.size() == 2 && (classes.empty() || names != Texts{shortest(classes[1]), shortest(classes[0])})) {
+    fitted.labels = names;
+    if (!given.empty()) {
+      say("note: " + shortest(classes[0]) + " is the class \"" + names[1] + "\" of the file and " + shortest(classes[1]) + " the class \"" + names[0] +
+          "\", whose probability is predicted");
+    }
+  }
+  return classes;
+}
+
 // bart_machine_load using filename [, name(name) classes(# #) depvar(varname) id(varname) event(varname)]: the last two of recurrent events
 void use() {
   Session& s = session();
@@ -4188,9 +4238,11 @@ void use() {
       throw Fail(610, path + ".json: " + e.what());
     }
   }
-  Numbers classes = options.has("classes") ? options.mine["classes"].numbers() : beside["classes"].numbers();
-  if (!classes.empty() && (classes.size() != 2 || classes[0] == classes[1])) {
-    throw Fail(198, "option classes() takes the two values of the response, that whose probability is predicted last");
+  const Numbers given = options.has("classes") ? options.mine["classes"].numbers() : Numbers(), beside_it = beside["classes"].numbers();
+  for (const Numbers& two : {given, beside_it}) {
+    if (!two.empty() && (two.size() != 2 || two[0] == two[1])) {
+      throw Fail(198, "option classes() takes the two values of the response, that whose probability is predicted last");
+    }
   }
   auto fitted = std::make_shared<Fitted>();
   read_model(path, *fitted);
@@ -4210,7 +4262,7 @@ void use() {
     if (options.has("classes") && !fitted->classification()) {
       throw Fail(198, "option classes() is for classifications of two classes");
     }
-    fitted->classes = fitted->classification() ? classes : Numbers();
+    fitted->classes = fitted->classification() ? classes_of_file(*fitted, given, beside_it) : Numbers();
     models()[name] = fitted;
     if (fitted->multiclass != nullptr) {
       s.set("kind", "multiclass");
@@ -4230,17 +4282,22 @@ void use() {
     if (options.has("classes")) {
       throw Fail(198, "option classes() is for classifications; the model is a regression");
     }
-    classes.clear();
+  } else {
+    fitted->classes = classes_of_file(*fitted, given, beside_it);
+    give_labels(*fitted);  // those of a file without names
   }
-  fitted->classes = classes;
   if (!has_options && takes_missing(*fitted)) {
     fitted->options.set("use_missing_data", Json(true));
   }
   models()[name] = fitted;
   model_results(name, *fitted);
-  if (fitted->classification() && classes.empty()) {
-    say("note: the file has no classes (it was not saved by Stata): predict gives probabilities of the second class; for the option");
-    say("      class of predict, and for the commands that fit again, give classes(# #)");
+  if (fitted->classification() && fitted->classes.empty()) {
+    if (fitted->labels.empty()) {
+      say("note: the file has no classes: predict gives probabilities of the second class; for the option");
+    } else {
+      say("note: the classes of the file are \"" + fitted->labels[1] + "\" and \"" + fitted->labels[0] + "\": predict gives probabilities of the second; for the option");
+    }
+    say("      class of predict, and for the commands that fit again, give their values with classes(# #)");
   }
 }
 
@@ -4795,10 +4852,7 @@ void check_assumption() {
 
 // The text of R's summary() of a model, but for a causal forest
 std::string text_of_summary(const Fitted& fitted, double rule) {
-  Texts labels = fitted.labels;
-  if (labels.empty() && !fitted.classes.empty()) {
-    labels = {shortest(fitted.classes[1]), shortest(fitted.classes[0])};
-  }
+  const Texts labels = names_of_two(fitted);
   return text_of([&](char* buffer, std::size_t* bytes) {
     return fitted.multiclass != nullptr ? bart_multiclass_summary(fitted.multiclass.get(), buffer, bytes)
            : fitted.wrapper != nullptr  ? bart_wrapper_summary_text(fitted.wrapper.get(), buffer, bytes)
@@ -4828,7 +4882,7 @@ void held_out(const Fitted& fitted, const std::string& depvar, double rule, int 
   } else if (fitted.classification()) {
     values = fitted.classes;  // the second is the one whose probability is predicted
     if (values.empty()) {
-      throw Fail(198, "the model was loaded without its classes: give bart_machine_load the option classes()");
+      throw Fail(198, "the file of the model does not say which values of the response its classes are: give bart_machine_load the option classes()");
     }
   }
   if (std::any_of(values.begin(), values.end(), [](double v) { return std::isnan(v); })) {
@@ -5133,7 +5187,7 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
     throw Fail(198, "prob_rule_class() is for a classification of two classes");
   }
   if (classification && !of_classes && fitted.classes.empty()) {
-    throw Fail(198, "the model was loaded without its classes: give bart_machine_load the option classes()");
+    throw Fail(198, "the file of the model does not say which values of the response its classes are: give bart_machine_load the option classes()");
   }
   const double rule = options.number("prob_rule_class", 0.5);
   if (!(rule >= 0 && rule <= 1)) {

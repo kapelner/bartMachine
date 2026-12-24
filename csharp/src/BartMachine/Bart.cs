@@ -460,7 +460,8 @@ public static unsafe partial class Bart
     /// the fits, a <see cref="MulticlassModel"/> for three or more classes, an <see cref="ExtendedModel"/> for those with more than trees, a
     /// <see cref="BcfModel"/> for causal forests. Use a switch on the result, or <see cref="ISavedModel.Kind"/>.</summary>
     /// <param name="path">A file that a package of bartMachine (any language, or R's bart_machine_save()) wrote.</param>
-    /// <param name="labels">The names of the classes of a classification model of two classes, which its file does not hold; null to leave them out.</param>
+    /// <param name="labels">The names of the classes, for the file of a classification model of two classes that has none (of bartMachine 2.2, or of version 1 or 2). If the
+    /// file has names, these must be the same in the same order. null: those of the file.</param>
     /// <returns>The model.</returns>
     public static ISavedModel BartMachineLoad(string path, ClassLabels? labels = null)
     {
@@ -471,7 +472,7 @@ public static unsafe partial class Bart
         }
         ModelKind kind = KindOf(bytes);
         return kind is ModelKind.Regression or ModelKind.Classification ? BartModel.FromBytes(bytes, labels)
-            : throw new ArgumentException($"only the file of a classification model lacks its labels; this one is of kind {KindName(kind)}", nameof(labels));
+            : throw new ArgumentException($"labels are for the file of a classification model of two classes; this one is of kind {KindName(kind)}", nameof(labels));
     }
 
     /// <summary>Builds a model as R's bartMachine() does: a <see cref="BartModel"/> for numbers or two classes, a <see cref="MulticlassModel"/> (with the

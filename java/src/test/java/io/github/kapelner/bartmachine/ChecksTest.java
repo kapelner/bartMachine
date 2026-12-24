@@ -182,7 +182,10 @@ class ChecksTest {
             }
             ClassLabels labels = r.response.classLabels();
             String[] y = Arrays.stream(r.response.values()).mapToObj(v -> v == 1 ? labels.positive() : labels.negative()).toArray(String[]::new);
-            assertThrows(IllegalStateException.class, () -> loaded.bartPredictForTestData(r.data, y));
+            assertArrayEquals(model.bartPredictForTestData(r.data, y).yHatLabels(), loaded.bartPredictForTestData(r.data, y).yHatLabels());
+            try (BartModel unnamed = BartModel.fromBytes(model.toBytes(2))) {
+                assertThrows(IllegalStateException.class, () -> unnamed.bartPredictForTestData(r.data, y));
+            }
             for (double rule : new double[] {0.5, 0.7}) {
                 TestPredictions got = rule == 0.5 ? model.bartPredictForTestData(r.data, y) : model.bartPredictForTestData(r.data, y, rule, TWO);
                 assertArrayEquals(model.predict(r.data), got.pHat());

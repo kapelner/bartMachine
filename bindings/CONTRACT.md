@@ -72,9 +72,15 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 3. `predict`, posterior draws, credible intervals, prediction intervals (regression), partial dependence. New data are matched to the training columns by name.
    A level that was not in the training data must behave as it does in the C interface; do not invent a rule.
 4. sigma^2 draws, split counts and inclusion proportions, interaction counts, convergence, feature names, the numbers of trees and draws.
-5. Save and load (file and bytes), in the engine's format only. The format does not hold the class labels of a classification model (until the
-   engine stores them, planned with multiclass classification in 2.3.0): document that, and let the user set them after loading. Write no files
-   beside the model; every package does it the same way, so a model saved in one language means the same in every other.
+5. Save and load (file and bytes), in the engine's format only. The file of a classification holds the labels of its two classes, as text (version 3, `y_levels`; `bart_set_labels()`,
+   `bart_num_labels()`, `bart_label()`), that of the class coded 1 first. Give a model its labels where it is made: those of the response after every fit (cross-validation
+   and replicates too), so that they are saved, and those of the engine after loading, so that predicted classes, summaries and errors need none from the user. A label's
+   text is what R prints of the level (`1` for 1.0), in UTF-8; after loading they are texts, as for multiclass models. Loading, or a function that names the classes of a loaded
+   model, takes labels for files without them (versions 1 and 2: of 2.2, or written on request); for a file with labels these must be the same in the same order, which
+   gives them their types back (numbers, booleans), and any others, also the same two in the other order, are the engine's error. A model without labels is saved without
+   them, with the bytes of version 2. The version of the file that a user can ask for is by default the one that holds all of the model (0 in C). Write no files
+   beside the model; every package does it the same way, so a model saved in one language means the same in every other. (Stata alone writes a small file beside it, with the
+   values that value labels stand for and the roles of its variables.)
 6. Cross-validation over a grid, the permutation test, variable selection.
 7. The plots of the R package, by one function each: `pd_plot` gives the values and, unless its option `plot` is off, the figure; `plot_convergence_diagnostics` the four figures; `plot_y_vs_yhat`. Python, MATLAB, Julia and Stata draw them with the language's own graphics, with R's content, titles and colors. The other languages return an
    image in the language's native form, which users save with its image tools: the shared renderer (`bart_plot_*()` in `c/bart.h`, `cpp/bart_plot.hpp`) draws the pixels.
@@ -161,7 +167,8 @@ belongs to the thread; no exception may leave a callback into C; matrices are co
 ## Tests
 
 The package's own test tool runs them. They include: both reference models (`reference/README.md`), bit for bit, with no tolerance; that `model.bart` loads and predicts the same,
-and so does `model_v1.bart` (the version 1 file of 2.2); that saving gives the same bytes (`model.bart`, version 2); the five models of
+and so do `model_v1.bart` (the version 1 file of 2.2) and `classification/model_v2.bart` (without labels); that saving gives the same bytes (`model.bart`), and without labels those of
+`model_v2.bart`; that labels that contradict the file, and damaged ones (one, three, two equal, not UTF-8), are errors; the five models of
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
 printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
 (exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/checks/` for items 16 and 17 (exactly, but the

@@ -132,7 +132,9 @@ end
             X, _ = reference_data(name)
             _, p = read_columns(name, "predictions.csv")
             @test predict(old, X) == numbers(p["mean"])
-            @test bytes(old) == v2 && bytes(old; version = 2) == v2 && bytes(old; version = 1) == v1
+            name == "classification" && set_classes!(old, "0", "1")  # which version 1 does not hold
+            without = name == "classification" ? read(joinpath(REFERENCE, name, "model_v2.bart")) : v2
+            @test bytes(old) == v2 && bytes(old; version = 2) == without && bytes(old; version = 1) == v1
             @test bytes(fit_reference(name, 1); version = 1) == v1
             @test_throws ArgumentError bytes(old; version = 7)
             m = bart_machine_load(v1)

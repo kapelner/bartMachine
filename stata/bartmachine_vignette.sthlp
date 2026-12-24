@@ -2435,8 +2435,7 @@ Stata; {cmd:bindings/LANGUAGES.md} in the repository lists them, and the few thi
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
 project, soft splits. Predictions can already use a GPU, with a library that is built separately ({cmd:gpu/README.md} in the repository); it is off by
-default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0. The labels of a
-model of two classes will also be stored in the model file.{p_end}
+default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0.{p_end}
 
 
 {title:Also see}

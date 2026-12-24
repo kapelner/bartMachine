@@ -410,10 +410,10 @@ that of the partial dependence is the `figure` of `pdPlot`.
 ## Saving a model, and sharing it with other languages
 
 `bartMachineSave(to:)` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_load()`, Java, C#,
-PHP, ...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the
-names of the classes of a classification model either: keep ``BartModel/classLabels``, and give them when loading. The record of the sampler,
+PHP, ...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It has the
+names of the classes of a classification model (``BartModel/classLabels``). The record of the sampler,
 which `Plots.plotConvergenceDiagnostics` draws, is not in the file. `bartMachineSave(to:version: 1)` and `serialized(version: 1)` write version 1 of
-the file, the layout of bartMachine 2.2, for programs that read only that; every version of the engine reads both.
+the file, the layout of bartMachine 2.2, for programs that read only that; it has no names of classes: give them when loading.
 
 ```swift
 let file = folder.appendingPathComponent("model.bart")
@@ -422,14 +422,13 @@ let loaded = try BartModel(contentsOf: file)
 let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as! Int
 print("\(size) bytes; the same predictions: \(try loaded.predict(xNew) == predicted)")
 let bytes = try classifier.serialized()
-let unnamed = try BartModel(serialized: bytes)
-let named = try BartModel(serialized: bytes, classLabels: ClassLabels(negative: "low", positive: "high"))
-print("\(unnamed.classLabels == nil ? "no labels" : "labels") -> \(try named.predictClass(xNew)[0])")
+let named = try BartModel(serialized: bytes)
+print("\(named.classLabels!) -> \(try named.predictClass(xNew)[0])")
 ```
 
 ```text
 1310923 bytes; the same predictions: true
-no labels -> low
+ClassLabels(negative: "low", positive: "high") -> low
 ```
 
 ## The models built on the fits: causal effects, survival, recurrent events, hurdle

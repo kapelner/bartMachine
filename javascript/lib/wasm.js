@@ -27,7 +27,10 @@ class CoreModel {
   info() {
     return this.#model.info();
   }
-  serialize(version = 2) {
+  set_labels(labels) {
+    unwrap(this.#model.set_labels(labels));
+  }
+  serialize(version = 0) {
     return unwrap(this.#model.serialize(version));
   }
   sigsqs() {

@@ -15,7 +15,8 @@ number of threads. Each of `regression/` and `classification/` (which has missin
 | `posterior_row1.csv` | every posterior draw of f (a probability for classification) at the first row |
 | `sigsqs.csv` | the draws of sigma^2 (regression) |
 | `split_counts.csv` | the number of splits on each feature (columns, named) in each draw |
-| `model.bart` | the model as `bart_save()` writes it: version 2 of the model file, the compact trees |
+| `model.bart` | the model as `bart_save()` writes it: version 2 of the model file, the compact trees; classification: version 3, with the labels of the classes, "1" (whose probability is predicted) and "0", as text |
+| `model_v2.bart` (classification) | the same model without labels, in version 2: what `bart_save()` writes of a fit of 0/1 codes that was given none, and what the development versions of 2.3.0 wrote; every reader must read it forever, and take the labels from the user |
 | `model_v1.bart` | the same model in version 1 (`bart_save_version(model, path, 1)`, the layout of 2.2), which every reader must read forever |
 
 The levels of `group` are sorted by their bytes: blue, green, red. Numbers are written with 17 significant digits (`%.17g`), which every language reads back as the same double (the shortest form is not
@@ -25,7 +26,8 @@ way, not loosen the test. SHA-256 of the saved models, which every binding's own
 
 ```
 c9d5d2ff46a3531a1c0a662c117628289b40a77c33aebf123724d7f6134aa4ff  regression/model.bart
-870bb9d8d0371fa3ef532e9fa915d6609d9115e5002972342143b573503d2d47  classification/model.bart
+1b7838855decc88e3310e845b9dca1f38bdeaa4d5802251d03e7d69d7e2b08b7  classification/model.bart
+870bb9d8d0371fa3ef532e9fa915d6609d9115e5002972342143b573503d2d47  classification/model_v2.bart
 671fd49bc56fe0d107796dc5341e6b20794afa84a6f910ab5274454e6f8a75e1  regression/model_v1.bart
 ec1d3e84f3d4a7e7f8bb7f4d9fe6f481364171b42633606666167c81ab5e799f  classification/model_v1.bart
 991dfa0e58e4fdcea2d2fbfa54ac044f7431e3156ab9647c6610cd02d0ff440a  wrappers/causal.bart
@@ -40,8 +42,8 @@ a6307d0c672cb6143f601f4833f6d4d8123cb67ea2e6900ccf566958db9cd3e8  multiclass/pro
 
 (also in `SHA256SUMS`; `sha256sum -c SHA256SUMS` in this folder checks the committed files) A test of a binding fits both models and compares everything, loads `model.bart` and compares its predictions, and
 checks that saving its own fit gives the bytes of `model.bart`, so a model saved by one language works in every other. It also loads
-`model_v1.bart` and compares its predictions, so files of 2.2 keep working. The format is specified in
-`bartMachine/inst/model_file_format.md`; the version-2 files are also the bytes R's `bart_machine_save()` writes for the same fits
+`model_v1.bart` and compares its predictions, so files of 2.2 keep working, and (classification) `model_v2.bart`: neither has labels, so the test gives them, or uses the model without. The format is specified in
+`bartMachine/inst/model_file_format.md`; the files are also the bytes R's `bart_machine_save()` writes for the same fits
 (`bartMachine/tests/testthat/fixtures/engine_v2/`).
 
 `make_reference.py <library>` writes the files. Run it only when the engine's seeded results change on purpose.

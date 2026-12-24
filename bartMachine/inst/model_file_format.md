@@ -60,11 +60,13 @@ features (texts: the columns of the model matrix, in order)
 tree_start  split_attribute  left_child  missing_right  value  kept_sigsqs
 ```
 
-It has no labels of the classes: a classification model predicts the probability of the class coded 1 (see "Classes" below).
+It has no labels of the classes: a classification model predicts the probability of the class coded 1 (see "Classes" below). A model that has
+labels loses them when it is written in this version.
 
 ## Version 2: one regression or classification model, trees compact
 
-The default for regression and classification since 2.3.0: the header of version 1 (with version = 2), then the trees in the compact
+The default for regression, and for classification without labels of the classes, since 2.3.0 (a classification with labels is kind 2 of
+version 3): the header of version 1 (with version = 2), then the trees in the compact
 encoding below instead of the five arrays, then kept_sigsqs. The encoding comes from the work that shrank saved models in 2.3.0; R also
 keeps the trees of a fitted model in memory in it (`fit$forest$bytes`).
 
@@ -103,7 +105,7 @@ Nothing may follow. The entries a kind needs are checked when it is written and 
 | Code | Kind | Version | Forests (roles) | Numbers | Texts |
 |---|---|---|---|---|---|
 | 1 | regression | 1 or 2 | the one forest | | |
-| 2 | classification | 1 or 2 | the one forest | | |
+| 2 | classification | 1 or 2 without labels of the classes, 3 with them | the one forest; in version 3 `model` (classification of y) | | in version 3 `y_levels` (required: the two labels, the first that of the class coded 1) |
 | 10 | causal effects | 3 | `outcome` (features: covariates, `treatment`, then `propensity_score` if any), `propensity` if estimated | `binary`, `propensity_mode` (0 none, 1 estimated, 2 given), `overlap_rule` (0 sd, 1 chisq), `overlap_cut`, `exclude_flagged`, `conf_level`, `ate_draws`, `att_draws`, `atc_draws`, `estimates` (ATE, ATT, ATC by mean, sd, lower, upper), `num_averaged`, `num_flagged`, `num_units`, `num_treated` | `features` (of the covariates), `event_level` (a binary response's level, or none) |
 | 11 | discrete-time survival | 3 | `event_1` (features: covariates, `time`) | `times` (the grid), `conf_level`, `num_subjects`, `num_records`, `num_censored`, `event_counts` | `features` |
 | 12 | competing risks | 3 | `event_1`, ..., `event_C`, in order | as survival | `features` |
@@ -140,22 +142,42 @@ its noise at the row, a draw of `E(y | x)` is `exp(f + v / 2)`: predictions are 
 
 ## Classes
 
-A file of a classification model (kind 2) holds no class labels, only which class the model predicts the probability of: the class
-coded 1 in the response the engine was fitted to. R codes the first level of the response 1 (`y_levels[1]`); `bart_machine_load()`
-takes the labels in that order (`y_levels`, by default `"1"` and `"0"`). The other languages code 1 the class their user names, by
-default the second label in sorted order. When a model moves between R and another language, the user gives the labels so that the
-class coded 1 is the same: in R the level whose probability is predicted first, in the other language that label as the class coded
-1. The probabilities in the file do not depend on the labels.
+A classification model predicts the probability of the class coded 1 in the response that the engine was fitted to. R codes the first
+level of the response 1 (`y_levels[1]`); the other languages code 1 the class that their user names, by default the second label in
+sorted order. The file names the classes in `y_levels`, as those of the kinds with additions to the sampler do: two texts, first the label
+of the class coded 1, whose probability is predicted, then the other. So a model that is loaded in any language has its labels, and none can
+swap the classes. The labels are texts, whatever the response was: numbers, logicals and factors come back as their texts (`"1"` for 1
+and 1.0; the texts of true and false are those of the language that wrote them), and no language turns them back into numbers.
+
+A writer and a reader refuse labels that are not two, that are equal (byte for byte), that are not valid UTF-8 or that have a null
+character. A label may be empty and of any length.
+
+**Files without labels.** Versions 1 and 2 hold a classification without its labels: files of 2.2 and of the development versions of 2.3.0, models that were
+fitted to 0/1 codes through the C or C++ interface and never given labels, and files written in these versions on request. They are read forever. The user gives
+their labels when loading, in the order that the language's function documents; without them R names the classes `"1"` and `"0"`, and the other
+languages predict probabilities but no labels. Such a model is written without labels again, with the same bytes, until it is given some.
+
+**Labels given for a file that has some** must be the file's, in the same order; any others, also the same two in the other order, are an
+error in every language, as the classes would be swapped or renamed unnoticed.
+
+**An older reader** refuses a file with labels and says why: a reader of version 1 (2.2) by the version number ("written by a later version of bartMachine"), one of a
+development version of 2.3.0 that reads version 3 by the kind ("holds a kind of model that this version of bartMachine does not know (2)"). For such readers write version 1 or 2, which have no
+labels, and give the labels when loading.
+
+**Why version 3** and not an optional field at the end of version 2: version 3 is made for named entries, so nothing about the layout is new; the field has the name
+and the order that it has in the other kinds; and versions 1 and 2 keep their one form, whose readers refuse anything after the last array as damage. A regression, and a
+classification without labels, are not changed by a byte.
 
 ## Rules for extending the file
 
 - A new kind of model takes a new kind code (in its reserved range) and stores its parts in version 3: its forests by role (several
   forests, e.g. one per class or a variance forest, are several roles), and everything else as named number arrays (matrices
   column-major with their dimensions as another array, e.g. `sigma` and `sigma_dim`) and named text arrays (labels of classes, names of
-  levels). It documents its roles and names in the table above and adds its checks to `check_kind()` in `bart_model_file.cpp`.
+  levels). It documents its roles and names in the table above and adds its checks to `check_stored_kind()` in `bart_model_file.cpp`.
 - A reader refuses a kind code it does not know, with a message that names the code. So older versions of the engine refuse newer
   kinds cleanly, and a reader of an older version refuses every later file by its version number.
 - Adding entries to an existing kind is allowed when readers that do not know them can ignore them (they must not change the meaning
   of what is there). Anything that a reader must understand to use the model correctly, or a change of the encoding, needs a new
   version number; readers keep reading every older version.
-- Versions 1 to 3 never change; version 1 is what the bindings' reference files `bindings/reference/*/model_v1.bart` are, and version 2 what their `model.bart` are (both checked by SHA-256).
+- Versions 1 to 3 never change; version 1 is what the bindings' reference files `bindings/reference/*/model_v1.bart` are, version 2 what `regression/model.bart` and `classification/model_v2.bart` (without
+  labels) are, and version 3 what `classification/model.bart` (with labels) is (all checked by SHA-256).
