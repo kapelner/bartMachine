@@ -430,6 +430,22 @@ assert(isequal(fieldnames(info)', {'version', 'compiler', 'openmp', 'kernels', '
 assert(strcmp(info.version, bartmachine.engineVersion()) && isequal(info.fast_math, false));
 end
 
+function choiceOfAGpu()
+bartmachine.setBartMachineGpu('off');
+assert(strcmp(bartmachine.bartMachineGpuStatus(), 'CPU (no GPU was asked for)'));
+bartmachine.setBartMachineGpu();
+assert(~isempty(bartmachine.bartMachineGpuStatus()));
+assert(isequal(fieldnames(bartmachine.bartMachineGpuDevices())', {'name', 'vendor', 'backend', 'precision', 'integrated', 'memory'}));
+bartmachine.setBartMachineGpu('off');
+said = '';
+try
+    bartmachine.setBartMachineGpu('cuda');
+catch e
+    said = e.message;
+end
+assert(~isempty(strfind(said, 'gpu must be auto, off'))); %#ok<STREMP>
+end
+
 function messagesWithMoreOptions()
 d = data();
 o = {'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7, 'NumThreads', 2, 'Verbose', true};

@@ -64,7 +64,8 @@ event <- rbinom(n, 2, 0.4)
 rounded <- ceiling(4 * time) / 4
 add("survival", predict(with_few(bart_machine_survival, X, rounded, as.integer(event > 0), num_time_points = 8), new, keep_draws = TRUE))
 add("competing risks", predict(with_few(bart_machine_competing_risks, X, rounded, event, num_time_points = 8), new, keep_draws = TRUE))
-events <- lapply(seq_len(200), function(i) sort(unique(round(runif(rpois(1, 2), 0.1, 5), 1))))
+# distinct whole times: the engine refuses two events of a subject in one interval of the grid
+events <- lapply(seq_len(200), function(i) as.numeric(sort(sample.int(5, min(5, rpois(1, 2))))))
 m <- with_few(bart_machine_recurrent, X[1:200, ], events, rep(6, 200), num_time_points = 8)
 add("recurrent events", predict(m, X[1:40, ], events[1:40], rep(6, 40)))
 m <- with_few(bart_machine_hurdle, X, pmax(0, y))

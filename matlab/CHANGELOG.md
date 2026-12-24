@@ -20,6 +20,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   draw R's plots of the residuals (`'Plot', false`: they do not).
 - The numbers of R's `summary()`, `summaryValues`, of every kind of model, whose `summary` is the text that R prints; R's `tidy` and `glance`; `tidy` and `augment` of a causal model and a causal forest;
   `bartmachine.bartMachineBuildInfo` (R's `bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `bartmachine.setBartMachineGpu` chooses it, `bartmachine.bartMachineGpuStatus` says what is used
+  and why, `bartmachine.bartMachineGpuDevices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - `pdPlot` returns the values and averages of R's `pd_plot()` and draws them (`'Plot', false`: it does not); `bartPredictForTestData` of plain and multiclass
   models (R's `bart_predict_for_test_data()`); `bartMachineGetSdPosterior` of a heteroskedastic model (R's `bart_machine_get_sd_posterior()`).
 - More than two classes: `pdPlot` and `investigateVarImportance` of a `MulticlassModel`, and `bartmachine.covImportanceTest` (R's `pd_plot()`,

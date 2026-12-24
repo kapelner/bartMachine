@@ -5,6 +5,7 @@
 
 #include "bart_data.h"
 #include "bart_elementary.h"
+#include "bart_gpu.h"
 #include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_options.h"
@@ -279,6 +280,18 @@ CausalEffects effects_on(const ModelView& outcome, const ModelMatrix& covariates
     append_column(x_0, "propensity_score", propensity);
     append_column(x_1, "propensity_score", propensity);
   }
+  if (gpu_may_help(n) && static_cast<int>(x_0.names.size()) == outcome.forest.p) {
+    CausalEffects out;
+    out.cate_draws.resize(static_cast<std::size_t>(n) * G);
+    for (std::vector<double>* v : {&out.cate.mean, &out.cate.sd, &out.cate.lower, &out.cate.upper, &out.mu_0, &out.sd_0, &out.mu_1, &out.sd_1}) {
+      v->resize(n);
+    }
+    if (gpu_effects(outcome.forest, outcome.scale, x_0.x.data(), x_1.x.data(), n, coverage, num_threads,
+                    {out.cate_draws.data(), out.cate.mean.data(), out.cate.sd.data(), out.cate.lower.data(), out.cate.upper.data(), out.mu_0.data(), out.sd_0.data(),
+                     out.mu_1.data(), out.sd_1.data()})) {
+      return out;
+    }
+  }
   return effects_from_draws(draws_of(outcome, x_0, num_threads), draws_of(outcome, x_1, num_threads), n, G, coverage, num_threads);
 }
 
@@ -450,6 +463,7 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
     // the posterior mean as predictions at new rows compute it, so that a unit predicted again gets exactly its score (the trees split at
     // the scores' values, so a difference in the last bit could send it to another leaf)
     out.propensity.resize(n);
+    const CpuOnly same_bits;
     predict(out.propensity_model.view(), out.propensity_model.result.scale, m.x.data(), n, num_threads, nullptr, out.propensity.data());
   }
   ModelMatrix design = m;
@@ -472,6 +486,7 @@ CausalEffects causal_effects(const ModelView& outcome, const ModelView* propensi
   if (propensity_model != nullptr) {
     scores.resize(n);
     check_argument(static_cast<int>(m.names.size()) == propensity_model->forest.p, "the data do not have the columns of the model");
+    const CpuOnly same_bits;  // as when the model was fitted: see fit_causal
     predict(propensity_model->forest, propensity_model->scale, m.x.data(), n, num_threads, nullptr, scores.data());
   } else if (propensity != nullptr) {
     scores.assign(propensity, propensity + n);

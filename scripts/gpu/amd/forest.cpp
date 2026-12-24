@@ -31,6 +31,7 @@ __host__ __device__ inline double tree_value(const Forest& f, const double* x, i
   }
   return f.pred[node];
 }
+// The normal cdf by formula 26.2.17 of Abramowitz and Stegun (1964), with an error of up to 7.5e-8. The engine's GPU kernels (gpu/) use an accurate one
 __host__ __device__ inline double phi(double x) {
   double t = 1.0 / (1.0 + 0.2316419 * fabs(x)), d = 0.3989422804014327 * exp(-x * x / 2.0);
   double p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));

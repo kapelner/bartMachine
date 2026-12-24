@@ -17,11 +17,18 @@ DrawsOfRows draws_of_forest(const ForestView& forest, const ResponseScale& scale
 
 // n x 2: the ends of the central intervals of f(x), or of a new response, with the given posterior probability
 void credible_intervals(const DrawsOfRows& draws, int n, int num_draws, double coverage, int num_threads, double* intervals);
+// the same from the trees at the rows of x, on the GPU if one is in use
+void forest_credible_intervals(const ForestView& forest, const ResponseScale& scale, const double* x, int n, double coverage, int num_threads,
+                               double* intervals);
 // num_samples: 0 for the exact quantiles of the posterior predictive distribution, a mixture of normal distributions over the draws; else they are those of so many
 // simulated responses for every row, each with a sigma^2 draw of its own posterior sample. The intervals depend on
 // the seed and not on the number of threads.
 void prediction_intervals(const DrawsOfRows& draws, int n, int num_draws, const double* sigsqs, double coverage, int num_samples,
                           std::int32_t seed, int num_threads, double* intervals);
+
+// the same from the trees at the rows of x, on the GPU if one is in use
+void forest_prediction_intervals(const ForestView& forest, const ResponseScale& scale, const double* x, int n, const double* sigsqs, double coverage, int num_samples,
+                                 std::int32_t seed, int num_threads, double* intervals);
 
 // The average over models of their predictions at the rows of x; all models have the same columns
 std::vector<double> average_prediction(const std::vector<ForestView>& forests, const std::vector<ResponseScale>& scales, const double* x, int n,

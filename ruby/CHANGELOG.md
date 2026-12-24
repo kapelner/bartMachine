@@ -29,6 +29,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `figure` of R's plot, unless `plot: false`).
 - The numbers of R's `summary()`, `summary_values`, of plain, multiclass and extended models; R's `tidy` and `glance`; `CausalModel#tidy(conf_level:)` and
   `#augment(x, treatment)`, also of a `BcfModel`; `BartMachine.bart_machine_build_info` (R's `bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - Models of three or more classes: `MulticlassModel#pd_plot`, `MulticlassModel#investigate_var_importance` and `BartMachine.cov_importance_test` of such a response (R's `cov_importance_test()`, of the Brier score).
 - `ExtendedModel#check_assumption_error_normality`: that test also for the regressions with additions to the sampler.
 - `Plots.plot_y_vs_yhat` also takes a regression that is an `ExtendedModel`.

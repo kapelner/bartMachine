@@ -227,4 +227,14 @@ final class ChecksTests: XCTestCase {
         XCTAssertEqual(info.keys.sorted(), ["compiler", "fast_math", "kernels", "openmp", "version"])
         XCTAssertEqual(info["version"], Bart.engineVersion)
     }
+
+    func testTheChoiceOfAGpu() throws {
+        defer { try? Bart.setBartMachineGpu("off") }
+        try Bart.setBartMachineGpu("off")
+        XCTAssertEqual(try Bart.bartMachineGpuStatus(), "CPU (no GPU was asked for)")
+        try Bart.setBartMachineGpu()
+        XCTAssertFalse(try Bart.bartMachineGpuStatus().isEmpty)
+        XCTAssertTrue(try Bart.bartMachineGpuDevices().allSatisfy { $0.memory > 0 })
+        refused("gpu must be auto, off") { try Bart.setBartMachineGpu("cuda") }
+    }
 }

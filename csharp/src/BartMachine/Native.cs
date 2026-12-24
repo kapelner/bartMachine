@@ -397,6 +397,9 @@ internal static unsafe partial class Native
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_extended_fit_messages(TableHandle data, Options* options, ExtendedOptions* extendedOptions, int ordinal, string? targetLevel, int integerResponse, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_bcf_fit_messages(BcfOptions* bcfOptions, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_build_info(byte* buffer, nuint* size);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_set_gpu(string choice);
+    [LibraryImport(Library)] internal static partial int bart_gpu_status(byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_gpu_devices(byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial byte* bart_assumption_test_name(int test);
     [LibraryImport(Library)] internal static partial byte* bart_assumption_test_structure(int test);
     [LibraryImport(Library)] internal static partial int bart_check_homoskedasticity(ModelHandle model, TableHandle training, int* tests, int numTests, int numFolds, int numPermutations, int numTrees, int* seed, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* results);

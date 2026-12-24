@@ -29,6 +29,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   and the last draw R's plot with matplotlib, unless `plot=False`: that of `check_assumption_homoskedasticity` shows the residuals that were tested.
 - `summary()` of every kind of model is the text that R prints, `summary_values()` the numbers as a dict; R's `tidy()` and `glance()`; `tidy(conf_level)` and
   `augment(X, treatment)` of a `CausalModel` and a `BcfModel`; `bart_machine_build_info()`.
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - `plots.plot_y_vs_yhat` also takes a regression that is an `ExtendedModel`, which has `plot_y_vs_yhat`.
 - Models of three or more classes: `MulticlassModel.pd_plot()`, `MulticlassModel.investigate_var_importance()` (a `MulticlassImportance`) and
   `MulticlassModel.bart_predict_for_test_data()`, and `cov_importance_test` of a response of three or more classes.

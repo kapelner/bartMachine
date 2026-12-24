@@ -369,6 +369,9 @@ final class Native {
             ADDRESS, ADDRESS);
     static final MethodHandle BCF_FIT_MESSAGES = returnsInt("bart_bcf_fit_messages", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle BUILD_INFO = returnsInt("bart_build_info", ADDRESS, ADDRESS);
+    static final MethodHandle SET_GPU = returnsInt("bart_set_gpu", ADDRESS);
+    static final MethodHandle GPU_STATUS = returnsInt("bart_gpu_status", ADDRESS, ADDRESS);
+    static final MethodHandle GPU_DEVICES = returnsInt("bart_gpu_devices", ADDRESS, ADDRESS);
     static final MethodHandle ASSUMPTION_TEST_NAME = function("bart_assumption_test_name", FunctionDescriptor.of(ADDRESS, JAVA_INT));
     static final MethodHandle ASSUMPTION_TEST_STRUCTURE = function("bart_assumption_test_structure", FunctionDescriptor.of(ADDRESS, JAVA_INT));
     static final MethodHandle CHECK_HOMOSKEDASTICITY = returnsInt("bart_check_homoskedasticity", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT,

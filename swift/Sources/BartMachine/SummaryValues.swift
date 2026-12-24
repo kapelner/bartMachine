@@ -237,4 +237,35 @@ extension Bart {
         let pairs = try textOf { bart_build_info($0, $1) }.split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false) }
         return Dictionary(uniqueKeysWithValues: pairs.map { (String($0[0]), String($0[1])) })
     }
+
+    /// Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's `set_bart_machine_gpu()`). It needs the
+    /// GPU library, whose path is the environment variable `BARTMACHINE_GPU_LIBRARY`. The CPU does the work whenever a GPU cannot: `bartMachineGpuStatus()` says why.
+    /// - Parameter gpu: `"auto"` for the best one there is, `"nvidia"`, `"amd"`, `"intel"`, `"apple"`, or `"off"`, with which a process starts
+    public static func setBartMachineGpu(_ gpu: String = "auto") throws { try check(bart_set_gpu(gpu)) }
+
+    /// The GPU that predicted last, or `CPU` and why; before the first prediction, what would be used (R's `bart_machine_gpu_status()`).
+    public static func bartMachineGpuStatus() throws -> String { try textOf { bart_gpu_status($0, $1) } }
+
+    /// The GPUs of this computer, best first (R's `bart_machine_gpu_devices()`); none without the GPU library.
+    public static func bartMachineGpuDevices() throws -> [GpuDevice] {
+        try textOf { bart_gpu_devices($0, $1) }.split(separator: "\n").map { line in
+            let v = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            return GpuDevice(name: v[0], vendor: v[1], backend: v[2], precision: v[3], integrated: v[4] == "true", memory: Int64(v[5]) ?? 0)
+        }
+    }
+}
+
+/// A GPU that predictions can use: `Bart.bartMachineGpuDevices()`.
+public struct GpuDevice: Sendable, Equatable {
+    public let name: String
+    /// `nvidia`, `amd`, `intel`, `apple` or `other`
+    public let vendor: String
+    /// The interface that it is used through, such as `cuda`
+    public let backend: String
+    /// `double` or `single`
+    public let precision: String
+    /// Part of the processor, which `"auto"` leaves out
+    public let integrated: Bool
+    /// In bytes
+    public let memory: Int64
 }

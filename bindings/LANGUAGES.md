@@ -159,6 +159,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel#summary` | `summary(::BartBcfModel)` | `BcfModel::summary` | `summary(bcf)` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) |
+| `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` | `set_bart_machine_gpu` |
+| `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` | `bart_machine_gpu_status` |
+| `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` | `bart_machine_gpu_devices` |
 | `mcp_serve` | `bartmachine-mcp (mcp/python)` | – | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.pd_plot` | `MulticlassModel#pd_plot` | `pd_plot(::BartMulticlassModel)` | `MulticlassModel::pd_plot` | `pd_plot(multiclass)` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.investigate_var_importance` | `MulticlassModel#investigate_var_importance` | `investigate_var_importance(::BartMulticlassModel)` | `MulticlassModel::investigate_var_importance` | `investigate_var_importance(multiclass)` |
@@ -261,6 +264,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel::summary` | `BcfModel.summary` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `RunOptions.threads` | `numThreads` (option) | `threads` (option) |
+| `set_bart_machine_gpu` | `setBartMachineGpu` | `bartmachine.setBartMachineGpu` | `Bart.setBartMachineGpu` | `Bart::setBartMachineGpu` | `Bart.setBartMachineGpu` |
+| `bart_machine_gpu_status` | `bartMachineGpuStatus` | `bartmachine.bartMachineGpuStatus` | `Bart.bartMachineGpuStatus` | `Bart::bartMachineGpuStatus` | `Bart.bartMachineGpuStatus` |
+| `bart_machine_gpu_devices` | `bartMachineGpuDevices` | `bartmachine.bartMachineGpuDevices` | `Bart.bartMachineGpuDevices` | `Bart::bartMachineGpuDevices` | `Bart.bartMachineGpuDevices` |
 | `mcp_serve` | `bartmachine-mcp (mcp/javascript)` | – | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.pdPlot` | `MulticlassModel.pdPlot` | `MulticlassModel.pdPlot` | `MulticlassModel::pdPlot` | `MulticlassModel.pdPlot` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.investigateVarImportance` | `MulticlassModel.investigateVarImportance` | `MulticlassModel.investigateVarImportance` | `MulticlassModel::investigateVarImportance` | `MulticlassModel.investigateVarImportance` |
@@ -363,6 +369,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineBCF` | `BcfModel.Summary` | `BCFModel.Summary` | `bart_machine_bcf` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `bart_machine, verbose` |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `bart_machine, threads` |
+| `set_bart_machine_gpu` | `Bart.SetBartMachineGpu` | `SetBartMachineGpu` | `set_bart_machine_gpu` |
+| `bart_machine_gpu_status` | `Bart.BartMachineGpuStatus` | `BartMachineGpuStatus` | `bart_machine_gpu_status` |
+| `bart_machine_gpu_devices` | `Bart.BartMachineGpuDevices` | `BartMachineGpuDevices` | `bart_machine_gpu_devices` |
 | `mcp_serve` | – | – | – |
 | `pd_plot (multiclass)` | `MulticlassModel.PdPlot` | `MulticlassModel.PdPlot` | `pd_plot (multiclass)` |
 | `investigate_var_importance (multiclass)` | `MulticlassModel.InvestigateVarImportance` | `MulticlassModel.InvestigateVarImportance` | `investigate_var_importance (multiclass)` |

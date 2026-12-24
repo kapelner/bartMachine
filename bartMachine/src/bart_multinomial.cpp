@@ -4,6 +4,7 @@
 #include "bart_augment.h"
 #include "bart_chain.h"
 #include "bart_elementary.h"
+#include "bart_gpu.h"
 #include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_parallel.h"
@@ -543,6 +544,47 @@ std::vector<double> fixed_normals(int d, int num_mc, int sample) {
   return z;
 }
 
+namespace {
+
+// L z_m of every sample, for the class probabilities by simulation: num_mc values of each utility
+std::vector<double> correlated_normals(const double* covariances, int num_samples, int d, int num_mc) {
+  if (num_mc < 2) {
+    throw std::invalid_argument("the simulated class probabilities need at least 2 normal vectors");
+  }
+  std::vector<double> lz(static_cast<std::size_t>(num_samples) * num_mc * d, 0.0);
+  for (int s = 0; s < num_samples; s++) {
+    const std::vector<double> l = cholesky(covariances + static_cast<std::size_t>(s) * d * d, d);
+    const std::vector<double> z = fixed_normals(d, num_mc, s);
+    double* out = lz.data() + static_cast<std::size_t>(s) * num_mc * d;
+    for (int m = 0; m < num_mc; m++) {
+      for (int a = 0; a < d; a++) {
+        double v = 0;
+        for (int b = 0; b <= a; b++) {
+          v += l[a + b * d] * z[static_cast<std::size_t>(m) * d + b];
+        }
+        out[static_cast<std::size_t>(a) * num_mc + m] = v;
+      }
+    }
+  }
+  return lz;
+}
+
+ProbitClasses classes_for_gpu(const std::vector<ForestView>& forests, int num_classes, const int* column_class, int num_mc, const std::vector<double>& normals) {
+  using namespace multinomial_detail;
+  return {forests, num_classes, column_class, GRID_BELOW, GRID_ABOVE, GRID_STEP, num_mc, normals};
+}
+
+}  // namespace
+
+bool multinomial_partial_dependence_on_gpu(const std::vector<ForestView>& forests, const double* covariances, int num_classes, const double* x, int n, int column,
+                                           const std::vector<double>& values, int num_mc, int num_cores, double* out, const int* column_class) {
+  if (!gpu_may_help(n)) {
+    return false;
+  }
+  const std::vector<double> lz = covariances == nullptr ? std::vector<double>() : correlated_normals(covariances, forests[0].num_samples, static_cast<int>(forests.size()), num_mc);
+  return gpu_class_partial_dependence(classes_for_gpu(forests, num_classes, column_class, num_mc, lz), x, n, column, values, num_cores, out);
+}
+
 void multinomial_probabilities(const std::vector<ForestView>& forests, const double* covariances, int num_classes, const double* x, int n,
                                int num_mc, int num_cores, double* draws, double* mean, const int* column_class) {
   std::vector<int> identity(num_classes);
@@ -562,6 +604,10 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
   if (n == 0 || num_samples == 0) {
     return;
   }
+  const std::vector<double> lz = full ? correlated_normals(covariances, num_samples, d, num_mc) : std::vector<double>();
+  if (gpu_may_help(n) && gpu_class_probabilities(classes_for_gpu(forests, num_classes, to, num_mc, lz), x, n, num_cores, draws, mean)) {
+    return;
+  }
   ResponseScale scale;  // the sum of the trees itself
   scale.classification = false;
   scale.y_min = -0.5;
@@ -569,27 +615,6 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
   std::vector<std::unique_ptr<ForestEvaluator>> evaluators;
   for (const ForestView& f : forests) {
     evaluators.push_back(std::make_unique<ForestEvaluator>(f, scale, n));
-  }
-  std::vector<double> lz;  // L z_m of every sample: num_mc values of each utility
-  if (full) {
-    if (num_mc < 2) {
-      throw std::invalid_argument("the simulated class probabilities need at least 2 normal vectors");
-    }
-    lz.assign(static_cast<std::size_t>(num_samples) * num_mc * d, 0.0);
-    for (int s = 0; s < num_samples; s++) {
-      const std::vector<double> l = cholesky(covariances + static_cast<std::size_t>(s) * d * d, d);
-      const std::vector<double> z = fixed_normals(d, num_mc, s);
-      double* out = lz.data() + static_cast<std::size_t>(s) * num_mc * d;
-      for (int m = 0; m < num_mc; m++) {
-        for (int a = 0; a < d; a++) {
-          double v = 0;
-          for (int b = 0; b <= a; b++) {
-            v += l[a + b * d] * z[static_cast<std::size_t>(m) * d + b];
-          }
-          out[static_cast<std::size_t>(a) * num_mc + m] = v;
-        }
-      }
-    }
   }
   const std::size_t nn = static_cast<std::size_t>(n), ss = static_cast<std::size_t>(num_samples);
   parallel_blocks((n - 1) / BLOCK + 1, num_cores, [&]() {

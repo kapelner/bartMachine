@@ -175,10 +175,11 @@ cd(folder);
 tidyUp = onCleanup(@() leave(before, folder));
 plain = bartmachine.bartMachine(ref.X, ref.y, fit{:});
 assert(isempty(pictures()));
-said = evalc('drawn = bartmachine.bartMachine(ref.X, ref.y, fit{:}, ''Verbose'', true, ''PrintTreeIllustrations'', true);');
+illustrated = [];   % MATLAB does not see an assignment within evalc
+said = evalc('illustrated = bartmachine.bartMachine(ref.X, ref.y, fit{:}, ''Verbose'', true, ''PrintTreeIllustrations'', true);');
 last = sprintf('printing the illustrations of the trees of 4 posterior samples, which is slow...\n');
 assert(strcmp(said(end - numel(last) + 1:end), last));
-assert(isequal(drawn.toBytes(), plain.toBytes()));
+assert(isequal(illustrated.toBytes(), plain.toBytes()));
 assert(isequal(pictures(), arrayfun(@(g) sprintf('BART_sample_%05d.png', g), 1:4, 'UniformOutput', false)));
 for g = 1:4
     pixels = imread(sprintf('BART_sample_%05d.png', g));
@@ -212,6 +213,7 @@ for g = 1:4
 end
 delete('BART_sample_*.png');
 cv = [few, {'NumTreesCvs', 2, 'KCvs', 2, 'KFolds', 2, 'ResponseTransform', 'log', 'Verbose', true}]; %#ok<NASGU>
+tuned = [];
 said = evalc('tuned = bartmachine.bartMachineCV(ref.X, positive, cv{:});');
 assert(isa(tuned, 'bartmachine.ExtendedModel') && numel(pictures()) == 2);
 assert(numel(strfind(said, 'printing the illustrations of the trees of 2 posterior samples')) == 1);

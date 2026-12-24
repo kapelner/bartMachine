@@ -429,6 +429,16 @@ build_info_test() ->
     #{version := Version, compiler := _, openmp := _, kernels := _, fast_math := <<"false">>} = bartmachine:bart_machine_build_info(),
     ?assertEqual(bartmachine:engine_version(), Version).
 
+choice_of_a_gpu_test() ->
+    ok = bartmachine:set_bart_machine_gpu(off),
+    ?assertEqual(<<"CPU (no GPU was asked for)">>, bartmachine:bart_machine_gpu_status()),
+    ok = bartmachine:set_bart_machine_gpu(),
+    ?assertNotEqual(<<>>, bartmachine:bart_machine_gpu_status()),
+    [?assert(Memory > 0) || #{memory := Memory} <- bartmachine:bart_machine_gpu_devices()],
+    {error, {invalid, Message}} = bartmachine:set_bart_machine_gpu(cuda),
+    ?assertMatch({_, _}, binary:match(Message, <<"gpu must be auto, off">>)),
+    ok = bartmachine:set_bart_machine_gpu(off).
+
 %% The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations)
 illustrations_test_() ->
     ?T(begin

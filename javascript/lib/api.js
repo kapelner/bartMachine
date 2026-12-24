@@ -569,6 +569,22 @@ export function createApi(core, io) {
     return { version: core.engine_version, ...Object.fromEntries(pairs.map(([name, value]) => [name, value === "true" ? true : value === "false" ? false : value])) };
   }
 
+  // Whether predictions are computed on a GPU, for all models of the process (R's set_bart_machine_gpu())
+  function setBartMachineGpu(gpu = "auto") {
+    core.set_gpu(String(gpu));
+  }
+
+  function bartMachineGpuStatus() {
+    return core.gpu_status();
+  }
+
+  function bartMachineGpuDevices() {
+    return core.gpu_devices().split("\n").filter(Boolean).map((line) => {
+      const [name, vendor, backend, precision, integrated, memory] = line.split("\t");
+      return { name, vendor, backend, precision, integrated: integrated === "true", memory: Number(memory) };
+    });
+  }
+
   class BartMachine {
     #core;
     #info;
@@ -2173,7 +2189,8 @@ export function createApi(core, io) {
   }
 
   return {
-    BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, bartMachineBuildInfo, bartMachine, bartMachineLoad, fromBytes, kFoldCv,
+    BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, bartMachineBuildInfo, setBartMachineGpu,
+    bartMachineGpuStatus, bartMachineGpuDevices, bartMachine, bartMachineLoad, fromBytes, kFoldCv,
     bartMachineCV, varSelectionByPermuteCv,
     covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
     bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, MulticlassModel, bartMachineMulticlass,

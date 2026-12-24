@@ -551,3 +551,21 @@ func TestBuildInfo(t *testing.T) {
 		t.Error(info)
 	}
 }
+
+func TestTheChoiceOfAGpu(t *testing.T) {
+	defer SetBartMachineGpu("off")
+	if err := SetBartMachineGpu("off"); err != nil || must(BartMachineGpuStatus())(t) != "CPU (no GPU was asked for)" {
+		t.Error(err, must(BartMachineGpuStatus())(t))
+	}
+	if err := SetBartMachineGpu("auto"); err != nil || must(BartMachineGpuStatus())(t) == "" {
+		t.Error(err)
+	}
+	for _, gpu := range must(BartMachineGpuDevices())(t) {
+		if gpu.Memory <= 0 || gpu.Vendor == "" {
+			t.Error(gpu)
+		}
+	}
+	if err := SetBartMachineGpu("cuda"); err == nil || !strings.Contains(err.Error(), "gpu must be auto, off") {
+		t.Error(err)
+	}
+}

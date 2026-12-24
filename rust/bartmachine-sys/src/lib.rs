@@ -1082,6 +1082,9 @@ extern "C" {
     ) -> bart_status;
     pub fn bart_bcf_fit_messages(bcf_options: *const bart_bcf_options, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_build_info(buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_set_gpu(choice: *const c_char) -> bart_status;
+    pub fn bart_gpu_status(buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_gpu_devices(buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_assumption_test_name(test: i32) -> *const c_char;
     pub fn bart_assumption_test_structure(test: i32) -> *const c_char;
     pub fn bart_check_homoskedasticity(

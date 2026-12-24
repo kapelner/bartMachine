@@ -258,6 +258,21 @@ end
     @test keys(info) == (:version, :compiler, :openmp, :kernels, :fast_math) && info.version == engine_version() && info.fast_math === false
 end
 
+@testset "the choice of a GPU" begin
+    withenv("BARTMACHINE_GPU_LIBRARY" => "/no/such/library") do
+        try
+            set_bart_machine_gpu("off")
+            @test bart_machine_gpu_status() == "CPU (no GPU was asked for)"
+            set_bart_machine_gpu()
+            @test startswith(bart_machine_gpu_status(), "CPU (") && occursin("library", bart_machine_gpu_status())
+            @test isempty(bart_machine_gpu_devices())
+            @test_throws "gpu must be auto, off" set_bart_machine_gpu("cuda")
+        finally
+            set_bart_machine_gpu("off")
+        end
+    end
+end
+
 @testset "print_tree_illustrations" begin
     X, y = reference_data("regression")
     small = (num_trees = 3, num_burn_in = 50, num_samples = 4, num_chains = 1, seed = 5)

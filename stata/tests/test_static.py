@@ -12,6 +12,9 @@ VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "bartMachine" / "DESCR
 ADOS = sorted(p for p in STATA.glob("*.ado") if not p.name.startswith("_"))  # the commands
 HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_load, _bartmachine_plugin, _bartmachine_run
 HELPS = sorted(STATA.glob("*.sthlp"))
+# commands without a help file of their own, as Stata installs only so many files: MOST_FILES
+SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_gpu_devices": "set_bart_machine_gpu"}
+MOST_FILES = 108  # StataNow 19.5 refuses 109 lines f, g and h with "package file too long", r(640), however short they are
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
 SOURCE = (STATA / "plugin" / "commands.cpp").read_text(encoding="utf-8")
 CALLS = """    _bartmachine_load
@@ -57,7 +60,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, the overview (help bartmachine) and that of the vignette
-    assert len(ADOS) == 44 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 47 and len(HELPERS) == 3 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
     assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
 
@@ -88,6 +91,7 @@ def test_the_package_file_lists_every_file():
         assert (STATA / name).is_file(), name
     installed = {p.name for pattern in ("*.ado", "*.sthlp", "*.do") for p in STATA.glob(pattern)}
     assert set(listed) == installed
+    assert sum(line[0] in "fFgGh" for line in lines) <= MOST_FILES
     # a plugin for every platform of Stata, under one name on the user's computer, without which nothing is installed
     plugins = dict(re.findall(r"^g (\S+) (\S+) bartmachine\.plugin$", "\n".join(lines), re.M))
     assert set(plugins) == {"WIN64", "WIN64A", "LINUX64", "LINUX64P", "MACARM64", "OSX.ARM64", "MACINTEL64", "OSX.X8664"}
@@ -220,7 +224,7 @@ def test_the_main_help_file_documents_everything():
         assert re.search(r"\{opt(?:h)? %s[}(]" % name, text) or f"{{opt {name}}}" in text, f"option {name} is not in the help file"
     for path in ADOS:
         if path.stem != "bartmachine_p":
-            assert f"{{helpb {path.stem}}}" in overview, path.stem
+            assert f"{{{'cmd:' if path.stem in SHARED_HELP else 'helpb '}{path.stem}}}" in overview, path.stem
     assert "{cmd:bart_machine}" in overview.split("{title:Title}")[1].split("{title:")[0]  # the first section says what the command is called
     for title in ("Syntax", "Description", "Options", "Examples", "Stored results"):
         assert f"{{title:{title}" in text, title
@@ -234,14 +238,16 @@ def test_the_main_help_file_documents_everything():
 
 @pytest.mark.parametrize("path", [p for p in ADOS if p.stem not in ("bart_machine", "bartmachine_p", "bart_machine_load")], ids=lambda p: p.name)
 def test_help_files_document_the_stored_results_and_options(path):
-    help_text = (STATA / f"{path.stem}.sthlp").read_text(encoding="utf-8")
+    file = SHARED_HELP.get(path.stem, path.stem)
+    help_text = (STATA / f"{file}.sthlp").read_text(encoding="utf-8")
     for e, name in re.findall(r"\b(e?)return (?:scalar|local|matrix) (\w+)", path.read_text(encoding="utf-8")):
         which = "e" if e else "r"
-        assert f"{which}({name})" in help_text, f"{which}({name}) is not in {path.stem}.sthlp"
+        assert f"{which}({name})" in help_text, f"{which}({name}) is not in {file}.sthlp"
+    assert f"{{cmd:{path.stem}}}" in help_text
     # the options that the command of the plugin takes
     own = options_of(commands_of(path)[0])
     for name in own:
-        assert re.search(r"\{opth? %s[}(]" % name, help_text) or f"{{opt {name}}}" in help_text, f"option {name} is not in {path.stem}.sthlp"
+        assert re.search(r"\{opth? %s[}(]" % name, help_text) or f"{{opt {name}}}" in help_text, f"option {name} is not in {file}.sthlp"
 
 
 def test_the_do_file_uses_every_command():

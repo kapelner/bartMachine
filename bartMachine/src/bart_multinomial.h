@@ -61,6 +61,9 @@ std::vector<double> cholesky(const double* a, int d);
 void multinomial_probabilities(const std::vector<ForestView>& forests, const double* covariances, int num_classes,
                                const double* x, int n, int num_mc, int num_cores, double* draws, double* mean,
                                const int* column_class = nullptr);
+// The averages over the rows of the probabilities with the column set to each value (values x samples x classes), if a GPU can do it; else false, and out is not written
+bool multinomial_partial_dependence_on_gpu(const std::vector<ForestView>& forests, const double* covariances, int num_classes, const double* x, int n, int column,
+                                           const std::vector<double>& values, int num_mc, int num_cores, double* out, const int* column_class);
 
 }  // namespace bart
 

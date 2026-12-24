@@ -2194,6 +2194,14 @@ Napi::Value summarize_draws(const Napi::CallbackInfo& info) {
 }
 
 Napi::Value build_info(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::build_info()); }
+Napi::Value set_gpu(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    bart::set_gpu(info[0].ToString().Utf8Value());
+    return info.Env().Undefined();
+  });
+}
+Napi::Value gpu_status(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::gpu_status()); }
+Napi::Value gpu_devices(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::gpu_devices_text()); }
 
 Napi::Object init(Napi::Env env, Napi::Object exports) {
   auto* classes = new Classes;
@@ -2257,6 +2265,9 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("assumption_tests", Napi::Function::New(env, assumption_tests));
   exports.Set("summarize_draws", Napi::Function::New(env, summarize_draws));
   exports.Set("build_info", Napi::Function::New(env, build_info));
+  exports.Set("set_gpu", Napi::Function::New(env, set_gpu));
+  exports.Set("gpu_status", Napi::Function::New(env, gpu_status));
+  exports.Set("gpu_devices", Napi::Function::New(env, gpu_devices));
   exports.Set("ols_residuals", Napi::Function::New(env, ols_residuals));
   exports.Set("model_matrix", Napi::Function::New(env, model_matrix));
   exports.Set("permutation_stop_after", Napi::Function::New(env, permutation_stop_after));
