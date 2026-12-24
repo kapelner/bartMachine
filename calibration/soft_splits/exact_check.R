@@ -19,7 +19,7 @@ X <- cbind(c(0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1), c(0.6, 0, 0.9, 0.15, 0.45, 
 y <- c(-1, -0.7, 0.4, 0.2, 1.5, 0.8, -0.2, -0.3)
 y_trans <- (y - min(y)) / diff(range(y)) - 0.5
 N <- length(y); P <- ncol(X)
-ALPHA <- 0.95; BETA <- 0.5; NU <- 3; LAMBDA <- 0.03; TAU <- 0.1
+ALPHA <- 0.95; BETA <- 1; NU <- 3; LAMBDA <- 0.03; TAU <- 0.1
 QUANTILE <- 0.584374374155184 # chisq_quantile; lambda = quantile / nu * sample_var_y
 
 # ---- the reference: draws from the prior ----
