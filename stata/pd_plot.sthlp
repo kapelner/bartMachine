@@ -46,6 +46,10 @@ Without {opt values()}, a numeric predictor is evaluated at its quantiles 5%, 10
 It also draws the averages with their interval, unless {opt noplot} is given; {helpb bartmachine_graph} says how the graphs are made.
 
 
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the averages are of the probability of every category, from the lowest, the feature can also be a linear covariate, and {cmd:r(latent)} has the averages of
+the latent mean, whose larger values mean higher categories.
+
 {title:Examples}
 
 {pstd}
@@ -68,6 +72,7 @@ Not run in Stata (see the note at the top).{p_end}
 {synopt:{cmd:r(feature)}}the feature{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
 {synopt:{cmd:r(pd)}}values by {cmd:value}, {cmd:mean}, {cmd:lower}, {cmd:upper} (and {cmd:class}){p_end}
+{synopt:{cmd:r(latent)}}after an ordinal model, values by {cmd:value} and {cmd:mean}, of the latent mean{p_end}
 
 
 {title:Also see}

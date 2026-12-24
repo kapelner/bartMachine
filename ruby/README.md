@@ -51,6 +51,7 @@ The functions have the names of R's, with R's arguments.
 | `Model#summary_values`, `#tidy`, `#glance`, `CausalModel#tidy`, `#augment`, `BartMachine.bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()` and `augment()` |
 | `Model#leaves`, `#node_prediction_training_data_indices`, `#get_projection_weights`, `#extract_raw_node_data` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
+| `print_tree_illustrations: true` of the functions that fit | the trees of the new model as PNG files in the working directory, one per posterior sample |
 | `BartMachine.bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
 | `BartMachine.bart_machine_extended`, `.bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, unequal noise (below) |
 | `BartMachine.bart_machine_bcf`, `BcfModel` | Bayesian causal forests |
@@ -123,17 +124,24 @@ R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / 
 mixed = BartMachine.bart_machine_extended(x, y, linear_covariates: ["dose"], random_intercepts: "clinic", seed: 1, num_chains: 4)
 mixed.predict(x_new)["mean"]                                             # also lower, upper, prediction_lower, prediction_upper, sd_mean
 mixed.get_linear_part["beta"]                                                # the draws of the slopes; mixed.trees is the model of the trees
+puts mixed.bart_machine_convergence_diagnostics(x)                           # R's text; f(x) has the linear part and the intercepts
 
 aft = BartMachine.bart_machine_extended(x, log_time, censored: lost, seed: 1, num_chains: 4)
 aft.bart_machine_aft_survival(x_new, [1, 2, 5])["survival_mean"]                      # a row per time
 
 ordinal = BartMachine.bart_machine_ordinal(x, grade, %w[low middle high], seed: 1, num_chains: 4)
 ordinal.predict_class(x_new)
+ordinal.pd_plot(x, "dose", [0, 1, 2]).figure                            # the partial dependence of every level's probability
+BartMachine.bart_machine_cv(x, grade, levels: %w[low middle high], seed: 1).model        # and the others that take levels: (below)
 
 forest = BartMachine.bart_machine_bcf(x, treatment, y, seed: 1, num_chains: 4)    # propensity scores estimated by default
 forest.estimates                                                         # ATE, ATT, ATC
 forest.bcf_effects(x_new)["cate_mean"]                                   # individual effects
 ```
+
+With `levels:`, the values of an ordinal response from the lowest to the highest, `k_fold_cv`, `bart_machine_cv`, `cov_importance_test`, `investigate_var_importance`,
+`interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor, also with `linear_covariates:` and `random_intercepts:`.
+They compare models by the ranked probability score (`"rps"`), which is aware of the order of the levels.
 
 ## Indexing
 

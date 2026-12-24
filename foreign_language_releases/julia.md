@@ -34,7 +34,7 @@ Two things are released, in this order: the binaries (`bartmachine_jll`, made by
 1. Check out the released commit, pushed to GitHub, with a clean `git status`, and run `foreign_language_releases/ready_releases.sh julia`: it
    writes the recipe with that commit's hash to `temp_install/julia/out/build_tarballs.jl`, and stops if `version` in
    `julia/yggdrasil/build_tarballs.jl` is not the engine's. (The file in the repository keeps an older hash: a commit cannot hold its own.)
-2. Optional: try the recipe on your own Linux machine ("Trying the recipe locally" below).
+2. Do not build the recipe here: Yggdrasil's servers build it for every platform in the pull request ("No local builds of the recipe" below).
 3. Fork <https://github.com/JuliaPackaging/Yggdrasil>, copy the recipe of step 1 to `B/bartmachine/build_tarballs.jl` on a fresh branch (not the fork's
    default branch), and open a pull request titled `[bartmachine] New recipe, v2.3.0` (the engine's version, as `version` in the recipe; for
    later engine versions, a pull request that changes version and commit hash). Answer the reviewers until it is merged; `bartmachine_jll` is
@@ -107,14 +107,13 @@ compute it as `julia/yggdrasil/README.md` shows and change `Project.toml` and `s
 
 Every later engine version needs a new Yggdrasil pull request (version and commit hash), before the Julia package that needs it.
 
-`[compat] bartmachine_jll` in `julia/Project.toml` is `"2.2"` now, while the recipe's `version` is 2.3.0: set it to what the JLL is registered
-as.
+`[compat] bartmachine_jll` in `julia/Project.toml` is `"2.3"`, which fits the recipe's `version`, 2.3.0. If the JLL is registered with another version, set it to that.
 
-### Trying the recipe locally
+### No local builds of the recipe
 
-`julia --project=. -e 'using Pkg; Pkg.add("BinaryBuilder")'`, then `julia build_tarballs.jl --verbose --debug x86_64-linux-gnu-cxx11` and
-`--deploy=local` to get the JLL into `~/.julia/dev`. It needs Linux with user namespaces (or Docker) and downloads compilers of several GB.
-**I could not run this here** (no downloads of toolchains).
+The maintainer's decision, 2026-12-23: the recipe is not built on this machine any more, since BinaryBuilder downloads about 20 GB of toolchains and
+Yggdrasil's servers build every platform anyway. An error shows in the checks of the pull request there; fix the recipe and push again. The last local
+build was of 84a3c1d (`julia/yggdrasil/README.md`).
 
 ### Registry rules
 
@@ -172,5 +171,6 @@ it is not written (see the report).
 
 ### Checked / not checked
 
-Checked here: the package's tests on Julia 1.13.5 against a library built on this machine (`julia/TESTED.md`). Not done: BinaryBuilder, any
+Checked here: the package's tests on Julia 1.13.5 against a library built on this machine (`julia/TESTED.md`). The recipe was built with
+BinaryBuilder for four platforms (`julia/yggdrasil/README.md`). Not done: running the package on any
 platform but Linux x86-64, Julia 1.10 (the declared minimum), Registrator, TagBot, deploying the documentation.

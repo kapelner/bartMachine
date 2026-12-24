@@ -60,7 +60,12 @@ using BcfModel bcf = Bart.BartMachineBcf(x, treatment, y, BcfModel.DefaultOption
 double[,] effects = bcf.SummaryValues().Matrix("estimates");               // ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
+`mixed.BartMachineConvergenceDiagnostics(x)` checks the chains as R does, f(x) with the linear part and the intercepts.
 `Bart.BartMachineOrdinal` takes the labels in their order, and `BartMachineAftSurvival` gives the survival curves of a censored model.
+
+What R does with many ordinal models takes the same labels: `Bart.KFoldCv`, `BartMachineCV`, `CovImportanceTest`, `InvestigateVarImportance`, `InteractionInvestigator`,
+`VarSelectionByPermute` and `VarSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.PdPlot` gives the partial dependence of every
+label's probability. They compare models by the ranked probability score (`CvLoss.Rps`), which is aware of the order of the labels.
 
 ## Cross-validation as in R, and R's messages
 
@@ -75,6 +80,8 @@ double[] mean = tuned.Model.Predict(newData);
 
 `Bart.KFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.VarSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and warnings; without it nothing is printed.
+`printTreeIllustrations: true` draws the trees of a new model to PNG files in the working directory, one per posterior
+sample.
 
 ## The assumptions about the noise, and a model as numbers
 

@@ -86,13 +86,13 @@ class ChecksTest {
                 same(want, "homoskedasticity_folds", folds, 0);
                 // the plot shows the residuals that were tested, against their fitted values or the response
                 for (AssumptionChecks checks : List.of(h, folds)) {
-                    try (Figure figure = checks.figure(); Figure same = Plots.residualsVs(checks.fitted(), checks.residuals(), true)) {
+                    try (Figure figure = checks.figure(); Figure same = Plots.checkAssumptionHomoskedasticity(checks.fitted(), checks.residuals(), true)) {
                         assertEquals(same.json(), figure.json());
                     }
                 }
                 double[] actual = IntStream.range(0, y.length).mapToDouble(i -> folds.fitted()[i] + folds.residuals()[i]).toArray();
                 try (Figure figure = model.checkAssumptionHomoskedasticity(r.data, outOfFold.withTests("white").withHeteroPlot("ys"), run).figure();
-                        Figure same = Plots.residualsVs(actual, folds.residuals(), false)) {
+                        Figure same = Plots.checkAssumptionHomoskedasticity(actual, folds.residuals(), false)) {
                     assertEquals(same.json(), figure.json());
                 }
                 assertTrue(!shares.isEmpty());
@@ -148,7 +148,8 @@ class ChecksTest {
                 "probabilityDraws", "classify", "causalEffects", "eventCurves", "recurrent", "hurdle", "hazardRatio", "posterior", "credibleIntervals",
                 "predictionIntervals", "partialDependence", "multiclassPartialDependence", "sigsqs", "splitCounts", "inclusionProportions", "linearPart",
                 "cutpoints", "aftSurvival", "nodeTable", "sameLeaf", "projectionWeights", "scaledProjectionWeights", "convergenceDiagnostics", "acceptance",
-                "yVsYhat", "summaryText", "results", "residuals", "checkHomoskedasticity", "checkIndependence", "checkErrorNormality");
+                "yVsYhat", "summaryText", "results", "residuals", "checkHomoskedasticity", "checkIndependence", "checkErrorNormality",
+                "residualsQq", "residualsVs", "sigsqHistogram", "variableImportance", "interactions", "permutationTest", "multiclassPermutationTest", "variableSelection");
         for (Class<?> c : List.of(Bart.class, BartModel.class, MulticlassModel.class, ExtendedModel.class, WrapperModel.class, BcfModel.class, Plots.class)) {
             assertEquals(List.of(), Arrays.stream(c.getMethods()).map(java.lang.reflect.Method::getName).filter(old::contains).toList(), c.getName());
         }
@@ -369,12 +370,12 @@ class ChecksTest {
                         case "probit" -> List.of("hi", "mid");
                         default -> List.of("hi", "lo", "mid");
                     }, importance.forests());
-                    PlotsTest.check(Plots.variableImportance(importance, 2), importance.featureNames().get(order[0]));
+                    PlotsTest.check(Plots.investigateVarImportance(importance, 2), importance.featureNames().get(order[0]));
                 }
             }
             PlotsTest.check(model.pdPlot(data, "x1", values).figure(), "mid");
             assertMessage("no feature", () -> model.pdPlot(data, "x9", values));
-            assertMessage("a row of averages", () -> Plots.multiclassPartialDependence(new double[1], model.pdPlot(data, "x1", values).averages(), 0.9, "x1"));
+            assertMessage("a row of averages", () -> Plots.pdPlotMulticlass(new double[1], model.pdPlot(data, "x1", values).averages(), 0.9, "x1"));
         }
         PermutationTest one = MulticlassModel.covImportanceTest(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), List.of("g"), 7, TWO);
         PermutationTest all = MulticlassModel.covImportanceTest(data, response, MulticlassTest.options, MulticlassTest.optionsOf(method), List.of(), 7,
@@ -385,7 +386,7 @@ class ChecksTest {
             sameTest(want, "test_g_" + method, Bart.covImportanceTest(data, response, MulticlassTest.options, List.of("g"), 7, TWO));
             assertMessage("early stop", () -> Bart.covImportanceTest(data, response, MulticlassTest.options, List.of("g"), 7, 0.05, TWO));
         }
-        PlotsTest.check(Plots.multiclassPermutationTest(one, "a test of g"), "a test of g");
+        PlotsTest.check(Plots.covImportanceTestMulticlass(one, "a test of g"), "a test of g");
     }
 
     private static void sameTest(Map<String, double[]> want, String name, PermutationTest got) {

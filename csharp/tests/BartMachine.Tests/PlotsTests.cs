@@ -42,9 +42,9 @@ public class PlotsTests(Models models) : IClassFixture<Models>
     public void EveryPlotOfAModel()
     {
         double[] fitted = model.Predict(regression.Data), residuals = Y.Zip(fitted, (a, b) => a - b).ToArray();
-        Check(Plots.ResidualsQq(residuals), "p-val");
-        Check(Plots.ResidualsVs(fitted, residuals), "Fitted Values");
-        Check(Plots.ResidualsVs(Y, new double[60], false), "Actual Values");
+        Check(Plots.CheckAssumptionErrorNormality(residuals), "p-val");
+        Check(Plots.CheckAssumptionHomoskedasticity(fitted, residuals), "Fitted Values");
+        Check(Plots.CheckAssumptionHomoskedasticity(Y, new double[60], false), "Actual Values");
         ConvergencePlots plots = Plots.PlotConvergenceDiagnostics(model);
         Check(plots.Sigsqs!, "points");
         foreach (Figure? figure in new[] { plots.MhAcceptance, plots.NumNodes, plots.TreeDepths })
@@ -62,8 +62,8 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         {
             Check(Plots.PlotYVsYhat(model, regression.Data, Y, kind, 0.9), "Fitted");
         }
-        Check(Plots.SigsqHistogram(model), "bars");
-        Check(Plots.SigsqHistogram(model, 0.9, true), "bars");
+        Check(Plots.SigsqsHistogram(model), "bars");
+        Check(Plots.SigsqsHistogram(model, 0.9, true), "bars");
         Check(model.PdPlot(regression.Data, "x1", [0.1, 0.3, 0.5, 0.7, 0.9]).Figure!, "x1");
         Check(classifier.PdPlot(classification.Data, "x2", [0.2, 0.8], 0.9).Figure!, "x2");
         Assert.Null(model.PdPlot(regression.Data, "x1", [0.1], plot: false).Figure);
@@ -78,16 +78,16 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         Assert.Equal(1, Enumerable.Range(0, 5).Sum(j => importance.Inclusion[1, j]), 12);
         Assert.Equal((importance.Inclusion[0, 0] + importance.Inclusion[1, 0] + importance.Inclusion[2, 0]) / 3, importance.Mean()[0], 15);
         Assert.True(importance.Sd()[0] > 0);
-        Check(Plots.VariableImportance(importance), "x1");
+        Check(Plots.InvestigateVarImportance(importance), "x1");
         VariableImportance one = Bart.InvestigateVarImportance(regression.Data, regression.Response, Small, 1, Small.NumTrees, CountType.Trees, 1);
         Assert.True(double.IsNaN(one.Sd()[0]));
-        Check(Plots.VariableImportance(one, 3), "x1");
+        Check(Plots.InvestigateVarImportance(one, 3), "x1");
 
         Interactions interactions = Bart.InteractionInvestigator(regression.Data, regression.Response, Small, 3, Small.NumTrees, 1);
         Assert.Equal(5, interactions.Mean.GetLength(0));
         Assert.True(interactions.Mean[0, 1] > 0 && double.IsNaN(interactions.Mean[1, 0]));
-        Check(Plots.Interactions(interactions, 6), "x1 x x2");
-        Check(Plots.Interactions(interactions), "x1 x x2");
+        Check(Plots.InteractionInvestigator(interactions, 6), "x1 x x2");
+        Check(Plots.InteractionInvestigator(interactions), "x1 x x2");
 
         int[] treeCounts = [2, 10, 20];
         double[,] errors = Bart.RmseByNumTrees(regression.Data, regression.Response, Small, treeCounts, 2, false, 0.2, 1);
@@ -106,7 +106,7 @@ public class PlotsTests(Models models) : IClassFixture<Models>
             Bart.RmseByNumTrees(regression.Data, regression.Response, Small, numThreads: 1));
 
         PermutationTestResult test = Bart.CovImportanceTest(regression.Data, regression.Response, Small, ["x1"], 9, 1);
-        Check(Plots.PermutationTest(test, false, 60, "a test of x1"), "a test of x1");
+        Check(Plots.CovImportanceTest(test, false, 60, "a test of x1"), "a test of x1");
 
         VariableSelection selection = Bart.VarSelectionByPermute(regression.Data, regression.Response, Small, 2, 19, 10, 0.05, 1);
         Assert.Equal(5, selection.LocalCutoffs.Length);
@@ -117,11 +117,11 @@ public class PlotsTests(Models models) : IClassFixture<Models>
             Assert.Equal(selection.GlobalSe.Contains(feature), selection.Inclusion[j] > selection.GlobalSeCutoffs[j]);
             Assert.Equal(selection.GlobalMax.Contains(feature), selection.Inclusion[j] > selection.GlobalMaxCutoff);
         }
-        using (Figure figure = Plots.VariableSelection(selection))
+        using (Figure figure = Plots.VarSelectionByPermute(selection))
         {
             Assert.Equal(2, figure.Json().Split("\"layers\"").Length - 1); // a panel for the local and one for the global rules
         }
-        Check(Plots.VariableSelection(selection, 3), "x2");
+        Check(Plots.VarSelectionByPermute(selection, 3), "x2");
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         Assert.Throws<ArgumentException>(() => Plots.PlotConvergenceDiagnostics(loaded, "mh_acceptance"));
         Assert.Throws<ArgumentException>(() => Plots.PlotConvergenceDiagnostics(loaded));
         Check(Plots.PlotConvergenceDiagnostics(loaded, "num_nodes", "tree_depths").TreeDepths!, "\"layers\"");
-        Check(Plots.SigsqHistogram(loaded), "bars");
+        Check(Plots.SigsqsHistogram(loaded), "bars");
     }
 
     [Fact]
@@ -200,8 +200,8 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         figure.Dispose();
         Assert.Throws<ObjectDisposedException>(() => figure.Png(10, 10));
         Assert.Throws<ObjectDisposedException>(() => figure.Json());
-        Assert.Throws<ArgumentException>(() => Plots.ResidualsVs(new double[3], new double[2]));
-        Assert.Throws<ArgumentException>(() => Plots.ResidualsQq([]));
+        Assert.Throws<ArgumentException>(() => Plots.CheckAssumptionHomoskedasticity(new double[3], new double[2]));
+        Assert.Throws<ArgumentException>(() => Plots.CheckAssumptionErrorNormality([]));
         using BartModel closed = BartModel.FromBytes(model.ToBytes());
         closed.Dispose();
         Assert.Throws<ObjectDisposedException>(() => Plots.PlotConvergenceDiagnostics(closed, "tree_depths"));

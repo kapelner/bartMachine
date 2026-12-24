@@ -56,7 +56,7 @@ install(TARGETS bart LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINA
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # for C++: link bart_cpp and core (and OpenMP)
 install(TARGETS bart_cpp ${BART_CORE_TARGET} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_extended_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src/bart_types.h
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_extended_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_ordinal_call.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src/bart_types.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # the licenses of bartMachine and of the code of others in the library
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES DESTINATION ${CMAKE_INSTALL_DOCDIR})

@@ -18,6 +18,13 @@ Every function that R's bartMachine has has R's name, and R's arguments: `bart_m
 
 Added since the first draft:
 
+- `print_tree_illustrations = true` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the keyword `levels` of `k_fold_cv`, `bart_machine_cv`,
+  `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`, with `ordinal_link`,
+  `linear_covariates` and `random_intercepts`; `pd_plot` of a `BartExtendedModel`. The loss is
+  the ranked probability score, `:rps`, unless another is given.
 - `pd_plot` gives the averages and the figure, `plot_convergence_diagnostics` R's four figures, `bart_predict_for_test_data` the predictions of new data with their
   errors, `bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model; `bart_machine_save` writes the file of any model.
 
@@ -26,7 +33,7 @@ Added since the first draft:
   `bart_machine_build_info()`); `verbose = true` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines.
 - Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
   and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
-- Models of three or more classes: `pd_plot`, `investigate_var_importance` with `plot_var_importance`, and `cov_importance_test` (of the Brier score), as in R.
+- Models of three or more classes: `pd_plot`, `investigate_var_importance` with `plot_investigate_var_importance`, and `cov_importance_test` (of the Brier score), as in R.
 - `check_assumption_error_normality` also takes the regressions with additions to the sampler, as in R.
 - **Changed:** the defaults of `investigate_var_importance` and `interaction_investigator` (20 trees) and of `rmse_by_num_trees` (30% of the rows held out, 4 replicates, 5 to 200
   trees) are R's; `rmse_by_num_trees` has `in_sample` for the error on the training data, which was the default. `tidy` and `augment` also take a causal forest.
@@ -79,6 +86,7 @@ Added since the first draft:
 - `get_var_counts_over_chain` and `get_var_props_over_chain` have `type` (`:splits` or `:trees`); `split_probabilities` and `split_concentrations` of the sparse prior;
   `get_projection_weights` has `regression_kludge`. Changed: `get_var_props_over_chain` of a model without any split are `NaN`, as in R, not 0.
 - `bart_machine_convergence_diagnostics` also of a `BartMulticlassModel`, with the class of every quantity and R's text.
+- `bart_machine_convergence_diagnostics` also of a `BartExtendedModel`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts.
 - `linearity_test` calls the engine's `bart_linearity_test`, as R's now does: its null draws are sign flips of the least-squares residuals, each
   divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the residuals, so it keeps its level
   under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.

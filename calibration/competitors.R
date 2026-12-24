@@ -87,6 +87,9 @@ NEAR_MATCH_NOTES <- c(
 if (!exists("NUM_TREES")) NUM_TREES <- 200
 if (!exists("BURN_IN")) BURN_IN <- 250
 if (!exists("ITER")) ITER <- 1000
+# The num_samples of bartMachine at its defaults: NULL, the package's own number of draws since 2.3.0 (1500 for binary classification with a sampled k, else
+# 1000), so that the study tests what a user gets. An older version, whose default is a number, gets ITER. The matched fits and the tuned ones have k fixed: ITER.
+DEFAULT_DRAWS <- if (is.null(formals(bartMachine::bartMachine)$num_samples)) NULL else ITER
 if (!exists("THIN")) THIN <- 1L
 if (!exists("CV_ALPHAS")) CV_ALPHAS <- local({
   a <- trimws(strsplit(Sys.getenv("BART_STUDY_CV_ALPHAS", ""), ",")[[1]])
@@ -300,7 +303,7 @@ fit_predict_bartMachineMatched <- function(X, y, X_test, seed, type, cores) {
 # for mem_probe() only: the study fits, times and meters bartMachine in run_study.R
 fit_predict_bartMachine <- function(X, y, X_test, seed, type, cores) {
   yy <- if (type == "regression" || is.factor(y)) y else factor(y, levels = 0:1)
-  m <- bartMachine::bartMachine(X, yy, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
+  m <- bartMachine::bartMachine(X, yy, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = DEFAULT_DRAWS,
     dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE)
   if (type == "regression") invisible(bartMachine::bart_machine_get_posterior(m, X_test))
   else invisible(predict(m, X_test, type = "prob", verbose = FALSE))

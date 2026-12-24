@@ -68,7 +68,7 @@ function check_assumption_homoskedasticity(model::BartModel, X; tests = nothing,
     plot || return with_figure(check, nothing)
     # the residuals that were tested, as in R: out of fold, also the fitted values are
     x = hetero_plot === :ys ? check.fitted .+ check.residuals : check.fitted
-    return with_figure(check, plot_residuals(x, check.residuals; against = hetero_plot === :ys ? :response : :fitted))
+    return with_figure(check, plot_check_assumption_homoskedasticity(x, check.residuals; against = hetero_plot === :ys ? :response : :fitted))
 end
 
 """
@@ -128,11 +128,11 @@ end
 
 The tests of R's `check_assumption_error_normality()`, of the in-sample residuals of a regression that was fitted, not read from a file: Shapiro and Wilk's of normal
 noise (`shapiro_wilk`) and the t-test of a mean of zero (`t_test_mean_zero`). Returns `(; table, residuals, figure)`, as
-[`check_assumption_homoskedasticity`](@ref), without `df`; the `figure` is their normal QQ plot ([`plot_residuals_qq`](@ref)), or `nothing` with `plot = false`.
+[`check_assumption_homoskedasticity`](@ref), without `df`; the `figure` is their normal QQ plot ([`plot_check_assumption_error_normality`](@ref)), or `nothing` with `plot = false`.
 """
 function check_assumption_error_normality(model::BartModel; plot::Bool = true)
     check = normality_results(model)
-    return with_figure(check, plot ? plot_residuals_qq(check.residuals) : nothing)
+    return with_figure(check, plot ? plot_check_assumption_error_normality(check.residuals) : nothing)
 end
 normality_results(model::BartModel) =
     check_of(results((m, _, out) -> ccall(sym(:bart_check_error_normality), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model))

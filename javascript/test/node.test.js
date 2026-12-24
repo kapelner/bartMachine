@@ -7,6 +7,7 @@ import { diagnosticsSuite } from "./diagnostics.js";
 import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
 import { checksSuite } from "./checks.js";
+import { ordinalSuite } from "./ordinal.js";
 
 suite("node", bart, { threaded: true });
 plotSuite("node", bart, { files: true });
@@ -16,3 +17,4 @@ diagnosticsSuite("node", bart, { threaded: true });
 studiesSuite("node", bart, { threaded: true });
 extendedSuite("node", bart, { threaded: true });
 checksSuite("node", bart);
+ordinalSuite("node", bart);

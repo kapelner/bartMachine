@@ -52,6 +52,7 @@ public final class BcfModel implements SavedModel {
 
     /** {@link Bart#bartMachineBcf}. */
     static BcfModel fit(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run) {
+        run.refuseTreeIllustrations("Bayesian causal forests");
         if (treatment.length != y.length) {
             throw new IllegalArgumentException("the treatment has " + treatment.length + " values, the response " + y.length);
         }

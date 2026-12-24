@@ -100,11 +100,11 @@ final class ChecksTest extends TestCase
             $folds = $model->checkAssumptionHomoskedasticity($r->data, ...self::QUICK, ...$outOfFold);
             self::same($want, 'homoskedasticity_folds', $folds);
             // the plot has the residuals that were tested, against their fitted values or the response
-            self::assertSame(Plots::residualsVs($h->fitted, $h->residuals)->json(), $h->figure->json());
-            self::assertSame(Plots::residualsVs($folds->fitted, $folds->residuals)->json(), $folds->figure->json());
+            self::assertSame(Plots::checkAssumptionHomoskedasticity($h->fitted, $h->residuals)->json(), $h->figure->json());
+            self::assertSame(Plots::checkAssumptionHomoskedasticity($folds->fitted, $folds->residuals)->json(), $folds->figure->json());
             self::assertFalse($h->figure->json() === $folds->figure->json());
             $sum = array_map(static fn (float $a, float $b): float => $a + $b, $folds->fitted, $folds->residuals);
-            self::assertSame(Plots::residualsVs($sum, $folds->residuals, false)->json(),
+            self::assertSame(Plots::checkAssumptionHomoskedasticity($sum, $folds->residuals, false)->json(),
                 $model->checkAssumptionHomoskedasticity($r->data, ...self::QUICK, ...$outOfFold, heteroPlot: 'ys')->figure->json());
             self::same($want, 'independence', $model->checkAssumptionIndependence(...$given, numThreads: $threads, progress: $progress));
             self::assertNotSame([], $shares);

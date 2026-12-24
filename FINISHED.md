@@ -2283,6 +2283,13 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
       responses, a useful predictor told from a useless one, the same seed the same result, both links, missing values, errors).
       Level and power of the covariate test (200 data sets each, n = 100, 10 trees, 19 permutations): a useless predictor is rejected at 5% in 7%
       (probit) and 4% (cloglog) of them (at 20%: 22.5% and 20%), one with slope 2 on a latent scale with unit noise in 84% and 91%.
+- [x] **Ordinal models: tuning, tests, importance, selection and partial dependence in the 13 languages, and what was left of them in R**: the loops are in the engine (`bart_ordinal.h`,
+      `bart_ordinal.cpp`), which R, C (`bart_ordinal_*()`, `bart_fit_ordinal_cv()`) and C++ call, so all languages have R's numbers for any number of threads. In R they now take
+      `linear_covariates` and `random_intercepts`, the searches of `bartMachineCV()`, `interaction_investigator()` and `var_selection_by_permute_cv()`. `response_transform` and
+      `print_tree_illustrations` work beside them: the trees of the model that the ordinal cross-validation builds are drawn once. Evidence, on the merged tree of 2.3.0 (2026-12-24):
+      `bindings/reference/ordinal/` (three models: plain, with a linear covariate and random intercepts, cloglog), compared with `==` by `cpp_tests/test_ordinal.py` and by a test in each package;
+      C++ tests 33 of 33, address sanitizer 27 of 27; the R suite 4279 passed, 0 failed; `bit-identity a5c75b0 tree` identical; `test-lang` ok in all 13 languages (MATLAB's in Octave,
+      Stata's against the stand-in). Before the merge 96 result objects of R's earlier ordinal functions were identical to those of the R code that the engine replaced.
 
 #### The sampler's models in the model file, BCF in the causal wrapper, survival curves of AFT fits
 
@@ -2536,6 +2543,30 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
 Evidence for the parity items (from "The rule" on): `scripts/dev/run test-lang` of each of the 13 languages on 2026-12-23, on 34c6529 (this work with v2.3.0's 4ab55c4 merged in) and the few files committed after it: ok for python, julia,
 javascript (WebAssembly too), matlab (in Octave 11.1 and in MATLAB R2026b), java, csharp, ruby, rust, go, php, swift, erlang and stata (in Stata MP 19.5), none skipped; `test-cpp` and `sanitize address` and `thread` ok.
 The Octave tests now start with `--norc`, since a `~/.octaverc` can put another checkout's toolbox on the path.
+- [x] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)` in the 13 languages, by one drawing in shared C++ (`bart::plot::tree_layout()`, `tree_illustration()`,
+      `print_tree_illustrations()` in `bindings/cpp/bart_plot.cpp`) and four functions of the C interface (`bart_print_tree_illustrations()`, `bart_tree_illustration()`, `bart_tree_layout_json()`,
+      `bart_tree_illustrations_message()`). As R: a file per posterior sample in the working directory (`BART_sample_00001.png`, ...), of `bartMachine()` with any response but one of three or more
+      classes, the additions to the sampler included, and of the model that `bartMachineCV()` builds; multiclass models and those built on the fits refuse it, before anything is built. R keeps its
+      own drawing. The files are compressed (R writes one per sample, and so do these): about the size of R's. Evidence: `bindings/reference/illustrations/` (what R draws of 14 models, 31 pictures, models of log(y) among them, whose leaves are on that scale:
+      stumps, trees of depth 5, 200 trees in the widest picture, labels in scientific notation, every kind with additions) and `cpp_tests/test_illustrations.py`: every place, label and picture size with `==`,
+      the names, that each file decodes and has its lines and values where the layout says; the same drawing in `plot_gallery` under the address and undefined-behaviour sanitizers; a test in each
+      package: names and sizes of R's files, the message, the same bytes of the model with it on and off, nothing written by default, the refusals.
+- [x] **The parity check on GitHub** (asked by the user, 2026-12-23): `.github/workflows/parity.yml` runs `scripts/check_parity.py` on every push to `master` and the version branches and on pull
+      requests: a function that is missing or has another name than R's in a language fails there too. A workflow of its own, without a filter by paths, since it takes a second and reads all the language
+      folders; `cpp-checks.yaml` runs its sanitizers for hours and starts for engine changes only. Tried from a clean checkout: it passes, and fails for a function renamed in Java, for a new
+      export of R's without a row, and for a function missing in Python without a roadmap item.
+- [x] **`bart_machine_convergence_diagnostics()` for models with `linear_covariates` or `random_intercepts`**: it predicted at `bart_machine$X`, which lacks these columns, and
+      stopped unless `num_rows = 0`. So did `plot_y_vs_yhat()` with intervals at the training data and `get_projection_weights(regression_kludge = TRUE)`. Such a model now
+      keeps the columns (`X_additions`, only then), and the private `training_data()` puts them back. Models built before the fix have to be rebuilt.
+      Tests: `test-sampler-additions.R`, for a linear part, random intercepts, both, and classification.
+- [x] **The same diagnostics in the 13 languages and the MCP servers**: the languages had them only of the trees of an `ExtendedModel`. Compared with R at 50 rows, these gave
+      R's numbers and text for censored and heteroskedastic models, and R's numbers for a plain model of log(y), whose text named the wrong scale. They differed at every row with a linear part or
+      random intercepts (R-hat by up to 0.70 on the reference data). For ordinal models they named the probit scale, and R-hat moved at 5 of 51 quantities even with no other part (ties lost by
+      the way through probabilities). `bart::ExtendedModel::convergence_diagnostics()` and `bart_extended_convergence_diagnostics()` now take f(x) of the whole model as R defines it, and
+      `bart_convergence_text()` names its scale (a new result `log_response`). `bart_machine_convergence_diagnostics()` is a method of the extended model in all 13 languages.
+      Reference: `bindings/reference/extended/convergence.txt` and `convergence_messages.txt`, by R (`make_convergence_reference.R`): 16 cases. `cpp_tests/test_extended.py` compares all of
+      them with `==` and the texts byte for byte, and each language's tests compare 13 of them. The three MCP servers no longer refuse these models; `mcp/test_same_answers.py`
+      compares their answers, now also the R-hat of ordinal models, which it had to leave out before.
 
 ### The vignette for 2.3.0
 
@@ -2647,6 +2678,12 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       are skipped, MATLAB needs `BARTMACHINE_USE_MATLAB=1`. First run, 2026-12-21: Python, JavaScript, Java, Ruby, C#, Rust, Go, PHP, Stata,
       Erlang and Swift ok (MATLAB skipped); Go, Rust and Erlang only after refreshing the outputs their vignettes show, which predate the
       engine's corrected variable selection.
+
+- [x] **The languages' vignettes with R's names** (716852b; the drawing helpers in 3eb4aac): the shared source, and Julia's page, call the packages by R's
+      names and options, with the section "Assumption checking" (its data in `bindings/vignette/data/independence_*.csv`) and R's renewed outputs
+      (`r_outputs.txt`, 109 blocks). The text on what the packages lacked is brought up to date. Every language's numbers equal R's: `language-vignettes.yml`
+      passes on GitHub for the 12 languages of the source (run 51368315963, commit ac4e721), and `julia-docs.yml` for Julia (run 51368315957). MATLAB's
+      vignette was also run in MATLAB R2026b and Octave, and Stata's in Stata itself.
 
 ### Checks of the model's assumptions
 

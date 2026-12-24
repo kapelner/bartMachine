@@ -34,9 +34,9 @@ fn every_figure() {
 
     let fitted = model.predict(&table).unwrap();
     let residuals: Vec<f64> = y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
-    check("qq", plot::residuals_qq(&residuals).unwrap());
-    check("residuals vs fitted", plot::residuals_vs(&fitted, &residuals, plot::Against::Fitted).unwrap());
-    check("residuals vs response", plot::residuals_vs(&y, &residuals, plot::Against::Response).unwrap());
+    check("qq", plot::check_assumption_error_normality(&residuals).unwrap());
+    check("residuals vs fitted", plot::check_assumption_homoskedasticity(&fitted, &residuals, plot::Against::Fitted).unwrap());
+    check("residuals vs response", plot::check_assumption_homoskedasticity(&y, &residuals, plot::Against::Response).unwrap());
     let (w, p) = plot::shapiro_wilk(&residuals).unwrap();
     assert!(w > 0.5 && w <= 1.0 && (0.0..=1.0).contains(&p));
     assert!(plot::shapiro_wilk(&[1.0, 2.0]).is_err());
@@ -51,8 +51,8 @@ fn every_figure() {
     let classifier = options.bart_machine(&table, bartmachine::Response::classes(&labels).unwrap()).unwrap();
     let plots = classifier.plot_convergence_diagnostics(&[]).unwrap();
     assert!(plots.sigsqs.is_none() && plots.mh_acceptance.is_some());
-    check("histogram of sigma^2", model.plot_sigsq_histogram(0.95, false).unwrap());
-    check("histogram of sigma", model.plot_sigsq_histogram(0.95, true).unwrap());
+    check("histogram of sigma^2", model.plot_sigsqs_histogram(0.95, false).unwrap());
+    check("histogram of sigma", model.plot_sigsqs_histogram(0.95, true).unwrap());
     // the record of the sampler: 40 + 60 / 2 iterations of 2 chains
     assert_eq!((model.num_iterations(), model.num_chains(), model.num_burn_in()), (70, 2, 40));
     let record = model.sigsq_record().unwrap();
@@ -91,10 +91,10 @@ fn every_figure() {
     // the number of trees is that given, not that of the options
     let twenty = options.clone().num_trees(20).investigate_var_importance(&table, &y, 3, 20, CountType::Splits).unwrap();
     assert!(options.investigate_var_importance(&table, &y, 3, 20, CountType::Splits).unwrap() == twenty && twenty != inclusion);
-    check("importance", plot::var_importance(&inclusion, 2).unwrap());
+    check("importance", plot::investigate_var_importance(&inclusion, 2).unwrap());
     let pairs = options.interaction_investigator(&table, &y, 3, options.num_trees).unwrap();
     assert!(pairs.mean[(0, 1)] >= 0.0 && pairs.mean[(1, 0)].is_nan() && pairs.sd[(0, 0)] >= 0.0);
-    check("interactions", plot::interactions(&pairs, 3).unwrap());
+    check("interactions", plot::interaction_investigator(&pairs, 3).unwrap());
 
     let values = [0.1, 0.5, 0.9];
     let dependence = model.pd_plot(&table, "x1", &values, 0.95, true).unwrap();
@@ -113,7 +113,7 @@ fn every_figure() {
     assert!(options.rmse_by_num_trees(&table, &y, &[], 3, None).is_err());
 
     let test = options.cov_importance_test(&table, &y, &["x1"], 19, None).unwrap();
-    check("test", plot::permutation_test(&test, false, N, "bartMachine test for importance of covariate(s): x1").unwrap());
+    check("test", plot::cov_importance_test(&test, false, N, "bartMachine test for importance of covariate(s): x1").unwrap());
 
     let selection = Selection { num_replicates: 2, num_permutations: 19, num_trees: 10, alpha: 0.05 };
     let selected = options.var_selection_by_permute(&table, &y, selection).unwrap();
@@ -123,5 +123,5 @@ fn every_figure() {
         assert_eq!(selected.global_max[j], selected.inclusion[j] > selected.global_max_cutoff);
         assert_eq!(selected.global_se[j], selected.inclusion[j] > selected.global_se_cutoffs[j]);
     }
-    check("selection", plot::variable_selection(&selected, 2).unwrap());
+    check("selection", plot::var_selection_by_permute(&selected, 2).unwrap());
 }

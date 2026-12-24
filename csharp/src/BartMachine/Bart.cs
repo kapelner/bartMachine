@@ -2,7 +2,7 @@ namespace BartMachine;
 
 /// <summary>What builds models, each function by R's name: the fits of every kind, reading a model file, cross-validation, the choice of the settings by it, the
 /// covariate importance test and variable selection.</summary>
-public static unsafe class Bart
+public static unsafe partial class Bart
 {
     /// <summary>The version of the engine, which is not that of this package.</summary>
     public static string EngineVersion => Native.Text(Native.bart_version())!;
@@ -227,10 +227,13 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples.</param>
     /// <returns>The model.</returns>
     public static BartModel BartMachine(BartData data, Response response, BartOptions? options = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        BartModel.Fit(data, response, options, numThreads, progress, cancellationToken, verbose);
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
+        BartModel.Fit(data, response, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one.</summary>
     /// <param name="data">The predictors.</param>
@@ -241,10 +244,13 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples. Of the model that is built.</param>
     /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
     public static CvFit<BartModel> BartMachineCV(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        BartModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose);
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
+        BartModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary><see cref="Bart.BartMachine"/> on a thread of its own.</summary>
     /// <param name="data">The predictors.</param>
@@ -254,10 +260,13 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples.</param>
     /// <returns>The model.</returns>
     public static Task<BartModel> BartMachineAsync(BartData data, Response response, BartOptions? options = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        BartModel.FitAsync(data, response, options, numThreads, progress, cancellationToken, verbose);
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
+        BartModel.FitAsync(data, response, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary>Builds a model of three or more classes, as R's bartMachine() with a factor of more than two levels.</summary>
     /// <param name="data">The predictors.</param>
@@ -292,7 +301,7 @@ public static unsafe class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         MulticlassModel.FitCv(data, response, options, multiclassOptions, cvOptions, numThreads, progress, cancellationToken, verbose);
 
-    /// <summary><see cref="BartMachineCV"/> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>. The errors of the settings are those of
+    /// <summary><c>BartMachineCV</c> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>. The errors of the settings are those of
     /// log(y), as in R; the predictions of the model are on the scale of y. The parts of <see cref="ExtendedOptions"/> are not cross-validated.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">Numbers above 0, one per row.</param>
@@ -302,10 +311,12 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side, as <see cref="BartMachineExtended"/> does.</param>
     /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
     public static CvFit<ExtendedModel> BartMachineExtendedCV(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        ExtendedModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose);
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
+        ExtendedModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>, or with <see cref="ResponseTransform.Log"/> in the
     /// options, which combines with all of them but censoring.</summary>
@@ -318,10 +329,13 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.</param>
     /// <returns>The model.</returns>
     public static ExtendedModel BartMachineExtended(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        ExtendedModel.Fit(data, response, options, extendedOptions, numThreads, progress, cancellationToken, verbose);
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
+        ExtendedModel.Fit(data, response, options, extendedOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary>Builds a model of an ordinal response, as R's bartMachine() with an ordered factor: a cumulative probit or cloglog model of the level.</summary>
     /// <param name="data">The predictors.</param>
@@ -333,11 +347,14 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.</param>
     /// <returns>The model.</returns>
     public static ExtendedModel BartMachineOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels,
         BartOptions? options = null, ExtendedOptions? extendedOptions = null, int numThreads = 0, IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default, bool verbose = false) =>
-        ExtendedModel.FitOrdinal(data, response, labels, options, extendedOptions, numThreads, progress, cancellationToken, verbose);
+        CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
+        ExtendedModel.FitOrdinal(data, response, labels, options, extendedOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary>
     /// Causal effects of a binary treatment on a response (R's bart_machine_causal()): BART models of the outcome and, by default, of the propensity score; the
@@ -466,11 +483,17 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.</param>
     /// <returns>The model.</returns>
     public static ISavedModel BartMachineClasses(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default, bool verbose = false) =>
-        response?.ManyClasses != null ? BartMachineMulticlass(data, response, options, null, numThreads, progress, cancellationToken, verbose)
-            : BartMachine(data, response!, options, numThreads, progress, cancellationToken, verbose);
+        CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
+    {
+        BartModel.RefuseTreeIllustrations(printTreeIllustrations && response?.ManyClasses != null);
+        return response?.ManyClasses != null ? BartMachineMulticlass(data, response, options, null, numThreads, progress, cancellationToken, verbose)
+            : BartMachine(data, response!, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
+    }
 
     /// <summary>Reads a model of any kind from the content of its file.</summary>
     /// <param name="bytes">The content of a model file.</param>
@@ -565,7 +588,7 @@ public static unsafe class Bart
     }
 
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a <see cref="BartModel"/> for
-    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <see cref="Bart.BartMachineCV"/> and
+    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <c>Bart.BartMachineCV</c> and
     /// <see cref="Bart.BartMachineMulticlassCV"/> do the same for one kind.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict, one value per row.</param>
@@ -575,13 +598,17 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples. Of the model that is built; not for three or more classes, as in R.</param>
     /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
     public static CvFit<ISavedModel> BartMachineClassesCV(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
+        BartModel.RefuseTreeIllustrations(printTreeIllustrations && response?.ManyClasses != null);
         static CvFit<ISavedModel> Any<TModel>(CvFit<TModel> f) where TModel : ISavedModel => new(f.Model, f.CvStats, f.Folds, f.CvTrials);
         return response?.ManyClasses != null ? Any(BartMachineMulticlassCV(data, response, options, null, cvOptions, numThreads, progress, cancellationToken, verbose))
-            : Any(BartMachineCV(data, response!, options, cvOptions, numThreads, progress, cancellationToken, verbose));
+            : Any(BartMachineCV(data, response!, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations));
     }
 
     /// <summary>
@@ -785,7 +812,7 @@ public static unsafe class Bart
         return new VariableSelection(features, inclusion, Rule(0), Rule(2), Rule(1), local, globalSe, globalMax); // the engine's order: local, max, SE
     }
 
-    /// <summary>R's var_selection_by_permute_cv(): which of the three rules of <see cref="VarSelectionByPermute"/> selects the features that predict best out of fold,
+    /// <summary>R's var_selection_by_permute_cv(): which of the three rules of <c>VarSelectionByPermute</c> selects the features that predict best out of fold,
     /// and what this rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of burn-in, at
     /// least 100 samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number of
     /// threads.</summary>
@@ -825,12 +852,7 @@ public static unsafe class Bart
                 return status;
             }
         }));
-        NamedArrays found = new NamedArrays(results).Shifted(-1, "folds");
-        IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
-        double[,] chosen = found.Matrix("chosen");
-        return new VariableSelectionCv((SelectionRule)(int)found.Scalar("best_method"), found.Integers("important_vars_cv").Select(j => features[j]).ToArray(),
-            found.Matrix("error_by_method"), found.Integers("folds"), features, found.Vector("inclusion"),
-            Enum.GetValues<SelectionRule>().ToDictionary(rule => rule, rule => (IReadOnlyList<string>)features.Where((_, j) => chosen[j, (int)rule] != 0).ToArray()));
+        return SelectionCv(new NamedArrays(results), FeatureNames(data, options, response.Labels != null));
     }
 
     /// <summary>The features that a model of these data would have.</summary>

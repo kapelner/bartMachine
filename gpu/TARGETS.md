@@ -7,7 +7,7 @@ backend covers it. Files are in `bartMachine/src`.
 n: rows; G: posterior draws; T: trees; p: predictors; K: classes or time points; V: plotted values; n*: new rows.
 
 **What became of it**: 1 to 5 have kernels, 6 had one that was slower than the CPU and was removed, and 7 was ruled out by a test
-(`sampler_feasibility.cpp`). The measurements are in ROADMAP.md, "Beyond prediction".
+(`sampler_feasibility.cpp`). The measurements are in FINISHED.md, "GPU backend" (2.5.0).
 
 ## Ranking
 

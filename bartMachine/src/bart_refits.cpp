@@ -20,9 +20,8 @@
 
 namespace bart {
 
-namespace {
+namespace refits_detail {
 
-// The share of every predictor in the trees of a model
 std::vector<double> inclusion_of(const ModelResult& r, const ModelSpec& spec, int p, bool count_trees) {
   std::vector<int> counts(static_cast<std::size_t>(spec.num_samples) * p);
   count_splits(r.view(spec, p), count_trees, counts.data());
@@ -39,6 +38,94 @@ std::vector<double> inclusion_of(const ModelResult& r, const ModelSpec& spec, in
   }
   return share;
 }
+
+std::vector<std::vector<int>> groups_of_columns(const std::vector<std::vector<int>>& groups, const std::vector<int>& cols) {
+  std::vector<std::vector<int>> out;
+  for (const std::vector<int>& group : groups) {
+    std::vector<int> left;
+    for (int j : group) {
+      const auto at = std::find(cols.begin(), cols.end(), j);
+      if (at != cols.end()) {
+        left.push_back(static_cast<int>(at - cols.begin()));
+      }
+    }
+    if (!left.empty()) {
+      out.push_back(left);
+    }
+  }
+  return out;
+}
+
+std::vector<double> average_first_rows(const std::vector<std::vector<double>>& props, int num_for_average, int p) {
+  const int num_permuted = static_cast<int>(props.size()) - num_for_average;
+  std::vector<double> out(static_cast<std::size_t>(num_permuted + 1) * p, 0.0);
+  for (int j = 0; j < p; j++) {
+    double* col = out.data() + static_cast<std::size_t>(j) * (num_permuted + 1);
+    for (int b = 0; b < num_for_average; b++) {
+      col[0] += props[b][j];
+    }
+    col[0] /= num_for_average;
+    for (int b = 0; b < num_permuted; b++) {
+      col[b + 1] = props[num_for_average + b][j];
+    }
+  }
+  return out;
+}
+
+// The settings of the models of selection by permutation: uniform split probabilities, whatever the prior of the model asked for. The sparse
+// prior piles the splits of every model, those of permuted responses included, onto a few predictors, which raises the cutoffs until hardly
+// anything is selected (on Friedman's function with 500 records the global rules found none of the five useful predictors and the local rule
+// one or two, against all five with uniform splits; calibration/inference/var_selection_study.R).
+ModelSpec with_uniform_splits(ModelSpec spec) {
+  spec.settings.sparse = false;
+  return spec;
+}
+
+ModelSpec with_chain_share(ModelSpec spec, double share) {
+  const auto shortened = [share](int num, int least) { return std::max(std::min(num, least), static_cast<int>(std::lround(num * share))); };
+  spec.settings.num_burn_in = shortened(spec.settings.num_burn_in, 0);
+  spec.num_samples = shortened(spec.num_samples, 20 * spec.num_chains);
+  return spec;
+}
+
+std::vector<double> fits_until(int num_permuted, int stop_after, const std::function<bool(double)>& as_good,
+                               const std::function<void(const std::vector<int>&, const StoreFit&, const std::atomic<bool>*)>& run) {
+  std::vector<double> fit(num_permuted, NaN);
+  std::atomic<int> num_as_good{0};
+  std::atomic<bool> stop{false};
+  const StoreFit store = [&](int b, double value) {
+    fit[b] = value;
+    if (stop_after > 0 && as_good(value) && num_as_good.fetch_add(1) + 1 >= stop_after) {
+      stop.store(true);
+    }
+  };
+  std::vector<int> all(num_permuted);
+  std::iota(all.begin(), all.end(), 0);
+  run(all, store, &stop);
+  while (stop.load()) {
+    // the permutations up to the last one needed. One of them can be missing, if its thread was about to start it when another one stopped the rest
+    int count = 0, last = 0;
+    std::vector<int> missing;
+    for (; last < num_permuted && count < stop_after; last++) {
+      if (std::isnan(fit[last])) {
+        missing.push_back(last);
+      }
+      count += as_good(fit[last]) ? 1 : 0;
+    }
+    if (missing.empty()) {
+      fit.resize(last);
+      break;
+    }
+    run(missing, store, nullptr);
+  }
+  return fit;
+}
+
+}  // namespace refits_detail
+
+using namespace refits_detail;
+
+namespace {
 
 double sum_of_squared_differences(const std::vector<double>& a, const std::vector<double>& b) {
   double sum = 0;
@@ -126,46 +213,11 @@ class Folds {
   std::vector<Slot> slots_;
 };
 
-// The interaction groups of a model of some columns: the groups' columns that are left, by their new numbers
-std::vector<std::vector<int>> groups_of_columns(const std::vector<std::vector<int>>& groups, const std::vector<int>& cols) {
-  std::vector<std::vector<int>> out;
-  for (const std::vector<int>& group : groups) {
-    std::vector<int> left;
-    for (int j : group) {
-      const auto at = std::find(cols.begin(), cols.end(), j);
-      if (at != cols.end()) {
-        left.push_back(static_cast<int>(at - cols.begin()));
-      }
-    }
-    if (!left.empty()) {
-      out.push_back(left);
-    }
-  }
-  return out;
-}
-
 // The response of build b of a variable selection: builds from num_for_average on have it permuted
 std::vector<double> selection_response(const std::vector<double>& y, int b, int num_for_average, std::int32_t seed) {
   std::vector<double> out = y;
   if (b >= num_for_average) {
     Rng(seed).shuffle(out);
-  }
-  return out;
-}
-
-// The matrix of permuted_inclusion_proportions from the proportions of every build
-std::vector<double> average_first_rows(const std::vector<std::vector<double>>& props, int num_for_average, int p) {
-  const int num_permuted = static_cast<int>(props.size()) - num_for_average;
-  std::vector<double> out(static_cast<std::size_t>(num_permuted + 1) * p, 0.0);
-  for (int j = 0; j < p; j++) {
-    double* col = out.data() + static_cast<std::size_t>(j) * (num_permuted + 1);
-    for (int b = 0; b < num_for_average; b++) {
-      col[0] += props[b][j];
-    }
-    col[0] /= num_for_average;
-    for (int b = 0; b < num_permuted; b++) {
-      col[b + 1] = props[num_for_average + b][j];
-    }
   }
   return out;
 }
@@ -275,17 +327,6 @@ std::vector<double> rmse_by_num_trees(const ModelSpec& spec, const TrainingData&
   return rmse;
 }
 
-// The settings of the models of selection by permutation: uniform split probabilities, whatever the prior of the model asked for. The sparse
-// prior piles the splits of every model, those of permuted responses included, onto a few predictors, which raises the cutoffs until hardly
-// anything is selected (on Friedman's function with 500 records the global rules found none of the five useful predictors and the local rule
-// one or two, against all five with uniform splits; calibration/inference/var_selection_study.R).
-namespace {
-ModelSpec with_uniform_splits(ModelSpec spec) {
-  spec.settings.sparse = false;
-  return spec;
-}
-}  // namespace
-
 std::vector<double> permuted_inclusion_proportions(const ModelSpec& asked, const TrainingData& data, int num_for_average,
                                                    int num_permuted, int num_threads, const Progress& between_slices) {
   const ModelSpec spec = with_uniform_splits(asked);
@@ -354,10 +395,7 @@ std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data
     return out;
   };
   const double sst = total_squares(data.y);
-  std::vector<double> fit(num_permuted, NaN);
   const auto as_good = [&](double v) { return classification ? v <= limit : v >= limit; };
-  std::atomic<int> num_as_good{0};
-  std::atomic<bool> stop{false};
   // The predictors that are not permuted are factored once. Without imputation, permuted missing values would change the records that are used.
   // Their order is that of the columns, so that the last bits do not depend on the order in which they are given.
   std::vector<int> sorted_columns = columns;
@@ -366,7 +404,7 @@ std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data
     return std::any_of(data.x->column(j), data.x->column(j) + n, [](double v) { return is_missing(v); });
   });
   const auto variance = classification || changes_records ? nullptr : std::make_unique<const VarianceEstimator>(data.prior_variance, *data.x, sorted_columns, num_threads);
-  const auto run = [&](const std::vector<int>& permutations, const std::atomic<bool>* stop_at) {
+  const auto run = [&](const std::vector<int>& permutations, const StoreFit& store, const std::atomic<bool>* stop_at) {
     run_builds(
         static_cast<int>(permutations.size()), spec.num_chains, num_threads, "covariate importance permutation build",
         [&](int position) {
@@ -398,36 +436,14 @@ std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data
           }
           // the fit to the response that the model was given: for a permuted response that is the permuted one
           build.use = [&, b, y = build.y](const ModelResult& r) {
-            fit[b] = classification ? num_misclassified(y, r.in_sample_mean, prob_rule) / static_cast<double>(n)
-                                    : 1 - sum_of_squared_differences(y, r.in_sample_mean) / (design ? total_squares(y) : sst);
-            if (stop_after > 0 && as_good(fit[b]) && num_as_good.fetch_add(1) + 1 >= stop_after) {
-              stop.store(true);
-            }
+            store(b, classification ? num_misclassified(y, r.in_sample_mean, prob_rule) / static_cast<double>(n)
+                                    : 1 - sum_of_squared_differences(y, r.in_sample_mean) / (design ? total_squares(y) : sst));
           };
           return build;
         },
         between_slices, stop_at);
   };
-  std::vector<int> all(num_permuted);
-  std::iota(all.begin(), all.end(), 0);
-  run(all, &stop);
-  while (stop.load()) {
-    // the permutations up to the last one needed. One of them can be missing, if its thread was about to start it when another one stopped the rest
-    int count = 0, last = 0;
-    std::vector<int> missing;
-    for (; last < num_permuted && count < stop_after; last++) {
-      if (std::isnan(fit[last])) {
-        missing.push_back(last);
-      }
-      count += as_good(fit[last]) ? 1 : 0;
-    }
-    if (missing.empty()) {
-      fit.resize(last);
-      break;
-    }
-    run(missing, nullptr);
-  }
-  return fit;
+  return fits_until(num_permuted, stop_after, as_good, run);
 }
 
 double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior& from, const SigsqPrior& to, std::vector<double>& weights) {
@@ -596,13 +612,7 @@ std::vector<Trial> search_hyperparameters(const ModelSpec& spec, const TrainingD
   int num_before = 0;  // models of the rounds that are done
   return search(method, {ranges.k, ranges.nu, ranges.q, ranges.alpha, ranges.num_trees}, budget, seed,
                 [&](const std::vector<std::vector<double>>& points, double share) {
-    ModelSpec shorter = spec;
-    if (share < 1) {
-      // a few draws are always kept, as the mean of one or two says little
-      const auto shortened = [share](int num, int least) { return std::max(std::min(num, least), static_cast<int>(std::lround(num * share))); };
-      shorter.settings.num_burn_in = shortened(spec.settings.num_burn_in, 0);
-      shorter.num_samples = shortened(spec.num_samples, 20 * spec.num_chains);
-    }
+    const ModelSpec shorter = share < 1 ? with_chain_share(spec, share) : spec;
     std::vector<GridPoint> grid;
     for (const std::vector<double>& p : points) {
       grid.push_back({p[0], p[1], spec.settings.classification ? spec.settings.chisq_quantile : sigsq_prior_quantile(p[1], p[2]), p[3],

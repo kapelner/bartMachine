@@ -231,7 +231,7 @@ columns = data_of(reference / "wrappers" / "data.csv")
 data = table_of({k: columns[k] for k in ("x1", "x2", "g")}, len(columns["y"]))
 level = [0 if v <= 0.8 else 1 if v <= 1.6 else 2 for v in columns["y"]]
 linear = c.cast((c.c_char_p * 1)(b"x2"), ptr)
-log_time = [math.log(v) for v in columns["time"]]
+log_time = [float(v) for v in (reference / "extended" / "censored_response.txt").read_text().split()[1:]]
 for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, num_linear_covariates=1, random_intercepts=b"g")),
                        ("mixed_class", columns["event"], dict(random_intercepts=b"g")),
                        ("censored", log_time, dict(y_upper=array(f64, [math.inf if e == 0 else v for v, e in zip(log_time, columns["event"])]))),

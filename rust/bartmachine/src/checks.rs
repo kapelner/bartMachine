@@ -35,7 +35,7 @@ pub struct AssumptionChecks {
     pub tests: Vec<AssumptionTest>,
     /// The residuals tested, one per training row
     pub residuals: Vec<f64>,
-    /// Of `check_assumption_homoskedasticity`: the fitted values of these residuals, as [`plot::residuals_vs`] takes them
+    /// Of `check_assumption_homoskedasticity`: the fitted values of these residuals, as [`plot::check_assumption_homoskedasticity`] takes them
     pub fitted: Option<Vec<f64>>,
     /// R's plot, unless it was turned off: of `check_assumption_error_normality` the QQ plot of the residuals, of `check_assumption_homoskedasticity` the
     /// residuals against the fitted values. `None` for `check_assumption_independence`.
@@ -289,7 +289,7 @@ impl Model {
             if options.hetero_plot == Against::Response {
                 x.iter_mut().zip(&checks.residuals).for_each(|(f, e)| *f += e);
             }
-            checks.figure = Some(plot::residuals_vs(&x, &checks.residuals, options.hetero_plot)?);
+            checks.figure = Some(plot::check_assumption_homoskedasticity(&x, &checks.residuals, options.hetero_plot)?);
         }
         Ok(checks)
     }
@@ -349,7 +349,7 @@ impl Model {
     pub fn check_assumption_error_normality(&self, options: &NormalityOptions) -> Result<AssumptionChecks> {
         let mut checks = AssumptionChecks::new(&results(|out| unsafe { ffi::bart_check_error_normality(self.raw(), out) })?);
         if options.plot {
-            checks.figure = Some(plot::residuals_qq(&checks.residuals)?);
+            checks.figure = Some(plot::check_assumption_error_normality(&checks.residuals)?);
         }
         Ok(checks)
     }

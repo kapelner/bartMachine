@@ -1907,6 +1907,68 @@ each posterior draw) for use in custom plots. For large data sets, the
 argument \code{prop\_data} computes the PDP from a random share of the
 observations.
 
+\subsection{Drawing the Trees}\label{subsec:drawing_trees}
+
+The previous sections summarize a model over all its trees. The trees
+themselves can be drawn: with \code{print\_tree\_illustrations = TRUE},
+\code{bartMachine} draws, after it has built the model, the trees of
+every posterior sample side by side into a PNG file in the working
+directory. The files are called \code{BART\_sample\_{}00001.png},
+\code{BART\_sample\_{}00002.png}, and so on, one for each of the
+\code{num\_samples} posterior samples, and replace files of these names.
+A default model would write 1,000 pictures of 50 trees, and a picture
+grows wider with every leaf (up to 30,000 pixels), so the option is meant for few
+trees and few samples. Here is a model of the automobile data with
+three trees and four posterior samples:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> bart_machine_trees <- bartMachine(X, y, num_trees = 3, num_samples = 4,
++    num_chains = 1, seed = 10, print_tree_illustrations = TRUE)
+R> list.files(pattern = "^BART_sample")
+\end{CodeInput}
+\begin{CodeOutput}
+[1] "BART_sample_00001.png" "BART_sample_00002.png" "BART_sample_00003.png"
+[4] "BART_sample_00004.png"
+\end{CodeOutput}
+\end{CodeChunk}
+
+%R> tree_bm <- bartMachine(auto_X, auto_y, num_trees = 3, num_samples = 4, num_chains = 1, seed = 10, verbose = FALSE)
+%R> # what print_tree_illustrations draws for sample 1, in the size and resolution of a printed figure
+%R> trees <- bartMachine:::tree_layouts(tree_bm, 1)
+%R> fig("tree_illustrations_5", bartMachine:::draw_trees(trees, vapply(trees, function(t) max(t$x) + 1, 0), max(vapply(trees, function(t) max(t$depth), 0)), 1),
+%R>   width = 7.5, height = 3.6)
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.98\textwidth]{tree_illustrations_5.png}
+\caption{The three trees of the first posterior sample of
+  \code{bart\_machine\_trees}, as in \code{BART\_sample\_{}00001.png}. At a
+  split (black) is its rule, at a leaf (blue) its value.}
+\label{fig:tree_illustrations}
+\end{figure}
+%
+Figure~\ref{fig:tree_illustrations} shows the first of the four. A
+record starts at the top of each tree. At a split it goes to the left if it satisfies the
+rule and to the right otherwise, until it reaches a leaf. A nominal
+predictor is split through the indicators of its levels, so \code{wheel\_drive\_fwd <= 0}
+sends the cars without front-wheel drive to the left. For regression, the value
+of a leaf is on the scale of the response (here the logarithm of the
+price), as if its tree were the whole model; it is rounded to three significant digits. The prediction of the sample is the
+sum of the three values that a record reaches less twice
+($m - 1$ times) the middle of the range of $\y$, around which every tree is
+centered. For classification the values are those of the trees on the probit scale. For a model
+that was built with \code{use\_missing\_data = TRUE}, the picture does not show the side
+to which a split sends missing values; \code{extract\_raw\_node\_data}
+returns it, with everything else about the nodes.
+
+The option works for regression, for two classes, for the ordinal
+responses of Section~\ref{subsec:ordinal} and for the models of
+Section~\ref{sec:extensions}, whose picture has the trees of $f$ only,
+and \code{bartMachineCV} takes it for the
+model it finally builds. Models of more than two classes
+(Section~\ref{subsec:multiclass}) and those of
+Section~\ref{sec:wrappers} do not have it and stop with an error.
+
 \section{Missing Data and Variable Selection}\label{sec:missing_and_selection}
 
 This section fits models to data with missing values (the method is in Section~\ref{subsec:missing_data}) and selects the predictors that matter (the method is in Section~\ref{subsec:variable_selection}).
@@ -3799,7 +3861,7 @@ with \pkg{bartCause}, which builds on \pkg{dbarts}, and the causal forests of \p
 
 Every BART package used 200 trees and four chains of 250 burn-in
 iterations and 250 kept draws. \pkg{bartMachine} was fit twice: at its other
-defaults, which is what a user gets (except that binary classification then keeps 1{,}500 draws instead of 1{,}000), and with the model that the other packages
+defaults, which is what a user gets (and which for binary classification keep 1{,}500 draws instead of 1{,}000), and with the model that the other packages
 fit (\code{sparse = FALSE, sample\_k = FALSE}). Only the second fit is
 compared with them, and their priors were set to those of \pkg{bartMachine} wherever an
 argument allows it, so that the comparison is of implementations. (Small
@@ -3814,10 +3876,10 @@ leaf that \pkg{BART} allows.) The data were:
 \subsection{Results}\label{subsec:calibration_results}
 
 Unless another source is named, the numbers of this section are from the runs of
-December 22, 2026 with a development version of 2.3.0 (commit \texttt{ee7013c}) on
-\proglang{GitHub}'s Linux machines with four cores. Every fit of the study keeps 1{,}000 draws. The default of
-\pkg{bartMachine} for binary classification is 1{,}500, so the convergence figures of these models
-are for shorter chains than a user gets.
+December 23, 2026 with a development version of 2.3.0 (commit \texttt{a5c75b0}) on
+\proglang{GitHub}'s Linux machines with four cores. Two earlier runs (commits \texttt{ee7013c} and \texttt{ab89ff4}) gave the same regression, multiclass and other models' results. Every fit of the study keeps 1{,}000 draws,
+except that \pkg{bartMachine} at its defaults keeps 1{,}500 for two classes, as a user gets. With 1{,}000, as in the earlier runs, these models
+were as accurate, but had fewer effective draws.
 
 In the tables, \qu{repository} is the 28 data sets of the package's repository, a number in
 parentheses is a standard error, and the coverage is that of 95\% intervals, in percent. The \qu{former
@@ -3853,24 +3915,24 @@ unequal variance, $n = 1{,}000$ & 1 & 93.1 &  & 98.5 &  & 1.16 & 20 & 0 \\
 repository & 21 & 94.5 & 91.4--99.0 &  &  & 1.06 & 59 & 21 \\
 OpenML-CTR23 & 35 & 94.7 & 89.3--99.3 &  &  & 1.23 & 14 & 6 \\
 \multicolumn{9}{l}{\textit{Two classes, simulations}} \\
-balanced & 16 &  &  & 98.5 & 96.9--99.9 & 1.03 & 203 & 51 \\
-about 7\% positives & 16 &  &  & 98.2 & 97.4--99.5 & 1.03 & 146 & 50 \\
+balanced & 16 &  &  & 98.5 & 96.8--99.9 & 1.02 & 281 & 68 \\
+about 7\% positives & 16 &  &  & 98.3 & 97.5--99.5 & 1.03 & 199 & 69 \\
 \multicolumn{9}{l}{\textit{Two classes, real data}} \\
-repository & 7 &  &  &  &  & 1.22 & 17 & 10 \\
-PMLB & 57 &  &  &  &  & 1.05 & 91 & 34 \\
+repository & 7 &  &  &  &  & 1.19 & 19 & 14 \\
+PMLB & 57 &  &  &  &  & 1.03 & 122 & 42 \\
 \hline
 \end{tabular}
-\caption{Coverage of the 95\% prediction intervals of $y$ and credible intervals of $f(\x)$ or $\cprob{Y = 1}{\x}$, in percent, and convergence, of \pkg{bartMachine} at its defaults with 200 trees. \qu{Sets} are settings of the simulations, with 100 data sets each, or real data sets, with 10 folds each; the median and the range are over them. The thirds are those of the test data by the size of the noise. $\hat{R}$ and ESS (effective draws of 1{,}000) are medians for $f(\x)$; the last column is the percentage of fits whose largest $\hat{R}$, over $f(\x)$, $\sigsq$ and the number of leaves, is at most 1.1. The standard error of the coverage in one setting is at most 0.4 points, and in one real data set at most 2.3.}
+\caption{Coverage of the 95\% prediction intervals of $y$ and credible intervals of $f(\x)$ or $\cprob{Y = 1}{\x}$, in percent, and convergence, of \pkg{bartMachine} at its defaults with 200 trees. \qu{Sets} are settings of the simulations, with 100 data sets each, or real data sets, with 10 folds each; the median and the range are over them. The thirds are those of the test data by the size of the noise. $\hat{R}$ and ESS (effective draws, of 1{,}000 for regression and 1{,}500 for two classes) are medians for $f(\x)$; the last column is the percentage of fits whose largest $\hat{R}$, over $f(\x)$, $\sigsq$ and the number of leaves, is at most 1.1. The standard error of the coverage in one setting is at most 0.4 points, and in one real data set at most 2.3.}
 \label{tab:results_coverage}
 \end{table}
 
 \textbf{Accuracy against other BART packages.} With the same model and matched priors the packages are
 close (Table~\ref{tab:packages}). In the simulations \pkg{flexBART} was slightly but consistently more accurate than
-\pkg{bartMachine}, and on the real data \pkg{bartMachine} was slightly more accurate than each of the others. The small \texttt{cpu} data set,
+\pkg{bartMachine}, and on the median real data set \pkg{bartMachine} was slightly more accurate than each of the others. (The 21 sets come from 15 sources; over these, only the difference from \pkg{BART} is clearly more than noise.) The small \texttt{cpu} data set,
 whose predictors are heavy-tailed, stands apart: there only \pkg{BART} did worse than
 \pkg{bartMachine}. Split values from a grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}) are worth trying on such data.
-Follow-up experiments (Table~\ref{tab:split_values}) point to the prior of the split values, a part of the model that the settings do not match. \pkg{flexBART} also allows splits that leave one side without records, which makes its trees effectively smaller; without such splits its advantage in the simulations with 10 predictors disappeared. On six of the real data sets, \pkg{flexBART} and \pkg{dbarts} were as accurate as \pkg{bartMachine} once their split values were spread evenly over the ranks of the data, as \pkg{bartMachine}'s are, instead of over the range of
-the predictor. The simulated predictors are uniform, so there the two are nearly the same. We did not test this explanation for the other packages.
+Follow-up experiments (Table~\ref{tab:split_values}) point to the prior of the split values, a part of the model that the settings do not match. \pkg{flexBART} also allows splits that leave one side without records, which makes its trees effectively smaller; without such splits its advantage in the simulations with 10 predictors disappeared. On six of the real data sets, all five packages were about as accurate as \pkg{bartMachine} once their split values were spread evenly over the ranks of the data, as \pkg{bartMachine}'s are, instead of over the range of
+the predictor. Neither prior is better in general: on six other real sources \pkg{bartMachine} had no clear advantage over \pkg{flexBART} or \pkg{dbarts}. The simulated predictors are uniform, so there the two are nearly the same. When we made them skewed, \pkg{bartMachine}'s error was 9\% below \pkg{dbarts}'s if $f$ varied evenly over the ranks of the predictors, and 9\% above it if $f$ varied evenly over their range.
 %
 \begin{table}[!htb]
 \centering
@@ -3891,13 +3953,13 @@ Coverage of $f$, credible & 98.4\% & 98.0\% & 97.6\% & 98.0\% & 98.0\% & 98.2\% 
 Coverage of $y$, prediction & 94.7\% & 95.0\% & 94.8\% & 94.9\% & 95.0\% & 95.2\% \\
 $\hat{R}$ of $\sigsq$, simulations & 1.22 & 1.18 & 1.19 & 1.20 & 1.22 & 1.20 \\
 $\hat{R}$ of $f(\x)$, simulations & 1.20 & 1.19 & 1.23 & 1.20 & 1.26 & 1.23 \\
-Seconds per fit, $n = 1{,}000$ & 0.4 & 53.7 & 13.2 & 0.9 & 15.0 & 4.3 \\
-\quad \pkg{bartMachine}: \% faster &  & 99\% & 97\% & 52\% & 97\% & 90\% \\
-CPU seconds per fit, $n = 1{,}000$ & 1.4 & 53.7 & 13.2 & 3.4 & 57.0 & 4.3 \\
-\quad \pkg{bartMachine}: \% faster &  & 97\% & 89\% & 58\% & 97\% & 66\% \\
-Effective draws per CPU second & 9.7 & 0.3 & 1.0 & 4.3 & 0.2 & 3.0 \\
-Peak memory in MB, $n = 1{,}000$ & 42 & 77 & 59 & 102 & 281 & 82 \\
-\quad \pkg{bartMachine}: \% less RAM used &  & 45\% & 28\% & 58\% & 85\% & 48\% \\
+Seconds per fit, $n = 1{,}000$ & 0.5 & 54.5 & 14.1 & 1.0 & 14.6 & 4.8 \\
+\quad \pkg{bartMachine}: \% faster &  & 99\% & 97\% & 53\% & 97\% & 90\% \\
+CPU seconds per fit, $n = 1{,}000$ & 1.6 & 54.5 & 14.1 & 3.7 & 55.7 & 4.8 \\
+\quad \pkg{bartMachine}: \% faster &  & 97\% & 89\% & 57\% & 97\% & 67\% \\
+Effective draws per CPU second & 8.3 & 0.2 & 0.9 & 3.9 & 0.2 & 2.7 \\
+Peak memory in MB, $n = 1{,}000$ & 44 & 79 & 59 & 127 & 308 & 82 \\
+\quad \pkg{bartMachine}: \% less RAM used &  & 45\% & 25\% & 65\% & 86\% & 46\% \\
 \hline
 \end{tabular}
 \caption{Regression: \pkg{bartMachine} and five other BART packages with the same model and matched settings (for \pkg{bartMachine}: \code{sparse = FALSE, sample\_k = FALSE}). The error ratios are medians over the settings or data sets, and for \texttt{cpu} the mean over five folds. RMSE is against the true $f$ in the simulations (10 data sets per setting) and out-of-sample on the real data (3 to 10 folds). Coverage, times, effective draws of $f(\x)$ and memory are medians over the well-specified regression simulations (the last four with $n = 1{,}000$), and $\hat{R}$ is the median over the fits of all regression simulations; the intervals are at 95\%. The chains of \pkg{BayesTree} and \pkg{BART} were run one after another, so compare their CPU seconds, which add up all threads. \qu{\% faster} and \qu{\% less RAM used} are how much less time or memory \pkg{bartMachine} took, in percent of the package's.}
@@ -3997,17 +4059,17 @@ the largest gains came with few useful predictors and balanced classes.
 \pkg{flexBART} & simulations & 32 & 1.00 & 0.99 & 1.01 & 19 of 32 \\
  & repository & 7 & 0.99 & 0.97 & 1.09 & 4 of 7 \\
 \multicolumn{7}{l}{\textit{\pkg{bartMachine} at its defaults, divided by}} \\
-\pkg{ranger} & simulations, balanced & 16 & 0.94 & 0.76 & 0.99 & 16 of 16 \\
- & simulations, imbalanced & 16 & 0.95 & 0.90 & 0.98 & 16 of 16 \\
- & PMLB & 57 & 0.93 & 0.00 & 1.31 & 49 of 57 \\
- & repository & 7 & 0.91 & 0.78 & 1.10 & 6 of 7 \\
-share of each class & PMLB & 57 & 0.44 & 0.00 & 1.03 & 55 of 57 \\
- & repository & 7 & 0.23 & 0.11 & 0.71 & 7 of 7 \\
-former defaults & simulations, balanced & 16 & 0.99 & 0.92 & 1.00 & 15 of 16 \\
- & simulations, imbalanced & 16 & 1.00 & 0.98 & 1.00 & 14 of 16 \\
- & repository & 7 & 0.79 & 0.63 & 1.04 & 5 of 7 \\
-former defaults, tuned & simulations & 32 & 0.99 & 0.95 & 1.00 & 31 of 32 \\
- & repository & 7 & 1.00 & 0.88 & 1.04 & 4 of 7 \\
+\pkg{ranger} & simulations, balanced & 16 & 0.94 & 0.75 & 0.98 & 16 of 16 \\
+ & simulations, imbalanced & 16 & 0.95 & 0.89 & 0.98 & 16 of 16 \\
+ & PMLB & 57 & 0.93 & 0.00 & 1.31 & 50 of 57 \\
+ & repository & 7 & 0.91 & 0.76 & 1.09 & 6 of 7 \\
+share of each class & PMLB & 57 & 0.43 & 0.00 & 1.03 & 55 of 57 \\
+ & repository & 7 & 0.22 & 0.11 & 0.71 & 7 of 7 \\
+former defaults & simulations, balanced & 16 & 0.99 & 0.92 & 1.00 & 16 of 16 \\
+ & simulations, imbalanced & 16 & 0.99 & 0.98 & 1.00 & 14 of 16 \\
+ & repository & 7 & 0.81 & 0.62 & 1.05 & 5 of 7 \\
+former defaults, tuned & simulations & 32 & 0.99 & 0.94 & 1.00 & 31 of 32 \\
+ & repository & 7 & 0.98 & 0.85 & 1.06 & 4 of 7 \\
 \multicolumn{7}{l}{\textit{Former defaults tuned by \code{bartMachineCV}, divided by the same untuned}} \\
  & simulations & 32 & 1.00 & 0.97 & 1.03 & 4 of 32 \\
  & repository & 7 & 0.79 & 0.63 & 1.00 & 6 of 7 \\
@@ -4035,19 +4097,19 @@ and the model of \code{BART::mbart}, the two packages had practically the same B
  & Classes & seq. & indep. & probit & \pkg{ranger} & seq. & indep. & probit & \pkg{ranger} \\
 \hline
 \multicolumn{10}{l}{\textit{Simulations, 100 data sets}} \\
-independent utilities & 3 & 0.557 & 0.559 & 0.557 & 0.564 & 0.4 & 1.9 & 0.6 & 0.1 \\
-correlated utilities & 3 & 0.437 & 0.442 & 0.440 & 0.453 & 0.6 & 2.7 & 0.9 & 0.1 \\
-ordered classes & 4 & 0.634 & 0.635 & 0.635 & 0.638 & 1.1 & 4.2 & 1.5 & 0.1 \\
-two rare classes & 6 & 0.746 & 0.747 & 0.743 & 0.748 & 1.5 & 6.1 & 2.4 & 0.2 \\
-many classes & 26 & 0.939 & 0.937 &  & 0.947 & 6.2 & 24.2 &  & 0.2 \\
+independent utilities & 3 & 0.557 & 0.559 & 0.557 & 0.564 & 0.6 & 1.6 & 0.7 & 0.1 \\
+correlated utilities & 3 & 0.437 & 0.442 & 0.440 & 0.453 & 0.5 & 1.4 & 0.6 & 0.1 \\
+ordered classes & 4 & 0.634 & 0.635 & 0.635 & 0.638 & 1.0 & 2.3 & 1.2 & 0.1 \\
+two rare classes & 6 & 0.746 & 0.747 & 0.743 & 0.748 & 1.4 & 3.7 & 2.1 & 0.1 \\
+many classes & 26 & 0.939 & 0.937 &  & 0.947 & 6.2 & 17.0 &  & 0.2 \\
 \multicolumn{10}{l}{\textit{Real data, 10-fold cross-validation}} \\
-\texttt{iris} & 3 & 0.065 & 0.071 & 0.069 & 0.060 & 0.4 & 0.8 & 0.4 & 0.0 \\
-\texttt{waveform} & 3 & 0.211 & 0.205 & 0.210 & 0.237 & 1.5 & 3.6 & 1.8 & 0.3 \\
-\texttt{vehicle} & 4 & 0.308 & 0.310 & 0.278 & 0.294 & 1.0 & 2.1 & 1.2 & 0.1 \\
-\texttt{glass} & 6 & 0.436 & 0.423 & 0.388 & 0.347 & 0.8 & 1.4 & 0.9 & 0.0 \\
-\texttt{wine\_red} & 6 & 0.504 & 0.507 & 0.506 & 0.434 & 2.2 & 5.5 & 3.4 & 0.2 \\
-\texttt{digit\_rec} & 10 & 0.088 & 0.085 &  & 0.121 & 4.8 & 10.8 &  & 0.2 \\
-\texttt{letterrecognition} & 26 & 0.477 & 0.424 &  & 0.330 & 13.0 & 31.4 &  & 0.3 \\
+\texttt{iris} & 3 & 0.065 & 0.071 & 0.069 & 0.060 & 0.6 & 0.9 & 0.6 & 0.0 \\
+\texttt{waveform} & 3 & 0.211 & 0.205 & 0.210 & 0.237 & 1.5 & 3.3 & 1.9 & 0.3 \\
+\texttt{vehicle} & 4 & 0.308 & 0.310 & 0.278 & 0.294 & 1.0 & 1.9 & 1.2 & 0.1 \\
+\texttt{glass} & 6 & 0.436 & 0.423 & 0.388 & 0.347 & 0.7 & 1.2 & 0.9 & 0.0 \\
+\texttt{wine\_red} & 6 & 0.504 & 0.507 & 0.506 & 0.434 & 3.2 & 6.2 & 4.4 & 0.2 \\
+\texttt{digit\_rec} & 10 & 0.088 & 0.085 &  & 0.121 & 4.8 & 9.9 &  & 0.2 \\
+\texttt{letterrecognition} & 26 & 0.477 & 0.424 &  & 0.330 & 8.2 & 20.4 &  & 0.2 \\
 \hline
 \end{tabular}
 \caption{Multiclass Brier score (the sum over the classes of the squared errors of the probabilities, averaged over the records) and seconds per fit with four chains, of \code{"sequential"} (seq.), \code{"probit\_independent"} (indep., the default) and \code{"probit"} at \pkg{bartMachine}'s defaults with 200 trees, and of \pkg{ranger}. \code{"probit"} was not run with ten or more classes. The simulations have $n = 500$, the real data at most 2{,}000 records. The standard error of a Brier score is at most 0.002 in the simulations and 0.025 on the real data. The 95\% credible intervals of the class probabilities covered 95.8\% to 99.4\% in the simulations.}
@@ -4207,14 +4269,14 @@ other link they cover too little, worst in the outer levels, and more data make 
  & & & \multicolumn{2}{c}{Coverage} & & \\
 Link of the data & Link used & RMSE & All levels & Worst outer & Log loss & Seconds \\
 \hline
-probit, $n = 500$ & probit & 0.068 (0.001) & 98.4 & 98.3 & 1.172 (0.002) & 0.5 \\
- & cloglog & 0.077 (0.001) & 90.0 & 75.0 & 1.184 (0.002) & 1.8 \\
-probit, $n = 2{,}000$ & probit & 0.043 (0.000) & 99.2 & 99.1 & 1.147 (0.002) & 1.5 \\
- & cloglog & 0.055 (0.000) & 85.6 & 68.6 & 1.164 (0.002) & 6.4 \\
-cloglog, $n = 500$ & cloglog & 0.067 (0.001) & 97.9 & 98.1 & 1.167 (0.002) & 1.8 \\
- & probit & 0.075 (0.001) & 91.2 & 79.7 & 1.180 (0.002) & 0.5 \\
-cloglog, $n = 2{,}000$ & cloglog & 0.041 (0.000) & 99.2 & 99.1 & 1.144 (0.002) & 6.7 \\
- & probit & 0.054 (0.000) & 86.1 & 73.6 & 1.159 (0.002) & 1.5 \\
+probit, $n = 500$ & probit & 0.068 (0.001) & 98.4 & 98.3 & 1.172 (0.002) & 0.4 \\
+ & cloglog & 0.077 (0.001) & 90.0 & 75.0 & 1.184 (0.002) & 0.6 \\
+probit, $n = 2{,}000$ & probit & 0.043 (0.000) & 99.2 & 99.1 & 1.147 (0.002) & 1.0 \\
+ & cloglog & 0.055 (0.000) & 85.6 & 68.6 & 1.164 (0.002) & 1.8 \\
+cloglog, $n = 500$ & cloglog & 0.067 (0.001) & 97.9 & 98.1 & 1.167 (0.002) & 0.6 \\
+ & probit & 0.075 (0.001) & 91.2 & 79.7 & 1.180 (0.002) & 0.4 \\
+cloglog, $n = 2{,}000$ & cloglog & 0.041 (0.000) & 99.2 & 99.1 & 1.144 (0.002) & 1.7 \\
+ & probit & 0.054 (0.000) & 86.1 & 73.6 & 1.159 (0.002) & 1.0 \\
 \hline
 \end{tabular}
 \caption{Ordinal responses with four levels: RMSE of the class probabilities, coverage of their 95\% credible intervals over all levels and in the worse covered of the two outer levels, log loss and seconds per fit, over 100 data sets.}
@@ -4307,7 +4369,7 @@ step & 100 & 55.0 & 100.0 &  &  \\
 Friedman's function & 100 & 44.0 & 100.0 &  &  \\
 \hline
 \end{tabular}
-\caption{Percentage of data sets in which the tests rejected at the 5\% level. \code{cov\_importance\_test}: Friedman's function with ten predictors, at the defaults. \code{linearity\_test}: five predictors, at the defaults; the size of the nonlinear part is the standard deviation of what a linear model cannot capture, relative to that of the noise. With a nonlinear part as large as the noise the test rejected in at least 96\% of the data sets in each of the five simulations, also with $n = 100$. The former test is that of the runs of December 21 (commit \texttt{e29ded5}). The standard error is at most 1.8 points with 200 data sets (2.2 for the former test), 5.0 with 100, 6.7 with 50 and 9.3 with 25. The tests with three classes are from the run of December 23 (commit \texttt{4ab55c4}).}
+\caption{Percentage of data sets in which the tests rejected at the 5\% level. \code{cov\_importance\_test}: Friedman's function with ten predictors, at the defaults. \code{linearity\_test}: five predictors, at the defaults; the size of the nonlinear part is the standard deviation of what a linear model cannot capture, relative to that of the noise. With a nonlinear part as large as the noise the test rejected in at least 96\% of the data sets in each of the five simulations, also with $n = 100$. The former test is that of the runs of December 21 (commit \texttt{e29ded5}). The standard error is at most 1.8 points with 200 data sets (2.2 for the former test), 5.0 with 100, 6.7 with 50 and 9.3 with 25.}
 \label{tab:results_tests}
 \end{table}
 
@@ -4347,7 +4409,7 @@ Global Max: small linear effects & 50 & 30.8 & 36.0 \\
 \code{interaction\_investigator}, two interactions & 50 &  & 100 \\
 \code{investigate\_var\_importance}, five of 20 & 50 &  & 100 \\
 \multicolumn{4}{l}{\textit{Error above that on new data}} \\
-\code{k\_fold\_cv} (second column: $n = 1{,}000$) & 50 & 11.9 & 8.5 \\
+\code{k\_fold\_cv} (second column: $n = 1{,}000$) & 50 & 11.9 & 9.0 \\
 \hline
 \end{tabular}
 \caption{Variable selection and the tools for interpretation, in percent, at \pkg{bartMachine}'s defaults (200 trees for the intervals). The standard error of the share of useful predictors found is at most 3.1 points.}
@@ -4364,7 +4426,7 @@ What tuning adds to the new defaults was not studied.
 
 \textbf{Convergence.} No package mixes well at these chain lengths: $\hat{R}$ is far
 above 1.01 (Section~\ref{subsec:chains}) for each of them (Table~\ref{tab:packages}). With \pkg{bartMachine}'s defaults the effective draws of $f(\x)$ are few,
-fewer with more records. Every $\hat{R}$ is below 1.1 in about half of the fits of the classification simulations and a third of those of the PMLB tasks, but in few fits of the
+fewer with more records. Every $\hat{R}$ is below 1.1 in about two thirds of the fits of the classification simulations and 42\% of those of the PMLB tasks, but in few fits of the
 other data (Table~\ref{tab:results_coverage}). The coverage in that table was reached with chains like these.
 
 \textbf{Speed.} \pkg{bartMachine} was the fastest package, used the least memory and gave the most effective draws per CPU second, ahead of \pkg{dbarts} (Table~\ref{tab:packages}).
@@ -4851,7 +4913,7 @@ scripts located in the \texttt{bart\_package\_paper} folder within the
 \texttt{git} repository. The output and figures of this vignette were
 produced with version 2.3.0 by the same code, with a \code{seed} for
 every model; the main study of Section~\ref{sec:calibration} was run with a
-development version of 2.3.0 (commit \texttt{ee7013c}), and the comparison on 35 data sets
+development version of 2.3.0 (commit \texttt{a5c75b0}), and the comparison on 35 data sets
 in Section~\ref{sec:roadmap} with the engine of 2.2.0.
 
 \section*{Acknowledgments}

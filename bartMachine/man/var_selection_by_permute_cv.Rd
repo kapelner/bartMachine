@@ -45,7 +45,7 @@ Returns a list with the following components:
   \item{important_vars_cv}{The variables chosen by the \code{best_method} above.}
 }
 \description{
-Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2014) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications.
+Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2014) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications; for ordinal models it is the ranked probability score of the out-of-fold class probabilities (see \code{loss_function} in \code{\link{bartMachineCV}}), summed over the records.
 }
 \details{
 See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
@@ -53,6 +53,9 @@ See Bleich et al. (2014) for a complete description of the procedures outlined a
 Every model built has the \code{interaction_constraints} of \code{bart_machine} (see \code{\link{var_selection_by_permute}}).
 The model of a fold built on the selected variables only keeps the constraints among those variables (a variable not
 selected is dropped from its constraint, and a constraint with no selected variable is dropped).
+
+Where a procedure selects nothing in a fold, the mean of the fold's training responses predicts (classification: the more frequent class; ordinal models: the
+shares of the levels). The \code{linear_covariates} and \code{random_intercepts} of an ordinal model are kept in every model, also in that of a procedure that selects nothing.
 
 The cutoffs are those of \code{\link{var_selection_by_permute}}, so with \code{num_permutations} below \code{1 / alpha - 1} (19 for
 \code{alpha = 0.05}) no variable can be selected, and there is a warning.

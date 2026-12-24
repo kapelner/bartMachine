@@ -144,6 +144,7 @@ public final class Bart {
      * @return the models, each to be closed
      */
     public static List<BartModel> bartMachineArr(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
+        run.refuseTreeIllustrations("arrays of models");
         List<BartModel> models = new ArrayList<>();
         models.add(Bart.bartMachine(data, response, options, run));
         models.addAll(replicates(data, response, options, numModels - 1, run));
@@ -881,27 +882,30 @@ public final class Bart {
             Native.call(() -> (int) Native.SELECT_VARIABLES_CV.invokeExact(table, y, o, fold, numFolds, settings.numReplicates(),
                     settings.numPermutations(), settings.numTrees(), settings.alpha(), settings.numTreesFinal(), settings.probRuleClass(), run.numThreads(),
                     stub, MemorySegment.NULL, out), progress);
-            Results r = Results.take(out.get(ADDRESS, 0)).shifted(-1, "folds");
-            List<String> features = featureNames(data, options, response.isClassification());
-            Map<SelectionRule, List<String>> chosen = new EnumMap<>(SelectionRule.class);
-            for (SelectionRule rule : SelectionRule.values()) {
-                chosen.put(rule, chosenBy(rule.ordinal(), r.get("chosen"), features));
-            }
-            result[0] = new VariableSelectionCv(SelectionRule.values()[(int) r.scalar("best_method")],
-                    Arrays.stream(r.integers("important_vars_cv")).mapToObj(features::get).toList(), r.matrix("error_by_method"), r.integers("folds"),
-                    features, r.get("inclusion"), chosen);
+            result[0] = selectionCv(Results.take(out.get(ADDRESS, 0)), featureNames(data, options, response.isClassification()));
         });
         return result[0];
     }
 
-    private static void warnOfPermutations(int numPermutations, double alpha, RunOptions run) {
+    static VariableSelectionCv selectionCv(Results results, List<String> features) {
+        Results r = results.shifted(-1, "folds");
+        Map<SelectionRule, List<String>> chosen = new EnumMap<>(SelectionRule.class);
+        for (SelectionRule rule : SelectionRule.values()) {
+            chosen.put(rule, chosenBy(rule.ordinal(), r.get("chosen"), features));
+        }
+        return new VariableSelectionCv(SelectionRule.values()[(int) r.scalar("best_method")],
+                Arrays.stream(r.integers("important_vars_cv")).mapToObj(features::get).toList(), r.matrix("error_by_method"), r.integers("folds"),
+                features, r.get("inclusion"), chosen);
+    }
+
+    static void warnOfPermutations(int numPermutations, double alpha, RunOptions run) {
         if (run.verbose()) {
             Native.warning((buffer, size) -> (int) Native.PERMUTATIONS_WARNING.invokeExact(numPermutations, alpha, buffer, size));
         }
     }
 
     /** The features of a rule: the column of the engine's features x 3 matrix of 1 and 0. */
-    private static List<String> chosenBy(int rule, double[] chosen, List<String> features) {
+    static List<String> chosenBy(int rule, double[] chosen, List<String> features) {
         List<String> names = new ArrayList<>();
         for (int j = 0; j < features.size(); j++) {
             if (chosen[j + features.size() * rule] != 0) {
@@ -1111,5 +1115,156 @@ public final class Bart {
             Native.ProgressCall progress = Native.ProgressCall.of(run);
             build.run(table, y, o, progress, Native.ProgressCall.stub(progress, arena), arena);
         });
+    }
+
+    // ---- An ordinal response: labels with an order, as an ordered factor in R. The response, the labels and the extended options are those of bartMachineOrdinal().
+
+    /**
+     * R's {@code k_fold_cv()} of an ordinal response, with random folds.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings that the grid does not change
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param grid the settings to compare, without {@code nu} and {@code q}
+     * @param kFolds the number of folds, such as 5
+     * @param lossFunction the error that decides; {@link CvOptions.Loss#RPS} is R's default
+     * @param run the number of threads and the progress function
+     * @return the probabilities and their errors
+     */
+    public static OrdinalCrossValidation kFoldCv(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions, Grid grid,
+            int kFolds, CvOptions.Loss lossFunction, RunOptions run) {
+        return OrdinalFits.kFoldCv(data, response, labels, options, extendedOptions, grid, null, kFolds, lossFunction, run);
+    }
+
+    /**
+     * R's {@code k_fold_cv()} of an ordinal response, with given folds.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings that the grid does not change
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param grid the settings to compare, without {@code nu} and {@code q}
+     * @param foldsVec the fold of every row, from 0 to the number of folds - 1
+     * @param lossFunction the error that decides; {@link CvOptions.Loss#RPS} is R's default
+     * @param run the number of threads and the progress function
+     * @return the probabilities and their errors
+     */
+    public static OrdinalCrossValidation kFoldCv(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions, Grid grid,
+            int[] foldsVec, CvOptions.Loss lossFunction, RunOptions run) {
+        int[] fromOne = foldsFromOne(foldsVec, data.rows());
+        return OrdinalFits.kFoldCv(data, response, labels, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, run);
+    }
+
+    /**
+     * R's {@code bartMachineCV()} of an ordinal response: tries settings by cross-validation and builds the model of all rows with the best one.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings that the cross-validation does not choose
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param cvOptions the settings to try, without pairs of {@code nu} and {@code q}, the folds, the loss (by default {@link CvOptions.Loss#RPS}) and the search; with the link
+     *     {@code CLOGLOG}, whose prior has no {@code k}, only one value of it
+     * @param run the number of threads and the progress function
+     * @return the model and what the cross-validation found; close it, or its model
+     */
+    public static CvFit<ExtendedModel> bartMachineCV(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            CvOptions cvOptions, RunOptions run) {
+        return OrdinalFits.fitCv(data, response, labels, options, extendedOptions, cvOptions, run);
+    }
+
+    /**
+     * R's {@code cov_importance_test()} of an ordinal response: the fits are in-sample ranked probability scores, small for a good fit.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the model
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param covariates the columns to permute together, also linear covariates and that of the random intercepts; none: all, by permuting the response
+     * @param numPermutations the number of permutations, such as 100
+     * @param stopAlpha R's {@code stop_alpha}: ends the test early once the p-value must be above it; NaN for all permutations
+     * @param run the number of threads and the progress function
+     * @return the scores and the p-value
+     */
+    public static PermutationTest covImportanceTest(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            List<String> covariates, int numPermutations, double stopAlpha, RunOptions run) {
+        return OrdinalFits.covImportanceTest(data, response, labels, options, extendedOptions, covariates, numPermutations, stopAlpha, run);
+    }
+
+    /**
+     * R's {@code investigate_var_importance()} of an ordinal response. Linear covariates and random intercepts are no features.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the models, but for the number of trees
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param numReplicates the number of models (5 in R)
+     * @param numTrees the trees of each (20 in R: few trees make the features compete)
+     * @param type whether to count the splits on a feature or the trees that use it
+     * @param run the number of threads and the progress function
+     * @return the shares
+     */
+    public static VariableImportance investigateVarImportance(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            int numReplicates, int numTrees, CountType type, RunOptions run) {
+        return OrdinalFits.investigateVarImportance(data, response, labels, options, extendedOptions, numReplicates, numTrees, type, run);
+    }
+
+    /**
+     * R's {@code interaction_investigator()} of an ordinal response.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the models, but for the number of trees
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param numReplicates the number of models (5 in R)
+     * @param numTrees the trees of each (20 in R)
+     * @param run the number of threads and the progress function
+     * @return the counts
+     */
+    public static Interactions interactionInvestigator(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            int numReplicates, int numTrees, RunOptions run) {
+        return OrdinalFits.interactionInvestigator(data, response, labels, options, extendedOptions, numReplicates, numTrees, run);
+    }
+
+    /**
+     * R's {@code var_selection_by_permute()} of an ordinal response. The selection is among the features of the trees: linear covariates and random intercepts are in every model. As
+     * in R, the models that select have one chain per thread, so the result depends on the number of threads.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the models
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param settings the numbers of models and trees and the level
+     * @param run the number of threads and the progress function
+     * @return the features that each rule chooses
+     */
+    public static VariableSelection varSelectionByPermute(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            SelectionOptions settings, RunOptions run) {
+        return OrdinalFits.varSelectionByPermute(data, response, labels, options, extendedOptions, settings, run);
+    }
+
+    /**
+     * R's {@code var_selection_by_permute_cv()} of an ordinal response, whose rules are compared by the ranked probability score. The selection is among the features of the trees: linear covariates and random intercepts are in every model. As
+     * in R, the models that select have one chain per thread, so the result depends on the number of threads.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the models
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param settings the folds, the numbers of models and trees and the level
+     * @param run the number of threads and the progress function
+     * @return the best rule and the features it chooses
+     */
+    public static VariableSelectionCv varSelectionByPermuteCv(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            SelectionCvOptions settings, RunOptions run) {
+        return OrdinalFits.varSelectionByPermuteCv(data, response, labels, options, extendedOptions, settings, run);
     }
 }

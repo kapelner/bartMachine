@@ -40,8 +40,11 @@ After a model of three or more classes, R's investigate_var_importance() fits no
 the columns class# are those of the forest of each class (# is its number in {cmd:e(classes)}). Only {opt type()} is allowed then.
 
 {pstd}
-{cmd:bartmachine_graph importance} draws the last result.
+{cmd:bartmachine_graph investigate_var_importance} draws the last result.
 
+
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features.
 
 {title:Examples}
 
@@ -49,7 +52,7 @@ the columns class# are those of the forest of each class (# is its number in {cm
 Not run in Stata (see the note at the top).{p_end}
 
 {phang2}{cmd:. investigate_var_importance, num_replicates(5) num_trees(20)}{p_end}
-{phang2}{cmd:. bartmachine_graph importance}{p_end}
+{phang2}{cmd:. bartmachine_graph investigate_var_importance}{p_end}
 
 
 {title:Stored results}

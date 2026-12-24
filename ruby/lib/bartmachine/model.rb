@@ -7,7 +7,8 @@ module BartMachine
 
   # Of {Model#pd_plot} and {MulticlassModel#pd_plot}. `values`: of the feature; `averages`: the draws of the average prediction at each of them; `figure`: their
   # means with a credible interval, a {Figure} (nil with `plot: false`)
-  PartialDependence = Struct.new(:values, :averages, :figure) do
+  # `latent`: of an ordinal model, the draws of the average latent mean at each value
+  PartialDependence = Struct.new(:values, :averages, :figure, :latent) do
     # @return [String]
     def inspect = "#<BartMachine::PartialDependence at #{values.join(", ")}>"
   end
@@ -25,6 +26,9 @@ module BartMachine
   #
   # Of a {MulticlassModel} the quantities are the number of leaves of every forest (2) and the probability of every class at the rows (4, all rows of
   # the first class first), and "class" has the number of the class of each, from 0, in {MulticlassModel#classes} (for the leaves, that of the forest).
+  #
+  # Of an {ExtendedModel} f(x) is that of the whole model, with the linear part and the random intercepts, not of its trees alone: the latent mean of an
+  # ordinal model, and on the scale of log(y) for a model of log(y), for which "log_response" is 1.
   class ConvergenceDiagnostics
     # The results that are indexes: from 1 in the engine (as R's), from 0 here
     INDEXES = %w[row rows chains_f].freeze
@@ -55,7 +59,7 @@ module BartMachine
     def inspect = "#<BartMachine::ConvergenceDiagnostics #{@results["quantity"]&.size} quantities, converged: #{@results["converged"]&.first == 1}>"
   end
 
-  # The check of the sampler's convergence, of {Model} and {MulticlassModel}
+  # The check of the sampler's convergence, of {Model}, {MulticlassModel} and {ExtendedModel}
   module Diagnosable
     # R's `bart_machine_convergence_diagnostics()`, with R's defaults; `puts` of the result prints R's text.
     # @param x the training data, needed to check f(x), or the probabilities of the classes, at its rows (a model does not

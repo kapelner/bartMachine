@@ -46,11 +46,18 @@ or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 ```erlang
 {ok, Grouped} = bartmachine:bart_machine_extended(X, Y, #{linear_covariates => [age], random_intercepts => school}),
 {ok, #{mean := Mean, sd_mean := Noise}} = bartmachine:predict(Grouped, NewRows, #{}),    % and intervals; get_linear_part/1
+{ok, Chains} = bartmachine:bart_machine_convergence_diagnostics(Grouped, X),                                   % f(x) with the linear part and the intercepts
 {ok, Aft} = bartmachine:bart_machine_extended(X, LogTime, #{censored => Censored}),                            % bart_machine_aft_survival/4
 {ok, Ordered} = bartmachine:bart_machine_ordinal(X, Grade, [low, mid, high], #{}),                             % class_probs, get_cutpoints/1
+{ok, #{averages := Shown}} = bartmachine:pd_plot(Ordered, X, age, [30, 50, 70]),                                 % the probability of every level
+{ok, #{model := Tuned}} = bartmachine:bart_machine_cv(X, Grade, #{levels => [low, mid, high]}),                  % and the others that take `levels`
 {ok, Forest} = bartmachine:bart_machine_bcf(X, Treatment, Y, #{}),                                             % summary_values/1
 {ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, NewRows, #{}).
 ```
+
+With the option `levels`, the values of an ordinal response from the lowest to the highest, `k_fold_cv/3`, `bart_machine_cv/3`, `cov_importance_test/3`,
+`investigate_var_importance/3`, `interaction_investigator/3`, `var_selection_by_permute/3` and `var_selection_by_permute_cv/3` do what R does with an ordered factor, also with
+`linear_covariates` and `random_intercepts`. They compare models by the ranked probability score (`rps`), which is aware of the order of the levels.
 
 ## Tuning, selection and messages, as in R
 
@@ -64,11 +71,12 @@ or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 | `get_projection_weights(regression_kludge = TRUE)` | `get_projection_weights(Model, X, New, #{regression_kludge => true, y => Y})` |
 | `check_assumption_homoskedasticity()`, `check_assumption_independence()`, `check_assumption_error_normality()` | `check_assumption_homoskedasticity/3`, `check_assumption_independence/2` (`order`, `groups`, `coordinates`), `check_assumption_error_normality/2` (also of `bart_machine_extended/3`); the first and the last give R's plot as `figure`, unless `plot => false` |
 | the list of `summary()`, `glance()`, `tidy()`, `augment()` | `summary_values/1`, `glance/1`, `tidy/2`, `augment/2` |
-| of a multiclass model: `pd_plot()`, `investigate_var_importance()`, `cov_importance_test()` | `pd_plot/5`, `investigate_var_importance/2`, `cov_importance_test/3`, and `plot_var_importance/2`, `plot_permutation_test/2` (`multiclass => true`) |
+| of a multiclass model: `pd_plot()`, `investigate_var_importance()`, `cov_importance_test()` | `pd_plot/5`, `investigate_var_importance/2`, `cov_importance_test/3`, and `plot_investigate_var_importance/2`, `plot_cov_importance_test/2` (`multiclass => true`) |
 | `bart_predict_for_test_data()`, `bart_machine_get_sd_posterior()` | `bart_predict_for_test_data/4`, `bart_machine_get_sd_posterior/2` of a heteroskedastic model |
 | `plot_convergence_diagnostics()` | `plot_convergence_diagnostics/1`: the four figures |
 | `bart_machine_build_info()` | `bart_machine_build_info/0` |
 | `verbose = TRUE` | `verbose => true` prints R's messages; R's warnings, such as unknown features of new data, go to `logger`. Off by default |
+| `print_tree_illustrations = TRUE` | `print_tree_illustrations => true` draws the trees of a new model to PNG files in the working directory, one per posterior sample. Off by default |
 
 ## Indexing
 

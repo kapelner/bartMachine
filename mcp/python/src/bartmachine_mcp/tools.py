@@ -35,6 +35,8 @@ TRUE_TEXTS = ("TRUE", "true", "1", "yes")
 #: The arguments of fit_model that make the sampler do more than the trees
 ADDITIONS = ("censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts")
 BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed", "k", "alpha", "beta", "q", "nu", "sparse", "use_missing_data", "missing_indicators")
+#: Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
+LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 #: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
 QUANTITIES = ("sigsq", "k", "num_leaves")
@@ -59,11 +61,23 @@ class Fitted:
     fit_errors: dict[str, Any] = field(default_factory=dict)  # of the training data
     multiclass: dict[str, Any] = field(default_factory=dict)  # the options of a multiclass model besides the settings
     conf_level: float = 0.95  # of the intervals of a Bayesian causal forest
+    log: bool = False  # a model of log(y); y is the response as it was given
 
     @property
     def extended(self) -> bool:
-        """Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response"""
+        """Whether the package has it as an ExtendedModel: one with additions to the sampler, or a model of log(y)"""
         return isinstance(self.model, bm.ExtendedModel)
+
+    @property
+    def additions(self) -> bool:
+        """Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response"""
+        m = self.model
+        return self.extended and bool(m.linear_covariates or m.random_intercepts or m.censored or m.heteroskedastic or m.ordinal)
+
+    @property
+    def modelled(self) -> Any:
+        """The training response on the scale on which it is modelled"""
+        return np.log(self.y) if self.log else self.y
 
     @property
     def trees(self) -> Any:
@@ -71,7 +85,9 @@ class Fitted:
         return self.model.trees if self.extended else self.model
 
     def fitted(self, threads: dict[str, Any]) -> Any:
-        """The predictions of the training response"""
+        """The predictions of the training response, on the scale on which it is modelled"""
+        if self.log:
+            return self.model.fit_results()["in_sample_mean"]
         p = self.model.predict(self.X, **threads)
         return p["mean"] if self.extended else p
 
@@ -116,9 +132,35 @@ class Stacked:
         return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows.tobytes(), 9)) + chunk(b"IEND", b"")
 
 
+def with_scale(f: Fitted, answer: dict[str, Any]) -> dict[str, Any]:
+    """The answer, which says so if it is about log(y)"""
+    return {**answer, "scale": LOG_SCALE} if f.log else answer
+
+
+def wants_log(a: Arguments, column: Any, regression: bool) -> bool:
+    """Whether the call asks for a model of log(y), after checking that the response can have one"""
+    if a.get("response_transform", "none") == "none":
+        return False
+    if "censored_column" in a or "upper_column" in a:
+        raise ToolError("response_transform log does not take censored_column or upper_column: give the logarithm of the response (and of the upper ends) instead")
+    if not regression:
+        raise ToolError("response_transform: only for a regression")
+    not_positive = sum(v <= 0 for v in column)
+    if not_positive:
+        raise ToolError(f"response_transform log needs a response above 0, but {not_positive} of the {len(column)} values are not; for a response with zeros use fit_hurdle")
+    return True
+
+
+def noise_advice(f: Fitted) -> str:
+    """What to try when a check of the noise fails"""
+    if f.log:
+        return "fit_model heteroskedastic true, with response_transform log"
+    return "fit_model heteroskedastic true or, for a positive right-skewed response, response_transform log"
+
+
 def width_for(f: Fitted) -> int:
     """Room for a name per predictor under the axis"""
-    return min(1600, max(800, 100 + 20 * len(f.model.features)))
+    return min(1600, max(800, 100 + 20 * len(f.trees.features)))
 
 
 TYPES: dict[str, Callable[[Any], bool]] = {
@@ -292,7 +334,7 @@ class Session:
         if fitted.kind == "ordinal" and tool in ORDINAL_IN_R:
             raise ToolError(f"{tool} of an ordinal model is not available in this server; {R_SERVER}")
         fitted = self._get_with_data(a, tool, kinds)
-        if fitted.extended:
+        if fitted.additions:
             raise ToolError(f"{tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise")
         return fitted
 
@@ -316,6 +358,8 @@ class Session:
                 "num_chains": f.settings.get("num_chains"),
             }
             if f.kind == "regression":
+                if f.log:
+                    s = with_scale(f, {**s, "response_transform": "log"})
                 s["training_rmse"], s["training_pseudo_r2"] = f.fit_errors.get("rmse"), f.fit_errors.get("PseudoRsq")
                 s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
                 if f.extended and m.censored:
@@ -399,6 +443,7 @@ class Session:
         multiclass: dict[str, Any] = {name: a[name] for name in ("multiclass_method", "class_order", "reference_class") if name in a}
         parts = self._parts(a, table, X)
         if "ordered_levels" in a:
+            wants_log(a, column, False)
             self._no_options_of_classes(multiclass, a)
             return self._add(self._fit_ordinal(X, column, parts, settings, a))
         if "ordinal_link" in a:
@@ -410,7 +455,8 @@ class Session:
             if is_text(column):
                 raise ToolError(f'regression needs a numeric response; "{a["response"]}" is not')
             self._no_options_of_classes(multiclass, a)
-            return self._add(self._fit_plain(X, column, "regression", [], rule, settings, a, parts))
+            return self._add(self._fit_plain(X, column, "regression", [], rule, settings, a, parts, wants_log(a, column, True)))
+        wants_log(a, column, False)
         only_regression = [name for name in ("censored_column", "upper_column", "heteroskedastic") if a.get(name)]
         if only_regression:
             raise ToolError(f"{', '.join(only_regression)}: only for a regression")
@@ -494,37 +540,37 @@ class Session:
         return np.array(y, dtype=object) if any(isinstance(v, str) for v in y) else np.array(y)
 
     def _fit_plain(self, X: Table, y: Any, kind: str, labels: list[str], rule: float, settings: dict[str, Any], a: Arguments,
-                   parts: dict[str, Any]) -> Fitted:
-        fitted = Fitted(None, kind, labels, rule, X, self._array(y), settings)
+                   parts: dict[str, Any], log: bool = False) -> Fitted:
+        fitted = Fitted(None, kind, labels, rule, X, self._array(y), settings, log=log)
         if a.get("tune"):
             settings |= self._tune(fitted, a.get("k_folds", 5))
-        if parts:
-            given = {**parts, **({"prob_rule_class": rule} if kind == "classification" else {})}
+        if parts or log:
+            given = {**parts, **({"response_transform": "log"} if log else {}), **({"prob_rule_class": rule} if kind == "classification" else {})}
             fitted.model = bm.bart_machine_extended(X, fitted.y, **self._response(fitted), **given, **settings, **self.threads)
         else:
             fitted.model = bm.bart_machine(X, fitted.y, **self._response(fitted), **settings, **self.threads)
-        fitted.fit_errors = self._errors(fitted, fitted.fitted(self.threads))
+        fitted.fit_errors = self._errors(fitted, fitted.modelled, fitted.fitted(self.threads))
         return fitted
 
-    def _errors(self, f: Fitted, prediction: Any) -> dict[str, Any]:
-        """Of predictions of the training response"""
+    def _errors(self, f: Fitted, y: Any, prediction: Any) -> dict[str, Any]:
+        """Of predictions of the training response y, on the same scale"""
         if f.kind == "regression":
-            return bm.regression_errors(f.y, prediction)
-        e = bm.classification_errors(f.y == f.labels[0], prediction, f.prob_rule)
+            return bm.regression_errors(y, prediction)
+        e = bm.classification_errors(y == f.labels[0], prediction, f.prob_rule)
         rows = [{"actual": c, **{f"predicted {d}": int(n) for d, n in zip(f.labels, row)}} for c, row in zip(f.labels, e["counts"])]
         return {"confusion_matrix": rows, **{name: e[name] for name in ("misclassification_error", "brier_score", "log_loss")}}
 
     def _tune(self, f: Fitted, k_folds: int) -> dict[str, Any]:
-        """R's bartMachineCV: the grid point with the smallest out-of-fold RMSE or Brier score"""
+        """R's bartMachineCV: the grid point with the smallest out-of-fold RMSE (of log(y) for a model of it, as in R) or Brier score"""
         self._check_folds(k_folds, len(f.y))
         trees = [f.settings["num_trees"]] if "num_trees" in f.settings else [50, 200]
         if f.kind == "regression":
             grid = [{"num_trees": m, "nu": nu, "q": q, "k": k} for k in (2, 3, 5) for nu, q in ((3, 0.9), (3, 0.99), (10, 0.75)) for m in trees]
         else:
             grid = [{"num_trees": m} for m in trees]  # the sampler finds k itself (sample_k, the default for classification)
-        cv = bm.k_fold_cv(f.X, f.y, grid, k_folds=k_folds, **self._response(f), **self._without_trees(f), **self.threads)
+        cv = bm.k_fold_cv(f.X, f.modelled, grid, k_folds=k_folds, **self._response(f), **self._without_trees(f), **self.threads)
         loss = "rmse" if f.kind == "regression" else "brier_score"
-        losses = [self._errors(f, cv.predictions[:, j])[loss] for j in range(len(grid))]
+        losses = [self._errors(f, f.modelled, cv.predictions[:, j])[loss] for j in range(len(grid))]
         return grid[int(np.argmin(losses))]
 
     def _out_of_fold(self, X: Table, y: list[Any], classes: list[Any], settings: dict[str, Any], k_folds: int) -> dict[str, Any]:
@@ -660,7 +706,8 @@ class Session:
                 find, prefix = (m.calc_credible_intervals, "ci") if intervals == "credible" else (m.calc_prediction_intervals, "pi")
                 ends = find(X, conf_level=conf_level_of(a), **self.threads)
                 columns |= {f"{prefix}_lower": ends[:, 0], f"{prefix}_upper": ends[:, 1]}
-            rows, note = table_rows(**columns), "posterior mean of f(x)"
+            rows = table_rows(**columns)
+            note = "posterior mean of E(y | x), on the scale of y (the model is one of log(y))" if f.log else "posterior mean of f(x)"
         elif f.kind == "classification":
             p = r["mean"] if f.extended else m.predict(X, **self.threads)
             if a.get("type", "prob") == "prob":
@@ -790,21 +837,21 @@ class Session:
             rows = table_rows(predictor=shares.features, inclusion_proportion=list(shares.mean.values()))
             return with_plot(a, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}, shares.figure, width_for(f))
         f = self._get_plain(a, "variable_importance", ("regression", "classification", "multiclass"))
-        imp = bm.investigate_var_importance(f.X, f.y, num_replicates=a.get("num_replicates", 5), **self._response(f), **self._without_trees(f), **self.threads)
+        imp = bm.investigate_var_importance(f.X, f.modelled, num_replicates=a.get("num_replicates", 5), **self._response(f), **self._without_trees(f), **self.threads)
         rows = table_rows(predictor=imp.features, inclusion_proportion=list(imp.mean.values()), sd=list(imp.sd.values()))
-        return with_plot(a, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}, imp.figure, width_for(f))
+        return with_plot(a, with_scale(f, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}), imp.figure, width_for(f))
 
     def variable_selection(self, a: Arguments) -> Any:
         f = self._get_plain(a, "variable_selection", ("regression", "classification"))
         permutations = a.get("num_permutations", 50)
         options: Any = {**self._without_trees(f), **({"num_chains": 1} if f.kind == "regression" else {})}  # as in R
-        found = bm.var_selection_by_permute(f.X, f.y, num_permutations=permutations, num_replicates=a.get("num_replicates", 5), **self._response(f),
+        found = bm.var_selection_by_permute(f.X, f.modelled, num_permutations=permutations, num_replicates=a.get("num_replicates", 5), **self._response(f),
                                             options=options, **self.threads)
         note = "local is the most inclusive rule, global_max the most conservative"
         if permutations < 19:
             note += "; with fewer than 19 permutations no rule keeps its level of 5%: use more"
         answer = {"selected_local": found.local, "selected_global_max": found.global_max, "selected_global_se": found.global_se, "note": note}
-        return with_plot(a, answer, found.figure, width_for(f), 800)
+        return with_plot(a, with_scale(f, answer), found.figure, width_for(f), 800)
 
     def importance_test(self, a: Arguments) -> Any:
         f = self._get_plain(a, "importance_test", ("regression", "classification", "multiclass"))
@@ -815,7 +862,7 @@ class Session:
         if f.prob_rule != 0.5:
             raise ToolError("importance_test compares classes at a probability of 0.5: fit the model without prob_rule_class")
         of_classes = f.kind == "multiclass"
-        y, response = (self._array(f.y), {"classification": True}) if of_classes else (f.y, self._response(f))
+        y, response = (self._array(f.y), {"classification": True}) if of_classes else (f.modelled, self._response(f))
         t = bm.cov_importance_test(f.X, y, tested, num_permutations=a.get("num_permutations", 100), **response, **f.settings, **f.multiclass, **self.threads)
         shares = (0, 0.05, 0.5, 0.95, 1)
         answer = {"pval": t.p_value, "observed_error_estimate": t.fit,
@@ -823,14 +870,14 @@ class Session:
                   "tested": tested or "all predictors (omnibus)",
                   "note": f"the error is {'the multiclass Brier score' if of_classes else 'the pseudo-R^2 for regression and the misclassification error for classification'}; "
                           "a small pval means the predictors matter"}
-        return with_plot(a, answer, t.figure)
+        return with_plot(a, with_scale(f, answer), t.figure)
 
     def error_assumptions(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "error_assumptions", ("regression",))
-        if f.extended and a.get("plot"):
+        if f.additions and a.get("plot"):
             raise ToolError("plot: not for models with linear_covariates, random_intercepts, censoring or heteroskedastic noise; call the tool without plot for the numbers")
         fitted = f.fitted(self.threads)
-        residuals = f.y - fitted
+        residuals = f.modelled - fitted
         fitted = np.array([float(f"{v:.12g}") for v in fitted])  # rows with the same trees, whose sums can differ in the last bit, share a bin
         ends = np.unique(np.quantile(fitted, np.linspace(0, 1, 11)))
         bins = np.clip(np.searchsorted(ends, fitted, side="left") - 1, 0, max(len(ends) - 2, 0))
@@ -843,21 +890,23 @@ class Session:
                                "residual_sd": float(inside.std(ddof=1)) if len(inside) > 1 else None, "n": len(inside)})
         normality = undrawn(lambda: f.model.check_assumption_error_normality(plot=bool(a.get("plot"))))
         answer = {"normality_pval": normality.p_values["shapiro_wilk"], "residual_sd": float(residuals.std(ddof=1)), "residual_sd_by_fitted": spread,
-                  "note": "a small normality_pval (Shapiro-Wilk) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity"}
+                  "note": "a small normality_pval (Shapiro-Wilk) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity: "
+                          f"try {noise_advice(f)}"}
 
         def figure() -> Stacked:  # the plots of the package's two checks; the test that is not shown is the quickest
-            spread_check = undrawn(lambda: f.model.check_assumption_homoskedasticity(f.X, tests="white", **self.threads))
+            spread_check = undrawn(lambda: f.trees.check_assumption_homoskedasticity(f.X, tests="white", **self.threads))
             return Stacked(normality.figure, spread_check.figure)
 
-        return with_plot(a, answer, figure, 700, 900)
+        return with_plot(a, with_scale(f, answer), figure, 700, 900)
 
     def check_assumption_homoskedasticity(self, a: Arguments) -> Any:
         f = self._get_plain(a, "check_assumption_homoskedasticity", ("regression",))
-        check = undrawn(lambda: f.model.check_assumption_homoskedasticity(
+        check = undrawn(lambda: f.trees.check_assumption_homoskedasticity(
             f.X, tests=a.get("tests") or None, num_permutations=a.get("num_permutations", 50), seed=a.get("seed", 1), plot=bool(a.get("plot")), **self.threads))
         answer = {"tests": table_rows(**check.table),
-                  "note": "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart"}
-        return with_plot(a, answer, lambda: check.figure)
+                  "note": "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart; "
+                          f"after a small p_value try {noise_advice(f)}"}
+        return with_plot(a, with_scale(f, answer), lambda: check.figure)
 
     def check_assumption_independence(self, a: Arguments) -> Any:
         f = self._get_plain(a, "check_assumption_independence", ("regression",))
@@ -906,8 +955,8 @@ class Session:
         neighbors = a.get("k_neighbors", 8)
         if "coordinates" in structures and neighbors >= n:
             raise ToolError(f"k_neighbors must be less than the number of rows, {n}")
-        check = f.model.check_assumption_independence(**structures, max_lag=a.get("max_lag"), k_neighbors=neighbors, seed=a.get("seed", 1), **self.threads)
-        return {"tests": table_rows(**check.table), "note": "a small p_value: the noise is not independent along that structure"}
+        check = f.trees.check_assumption_independence(**structures, max_lag=a.get("max_lag"), k_neighbors=neighbors, seed=a.get("seed", 1), **self.threads)
+        return with_scale(f, {"tests": table_rows(**check.table), "note": "a small p_value: the noise is not independent along that structure"})
 
     def convergence_diagnostics(self, a: Arguments) -> Any:
         f = self._get(a, "convergence_diagnostics", ("regression", "classification", "ordinal"))
@@ -915,9 +964,7 @@ class Session:
             raise ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence")
         if f.settings["num_chains"] == 1:
             raise ToolError("this model has one chain: refit with num_chains = 4 to check convergence")
-        if f.extended and (f.model.linear_covariates or f.model.random_intercepts):  # the trees are not all of f(x)
-            raise ToolError("convergence_diagnostics does not take models with linear_covariates or random_intercepts")
-        r = f.trees.bart_machine_convergence_diagnostics(f.X, **self.threads).results
+        r = f.model.bart_machine_convergence_diagnostics(f.X, **self.threads).results
         one = {name: float(np.ravel(r[name])[0]) for name in ("converged", "max_rhat", "rhat_threshold", "num_chains", "draws_per_chain")}
         table = table_rows(
             quantity=[f"f(x_{int(row) + 1})" if code == 3 else QUANTITIES[int(code)] for code, row in zip(r["quantity"], r["row"])],
@@ -926,7 +973,7 @@ class Session:
         good = None if math.isnan(one["converged"]) else one["converged"] == 1
         answer = {**one, "converged": good, "diagnostics": table[:MAX_DIAGNOSTICS],
                   "advice": "converged" if good else "not converged: refit with larger num_burn_in and num_samples"}
-        return with_plot(a, answer, lambda: bm.plots.plot_convergence_diagnostics(f.trees), 1000, 750)
+        return with_plot(a, with_scale(f, answer), lambda: bm.plots.plot_convergence_diagnostics(f.trees), 1000, 750)
 
     def partial_dependence(self, a: Arguments) -> Any:
         f = self._get_plain(a, "partial_dependence", ("regression", "classification"))
@@ -945,13 +992,15 @@ class Session:
         values = np.unique(np.quantile(x[~np.isnan(x)], PD_QUANTILES))
         if len(values) < 2:
             raise ToolError(f'"{name}" has the same value at all the quantiles: there is no dependence to show')
-        result = undrawn(lambda: f.model.pd_plot(f.X, name, values, conf_level=level, plot=bool(a.get("plot")), **self.threads))
+        result = undrawn(lambda: f.trees.pd_plot(f.X, name, values, conf_level=level, plot=bool(a.get("plot")), **self.threads))
         draws = result.averages
         lower, upper = np.quantile(draws, ((1 - level) / 2, 1 - (1 - level) / 2), axis=1)
         out = {"predictor": name, "partial_dependence": table_rows(value=values, average_prediction=draws.mean(axis=1), lower=lower, upper=upper)}
         if f.kind == "classification":
             out["note"] = f'on the probit scale of the probability of "{f.labels[0]}"'
-        return with_plot(a, out, lambda: result.figure)
+        if f.log:
+            out["note"] = "the average prediction of log(y): a difference of d between two values multiplies y by exp(d)"
+        return with_plot(a, with_scale(f, out), lambda: result.figure)
 
     def cross_validate(self, a: Arguments) -> Any:
         table = self._frame(a)
@@ -962,15 +1011,18 @@ class Session:
         folds = a.get("k_folds", 5)
         self._check_folds(folds, len(column))
         settings = {"num_trees": 50, **bart_settings(a)}
-        if self._labelled(a, column):
+        labelled = self._labelled(a, column)
+        given = {"response_transform": "log"} if wants_log(a, column, not labelled) else {}
+        if labelled:
             y, classes = self._classification(column)
             if len(classes) > 2:
                 return {"task": "multiclass", **self._out_of_fold(X, y, classes, settings, folds)}
             f = Fitted(None, "classification", self._labels(classes), X=X, y=self._array([text(v) for v in y]), settings=settings)
         else:
             f = Fitted(None, "regression", X=X, y=self._array(column), settings=settings)
-        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **self.threads)
-        return {"task": f.kind, **self._errors(f, cv.predictions[:, 0])}
+        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **self.threads)
+        said = {**given, "scale": "y: the errors of predictions of y, which compare with those of a model of y"} if given else {}
+        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **said}
 
     def linearity_test(self, a: Arguments) -> Any:
         table = self._frame(a)
@@ -1018,7 +1070,7 @@ class Session:
                 return out if labels else {**out, "note": "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others"}
         elif isinstance(model, bm.ExtendedModel):
             labels = [text(c) for c in reversed(model.classes or [])] if model.classification else []
-            f = Fitted(model, "ordinal" if model.ordinal else "classification" if model.classification else "regression", labels)
+            f = Fitted(model, "ordinal" if model.ordinal else "classification" if model.classification else "regression", labels, log=model.log_response)
         else:
             f = Fitted(model, "multiclass" if isinstance(model, bm.MulticlassModel) else model.kind)
         if given is not None:

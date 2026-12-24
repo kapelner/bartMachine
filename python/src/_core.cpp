@@ -297,8 +297,24 @@ bart::ConvergenceOptions convergence_options(int num_rows, const std::vector<int
   return o;
 }
 
+bart::Grid grid_of(const py::dict& grid, int num_points) {
+  bart::Grid g;
+  g.num_points = num_points;
+  const auto set = [&](const char* name, auto& to) {
+    if (grid.contains(name)) {
+      to = py::cast<std::decay_t<decltype(to)>>(grid[name]);
+    }
+  };
+  set("k", g.k);
+  set("q", g.q);
+  set("nu", g.nu);
+  set("alpha", g.alpha);
+  set("num_trees", g.num_trees);
+  return g;
+}
+
 bart::CvLoss loss_of(int code) {
-  if (code < 0 || code > 2) {
+  if (code < 0 || code > 3) {
     throw std::invalid_argument("there is no such loss");
   }
   return static_cast<bart::CvLoss>(code);
@@ -373,6 +389,12 @@ bart::MulticlassFitOptions multiclass_options(const py::dict& given, const py::d
   set("phi_scale", o.phi_scale);
   set("num_mc", o.num_mc);
   return o;
+}
+
+py::tuple selected(const bart::SelectedVariables& s) {
+  return py::make_tuple(s.features, py::array_t<double>(s.inclusion.size(), s.inclusion.data()), s.chosen[0], s.chosen[1], s.chosen[2],
+                        py::array_t<double>(s.local_cutoff.size(), s.local_cutoff.data()), s.global_max_cutoff,
+                        py::array_t<double>(s.global_se_cutoff.size(), s.global_se_cutoff.data()));
 }
 
 bart::ExtendedFitOptions extended_options(const py::dict& given, const py::dict& extended, bool classification) {
@@ -796,18 +818,7 @@ PYBIND11_MODULE(_core, m) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::FitOptions o = options(given, classification);
-    bart::Grid g;
-    g.num_points = num_points;
-    const auto set = [&](const char* name, auto& to) {
-      if (grid.contains(name)) {
-        to = py::cast<std::decay_t<decltype(to)>>(grid[name]);
-      }
-    };
-    set("k", g.k);
-    set("q", g.q);
-    set("nu", g.nu);
-    set("alpha", g.alpha);
-    set("num_trees", g.num_trees);
+    const bart::Grid g = grid_of(grid, num_points);
     const double* response = y.data();
     const bart::CvLoss by = loss_of(loss);
     const bart::ShareDone report = with_lock(progress);
@@ -896,11 +907,7 @@ PYBIND11_MODULE(_core, m) {
     const bart::FitOptions o = options(given, classification);
     const double* response = y.data();
     const bart::ShareDone report = with_lock(progress);
-    const bart::SelectedVariables s =
-        run([&] { return bart::select_variables(data.table, response, o, num_replicates, num_permutations, num_trees, alpha, num_threads, report); });
-    return py::make_tuple(s.features, py::array_t<double>(s.inclusion.size(), s.inclusion.data()), s.chosen[0], s.chosen[1], s.chosen[2],
-                          py::array_t<double>(s.local_cutoff.size(), s.local_cutoff.data()), s.global_max_cutoff,
-                          py::array_t<double>(s.global_se_cutoff.size(), s.global_se_cutoff.data()));
+    return selected(run([&] { return bart::select_variables(data.table, response, o, num_replicates, num_permutations, num_trees, alpha, num_threads, report); }));
   });
 
   // ---- What R's functions with plots compute from models of the data
@@ -1240,6 +1247,18 @@ PYBIND11_MODULE(_core, m) {
              const Data data(columns, num_rows);
              return results(run([&] { return model.predict(data.table, conf_level, keep_draws, num_threads); }));
            })
+      // as BartModel.convergence_diagnostics; convergence_text prints them
+      .def("convergence_diagnostics",
+           [](const bart::ExtendedModel& model, const py::object& columns, int table_rows, int num_rows, const std::vector<int>& rows, double rhat_threshold,
+              double geweke_frac1, double geweke_frac2, double geweke_z_threshold, int num_threads) {
+             std::optional<Data> data;
+             if (!columns.is_none()) {
+               data.emplace(py::cast<py::list>(columns), table_rows);
+             }
+             const bart::ConvergenceOptions o = convergence_options(num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold);
+             const bart::Table* training = data ? &data->table : nullptr;
+             return results(run([&] { return model.convergence_diagnostics(training, o, num_threads); }));
+           })
       .def("linear_part", [](const bart::ExtendedModel& model) { return results(model.linear_part()); })
       .def("cutpoints", [](const bart::ExtendedModel& model) { return results(model.cutpoints()); })
       .def("aft_survival",
@@ -1259,7 +1278,101 @@ PYBIND11_MODULE(_core, m) {
                     return bart::ExtendedModel::fit_messages(data.table, extended_options(given, extended, classification), ordinal, target_level, integer_response);
                   })
       .def("new_data_warning",
-           [](const bart::ExtendedModel& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); });
+           [](const bart::ExtendedModel& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); })
+      .def("partial_dependence", [](const bart::ExtendedModel& model, const py::list& columns, int num_rows, int feature, const std::vector<double>& values, int num_threads) {
+        const Data data(columns, num_rows);
+        return results(run([&] { return model.partial_dependence(data.table, feature, values, num_threads); }));
+      });
+
+  // ---- Many ordinal models. Each function begins with the columns, the levels and the two sets of options, as ExtendedModel.fit_ordinal
+
+  m.def("ordinal_k_fold_cv", [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, const py::dict& grid, int num_points,
+                                const std::vector<int>& fold, int num_folds, int loss, int num_threads, const py::object& progress) {
+    const Data data(columns, static_cast<int>(level.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const bart::Grid g = grid_of(grid, num_points);
+    const std::int32_t* codes = level.data();
+    const bart::CvLoss by = loss_of(loss);
+    const bart::ShareDone report = with_lock(progress);
+    return results(run([&] { return bart::ordinal_k_fold_cv(data.table, codes, o, g, fold, num_folds, by, num_threads, report); }));
+  });
+  m.def("fit_ordinal_cv", [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, const py::dict& cv_given, int num_threads,
+                             const py::object& progress) {
+    const Data data(columns, static_cast<int>(level.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const bart::CvOptions cv = cv_options(cv_given);
+    const std::int32_t* codes = level.data();
+    const bart::ShareDone report = with_lock(progress);
+    bart::OrdinalCvModel r = run([&] { return bart::fit_ordinal_cv(data.table, codes, o, cv, num_threads, report); });
+    const std::string said = bart::ordinal_cv_message(o, cv, &r.stats) + bart::ExtendedModel::fit_messages(data.table, r.options, true);
+    return py::make_tuple(std::move(r.model), results(r.stats), said);
+  });
+  m.def("ordinal_cv_try_messages", [](const py::dict& given, const py::dict& extended, const py::dict& cv_given) {
+    return bart::ordinal_cv_message(extended_options(given, extended, false), cv_options(cv_given), nullptr);
+  });
+  m.def("ordinal_permutation_test", [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, const std::vector<int>& permuted,
+                                       int num_permutations, int num_threads, const py::object& progress, int stop_after) {
+    const Data data(columns, static_cast<int>(level.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const std::int32_t* codes = level.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::PermutationTest t =
+        run([&] { return bart::ordinal_permutation_test(data.table, codes, o, permuted, num_permutations, num_threads, report, stop_after); });
+    return py::make_tuple(t.fit, py::array_t<double>(t.permuted_fits.size(), t.permuted_fits.data()), t.p_value);
+  });
+  m.def("ordinal_replicate_inclusion", [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, int num_replicates,
+                                          bool count_trees, int num_threads, const py::object& progress) {
+    const Data data(columns, static_cast<int>(level.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const std::int32_t* codes = level.data();
+    const bart::ShareDone report = with_lock(progress);
+    const std::vector<double> shares =
+        run([&] { return bart::ordinal_replicate_inclusion(data.table, codes, o, num_replicates, count_trees, num_threads, report); });
+    Matrix out = matrix(num_replicates, shares.size() / num_replicates);
+    std::copy(shares.begin(), shares.end(), out.mutable_data());
+    return py::make_tuple(bart::ordinal_features_of(data.table, o), out);
+  });
+  m.def("ordinal_replicate_interactions", [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, int num_replicates,
+                                             int num_threads, const py::object& progress) {
+    const Data data(columns, static_cast<int>(level.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const std::int32_t* codes = level.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::Interactions counts = run([&] { return bart::ordinal_replicate_interactions(data.table, codes, o, num_replicates, num_threads, report); });
+    const std::vector<std::string> features = bart::ordinal_features_of(data.table, o);
+    Matrix mean = matrix(features.size(), features.size()), sd = matrix(features.size(), features.size());
+    std::copy(counts.mean.begin(), counts.mean.end(), mean.mutable_data());
+    std::copy(counts.sd.begin(), counts.sd.end(), sd.mutable_data());
+    return py::make_tuple(features, mean, sd);
+  });
+  m.def("ordinal_select_variables", [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, int num_replicates,
+                                       int num_permutations, int num_trees, double alpha, int num_threads, const py::object& progress) {
+    const Data data(columns, static_cast<int>(level.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const std::int32_t* codes = level.data();
+    const bart::ShareDone report = with_lock(progress);
+    return selected(run([&] {
+      return bart::ordinal_select_variables(data.table, codes, o, num_replicates, num_permutations, num_trees, alpha, num_threads, report);
+    }));
+  });
+  m.def("ordinal_select_variables_cv", [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, const std::vector<int>& folds,
+                                          int num_folds, int num_replicates, int num_permutations, int num_trees, double alpha, int num_trees_final, int num_threads,
+                                          const py::object& progress) {
+    const Data data(columns, static_cast<int>(level.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    bart::SelectionCvOptions s;
+    s.folds = folds;
+    s.num_folds = num_folds;
+    s.num_replicates = num_replicates;
+    s.num_permutations = num_permutations;
+    s.num_trees = num_trees;
+    s.alpha = alpha;
+    s.num_trees_final = num_trees_final;
+    const std::int32_t* codes = level.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::Results r = run([&] { return bart::ordinal_select_variables_cv(data.table, codes, o, s, num_threads, report); });
+    return py::make_tuple(bart::ordinal_features_of(data.table, o), results(r));
+  });
 
   py::class_<bart::BcfModel>(m, "BcfModel")
       .def_static("fit",
@@ -1371,6 +1484,9 @@ PYBIND11_MODULE(_core, m) {
   m.def("figure_multiclass_permutation_test", [](double fit, const Vector& permuted_fits, double p_value, const std::string& title) {
     return bart::plot::multiclass_permutation_test({fit, permuted_fits, p_value}, title);
   });
+  m.def("figure_ordinal_permutation_test", [](double fit, const Vector& permuted_fits, double p_value, const std::string& title) {
+    return bart::plot::ordinal_permutation_test({fit, permuted_fits, p_value}, title);
+  });
   m.def("figure_rmse_by_num_trees", &bart::plot::rmse_by_num_trees);
   m.def("figure_permutation_test", [](double fit, const Vector& permuted_fits, double p_value, bool classification, int num_rows, const std::string& title) {
     bart::PermutationTest test;
@@ -1393,4 +1509,7 @@ PYBIND11_MODULE(_core, m) {
     s.global_se_cutoff = global_se_cutoff;
     return bart::plot::variable_selection(s, num_plot);
   });
+  // The trees of every kept sample to PNG files in the working directory (R's print_tree_illustrations = TRUE), and the line that R prints before
+  m.def("print_tree_illustrations", [](const bart::BartModel& model) { run([&] { bart::plot::print_tree_illustrations(model, "."); }); });
+  m.def("tree_illustrations_message", &bart::plot::tree_illustrations_message);
 }

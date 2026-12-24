@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
-	"math/big"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,25 +24,6 @@ func extendedTexts(t *testing.T) map[string]string {
 		texts[name] = strings.TrimRight(text, "\n")
 	}
 	return texts
-}
-
-// exactLog is the natural logarithm rounded correctly, as R's log() gives it here: math.Log can differ from it in the last bit, and then so does the model.
-func exactLog(x float64) float64 {
-	number := func(v float64) *big.Float { return new(big.Float).SetPrec(200).SetFloat64(v) }
-	twiceAtanh := func(z *big.Float) *big.Float { // 2 (z + z^3 / 3 + z^5 / 5 + ...)
-		sum, power, square := number(0), number(2), number(0).Mul(z, z)
-		power.Mul(power, z)
-		for k := 1.0; k < 400; k += 2 {
-			sum.Add(sum, number(0).Quo(power, number(k)))
-			power.Mul(power, square)
-		}
-		return sum
-	}
-	fraction, exponent := math.Frexp(x)
-	log := twiceAtanh(number(0).Quo(number(0).Sub(number(fraction), number(1)), number(0).Add(number(fraction), number(1))))
-	log.Add(log, number(0).Mul(number(float64(exponent)), twiceAtanh(number(0).Quo(number(1), number(3)))))
-	value, _ := log.Float64()
-	return value
 }
 
 var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs`)
@@ -166,12 +146,31 @@ func TestModelsOfLogYAreRs(t *testing.T) {
 	wantError(t, err, "response_transform")
 }
 
+// sameExtendedDiagnostics compares the convergence diagnostics, whose f(x) is that of the whole model, with R's.
+func sameExtendedDiagnostics(t *testing.T, name string, d *ConvergenceDiagnostics) {
+	t.Helper()
+	all, values := referenceLines(t, "extended", "convergence.txt")
+	var names []string
+	of := map[string][]float64{}
+	for _, key := range all {
+		if what, mine := strings.CutPrefix(key, name+"."); mine {
+			names = append(names, what)
+			of[what] = values[key]
+		}
+	}
+	_, text, found := strings.Cut("\n"+string(referenceFile(t, "extended", "convergence_messages.txt")), "\n== "+name+"\n")
+	if text, _, _ = strings.Cut(text, "== "); !found {
+		t.Fatal("the reference has no text", name)
+	}
+	sameDiagnosticsAs(t, name, names, of, text, d)
+}
+
 func TestExtendedModelsAreRs(t *testing.T) {
 	_, d := readColumns(t, "wrappers", "data.csv")
 	n := len(d["y"])
 	x, y, texts := firstOf(t, d, n), floats(t, d["y"]), extendedTexts(t)
 	levels, labels := []string{"low", "mid", "high"}, make([]string, n)
-	logTime, censored, upper := floats(t, d["time"]), make([]bool, n), slices.Clone(y)
+	logTime, censored, upper := extendedReference(t, "censored_response").values["log_time"], make([]bool, n), slices.Clone(y)
 	for i := range n {
 		labels[i] = levels[2]
 		if y[i] <= 0.8 {
@@ -179,7 +178,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 		} else if y[i] <= 1.6 {
 			labels[i] = levels[1]
 		}
-		logTime[i], censored[i] = exactLog(logTime[i]), floats(t, d["event"][i:i+1])[0] == 0
+		censored[i] = floats(t, d["event"][i:i+1])[0] == 0
 		if i%3 == 0 {
 			upper[i] += 0.5
 		}
@@ -328,6 +327,20 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				m.SetVerbose(false)
 			}
 			r.nothingIsLeft()
+			sameExtendedDiagnostics(t, c.name, must(model.BartMachineConvergenceDiagnostics(background, x, nil))(t))
+			none := DefaultConvergenceOptions()
+			none.NumRows = 0
+			if slices.Contains([]string{"mixed", "ordinal", "of_log"}, c.name) {
+				sameExtendedDiagnostics(t, c.name+"_loaded", must(loaded.BartMachineConvergenceDiagnostics(background, nil, none))(t))
+			}
+			if c.name == "mixed" {
+				o := &ConvergenceOptions{Rows: []int{4, 0, 59, 21, 36}, RhatThreshold: 1.05, GewekeFrac1: 0.2, GewekeFrac2: 0.4, GewekeZThreshold: 1, MaxRowsShown: 1}
+				sameExtendedDiagnostics(t, "mixed_rows", must(model.BartMachineConvergenceDiagnostics(background, x, o))(t))
+				_, err := model.BartMachineConvergenceDiagnostics(background, nil, nil)
+				wantError(t, err, "training data")
+				_, err = model.BartMachineConvergenceDiagnostics(background, NewTable().Numbers("x1", floats(t, d["x1"])), nil)
+				wantError(t, err, "x2")
+			}
 			fitted, inSample := must(model.FitResults())(t).Values("in_sample_mean"), must(model.Predict(background, x, 0.95, false))(t).Values("mean")
 			for i := range inSample {
 				if c.kind == KindLogResponse { // that of the fit is on the scale of log(y), and the mean of y is above exp() of it
@@ -442,7 +455,7 @@ func TestCausalForestsAreRs(t *testing.T) {
 	}
 	scores := floats(t, d["x1"])
 	for i := range scores {
-		scores[i] = 0.3 + 0.4*scores[i]
+		scores[i] = 0.3 + float64(0.4*scores[i]) // float64: no fused multiply-add (arm64), as in R
 	}
 	for name, given := range map[string][]float64{"bcf": nil, "bcf_given": scores} {
 		t.Run(name, func(t *testing.T) {

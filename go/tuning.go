@@ -85,13 +85,25 @@ func PermutationsWarning(numPermutations int, alpha float64) (text string, err e
 type Loss int
 
 const (
-	// BrierLoss is the Brier score, R's default.
+	// DefaultLoss is that of R: the Brier score of two or more classes, the ranked probability score of an ordinal response.
+	DefaultLoss Loss = -1
+	// BrierLoss is the Brier score.
 	BrierLoss Loss = C.BART_LOSS_BRIER
 	// LogLoss is the log loss.
 	LogLoss Loss = C.BART_LOSS_LOG
 	// MisclassificationLoss is the share of rows misclassified.
 	MisclassificationLoss Loss = C.BART_LOSS_MISCLASSIFICATION
+	// RankedProbabilityLoss, for ordinal responses only, is the ranked probability score: the sum over the cutpoints of the Brier scores of P(y <= level).
+	RankedProbabilityLoss Loss = C.BART_LOSS_RPS
 )
+
+// or returns the code of the loss in C, for a kind of response with this default.
+func (l Loss) or(otherwise Loss) C.int32_t {
+	if l == DefaultLoss {
+		l = otherwise
+	}
+	return C.int32_t(l)
+}
 
 // A ConfusionMatrix has the errors of a classification by the actual and the predicted class, as R's k_fold_cv() gives them.
 type ConfusionMatrix struct {
@@ -161,7 +173,7 @@ func foldsFrom0(folds []float64) []int32 {
 //
 // As in R, the models of the folds of a regression have one chain unless Options.NumChains is set.
 func KFoldCv(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds) (*CrossValidation, error) {
-	return KFoldCvWith(ctx, x, y, opts, grid, folds, BrierLoss, DefaultCVOptions().ProbRuleClass)
+	return KFoldCvWith(ctx, x, y, opts, grid, folds, DefaultLoss, DefaultCVOptions().ProbRuleClass)
 }
 
 // KFoldCvWith is KFoldCv with the error that the best point of a classification minimizes, and the probability above which a class is
@@ -201,7 +213,7 @@ func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid 
 		}
 		c := &C.bart_grid{num_points: C.int32_t(n), k: s.numbers(k), q: s.numbers(q), nu: s.numbers(nu), alpha: s.numbers(alpha), num_trees: s.integers(numTrees)}
 		r, err = s.resultsWithProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer, out **C.bart_results) C.bart_status {
-			return C.bart_k_fold_cv(p.table, p.y, p.options, c, s.integers(fold), numFolds, C.int32_t(lossFunction), C.double(probRuleClass), p.numThreads, progress, user, out)
+			return C.bart_k_fold_cv(p.table, p.y, p.options, c, s.integers(fold), numFolds, lossFunction.or(BrierLoss), C.double(probRuleClass), p.numThreads, progress, user, out)
 		})
 		return err
 	})
@@ -285,7 +297,7 @@ type CVOptions struct {
 func DefaultCVOptions() *CVOptions {
 	var c C.bart_cv_options
 	C.bart_cv_options_default(&c, C.sizeof_bart_cv_options)
-	return &CVOptions{Folds: Folds{KFolds: int(c.num_folds)}, LossFunction: Loss(c.loss), ProbRuleClass: float64(c.prob_rule), Search: Search(c.search),
+	return &CVOptions{Folds: Folds{KFolds: int(c.num_folds)}, LossFunction: DefaultLoss, ProbRuleClass: float64(c.prob_rule), Search: Search(c.search),
 		SearchBudget: int(c.search_budget), CVChainShare: float64(c.cv_chain_share), ShareModels: c.share_models != 0}
 }
 
@@ -324,7 +336,7 @@ func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error)
 	c.nu_cvs, c.q_cvs, c.num_nu_q_cvs = s.numbers(nu), s.numbers(q), C.int32_t(len(nu))
 	c.k_cvs, c.num_k_cvs = s.numbers(cv.KCVs), C.int32_t(len(cv.KCVs))
 	c.alpha_cvs, c.num_alpha_cvs = s.numbers(cv.AlphaCVs), C.int32_t(len(cv.AlphaCVs))
-	c.search, c.loss = C.int32_t(cv.Search), C.int32_t(cv.LossFunction)
+	c.search, c.loss = C.int32_t(cv.Search), cv.LossFunction.or(BrierLoss)
 	c.prob_rule, c.cv_chain_share, c.share_models = C.double(cv.ProbRuleClass), C.double(cv.CVChainShare), flag(cv.ShareModels)
 	return c, nil
 }
@@ -406,13 +418,20 @@ func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buff
 // Contexts and Options.Progress work as for BartMachine.
 func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*CVFit, error) {
 	var out *CVFit
-	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, func(CVResults, *Options)) {
+	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_model
 		status := C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
-		return status, func(results CVResults, opts *Options) {
+		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
 			m := newModel(model, opts.NumThreads)
 			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
+			if draw {
+				if err := s.illustrate(opts, model); err != nil {
+					m.Close()
+					return err
+				}
+			}
 			out = &CVFit{Model: m, CVResults: results}
+			return nil
 		}
 	})
 	return out, err
@@ -422,19 +441,30 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 // in R; the predictions of the model are on the scale of y. The other parts of extended models are not cross-validated.
 func BartMachineExtendedCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*ExtendedCVFit, error) {
 	var out *ExtendedCVFit
-	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, func(CVResults, *Options)) {
+	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_extended
 		status := C.bart_fit_extended_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
-		return status, func(results CVResults, opts *Options) {
-			out = &ExtendedCVFit{Model: newExtendedModel(model, opts.NumThreads, opts.Verbose), CVResults: results}
+		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
+			m := newExtendedModel(model, opts.NumThreads, opts.Verbose)
+			if draw {
+				var err error
+				if m, err = s.illustratedExtended(opts, m); err != nil {
+					return err
+				}
+			}
+			out = &ExtendedCVFit{Model: m, CVResults: results}
+			return nil
 		}
 	})
 	return out, err
 }
 
+// useModel takes the model that a search has built; with draw also as drawings of its trees, if the options ask for them.
+type useModel func(s *session, results CVResults, opts *Options, draw bool) error
+
 // tune is BartMachineCV and BartMachineExtendedCV: fit calls the engine and returns what to do with the model that it has built, if its status is good.
 func tune(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions,
-	fit func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, func(CVResults, *Options))) error {
+	fit func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel)) error {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -446,7 +476,7 @@ func tune(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOption
 		if err != nil {
 			return err
 		}
-		var keep func(CVResults, *Options)
+		var keep useModel
 		stats, err := s.fitCV(opts, func(stats *C.bart_results, buffer *C.char, size *C.size_t) C.bart_status {
 			return C.bart_cv_messages(p.options, c, stats, buffer, size)
 		}, func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status {
@@ -467,7 +497,9 @@ func tune(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOption
 			return s.fitMessages(&chosen, y)
 		})
 		if keep != nil {
-			keep(cvResults(stats), opts)
+			if failed := keep(s, cvResults(stats), opts, err == nil); failed != nil {
+				return failed
+			}
 		}
 		return err
 	})
@@ -480,6 +512,9 @@ func BartMachineMulticlassCV(ctx context.Context, x *Table, labels []string, opt
 	}
 	if cv == nil {
 		cv = DefaultCVOptions()
+	}
+	if err := opts.noIllustrations("models of three or more classes"); err != nil {
+		return nil, err
 	}
 	var out *MulticlassCVFit
 	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {
@@ -595,23 +630,28 @@ func VarSelectionByPermuteCv(ctx context.Context, x *Table, y Response, opts *Op
 		if err != nil {
 			return err
 		}
-		out.BestMethod = []string{"local", "global_max", "global_se"}[int(r.Values("best_method")[0])]
-		for _, j := range r.Values("important_vars_cv") {
-			out.ImportantVarsCV = append(out.ImportantVarsCV, out.Features[int(j)])
-		}
-		out.ErrorByMethod, out.Folds, out.Inclusion = r.Get("error_by_method").Matrix(), foldsFrom0(r.Values("folds")), r.Values("inclusion")
-		chosen := r.Get("chosen").Matrix()
-		for rule, names := range []*[]string{&out.Local, &out.GlobalMax, &out.GlobalSE} {
-			for j, c := range chosen.Col(rule) {
-				if c != 0 {
-					*names = append(*names, out.Features[j])
-				}
-			}
-		}
+		out.take(r)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// take reads the results of the engine; v has the names of the features.
+func (v *SelectedVariablesCV) take(r Results) {
+	v.BestMethod = []string{"local", "global_max", "global_se"}[int(r.Values("best_method")[0])]
+	for _, j := range r.Values("important_vars_cv") {
+		v.ImportantVarsCV = append(v.ImportantVarsCV, v.Features[int(j)])
+	}
+	v.ErrorByMethod, v.Folds, v.Inclusion = r.Get("error_by_method").Matrix(), foldsFrom0(r.Values("folds")), r.Values("inclusion")
+	chosen := r.Get("chosen").Matrix()
+	for rule, names := range []*[]string{&v.Local, &v.GlobalMax, &v.GlobalSE} {
+		for j, c := range chosen.Col(rule) {
+			if c != 0 {
+				*names = append(*names, v.Features[j])
+			}
+		}
+	}
 }

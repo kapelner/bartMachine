@@ -63,5 +63,3 @@ package", which stays, and add these. Each names the cells of `bindings/parity.c
       `multiclass_cross_validate()` and `multiclass_permuted_losses()` are), then into the C and C++ interfaces with reference numbers made by R, then into the 13 packages. The ranked probability score
       (`loss_function = "RPS"`) is the default loss and the statistic of the test; `pd_plot()` gives every level's probability and the latent mean.
 - [ ] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)`, which draws every tree of the posterior to PNG files, is in every language missing. `extract_raw_node_data` has the numbers.
-- [ ] **The parity check on GitHub**: `scripts/check_parity.py` in `.github/workflows/cpp-checks.yaml` beside the other checks, with a trigger on the language folders and `bindings/`
-      (`scripts/test_checks.py`, which that workflow runs, includes it, but the workflow does not run when only a language changes).

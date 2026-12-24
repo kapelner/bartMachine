@@ -14,6 +14,7 @@ const api = createApi(core, {
   numThreads: availableParallelism,
   read: (path) => readFile(path),
   write: (path, bytes) => writeFile(path, bytes),
+  files: true,
 });
 
 export const {

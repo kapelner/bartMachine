@@ -5,7 +5,13 @@ public class ConvergenceTests
 {
     private static void Same(Reference r, string name, ConvergenceDiagnostics d)
     {
-        var values = NodesTests.NumbersOf(Path.Combine(r.Folder, $"convergence_{name}_values.txt"));
+        SameValues(NodesTests.NumbersOf(Path.Combine(r.Folder, $"convergence_{name}_values.txt")), d);
+        Assert.Equal(File.ReadAllText(Path.Combine(r.Folder, $"convergence_{name}.txt")), d.Text);
+        Assert.Equal(d.Text, d.ToString());
+    }
+
+    internal static void SameValues(Dictionary<string, double[]> values, ConvergenceDiagnostics d)
+    {
         Assert.Equal(values.Keys.Order(), d.Values.Keys.Order());
         foreach (var (key, expected) in values)
         {
@@ -13,8 +19,6 @@ public class ConvergenceTests
             double[] want = key is "row" or "rows" or "chains_f" ? expected.Select(v => v - 1).ToArray() : expected;
             Assert.Equal(want, d.Values.Vector(key));
         }
-        Assert.Equal(File.ReadAllText(Path.Combine(r.Folder, $"convergence_{name}.txt")), d.Text);
-        Assert.Equal(d.Text, d.ToString());
     }
 
     [Theory]

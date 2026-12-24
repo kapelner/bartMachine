@@ -17,7 +17,7 @@ class TestExtended < Minitest::Test
   NINE = X.transform_values { |v| v.first(9) }.freeze
   OPTIONS = { num_trees: 10, num_burn_in: 50, num_samples: 100, num_chains: 2, seed: 7 }.freeze
   LEVELS = Y.map { |v| v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high" }
-  LOG_TIME = DATA["time"].map { |t| Math.log(t) }
+  LOG_TIME = File.read(File.join(FOLDER, "censored_response.txt")).split.drop(1).map { |v| Float(v) }.freeze
 
   MODELS = {
     "mixed" => ["random_intercepts", ->(**o) { BartMachine.bart_machine_extended(X, Y, linear_covariates: ["x2"], random_intercepts: "g", **o) }],
@@ -119,6 +119,35 @@ class TestExtended < Minitest::Test
       seen += aft
     end
     seen
+  end
+
+  PRINTED = File.read(File.join(FOLDER, "convergence_messages.txt")).split(/^== /).drop(1).to_h { |part| part.split("\n", 2) }
+
+  def same_diagnostics(name, diagnostics, max_rows_shown = 10)
+    want = TestExtended.numbers("convergence").select { |what, _| what.start_with?("#{name}.") }
+    assert_equal want.keys, diagnostics.results.keys.map { |what| "#{name}.#{what}" }
+    diagnostics.results.each do |what, values|
+      # R's (and the reference's) indexes are from 1, the package's from 0
+      same(want, "#{name}.#{what}", %w[row rows chains_f].include?(what) ? values.map { |v| v + 1 } : values)
+    end
+    assert_equal PRINTED.fetch(name), diagnostics.text(max_rows_shown: max_rows_shown), name
+  end
+
+  # f(x) of the whole model, as R's (convergence.txt)
+  def test_convergence_diagnostics
+    MODELS.each do |name, (_, fit)|
+      model = fit.call(num_threads: 2, **OPTIONS)
+      same_diagnostics(name, model.bart_machine_convergence_diagnostics(X, num_threads: 2))
+      if name == "mixed"
+        few = model.bart_machine_convergence_diagnostics(X, rows: [4, 0, 59, 21, 36], rhat_threshold: 1.05, geweke_frac1: 0.2, geweke_frac2: 0.4, geweke_z_threshold: 1)
+        same_diagnostics("mixed_rows", few, 1)
+        assert_match(/training data/, assert_raises(ArgumentError) { model.bart_machine_convergence_diagnostics(rows: [1]) }.message)
+        assert_raises(ArgumentError) { model.bart_machine_convergence_diagnostics(X.slice("x1", "g")) }
+      end
+      next unless %w[mixed ordinal of_log].include?(name)
+
+      same_diagnostics("#{name}_loaded", BartMachine.bart_machine_load(File.join(FOLDER, "#{name}.bart")).bart_machine_convergence_diagnostics)
+    end
   end
 
   def test_models_of_log_y

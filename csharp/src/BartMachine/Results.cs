@@ -36,7 +36,7 @@ public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
     public bool IsFactor => Levels.Count > 0;
 }
 
-/// <summary>The result of <see cref="Bart.CovImportanceTest"/>.</summary>
+/// <summary>The result of <c>Bart.CovImportanceTest</c>.</summary>
 /// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified; with three
 /// or more classes the multiclass Brier score.</param>
 /// <param name="PermutedFits">The same of models of permuted data.</param>
@@ -44,7 +44,7 @@ public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
 public sealed record PermutationTestResult(double Fit, double[] PermutedFits, double PValue);
 
 /// <summary>
-/// The result of <see cref="Bart.VarSelectionByPermute"/>: the features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
+/// The result of <c>Bart.VarSelectionByPermute</c>: the features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
 /// inclusion exceeds the rule's cutoff; the cutoffs are infinite if nothing can be chosen.
 /// </summary>
 /// <param name="FeatureNames">The features of a model of these data, in its order.</param>
@@ -59,7 +59,7 @@ public sealed record VariableSelection(
     IReadOnlyList<string> FeatureNames, double[] Inclusion, IReadOnlyList<string> Local, IReadOnlyList<string> GlobalSe, IReadOnlyList<string> GlobalMax,
     double[] LocalCutoffs, double[] GlobalSeCutoffs, double GlobalMaxCutoff);
 
-/// <summary>The result of <see cref="Bart.InvestigateVarImportance"/>: how much models of the same data use each feature.</summary>
+/// <summary>The result of <c>Bart.InvestigateVarImportance</c>: how much models of the same data use each feature.</summary>
 /// <param name="FeatureNames">The features, in the order of the model.</param>
 /// <param name="Inclusion">The share of every feature (second index) in every model (first index).</param>
 public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, double[,] Inclusion)
@@ -88,7 +88,7 @@ public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, doub
 public sealed record MulticlassImportance(IReadOnlyList<string> FeatureNames, IReadOnlyList<string> Forests, double[,] ByForest, double[] Mean);
 
 /// <summary>
-/// The result of <see cref="Bart.InteractionInvestigator"/>: how often two features interact, that is, how often a tree splits on one below a split on the other.
+/// The result of <c>Bart.InteractionInvestigator</c>: how often two features interact, that is, how often a tree splits on one below a split on the other.
 /// </summary>
 /// <param name="FeatureNames">The features, in the order of the model.</param>
 /// <param name="Mean">The average count over the models, for features i &lt;= j at [i, j]; NaN below the diagonal.</param>
@@ -143,6 +143,9 @@ public sealed class Grid
     /// <summary>The number of points.</summary>
     public int Count => parts?.Sum(g => g.Count) ?? (K?.Count ?? 1) * (Q?.Count ?? 1) * (Nu?.Count ?? 1) * (Alpha?.Count ?? 1) * (NumTrees?.Count ?? 1);
 
+    /// <summary>Whether the grid names nu or q, which an ordinal response does not have.</summary>
+    internal bool HasNuOrQ => parts?.Any(g => g.HasNuOrQ) ?? (Q != null || Nu != null);
+
     /// <summary>The options at a point.</summary>
     /// <param name="point">From 0.</param>
     /// <param name="options">The options that the others come from.</param>
@@ -187,6 +190,13 @@ public sealed record PartialDependence(double[] Values, double[,] Averages, Figu
 /// <param name="Averages">The average probabilities: an element per value (first index), posterior draw (second index) and class (third index).</param>
 /// <param name="Figure">A panel per class; null with the plot off.</param>
 public sealed record MulticlassPartialDependence(double[] Values, double[,,] Averages, Figure? Figure);
+
+/// <summary>What <see cref="ExtendedModel.PdPlot"/> finds of an ordinal model.</summary>
+/// <param name="Values">The values of the feature.</param>
+/// <param name="Averages">The average probabilities: values x draws x levels.</param>
+/// <param name="Latent">The average latent mean, whose larger values mean higher levels: values x draws.</param>
+/// <param name="Figure">The probabilities, a panel per level; null without plot.</param>
+public sealed record OrdinalPartialDependence(double[] Values, double[,,] Averages, double[,] Latent, Figure? Figure);
 
 /// <summary>The predictions of new data by a <see cref="BartModel"/> and their errors, R's bart_predict_for_test_data().</summary>
 /// <param name="YHat">Regression: the predictions; else null.</param>

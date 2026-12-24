@@ -76,6 +76,32 @@ def extended_options(**given):
     return e
 
 
+DIAGNOSTICS = ("quantity", "row", "rhat", "ess_bulk", "ess_tail", "flag", "geweke_z_max", "geweke_flag", "geweke_z", "max_rhat", "converged", "num_chains", "draws_per_chain", "thin",
+               "draws_per_chain_f", "chains_f", "rows", "rhat_threshold", "geweke_frac", "geweke_z_threshold", "dispersed_starts", "classification", "log_response")
+diagnostics_of_r, printed_by_r = numbers_in(folder / "convergence.txt"), texts_in(folder / "convergence_messages.txt")
+diagnosed = set()
+
+
+def same_convergence(name, model, training, num_rows=50, rows=None, thresholds=(1.01, 0.1, 0.5, 1.96), shown=10):
+    """bart_extended_convergence_diagnostics() of the model and their text are R's, with 1 and with 2 threads"""
+    global num_compared
+    diagnosed.add(name)
+    for threads in (1, 2):
+        r = ptr()
+        check(lib.bart_extended_convergence_diagnostics(model, training, num_rows, rows, *map(f64, thresholds), threads, c.byref(r)))
+        got = results(r)
+        text = text_of(lib.bart_convergence_text, r, shown)
+        lib.bart_results_free(r)
+        assert set(got) == set(DIAGNOSTICS)
+        num_compared += len(got) + 1
+        for key in DIAGNOSTICS:
+            found = differs(diagnostics_of_r[f"{name}.{key}"], got[key])
+            if found is not None:
+                failures.append(("convergence " + name, key, found))
+        if text.split("\n")[:-1] != printed_by_r[name]:
+            failures.append(("convergence " + name, text, "\n".join(printed_by_r[name])))
+
+
 def bytes_of(serialize, model):
     size = c.c_size_t()
     check(serialize(model, None, c.byref(size)))
@@ -152,6 +178,9 @@ def extended(name, y, extended_options, kind, level=None, labels=None, classific
         check(lib.bart_split_counts(trees, split))
         assert sum(split) > 0
         lib.bart_free(trees)
+    same_convergence(name, model, data)
+    if name + "_loaded" in printed_by_r:
+        same_convergence(name + "_loaded", loaded, None, 0)
     fitted = call(lib.bart_extended_fit_results, model)
     if kind == 36:  # on the logarithmic scale
         assert abs(sum(fitted["in_sample_mean"]) - sum(map(math.log, y))) < 0.05 * n
@@ -176,12 +205,19 @@ assert [lib.bart_extended_group(m, i) for i in range(4)] == [b"a", b"b", b"c", N
 more = {name: values[:3] for name, values in columns.items()}
 more.update(extra=[1.0, 2.0, 3.0])
 assert "extra" in text_of(lib.bart_extended_new_data_warning, m, table_of(more, 3))
+same_convergence("mixed_rows", m, data, 5, array(i32, [5, 1, 60, 22, 37]), (1.05, 0.2, 0.4, 1), 1)
+r = ptr()
+defaults = [f64(v) for v in (1.01, 0.1, 0.5, 1.96)]
+refused(lib.bart_extended_convergence_diagnostics(m, None, 50, None, *defaults, 1, c.byref(r)), "training data")
+refused(lib.bart_extended_convergence_diagnostics(m, table_of({k: v for k, v in columns.items() if k != "x2"}, n), 50, None, *defaults, 1, c.byref(r)), "x2")
+refused(lib.bart_extended_convergence_diagnostics(m, new, 50, None, *defaults, 1, c.byref(r)), "must have the rows")
+refused(lib.bart_extended_convergence_diagnostics(m, data, 1, array(i32, [n + 1]), *defaults, 1, c.byref(r)), "between 1 and")
 lib.bart_extended_free(m)
 m = extended("mixed_class", of["event"], extended_options(random_intercepts=b"g"), 31, classification=1)
 assert lib.bart_extended_is_classification(m) == 1 and [lib.bart_extended_label(m, i) for i in range(2)] == [b"1", b"0"]
 lib.bart_extended_free(m)
-censored = extended_options(y_upper=array(f64, [math.log(t) if e else math.inf for t, e in zip(of["time"], of["event"])]))
-logs = [math.log(t) for t in of["time"]]
+logs = [float(v) for v in (folder / "censored_response.txt").read_text().split()[1:]]
+censored = extended_options(y_upper=array(f64, [t if e else math.inf for t, e in zip(logs, of["event"])]))
 lib.bart_extended_free(extended("censored", logs, censored, 35))
 upper = extended_options(linear_covariates=[b"x2"], y_upper=array(f64, [v + (0.5 if i % 3 == 0 else 0) for i, v in enumerate(y)]))
 lib.bart_extended_free(extended("interval", y, upper, 30))
@@ -191,6 +227,15 @@ assert [lib.bart_extended_label(m, i) for i in range(3)] == labels
 lib.bart_extended_free(m)
 lib.bart_extended_free(extended("ordinal_cloglog", None, extended_options(ordinal_link=1), 32, level=level, labels=labels))
 lib.bart_extended_free(extended("heteroskedastic", y, extended_options(heteroskedastic=1, num_variance_trees=5), 33))
+
+# the convergence diagnostics of a linear part and of random intercepts alone, and of chains of unequal length that are thinned and draw k
+for name, parts, settings, num_rows in (("linear", dict(linear_covariates=[b"x2"]), {}, 50), ("intercepts", dict(random_intercepts=b"g"), {}, 50),
+                                        ("mixed_uneven", dict(linear_covariates=[b"x2"], random_intercepts=b"g"), dict(num_chains=3, thin=2, dispersed_starts=1, sample_k=1), 7)):
+    model = ptr()
+    settings = options_default(**{**dict(num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, has_seed=1, seed=7), **settings})
+    check(lib.bart_fit_extended(data, array(f64, y), None, c.byref(settings), c.byref(extended_options(**parts)), 2, None, None, c.byref(model)))
+    same_convergence(name, model, data, num_rows)
+    lib.bart_extended_free(model)
 
 # models of log(y) (response_transform)
 o.response_transform = 1
@@ -289,6 +334,7 @@ for name, given in (("bcf", None), ("bcf_given", [0.3 + 0.4 * v for v in columns
     lib.bart_bcf_free(loaded)
     lib.bart_bcf_free(model)
 refused(lib.bart_fit_bcf(data, array(f64, [1.0] * n), ys, c.byref(bo), None, 1, None, None, c.byref(model)), "both values")
+assert diagnosed == set(printed_by_r), "not every model of convergence_messages.txt was compared"
 for failure in failures:
     print(*failure, sep="\n  ")
 if failures:

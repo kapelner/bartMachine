@@ -121,7 +121,7 @@ noise_test_() ->
            Folds = #{residuals => out_of_fold, k_folds => 4},
            {ok, #{fitted := OwnF, residuals := OwnE}} = UnplottedOk,
            {ok, #{fitted := FoldF, residuals := FoldE}} = bartmachine:check_assumption_homoskedasticity(Model, X, maps:merge(Quick, Folds)),
-           Plotted = fun(At, E, Against) -> {ok, F} = bartmachine:plot_residuals(At, E, Against), {ok, Json} = bartmachine:figure_json(F), Json end,
+           Plotted = fun(At, E, Against) -> {ok, F} = bartmachine:plot_check_assumption_homoskedasticity(At, E, Against), {ok, Json} = bartmachine:figure_json(F), Json end,
            ?assertEqual(Plotted(OwnF, OwnE, fitted), ByFitted),
            ?assertEqual(Plotted(FoldF, FoldE, fitted), Drawn(Folds)),
            ?assertNotEqual(ByFitted, Drawn(Folds)),
@@ -313,7 +313,7 @@ multiclass_features_test_() ->
                       same(Key(What, <<"term">>), Want, [J || {_, J, _} <- Sorted]),
                       same(Key(What, <<"mean">>), Want, [V || {V, _, _} <- Sorted]),
                       same(Key(What, <<"by_forest">>), Want, lists:append([Shares || {_, _, Shares} <- Sorted])),
-                      drawn(bartmachine:plot_var_importance(Got, #{}), <<"average over the forests">>, 1)
+                      drawn(bartmachine:plot_investigate_var_importance(Got, #{}), <<"average over the forests">>, 1)
                   end || {What, ImportanceOpts} <- [{<<"importance">>, #{}}, {<<"importance_trees">>, #{type => trees}}]],
                  {ok, #{values := Values, averages := Averages, figure := Panels}} = bartmachine:pd_plot(M, X, x1, Values, #{conf_level => 0.9}),
                  ?assertEqual([<<"hi">>, <<"lo">>, <<"mid">>], [C || {C, _} <- Averages]),
@@ -329,7 +329,7 @@ multiclass_features_test_() ->
                      bartmachine:cov_importance_test(X, Y, All#{covariates => Columns, num_permutations => 7, num_threads => Threads, progress => Self}),
                  [same(Key(What, Of), Want, Got) || {Of, Got} <- [{<<"fit">>, [Fit]}, {<<"permuted_fits">>, Fits}, {<<"p_value">>, [P]}]],
                  Title = <<"bartMachine omnibus test for covariate importance (multiclass)">>,
-                 drawn(bartmachine:plot_permutation_test(Test, #{multiclass => true, title => Title}), <<"Null Samples of Multiclass Brier Scores">>, 1)
+                 drawn(bartmachine:plot_cov_importance_test(Test, #{multiclass => true, title => Title}), <<"Null Samples of Multiclass Brier Scores">>, 1)
              end || {What, Columns} <- [{<<"test_g">>, [g]}, {<<"test_all">>, []}], Threads <- [1, 2]],
             %% bart_predict_for_test_data() at the training rows: the errors that fitting gave
             {ok, #{y_hat := YHat, p_hat := PHat} = Tested} = bartmachine:bart_predict_for_test_data(Model, X, Y),
@@ -396,3 +396,74 @@ choice_of_a_gpu_test() ->
     {error, {invalid, Message}} = bartmachine:set_bart_machine_gpu(cuda),
     ?assertMatch({_, _}, binary:match(Message, <<"gpu must be auto, off">>)),
     ok = bartmachine:set_bart_machine_gpu(off).
+
+%% The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations)
+illustrations_test_() ->
+    ?T(begin
+           {X, Y} = bartmachine_studies_tests:data("regression"),
+           {ok, Layouts} = file:read_file(filename:join([?REFERENCE, "illustrations", "layouts.txt"])),
+           Sizes = [{binary_to_integer(W), binary_to_integer(H)}
+                    || Line <- binary:split(Layouts, <<"\n">>, [global]), [<<"size">>, <<"small">>, _, W, H] <- [binary:split(Line, <<"\t">>, [global])]],
+           ?assertEqual(4, length(Sizes)),
+           Names = [lists:flatten(io_lib:format("BART_sample_~5..0b.png", [G])) || G <- [1, 2, 3, 4]],
+           Files = fun() -> {ok, F} = file:list_dir("."), lists:sort(F) end,
+           Clear = fun() -> [ok = file:delete(F) || F <- Files()] end,
+           {ok, Before} = file:get_cwd(),
+           Folder = filename:join(os:getenv("TMPDIR", "/tmp"), "illustrations-" ++ integer_to_list(erlang:unique_integer([positive])) ++ os:getpid()),
+           ok = file:make_dir(Folder),
+           ok = file:set_cwd(Folder),
+           try
+               Fit = #{num_trees => 3, num_burn_in => 50, num_samples => 4, num_chains => 1, seed => 5, num_threads => 1},
+               {ok, Plain} = bartmachine:bart_machine(X, Y, Fit),
+               ?assertEqual([], Files()),
+               {Said, {ok, Drawn}} = bartmachine_studies_tests:printed(fun() ->
+                   bartmachine:bart_machine(X, Y, Fit#{verbose => true, print_tree_illustrations => true})
+               end),
+               Last = <<"printing the illustrations of the trees of 4 posterior samples, which is slow...\n">>,
+               ?assertEqual(Last, binary:part(Said, byte_size(Said), -byte_size(Last))),
+               ?assertEqual(bartmachine:to_binary(Plain), bartmachine:to_binary(Drawn)),
+               ?assertEqual(Names, Files()),
+               [begin
+                    {ok, <<137, "PNG\r\n", 26, "\n", 13:32, "IHDR", W:32, H:32, _:9/binary, 768:32, "PLTE", _:772/binary, Size:32, "IDAT", Data:Size/binary, _/binary>>} = file:read_file(Name),
+                    ?assertEqual(H * (W + 1), byte_size(zlib:uncompress(Data)))
+                end || {Name, {W, H}} <- lists:zip(Names, Sizes)],
+               Clear(),
+               Few = #{num_trees => 2, num_burn_in => 5, num_samples => 2, num_chains => 1, seed => 1, print_tree_illustrations => true},
+               Thirds = [if V < 5 -> a; V < 9 -> b; true -> c end || V <- Y],
+               [begin
+                    {ok, _} = Call(),
+                    ?assertEqual(lists:sublist(Names, 2), Files()),
+                    Clear()
+                end || Call <- [fun() -> bartmachine:bart_machine_extended(X, Y, Few#{heteroskedastic => true}) end,
+                                fun() -> bartmachine:bart_machine_ordinal(X, Thirds, [a, b, c], Few) end,
+                                fun() -> bartmachine:bart_machine_cv(X, Y, (maps:remove(num_trees, Few))#{num_trees_cvs => [2], k_cvs => [2], k_folds => 2}) end,
+                                fun() -> bartmachine:bart_machine_cv(X, Thirds, (maps:remove(num_trees, Few))#{levels => [a, b, c], num_trees_cvs => [2], k_cvs => [2], k_folds => 2}) end]],
+               %% with response_transform => log, by bart_machine/3 and by the cross-validation: once
+               Positive = [V - lists:min(Y) + 1 || V <- Y],
+               OfLog = [{binary_to_integer(W), binary_to_integer(H)}
+                        || Line <- binary:split(Layouts, <<"\n">>, [global]), [<<"size">>, <<"small_log">>, _, W, H] <- [binary:split(Line, <<"\t">>, [global])]],
+               {ok, LogModel} = bartmachine:bart_machine(X, Positive, Fit#{response_transform => log, print_tree_illustrations => true}),
+               {ok, #{log_response := true}} = bartmachine:extended_info(LogModel),
+               ?assertEqual(Names, Files()),
+               ?assertEqual(OfLog, [begin {ok, <<_:16/binary, W:32, H:32, _/binary>>} = file:read_file(Name), {W, H} end || Name <- Names]),
+               Clear(),
+               {SaidOfLog, {ok, #{model := Tuned}}} = bartmachine_studies_tests:printed(fun() ->
+                   bartmachine:bart_machine_cv(X, Positive, (maps:remove(num_trees, Few))#{num_trees_cvs => [2], k_cvs => [2], k_folds => 2,
+                                                                                         response_transform => log, verbose => true})
+               end),
+               {ok, #{log_response := true}} = bartmachine:extended_info(Tuned),
+               ?assertEqual(1, length(binary:matches(SaidOfLog, <<"printing the illustrations of the trees of 2 posterior samples">>))),
+               ?assertEqual(lists:sublist(Names, 2), Files()),
+               Clear(),
+               [begin
+                    {error, {invalid, Message}} = Call(),
+                    ?assertMatch({_, _}, binary:match(Message, <<"print_tree_illustrations">>))
+                end || Call <- [fun() -> bartmachine:bart_machine(X, Thirds, Few) end, fun() -> bartmachine:bart_machine_cv(X, Thirds, maps:remove(num_trees, Few)) end,
+                                fun() -> bartmachine:bart_machine_hurdle(X, Y, Few) end, fun() -> bartmachine:bart_machine_arr(X, Y, 2, Few) end]],
+               ?assertEqual([], Files())
+           after
+               Clear(),
+               ok = file:set_cwd(Before),
+               ok = file:del_dir(Folder)
+           end
+       end).

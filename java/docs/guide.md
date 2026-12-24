@@ -402,7 +402,7 @@ Path folder = Files.createTempDirectory("bartmachine-guide");
 try (Figure fit = Plots.plotYVsYhat(model, x, yTrain, Plots.IntervalKind.PREDICTION, 0.95);
         Figure curveFigure = dependence.figure();
         Figure trace = Plots.plotConvergenceDiagnostics(model, "sigsqs").sigsqs();
-        Figure rules = Plots.variableSelection(selection, 0)) {
+        Figure rules = Plots.varSelectionByPermute(selection, 0)) {
     fit.savePng(folder.resolve("fit.png"), 800, 600);
     curveFigure.savePng(folder.resolve("x3.png"), 800, 600);
     java.awt.image.BufferedImage image = trace.toBufferedImage(800, 600);
@@ -420,9 +420,9 @@ try (Stream<Path> files = Files.list(folder)) {
 [fit.png, sigsqs.png, x3.png]
 ```
 
-`Plots` has the residual plots (`residualsQq`, `residualsVs`; `checkAssumptionErrorNormality` and `checkAssumptionHomoskedasticity` make them too), the four
-plots of the sampler (`plotConvergenceDiagnostics`: `sigsqs`, `mhAcceptance`, `numNodes`, `treeDepths`), `plotYVsYhat`, `sigsqHistogram`,
-`variableImportance`, `interactions`, `rmseByNumTrees`, `permutationTest` and `variableSelection`; `pdPlot` of a model makes its own.
+`Plots` has the residual plots (`checkAssumptionErrorNormality`, `checkAssumptionHomoskedasticity`; the model's methods of the same names draw them with their tests), the four
+plots of the sampler (`plotConvergenceDiagnostics`: `sigsqs`, `mhAcceptance`, `numNodes`, `treeDepths`), `plotYVsYhat`, `sigsqsHistogram`,
+`investigateVarImportance`, `interactionInvestigator`, `rmseByNumTrees`, `covImportanceTest` and `varSelectionByPermute`; `pdPlot` of a model makes its own.
 
 ## Saving a model, and sharing it with other languages
 

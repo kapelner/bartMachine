@@ -9,10 +9,13 @@
 #'
 #' Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
 #' of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
-#' classification and ordinal models they are built one after another, each with one chain per core (see
+#' classification and ordinal models each has one chain per core (see
 #' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}. They always have uniform split probabilities
 #' (\code{sparse = FALSE}), whatever the prior of \code{bart_machine}: the sparse prior piles the splits of every model, null ones included, onto a few
 #' variables, which raises the cutoffs until hardly anything is selected (before version 2.3.0 the models inherited it).
+#'
+#' An ordinal model may have \code{linear_covariates} and \code{random_intercepts}. The selection is then among the predictors of the trees only: the other parts
+#' are in every model built, and the null models' responses are permuted against them too.
 #'
 #' A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
 #' The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the
@@ -246,7 +249,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 #' Perform Variable Selection Using Cross-validation Procedure
 #'
 #' @description
-#' Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2014) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications.
+#' Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2014) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications; for ordinal models it is the ranked probability score of the out-of-fold class probabilities (see \code{loss_function} in \code{\link{bartMachineCV}}), summed over the records.
 #'
 #' @details
 #' See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
@@ -254,6 +257,9 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 #' Every model built has the \code{interaction_constraints} of \code{bart_machine} (see \code{\link{var_selection_by_permute}}).
 #' The model of a fold built on the selected variables only keeps the constraints among those variables (a variable not
 #' selected is dropped from its constraint, and a constraint with no selected variable is dropped).
+#'
+#' Where a procedure selects nothing in a fold, the mean of the fold's training responses predicts (classification: the more frequent class; ordinal models: the
+#' shares of the levels). The \code{linear_covariates} and \code{random_intercepts} of an ordinal model are kept in every model, also in that of a procedure that selects nothing.
 #'
 #' The cutoffs are those of \code{\link{var_selection_by_permute}}, so with \code{num_permutations} below \code{1 / alpha - 1} (19 for
 #' \code{alpha = 0.05}) no variable can be selected, and there is a warning.
@@ -323,7 +329,7 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
   assert_flag(verbose)
 
 	check_model(bart_machine)
-	stop_if_sampler_additions(bart_machine, "var_selection_by_permute_cv")
+	stop_if_sampler_additions(bart_machine, "var_selection_by_permute_cv", ordinal_ok = TRUE)
 	need_training_data(bart_machine, "var_selection_by_permute_cv()")
 	warn_if_too_few_permutations(num_permutations, alpha)
 	
@@ -338,13 +344,17 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 	folds = sort(unique(folds_vec))
 
 	#In every fold the engine selects variables on the training records with each of the three rules, builds a model of the selected
-	#ones and records its error on the held-out records: the squared error or, for classification, the number of mistakes. If a
-	#rule selects nothing, the mean (or the more frequent class) of the training records predicts.
+	#ones and records its error on the held-out records: the squared error or, for classification, the number of mistakes, for ordinal
+	#models the ranked probability score. If a rule selects nothing, the mean (the more frequent class, the shares of the levels) of the
+	#training records predicts.
 	if (verbose){
 		cat("cross-validation of the selection rules in", length(folds), "folds\n")
 	}
-	error_by_method = bart_cross_validate_selection_cpp(training_predictors(bart_machine), engine_response(bart_machine),
-			permutation_settings(bart_machine, num_trees), refit_settings(bart_machine, num_trees = num_trees_final),
+	settings_permuted = permutation_settings(bart_machine, num_trees)
+	settings_final = refit_settings(bart_machine, num_trees = num_trees_final)
+	error_by_method = if (bart_machine$pred_type == "ordinal") cross_validate_selection_ordinal(bart_machine, settings_permuted, settings_final,
+			match(folds_vec, folds), length(folds), num_replicates, num_permutations, alpha, verbose) else
+		bart_cross_validate_selection_cpp(training_predictors(bart_machine), engine_response(bart_machine), settings_permuted, settings_final,
 			prior_variance_settings(bart_machine), match(folds_vec, folds), length(folds), as.integer(num_replicates),
 			as.integer(num_permutations), alpha, bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose)
 	methods = c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")

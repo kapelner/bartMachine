@@ -757,7 +757,7 @@ end
 The share of every feature among the splits (`type = :trees`: among the trees that use it) of every forest of the model, and the average over the forests, as
 R's `investigate_var_importance()` of a multiclass model. R fits no other models here, unlike for a response of two classes or a regression, so there is no standard
 deviation. Returns `(; features, forests, by_forest, mean)`: `by_forest` has a row per forest and a column per feature, and `forests` the class of each
-(for the sequential method "<class> vs later"). [`plot_var_importance`](@ref) draws it.
+(for the sequential method "<class> vs later"). [`plot_investigate_var_importance`](@ref) draws it.
 """
 function investigate_var_importance(model::BartMulticlassModel; type::Symbol = :splits)
     count_trees = count_trees_of(type)

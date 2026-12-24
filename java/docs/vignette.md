@@ -983,7 +983,7 @@ depend on them.
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it; `getVarPropsOverChain()` gives them for one model. It varies from model to model, so R's
 `investigate_var_importance` averages it over 20 models: here the model itself and 19 new ones with its settings, which
-`Bart.investigateVarImportance` builds. `Plots.variableImportance` draws the averages with 95% confidence intervals:
+`Bart.investigateVarImportance` builds. `Plots.investigateVarImportance` draws the averages with 95% confidence intervals:
 
 ```java
 VariableImportance replicates = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 19, cvOptions.numTrees(), CountType.SPLITS, run);
@@ -993,7 +993,7 @@ for (int r = 0; r < 19; r++) {
     shares[r + 1] = replicates.inclusion().row(r);
 }
 VariableImportance importance = new VariableImportance(replicates.featureNames(), Matrix.of(shares));
-Plots.variableImportance(importance, 0).savePng(figures.resolve("variable_importance.png"), 1000, 500);
+Plots.investigateVarImportance(importance, 0).savePng(figures.resolve("variable_importance.png"), 1000, 500);
 ```
 
 ![Inclusion proportions](vignette-figures/variable_importance.png)
@@ -1046,7 +1046,7 @@ List<String> titles = List.of("width", "body_style", "top_10", "omnibus");
 for (int t = 0; t < covariateSets.size(); t++) {
     PermutationTest covTest = Bart.covImportanceTest(x, Response.numeric(y), cvOptions, covariateSets.get(t), 100, run);
     System.out.println(titles.get(t) + ": p = " + Report.signif(covTest.pValue(), 7));
-    Plots.permutationTest(covTest, false, x.rows(), "bartMachine test for importance of " + titles.get(t))
+    Plots.covImportanceTest(covTest, false, x.rows(), "bartMachine test for importance of " + titles.get(t))
             .savePng(figures.resolve("cov_test_" + titles.get(t) + ".png"), 600, 450);
 }
 ```
@@ -1250,7 +1250,7 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 ```java
 VariableSelection vs = Bart.varSelectionByPermute(xAll, Response.numeric(yAll), BartOptions.builder().numChains(1).seed(1).useMissingData(true).build(),
         new SelectionOptions(10, 100, 20, 0.05), run);
-Plots.variableSelection(vs, 0).savePng(figures.resolve("variable_selection.png"), 1000, 800);
+Plots.varSelectionByPermute(vs, 0).savePng(figures.resolve("variable_selection.png"), 1000, 800);
 Comparator<String> byInclusion = Comparator.comparingDouble(f -> -vs.inclusion()[vs.featureNames().indexOf(f)]);
 System.out.println("local:      " + vs.local().stream().sorted(byInclusion).toList());
 System.out.println("global max: " + vs.globalMax().stream().sorted(byInclusion).toList());
@@ -1373,7 +1373,7 @@ for (int i = 0; i < p; i++) {
     }
 }
 Interactions interactions = new Interactions(others.featureNames(), Matrix.of(mean), Matrix.of(sd), 25);
-Plots.interactions(interactions, 10).savePng(figures.resolve("interactions.png"), 1000, 500);
+Plots.interactionInvestigator(interactions, 10).savePng(figures.resolve("interactions.png"), 1000, 500);
 ```
 
 ![The ten most important interactions](vignette-figures/interactions.png)
@@ -1746,7 +1746,7 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ```java
 PermutationTest ageTest = Bart.covImportanceTest(xPima, diabetesResponse, pimaOptions, List.of("age"), 100, run);
 System.out.println("p = " + Report.signif(ageTest.pValue(), 7));
-Plots.permutationTest(ageTest, true, xPima.rows(), "bartMachine test for importance of age").savePng(figures.resolve("cov_test_age.png"), 600, 450);
+Plots.covImportanceTest(ageTest, true, xPima.rows(), "bartMachine test for importance of age").savePng(figures.resolve("cov_test_age.png"), 600, 450);
 ```
 
 ```text

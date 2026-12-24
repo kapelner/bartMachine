@@ -95,26 +95,11 @@ What is left for Julia is in `foreign_language_releases/julia.md`, "To do for th
 
 ### The other languages: what R does that they don't yet
 
-Every function of R's has its counterpart, under R's name, in the 13 languages (FINISHED.md, 2.3.0). What is still missing is the `missing` cells of
-`bindings/parity.csv`; `scripts/check_parity.py` (in `scripts/dev/run checks`) fails when such a cell has no item in this file.
+Nothing: every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0).
+`scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-- [ ] **Ordinal models in the other languages: cross-validation, importance, partial dependence, the covariate test and variable selection**: `k_fold_cv()`,
-      `bartMachineCV()`, `cov_importance_test()`, `pd_plot()`, `investigate_var_importance()` and `var_selection_by_permute()` take (ordinal) models in R and
-      are missing in every language. First their loops move from `R/bart_package_ordinal.R` into the engine (as `multiclass_cross_validate()` and
-      `multiclass_permuted_losses()` are), then into the C and C++ interfaces with reference numbers made by R, then into the 13 packages. The ranked
-      probability score (`loss_function = "RPS"`) is the default loss and the statistic of the test; `pd_plot()` gives every level's probability and the
-      latent mean.
-- [ ] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)`, which draws every tree of the posterior to PNG files, is in every
-      language missing. `extract_raw_node_data` has the numbers.
-- [ ] **The parity check on GitHub**: `scripts/check_parity.py` in `.github/workflows/cpp-checks.yaml` beside the other checks, with a trigger on the
-      language folders and `bindings/` (`scripts/test_checks.py`, which that workflow runs, includes it, but the workflow does not run when only a
-      language changes).
-- [ ] **The languages' vignettes with R's names**: the code and the numbers are renewed and merged (716852b). Open: `language-vignettes.yml` passes on them on GitHub.
-
-### Smaller items
-
-- [ ] **Ordinal models in R, what is left**: `var_selection_by_permute_cv()` and `interaction_investigator()`; searches other than the grid in `bartMachineCV()`;
-      and ordinal models with a linear part or random intercepts in the functions that tune and test them.
+- [ ] **The section "Drawing the Trees" in the languages' vignettes**: it is written (`changes/tree-illustrations-vignette.src.md`; its first lines say where it goes). Put it into
+      `bindings/vignette/vignette.src.md` and Julia's vignette, and renew `r_outputs.txt`, whose blocks are numbered by the lines of R's vignette, which has the section already.
 
 ### The MCP server without R or a clone of the repository
 
@@ -250,6 +235,44 @@ no standard double precision and the kernels would have to be rewritten in its o
       installation instructions. Test on Linux and on Windows, including WSL2. (The GPU does work under WSL2: TornadoVM
       finds it when its options are read from `$TORNADO_SDK/tornado-argfile`, see the README. The earlier benchmark found no
       GPU, probably because those options were missing.)
+
+#### Beyond prediction: what else to move to the GPU
+
+The features below have GPU kernels in the branch `gpu-backend` (not merged), and their results agree with the CPU's on an NVIDIA Quadro T2000 and an
+Intel UHD 630. Times: 2026-12-23, the T2000 against 6 threads of an i7-9750H, 1,000 draws of 50 trees, on a busy machine. They need a GPU with double
+precision; elsewhere the CPU does the work. The T2000 computes in double at 1/32 of its speed in float, so GPUs made for computing should gain more.
+
+**The rule**: a feature stays on the GPU if it is at least 2x faster there than the best CPU version; otherwise its kernel is removed.
+
+Kept, to be merged:
+
+- [ ] **Prediction intervals**: 3.13 s -> 0.21 s for 20,000 rows (15x), 17.8 s -> 0.87 s for 100,000 (20x). The tree sums and the root finding are one kernel, so
+      no draws are moved.
+- [ ] **Multiclass probit probabilities**, 2,000 rows and 4 classes: 12.0 s -> 0.65 s for independent utilities (19x), 1.14 s -> 0.26 s for correlated ones (4.4x).
+      One thread per 25 samples of a row: one per row was slower than the CPU. The faster CPU versions (below) should halve these gains.
+- [ ] **Multiclass partial dependence**, 2,000 rows, 4 classes and 4 values: 45.8 s -> 2.5 s (18x), correlated 6.2 s -> 0.89 s (7x). The same kernel.
+
+Undecided, to be timed against the faster CPU versions:
+
+- [ ] **Causal effects and their summaries**: 1.03 s -> 0.65 s for 20,000 rows (1.6x; 2.7x in an earlier run), 6.45 s -> 2.66 s for 100,000 (2.4x). The summaries of
+      survival, recurrent-event and Bayesian causal forest models are still on the CPU.
+- [ ] **Projection weights**, with the same bits: 0.83 s -> 0.29 s for 2,000 x 2,000 (2.8x), 4.08 s -> 1.19 s for 4,000 x 4,000 (3.4x). The faster CPU version
+      may bring this below 2x.
+
+On the CPU first:
+
+- [ ] Review and test the patches of the profiling of the code added since 2.0.0. Preliminary, on one core and with the same results: independent multiclass
+      probabilities 2.2x faster, correlated ones 1.9x, projection weights 2.3x, heteroskedastic fits 2.2x, ordinal fits 1.6 to 2.1x. Then time the undecided
+      features against these versions.
+
+Not on the GPU:
+
+- **Ordinary partial dependence**: its kernel was written, measured and removed: 0.92 s -> 2.06 s for 50,000 rows and 11 values, 4.4 s -> 10.0 s for 250,000. The CPU
+  shares one pass among all values.
+- **The sampler**, by offloading its work per row. The least that one tree update needs (new residuals, sums for a split in 8 leaves, one round trip; without
+  proposals and draws) takes 690 us on the T2000 at n = 100,000, against 402 us for one chain on one core and 120 us per update with six chains at once; at
+  n = 1,000,000, 2,320 us against 5,975 and 2,490 us. That is far below the 3x of the rule under "Training on the GPU". A sampler that runs on the GPU as a whole,
+  as Petrillo's, is not ruled out by this. The test is `gpu/sampler_feasibility.cpp` in the branch.
 
 #### Training on the GPU
 

@@ -22,7 +22,7 @@ report what fails, and what works, at
 {synoptline}
 {synopt:{opt name(name)}}name of the graph; default {cmd:bartmachine}{p_end}
 {synopt:{opt level(#)}}coverage of intervals in percent; default {cmd:c(level)}{p_end}
-{synopt:{opt plot_sigma}}sigsq: draws of sigma, not sigma^2{p_end}
+{synopt:{opt plot_sigma}}sigsqs: draws of sigma, not sigma^2{p_end}
 {synopt:{opt num_var_plot(#)}}only so many of the features, or pairs, with the largest values{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synoptline}
@@ -36,10 +36,10 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 Draws the figures of the R package, with their content, titles and colors, as Stata graphs. {it:kind} is one of
 
 {pstd}
-{cmd:sigsq}: histogram of the posterior draws of sigma^2 or, with {opt plot_sigma}, of sigma; option {opt level()}.
+{cmd:sigsqs}: histogram of the posterior draws of sigma^2 or, with {opt plot_sigma}, of sigma; option {opt level()}.
 
 {pstd}
-{cmd:importance}, {cmd:interactions}, {cmd:rmse}, {cmd:permtest}, {cmd:select}: the last result of {helpb investigate_var_importance}, {helpb interaction_investigator} (with {opt num_replicates()}), {helpb rmse_by_num_trees}, {helpb cov_importance_test} and {helpb var_selection_by_permute}; run that command first. Option {opt num_var_plot()} for importance, interactions and select.
+{cmd:investigate_var_importance}, {cmd:interaction_investigator}, {cmd:rmse_by_num_trees}, {cmd:cov_importance_test}, {cmd:var_selection_by_permute}: the last result of {helpb investigate_var_importance}, {helpb interaction_investigator} (with {opt num_replicates()}), {helpb rmse_by_num_trees}, {helpb cov_importance_test} and {helpb var_selection_by_permute}; run that command first. Option {opt num_var_plot()} for importance, interactions and select.
 
 {pstd}
 {helpb plot_convergence_diagnostics}, {helpb plot_y_vs_yhat}, {helpb pd_plot} and {helpb check_assumption} draw their graphs themselves, in the same way.
@@ -56,7 +56,7 @@ Differences from R's figures: sizes of marks and lines follow Stata's scheme in 
 {pstd}
 Not run in Stata (see the note at the top).{p_end}
 
-{phang2}{cmd:. bartmachine_graph sigsq, plot_sigma}{p_end}
+{phang2}{cmd:. bartmachine_graph sigsqs, plot_sigma}{p_end}
 {phang2}{cmd:. graph export sigma.png, name(bartmachine) replace}{p_end}
 
 

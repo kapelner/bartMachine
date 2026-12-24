@@ -33,6 +33,8 @@ const BART_OPTIONS = {
 const QUANTITIES = ["sigsq", "k", "num_leaves"];
 const MAX_DIAGNOSTICS = 20; // lines of the table in an answer, as in R's server
 const MAGIC = "BARTMOD\n";
+// Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
+const LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y";
 const PLAIN = ["regression", "classification"];
 
 /** The answer of a tool with its plot, as a PNG file */
@@ -58,7 +60,11 @@ const stacked = (...figures) => ({
   },
 });
 // Room for a name per predictor under the axis
-const widthFor = (f) => Math.min(1600, Math.max(800, 100 + 20 * f.model.features.length));
+function widthFor(f) {
+  const trees = isExtended(f) ? f.model.trees() : f.model, { length } = trees.features;
+  if (trees !== f.model) trees.free();
+  return Math.min(1600, Math.max(800, 100 + 20 * length));
+}
 
 const TYPES = {
   string: (v) => typeof v === "string",
@@ -193,8 +199,32 @@ const defined = (object) => Object.fromEntries(Object.entries(object).filter(([,
 const take = (table, rows) => new Map([...table].map(([name, column]) => [name, rows.map((i) => column[i])]));
 const namesOf = (model) => model.columns.map((c) => c.name);
 
-// Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response
+// Whether the package has it as an ExtendedModel: one with additions to the sampler, or a model of log(y)
 const isExtended = (f) => f.model instanceof bm.ExtendedModel;
+// Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response
+const hasAdditions = (f) => isExtended(f) &&
+  (f.model.linearCovariates.length > 0 || f.model.randomIntercepts !== null || f.model.censored || f.model.heteroskedastic || f.model.ordinal);
+// The training response on the scale on which it is modelled
+const modelledOf = (f) => (f.log ? Array.from(f.y, Math.log) : f.y);
+// The answer, which says so if it is about log(y)
+const withScale = (f, answer) => (f.log ? { ...answer, scale: LOG_SCALE } : answer);
+// What to try when a check of the noise fails
+const noiseAdvice = (f) => (f.log ? "fit_model heteroskedastic true, with response_transform log"
+  : "fit_model heteroskedastic true or, for a positive right-skewed response, response_transform log");
+
+// Whether the call asks for a model of log(y), after checking that the response can have one
+function wantsLog(a, column, regression) {
+  if ((a.response_transform ?? "none") === "none") return false;
+  if (a.censored_column !== undefined || a.upper_column !== undefined) {
+    throw new ToolError("response_transform log does not take censored_column or upper_column: give the logarithm of the response (and of the upper ends) instead");
+  }
+  if (!regression) throw new ToolError("response_transform: only for a regression");
+  const notPositive = column.filter((v) => v <= 0).length;
+  if (notPositive) {
+    throw new ToolError(`response_transform log needs a response above 0, but ${notPositive} of the ${column.length} values are not; for a response with zeros use fit_hurdle`);
+  }
+  return true;
+}
 // What use gives of the trees as a plain model
 async function withTrees(f, use) {
   if (!isExtended(f)) return use(f.model);
@@ -205,12 +235,12 @@ async function withTrees(f, use) {
     trees.free();
   }
 }
-// The predictions of the training response
-const fittedOf = async (f) => (isExtended(f) ? (await f.model.predict(f.X)).mean : f.model.predict(f.X));
+// The predictions of the training response, on the scale on which it is modelled
+const fittedOf = async (f) => (f.log ? f.model.fitResults().in_sample_mean : isExtended(f) ? (await f.model.predict(f.X)).mean : f.model.predict(f.X));
 
 /** The models that this process holds, under the ids that the fit tools return, and the tools that work on them */
 export class Session {
-  // id -> { model, kind, labels, probRule, X, y, settings, errors, multiclass, confLevel }. labels: of a classification, the class whose probability is
+  // id -> { model, kind, labels, probRule, X, y, settings, errors, multiclass, confLevel, log }. log: a model of log(y), whose y is as it was given. labels: of a classification, the class whose probability is
   // predicted, and the other. multiclass: the options of a multiclass model besides the settings. confLevel: of a Bayesian causal forest.
   // Models that were loaded have no X, y, settings and errors.
   #models = new Map();
@@ -248,7 +278,7 @@ export class Session {
   #getPlain(a, tool, kinds) {
     if (this.#get(a).kind === "ordinal" && ORDINAL_IN_R.includes(tool)) throw new ToolError(`${tool} of an ordinal model is not available in this server; ${R_SERVER}`);
     const f = this.#getWithData(a, tool, kinds);
-    if (isExtended(f)) throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise`);
+    if (hasAdditions(f)) throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise`);
     return f;
   }
 
@@ -271,6 +301,7 @@ export class Session {
         num_burn_in: f.X && (f.settings.numBurnIn ?? 250), num_samples: m.numSamples, num_chains: f.settings.numChains,
       };
       if (f.kind === "regression") {
+        if (f.log) Object.assign(s, { response_transform: "log", scale: LOG_SCALE });
         Object.assign(s, { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) });
         if (isExtended(f) && m.censored) s.censored = true;
       } else {
@@ -353,6 +384,7 @@ export class Session {
     };
     const parts = this.#parts(a, table, X), partsGiven = ADDITIONS.filter((name) => a[name] !== undefined).join(", "), hasParts = Object.keys(parts).length > 0;
     if (a.ordered_levels !== undefined) {
+      wantsLog(a, column, false);
       notMulticlass();
       if (a.prob_rule_class !== undefined) throw new ToolError("prob_rule_class is for a response of two classes");
       return this.#add(await this.#fitOrdinal(X, column, parts, settings, a));
@@ -364,8 +396,9 @@ export class Session {
       if (isText(column)) throw new ToolError(`regression needs a numeric response; "${a.response}" is not`);
       notMulticlass();
       if (a.prob_rule_class !== undefined) throw new ToolError("prob_rule_class is for a response of two classes");
-      return this.#add(await this.#fitPlain({ kind: "regression", labels: [], probRule, X, y: column, settings }, a, parts));
+      return this.#add(await this.#fitPlain({ kind: "regression", labels: [], probRule, X, y: column, settings, log: wantsLog(a, column, true) }, a, parts));
     }
+    wantsLog(a, column, false);
     const onlyRegression = ["censored_column", "upper_column", "heteroskedastic"].filter((name) => a[name]);
     if (onlyRegression.length) throw new ToolError(`${onlyRegression.join(", ")}: only for a regression`);
     const classes = this.#classes(column);
@@ -435,30 +468,32 @@ export class Session {
   async #fitPlain(f, a, parts) {
     if (a.tune) Object.assign(f.settings, await this.#tune(f, a.k_folds ?? 5));
     const options = { ...this.#response(f), ...f.settings };
-    if (Object.keys(parts).length) {
-      f.model = await bm.bartMachineExtended(f.X, f.y, { ...options, ...parts, ...(f.kind === "classification" ? { probRuleClass: f.probRule } : {}) });
+    if (f.log || Object.keys(parts).length) {
+      const more = { ...(f.log ? { responseTransform: "log" } : {}), ...(f.kind === "classification" ? { probRuleClass: f.probRule } : {}) };
+      f.model = await bm.bartMachineExtended(f.X, f.y, { ...options, ...parts, ...more });
     } else f.model = await bm.bartMachine(f.X, f.y, options);
-    f.errors = this.#errors(f, await fittedOf(f));
+    f.errors = this.#errors(f, modelledOf(f), await fittedOf(f));
     return f;
   }
 
-  // Of predictions of the training response
-  #errors(f, prediction) {
-    if (f.kind === "regression") return bm.regressionErrors(f.y, prediction);
-    const { counts, misclassification_error, brier_score, log_loss } = bm.classificationErrors(f.y.map((v) => v === f.labels[0]), prediction, { probRuleClass: f.probRule });
+  // Of predictions of the training response y, on the same scale
+  #errors(f, y, prediction) {
+    if (f.kind === "regression") return bm.regressionErrors(y, prediction);
+    const { counts, misclassification_error, brier_score, log_loss } = bm.classificationErrors(y.map((v) => v === f.labels[0]), prediction, { probRuleClass: f.probRule });
     return { confusion_matrix: confusionRows(f.labels, counts), misclassification_error, brier_score, log_loss };
   }
 
-  // R's bartMachineCV: the grid point with the smallest out-of-fold RMSE or Brier score
+  // R's bartMachineCV: the grid point with the smallest out-of-fold RMSE (of log(y) for a model of it, as in R) or Brier score
   async #tune(f, kFolds) {
     this.#checkFolds(kFolds, f.y.length);
     const trees = f.settings.numTrees === undefined ? [50, 200] : [f.settings.numTrees];
     const grid = f.kind === "regression"
       ? [2, 3, 5].flatMap((k) => [[3, 0.9], [3, 0.99], [10, 0.75]].flatMap(([nu, q]) => trees.map((numTrees) => ({ numTrees, nu, q, k }))))
       : trees.map((numTrees) => ({ numTrees })); // the sampler finds k itself (sampleK, the default for classification)
-    const { predictions } = await bm.kFoldCv(f.X, f.y, grid, { kFolds, ...this.#response(f), ...this.#withoutTrees(f) });
+    const y = modelledOf(f);
+    const { predictions } = await bm.kFoldCv(f.X, y, grid, { kFolds, ...this.#response(f), ...this.#withoutTrees(f) });
     const loss = f.kind === "regression" ? "rmse" : "brier_score";
-    const losses = grid.map((_, j) => this.#errors(f, predictions.column(j))[loss]);
+    const losses = grid.map((_, j) => this.#errors(f, y, predictions.column(j))[loss]);
     return grid[losses.indexOf(Math.min(...losses))];
   }
 
@@ -599,7 +634,7 @@ export class Session {
           [`${prefix}_lower`]: extended ? all[`${of}lower`] : ends.column(0), [`${prefix}_upper`]: extended ? all[`${of}upper`] : ends.column(1),
         });
       }
-      [rows, note] = [tableRows(columns), "posterior mean of f(x)"];
+      [rows, note] = [tableRows(columns), f.log ? "posterior mean of E(y | x), on the scale of y (the model is one of log(y))" : "posterior mean of f(x)"];
     } else if (f.kind === "classification") {
       const p = Array.from(extended ? all.mean : await m.predict(X));
       [rows, note] = asClass
@@ -738,23 +773,23 @@ export class Session {
       return withPlot(a, { importance: rows }, () => shares.figure(), widthFor(own));
     }
     const f = this.#getPlain(a, "variable_importance", [...PLAIN, "multiclass"]);
-    const imp = await bm.investigateVarImportance(f.X, f.y, { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
+    const imp = await bm.investigateVarImportance(f.X, modelledOf(f), { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
     const importance = imp.features.map((name) => ({ predictor: name, inclusion_proportion: imp.mean[name], sd: imp.sd[name] }))
       .sort((x, y) => y.inclusion_proportion - x.inclusion_proportion);
-    return withPlot(a, { importance }, () => imp.figure(), widthFor(f));
+    return withPlot(a, withScale(f, { importance }), () => imp.figure(), widthFor(f));
   }
 
   async variable_selection(a) {
     const f = this.#getPlain(a, "variable_selection", PLAIN);
     const numPermutations = a.num_permutations ?? 50;
     const model = { ...this.#withoutTrees(f), ...(f.kind === "regression" ? { numChains: 1 } : {}) }; // as in R
-    const found = await bm.varSelectionByPermute(f.X, f.y, { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
+    const found = await bm.varSelectionByPermute(f.X, modelledOf(f), { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
     const answer = {
       selected_local: found.local, selected_global_max: found.globalMax, selected_global_se: found.globalSe,
       note: "local is the most inclusive rule, global_max the most conservative" +
         (numPermutations < 19 ? "; with fewer than 19 permutations no rule keeps its level of 5%: use more" : ""),
     };
-    return withPlot(a, answer, () => found.figure(), widthFor(f), 800);
+    return withPlot(a, withScale(f, answer), () => found.figure(), widthFor(f), 800);
   }
 
   async importance_test(a) {
@@ -764,7 +799,7 @@ export class Session {
     if (unknown.length) throw new ToolError(`predictors: the model has no predictor ${unknown.join(", ")}; it has ${names.join(", ")}`);
     if (f.probRule !== 0.5) throw new ToolError("importance_test compares classes at a probability of 0.5: fit the model without prob_rule_class");
     const ofClasses = f.kind === "multiclass", response = ofClasses ? { classification: true, ...f.multiclass } : this.#response(f);
-    const t = await bm.covImportanceTest(f.X, f.y, { covariates: tested, numPermutations: a.num_permutations ?? 100, ...response, ...f.settings });
+    const t = await bm.covImportanceTest(f.X, modelledOf(f), { covariates: tested, numPermutations: a.num_permutations ?? 100, ...response, ...f.settings });
     const fits = ascending(t.permutedFits);
     const answer = {
       pval: t.pValue, observed_error_estimate: t.fit,
@@ -773,15 +808,15 @@ export class Session {
       note: `the error is ${ofClasses ? "the multiclass Brier score" : "the pseudo-R^2 for regression and the misclassification error for classification"}; ` +
         "a small pval means the predictors matter",
     };
-    return withPlot(a, answer, () => t.figure());
+    return withPlot(a, withScale(f, answer), () => t.figure());
   }
 
   async error_assumptions(a) {
     const f = this.#getWithData(a, "error_assumptions", ["regression"]);
-    if (isExtended(f) && a.plot) {
+    if (hasAdditions(f) && a.plot) {
       throw new ToolError("plot: not for models with linear_covariates, random_intercepts, censoring or heteroskedastic noise; call the tool without plot for the numbers");
     }
-    const predicted = Array.from(await fittedOf(f)), residuals = predicted.map((v, i) => f.y[i] - v);
+    const predicted = Array.from(await fittedOf(f)), y = modelledOf(f), residuals = predicted.map((v, i) => y[i] - v);
     const fitted = predicted.map((v) => Number(v.toPrecision(12))); // rows with the same trees, whose sums can differ in the last bit, share a bin
     const sorted = ascending(fitted);
     const ends = [...new Set(range(11).map((i) => quantile(sorted, i / 10)))];
@@ -800,23 +835,25 @@ export class Session {
     const normality = f.model.checkAssumptionErrorNormality({ plot: a.plot ?? false });
     const answer = {
       normality_pval: normality.table.find((row) => row.test === "shapiro_wilk").p_value, residual_sd: sd(residuals), residual_sd_by_fitted: spread,
-      note: "a small normality_pval (Shapiro-Wilk) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity",
+      note: "a small normality_pval (Shapiro-Wilk) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity: " +
+        `try ${noiseAdvice(f)}`,
     };
     // the plots of the package's two checks; the test that is not shown is the quickest
-    const figure = async () => stacked(normality.figure, (await f.model.checkAssumptionHomoskedasticity(f.X, { tests: "white" })).figure);
-    return withPlot(a, answer, figure, 700, 900);
+    const figure = async () => stacked(normality.figure, (await withTrees(f, (trees) => trees.checkAssumptionHomoskedasticity(f.X, { tests: "white" }))).figure);
+    return withPlot(a, withScale(f, answer), figure, 700, 900);
   }
 
   async check_assumption_homoskedasticity(a) {
     const f = this.#getPlain(a, "check_assumption_homoskedasticity", ["regression"]);
-    const check = await f.model.checkAssumptionHomoskedasticity(f.X, {
+    const check = await withTrees(f, (trees) => trees.checkAssumptionHomoskedasticity(f.X, {
       ...(a.tests?.length ? { tests: a.tests } : {}), numPermutations: a.num_permutations ?? 50, seed: a.seed ?? 1, plot: a.plot ?? false,
-    });
+    }));
     const answer = {
       tests: check.table,
-      note: "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart",
+      note: "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart; " +
+        `after a small p_value try ${noiseAdvice(f)}`,
     };
-    return withPlot(a, answer, () => check.figure);
+    return withPlot(a, withScale(f, answer), () => check.figure);
   }
 
   async check_assumption_independence(a) {
@@ -859,18 +896,16 @@ export class Session {
     if (structures.groups && new Set(structures.groups).size < 2) throw new ToolError("groups must have at least two groups");
     const kNeighbors = a.k_neighbors ?? 8;
     if (structures.coordinates && kNeighbors >= n) throw new ToolError(`k_neighbors must be less than the number of rows, ${n}`);
-    const check = await f.model.checkAssumptionIndependence({ ...structures, ...defined({ maxLag: a.max_lag }), kNeighbors, seed: a.seed ?? 1 });
-    return { tests: check.table, note: "a small p_value: the noise is not independent along that structure" };
+    const check = await withTrees(f, (trees) =>
+      trees.checkAssumptionIndependence({ ...structures, ...defined({ maxLag: a.max_lag }), kNeighbors, seed: a.seed ?? 1 }));
+    return withScale(f, { tests: check.table, note: "a small p_value: the noise is not independent along that structure" });
   }
 
   async convergence_diagnostics(a) {
     const f = this.#get(a, "convergence_diagnostics", [...PLAIN, "ordinal"]);
     if (!f.X) throw new ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence");
     if (f.settings.numChains === 1) throw new ToolError("this model has one chain: refit with num_chains = 4 to check convergence");
-    if (isExtended(f) && (f.model.linearCovariates.length || f.model.randomIntercepts !== null)) { // the trees are not all of f(x)
-      throw new ToolError("convergence_diagnostics does not take models with linear_covariates or random_intercepts");
-    }
-    const { results: r } = await withTrees(f, (trees) => trees.bartMachineConvergenceDiagnostics(f.X));
+    const { results: r } = await f.model.bartMachineConvergenceDiagnostics(f.X);
     const one = (name) => r[name][0], known = !Number.isNaN(one("converged")), good = known ? one("converged") === 1 : null;
     const table = tableRows({
       quantity: Array.from(r.quantity, (code, i) => (code === 3 ? `f(x_${r.row[i] + 1})` : QUANTITIES[code])),
@@ -882,7 +917,7 @@ export class Session {
       converged: good, max_rhat: one("max_rhat"), rhat_threshold: one("rhat_threshold"), num_chains: one("num_chains"), draws_per_chain: one("draws_per_chain"),
       diagnostics: table.slice(0, MAX_DIAGNOSTICS), advice: good ? "converged" : "not converged: refit with larger num_burn_in and num_samples",
     };
-    return withPlot(a, answer, () => withTrees(f, (trees) => bm.plots.plotConvergenceDiagnostics(trees)), 1000, 750);
+    return withPlot(a, withScale(f, answer), () => withTrees(f, (trees) => bm.plots.plotConvergenceDiagnostics(trees)), 1000, 750);
   }
 
   async partial_dependence(a) {
@@ -899,7 +934,7 @@ export class Session {
     const sorted = ascending(x);
     const values = [...new Set(bm.plots.PD_QUANTILES.map((share) => quantile(sorted, share)))];
     if (values.length < 2) throw new ToolError(`"${name}" has the same value at all the quantiles: there is no dependence to show`);
-    const { averages: draws, figure } = await f.model.pdPlot(f.X, name, values, { confLevel: level, plot: a.plot ?? false });
+    const { averages: draws, figure } = await withTrees(f, (trees) => trees.pdPlot(f.X, name, values, { confLevel: level, plot: a.plot ?? false }));
     const answer = {
       predictor: name,
       partial_dependence: values.map((value, i) => {
@@ -907,8 +942,9 @@ export class Session {
         return { value, average_prediction: mean(draws.row(i)), lower: quantile(row, (1 - level) / 2), upper: quantile(row, 1 - (1 - level) / 2) };
       }),
       ...(f.kind === "classification" ? { note: `on the probit scale of the probability of "${f.labels[0]}"` } : {}),
+      ...(f.log ? { note: "the average prediction of log(y): a difference of d between two values multiplies y by exp(d)" } : {}),
     };
-    return withPlot(a, answer, () => figure);
+    return withPlot(a, withScale(f, answer), () => figure);
   }
 
   async cross_validate(a) {
@@ -920,13 +956,17 @@ export class Session {
     this.#checkFolds(numFolds, column.length);
     const settings = { numTrees: 50, ...bartSettings(a) };
     let f = { kind: "regression", labels: [], y: column };
-    if (this.#labelled(column)) {
+    const labelled = this.#labelled(column), given = wantsLog(a, column, !labelled) ? { responseTransform: "log" } : {};
+    if (labelled) {
       const classes = this.#classes(column);
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };
       f = { kind: "classification", labels: this.#labels(classes), probRule: 0.5, y: column.map(text) };
     }
-    const { predictions } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings });
-    return { task: f.kind, ...this.#errors(f, predictions.column(0)) };
+    const { predictions } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given });
+    return {
+      task: f.kind, ...this.#errors(f, f.y, predictions.column(0)),
+      ...(given.responseTransform ? { response_transform: "log", scale: "y: the errors of predictions of y, which compare with those of a model of y" } : {}),
+    };
   }
 
   async linearity_test(a) {
@@ -981,7 +1021,7 @@ export class Session {
     if (given) throw new ToolError("class_labels is only for a classification of two classes");
     if (model instanceof bm.ExtendedModel) {
       const labels = model.classification ? [...model.classes].reverse().map(text) : [];
-      return this.#add({ model, kind: model.ordinal ? "ordinal" : model.classification ? "classification" : "regression", labels });
+      return this.#add({ model, kind: model.ordinal ? "ordinal" : model.classification ? "classification" : "regression", labels, log: model.logResponse });
     }
     return this.#add({ model, kind: model instanceof bm.BartMachine ? "regression" : model instanceof bm.MulticlassModel ? "multiclass" : model.kind });
   }

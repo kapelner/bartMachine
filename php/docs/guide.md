@@ -372,7 +372,7 @@ Plots::plotYVsYhat($model, $x, $yTrain, Plots::PREDICTION)->savePng("$folder/fit
 $dependence->figure->savePng("$folder/x3.png", 800, 600);
 $trace = Plots::plotConvergenceDiagnostics($model)->sigsqs;
 $pixels = $trace->rgba(800, 600);
-$panels = json_decode(Plots::variableSelection($selection)->json(), true)['panels'];
+$panels = json_decode(Plots::varSelectionByPermute($selection)->json(), true)['panels'];
 printf("%d bytes of pixels; the description of the selection plot has %d panels; %s\n", strlen($pixels), count($panels),
     extension_loaded('gd') ? 'gd is there' : 'gd is not installed here, so image() was not called');
 echo implode(', ', array_map(basename(...), glob("$folder/*.png"))), "\n";
@@ -383,9 +383,9 @@ echo implode(', ', array_map(basename(...), glob("$folder/*.png"))), "\n";
 fit.png, x3.png
 ```
 
-`Plots` has the residual plots (`residualsQq()`, `residualsVs()`; `checkAssumptionErrorNormality()` and `checkAssumptionHomoskedasticity()` make them too), the four plots of the sampler
-(`plotConvergenceDiagnostics()`), `plotYVsYhat()`, `sigsqHistogram()`, `variableImportance()`, `interactions()`, `rmseByNumTrees()`, `permutationTest()` and
-`variableSelection()`; that of the partial dependence is the `figure` of `pdPlot()`. In a web application, send `$figure->png(...)` with the header `Content-Type: image/png`.
+`Plots` has the residual plots (`checkAssumptionErrorNormality()`, `checkAssumptionHomoskedasticity()`; the model's methods of the same names draw them with their tests), the four plots of the sampler
+(`plotConvergenceDiagnostics()`), `plotYVsYhat()`, `sigsqsHistogram()`, `investigateVarImportance()`, `interactionInvestigator()`, `rmseByNumTrees()`, `covImportanceTest()` and
+`varSelectionByPermute()`; that of the partial dependence is the `figure` of `pdPlot()`. In a web application, send `$figure->png(...)` with the header `Content-Type: image/png`.
 
 ## Saving a model, and sharing it with other languages
 

@@ -1,10 +1,23 @@
 # What was run
 
+## The trees drawn to files, 2026-12-23
+
+**The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang erlang` (all tests passed): `bartmachine_checks_tests` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 ## Models of the logarithm of the response, 2026-12-23
 
 `scripts/dev/run test-lang erlang` (a copy of the tree of branch `log-response`): **all 90 tests passed**, and the recipes ran. New in `bartmachine_extended_tests`:
 the files (kind 36), numbers and texts of `of_log` and `of_log_mixed` of `bindings/reference/extended` with `==`, `of_log_cv.txt` (cross-validation and the
 cross-validated fit), and what is refused.
+
+## Many ordinal models, 2026-12-23
+
+`scripts/dev/run test-lang erlang` (a copy of the tree of branch `ordinal-parity`, Erlang/OTP 27, rebar3, g++ 15 with OpenMP): **ok**, all 97 tests, and the program of
+`skills/bartmachine/references/recipes_erlang.md` ran to its end. New: `test/bartmachine_ordinal_tests.erl` compares cross-validation, the grid and the three searches, the covariate test,
+partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without additions, with a linear covariate
+and random intercepts, and with the cloglog link; every number with `==`. Also refusals.
 
 ## R's names, 2026-12-23
 
@@ -227,6 +240,11 @@ given as a list of points passed.
 
 Not run: `rebar3 ex_doc`, so the KaTeX of `before_closing_body_tag` and the `assets` of the figures in `rebar.config` were written from the documentation of
 ExDoc and never rendered; the download of `Pima.te` by `curl` (the file was already in `bindings/vignette/data/downloaded`; its SHA-256 check ran).
+
+# Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang erlang`: 99 tests passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
 
 # What was not run
 

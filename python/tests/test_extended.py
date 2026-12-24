@@ -12,7 +12,7 @@ import pytest
 
 import bartmachine
 from conftest import REFERENCE
-from test_diagnostics import first, same, values_file
+from test_diagnostics import first, same, same_results, values_file
 
 FOLDER = REFERENCE / "extended"
 with open(REFERENCE / "wrappers" / "data.csv", newline="") as _f:
@@ -21,6 +21,7 @@ N = len(ROWS)
 OF = {name: np.array([float(r[name]) for r in ROWS]) for name in ROWS[0] if name != "g"}
 X = {"x1": OF["x1"].tolist(), "x2": OF["x2"].tolist(), "g": [r["g"] for r in ROWS]}
 Y = OF["y"]
+LOG_TIME = np.array(values_file(FOLDER / "censored_response.txt")["log_time"])
 LEVEL = np.where(Y <= 0.8, "low", np.where(Y <= 1.6, "mid", "high"))
 LEVELS = ["low", "mid", "high"]
 OPTIONS = dict(num_trees=10, num_burn_in=50, num_samples=100, num_chains=2, seed=7)
@@ -29,7 +30,7 @@ NEW = {name: values[:9] + values[:1] for name, values in X.items()}
 MODELS = {
     "mixed": lambda **o: bartmachine.bart_machine(X, Y, linear_covariates="x2", random_intercepts="g", **o),
     "mixed_class": lambda **o: bartmachine.bart_machine(X, OF["event"], classification=True, random_intercepts="g", **o),
-    "censored": lambda **o: bartmachine.bart_machine_extended(X, np.log(OF["time"]), censored=OF["event"] == 0, **o),
+    "censored": lambda **o: bartmachine.bart_machine_extended(X, LOG_TIME, censored=OF["event"] == 0, **o),
     "interval": lambda **o: bartmachine.bart_machine_extended(X, Y, y_upper=Y + np.where(np.arange(N) % 3 == 0, 0.5, 0), linear_covariates=["x2"], **o),
     "ordinal": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL, LEVELS, linear_covariates=["x2"], **o),
     "ordinal_cloglog": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL.tolist(), LEVELS, ordinal_link="cloglog", **o),
@@ -128,6 +129,39 @@ def test_the_models_are_rs(name, fitted, tmp_path):
     assert copy.to_bytes() == file and copy.classes == fitted.classes
 
 
+def diagnostics_of_r(name):
+    prefix = name + "."
+    return {key[len(prefix):]: v for key, v in values_file(FOLDER / "convergence.txt").items() if key.startswith(prefix)}
+
+
+PRINTED = (FOLDER / "convergence_messages.txt").read_text()
+
+
+def same_diagnostics(diagnostics, name, max_rows_shown=10):
+    expected = diagnostics_of_r(name)
+    assert set(diagnostics.results) == set(expected)
+    same_results(diagnostics, expected)
+    text = diagnostics.text(max_rows_shown)
+    assert f"== {name}\n{text}" in PRINTED and (PRINTED.endswith(text) or f"{text}== " in PRINTED)
+
+
+def test_convergence_diagnostics_are_of_the_whole_model(name, fitted):
+    """f(x) has the linear part and the random intercepts, as R's (convergence.txt)"""
+    for threads in (1, 2):
+        same_diagnostics(fitted.bart_machine_convergence_diagnostics(X, num_threads=threads), name)
+    if name in ("mixed", "ordinal", "of_log"):
+        same_diagnostics(bartmachine.bart_machine_load(FOLDER / f"{name}.bart").bart_machine_convergence_diagnostics(), name + "_loaded")
+    if name == "mixed":
+        same_diagnostics(fitted.bart_machine_convergence_diagnostics(X, rows=[4, 0, 59, 21, 36], rhat_threshold=1.05, geweke_frac1=0.2, geweke_frac2=0.4,
+                                                                     geweke_z_threshold=1), "mixed_rows", 1)
+        with pytest.raises(ValueError, match="training data"):
+            fitted.bart_machine_convergence_diagnostics(rows=[1])
+        with pytest.raises(ValueError):
+            fitted.bart_machine_convergence_diagnostics({"x1": X["x1"], "g": X["g"]})
+        for part, given in (("linear", dict(linear_covariates="x2")), ("intercepts", dict(random_intercepts="g"))):
+            same_diagnostics(bartmachine.bart_machine(X, Y, num_threads=2, **given, **OPTIONS).bart_machine_convergence_diagnostics(X), part)
+
+
 def test_what_the_models_hold():
     mixed = MODELS["mixed"](num_threads=2, **OPTIONS)
     assert mixed.linear_covariates == ["x2"] and mixed.random_intercepts == "g" and mixed.groups == ["a", "b", "c"] and mixed.classes is None
@@ -148,8 +182,8 @@ def test_an_ordered_categorical_is_an_ordinal_response():
         assert fit(pd.DataFrame(X), y, linear_covariates=["x2"], num_threads=2, **OPTIONS).to_bytes() == file
     assert bartmachine.bart_machine(X, y, ordinal_link="cloglog", num_threads=2, **OPTIONS).to_bytes() == (FOLDER / "ordinal_cloglog.bart").read_bytes()
     assert isinstance(bartmachine.bart_machine(X, y.cat.as_unordered(), num_threads=2, **OPTIONS), bartmachine.MulticlassModel)
-    with pytest.raises(ValueError, match="not tuned"):
-        bartmachine.bart_machine_cv(X, y, **{k: v for k, v in OPTIONS.items() if k != "num_trees"})
+    tuned = bartmachine.bart_machine_cv(X, y, num_trees_cvs=[10], k_cvs=[2], num_threads=2, **{k: v for k, v in OPTIONS.items() if k != "num_trees"})
+    assert isinstance(tuned.model, bartmachine.ExtendedModel) and tuned.model.kind == "ordinal"
     with pytest.raises(TypeError, match="ordinal"):
         bartmachine.bart_machine(X, y, heteroskedastic=True)
 

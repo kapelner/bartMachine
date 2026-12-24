@@ -2161,7 +2161,7 @@ is}} the same {{python: function, `bm.rmse_by_num_trees`; below}} {{matlab: func
 <!-- only stata -->
 ```stata
 rmse_by_num_trees, nolog
-bartmachine_graph rmse
+bartmachine_graph rmse_by_num_trees
 ```
 <!-- R: 722 -->
 <!-- end only -->
@@ -5753,14 +5753,14 @@ Which variables are most important? The *inclusion proportion* of a predictor is
 draws of the trees, that split on {{go rust csharp php erlang ruby javascript swift python matlab: it.}} {{java: it; `getVarPropsOverChain()` gives
 them for one model.}} It varies from model to model, so R's `investigate_var_importance` averages it over 20 {{go rust erlang ruby javascript python
 matlab: models (here}} {{java: models: here the model itself and 19 new ones}} {{csharp php swift: models (here the model itself and 19 new ones}}
-with {{go: 20 trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot`}} {{rust: 20 trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and `plot::var_importance`}}
-{{java: its settings, which `Bart.investigateVarImportance` builds. `Plots.variableImportance`}} {{csharp: its settings, those of the cross-validated
-model). `Bart.InvestigateVarImportance` builds the new ones, and `Plots.VariableImportance`}} {{php: its settings). `Bart::investigateVarImportance` builds the
-new ones, and `Plots::variableImportance`}} {{erlang: 20 trees each and the other settings of the cross-validated model).
-`bartmachine:investigate_var_importance/3` builds those models, and `bartmachine:plot_var_importance/2`}} {{ruby: 20 trees each and the other settings of the
+with {{go: 20 trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot`}} {{rust: 20 trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and `plot::investigate_var_importance`}}
+{{java: its settings, which `Bart.investigateVarImportance` builds. `Plots.investigateVarImportance`}} {{csharp: its settings, those of the cross-validated
+model). `Bart.InvestigateVarImportance` builds the new ones, and `Plots.InvestigateVarImportance`}} {{php: its settings). `Bart::investigateVarImportance` builds the
+new ones, and `Plots::investigateVarImportance`}} {{erlang: 20 trees each and the other settings of the cross-validated model).
+`bartmachine:investigate_var_importance/3` builds those models, and `bartmachine:plot_investigate_var_importance/2`}} {{ruby: 20 trees each and the other settings of the
 cross-validated model). `BartMachine.investigate_var_importance` builds those models, and its `figure`}} {{javascript: 20 trees each and the other settings of the
 cross-validated model). `bm.investigateVarImportance` builds those models, and its `figure()`}} {{swift: its settings). `Bart.investigateVarImportance` builds those
-models, and `Plots.variableImportance`}} {{python: 20 trees each and the other settings of the cross-validated model). `bm.investigate_var_importance` builds
+models, and `Plots.investigateVarImportance`}} {{python: 20 trees each and the other settings of the cross-validated model). `bm.investigate_var_importance` builds
 those models, and its `plot`}} {{matlab: 20 trees each and the other settings of the cross-validated model). `bartmachine.investigateVarImportance` builds those
 models, and `bartmachine.plot`}} draws the averages with 95% confidence intervals:
 <!-- end only -->
@@ -5768,7 +5768,7 @@ models, and `bartmachine.plot`}} draws the averages with 95% confidence interval
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
 trees each and the other settings of the cross-validated model). [`investigate_var_importance`](help:investigate_var_importance) builds those models, and
-`bartmachine_graph importance` draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so the
+`bartmachine_graph investigate_var_importance` draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so the
 model is fitted again on these data (the same seed gives the same model):
 <!-- end only -->
 
@@ -5780,7 +5780,7 @@ drop if nmiss > 0
 drop nmiss
 bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
 investigate_var_importance, num_replicates(20) num_trees(20) nolog
-bartmachine_graph importance
+bartmachine_graph investigate_var_importance
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -5805,7 +5805,7 @@ importance.plot(num_var_plot=len(importance.features)).set_size_inches(12, 5)
 let replicates = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 19, numTrees: cvOptions.numTrees, run: run)
 let shares = [try bartMachineCv.getVarPropsOverChain()] + (0..<19).map { replicates.inclusion.row($0) }
 let importance = VariableImportance(featureNames: replicates.featureNames, inclusion: Matrix(rows: shares))
-try Report.save(try Plots.variableImportance(importance), "variable_importance.png", 1000, 500)
+try Report.save(try Plots.investigateVarImportance(importance), "variable_importance.png", 1000, 500)
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -5826,7 +5826,7 @@ picture(importance.figure, "var_importance", width: 1200, height: 600)
 ```erlang
 TwentyTrees = CVSettings#{num_trees => 20},
 {ok, Inclusion} = bartmachine:investigate_var_importance(X, Y, Options(1, 4, TwentyTrees#{num_replicates => 20})),
-Save("var_importance.png", bartmachine:plot_var_importance(Inclusion, #{}), 1200, 600).
+Save("var_importance.png", bartmachine:plot_investigate_var_importance(Inclusion, #{}), 1200, 600).
 ```
 <!-- end only -->
 <!-- only php -->
@@ -5837,7 +5837,7 @@ foreach (range(0, 18) as $r) {
     $shares[] = $replicates->inclusion->row($r);
 }
 $importance = new VariableImportance($replicates->featureNames, Report::matrix($shares));
-Plots::variableImportance($importance)->savePng("$figures/variable_importance.png", 1000, 500);
+Plots::investigateVarImportance($importance)->savePng("$figures/variable_importance.png", 1000, 500);
 ```
 <!-- end only -->
 <!-- only csharp -->
@@ -5854,7 +5854,7 @@ for (int j = 0; j < own.Length; j++)
     }
 }
 var importance = new VariableImportance(replicates.FeatureNames, shares);
-Plots.VariableImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
+Plots.InvestigateVarImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
 ```
 <!-- end only -->
 <!-- only java -->
@@ -5866,14 +5866,14 @@ for (int r = 0; r < 19; r++) {
     shares[r + 1] = replicates.inclusion().row(r);
 }
 VariableImportance importance = new VariableImportance(replicates.featureNames(), Matrix.of(shares));
-Plots.variableImportance(importance, 0).savePng(figures.resolve("variable_importance.png"), 1000, 500);
+Plots.investigateVarImportance(importance, 0).savePng(figures.resolve("variable_importance.png"), 1000, 500);
 ```
 <!-- end only -->
 <!-- only rust -->
 ```rust
 let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
 let inclusion = replicate_options.investigate_var_importance(&x, &y, 20, 20, CountType::Splits)?;
-std::fs::write("var_importance.png", plot::var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
+std::fs::write("var_importance.png", plot::investigate_var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
 ```
 <!-- end only -->
 <!-- only go -->
@@ -6088,18 +6088,18 @@ the share of the models, the null ones and the model itself, whose pseudo-$R^2$ 
 $p = (b + 1) / (B + 1)$, which is never zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a
 set of covariates, the rows of their columns are permuted together, which keeps the relations between them; to test all covariates, the response is
 permuted instead. The models of the null samples have the settings of the model, including its number of chains. {{stata: `cov_importance_test` does
-this, and `bartmachine_graph permtest` shows the null samples and the model:}}
+this, and `bartmachine_graph cov_importance_test` shows the null samples and the model:}}
 
 <!-- only stata -->
 ```stata
 cov_importance_test width, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test body_style, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test width curb_weight city_mpg length horsepower body_style engine_size highway_mpg peak_rpm wheel_base, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 cov_importance_test, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -6238,7 +6238,7 @@ let covariateSets: [(String, [String])] = [("width", ["width"]), ("body_style", 
 for (title, covariates) in covariateSets {
     let covTest = try Bart.covImportanceTest(x, .numeric(y), options: cvOptions, covariates: covariates, numPermutations: 100, run: run)
     print("\(title): p = \(Report.signif(covTest.pValue, 7))")
-    try Report.save(try Plots.permutationTest(covTest, classification: false, rowCount: x.rowCount, title: "bartMachine test for importance of \(title)"),
+    try Report.save(try Plots.covImportanceTest(covTest, classification: false, rowCount: x.rowCount, title: "bartMachine test for importance of \(title)"),
                     "cov_test_\(title).png", 600, 450)
 }
 ```
@@ -6250,7 +6250,7 @@ $covariateSets = ['width' => ['width'], 'body_style' => ['body_style'], 'top_10'
 foreach ($covariateSets as $title => $covariates) {
     $covTest = Bart::covImportanceTest($x, $y, $cvOptions, $covariates, 100, $threads);
     echo "$title: p = ", Report::signif($covTest->pValue, 7), "\n";
-    Plots::permutationTest($covTest, false, $x->rows, "bartMachine test for importance of $title")->savePng("$figures/cov_test_$title.png", 600, 450);
+    Plots::covImportanceTest($covTest, false, $x->rows, "bartMachine test for importance of $title")->savePng("$figures/cov_test_$title.png", 600, 450);
 }
 ```
 <!-- end only -->
@@ -6263,7 +6263,7 @@ for (int t = 0; t < covariateSets.Length; t++)
 {
     PermutationTestResult covTest = Bart.CovImportanceTest(x, y, cvOptions, covariateSets[t], 100, threads);
     Console.WriteLine($"{titles[t]}: p = {Report.Signif(covTest.PValue, 7)}");
-    Plots.PermutationTest(covTest, false, x.Rows, $"bartMachine test for importance of {titles[t]}")
+    Plots.CovImportanceTest(covTest, false, x.Rows, $"bartMachine test for importance of {titles[t]}")
         .SavePng(Path.Combine(figures, $"cov_test_{titles[t]}.png"), 600, 450);
 }
 ```
@@ -6276,7 +6276,7 @@ List<String> titles = List.of("width", "body_style", "top_10", "omnibus");
 for (int t = 0; t < covariateSets.size(); t++) {
     PermutationTest covTest = Bart.covImportanceTest(x, Response.numeric(y), cvOptions, covariateSets.get(t), 100, run);
     System.out.println(titles.get(t) + ": p = " + Report.signif(covTest.pValue(), 7));
-    Plots.permutationTest(covTest, false, x.rows(), "bartMachine test for importance of " + titles.get(t))
+    Plots.covImportanceTest(covTest, false, x.rows(), "bartMachine test for importance of " + titles.get(t))
             .savePng(figures.resolve("cov_test_" + titles.get(t) + ".png"), 600, 450);
 }
 ```
@@ -6315,7 +6315,7 @@ end
 <!-- end only -->
 <!-- only erlang -->
 ```erlang
-[Save("cov_test_" ++ Name ++ ".png", bartmachine:plot_permutation_test(Test, #{num_rows => length(Y), title => Title}), 800, 600)
+[Save("cov_test_" ++ Name ++ ".png", bartmachine:plot_cov_importance_test(Test, #{num_rows => length(Y), title => Title}), 800, 600)
  || {Test, Name, Title} <- [{Width, "width", <<"bartMachine test for importance of covariate(s): width">>},
                             {BodyStyle, "body_style", <<"bartMachine test for importance of covariate(s): body_style">>},
                             {Top10, "top_10", <<"bartMachine test for importance of 10 covariates">>},
@@ -6340,7 +6340,7 @@ let titled = [
     (&omnibus, "omnibus", "bartMachine omnibus test for covariate importance"),
 ];
 for (test, name, title) in titled {
-    std::fs::write(format!("cov_test_{name}.png"), plot::permutation_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
+    std::fs::write(format!("cov_test_{name}.png"), plot::cov_importance_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
 }
 ```
 <!-- end only -->
@@ -7305,12 +7305,12 @@ proportions, and the *global SE* one by a threshold from the mean and standard d
 predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. {{stata: [`var_selection_by_permute`](help:var_selection_by_permute) applies them, and
-`bartmachine_graph select` draws the proportions and the cutoffs of the three rules.}} The models on permuted responses have one chain, as in R:
+`bartmachine_graph var_selection_by_permute` draws the proportions and the cutoffs of the three rules.}} The models on permuted responses have one chain, as in R:
 
 <!-- only stata -->
 ```stata
 var_selection_by_permute, num_chains(1) nolog
-bartmachine_graph select
+bartmachine_graph var_selection_by_permute
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -7348,7 +7348,7 @@ print(by_share(vs.global_se))
 var selectionOptions = missingOptions
 selectionOptions.numChains = 1
 let vs = try Bart.varSelectionByPermute(xAll, .numeric(yAll), options: selectionOptions, numReplicates: 10, numPermutations: 100, numTrees: 20, run: run)
-try Report.save(try Plots.variableSelection(vs), "variable_selection.png", 1000, 800)
+try Report.save(try Plots.varSelectionByPermute(vs), "variable_selection.png", 1000, 800)
 func byInclusion(_ features: [String]) -> [String] {
     features.sorted { vs.inclusion[vs.featureNames.firstIndex(of: $0)!] > vs.inclusion[vs.featureNames.firstIndex(of: $1)!] }
 }
@@ -7393,13 +7393,13 @@ ByInclusion = fun(Names) ->
                                                 [{I, F} || {I, F} <- lists:zip(VSInclusion, VSFeatures), lists:member(F, Names)])])
 end,
 [io:format("~s: ~s~n", [Rule, ByInclusion(maps:get(Key, VS))]) || {Rule, Key} <- [{"local", local}, {"global max", global_max}, {"global SE", global_se}]],
-Save("var_selection.png", bartmachine:plot_variable_selection(VS, #{}), 1200, 900).
+Save("var_selection.png", bartmachine:plot_var_selection_by_permute(VS, #{}), 1200, 900).
 ```
 <!-- end only -->
 <!-- only php -->
 ```php
 $vs = Bart::varSelectionByPermute($xAll, $yAll, new Options(numChains: 1, seed: 1, useMissingData: true), 10, 100, 20, 0.05, $threads);
-Plots::variableSelection($vs)->savePng("$figures/variable_selection.png", 1000, 800);
+Plots::varSelectionByPermute($vs)->savePng("$figures/variable_selection.png", 1000, 800);
 $inclusion = array_combine($vs->featureNames, $vs->inclusion);
 $byInclusion = static function (array $features) use ($inclusion): string {
     usort($features, static fn (string $a, string $b): int => $inclusion[$b] <=> $inclusion[$a]);
@@ -7411,7 +7411,7 @@ echo 'local:      ', $byInclusion($vs->local), "\nglobal max: ", $byInclusion($v
 <!-- only csharp -->
 ```csharp
 VariableSelection vs = Bart.VarSelectionByPermute(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
-Plots.VariableSelection(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
+Plots.VarSelectionByPermute(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
 IEnumerable<string> ByInclusion(IEnumerable<string> features) => features.OrderByDescending(f => vs.Inclusion[vs.FeatureNames.ToList().IndexOf(f)]);
 Console.WriteLine($"local:      {string.Join(", ", ByInclusion(vs.Local))}");
 Console.WriteLine($"global max: {string.Join(", ", ByInclusion(vs.GlobalMax))}");
@@ -7422,7 +7422,7 @@ Console.WriteLine($"global SE:  {string.Join(", ", ByInclusion(vs.GlobalSe))}");
 ```java
 VariableSelection vs = Bart.varSelectionByPermute(xAll, Response.numeric(yAll), BartOptions.builder().numChains(1).seed(1).useMissingData(true).build(),
         new SelectionOptions(10, 100, 20, 0.05), run);
-Plots.variableSelection(vs, 0).savePng(figures.resolve("variable_selection.png"), 1000, 800);
+Plots.varSelectionByPermute(vs, 0).savePng(figures.resolve("variable_selection.png"), 1000, 800);
 Comparator<String> byInclusion = Comparator.comparingDouble(f -> -vs.inclusion()[vs.featureNames().indexOf(f)]);
 System.out.println("local:      " + vs.local().stream().sorted(byInclusion).toList());
 System.out.println("global max: " + vs.globalMax().stream().sorted(byInclusion).toList());
@@ -7441,7 +7441,7 @@ let by_inclusion = |rule: &[bool]| {
 println!("local: {}", by_inclusion(&vs.local));
 println!("global max: {}", by_inclusion(&vs.global_max));
 println!("global SE: {}", by_inclusion(&vs.global_se));
-std::fs::write("var_selection.png", plot::variable_selection(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
+std::fs::write("var_selection.png", plot::var_selection_by_permute(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
 ```
 <!-- end only -->
 <!-- only go -->
@@ -8019,7 +8019,7 @@ import delimited using "`data'/friedman_interactions_train.csv", clear
 bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(fr10) nolog
 estimates store fr10
 interaction_investigator, num_replicates(25) num_trees(20) nolog
-bartmachine_graph interactions, num_var_plot(10)
+bartmachine_graph interaction_investigator, num_var_plot(10)
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -8066,7 +8066,7 @@ InteractionsTrain = ReadCSV(filename:join(Data, "friedman_interactions_train.csv
 {XInt, YInt} = {Without([<<"y">>], InteractionsTrain), Column(<<"y">>, InteractionsTrain)},
 {ok, BartMachineInt} = bartmachine:bart_machine(XInt, YInt, Options(1, 4, #{})),
 {ok, Interactions} = bartmachine:interaction_investigator(XInt, YInt, Options(1, 4, #{num_trees => 20, num_replicates => 25})),
-Save("interactions.png", bartmachine:plot_interactions(Interactions, #{num_var_plot => 10}), 1200, 600).
+Save("interactions.png", bartmachine:plot_interaction_investigator(Interactions, #{num_var_plot => 10}), 1200, 600).
 ```
 <!-- end only -->
 <!-- only php -->
@@ -8091,7 +8091,7 @@ foreach (range(0, $p - 1) as $i) {
     }
 }
 $interactions = new Interactions($others->featureNames, Report::matrix($mean), Report::matrix($sd), 25);
-Plots::interactions($interactions, 10)->savePng("$figures/interactions.png", 1000, 500);
+Plots::interactionInvestigator($interactions, 10)->savePng("$figures/interactions.png", 1000, 500);
 ```
 <!-- end only -->
 <!-- only csharp swift -->
@@ -8121,7 +8121,7 @@ for (int i = 0; i < p; i++) {
     }
 }
 Interactions interactions = new Interactions(others.featureNames(), Matrix.of(mean), Matrix.of(sd), 25);
-Plots.interactions(interactions, 10).savePng(figures.resolve("interactions.png"), 1000, 500);
+Plots.interactionInvestigator(interactions, 10).savePng(figures.resolve("interactions.png"), 1000, 500);
 ```
 <!-- end only -->
 <!-- only rust -->
@@ -8130,7 +8130,7 @@ let train = read_csv(&data.join("friedman_interactions_train.csv"));
 let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
 let bart_machine = options.clone().seed(1).num_chains(4).bart_machine(&x, &y)?;
 let interactions = options.clone().seed(1).num_chains(4).num_trees(20).interaction_investigator(&x, &y, 25, 20)?;
-std::fs::write("interactions.png", plot::interactions(&interactions, 10)?.png(1200, 600, 1.0)?)?;
+std::fs::write("interactions.png", plot::interaction_investigator(&interactions, 10)?.png(1200, 600, 1.0)?)?;
 ```
 <!-- end only -->
 <!-- only go -->
@@ -8165,7 +8165,7 @@ for i in own.indices {
     }
 }
 let interactions = Interactions(featureNames: others.featureNames, mean: Matrix(rows: mean), sd: Matrix(rows: sd), numReplicates: 25)
-try Report.save(try Plots.interactions(interactions, numVarPlot: 10), "interactions.png", 1000, 500)
+try Report.save(try Plots.interactionInvestigator(interactions, numVarPlot: 10), "interactions.png", 1000, 500)
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -8196,7 +8196,7 @@ for (int i = 0; i < p; i++)
     }
 }
 var interactions = new Interactions(others.FeatureNames, mean, sd, 25);
-Plots.Interactions(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
+Plots.InteractionInvestigator(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
 ```
 <!-- end only -->
 <!-- only csharp ruby javascript swift -->
@@ -10625,7 +10625,7 @@ System.out.println(String.join(" ", bartMachinePima.predictClass(firstTwo, 0.5))
 <!-- only stata -->
 ```stata
 cov_importance_test age, nolog
-bartmachine_graph permtest
+bartmachine_graph cov_importance_test
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -10676,7 +10676,7 @@ picture(age_test.figure(title: "age"), "permutation_test_age", width: 700, heigh
 ```erlang
 {ok, Age} = bartmachine:cov_importance_test(XP, Labels, Options(1, 4, PimaBest#{target => <<"No">>, covariates => [<<"age">>], num_permutations => 100})),
 io:format("p_val =  ~s~n", [Show(R7(maps:get(p_value, Age)))]),
-Save("cov_test_age.png", bartmachine:plot_permutation_test(Age, #{num_rows => length(Labels), classification => true,
+Save("cov_test_age.png", bartmachine:plot_cov_importance_test(Age, #{num_rows => length(Labels), classification => true,
                                                                   title => <<"bartMachine test for importance of covariate(s): age">>}), 800, 600).
 ```
 <!-- end only -->
@@ -10684,7 +10684,7 @@ Save("cov_test_age.png", bartmachine:plot_permutation_test(Age, #{num_rows => le
 ```rust
 let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).cov_importance_test(&x, y.clone(), &["age"], 100, None)?;
 println!("p_val =  {}", r7(age.p_value));
-let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
+let figure = plot::cov_importance_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
 std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
 ```
 <!-- end only -->
@@ -10706,7 +10706,7 @@ SavePNG("cov_test_age.png", figure, err, 800, 600)
 ```swift
 let ageTest = try Bart.covImportanceTest(xPima, diabetesResponse, options: pimaOptions, covariates: ["age"], numPermutations: 100, run: run)
 print("p = \(Report.signif(ageTest.pValue, 7))")
-try Report.save(try Plots.permutationTest(ageTest, classification: true, rowCount: xPima.rowCount, title: "bartMachine test for importance of age"),
+try Report.save(try Plots.covImportanceTest(ageTest, classification: true, rowCount: xPima.rowCount, title: "bartMachine test for importance of age"),
                 "cov_test_age.png", 600, 450)
 ```
 <!-- end only -->
@@ -10714,21 +10714,21 @@ try Report.save(try Plots.permutationTest(ageTest, classification: true, rowCoun
 ```php
 $ageTest = Bart::covImportanceTest($xPima, $diabetesResponse, $pimaOptions, ['age'], 100, $threads);
 echo 'p = ', Report::signif($ageTest->pValue, 7), "\n";
-Plots::permutationTest($ageTest, true, $xPima->rows, 'bartMachine test for importance of age')->savePng("$figures/cov_test_age.png", 600, 450);
+Plots::covImportanceTest($ageTest, true, $xPima->rows, 'bartMachine test for importance of age')->savePng("$figures/cov_test_age.png", 600, 450);
 ```
 <!-- end only -->
 <!-- only csharp -->
 ```csharp
 PermutationTestResult ageTest = Bart.CovImportanceTest(xPima, diabetesResponse, pimaOptions, ["age"], 100, threads);
 Console.WriteLine($"p = {Report.Signif(ageTest.PValue, 7)}");
-Plots.PermutationTest(ageTest, true, xPima.Rows, "bartMachine test for importance of age").SavePng(Path.Combine(figures, "cov_test_age.png"), 600, 450);
+Plots.CovImportanceTest(ageTest, true, xPima.Rows, "bartMachine test for importance of age").SavePng(Path.Combine(figures, "cov_test_age.png"), 600, 450);
 ```
 <!-- end only -->
 <!-- only java -->
 ```java
 PermutationTest ageTest = Bart.covImportanceTest(xPima, diabetesResponse, pimaOptions, List.of("age"), 100, run);
 System.out.println("p = " + Report.signif(ageTest.pValue(), 7));
-Plots.permutationTest(ageTest, true, xPima.rows(), "bartMachine test for importance of age").savePng(figures.resolve("cov_test_age.png"), 600, 450);
+Plots.covImportanceTest(ageTest, true, xPima.rows(), "bartMachine test for importance of age").savePng(figures.resolve("cov_test_age.png"), 600, 450);
 ```
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->

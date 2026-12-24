@@ -77,6 +77,8 @@ std::string diagnostics_text(const Results& diagnostics, int max_rows_shown, con
 
 // a number as R's as.character() (paste()) writes it
 std::string r_number(double x);
+// signif(x, digits) as as.character() writes it
+std::string r_signif(double x, int digits);
 // The features that new data give and a model's training data did not, and R's warning about them ("": none)
 std::string ignored_features_warning(const Table& data, const std::vector<TrainingColumn>& columns, const std::vector<std::string>& features,
                                      bool missing_indicators);

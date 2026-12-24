@@ -14,7 +14,14 @@ final class ConvergenceTest extends TestCase
 {
     private static function check(Reference $r, string $name, ConvergenceDiagnostics $d): void
     {
-        $values = NodesTest::numbersOf("{$r->directory}/convergence_{$name}_values.txt");
+        self::checkValues(NodesTest::numbersOf("{$r->directory}/convergence_{$name}_values.txt"), $name, $d);
+        self::assertSame((string) file_get_contents("{$r->directory}/convergence_$name.txt"), $d->text, $name);
+        self::assertSame($d->text, (string) $d);
+    }
+
+    /** @param array<string, list<float>> $values R's */
+    public static function checkValues(array $values, string $name, ConvergenceDiagnostics $d): void
+    {
         $names = $d->values->names();
         sort($names);
         $expected = array_keys($values);
@@ -28,8 +35,6 @@ final class ConvergenceTest extends TestCase
         foreach ($values as $key => $numbers) {
             NodesTest::same($values, $key, $d->values->values($key));
         }
-        self::assertSame((string) file_get_contents("{$r->directory}/convergence_$name.txt"), $d->text, $name);
-        self::assertSame($d->text, (string) $d);
     }
 
     public static function names(): array

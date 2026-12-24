@@ -211,6 +211,9 @@ final class Bart
      *     docs/stopping.md before using it on a web server.
      * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
      */
     public static function bartMachine(
         DataTable $data,
@@ -220,16 +223,20 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): Model|MulticlassModel {
         $response = self::response($response);
         if ($response->isMulticlass()) {
+            self::refuseTreeIllustrations($printTreeIllustrations);
             return self::bartMachineMulticlass($data, $response, $options, null, $numThreads, $progress, $timeLimit, $verbose);
         }
         $out = Library::ffi()->new('bart_model*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
             $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)),
             static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $response, $verbose));
-        return Model::of($out, $response->labels);
+        $model = Model::of($out, $response->labels);
+        self::illustrate($model, $printTreeIllustrations, $verbose, $timeLimit);
+        return $model;
     }
 
     /**
@@ -241,6 +248,12 @@ final class Bart
      * @param ?CvOptions $cvOptions the settings to try, the folds, the loss and the search; null: the defaults
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. Of the model that is built; not for three or more classes, as in R.
+     * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
+     *     bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
      */
     public static function bartMachineCV(
         DataTable $data,
@@ -251,13 +264,26 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
+        ?array $labels = null,
+        ?ExtendedOptions $extendedOptions = null,
     ): CvFit {
+        if ($labels !== null) {
+            $fit = (new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions))->bartMachineCV($cvOptions ?? new CvOptions(), $numThreads, $progress, $timeLimit, $verbose);
+            if ($printTreeIllustrations) {
+                self::illustrate($fit->model->trees(), true, $verbose, $timeLimit);
+            }
+            return $fit;
+        }
         $response = self::response($response);
         if ($response->isMulticlass()) {
+            self::refuseTreeIllustrations($printTreeIllustrations);
             return self::bartMachineMulticlassCV($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
         }
-        return self::tune('bart_fit_cv', 'bart_model*', static fn (CData $out): Model => Model::of($out, $response->labels),
+        $fit = self::tune('bart_fit_cv', 'bart_model*', static fn (CData $out): Model => Model::of($out, $response->labels),
             $data, $response, $options, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
+        self::illustrate($fit->model, $printTreeIllustrations, $verbose, $timeLimit);
+        return $fit;
     }
 
     /**
@@ -269,6 +295,7 @@ final class Bart
      * @param ?CvOptions $cvOptions as for bartMachineCV()
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose as for bartMachineCV()
+     * @param bool $printTreeIllustrations as for bartMachineCV(): the trees of the model that is built
      */
     public static function bartMachineExtendedCV(
         DataTable $data,
@@ -279,9 +306,14 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): CvFit {
-        return self::tune('bart_fit_extended_cv', 'bart_extended*', ExtendedModel::of(...), $data, self::response($response), $options, $cvOptions, $numThreads,
+        $fit = self::tune('bart_fit_extended_cv', 'bart_extended*', ExtendedModel::of(...), $data, self::response($response), $options, $cvOptions, $numThreads,
             $progress, $timeLimit, $verbose);
+        if ($printTreeIllustrations) {
+            self::illustrate($fit->model->trees(), true, $verbose, $timeLimit);
+        }
+        return $fit;
     }
 
     /** bartMachineCV() by a function of the engine, whose model has the type $type and becomes an object by $of */
@@ -312,6 +344,27 @@ final class Bart
             unset($keep);
         }
         return $fit;
+    }
+
+    /** Draws the trees of a model that was just built to files in the working directory, if asked for. */
+    private static function illustrate(Model $model, bool $wanted, bool $verbose, ?float $timeLimit): void
+    {
+        if (!$wanted) {
+            return;
+        }
+        $ffi = Library::ffi();
+        $handle = $model->handle();
+        Native::message($verbose, static fn (?CData $buffer, CData $size): int => $ffi->bart_tree_illustrations_message($handle, $buffer, $size));
+        // PHP's working directory, which can differ from that of the process
+        Native::run(static fn (?CData $callback): int => $ffi->bart_print_tree_illustrations($handle, getcwd() ?: '.', $callback, null), null, $timeLimit);
+    }
+
+    /** For the models that R does not draw. */
+    private static function refuseTreeIllustrations(bool $wanted): void
+    {
+        if ($wanted) {
+            throw new \InvalidArgumentException('printTreeIllustrations is not available for models of three or more classes');
+        }
     }
 
     private static function printFitMessages(CData $table, CData $o, Response $response, bool $verbose): void
@@ -408,6 +461,9 @@ final class Bart
      * @param ExtendedOptions $extendedOptions the parts
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.
      */
     public static function bartMachineExtended(
         DataTable $data,
@@ -418,6 +474,7 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): ExtendedModel {
         $response = self::response($response);
         $labels = $response->labels;
@@ -428,7 +485,11 @@ final class Bart
             $ffi->bart_fit_extended($table, $y, $labels === null ? null : $names, FFI::addr($o), FFI::addr($e), Native::threads($numThreads), $callback, null,
                 FFI::addr($out)), static fn (CData $table, CData $o) => self::printExtendedFitMessages($table, $o, $e, false, $labels[1] ?? null, $response->integers, $verbose));
         unset($keep, $texts);
-        return ExtendedModel::of($out);
+        $model = ExtendedModel::of($out);
+        if ($printTreeIllustrations) {
+            self::illustrate($model->trees(), true, $verbose, $timeLimit);
+        }
+        return $model;
     }
 
     /**
@@ -440,6 +501,9 @@ final class Bart
      * @param ?ExtendedOptions $extendedOptions the link, and a linear part or random intercepts, if any; null: the probit link and neither
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
+     *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
+     *     there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.
      */
     public static function bartMachineOrdinal(
         DataTable $data,
@@ -451,29 +515,13 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        bool $printTreeIllustrations = false,
     ): ExtendedModel {
-        if (count($response) !== $data->rows) {
-            throw new \InvalidArgumentException('the response has ' . count($response) . " values, the data {$data->rows} rows");
+        $model = (new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions))->bartMachine($numThreads, $progress, $timeLimit, $verbose);
+        if ($printTreeIllustrations) {
+            self::illustrate($model->trees(), true, $verbose, $timeLimit);
         }
-        $labels = array_map(static fn (string|int $l): string => Native::text((string) $l, 'a label'), array_values($labels));
-        $levels = [];
-        foreach ($response as $v) {
-            $at = array_search((string) $v, $labels, true);
-            $levels[] = $at === false ? throw new \InvalidArgumentException("\"$v\" is not one of the labels") : $at;
-        }
-        $ffi = Library::ffi();
-        $level = Native::ints($levels);
-        [$names, $texts] = DataTable::texts($labels);
-        [$o, $keep] = ($options ?? new Options())->forCall($data, false);
-        [$e, $keepToo] = ($extendedOptions ?? new ExtendedOptions())->forCall(null, $data->rows);
-        $out = $ffi->new('bart_extended*');
-        $data->use(static function (CData $table) use ($ffi, $level, $names, $labels, $o, $e, $numThreads, $out, $progress, $timeLimit, $verbose): void {
-            self::printExtendedFitMessages($table, $o, $e, true, null, false, $verbose);
-            Native::run(static fn (?CData $callback): int => $ffi->bart_fit_ordinal($table, $level, $names, count($labels), FFI::addr($o), FFI::addr($e),
-                Native::threads($numThreads), $callback, null, FFI::addr($out)), $progress, $timeLimit);
-        });
-        unset($keep, $keepToo, $texts);
-        return ExtendedModel::of($out);
+        return $model;
     }
 
     private static function printExtendedFitMessages(CData $table, CData $o, CData $e, bool $ordinal, ?string $target, bool $integers, bool $verbose): void
@@ -700,9 +748,13 @@ final class Bart
      *     settings, is their points in their order: points that differ only in nu and q share their models when they are in one grid (as in R's
      *     bartMachineCV), so R's default grid for regression, with the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is a list of three.
      * @param int $kFolds the number of random folds (with a seed, always the same ones)
-     * @param string $lossFunction for classification, the error that $oosError has and $best minimizes: "brier", "log" or "misclassification"
+     * @param ?string $lossFunction for classification, the error that $oosError has and $best minimizes: "brier" (null), "log" or "misclassification"; for an ordinal
+     *     response also "rps" (null), the ranked probability score
      * @param float $probRuleClass the probability above which the positive class is predicted
      * @param ?list<int> $foldsVec the fold of every row, from 0 to the number of folds - 1, in place of random ones
+     * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
+     *     bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
      */
     public static function kFoldCv(
         DataTable $data,
@@ -713,11 +765,12 @@ final class Bart
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
-        string $lossFunction = 'brier',
+        ?string $lossFunction = null,
         float $probRuleClass = 0.5,
         ?array $foldsVec = null,
+        ?array $labels = null,
+        ?ExtendedOptions $extendedOptions = null,
     ): CrossValidation {
-        $response = self::response($response);
         $parts = $grid !== [] && array_is_list($grid) ? $grid : [$grid];
         $points = [];
         foreach ($parts as $part) {
@@ -739,7 +792,11 @@ final class Bart
             }
         }
         [$fold, $numFolds] = $foldsVec !== null ? Native::folds($foldsVec, $data->rows) : [null, $kFolds];
-        $lossCode = CvOptions::lossCode($lossFunction);
+        $lossCode = CvOptions::lossCode($lossFunction ?? ($labels === null ? 'brier' : 'rps'));
+        if ($labels !== null) {
+            return (new OrdinalFits($data, $response, $labels, $options, $extendedOptions))->kFoldCv($g, $points, $fold, $numFolds, $lossCode, $numThreads, $progress, $timeLimit);
+        }
+        $response = self::response($response);
         $out = $ffi->new('bart_results*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
             $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, Native::threads($numThreads), $callback,
@@ -787,6 +844,9 @@ final class Bart
      * @param int $numPermutations the number of models of permuted data; the p-value is at least 1 / ($numPermutations + 1)
      * @param ?float $stopAlpha R's stop_alpha of cov_importance_test(): stop as soon as the p-value is above it whatever the remaining permutations
      *     give (the sequential p-value of Besag and Clifford 1991); the permuted fits are then those done. null: never stop
+     * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
+     *     bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
      */
     public static function covImportanceTest(
         DataTable $data,
@@ -798,7 +858,13 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         ?float $stopAlpha = null,
+        ?array $labels = null,
+        ?ExtendedOptions $extendedOptions = null,
     ): PermutationTest {
+        if ($labels !== null) {
+            $stopAfter = self::permutationStopAfter($stopAlpha ?? NAN, $numPermutations);
+            return (new OrdinalFits($data, $response, $labels, $options, $extendedOptions))->covImportanceTest($covariates, $numPermutations, $stopAfter, $numThreads, $progress, $timeLimit);
+        }
         $response = self::response($response);
         if ($response->isMulticlass()) {
             if ($stopAlpha !== null) {
@@ -934,6 +1000,9 @@ final class Bart
      * @param int $numTrees the number of trees of every model: few, so that the features compete
      * @param float $alpha the level of the rules
      * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about too few permutations to select anything
+     * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
+     *     bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
      */
     public static function varSelectionByPermute(
         DataTable $data,
@@ -947,11 +1016,16 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
+        ?array $labels = null,
+        ?ExtendedOptions $extendedOptions = null,
     ): VariableSelection {
         $ffi = Library::ffi();
-        $response = self::response($response);
         Native::warning($verbose, static fn (?CData $buffer, CData $size): int =>
             $ffi->bart_permutations_warning($numPermutations, $alpha, $buffer, $size));
+        if ($labels !== null) {
+            return (new OrdinalFits($data, $response, $labels, $options, $extendedOptions))->varSelectionByPermute($numReplicates, $numPermutations, $numTrees, $alpha, $numThreads, $progress, $timeLimit);
+        }
+        $response = self::response($response);
         $features = self::featureNames($data, $options, $response->isClassification());
         $p = count($features);
         $inclusion = $ffi->new("double[$p]");
@@ -985,6 +1059,9 @@ final class Bart
      * @param float $probRuleClass classification: the probability above which the positive class is predicted
      * @param bool $verbose as for varSelectionByPermute()
      * @param ?list<int> $foldsVec the fold of every row, from 0 to the number of folds - 1, in place of random ones
+     * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
+     *     bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
      */
     public static function varSelectionByPermuteCv(
         DataTable $data,
@@ -1002,27 +1079,23 @@ final class Bart
         ?float $timeLimit = null,
         bool $verbose = false,
         ?array $foldsVec = null,
+        ?array $labels = null,
+        ?ExtendedOptions $extendedOptions = null,
     ): VariableSelectionCv {
         $ffi = Library::ffi();
-        $response = self::response($response);
         Native::warning($verbose, static fn (?CData $buffer, CData $size): int =>
             $ffi->bart_permutations_warning($numPermutations, $alpha, $buffer, $size));
         [$fold, $numFolds] = $foldsVec !== null ? Native::folds($foldsVec, $data->rows) : [null, $kFolds];
+        if ($labels !== null) {
+            return (new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions))->varSelectionByPermuteCv($fold, $numFolds, $numReplicates, $numPermutations, $numTrees, $alpha,
+                $numTreesFinal, $numThreads, $progress, $timeLimit);
+        }
+        $response = self::response($response);
         $out = $ffi->new('bart_results*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
             $ffi->bart_select_variables_cv($table, $y, FFI::addr($o), $fold, $numFolds, $numReplicates, $numPermutations, $numTrees, $alpha, $numTreesFinal,
                 $probRuleClass, Native::threads($numThreads), $callback, null, FFI::addr($out)));
-        $r = (new Results($out))->shifted(-1, 'folds');
-        $features = self::featureNames($data, $options, $response->isClassification());
-        $flags = $r->matrix('chosen');
-        $chosen = [];
-        foreach (VariableSelectionCv::METHODS as $rule => $name) {
-            $of = $flags->column($rule);
-            $chosen[$name] = array_values(array_filter($features, static fn (int $j): bool => $of[$j] !== 0.0, ARRAY_FILTER_USE_KEY));
-        }
-        return new VariableSelectionCv(VariableSelectionCv::METHODS[(int) $r->scalar('best_method')],
-            array_map(static fn (int $j): string => $features[$j], $r->integers('important_vars_cv')), $r->matrix('error_by_method'), $r->integers('folds'),
-            $features, $r->values('inclusion'), $chosen);
+        return VariableSelectionCv::of(self::featureNames($data, $options, $response->isClassification()), new Results($out));
     }
 
     /**
@@ -1054,6 +1127,9 @@ final class Bart
      * @param int $numReplicates the number of models
      * @param int $numTrees the number of trees of every model, in place of that of the options; the default is R's
      * @param CountType $type what to count: the splits on a feature or the trees that split on it
+     * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
+     *     bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
      */
     public static function investigateVarImportance(
         DataTable $data,
@@ -1065,7 +1141,13 @@ final class Bart
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
+        ?array $labels = null,
+        ?ExtendedOptions $extendedOptions = null,
     ): VariableImportance {
+        if ($labels !== null) {
+            return (new OrdinalFits($data, $response, $labels, ($options ?? new Options())->with(numTrees: $numTrees), $extendedOptions))->investigateVarImportance($numReplicates, $type, $numThreads,
+                $progress, $timeLimit);
+        }
         $response = self::response($response);
         $options = ($options ?? new Options())->with(numTrees: $numTrees);
         $features = self::featureNames($data, $options, $response->isClassification());
@@ -1083,6 +1165,9 @@ final class Bart
      * @param ?Options $options the settings of the models, except for the number of trees; null: the defaults
      * @param int $numReplicates the number of models
      * @param int $numTrees the number of trees of every model, in place of that of the options; the default is R's
+     * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
+     *     bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
      */
     public static function interactionInvestigator(
         DataTable $data,
@@ -1093,7 +1178,13 @@ final class Bart
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
+        ?array $labels = null,
+        ?ExtendedOptions $extendedOptions = null,
     ): Interactions {
+        if ($labels !== null) {
+            return (new OrdinalFits($data, $response, $labels, ($options ?? new Options())->with(numTrees: $numTrees), $extendedOptions))->interactionInvestigator($numReplicates, $numThreads, $progress,
+                $timeLimit);
+        }
         $response = self::response($response);
         $options = ($options ?? new Options())->with(numTrees: $numTrees);
         $features = self::featureNames($data, $options, $response->isClassification());

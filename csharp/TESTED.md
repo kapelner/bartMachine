@@ -10,6 +10,14 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## Run, and passed
 
+**Many ordinal models (2026-12-24).** `scripts/dev/run test-lang csharp` (a copy of the tree of branch `integration-230`, .NET 10): **ok**, 155 passed, 0 failed, and the program of `skills/bartmachine/references/recipes_csharp.md` ran to its end. `OrdinalTests.cs` compares cross-validation, the grid and the
+three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
+additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==`. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
+models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
+
+**The trees drawn to files (2026-12-23).** `printTreeIllustrations`, `scripts/dev/run test-lang csharp` (all tests passed): `ChecksTests` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+
 **The names round (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
 (branch `lang-parity`), `scripts/dev/run test-lang csharp`: `dotnet test` on .NET 10: **125 passed**. New, in `ChecksTests` and beside the tests they extend: `BartPredictForTestData`
 (the errors of `summary()` in `bindings/reference/checks` to 1e-9, those of the multiclass reference), `BartMachineGetSdPosterior` (every draw of `heteroskedastic.txt`
@@ -157,6 +165,11 @@ stayed the same (6 minutes 20 seconds, on the one thread the shared slot gave). 
 - `--check` ran everything again after the last change of code (with the engine of the model-file merge, after the models built on the fits were added to the package): the outputs in the vignette are what the code prints, and the 33 blocks equal R's.
 - **Added for the vignette:** `Grid.Concat` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `dotnet test --filter` `ConcatenatedGrids|CrossValidation`: 2 passed. The whole test suite ran again later (above).
 
+
+## Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang csharp`: 138 passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
 
 ## Not run
 

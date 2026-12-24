@@ -80,7 +80,7 @@ final class ExtendedTests: XCTestCase {
         switch name {
         case "mixed": return try of(.numeric(y)) { ($0.linearCovariates, $0.randomIntercepts) = (["x2"], "g") }
         case "mixed_class": return try of(try .classes(r.columns["event"]!)) { $0.randomIntercepts = "g" }
-        case "censored": return try of(.numeric(numbers("time").map { log($0) })) { $0.censored = numbers("event").map { $0 == 0 } }
+        case "censored": return try of(.numeric(try numbersOf(Self.folder.appendingPathComponent("censored_response.txt"))["log_time"]!)) { $0.censored = numbers("event").map { $0 == 0 } }
         case "interval":
             let upper = y.enumerated().map { i, v in v + (i % 3 == 0 ? 0.5 : 0) }
             return try of(.numeric(y)) { ($0.linearCovariates, $0.yUpper) = (["x2"], upper) }
@@ -90,6 +90,31 @@ final class ExtendedTests: XCTestCase {
         case "ordinal": return try ordinal { $0.linearCovariates = ["x2"] }
         case "ordinal_cloglog": return try ordinal { $0.ordinalLink = .cloglog }
         default: return try of(.numeric(y)) { ($0.heteroskedastic, $0.numVarianceTrees) = (true, 5) }
+        }
+    }
+
+    private func sameDiagnostics(_ name: String, _ d: ConvergenceDiagnostics) throws {
+        let of = try numbersOf(Self.folder.appendingPathComponent("convergence.txt")).filter { $0.key.hasPrefix(name + ".") }
+        try ConvergenceTests.checkValues(Dictionary(uniqueKeysWithValues: of.map { (String($0.key.dropFirst(name.count + 1)), $0.value) }), name, d)
+        XCTAssertEqual(StudiesTests.textsOf(Self.folder.appendingPathComponent("convergence_messages.txt"))[name], d.text, name)
+    }
+
+    func testTheConvergenceDiagnosticsAreOfTheWholeModel() throws {
+        for name in ["mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed"] {
+            let model = try fit(name, two)
+            try sameDiagnostics(name, try model.bartMachineConvergenceDiagnostics(training: try all(), threads: 2))
+            if ["mixed", "ordinal", "of_log"].contains(name) {
+                let file = try Data(contentsOf: Self.folder.appendingPathComponent("\(name).bart"))
+                guard case .extended(let loaded) = try Bart.bartMachineLoad(serialized: file) else { return XCTFail("not an extended model") }
+                try sameDiagnostics(name + "_loaded", try loaded.bartMachineConvergenceDiagnostics())
+            }
+            if name == "mixed" {
+                try sameDiagnostics("mixed_rows", try model.bartMachineConvergenceDiagnostics(training: try all(), rows: [4, 0, 59, 21, 36], rhatThreshold: 1.05,
+                                                                                               gewekeFrac1: 0.2, gewekeFrac2: 0.4, gewekeZThreshold: 1, maxRowsShown: 1))
+                var without = DataTable()
+                try without.append("x1", numbers: numbers("x1"))
+                refused("x2") { _ = try model.bartMachineConvergenceDiagnostics(training: without) }
+            }
         }
     }
 

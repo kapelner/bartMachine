@@ -13,7 +13,8 @@ function model = bartMachineMulticlass(X, y, varargin)
 %     'NumMc'           probit: the normal vectors that simulate the probabilities of a prediction
 %
 %   See also bartmachine.MulticlassModel, bartmachine.bartMachine.
-[columns, codes, texts, labels, engine, m, call] = bartmachine.internal.multiclassProblem(X, y, varargin, struct());
+[columns, codes, texts, labels, engine, m, call] = bartmachine.internal.multiclassProblem(X, y, varargin, struct('PrintTreeIllustrations', false));
+if call.PrintTreeIllustrations, bartmachine.internal.fail('PrintTreeIllustrations is not available for models of three or more classes'); end
 if call.Verbose, bartmachine.internal.printText(bartmachine.internal.bartmex('mfit_messages', numel(labels), m)); end
 model = bartmachine.MulticlassModel(bartmachine.internal.bartmex('mfit', columns, codes, texts, engine, m), labels);
 end

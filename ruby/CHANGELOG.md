@@ -5,6 +5,13 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `print_tree_illustrations: true` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the argument `levels:` of `k_fold_cv`, `bart_machine_cv`,
+  `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`, with `ordinal_link:`,
+  `linear_covariates:` and `random_intercepts:`; `ExtendedModel#pd_plot`. The loss is
+  the ranked probability score, `loss_function: "rps"`, unless another is given.
 - Every function that R's bartMachine has has R's name, and R's arguments: `BartMachine.bart_machine`, `bart_machine_cv`, `k_fold_cv`,
   `Model#calc_credible_intervals`, `#pd_plot`, .... `pd_plot` gives the averages and the figure, `bart_predict_for_test_data` the predictions of new data with their
   errors, `ExtendedModel#bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model.
@@ -41,6 +48,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `Model#get_var_counts_over_chain(type:)` and `#get_var_props_over_chain(type:)`: the trees that use a feature instead of its splits;
   `#split_probabilities` and `#split_concentrations` of the sparse prior; `#get_projection_weights(..., regression_kludge: true, y:)`;
   `MulticlassModel#bart_machine_convergence_diagnostics`, with R's text.
+- `ExtendedModel#bart_machine_convergence_diagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees` alone.
 - `BartMachine.linearity_test`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the
   test keeps its level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `ols_residuals` is unchanged.
 - Indexes are from 0 everywhere, as Ruby's (README, "Indexing"): `bart_machine_convergence_diagnostics(rows:)` takes rows from 0 and its results `row`,

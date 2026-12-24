@@ -37,7 +37,8 @@ arg <- function(name, default = NULL) {
 }
 # as a script: the settings of the main study, which competitors.R's adapters and mem_probe() read, and competitors.R itself
 # (mem_probe.R, which sources this file for its fit_predict_fs_* adapters, has already set and sourced both)
-if (sys.nframe() == 0L) {
+# report needs neither, and runs where bartMachine is not installed (competitors.R asks the package for its defaults)
+if (sys.nframe() == 0L && !identical(args[1], "report")) {
   script_file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
   CALIBRATION_DIR <- normalizePath(file.path(dirname(script_file), ".."))
   NUM_TREES <- 200; BURN_IN <- 250; ITER <- 1000; THIN <- 1L; NUM_CHAINS <- 4L; DISPERSED_STARTS <- FALSE; CV_ALPHAS <- NULL
@@ -415,7 +416,7 @@ run_kfold_cv <- function(cores) {
     seed <- 3700000L + 1000L * (n == 1000L) + r; set.seed(seed)
     X <- unif_data(n + 5000L, 10); y <- friedman(as.matrix(X)) + rnorm(n + 5000L)
     tr <- seq_len(n); te <- n + seq_len(5000L)
-    m <- metered(bartMachine::k_fold_cv(X[tr, ], y[tr], k_folds = 5, verbose = FALSE)$rmse)
+    m <- metered(bartMachine::k_fold_cv(X[tr, ], y[tr], k_folds = 5, seed = seed, verbose = FALSE)$rmse)
     full <- bartMachine::bartMachine(X[tr, ], y[tr], seed = seed, verbose = FALSE)
     test_rmse <- sqrt(mean((predict(full, X[te, ]) - y[te])^2))
     note("friedman-10", n, r, list(cv_rmse = m$value, test_rmse = test_rmse, rel_bias = m$value / test_rmse - 1, secs = m$secs, cpu = m$cpu))

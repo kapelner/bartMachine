@@ -6,3 +6,5 @@
         reports a release that it could not make; now `issues: write`. `foreign_language_releases/julia.md` says to register a commit that changes no workflow file.
       - The step of `pkgdown.yaml` that adds the Julia manual, run in a scratch repository: without a `gh-pages` branch and without `julia/` in it, it goes on
         ("no Julia manual yet"); with it, the manual is copied, the link `stable` included.
+      - The Yggdrasil recipe, run again with BinaryBuilder on 84a3c1d, since the engine had changed: x86-64 Linux (glibc and musl), Windows and macOS arm64 build,
+        each with `bart.h` and both licence files; the glibc library reproduces the 300 reference numbers exactly.

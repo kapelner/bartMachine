@@ -1,4 +1,4 @@
-// Is a sampler that offloads its work per row worth writing (ROADMAP.md, "Training on the GPU")? The time of what one tree update needs of a GPU at the least: the
+// Is a sampler that offloads its work per row worth writing (no: FINISHED.md, "GPU backend")? The time of what one tree update needs of a GPU at the least: the
 // residuals change by the values of the tree's leaves, and the sums of the residuals come back for both sides of a split in each of 8 leaves, in one round trip.
 // The proposals, the draws and the new leaf numbers are left out, so a real sampler is slower. Compare with cpp_tests/bench.
 //   acpp --acpp-targets=generic --acpp-pcuda -O3 sampler_feasibility.cpp -o sampler_feasibility && ./sampler_feasibility

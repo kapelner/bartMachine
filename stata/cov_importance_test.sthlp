@@ -39,8 +39,12 @@ Tests whether the named predictors of the model matter for the response, given t
 The p-value is (b + 1) / (permutations + 1), where b of the permuted models fit at least as well. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used.
 
 {pstd}
-{cmd:bartmachine_graph permtest} draws the last result.
+{cmd:bartmachine_graph cov_importance_test} draws the last result.
 
+
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the fits are in-sample ranked probability scores, small for a good fit, and the predictors can also be linear covariates and the variable of the
+random intercepts.
 
 {title:Examples}
 
@@ -49,7 +53,7 @@ Not run in Stata (see the note at the top).{p_end}
 
 {phang2}{cmd:. cov_importance_test}{p_end}
 {phang2}{cmd:. cov_importance_test weight length, num_permutations(200)}{p_end}
-{phang2}{cmd:. bartmachine_graph permtest}{p_end}
+{phang2}{cmd:. bartmachine_graph cov_importance_test}{p_end}
 
 
 {title:Stored results}

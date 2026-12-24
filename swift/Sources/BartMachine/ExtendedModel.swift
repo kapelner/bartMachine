@@ -157,7 +157,7 @@ public final class ExtendedModel: @unchecked Sendable {
         return Results(taking: results!)
     }
 
-    private func take(_ data: DataTable, _ stop: StopFlag?, _ verbose: Bool, _ call: (OpaquePointer, inout OpaquePointer?) -> bart_status) throws -> Results {
+    func take(_ data: DataTable, _ stop: StopFlag?, _ verbose: Bool, _ call: (OpaquePointer, inout OpaquePointer?) -> bart_status) throws -> Results {
         var results: OpaquePointer?
         try data.withTable { table in
             try printWarning(verbose) { bart_extended_new_data_warning(model, table, $0, $1) }
@@ -206,6 +206,28 @@ public final class ExtendedModel: @unchecked Sendable {
             throw BartError.invalidArgument("only an ordinal model gives the most probable label; for two classes compare the mean of predict() with a cutoff")
         }
         return try predict(data, threads: threads, verbose: verbose).integers("class").map { labels[$0] }
+    }
+
+    /// R's `bart_machine_convergence_diagnostics()` and its `print()`, as of a ``BartModel``, with f(x) of the whole model: the linear part and the random
+    /// intercepts are in it, unlike in that of ``trees()``. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for
+    /// which the value `log_response` is 1. Without the training data f(x) is not checked.
+    /// - Parameters:
+    ///   - training: the data the model was fitted to with all their columns, to check f(x) at training rows; `nil` not to
+    ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)
+    ///   - rows: the training rows to check instead, counted from 0
+    ///   - rhatThreshold: R-hat above which a quantity is flagged
+    ///   - gewekeFrac1: the share of the first draws of a chain in Geweke's test
+    ///   - gewekeFrac2: the share of the last draws
+    ///   - gewekeZThreshold: |z| above which a quantity is flagged
+    ///   - maxRowsShown: the most flagged rows that the text lists
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func bartMachineConvergenceDiagnostics(training: DataTable? = nil, numRows: Int = 50, rows: [Int]? = nil, rhatThreshold: Double = 1.01,
+                                       gewekeFrac1: Double = 0.1, gewekeFrac2: Double = 0.5, gewekeZThreshold: Double = 1.96, maxRowsShown: Int = 10,
+                                       threads: Int? = nil) throws -> ConvergenceDiagnostics {
+        let n = try RunOptions(threads: threads).threadCount()
+        return try ConvergenceDiagnostics.of(training, numRows, rows, {
+            bart_extended_convergence_diagnostics(model, $0, $1, $2, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold, n, &$3)
+        }, { bart_convergence_text($0, Int32(clamping: maxRowsShown), $1, $2) })
     }
 
     /// R's `get_linear_part()`: what the model has of `beta` (draws x linear covariates, per unit of each), `random_intercepts` (draws x groups) and `tau_sq`
@@ -308,7 +330,9 @@ extension Bart {
                 }
             }
         }
-        return try ExtendedModel(model!)
+        let built = try ExtendedModel(model!)
+        if run.printTreeIllustrations { _ = try built.trees().illustrated(run) }
+        return built
     }
 
     /// ``bartMachineCV(_:_:options:cvOptions:run:)`` of a model of the logarithm of the response, which needs ``BartOptions/responseTransform``. As in R the errors
@@ -321,7 +345,9 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineExtendedCV(_ data: DataTable, _ response: Response, options: BartOptions, cvOptions: CvOptions = CvOptions(),
                                              run: RunOptions = RunOptions()) throws -> CvFit<ExtendedModel> {
-        try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
+        let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
+        if run.printTreeIllustrations { _ = try fit.model.trees().illustrated(run) }
+        return fit
     }
 
     /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.
@@ -334,27 +360,14 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineOrdinal(_ data: DataTable, _ response: [String], labels: [String], options: BartOptions = BartOptions(),
                                   extendedOptions: ExtendedOptions = ExtendedOptions(), run: RunOptions = RunOptions()) throws -> ExtendedModel {
-        guard response.count == data.rowCount else {
-            throw BartError.invalidArgument("the response has \(response.count) values, the data \(data.rowCount) rows")
-        }
-        let level = try response.map { v -> Int32 in
-            guard let at = labels.firstIndex(of: v) else { throw BartError.invalidArgument("\"\(v)\" is not one of the labels") }
-            return Int32(at)
-        }
-        let threads = try run.threadCount()
         var model: OpaquePointer?
-        try data.withTable { table in
-            try options.withCOptions(for: data, classification: false) { o in
-                try extendedOptions.withCOptions(y: nil, rows: data.rowCount) { e in
-                    try printMessages(run.verbose) { bart_extended_fit_messages(table, o, e, 1, nil, 0, $0, $1) }
-                    try withCStrings(labels) { names in
-                        try run.run { progress, user in
-                            try check(bart_fit_ordinal(table, level, names, Int32(labels.count), o, e, threads, progress, user, &model))
-                        }
-                    }
-                }
-            }
+        try withOrdinalCall(data, response, labels, options, extendedOptions) { c in
+            try printMessages(run.verbose) { bart_extended_fit_messages(c.table, c.o, c.e, 1, nil, 0, $0, $1) }
+            let threads = try run.threadCount()
+            try run.run { progress, user in try check(bart_fit_ordinal(c.table, c.level, c.names, c.count, c.o, c.e, threads, progress, user, &model)) }
         }
-        return try ExtendedModel(model!)
+        let built = try ExtendedModel(model!)
+        if run.printTreeIllustrations { _ = try built.trees().illustrated(run) }
+        return built
     }
 }

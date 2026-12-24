@@ -5,11 +5,18 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `print_tree_illustrations=True` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: `k_fold_cv`, `bart_machine_cv`,
+  `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` take the `levels` of
+  the response, or an ordered pandas categorical, with `ordinal_link`, `linear_covariates` and `random_intercepts`; `ExtendedModel.pd_plot`. The loss is
+  the ranked probability score, `loss_function="rps"`, unless another is given.
 - The models whose sampler does more than the trees: `bart_machine` takes R's `linear_covariates`, `random_intercepts`, `censored`, `y_upper`, `heteroskedastic`,
   `num_variance_trees` and `ordinal_link`, as do `bart_machine_extended` and `bart_machine_ordinal`. They give an `ExtendedModel` with `predict` (intervals, the
   standard deviation of the noise, class probabilities, draws), `predict_class`, `bart_machine_get_sd_posterior`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `trees`, R's `summary()`,
   `bart_machine_save`, `to_bytes` and pickle. An ordered pandas categorical with three or more categories makes an ordinal model in `bart_machine`, as R's
-  ordered factor does, and `bart_machine_cv` refuses it, as R's `bartMachineCV()`.
+  ordered factor does, and `bart_machine_cv` tunes it (above).
 - `response_transform="log"` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on the scale
   of y, as `exp(f(x) + sigma^2 / 2)` averaged over the draws. It is an `ExtendedModel` (`log_response`), and its file has a kind of its own (36).
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf`, with given or estimated propensity scores, and `BcfModel` with `estimates`,
@@ -40,6 +47,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `get_var_counts_over_chain(type="trees")` and `get_var_props_over_chain(type="trees")`: the trees that use a feature instead of its splits;
   `split_probabilities()` and `split_concentrations()` of the sparse prior; `get_projection_weights(regression_kludge=True, y_train=)`;
   `MulticlassModel.bart_machine_convergence_diagnostics()`, with R's text.
+- `ExtendedModel.bart_machine_convergence_diagnostics()`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `trees` alone.
 - `linearity_test`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the test keeps its
   level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `ols_residuals` is unchanged.
 - `BartMachine.bart_machine_convergence_diagnostics(X, num_rows=, rows=, rhat_threshold=, geweke_frac1=,
