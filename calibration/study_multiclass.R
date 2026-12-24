@@ -23,7 +23,7 @@
 # another with seeds seed + chain) and the same number of trees. With BART_STUDY_MULTICLASS_MBART2=1 also BART::mbart2 at its defaults (it keeps
 # every 10th draw), with those chains and trees, on the same replicates and folds. It is not the model of "logit": it fits K separate binary
 # logit models, each class against the rest, and normalizes their odds (see its source: a call of gbart(type = "lbart") per class). It is off by default as a fit
-# takes up to 19 min. mpbart (Kindo et al.'s multinomial probit with its own priors) returns classes rather than probabilities and is not run.
+# takes 5-19 min (time grows with the number of classes, so it is never fit with more than 10). mpbart (Kindo et al.'s multinomial probit with its own priors) returns classes rather than probabilities and is not run.
 # Metrics, by method suffix (seq, mnpi, mnp, logit, seq_matched, mbart, mbart2, ranger): brier_ (multiclass Brier score: the mean over rows of
 # the summed squared differences between the probabilities and the class indicators), log_loss_, accuracy_, secs_; in the
 # simulations also mae_p_ (mean absolute error of the probabilities against the true ones), cov_ci_p_ and width_ci_p_ (95%
@@ -164,7 +164,7 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
       metrics <- c(metrics, mem_seq_matched = mm$mem, mem_mbart = mb$mem)
     }
   }
-  if (run_mbart && MULTICLASS_MBART2) {
+  if (run_mbart && MULTICLASS_MBART2 && K <= 10) {
     r <- tryCatch(timed(multiclass_bart_package(BART::mbart2, X, y, X_test, seed)),
       error = function(e) { message("mbart2 failed: ", conditionMessage(e)); NULL })
     if (is.null(r)) metrics$error_mbart2 <- 1
