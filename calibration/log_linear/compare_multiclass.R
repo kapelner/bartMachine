@@ -11,6 +11,7 @@ metrics <- strsplit(option("metrics", "log_loss,brier,error,mae_p,cov_ci_p,secs"
 d <- do.call(rbind, lapply(grep("^--", args, value = TRUE, invert = TRUE), read.csv))
 METHODS <- c(mnpi = "probit_independent", seq = "sequential", mnp = "probit", logit = "logit", seq_matched = "sequential (as mbart)", mbart = "BART::mbart",
   mbart2 = "BART::mbart2", ranger = "ranger")
+d <- unique(d)  # a file given twice must not count twice
 accuracy <- startsWith(d$metric, "accuracy_")
 errors <- d[accuracy, ]; errors$value <- 1 - errors$value; errors$metric <- sub("^accuracy_", "error_rate_", errors$metric)
 d <- rbind(d, errors)
