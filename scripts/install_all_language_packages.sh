@@ -10,7 +10,7 @@
 #              Without it, a package is compiled only if its built file is missing. R, Ruby's gem and the Node addon are compiled by
 #              their install (R's every time), so their compile time is part of the install time either way.
 #
-# R: installs bartMachine into your default R library, as the post-merge hook does (scripts/rebuild_after_pull.sh): from a copy of
+# R: installs bartMachine into your default R library: from a copy of
 # bartMachine/ (scripts/copy_package.sh; R CMD INSTALL in the working tree would write build products into bartMachine/src), and not
 # while a run holds the default library's lock. Only a person runs this step (AGENTS.md: agents use private libraries).
 #

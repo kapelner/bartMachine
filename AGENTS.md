@@ -12,8 +12,7 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
   Java release) goes in its own worktree, from its tag or commit, never by switching this checkout.
 - **Never stage, commit or revert files you did not change.** Stage by name, never `git add -A`. Commit or push only when asked.
 - **Turn the hooks on once per clone**: `git config core.hooksPath scripts`. `pre-push` runs the static checks and the tests
-  against a private install; `post-merge` reinstalls the package after pulls that change the compiled code (and skips it while
-  a run uses the default library).
+  against a private install; `post-merge` and `post-rewrite` refresh the graft index after pulls. No hook reinstalls the package.
 
 ## Layout
 
@@ -65,8 +64,7 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
   you). There are 2 slots, each with cores / 2 threads. `pgrep` in a sandbox sees only your own processes, so you cannot judge
   the load yourself. The machine (WSL, 12 cores, 41 GB) has crashed with 7 heavy processes at once.
 - **Never install into the default library or anyone else's.** Use a private library (`scripts/dev/run install LIB`), and pass
-  it with `R_LIBS`. Libraries under `~/R/bartMachine_*` belong to other sessions. The default library is updated only by a person
-  or the hooks.
+  it with `R_LIBS`. Libraries under `~/R/bartMachine_*` belong to other sessions. The default library is updated only by a person.
 - **Never install from the working tree.** `R CMD INSTALL bartMachine` compiles into `bartMachine/src/` (objects, unity
   wrappers, `Makevars`, the build-flags header), where it collides with other agents' builds. The toolbox copies first with
   `scripts/copy_package.sh`. That copy leaves out the vignettes and drops `VignetteBuilder`, so an install or check of it says

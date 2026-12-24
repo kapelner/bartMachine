@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Git hook (see pre-push): refresh the graft index in the background, and reinstall the package if a pull changed its compiled code
+# Git hook (see pre-push): refresh the graft index in the background
 top="$(git rev-parse --show-toplevel)"
-"$top/scripts/refresh_graft_index.sh"
-exec "$top/scripts/rebuild_after_pull.sh" ORIG_HEAD HEAD
+exec "$top/scripts/refresh_graft_index.sh"

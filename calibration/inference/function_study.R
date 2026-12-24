@@ -37,7 +37,8 @@ arg <- function(name, default = NULL) {
 }
 # as a script: the settings of the main study, which competitors.R's adapters and mem_probe() read, and competitors.R itself
 # (mem_probe.R, which sources this file for its fit_predict_fs_* adapters, has already set and sourced both)
-if (sys.nframe() == 0L) {
+# report needs neither, and runs where bartMachine is not installed (competitors.R asks the package for its defaults)
+if (sys.nframe() == 0L && !identical(args[1], "report")) {
   script_file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
   CALIBRATION_DIR <- normalizePath(file.path(dirname(script_file), ".."))
   NUM_TREES <- 200; BURN_IN <- 250; ITER <- 1000; THIN <- 1L; NUM_CHAINS <- 4L; DISPERSED_STARTS <- FALSE; CV_ALPHAS <- NULL
