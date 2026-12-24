@@ -222,7 +222,7 @@ struct Exp {
   }
 };
 
-// The operations of portable_log for positive normal numbers
+// The operations of portable_log for positive normal numbers (from fdlibm: see its notice at portable_log in bart_elementary.h)
 struct Log {
   template <class N>
   inline __attribute__((always_inline)) bool operator()(const N& v, double* out) const {
