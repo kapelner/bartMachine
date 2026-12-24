@@ -43,8 +43,8 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
 8. **Tuning**: `bartMachineCV()` cross-validates the prior (`k`, `nu`/`q`) and the number of trees, and returns the refit best
    model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most.
 9. **Saving**: `saveRDS()` and `readRDS()` keep a model fully usable in R. `bart_machine_save()` and `bart_machine_load()` (2.3.0)
-   write the engine's model file, which predicts without the training data and which every other language reads (a binary
-   model's file needs its class labels on loading). `bart_machine_export()` / `bart_machine_import()` move a model from 1.x to 2.x.
+   write the engine's model file, which predicts without the training data and which every other language reads (a classification
+   keeps its class labels). `bart_machine_export()` / `bart_machine_import()` move a model from 1.x to 2.x.
 10. **Messages**: `options(bartMachine.verbose = FALSE)` (2.3.0) silences building and predicting for the session; or pass
     `verbose = FALSE`. Error messages say which argument to change and how: read them before retrying.
 11. **Results as data** (2.3.0): `summary(fit, verbose = FALSE)` returns the printed numbers as a list; `generics::glance(fit)` gives

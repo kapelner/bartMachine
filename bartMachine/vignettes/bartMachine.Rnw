@@ -2933,9 +2933,8 @@ R> identical(predict(loaded, X[1:4, ]), predict(bart_machine, X[1:4, ]))
 \end{CodeOutput}
 \end{CodeChunk}
 %
-The file holds what prediction needs, but no training data and, for a
-classification model with two classes, no class labels (\code{bart\_machine\_load}
-takes them as \code{y\_levels}; a model of three or more classes keeps them); its layout is in
+The file holds what prediction needs and the labels of the classes of a
+classification model, but no training data; its layout is in
 \code{system.file("model\_file\_format.md", package = "bartMachine")}. It also
 holds the models of Section~\ref{sec:wrappers}.
 
@@ -4561,9 +4560,7 @@ predictions agree bit for bit when the data agree bit for bit:
 otherwise give a different prediction in every language, \proglang{R}
 included.)
 
-Two limits remain. The file of a classification model with two classes does
-not hold the labels of the classes; they are given when the model is loaded
-(\code{y\_levels} in \proglang{R}). And the additions to the sampler of
+One limit remains. The additions to the sampler of
 Sections~\ref{subsec:linear_part}--\ref{subsec:bcf} (a linear part and random
 intercepts, censored and ordinal responses, heteroskedastic BART and
 Bayesian causal forests) are saved to the file by \proglang{R}, but the

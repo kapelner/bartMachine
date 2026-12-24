@@ -154,13 +154,7 @@ def test_classes(data):
     assert other.classes == ("yes", "no") and other.predict(X)[y > y.mean()].mean() < 0.3
     assert bartmachine.bart_machine(X, y > y.mean(), **SMALL).classes == (False, True)
     numbers = bartmachine.bart_machine(X, np.where(y > y.mean(), 7, 3), classification=True, **SMALL)
-    assert numbers.classes == (3, 7) and numbers.to_bytes() == model.to_bytes()
-    # the file does not have the labels
-    loaded = bartmachine.from_bytes(model.to_bytes())
-    assert loaded.classes is None and np.array_equal(loaded.predict(X), p)
-    with pytest.raises(ValueError, match="without the labels"):
-        loaded.predict_class(X)
-    assert (bartmachine.from_bytes(model.to_bytes(), classes=["no", "yes"]).predict_class(X) == model.predict_class(X)).all()
+    assert numbers.classes == (3, 7) and numbers.to_bytes(version=2) == model.to_bytes(version=2)
     with pytest.raises(ValueError, match="two classes"):
         bartmachine.bart_machine(X, ["a"] * 80, **SMALL)
     assert isinstance(bartmachine.bart_machine(X, ["a", "b", "c"] * 26 + ["a", "b"], **SMALL), bartmachine.MulticlassModel)  # three classes
@@ -274,6 +268,59 @@ def test_errors(data, model):
         bartmachine.bart_machine_load("there is no such file")
     with pytest.raises(ValueError, match="no classes"):
         bartmachine.from_bytes(model.to_bytes(), classes=("a", "b"))
+
+
+def test_the_file_has_the_labels(data):
+    X, y = data
+    labels = np.where(y > y.mean(), "yes", "no")
+    model = bartmachine.bart_machine(X, labels, **SMALL)
+    saved = model.to_bytes()
+    loaded = bartmachine.from_bytes(saved)
+    assert loaded.classes == ("no", "yes") and loaded.to_bytes() == saved
+    assert (loaded.predict_class(X) == model.predict_class(X)).all() and np.array_equal(loaded.predict(X), model.predict(X))
+    assert loaded.bart_predict_for_test_data(X, labels)["log_loss"] == model.bart_predict_for_test_data(X, labels)["log_loss"]
+    # the class whose probability is predicted is not the last in sorted order
+    other = bartmachine.from_bytes(bartmachine.bart_machine(X, labels, positive_class="no", **SMALL).to_bytes())
+    assert other.classes == ("yes", "no")
+    # labels that contradict the file
+    assert bartmachine.from_bytes(saved, classes=("no", "yes")).classes == ("no", "yes")
+    with pytest.raises(ValueError, match='the classes of the model are "yes", whose probability it predicts, and "no".*in the other order'):
+        bartmachine.from_bytes(saved, classes=("yes", "no"))
+    with pytest.raises(ValueError, match='the labels given are "b" and "a"'):
+        bartmachine.from_bytes(saved, classes=("a", "b"))
+    # labels are text in the file: given again they have their types, and pickle keeps them
+    for kinds, texts in (((3, 7), ("3", "7")), ((False, True), ("False", "True")), ((0.5, 2.0), ("0.5", "2")), (("", "\u662f \U0001f333"), ("", "\u662f \U0001f333"))):
+        typed = bartmachine.bart_machine(X, np.array(kinds, dtype=object)[(y > y.mean()).astype(int)].tolist(), classification=True, **SMALL)
+        assert typed.classes == kinds and bartmachine.from_bytes(typed.to_bytes()).classes == texts
+        assert bartmachine.from_bytes(typed.to_bytes(), classes=kinds).classes == kinds
+        assert pickle.loads(pickle.dumps(typed)).classes == kinds
+
+
+def test_files_without_labels(data):
+    X, y = data
+    model = bartmachine.bart_machine(X, np.where(y > y.mean(), "yes", "no"), **SMALL)
+    for version in (1, 2):
+        saved = model.to_bytes(version)
+        loaded = bartmachine.from_bytes(saved)
+        assert loaded.classes is None and np.array_equal(loaded.predict(X), model.predict(X)) and loaded.to_bytes(version) == saved
+        assert loaded.to_bytes() == model.to_bytes(2)  # still without labels
+        with pytest.raises(ValueError, match="no labels of its classes"):
+            loaded.predict_class(X)
+        named = bartmachine.from_bytes(saved, classes=["no", "yes"])
+        assert (named.predict_class(X) == model.predict_class(X)).all() and named.to_bytes() == model.to_bytes()
+    with pytest.raises(ValueError, match="version"):
+        loaded.to_bytes(3)
+
+
+@pytest.mark.parametrize("labels", [[], [b"a"], [b"a", b"b", b"c"], [b"a", b"a"], [b"a", b"\xff"], [b"\xc3(", b"a"], [b"a\0b", b"a"], None])
+def test_damaged_labels_are_refused(data, labels):
+    X, y = data
+    model = bartmachine.bart_machine(X, np.where(y > y.mean(), "b", "a"), **SMALL)
+    head = model.to_bytes()[:-26]  # without the number of labels, and the two with their lengths
+    size = lambda n: n.to_bytes(8, "little")
+    tail = size(2) + size(1) + b"b" + size(10**6) + b"a" if labels is None else size(len(labels)) + b"".join(size(len(v)) + v for v in labels)
+    with pytest.raises(ValueError, match="label|cut short"):
+        bartmachine.from_bytes(head + tail)
 
 
 def test_progress_stops_a_fit(data):

@@ -595,7 +595,7 @@ bart_status bart_replicates(const bart_table* data, const double* y, const bart_
 }
 
 bart_status bart_serialize(const bart_model* model, unsigned char* buffer, size_t* size) {
-  return bart_serialize_version(model, 2, buffer, size);
+  return bart_serialize_version(model, 0, buffer, size);
 }
 
 bart_status bart_serialize_version(const bart_model* model, int32_t version, unsigned char* buffer, size_t* size) {
@@ -617,7 +617,18 @@ bart_status bart_deserialize(const unsigned char* buffer, size_t size, bart_mode
   });
 }
 
-bart_status bart_save(const bart_model* model, const char* path) { return bart_save_version(model, path, 2); }
+int32_t bart_num_labels(const bart_model* model) { return model == nullptr ? 0 : static_cast<int32_t>(model->model.labels().size()); }
+
+const char* bart_label(const bart_model* model, int32_t i) { return model == nullptr ? nullptr : name_at(model->model.labels(), i); }
+
+bart_status bart_set_labels(bart_model* model, const char* const* labels) {
+  return guarded([&] {
+    require(model != nullptr, "there is no model");
+    model->model.set_labels(labels_of(labels, 2));
+  });
+}
+
+bart_status bart_save(const bart_model* model, const char* path) { return bart_save_version(model, path, 0); }
 
 bart_status bart_save_version(const bart_model* model, const char* path, int32_t version) {
   return guarded([&] {

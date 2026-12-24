@@ -23423,9 +23423,8 @@ in this form, which is why the <code>.rds</code> file above is as small:</p>
 <span id="cb123-4"><a href="#cb123-4" aria-hidden="true" tabindex="-1"></a><span class="fu">identical</span>(<span class="fu">predict</span>(loaded, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, ]), <span class="fu">predict</span>(bart_machine, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, ]))</span></code></pre></div>
 <pre><code>[1] 1.29143
 [1] TRUE</code></pre>
-<p>The file holds what prediction needs, but no training data and, for a
-classification model with two classes, no class labels (<code>bart_machine_load</code>
-takes them as <code>y_levels</code>; a model of three or more classes keeps them); its layout is in
+<p>The file holds what prediction needs and the labels of the classes of a
+classification model, but no training data; its layout is in
 <code>system.file("model_file_format.md", package = "bartMachine")</code>. It also
 holds the models of Section <a href="#sec-wrappers">11</a>.</p>
 </section>
@@ -27285,9 +27284,7 @@ predictions agree bit for bit when the data agree bit for bit:
 <span class="sans-serif">R</span>, too, from the file; a value rounded across a split point would
 otherwise give a different prediction in every language, <span class="sans-serif">R</span>
 included.)</p>
-<p>Two limits remain. The file of a classification model with two classes does
-not hold the labels of the classes; they are given when the model is loaded
-(<code>y_levels</code> in <span class="sans-serif">R</span>). And the additions to the sampler of
+<p>One limit remains. The additions to the sampler of
 Sections <a href="#subsec-linear_part">8.1</a>–<a href="#subsec-bcf">11.2</a> (a linear part and random
 intercepts, censored and ordinal responses, heteroskedastic BART and
 Bayesian causal forests) are saved to the file by <span class="sans-serif">R</span>, but the

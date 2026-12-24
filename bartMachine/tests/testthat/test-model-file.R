@@ -44,7 +44,9 @@ test_that("a saved model loads and predicts bit for bit, and its file is small",
   expect_lt(length(serialize(m$fit$forest, NULL)), 0.5 * length(serialize(as_in_2.2.0, NULL)))
 })
 
-test_that("a classification model loads with the labels given", {
+bytes_of <- function(file) readBin(file, "raw", file.size(file))
+
+test_that("a classification model loads with its labels", {
   set.seed(2)
   X <- data.frame(x1 = runif(100), x2 = runif(100))
   X$x1[c(4, 7)] <- NA
@@ -53,9 +55,86 @@ test_that("a classification model loads with the labels given", {
   file <- tempfile(fileext = ".bart")
   on.exit(unlink(file))
   bart_machine_save(m, file)
-  loaded <- bart_machine_load(file, y_levels = c("high", "low"))
+  loaded <- bart_machine_load(file)
+  expect_identical(loaded$y_levels, c("high", "low"))
   expect_identical(predict(loaded, X, type = "prob"), predict(m, X, type = "prob"))
   expect_identical(predict(loaded, X, type = "class"), predict(m, X, type = "class"))
+  expect_identical(bart_predict_for_test_data(loaded, X, y)$confusion_matrix, bart_predict_for_test_data(m, X, y)$confusion_matrix)
+  again <- tempfile(fileext = ".bart")
+  on.exit(unlink(again), add = TRUE)
+  bart_machine_save(loaded, again)
+  expect_identical(bytes_of(again), bytes_of(file))
+  # the labels of the file may be given; others, or these in the other order, are an error
+  expect_identical(bart_machine_load(file, y_levels = c("high", "low"))$y_levels, c("high", "low"))
+  expect_error(bart_machine_load(file, y_levels = c("low", "high")), "in another order. The model predicts the probability of \"high\"", fixed = TRUE)
+  expect_error(bart_machine_load(file, y_levels = c("1", "0")), "The classes of the model in the file are \"high\", \"low\"", fixed = TRUE)
+  expect_error(bart_machine_load(file, y_levels = c("a", "a")))
+})
+
+test_that("labels are text in the file: factors of logicals and numbers, other alphabets and encodings", {
+  set.seed(4)
+  X <- data.frame(x1 = runif(40), x2 = runif(40))
+  file <- tempfile(fileext = ".bart")
+  on.exit(unlink(file))
+  latin1 <- "S\xed"
+  Encoding(latin1) <- "latin1"
+  for (labels in list(c("TRUE", "FALSE"), c("2", "1.5"), c("", " "), c("\u662f", "\u5426"), c(latin1, "No"), c(strrep("x", 1e5), "x"))) {
+    y <- factor(ifelse(X$x1 > 0.5, labels[1], labels[2]), levels = labels)
+    m <- bartMachine(X, y, num_trees = 5, num_burn_in = 10, num_samples = 20, seed = 2L, verbose = FALSE)
+    bart_machine_save(m, file)
+    loaded <- bart_machine_load(file, y_levels = labels)
+    expect_identical(loaded$y_levels, enc2utf8(labels))
+    expect_identical(as.character(predict(loaded, X, type = "class")), as.character(predict(m, X, type = "class")))
+  }
+  logical_y <- factor(X$x1 > 0.5, levels = c(TRUE, FALSE))
+  bart_machine_save(bartMachine(X, logical_y, num_trees = 5, num_burn_in = 10, num_samples = 20, seed = 2L, verbose = FALSE), file)
+  expect_identical(levels(predict(bart_machine_load(file), X, type = "class")), c("TRUE", "FALSE"))
+})
+
+test_that("files without labels take them from the user, and names nobody gave are not written", {
+  reference <- test_path("fixtures", "engine_v2", "classification", "model_v2.bart")
+  X <- reference_data("classification")[, c("x1", "x2", "group")]
+  file <- tempfile(fileext = ".bart")
+  on.exit(unlink(file))
+  unnamed <- bart_machine_load(reference)
+  expect_identical(unnamed$y_levels, c("1", "0"))
+  bart_machine_save(unnamed, file)
+  expect_identical(bytes_of(file), bytes_of(reference))
+  named <- bart_machine_load(reference, y_levels = c("well", "ill"))
+  expect_identical(levels(predict(named, X, type = "class")), c("well", "ill"))
+  expect_identical(predict(named, X, type = "prob"), predict(unnamed, X, type = "prob"))
+  bart_machine_save(named, file)
+  expect_identical(bart_machine_load(file)$y_levels, c("well", "ill"))
+  expect_error(bart_machine_load(reference, y_levels = c("a", "b", "c")), "two labels")
+  # version 1, of 2.2, too
+  old <- bart_machine_load(test_path("fixtures", "engine_v1", "classification", "model.bart"), y_levels = c("well", "ill"))
+  expect_identical(predict(old, X, type = "class"), predict(named, X, type = "class"))
+  # a regression has none
+  expect_null(bart_machine_load(test_path("fixtures", "engine_v2", "regression", "model.bart"))$y_levels)
+})
+
+test_that("damaged labels are refused", {
+  bytes <- bytes_of(test_path("fixtures", "engine_v2", "classification", "model.bart"))
+  head <- bytes[seq_len(length(bytes) - 26)] # without the number of labels and the labels "1" and "0"
+  integer_bytes <- function(v) as.raw(c(v %% 256, (v %/% 256) %% 256, rep(0, 6)))
+  file <- tempfile(fileext = ".bart")
+  on.exit(unlink(file))
+  load_with <- function(...) {
+    labels <- list(...)
+    writeBin(c(head, integer_bytes(length(labels)), unlist(lapply(labels, function(l) c(integer_bytes(length(l)), l)))), file)
+    bart_machine_load(file)
+  }
+  a <- charToRaw("a")
+  expect_identical(load_with(a, charToRaw("b"))$y_levels, c("a", "b"))
+  expect_error(load_with(), "two labels")
+  expect_error(load_with(a), "two labels")
+  expect_error(load_with(a, charToRaw("b"), charToRaw("c")), "two labels")
+  expect_error(load_with(a, a), "same label")
+  expect_error(load_with(a, as.raw(0xff)), "UTF-8")
+  expect_error(load_with(as.raw(c(0xc3, 0x28)), a), "UTF-8")
+  expect_error(load_with(a, as.raw(c(0x61, 0x00, 0x62))), "null character")
+  writeBin(c(head, integer_bytes(2), integer_bytes(1), a, integer_bytes(60000), a), file) # a text longer than the file
+  expect_error(bart_machine_load(file), "cut short")
 })
 
 test_that("a model saved by R has the bytes of the same model saved by the other languages", {
@@ -71,7 +150,7 @@ test_that("a model saved by R has the bytes of the same model saved by the other
     from_r <- tempfile(fileext = ".bart")
     from_v1 <- tempfile(fileext = ".bart")
     bart_machine_save(m, from_r)
-    # the file that bart_save() wrote in format version 1, written again in the current format
+    # the file that bart_save() wrote in format version 1, written again in the current format (with the labels, which version 1 has not)
     bart_machine_save(bart_machine_load(test_path("fixtures", "engine_v1", kind, "model.bart"), y_levels = c("1", "0")), from_v1)
     expect_identical(readBin(from_r, "raw", file.size(from_r)), readBin(from_v1, "raw", file.size(from_v1)), info = kind)
     unlink(c(from_r, from_v1))
@@ -132,8 +211,10 @@ reference_fit <- function(kind) {
     verbose = FALSE) #options.txt lists sparse and sample_k (-1: the engine's default, binary classification only); absent, they were off (2.2.0)
 }
 
-test_that("version 1 on request reproduces the bindings' reference files, and the default version 2 bytes are pinned", {
-  for (kind in c("regression", "classification")) {
+test_that("version 1 on request reproduces the bindings' reference files, and the bytes of the default are pinned", {
+  # with labels version 3 is the default of a classification: model.bart; model_v2.bart is without them
+  versions <- c(regression = 2L, classification = 3L)
+  for (kind in names(versions)) {
     m <- reference_fit(kind)
     v1 <- readBin(test_path("fixtures", "engine_v1", kind, "model.bart"), "raw", 10^6)
     # the engine's writer in version 1: the bytes of the reference file (bindings/reference/SHA256SUMS), from the R fit and from the file
@@ -141,11 +222,13 @@ test_that("version 1 on request reproduces the bindings' reference files, and th
     file <- tempfile(fileext = ".bart")
     writeBin(v1, file)
     expect_identical(bart_model_save_cpp(stored_model(bart_machine_load(file)), 1L), v1, info = kind)
-    # version 2, the default: the bytes pinned in fixtures/engine_v2 (written once from the reference models)
+    # the default: the bytes pinned in fixtures/engine_v2 (copies of the reference models)
     bart_machine_save(m, file)
     v2 <- readBin(file, "raw", 10^6)
     expect_identical(v2, readBin(test_path("fixtures", "engine_v2", kind, "model.bart"), "raw", 10^6), info = kind)
-    expect_identical(as.integer(v2[9]), 2L)
+    expect_identical(as.integer(v2[9]), versions[[kind]])
+    without_labels <- if (kind == "regression") "model.bart" else "model_v2.bart"
+    expect_identical(bart_model_save_cpp(stored_model(m), 2L), readBin(test_path("fixtures", "engine_v2", kind, without_labels), "raw", 10^6), info = kind)
     expect_lt(length(v2), length(v1) * 0.6)
     unlink(file)
   }

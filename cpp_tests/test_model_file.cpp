@@ -136,7 +136,122 @@ TEST_CASE("versions 1 and 2: a regression and a classification model read back t
   }
 }
 
-TEST_CASE("the reference models of the bindings: version 1 reads back to its own bytes, version 2 is model.bart, with the same predictions") {
+namespace {
+
+// the smallest classification: one tree of one leaf
+bart::StoredModel small_classification() {
+  bart::StoredForest f;
+  f.classification = true;
+  f.features = {"x1", "x2"};
+  f.forest.tree_start = {0, 1};
+  f.forest.split_attribute = {-1};
+  f.forest.left_child = {-1};
+  f.forest.missing_right = {0};
+  f.forest.value = {0.25};
+  bart::StoredModel m;
+  m.kind = bart::ModelKind::classification;
+  m.columns = COLUMNS;
+  m.forests.emplace_back("model", f);
+  return m;
+}
+
+std::vector<std::uint8_t> with_length(std::vector<std::uint8_t> bytes, std::int64_t length) {
+  for (int b = 0; b < 8; b++) {
+    bytes.push_back(static_cast<std::uint8_t>((static_cast<std::uint64_t>(length) >> (8 * b)) & 255));
+  }
+  return bytes;
+}
+
+// the file of small_classification() with any labels, which serialize_model() would refuse
+std::vector<std::uint8_t> file_with_labels(const std::vector<std::string>& labels) {
+  bart::StoredModel m = small_classification();
+  m.texts["y_levels"] = {"b", "a"};
+  std::vector<std::uint8_t> bytes = bart::serialize_model(m);
+  bytes.resize(bytes.size() - 2 * (8 + 1) - 8);  // the texts are the last of the file
+  bytes = with_length(bytes, static_cast<std::int64_t>(labels.size()));
+  for (const std::string& label : labels) {
+    bytes = with_length(bytes, static_cast<std::int64_t>(label.size()));
+    bytes.insert(bytes.end(), label.begin(), label.end());
+  }
+  return bytes;
+}
+
+}  // namespace
+
+TEST_CASE("a classification with the labels of its classes is version 3, without them version 2 with the same bytes as ever") {
+  const bart::StoredModel plain = small_classification();
+  const std::vector<std::uint8_t> without = bart::serialize_model(plain);
+  CHECK(bart::model_file_version(without.data(), without.size()) == 2);
+  CHECK(bart::model_file_kind_code(without.data(), without.size()) == 0);
+  CHECK(bart::serialize_model(plain, 2) == without);
+  CHECK_THROWS_WITH(bart::serialize_model(plain, 3), Catch::Matchers::ContainsSubstring("version 1 or 2"));
+  CHECK_THROWS(bart::serialize_model(plain, 4));
+
+  for (const std::vector<std::string>& labels : std::vector<std::vector<std::string>>{
+           {"yes", "no"}, {"no", "yes"}, {"", " "}, {"S\xC3\xAD", "\xE5\x90\xA6 \xF0\x9F\x8C\xB3"}, {std::string(300000, 'x'), "x"}}) {
+    bart::StoredModel m = plain;
+    m.texts["y_levels"] = labels;
+    const bart::StoredModel back = reread(m);
+    CHECK(back.kind == bart::ModelKind::classification);
+    CHECK(back.texts.at("y_levels") == labels);
+    const std::vector<std::uint8_t> bytes = bart::serialize_model(m);
+    CHECK(bart::model_file_version(bytes.data(), bytes.size()) == 3);
+    CHECK(bart::model_file_kind_code(bytes.data(), bytes.size()) == 2);
+    CHECK(file_with_labels(labels) == bytes);
+    CHECK(bart::serialize_model(m, 3) == bytes);
+    CHECK(bart::serialize_model(m, 2) == without);  // on request, without the labels
+    CHECK(bart::serialize_model(m, 1) == bart::serialize_model(plain, 1));
+    const bart::SavedModel saved = bart::read_model_file(bytes.data(), bytes.size());
+    CHECK(saved.labels == labels);
+    CHECK(bart::write_model_file(saved) == bytes);
+    for (std::size_t size = 0; size < bytes.size(); size += bytes.size() > 1000 ? 9973 : 1) {
+      CHECK_THROWS_AS(bart::deserialize_model(bytes.data(), size), std::invalid_argument);  // cut short anywhere
+    }
+  }
+  CHECK(bart::read_model_file(without.data(), without.size()).labels.empty());
+}
+
+TEST_CASE("damaged labels of a classification are refused, when read and when written") {
+  const std::string bad_utf8[] = {"\x80",         "\xC3",             "\xC3(",             "\xC0\xAF",         "\xE0\x80\xAF", "\xED\xA0\x80",
+                                  "\xE5\x90",     "\xF0\x80\x80\x80", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xFF",         std::string("a\0b", 3)};
+  std::vector<std::vector<std::string>> bad = {{}, {"a"}, {"a", "b", "c"}, {"a", "a"}, {"", ""}};
+  for (const std::string& text : bad_utf8) {
+    bad.push_back({text, "a"});
+    bad.push_back({"a", text});
+  }
+  for (const std::vector<std::string>& labels : bad) {
+    const std::vector<std::uint8_t> bytes = file_with_labels(labels);
+    CHECK_THROWS_WITH(bart::deserialize_model(bytes.data(), bytes.size()), Catch::Matchers::ContainsSubstring("label"));
+    CHECK_THROWS_AS(bart::read_model_file(bytes.data(), bytes.size()), std::invalid_argument);
+    bart::StoredModel m = small_classification();
+    m.texts["y_levels"] = labels;
+    CHECK_THROWS_AS(bart::serialize_model(m), std::invalid_argument);
+  }
+  // a text that claims to be longer than the file
+  std::vector<std::uint8_t> bytes = file_with_labels({"yes", "no"});
+  for (const std::int64_t length : {std::int64_t{3}, std::int64_t{1} << 40, std::int64_t{-1}}) {
+    std::vector<std::uint8_t> longer(bytes.begin(), bytes.end() - 10);
+    longer = with_length(longer, length);
+    longer.insert(longer.end(), {'n', 'o'});
+    CHECK_THROWS_WITH(bart::deserialize_model(longer.data(), longer.size()), Catch::Matchers::ContainsSubstring("damaged or cut short"));
+  }
+  // no labels, a regression in version 3, a second forest
+  bart::StoredModel m = small_classification();
+  m.texts["y_levels"] = {"yes", "no"};
+  m.forests.emplace_back("other", m.forests[0].second);
+  CHECK_THROWS(bart::serialize_model(m));
+  bytes[16] = 1;
+  CHECK_THROWS_WITH(bart::deserialize_model(bytes.data(), bytes.size()), Catch::Matchers::ContainsSubstring("does not know"));
+  bart::StoredModel regression = small_classification();
+  regression.kind = bart::ModelKind::regression;
+  regression.forests[0].second.classification = false;
+  regression.forests[0].second.kept_sigsqs = {1};
+  CHECK_NOTHROW(bart::serialize_model(regression));
+  regression.texts["y_levels"] = {"yes", "no"};
+  CHECK_THROWS(bart::serialize_model(regression));
+}
+
+TEST_CASE("the reference models of the bindings: version 1 reads back to its own bytes, the other versions are those of the bindings, with the same predictions") {
   for (const char* kind : {"regression", "classification"}) {
     const std::vector<std::uint8_t> bytes = read_file(reference_dir() + "/" + kind + "/model_v1.bart");
     if (bytes.empty()) {
@@ -148,7 +263,14 @@ TEST_CASE("the reference models of the bindings: version 1 reads back to its own
     CHECK(m.kind == (std::string(kind) == "classification" ? bart::ModelKind::classification : bart::ModelKind::regression));
     const std::vector<std::uint8_t> v2 = bart::serialize_model(m);
     CHECK(bart::model_file_version(v2.data(), v2.size()) == 2);
-    CHECK(v2 == read_file(reference_dir() + "/" + kind + "/model.bart"));  // the version-2 file that the bindings' save writes
+    const bool classification = m.kind == bart::ModelKind::classification;
+    // the file that the bindings' save writes, of a classification without labels
+    CHECK(v2 == read_file(reference_dir() + "/" + kind + (classification ? "/model_v2.bart" : "/model.bart")));
+    if (classification) {  // and with them
+      bart::StoredModel labelled = m;
+      labelled.texts["y_levels"] = {"1", "0"};
+      CHECK(bart::serialize_model(labelled) == read_file(reference_dir() + "/" + kind + "/model.bart"));
+    }
     const bart::StoredModel back = bart::deserialize_model(v2.data(), v2.size());
     const bart::StoredForest& a = m.forest("model");
     const bart::StoredForest& b = back.forest("model");

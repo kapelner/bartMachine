@@ -344,8 +344,8 @@ md("""
 ## Saving models, and sharing them with other languages
 
 `bart_machine_save` writes a model in the engine's own format, which the packages for all languages read: a model built in Python predicts the same numbers in
-JavaScript, Ruby, MATLAB and the others. The file holds the trees and what is needed to predict, not the training data, and not
-the labels of the classes: give those to `bart_machine_load`. Pickle keeps them.
+JavaScript, Ruby, MATLAB and the others. The file holds the trees, what is needed to predict and the labels of the
+classes, as strings, but not the training data. Pickle keeps labels that are not strings as they are.
 """)
 
 code("""
@@ -356,7 +356,7 @@ model.bart_machine_save(path)
 loaded = bartmachine.bart_machine_load(path)
 print(os.path.getsize(path), "bytes;", "same predictions:", np.array_equal(loaded.predict(X[test]), y_hat))
 
-again = bartmachine.from_bytes(classifier.to_bytes(), classes=("high", "low"))
+again = bartmachine.from_bytes(classifier.to_bytes())
 print(again.classes, pickle.loads(pickle.dumps(classifier)).classes)
 """)
 

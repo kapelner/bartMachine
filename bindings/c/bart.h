@@ -2,7 +2,7 @@
  *
  * Every function that can fail returns a bart_status; bart_last_error() then says why. Matrices are column-major: element (i, j) of
  * a matrix with n rows is at i + n * j. Arrays given as "out" are the caller's and must be large enough. A NaN is a missing value.
- * A model may be used by several threads at once as long as none frees it. A process that was forked after the library was loaded uses one
+ * A model may be used by several threads at once as long as none frees it or sets its labels. A process that was forked after the library was loaded uses one
  * thread for each call, whatever num_threads says. */
 #ifndef BART_H
 #define BART_H
@@ -136,8 +136,9 @@ BART_API bart_status bart_replicates(const bart_table* data, const double* y, co
                                      int32_t num_threads, bart_progress progress, void* user, bart_model** out);
 
 /* A model in a model file (bartMachine/inst/model_file_format.md), which every later version of the engine reads, as does R's
- * bart_machine_load(). The training data are not kept. bart_save() writes version 2 (compact trees); bart_save_version() writes version 2
- * or 1 (the layout of 2.2, for readers of 2.2). bart_load() reads both. */
+ * bart_machine_load(). The training data are not kept. bart_save() writes the version that holds all of the model: 3 for a classification with
+ * labels (bart_set_labels()), else 2 (compact trees). bart_save_version() writes the version given (0: as bart_save()): 1 (the layout of 2.2, for
+ * readers of 2.2) and 2 leave the labels out, and 3 needs them. bart_load() reads all of them. */
 BART_API bart_status bart_save(const bart_model* model, const char* path); /* path: as for fopen() */
 BART_API bart_status bart_save_version(const bart_model* model, const char* path, int32_t version);
 BART_API bart_status bart_load(const char* path, bart_model** out);
@@ -145,6 +146,16 @@ BART_API bart_status bart_load(const char* path, bart_model** out);
 BART_API bart_status bart_serialize(const bart_model* model, unsigned char* buffer, size_t* size);
 BART_API bart_status bart_serialize_version(const bart_model* model, int32_t version, unsigned char* buffer, size_t* size);
 BART_API bart_status bart_deserialize(const unsigned char* buffer, size_t size, bart_model** out);
+
+/* The labels of the two classes of a classification: bart_num_labels() is 2, or 0 if they are not known (after bart_fit(), whose response is of 0 and 1,
+ * or from a file without them) and for a regression; bart_label() gives that of the class coded 1, whose probability is predicted, for i = 0 and the other
+ * for i = 1 (NULL if there is none), as bart_extended_label() does. The text is the model's, in UTF-8. */
+BART_API int32_t bart_num_labels(const bart_model* model);
+BART_API const char* bart_label(const bart_model* model, int32_t i);
+/* Gives a classification its labels, labels[0] that of the class coded 1 and labels[1] the other: two different texts in UTF-8. bart_save() then writes them
+ * into the file. Call it before other threads use the model. A model that has labels keeps them: the same ones again are fine, others, or the
+ * same two in the other order, are an error, so that a wrong order cannot swap the classes of a file unnoticed. */
+BART_API bart_status bart_set_labels(bart_model* model, const char* const* labels);
 
 BART_API int32_t bart_is_classification(const bart_model* model);
 BART_API int32_t bart_num_samples(const bart_model* model); /* posterior draws */
@@ -205,7 +216,7 @@ BART_API bart_status bart_interaction_counts(const bart_model* model, int32_t* o
 /* out: split R-hat, bulk and tail effective sample size of sigma^2 (for classification of the number of leaves) */
 BART_API bart_status bart_convergence(const bart_model* model, double out[3]);
 /* R's summary() (and print()): the text summary.bartMachine prints, line for line. label_1, label_0: NULL, or the names of a classification
- * model's levels coded 1 and 0 (R's y_levels; NULL: "1" and "0"). prob_rule: R's prob_rule_class, for the confusion matrix (0.5 in R). A model of
+ * model's levels coded 1 and 0 (R's y_levels; NULL: those of bart_label() or, without them, "1" and "0"). prob_rule: R's prob_rule_class, for the confusion matrix (0.5 in R). A model of
  * bart_fit() keeps what R prints about its training data and build; a loaded one, as in R, does not. buffer, size: as bart_figure_json(). */
 BART_API bart_status bart_summary(const bart_model* model, const char* label_1, const char* label_0, double prob_rule, char* buffer, size_t* size);
 /* The number of rows of the training data of a model of bart_fit(); 0 for a loaded model */

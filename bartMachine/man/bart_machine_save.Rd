@@ -38,9 +38,9 @@ keeps them), so that every language writes the same bytes.
 The file holds no training data and no record of the burn-in, so what needs them needs the model itself (see
 \code{\link{bart_machine_import}} for the list). A causal model keeps the draws of its ATE, ATT and ATC, but not the individual
 effects of the training units, which \code{predict} gives at any covariates; survival, competing-risks, recurrent-events and hurdle
-models predict for the rows given to \code{predict} (recurrent events: with their histories). The file of a regression or
-classification model holds no class labels: give them to \code{\link{bart_machine_load}}. The files of multiclass and ordinal models,
-and of classification models with additions to the sampler, hold their labels.
+models predict for the rows given to \code{predict} (recurrent events: with their histories). The file of a
+classification model of any kind (since 2.3.0) holds the labels of its classes, as text, the one whose probability is predicted
+first, so that a model loaded in any language predicts the same classes.
 
 Models built with \code{factor_orders}, and models of bartMachine 1.x that replaced missing values with column means, cannot be
 written, as the other languages could not use them. A causal model of \code{method = "bcf"} is saved as its Bayesian causal forest,

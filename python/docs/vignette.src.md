@@ -1069,8 +1069,8 @@ This section saves a model and reads it back, also in another language, and gets
 
 A model is written to a file (`bart_machine_save`), or turned into bytes (`to_bytes`), in the engine's own format, which the packages for every
 language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Go or Julia. For the same data, options and
-seed every language writes the same bytes. The training data are not in the file, nor the names of the two classes of a classification model (give
-them to `bm.bart_machine_load` with `classes`). Pickling works as well, and keeps the labels of the classes.
+seed every language writes the same bytes. The file has the names of the two classes of a classification model, as
+texts, but not the training data. Pickling works as well.
 
 ```python
 bart_machine = bm.bart_machine(X, y, seed=1, num_chains=4)   # R's bartMachine(X, y, seed = 1), on the Friedman data above
@@ -1573,8 +1573,7 @@ if "BARTMACHINE_VIGNETTE_NUMBERS" in os.environ:
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
-project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple. The labels of a model of two classes will also be
-stored in the model file.
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple.
 
 
 

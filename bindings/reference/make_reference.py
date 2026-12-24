@@ -90,6 +90,10 @@ def make(name, names, columns, y, settings):
     check(lib.bart_split_counts(model, counts))
     write(to / "split_counts.csv", [lib.bart_feature_name(model, j).decode() for j in range(features)],
           [counts[j * draws:(j + 1) * draws] for j in range(features)])
+    if settings.get("classification"):
+        # without labels, as a fit of 0/1 codes through the C interface is saved (version 2), then with those of R's factor(y, levels = c(1, 0))
+        check(lib.bart_save(model, str(to / "model_v2.bart").encode()))
+        check(lib.bart_set_labels(model, (c.c_char_p * 2)(b"1", b"0")))
     check(lib.bart_save(model, str(to / "model.bart").encode()))
     check(lib.bart_save_version(model, str(to / "model_v1.bart").encode(), 1))
     lib.bart_free(model)
