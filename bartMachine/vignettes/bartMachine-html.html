@@ -24442,7 +24442,7 @@ The default is nevertheless <code>"probit_independent"</code>, which treats all
 classes alike; <code>"sequential"</code> suits classes with a natural order (such as
 ordered categories) and large problems where time matters, and
 <code>"probit"</code> a few classes whose alternatives may be correlated. On most of the real data sets the random forests of <strong>ranger</strong> were better than the default.
-In an earlier, reduced comparison (<code>calibration/multiclass/</code>) <strong>BART</strong>’s <code>mbart2</code> (a multinomial logit) was
+In an earlier, reduced comparison (<code>calibration/multiclass/</code>) <strong>BART</strong>’s <code>mbart2</code> (a logit model of each class against the rest) was
 better on two of six data sets, but far slower. The full study runs monthly on CI
 (Section <a href="#subsubsec-results_classification">12.3.2</a>).</p>
 <p>The functions that tune, test and explain a model work for multiclass models
@@ -28464,7 +28464,11 @@ risks, recurrent events and responses with many zeros
 and ordinal responses, heteroskedastic BART <span class="citation" data-cites="Pratola2020">(<a href="#ref-Pratola2020" role="doc-biblioref">Pratola et al. 2020</a>)</span> and Bayesian
 causal forests <span class="citation" data-cites="Hahn2020">(<a href="#ref-Hahn2020" role="doc-biblioref">Hahn, Murray, and Carvalho 2020</a>)</span> (Sections <a href="#subsec-linear_part">8.1</a>
 to <a href="#subsec-bcf">11.2</a>); classification with more than two
-classes <span class="citation" data-cites="Kindo2013">(<a href="#ref-Kindo2013" role="doc-biblioref">Kindo, Wang, and Peña 2016</a>)</span> (Section <a href="#subsec-multiclass">10.1</a>); and the packages
+classes <span class="citation" data-cites="Kindo2013">(<a href="#ref-Kindo2013" role="doc-biblioref">Kindo, Wang, and Peña 2016</a>)</span> (Section <a href="#subsec-multiclass">10.1</a>); quantile BART
+(<code>quantile</code>); errors from a Dirichlet-process mixture
+(<code>nonparametric_errors = TRUE</code>); log-linear trees <span class="citation" data-cites="Murray2021">(<a href="#ref-Murray2021" role="doc-biblioref">Murray 2021</a>)</span> for
+counts (<code>bart_machine_count()</code>) and for many classes
+(<code>multiclass_method = "logit"</code>); and the packages
 of the other languages (Section <a href="#sec-languages">13.1</a>).</p>
 <p><strong>Better defaults (2.3.0).</strong> Two options of version 2.2.0 did as well as the old defaults
 or better on nearly all of 35 simulated and real data sets: the sparse Dirichlet prior
@@ -28475,14 +28479,10 @@ and <a href="#tab-packages_classification">12</a>), with prediction intervals a
 split value a little <span class="citation" data-cites="Pratola2016">(<a href="#ref-Pratola2016" role="doc-biblioref">Pratola 2016</a>)</span> or draw it in proportion to its likelihood. They mixed better per iteration but not per second.
 We have no plans for particle Gibbs samplers <span class="citation" data-cites="Lakshminarayanan2015">(<a href="#ref-Lakshminarayanan2015" role="doc-biblioref">Lakshminarayanan, Roy, and Teh 2015</a>)</span>: after a start with trees grown from the root
 <span class="citation" data-cites="He2019 He2023">(<a href="#ref-He2019" role="doc-biblioref">He, Yalov, and Hahn 2019</a>; <a href="#ref-He2023" role="doc-biblioref">He and Hahn 2023</a>)</span>, runs 80 times as long lowered the RMSE by no more than 5%.</p>
-<p><strong>Other errors and other kinds of trees (2.4.0).</strong> Quantile BART and
-errors from a Dirichlet-process mixture, both small additions now that the
-sampler takes a weight and an offset per record. Then changes to the trees
-themselves: log-linear trees for counts and for many classes
-<span class="citation" data-cites="Murray2021">(<a href="#ref-Murray2021" role="doc-biblioref">Murray 2021</a>)</span>, if the two methods for many classes of
-Section <a href="#subsec-multiclass">10.1</a> prove insufficient, and, as a research
-project, soft splits <span class="citation" data-cites="Linero2018soft">(<a href="#ref-Linero2018soft" role="doc-biblioref">Linero and Yang 2018</a>)</span>, which suit smooth functions
-better.</p>
+<p><strong>Other kinds of trees (2.4.0).</strong> Soft splits <span class="citation" data-cites="Linero2018soft">(<a href="#ref-Linero2018soft" role="doc-biblioref">Linero and Yang 2018</a>)</span>,
+which suit smooth functions better, are a research project. Quantile BART,
+errors from a Dirichlet-process mixture and log-linear trees, which only
+<span class="sans-serif">R</span> has so far, are to reach the packages of the other languages.</p>
 <p><strong>GPUs of all major vendors (2.3.0 and later).</strong> Prediction passes every
 record down every tree of every posterior draw, which suits a graphics
 processing unit (GPU). Since version 2.3.0 posterior means, posterior draws and

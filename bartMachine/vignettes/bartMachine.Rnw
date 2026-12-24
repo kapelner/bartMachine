@@ -3355,7 +3355,7 @@ The default is nevertheless \code{"probit\_independent"}, which treats all
 classes alike; \code{"sequential"} suits classes with a natural order (such as
 ordered categories) and large problems where time matters, and
 \code{"probit"} a few classes whose alternatives may be correlated. On most of the real data sets the random forests of \pkg{ranger} were better than the default.
-In an earlier, reduced comparison (\code{calibration/multiclass/}) \pkg{BART}'s \code{mbart2} (a multinomial logit) was
+In an earlier, reduced comparison (\code{calibration/multiclass/}) \pkg{BART}'s \code{mbart2} (a logit model of each class against the rest) was
 better on two of six data sets, but far slower. The full study runs monthly on CI
 (Section~\ref{subsubsec:results_classification}).
 
@@ -4871,7 +4871,11 @@ risks, recurrent events and responses with many zeros
 and ordinal responses, heteroskedastic BART \citep{Pratola2020} and Bayesian
 causal forests \citep{Hahn2020} (Sections~\ref{subsec:linear_part}
 to~\ref{subsec:bcf}); classification with more than two
-classes \citep{Kindo2013} (Section~\ref{subsec:multiclass}); and the packages
+classes \citep{Kindo2013} (Section~\ref{subsec:multiclass}); quantile BART
+(\code{quantile}); errors from a Dirichlet-process mixture
+(\code{nonparametric\_errors = TRUE}); log-linear trees \citep{Murray2021} for
+counts (\code{bart\_machine\_count()}) and for many classes
+(\code{multiclass\_method = "logit"}); and the packages
 of the other languages (Section~\ref{sec:languages}).
 
 \textbf{Better defaults (2.3.0).} Two options of version 2.2.0 did as well as the old defaults
@@ -4884,14 +4888,10 @@ split value a little \citep{Pratola2016} or draw it in proportion to its likelih
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
 \citep{He2019, He2023}, runs 80 times as long lowered the RMSE by no more than 5\%.
 
-\textbf{Other errors and other kinds of trees (2.4.0).} Quantile BART and
-errors from a Dirichlet-process mixture, both small additions now that the
-sampler takes a weight and an offset per record. Then changes to the trees
-themselves: log-linear trees for counts and for many classes
-\citep{Murray2021}, if the two methods for many classes of
-Section~\ref{subsec:multiclass} prove insufficient, and, as a research
-project, soft splits \citep{Linero2018soft}, which suit smooth functions
-better.
+\textbf{Other kinds of trees (2.4.0).} Soft splits \citep{Linero2018soft},
+which suit smooth functions better, are a research project. Quantile BART,
+errors from a Dirichlet-process mixture and log-linear trees, which only
+\proglang{R} has so far, are to reach the packages of the other languages.
 
 \textbf{GPUs of all major vendors (2.3.0 and later).} Prediction passes every
 record down every tree of every posterior draw, which suits a graphics
