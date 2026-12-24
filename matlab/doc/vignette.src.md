@@ -1055,9 +1055,9 @@ This section saves a model and reads it back, also in another language, and gets
 
 A model is written to a file (`bartMachineSave(model, path)`), or turned into bytes (`toBytes`, read back by `bartmachine.fromBytes`), in the engine's
 own format, which the packages for every language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R,
-Python or Julia. For the same data, options and seed every language writes the same bytes. The training data are not in the file, nor the labels of
-the two classes of a classification model (give them to `bartmachine.bartMachineLoad`). In MATLAB a model can also be stored in a MAT-file with the
-built-in `save`, which keeps the labels of the classes.
+Python or Julia. For the same data, options and seed every language writes the same bytes. The file has the labels of
+the two classes of a classification model, but not the training data. In MATLAB a model can also be stored in a MAT-file with the
+built-in `save`.
 
 ```matlab
 bart_machine = bartmachine.bartMachine(X, y, 'Seed', 1, 'NumChains', 4);   % R's bartMachine(X, y, seed = 1), on the Friedman data above
@@ -1542,8 +1542,7 @@ end
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
-project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple. The labels of a model of two classes will also be
-stored in the model file.
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple.
 
 
 

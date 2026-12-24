@@ -32,7 +32,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 Writes the model in the format of the engine, which the packages of bartMachine for R ({cmd:bart_machine_import()}), Python ({cmd:bartmachine.bart_machine_load()}) and the other languages read. Without an extension, {cmd:.bart} is added.
 
 {pstd}
-The file of the model holds neither the two values of the response of a classification nor which Stata variable was the response. These are written, with the options of the fit, to a small JSON file beside it, {it:filename}{cmd:.json}, which {helpb bart_machine_load} reads. Other languages do not need it.
+The file of the model holds the names of the two classes of a classification: the value labels of the response, else its values. It holds neither the values that value labels stand for nor which Stata variable was the response. These are written, with the options of the fit, to a small JSON file beside it, {it:filename}{cmd:.json}, which {helpb bart_machine_load} reads. Other languages do not need it.
 
 {pstd}
 The file does not hold the data, and not the record of the sampler: the convergence graph is not available for a model that was loaded.

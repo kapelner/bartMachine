@@ -133,9 +133,9 @@ lets the plugin fill them. [plugin/host.hpp](plugin/host.hpp) describes the call
 - **Factors**: the levels are texts, the value labels of a variable where it has them, else its numbers without trailing zeros, else its strings.
   They are sorted by their bytes, as in every language of bartMachine.
 - **Missing values**: `.`, `.a` to `.z` and the empty string. They are an error without `use_missing_data`; with it the trees split on them.
-- **Model files** are the engine's. The two values of the response of a classification and the roles of the Stata variables, which the format does
+- **Model files** are the engine's. They hold the names of the classes. The values that value labels stand for and the roles of the Stata variables, which the format does
   not hold, are in a small JSON file beside the model, `<file>.json`. Other languages read the model file and ignore the JSON file;
-  `bart_machine_load` reads a model of another language with `classes()` and `depvar()`.
+  `bart_machine_load` reads a model of another language with `depvar()`, and with `classes()` if the names of its classes are not numbers.
 - **Graphs** are translated from the engine's description of each figure (`bindings/plot/README.md`) into `twoway` commands, so they are Stata
   graphs that can be edited and exported.
 - **Statistics**: the package computes none itself.
