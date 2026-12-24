@@ -1,6 +1,13 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-23.
+Nothing here is called tested that was not run. Last run: 2026-12-24.
+
+## Many ordinal models, 2026-12-24
+
+`scripts/dev/run test-lang matlab` (a copy of the tree of branch `integration-230`, Octave 11.1.0; not MATLAB): **ok**, 142 tests, 0 failed, and the program of `skills/bartmachine/references/recipes_matlab.md` ran to its end. `matlab/tests/testOrdinal.m` compares cross-validation, the grid and the
+three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
+additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==`. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
+models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
 
 ## The trees drawn to files, 2026-12-23
 

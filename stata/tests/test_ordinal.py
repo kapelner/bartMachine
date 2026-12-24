@@ -95,7 +95,7 @@ def test_the_covariate_test_is_rs(stata, name):
             assert [float(result.macros["fit"])] == want[f"test_{what}.fit"] and [float(result.macros["p"])] == want[f"test_{what}.p_value"]
             assert column_of(stata.matrix("m_permuted")[0], 0) == want[f"test_{what}.permuted_fits"]
             assert "ranked probability score" in result.shown
-    drawn = stata.draw("permtest")
+    drawn = stata.draw("cov_importance_test")
     assert drawn.rc == 0 and drawn.commands
 
 
@@ -141,7 +141,7 @@ def test_importance_and_selection_are_rs(stata, name):
     assert column_of(values, 0) == want["select.inclusion"]
     assert [v for j in (4, 5, 6) for v in column_of(values, j)] == want["select.chosen"]
     assert result.macros["local"].split() == [f for f, chosen in zip(features, want["select.chosen"]) if chosen]
-    for kind in ("importance", "interactions", "select"):
+    for kind in ("investigate_var_importance", "interaction_investigator", "var_selection_by_permute"):
         drawn = stata.draw(kind)
         assert drawn.rc == 0 and drawn.commands
     result = stata.ok("select_cv", model="bartmachine", options=f"{options} k_folds(3) num_trees_final(10)")

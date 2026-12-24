@@ -219,7 +219,7 @@ final class PlotsTests: XCTestCase {
         XCTAssertEqual(try names(), two)
         try clear()
         // with a response transform, by bartMachineExtended() and by the cross-validation: once
-        let lowest = y.min()!, positive = Response.values(y.map { $0 - lowest + 1 })
+        let lowest = y.min()!, positive = Response.numeric(y.map { $0 - lowest + 1 })
         var ofLog = small, fewOfLog = few
         ofLog.responseTransform = .log
         fewOfLog.responseTransform = .log

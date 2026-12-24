@@ -281,7 +281,7 @@ public static unsafe partial class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         MulticlassModel.FitCv(data, response, options, multiclassOptions, cvOptions, numThreads, progress, cancellationToken, verbose);
 
-    /// <summary><see cref="BartMachineCV"/> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>. The errors of the settings are those of
+    /// <summary><c>BartMachineCV</c> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>. The errors of the settings are those of
     /// log(y), as in R; the predictions of the model are on the scale of y. The parts of <see cref="ExtendedOptions"/> are not cross-validated.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">Numbers above 0, one per row.</param>
@@ -568,7 +568,7 @@ public static unsafe partial class Bart
     }
 
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a <see cref="BartModel"/> for
-    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <see cref="Bart.BartMachineCV"/> and
+    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <c>Bart.BartMachineCV</c> and
     /// <see cref="Bart.BartMachineMulticlassCV"/> do the same for one kind.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict, one value per row.</param>
@@ -792,7 +792,7 @@ public static unsafe partial class Bart
         return new VariableSelection(features, inclusion, Rule(0), Rule(2), Rule(1), local, globalSe, globalMax); // the engine's order: local, max, SE
     }
 
-    /// <summary>R's var_selection_by_permute_cv(): which of the three rules of <see cref="VarSelectionByPermute"/> selects the features that predict best out of fold,
+    /// <summary>R's var_selection_by_permute_cv(): which of the three rules of <c>VarSelectionByPermute</c> selects the features that predict best out of fold,
     /// and what this rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of burn-in, at
     /// least 100 samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number of
     /// threads.</summary>

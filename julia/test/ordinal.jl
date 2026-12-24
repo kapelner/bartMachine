@@ -79,7 +79,7 @@ const ORDINAL_CASES = (plain = (;), mixed = (; linear_covariates = "x2", random_
     r = var_selection_by_permute(X, y; num_replicates = 2, num_permutations = 19, num_trees = 5, options = (; num_trees = 10), given...)
     same("select.inclusion", r.inclusion)
     same("select.chosen", r.chosen)
-    @test plot_variable_selection(r) isa Figure
+    @test plot_var_selection_by_permute(r) isa Figure
     r = var_selection_by_permute_cv(X, y; k_folds = 3, num_replicates = 2, num_permutations = 19, num_trees = 5, num_trees_final = 10, options = (; num_trees = 10), given...)
     same("selection.error_by_method", r.error_by_method)
     @test r.best_method === (:local, :global_max, :global_se)[Int(want["selection.best_method"][1]) + 1]

@@ -273,7 +273,7 @@ public sealed record CvFit<TModel>(TModel Model, NamedArrays CvStats, int[] Fold
     public void Dispose() => Model.Dispose();
 }
 
-/// <summary>The rules of <see cref="Bart.VarSelectionByPermute"/> (Bleich et al. 2014).</summary>
+/// <summary>The rules of <c>Bart.VarSelectionByPermute</c> (Bleich et al. 2014).</summary>
 public enum SelectionRule
 {
     /// <summary>The local rule: a cutoff per feature.</summary>
@@ -286,7 +286,7 @@ public enum SelectionRule
     GlobalSe = 2,
 }
 
-/// <summary>The result of <see cref="Bart.VarSelectionByPermuteCv"/>, R's var_selection_by_permute_cv().</summary>
+/// <summary>The result of <c>Bart.VarSelectionByPermuteCv</c>, R's var_selection_by_permute_cv().</summary>
 /// <param name="BestMethod">The rule whose features predict best out of fold.</param>
 /// <param name="ImportantVars">The features that this rule selects from all rows, in the order of their names (R's important_vars_cv); may be empty.</param>
 /// <param name="ErrorByMethod">The error of every fold (first index) by rule (second index, in the order of <see cref="SelectionRule"/>): the sum of the squared

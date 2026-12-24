@@ -106,7 +106,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
 {
     private readonly Native.ExtendedHandle model;
 
-    private ExtendedModel(nint handle)
+    internal ExtendedModel(nint handle)
     {
         model = new Native.ExtendedHandle(handle);
         Kind = (ModelKind)Native.bart_extended_kind(model);

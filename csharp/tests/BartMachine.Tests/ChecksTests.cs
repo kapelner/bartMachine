@@ -426,7 +426,7 @@ public class ChecksTests
             Two(Bart.BartMachineClassesCV(regression.Data, regression.Response, few, new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, printTreeIllustrations: true));
             Two(Bart.BartMachineCV(regression.Data, thirds, ["a", "b", "c"], few, null, new CvOptions { NumTreesCvs = [2], KCvs = [2], KFolds = 2 }, 1, printTreeIllustrations: true));
             // with a response transform, by BartMachineExtended() and by the cross-validation: once
-            Response positive = Response.Values(y.Select(v => v - y.Min() + 1).ToArray());
+            Response positive = Response.Numeric(y.Select(v => v - y.Min() + 1).ToArray());
             Bart.BartMachineExtended(regression.Data, positive, options with { ResponseTransform = ResponseTransform.Log }, new ExtendedOptions(), 1, printTreeIllustrations: true).Dispose();
             Assert.Equal(File.ReadLines(Path.Combine(Reference.Root(), "illustrations", "layouts.txt")).Where(line => line.StartsWith("size\tsmall_log\t", StringComparison.Ordinal))
                 .Select(line => string.Join('x', line.Split('\t').Skip(3))), Names().Select(name =>

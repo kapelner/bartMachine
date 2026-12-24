@@ -13,7 +13,13 @@ its new ROADMAP item.
   `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`. The default loss is the ranked probability score.
 
 ## FINISHED: Ordinal responses
-@@FINISHED@@
+- [x] **Ordinal models: tuning, tests, importance, selection and partial dependence in the 13 languages, and what was left of them in R**: the loops are in the engine (`bart_ordinal.h`,
+      `bart_ordinal.cpp`), which R, C (`bart_ordinal_*()`, `bart_fit_ordinal_cv()`) and C++ call, so all languages have R's numbers for any number of threads. In R they now take
+      `linear_covariates` and `random_intercepts`, the searches of `bartMachineCV()`, `interaction_investigator()` and `var_selection_by_permute_cv()`. `response_transform` and
+      `print_tree_illustrations` work beside them: the trees of the model that the ordinal cross-validation builds are drawn once. Evidence, on the merged tree of 2.3.0 (2026-12-24):
+      `bindings/reference/ordinal/` (three models: plain, with a linear covariate and random intercepts, cloglog), compared with `==` by `cpp_tests/test_ordinal.py` and by a test in each package;
+      C++ tests 33 of 33, address sanitizer 27 of 27; the R suite 4279 passed, 0 failed; `bit-identity a5c75b0 tree` identical; `test-lang` ok in all 13 languages (MATLAB's in Octave,
+      Stata's against the stand-in). Before the merge 96 result objects of R's earlier ordinal functions were identical to those of the R code that the engine replaced.
 
 ## ROADMAP
 - Remove "Ordinal models in the other languages: cross-validation, importance, partial dependence, the covariate test and variable selection" (an entry of `changes/lang-parity.md`): done.

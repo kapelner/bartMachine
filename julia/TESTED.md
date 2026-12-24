@@ -1,5 +1,12 @@
 # What was run
 
+## Many ordinal models, 2026-12-24
+
+`scripts/dev/run test-lang julia` (a copy of the tree of branch `integration-230`, Julia 1.13.5, g++ 15 with OpenMP): **ok**, all tests passed, and the program of `skills/bartmachine/references/recipes_julia.md` ran to its end. `julia/test/ordinal.jl` compares cross-validation, the grid and the
+three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
+additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==`. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
+models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
+
 ## The trees drawn to files, 2026-12-23
 
 **The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang julia` (all tests passed): `checks.jl` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that

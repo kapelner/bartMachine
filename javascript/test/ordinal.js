@@ -13,7 +13,7 @@ const FOLDER = join(REFERENCE, "ordinal");
 const TEXTS = {};
 {
   let name = null;
-  for (const line of readFileSync(join(FOLDER, "messages.txt"), "utf8").trimEnd().split("\n")) {
+  for (const line of readFileSync(join(FOLDER, "messages.txt"), "utf8").replace(/\n$/, "").split("\n")) {
     if (line.startsWith("== ")) TEXTS[(name = line.slice(3))] = [];
     else TEXTS[name].push(line);
   }

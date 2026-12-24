@@ -27,11 +27,11 @@ function d = data()
 persistent kept
 if isempty(kept)
     columns = readColumns(fullfile(referenceFolder('wrappers'), 'data.csv'));
-    y = columns.y;
+    y = str2double(columns.y);
     level = repmat({'high'}, numel(y), 1);
     level(y <= 1.6) = {'mid'};
     level(y <= 0.8) = {'low'};
-    kept = struct('X', struct('x1', columns.x1, 'x2', columns.x2, 'g', {columns.g}), 'y', y, 'level', {level});
+    kept = struct('X', struct('x1', str2double(columns.x1), 'x2', str2double(columns.x2), 'g', {columns.g}), 'y', y, 'level', {level});
 end
 d = kept;
 end

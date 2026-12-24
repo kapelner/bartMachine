@@ -291,7 +291,7 @@ class PlotsTest {
             assertEquals(2, cleared());
             // with a response transform, by bartMachineExtended() and by the cross-validation: once
             double lowest = Arrays.stream(y).min().getAsDouble();
-            Response positive = Response.values(Arrays.stream(y).map(v -> v - lowest + 1).toArray());
+            Response positive = Response.numeric(Arrays.stream(y).map(v -> v - lowest + 1).toArray());
             BartOptions ofLog = options.toBuilder().responseTransform(BartOptions.ResponseTransform.LOG).build();
             Bart.bartMachineExtended(regression.data, positive, ofLog, ExtendedOptions.defaults(), drawing).close();
             List<String> found = new java.util.ArrayList<>();

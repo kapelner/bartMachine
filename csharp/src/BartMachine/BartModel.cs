@@ -118,7 +118,7 @@ public sealed unsafe class BartModel : ISavedModel
         }
     }
 
-    /// <summary><see cref="Bart.BartMachineCV"/>.</summary>
+    /// <summary><c>Bart.BartMachineCV</c>.</summary>
     internal static CvFit<BartModel> FitCv(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {

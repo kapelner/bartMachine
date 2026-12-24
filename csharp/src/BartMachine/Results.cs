@@ -36,7 +36,7 @@ public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
     public bool IsFactor => Levels.Count > 0;
 }
 
-/// <summary>The result of <see cref="Bart.CovImportanceTest"/>.</summary>
+/// <summary>The result of <c>Bart.CovImportanceTest</c>.</summary>
 /// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified; with three
 /// or more classes the multiclass Brier score.</param>
 /// <param name="PermutedFits">The same of models of permuted data.</param>
@@ -44,7 +44,7 @@ public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
 public sealed record PermutationTestResult(double Fit, double[] PermutedFits, double PValue);
 
 /// <summary>
-/// The result of <see cref="Bart.VarSelectionByPermute"/>: the features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
+/// The result of <c>Bart.VarSelectionByPermute</c>: the features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
 /// inclusion exceeds the rule's cutoff; the cutoffs are infinite if nothing can be chosen.
 /// </summary>
 /// <param name="FeatureNames">The features of a model of these data, in its order.</param>
@@ -59,7 +59,7 @@ public sealed record VariableSelection(
     IReadOnlyList<string> FeatureNames, double[] Inclusion, IReadOnlyList<string> Local, IReadOnlyList<string> GlobalSe, IReadOnlyList<string> GlobalMax,
     double[] LocalCutoffs, double[] GlobalSeCutoffs, double GlobalMaxCutoff);
 
-/// <summary>The result of <see cref="Bart.InvestigateVarImportance"/>: how much models of the same data use each feature.</summary>
+/// <summary>The result of <c>Bart.InvestigateVarImportance</c>: how much models of the same data use each feature.</summary>
 /// <param name="FeatureNames">The features, in the order of the model.</param>
 /// <param name="Inclusion">The share of every feature (second index) in every model (first index).</param>
 public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, double[,] Inclusion)
@@ -88,7 +88,7 @@ public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, doub
 public sealed record MulticlassImportance(IReadOnlyList<string> FeatureNames, IReadOnlyList<string> Forests, double[,] ByForest, double[] Mean);
 
 /// <summary>
-/// The result of <see cref="Bart.InteractionInvestigator"/>: how often two features interact, that is, how often a tree splits on one below a split on the other.
+/// The result of <c>Bart.InteractionInvestigator</c>: how often two features interact, that is, how often a tree splits on one below a split on the other.
 /// </summary>
 /// <param name="FeatureNames">The features, in the order of the model.</param>
 /// <param name="Mean">The average count over the models, for features i &lt;= j at [i, j]; NaN below the diagonal.</param>

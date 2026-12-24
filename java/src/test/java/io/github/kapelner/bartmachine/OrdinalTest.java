@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -27,6 +28,12 @@ class OrdinalTest {
     private static final RunOptions TWO = RunOptions.threads(2);
     private static final BartOptions OPTIONS = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(2).seed(7).build();
     private static final List<String> LABELS = List.of("low", "mid", "high");
+
+    /** The data of ExtendedTest, which may run later or not at all. */
+    @BeforeAll
+    static void read() throws IOException {
+        ExtendedTest.read();
+    }
 
     private static String[] response() throws IOException {
         double[] y = Reference.numbers(WrapperTest.csvOf(Reference.DIRECTORY.resolve("wrappers/data.csv")).get("y"));
