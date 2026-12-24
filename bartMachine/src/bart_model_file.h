@@ -31,9 +31,12 @@ enum class ModelKind : std::int64_t {
   competing_risks = 12, // forests "event_1", ..., "event_C"
   recurrent = 13,       // forest "intensity"
   hurdle = 14,          // forests "zero" and "positive"
+  count = 15,           // forest "intensity": log f(x) of a Poisson or negative binomial model with the mean exposure exp(ln_base_rate) f(x)
+                        // (bart_log_linear.h); numbers "ln_base_rate" and "dispersion" (kappa of every kept sample, empty: Poisson)
   multiclass_sequential = 20,          // forests "forest_1", ..., "forest_<K-1>": the binary models (bart_multiclass.h)
   multiclass_probit_independent = 21,  // forests "forest_1", ..., "forest_<K>": the utilities
   multiclass_probit = 22,              // forests "forest_1", ..., "forest_<K-1>": the utilities, and their covariance
+  multiclass_logit = 23,               // forests "forest_1", ..., "forest_<K>": the log class weights of the multinomial logistic model
   // the additions to the sampler (bart_augment.h). One forest "model" (the mean forest, as a regression or probit model) and the AugmentedFit
   // as numbers (store_augmented_fit in bart_augment.h); the code names the most specific addition, in this order: ordinal, heteroskedastic,
   // random intercepts, linear part (a model may combine them; all four store the same)
@@ -47,7 +50,7 @@ enum class ModelKind : std::int64_t {
                                        // number "censored" = 1 (any of the kinds 30-34 may have it too)
   log_response = 36,                   // a regression of log(y) that predicts on the scale of y (response_transform = "log"), with any of the parts of
                                        // 30, 31 and 33 or none of them; all numbers are on the logarithmic scale
-  // reserved: 23-29 multiclass, 37-39 additions to the sampler
+  // reserved: 24-29 multiclass, 37-39 additions to the sampler
 };
 // The kinds this version reads
 bool known_kind(std::int64_t code);

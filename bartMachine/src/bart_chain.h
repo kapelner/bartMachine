@@ -45,7 +45,8 @@ struct Settings {
   double variance_leaf_shape = NaN, variance_leaf_rate = NaN;
   // The leaf values are logarithms of rates, the product of whose exponentials is the rate lambda of an exponential latent time T_i, given to the chain
   // as the working response -log T_i (the cumulative cloglog ordinal model, bart_augment.h): each exp(leaf value) has a gamma prior with the shape and
-  // rate above. sigma^2 is not used. Classification is allowed (for the 0 / 1 response the ordinal model ignores).
+  // rate above. sigma^2 is not used. Classification is allowed (for the 0 / 1 response the ordinal model ignores). With Chain::set_counts the same leaves
+  // are those of the log-linear models of counts and classes (bart_log_linear.h).
   bool log_rate_leaves = false;
   // the kept trees hold their leaves' average responses (Options::keep_leaf_y_avg); it changes nothing in the sampling
   bool keep_leaf_y_avg = false;
@@ -85,7 +86,7 @@ struct Node {
   int n = 0;                 // their number (known before records is filled for the daughters of a proposal)
   bool has_sum = false;      // whether sum, the sum of their responses, is computed yet for this tree update
   double sum = 0;
-  double weight = 0;         // with weights or variance leaves (Chain::custom_), set with sum: the sum of the records' weights
+  double weight = 0;         // with weights, variance or rate leaves (Chain::custom_), set with sum: the sum of the records' weights, or counts
 
   // caches that depend on the node's records (and on the split rules above it)
   std::unique_ptr<const std::vector<int>> predictors;  // those that can split the node, ascending, if their list was needed
@@ -112,6 +113,9 @@ struct Tree {
 enum class Step : unsigned char { none = 0, grow = 1, prune = 2, change = 3 };
 
 class ChainExtension;  // bart_augment.h
+
+// The largest sum of the counts of Chain::set_counts: its log Gamma is about 2e12, with a rounding error of about 5e-4
+constexpr double MAX_TOTAL_COUNT = 1e11;
 
 // One Gibbs chain: Bayesian backfitting (Chipman, George & McCulloch 2010) with the Metropolis-Hastings steps and the
 // speedups of Kapelner & Bleich (2016). The trees are sampled in place; those of a kept sample are copied into flat arrays.
@@ -169,6 +173,9 @@ class Chain {
   void set_working_response(const std::vector<double>& y);
   // Record i then has the variance sigma^2 / w_i (w_i >= 0)
   void set_weights(const std::vector<double>& w);
+  // Rate leaves: record i then has the likelihood lambda_i^(u_i) exp(-v_i lambda_i), lambda_i = exp(the sum of the trees), the working response being
+  // -log v_i, for whole numbers u_i >= 0. Without counts every u_i is 1, the likelihood of one exponential time v_i.
+  void set_counts(const std::vector<double>& u);
 
  private:
   friend struct ChainInspector;  // of cpp_tests/, which checks the state below after every iteration
@@ -217,7 +224,7 @@ class Chain {
   double ln_count(int count) const { return ln_counts_[count]; }
   // with weights or variance leaves (custom_)
   double ln_leaf(double weight, double sum);  // the log marginal likelihood of a leaf, as far as it depends on the tree
-  double ln_gamma_of_leaf(double weight);  // log Gamma of the shape of a variance or rate leaf of so many records
+  double ln_gamma_of_leaf(double weight);  // log Gamma of the shape of a variance or rate leaf of so many records (or of this sum of counts)
   void sample_custom_leaf(Tree& tree, Node* node);
   void custom_sums(Node* node);
 
@@ -359,8 +366,9 @@ class Chain {
   std::unique_ptr<ChainExtension> extension_;
   bool custom_ = false;  // weights or variance leaves: the sums of the nodes are made one record at a time
   std::vector<double> weights_;
+  std::vector<double> counts_;          // rate leaves: see set_counts; empty: 1 each
   std::vector<double> exps_;            // variance leaves: exp(residuals_); rate leaves: exp(-residuals_)
-  std::vector<double> ln_gammas_;       // of ln_gamma_of_leaf, by the number of records; NaN: not needed yet
+  std::vector<double> ln_gammas_;       // of ln_gamma_of_leaf, by the number of records or sum of counts (the small ones); NaN: not needed yet
   bool fixed_sigsq_ = false;
   double fixed_sigsq_value_ = 1;
   bool kept_now_ = false;

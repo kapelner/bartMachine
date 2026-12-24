@@ -1281,6 +1281,8 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_MULTICLASS_SEQUENTIAL: return "multiclass_sequential";
     case BART_KIND_MULTICLASS_PROBIT_INDEPENDENT: return "multiclass_probit_independent";
     case BART_KIND_MULTICLASS_PROBIT: return "multiclass_probit";
+    case 23: return "multiclass_logit";  /* these two have no BART_KIND_ constant yet: this interface refuses their files */
+    case 15: return "count";
     case BART_KIND_LINEAR_PART: return "linear_part";
     case BART_KIND_RANDOM_INTERCEPTS: return "random_intercepts";
     case BART_KIND_ORDINAL: return "ordinal";

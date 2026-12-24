@@ -23,6 +23,7 @@ const int MIN_RECORDS_TO_SUM_IN_PASS = 30000;
 // Chain::advance updates trees until it went over this many records, so that threads that stop together do not wait long for each other
 const int RECORDS_PER_STEP = 100000;
 const int SPLIT_VALUES_IN_WARM_START = 100;  // at most about twice as many are scored per predictor and node
+const double MAX_LN_GAMMAS = 1 << 20;   // the log Gammas of sums of counts up to this are kept once computed
 const int RECORDS_AT_ONCE = 1024;  // their residuals fit in the fastest cache; a multiple of 16, the step of the kernels
 
 }  // namespace
@@ -1176,6 +1177,28 @@ void Chain::partition(Node* node) {
   daughters_lack_records_ = true;
   node->left->has_sum = node->right->has_sum = true;
   if (custom_) {
+    if (!counts_.empty()) {
+      const auto if_set = [](double v, std::int64_t mask) { return double_of_bits(bits_of_double(v) & mask); };
+      const double* __restrict e = exps_.data();
+      const double* __restrict u = counts_.data();
+      double sum_left = 0, sum_right = 0, count_left = 0, count_right = 0;
+      int num_left = 0;
+      for_split_records(node, [&](int i, int goes_left) {
+        const std::int64_t left = -static_cast<std::int64_t>(goes_left);
+        sum_left += if_set(e[i], left);
+        sum_right += if_set(e[i], ~left);
+        count_left += if_set(u[i], left);
+        count_right += if_set(u[i], ~left);
+        num_left += goes_left;
+      });
+      node->left->n = num_left;
+      node->right->n = node->n - num_left;
+      node->left->sum = sum_left;
+      node->right->sum = sum_right;
+      node->left->weight = count_left;
+      node->right->weight = count_right;
+      return;
+    }
     if (s_.log_variance_leaves || s_.log_rate_leaves) {
       // both sums in registers: a record adds 0 to the one of the other side, which changes no bit
       const auto if_set = [](double v, std::int64_t mask) { return double_of_bits(bits_of_double(v) & mask); };
@@ -2091,13 +2114,38 @@ void Chain::set_weights(const std::vector<double>& w) {
   custom_ = true;
 }
 
+void Chain::set_counts(const std::vector<double>& u) {
+  if (static_cast<int>(u.size()) != n_) {
+    throw std::invalid_argument("the counts have the wrong length");
+  }
+  if (!s_.log_rate_leaves || iteration_ >= 0) {
+    throw std::invalid_argument("counts need rate leaves and must be set before the first iteration");
+  }
+  double total = 0;
+  for (double v : u) {
+    if (!(v >= 0) || std::isinf(v) || v != std::floor(v)) {
+      throw std::invalid_argument("the counts must be whole numbers and not negative");
+    }
+    total += v;
+  }
+  if (total > MAX_TOTAL_COUNT) {
+    throw std::invalid_argument("the counts add up to more than 1e11, too many for the likelihood to be computed accurately");
+  }
+  counts_ = u;
+  ln_gammas_.assign(static_cast<std::size_t>(std::min(total, MAX_LN_GAMMAS)) + 1, NaN);
+}
+
 // Gaussian leaves with weights: the leaf value mu ~ N(0, sigsq_mu) and the residuals r_i ~ N(mu, sigma^2 / w_i). With weight = sum w_i and sum = sum w_i r_i,
 // the marginal likelihood is, but for factors that are the same for every tree, sqrt(sigma^2 / v) exp(sigsq_mu sum^2 / (2 sigma^2 v)), v = sigma^2 + weight sigsq_mu.
 // Variance leaves: exp(r_i) / s^2 ~ chi^2_1 with s^2 ~ InvGamma(a, b); with sum = sum exp(r_i) and weight their number, the marginal likelihood is, but for such
 // factors, b^a / Gamma(a) Gamma(a + weight / 2) / (b + sum / 2)^(a + weight / 2).
 // Rate leaves: T_i ~ Exp(lambda Lambda_i), Lambda_i = exp(the other trees), lambda ~ Gamma(a, b); with sum = sum T_i Lambda_i = sum exp(-r_i) and weight their
 // number, the marginal likelihood is, but for factors the same for every tree, b^a / Gamma(a) Gamma(a + weight) / (b + sum)^(a + weight).
+// With counts u_i the likelihood of record i is (lambda Lambda_i)^(u_i) exp(-v_i lambda Lambda_i), and the same holds with weight = sum u_i, which may be 0.
 double Chain::ln_gamma_of_leaf(double weight) {
+  if (!(weight < static_cast<double>(ln_gammas_.size()))) {  // a large sum of counts
+    return log_gamma(s_.variance_leaf_shape + weight);
+  }
   double& known = ln_gammas_[static_cast<std::size_t>(weight)];
   if (std::isnan(known)) {
     known = log_gamma(s_.variance_leaf_shape + (s_.log_rate_leaves ? weight : 0.5 * weight));
@@ -2121,8 +2169,8 @@ double Chain::ln_leaf(double weight, double sum) {
 void Chain::sample_custom_leaf(Tree& tree, Node* node) {
   const double sum = response_sum(node), weight = node->weight;
   if (s_.log_rate_leaves) {
-    // the logarithm of lambda ~ Gamma(a + n, b + sum)
-    node->y_avg = -portable_log(sum / weight);
+    // the logarithm of lambda ~ Gamma(a + weight, b + sum)
+    node->y_avg = weight > 0 ? -portable_log(sum / weight) : NaN;
     node->leaf_value = rng_.ln_gamma(s_.variance_leaf_shape + weight) - portable_log(s_.variance_leaf_rate + sum);
   } else if (s_.log_variance_leaves) {
     // the logarithm of s^2 ~ InvGamma(a + n / 2, b + sum / 2)
@@ -2144,6 +2192,12 @@ void Chain::custom_sums(Node* node) {
       sum += e[i];
     }
     weight = node->n;
+    if (!counts_.empty()) {
+      weight = 0;
+      for (int i : node->records()) {
+        weight += counts_[i];
+      }
+    }
   } else {
     for (int i : node->records()) {
       sum += weights_[i] * residuals_[i];

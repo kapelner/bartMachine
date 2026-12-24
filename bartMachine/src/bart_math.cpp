@@ -182,6 +182,67 @@ double log_gamma(double x) {
   return shift - portable_log1p(z) + z * (1 - EULER_GAMMA) + sum;
 }
 
+// Both by the asymptotic series (A&S 6.3.18 and 6.4.12) at x + 0, 1, ..., from 12 on, and the recurrences down to x
+double digamma(double x) {
+  double shift = 0;
+  while (x < 12) {
+    shift += 1 / x;
+    x += 1;
+  }
+  const double w = 1 / (x * x);
+  const double series = w * (1.0 / 12 - w * (1.0 / 120 - w * (1.0 / 252 - w * (1.0 / 240 - w * (1.0 / 132 - w * (691.0 / 32760 - w / 12))))));
+  return portable_log(x) - 0.5 / x - series - shift;
+}
+
+double trigamma(double x) {
+  double shift = 0;
+  while (x < 12) {
+    shift += 1 / (x * x);
+    x += 1;
+  }
+  const double w = 1 / (x * x);
+  const double series = w * (1.0 / 6 - w * (1.0 / 30 - w * (1.0 / 42 - w * (1.0 / 30 - w * (5.0 / 66 - w * (691.0 / 2730 - w * 7 / 6))))));
+  return (1 + series) / x + 0.5 * w + shift;
+}
+
+// The continued fraction of A&S 26.5.8 by Lentz's method, which converges fast for x < (a + 1) / (a + b + 2); else from the other side
+double beta_cdf(double x, double a, double b) {
+  if (!(x > 0)) {
+    return 0;
+  }
+  if (!(x < 1)) {
+    return 1;
+  }
+  const bool swapped = x > (a + 1) / (a + b + 2);
+  if (swapped) {
+    std::swap(a, b);
+  }
+  const double y = swapped ? 1 - x : x;
+  const double ln_front = log_gamma(a + b) - log_gamma(a) - log_gamma(b) + a * (swapped ? portable_log1p(-x) : portable_log(x)) +
+                          b * (swapped ? portable_log(x) : portable_log1p(-x));
+  const double tiny = 1e-300;
+  double c = 1, d = 1 - (a + b) * y / (a + 1);
+  d = 1 / (std::fabs(d) < tiny ? tiny : d);
+  double fraction = d;
+  for (int m = 1; m < 100000; m++) {
+    const double even = m * (b - m) * y / ((a + 2 * m - 1) * (a + 2 * m)), odd = -(a + m) * (a + b + m) * y / ((a + 2 * m) * (a + 2 * m + 1));
+    double change = 1;
+    for (const double term : {even, odd}) {
+      d = 1 + term * d;
+      d = 1 / (std::fabs(d) < tiny ? tiny : d);
+      c = 1 + term / c;
+      c = std::fabs(c) < tiny ? tiny : c;
+      change = d * c;
+      fraction *= change;
+    }
+    if (std::fabs(change - 1) < 1e-15) {
+      break;
+    }
+  }
+  const double p = std::min(1.0, portable_exp(ln_front) * fraction / a);
+  return swapped ? 1 - p : p;
+}
+
 // chi^2_nu is twice a Gamma(a = nu / 2), so log P(a, e^t) = log p is solved for t by Newton's method. P is the regularized lower
 // incomplete gamma function; its logarithm is increasing and concave in t, so the method converges from any start.
 double chisq_quantile(double p, double nu) {

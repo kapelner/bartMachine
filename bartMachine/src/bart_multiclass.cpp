@@ -4,6 +4,7 @@
 #include "bart_data.h"
 #include "bart_elementary.h"
 #include "bart_kernels.h"
+#include "bart_log_linear.h"
 #include "bart_math.h"
 #include "bart_multinomial.h"
 #include "bart_parallel.h"
@@ -146,7 +147,8 @@ MulticlassModel build_multiclass(const MulticlassSpec& spec, const double* x, in
     m.phi_df = spec.phi_df;
     m.phi_scale = spec.phi_scale;
     const auto predictors = std::make_shared<const Predictors>(Predictors::without_values(x, n, p, num_threads));
-    MultinomialResult r = build_multinomial(m, predictors, y_coded, num_threads, between_slices);
+    MultinomialResult r = spec.method == MulticlassMethod::logit ? build_logit(spec.model, k_all, predictors, y_coded, num_threads, between_slices)
+                                                                 : build_multinomial(m, predictors, y_coded, num_threads, between_slices);
     out.method = spec.method;
     out.forests = std::move(r.forests);
     out.covariances = std::move(r.covariances);
@@ -190,7 +192,7 @@ void multiclass_probabilities(const MulticlassView& model, const double* x, int 
       column_class.push_back(model.last_class);
     }
     multinomial_probabilities(model.forests, model.method == MulticlassMethod::probit ? model.covariances : nullptr, k_all, x, n, num_mc,
-                              num_threads, draws, mean, column_class.data());
+                              num_threads, draws, mean, column_class.data(), model.method == MulticlassMethod::logit);
     return;
   }
   if (num_forests != k_all - 1 || num_forests < 1) {
@@ -287,7 +289,8 @@ void multiclass_intervals(const double* draws, int n, int num_samples, int num_c
 }
 
 bool is_multiclass_kind(ModelKind kind) {
-  return kind == ModelKind::multiclass_sequential || kind == ModelKind::multiclass_probit_independent || kind == ModelKind::multiclass_probit;
+  return kind == ModelKind::multiclass_sequential || kind == ModelKind::multiclass_probit_independent || kind == ModelKind::multiclass_probit ||
+         kind == ModelKind::multiclass_logit;
 }
 
 StoredModel stored_multiclass(const MulticlassModel& model, const MulticlassFileInfo& info) {
@@ -297,6 +300,7 @@ StoredModel stored_multiclass(const MulticlassModel& model, const MulticlassFile
   StoredModel out;
   out.kind = model.method == MulticlassMethod::sequential           ? ModelKind::multiclass_sequential
              : model.method == MulticlassMethod::probit_independent ? ModelKind::multiclass_probit_independent
+             : model.method == MulticlassMethod::logit              ? ModelKind::multiclass_logit
                                                                     : ModelKind::multiclass_probit;
   out.use_missing_data = info.use_missing_data;
   out.missing_indicators = info.missing_indicators;
@@ -337,6 +341,7 @@ MulticlassModel multiclass_of_stored(const StoredModel& stored, MulticlassFileIn
   MulticlassModel out;
   out.method = stored.kind == ModelKind::multiclass_sequential           ? MulticlassMethod::sequential
                : stored.kind == ModelKind::multiclass_probit_independent ? MulticlassMethod::probit_independent
+               : stored.kind == ModelKind::multiclass_logit              ? MulticlassMethod::logit
                                                                          : MulticlassMethod::probit;
   const std::vector<std::string>& labels = stored.texts.at("class_labels");
   out.num_classes = static_cast<int>(labels.size());

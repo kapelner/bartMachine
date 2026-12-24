@@ -109,10 +109,12 @@ Nothing may follow. The entries a kind needs are checked when it is written and 
 | 12 | competing risks | 3 | `event_1`, ..., `event_C`, in order | as survival | `features` |
 | 13 | recurrent events | 3 | `intensity` (features: covariates, `time`, `num_previous`, `time_since`) | `times`, `conf_level`, `num_subjects`, `num_records`, `num_events` | `features` |
 | 14 | two-part (hurdle) | 3 | `zero` (classification of y > 0), `positive` (regression of log y or y) | `log_transform` (0 or 1), `conf_level`, `num_rows`, `num_zeros`, `seed` (of the predictive draws, if any) | `features` |
+| 15 | counts (Poisson or negative binomial, log-linear) | 3 | `intensity` (log f(x): the sum of the trees itself, `y_min` -0.5, `y_max` 0.5, `kept_sigsqs` 1) | `ln_base_rate` (log mu_0), `dispersion` (negative binomial: kappa of every kept sample; Poisson: none), `prior_sd`, `dispersion_prior` (2), `conf_level`, `num_rows` | `features` |
 | 20 | multiclass, sequential binary models | 3 | `forest_1`, ..., `forest_<K-1>` (binary probit models, `classification` set), in order | `forest_class` (the class, 0-based in `class_labels`, each forest splits off), `last_class` (the class left to the end), `num_mc` | `class_labels` (the K labels in the order of the class codes) |
 | 21 | multiclass, multinomial probit with independent utilities | 3 | `forest_1`, ..., `forest_<K>` (utilities: the sum of the trees itself, `y_min` -0.5, `y_max` 0.5, `kept_sigsqs` 1) | `forest_class` (the class of each utility), `last_class` (-1), `num_mc` | `class_labels` |
 | 22 | multiclass, multinomial probit with correlated utilities | 3 | `forest_1`, ..., `forest_<K-1>` (utilities as for 21) | `forest_class`, `last_class` (the reference class, whose utility is 0), `num_mc` (the normal vectors per sample of the simulated probabilities), `covariances` ((K-1) x (K-1) x num_samples, column-major, in the order of the forests) | `class_labels` |
-| 23-29 | reserved: multiclass | | | | |
+| 23 | multiclass, multinomial logistic (log-linear) | 3 | `forest_1`, ..., `forest_<K>` (log class weights: the sum of the trees itself, as for 21) | `forest_class` (the class of each forest), `last_class` (-1), `num_mc` (not used) | `class_labels` |
+| 24-29 | reserved: multiclass | | | | |
 | 30 | linear part (and possibly censoring) | 3 | `model` (the mean forest) | the `AugmentedFit` of `bart_augment.h` (`num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`: per kept sample beta, then the intercepts and tau^2, then the cutpoints; `kept_sigsqs`), `num_variance_trees`, `prob_rule_class`, `censored` | `pred_type` (`regression`, `classification` or `ordinal`), `y_levels` (classification and ordinal: the labels in order, the first the class coded 1), `linear_names` (the training columns of the linear part), `group_name`, `group_levels` (in code order) |
 | 31 | random intercepts (and possibly a linear part) | 3 | as 30 | as 30 | as 30 |
 | 32 | ordinal (cumulative probit, K >= 3 levels; any of the parts above) | 3 | as 30 (on the probit scale) | as 30 | as 30; `y_levels` required |
@@ -128,11 +130,16 @@ random intercepts, which is not a feature of the trees. A forest of version 3 ma
 forests). The engine converts an `AugmentedFit` to these numbers and back with `store_augmented_fit()` / `augmented_fit_of()`.
 
 Required for reading: causal `outcome` and `binary`; survival and competing risks `event_1` and `times`; recurrent `intensity` and
-`times`; hurdle `zero`, `positive` and `log_transform`; multiclass (20-22) `class_labels` (at least 3), `forest_class` (one per forest), `last_class`,
-the forests `forest_1`, ... in order (K - 1, or K for kind 21; binary probit forests for 20 only) and, for 22, `covariances`. The
+`times`; hurdle `zero`, `positive` and `log_transform`; counts `intensity`, `ln_base_rate` and `dispersion`; multiclass (20-23) `class_labels` (at least 3), `forest_class` (one per forest), `last_class`,
+the forests `forest_1`, ... in order (K - 1, or K for kinds 21 and 23; binary probit forests for 20 only) and, for 22, `covariances`. The
 sequential order of the classes is `forest_class` followed by `last_class`; the class probabilities are computed as in `export_format.md`
 ("Component `multiclass`"), by `bart::multiclass_probabilities` (`src/bart_multiclass.h`, with `stored_multiclass()` and
 `multiclass_of_stored()` to convert). The other entries are for display and for `print()`.
+
+**Kind 15.** A draw of the mean count at a row with the exposure `e` is `e exp(ln_base_rate + f)`, `f` the draw's sum of trees; the count is Poisson, or negative binomial
+with the variance mean + mean^2 / kappa, kappa the draw's `dispersion`.
+
+Kinds 15 and 23 were added after 2.3.0: versions before refuse them as unknown, and so far only R reads them (the packages of the other languages refuse them by name).
 
 **Kind 36.** Every number of the file (`y_min`, `y_max`, the trees, `kept_sigsqs`, `draws`) belongs to the model of log(y). With `f` a draw of the regression and `v` the variance of
 its noise at the row, a draw of `E(y | x)` is `exp(f + v / 2)`: predictions are the mean of these draws and credible intervals their quantiles. The ends of a prediction interval of `y` are
