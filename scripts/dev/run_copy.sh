@@ -5,7 +5,7 @@
 #     copy from the current directory, holding a compute slot (compute_slot.sh); RUN_DIR is set to the new directory;
 #   - writes RUN_DIR/run_info.txt first: commit, uncommitted edits, script, arguments, R version, the library bartMachine is
 #     loaded from (R_LIBS, else the default), its version and build;
-#   - if the default library is used, holds a shared lock on it, so the post-merge hook will not reinstall under the run.
+#   - if the default library is used, holds a shared lock on it, so scripts/install_all_language_packages.sh will not reinstall under the run.
 # The output's last line is "RESULT run ok|fail <RUN_DIR> <exit code>".
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"

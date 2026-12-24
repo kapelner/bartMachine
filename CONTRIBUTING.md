@@ -15,7 +15,7 @@ Rscript -e 'pak::local_install_deps("bartMachine", dependencies = TRUE, ask = FA
 Rscript -e 'install.packages(c("testthat", "pkgdown", "remotes"))'
 # roxygen2: the development version named in DESCRIPTION (Config/roxygen2/version); CRAN's rewrites the Rd files
 Rscript -e 'remotes::install_github("r-lib/roxygen2")'
-# the git hooks: static checks and tests before every push, reinstall after pulls that change the compiled code
+# the git hooks: static checks and tests before every push, a refresh of the graft index after pulls
 git config core.hooksPath scripts
 ```
 
