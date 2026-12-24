@@ -152,6 +152,41 @@ ordinal_cloglog <- list(augment = list(level = LEVEL, num_levels = 3, cut_prior_
     integrate(Vectorize(function(d) { e <- c(0, 1, exp(exp(d)), Inf)  # exp of the cutpoints -Inf, 0, exp(d), Inf
       prod(vapply(leaves, leaf_mass, 0, e = e)) * dnorm(d, 0, sqrt(CUT_VAR)) }), -7, 7, rel.tol = 1e-8)$value }))
 
+# quantile BART (src/bart_quantile.h): errors with the density q (1 - q) / s exp(-rho(e) / s), rho the check loss. The latent weights are integrated out, as this density
+# has them integrated out; the leaf values in closed form (between two responses rho is linear in the leaf value, so the integrand is a piece of a normal density);
+# s, and the coefficient of a linear part, on a fine grid. The prior: s ~ InvGamma(nu / 2, c s_0 / 2) with c = nu lambda the chi^2 quantile the engine gets and
+# s_0 = phi(Phi^-1(q)) for its sample_var_y = 1; the scaled response is shifted by its sample quantile.
+quantile_errors <- function(q, linear = FALSE) {
+  r <- y_trans - quantile(y_trans, q, names = FALSE)
+  ls <- seq(-9, 7, by = 0.05); beta <- if (linear) seq(-5, 5, by = 0.005) else 0
+  grid <- expand.grid(s = exp(ls), beta = beta)
+  a0 <- NU / 2; b0 <- NU * LAMBDA * dnorm(qnorm(q)) / 2
+  ln_prior <- a0 * log(b0) - lgamma(a0) - a0 * log(grid$s) - b0 / grid$s + if (linear) dnorm(grid$beta, 0, sqrt(V_LIN), log = TRUE) else 0
+  sd <- sqrt(SIGSQ_MU); seen <- new.env()
+  ln_leaf <- function(S) {  # the logarithm of the integral over the value of a leaf with the records S, for every point of the grid
+    key <- paste(S, collapse = " ")
+    if (is.null(seen[[key]])) {
+      e <- vapply(S, function(i) r[i] - grid$beta * XS[i], numeric(nrow(grid))); dim(e) <- c(nrow(grid), length(S))
+      if (ncol(e) > 1) e <- matrix(e[order(row(e), e)], nrow(e), byrow = TRUE)  # every row in increasing order
+      total <- 0
+      for (below in 0:ncol(e)) {  # leaf values with so many of the responses below them
+        lower <- if (below == 0) -Inf else e[, below]; upper <- if (below == ncol(e)) Inf else e[, below + 1]
+        slope <- ((1 - q) * below - q * (ncol(e) - below)) / grid$s  # of the loss in the leaf value
+        constant <- (q * (if (below < ncol(e)) rowSums(e[, (below + 1):ncol(e), drop = FALSE]) else 0) -
+          (1 - q) * (if (below > 0) rowSums(e[, seq_len(below), drop = FALSE]) else 0)) / grid$s
+        z1 <- (lower + slope * SIGSQ_MU) / sd; z2 <- (upper + slope * SIGSQ_MU) / sd
+        flip <- z1 > 0; t1 <- ifelse(flip, -z2, z1); t2 <- ifelse(flip, -z1, z2)
+        big <- pnorm(t2, log.p = TRUE); small <- pnorm(t1, log.p = TRUE)
+        total <- total + exp(-constant + slope^2 * SIGSQ_MU / 2 + big + log1p(-exp(pmin(small - big, 0))))
+      }
+      seen[[key]] <- log(total) + length(S) * log(q * (1 - q) / grid$s)
+    }
+    seen[[key]]
+  }
+  list(augment = c(list(quantile = q), if (linear) list(linear_x = matrix(X_LIN), linear_prior_var = V_LIN)),
+    exact = cached(function(leaves) sum(exp(ln_prior + Reduce(`+`, lapply(leaves, ln_leaf))))))
+}
+
 check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) / 9) {
   if (!grepl(Sys.getenv("ONLY", ""), name)) return(TRUE)
   trees <- enumerate(X, seq_along(y), 0, integer(0), o)
@@ -244,5 +279,9 @@ ok <- c(
   check("probit with a sampled k, a wide prior", o = probit_sampled_k(1, 0.5)),
   check("ordinal, three levels", o = ordinal),
   check("ordinal, cloglog link", o = ordinal_cloglog),
-  check("ordinal, cloglog link, change any node", o = ordinal_cloglog, settings = any_node))
+  check("ordinal, cloglog link, change any node", o = ordinal_cloglog, settings = any_node),
+  check("quantile 0.5", o = quantile_errors(0.5)),
+  check("quantile 0.05", o = quantile_errors(0.05)),
+  check("quantile 0.9, change any node", o = quantile_errors(0.9), settings = any_node),
+  check("quantile 0.2 with a linear part", o = quantile_errors(0.2, linear = TRUE)))
 quit(status = as.integer(!all(ok)))
