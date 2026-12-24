@@ -58,6 +58,8 @@ An object of class ``bartMachine_convergence'', a list with
   \item{rhat_threshold, dispersed_starts, pred_type, f_scale}{The threshold, whether the chains started from
     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
+  \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
+    \code{random_intercepts}, \code{heteroskedastic = TRUE} or a censored response.}
 It is printed by its \code{print} method.
 }
 \description{

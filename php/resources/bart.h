@@ -537,7 +537,8 @@ BART_API bart_status bart_multiclass_summary(const bart_multiclass* model, char*
  * |z| over the chains), geweke_flag (1: geweke_z_max > geweke_z_threshold), geweke_z (Q x num_chains; NaN for a chain not used); and
  * max_rhat, converged (1, 0; NaN when no R-hat could be computed), num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f (the
  * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification; and, only
- * for a model with a censored response, censored (1).
+ * for a model with a censored response, censored (1), and for a model that R's k_fold_cv() refuses (a linear part, random intercepts, a censored
+ * response or heteroskedastic noise), k_fold_cv (0).
  * A statistic is NaN (R's NA) when a chain has fewer than 4 draws or a quantity does not vary. */
 BART_API bart_status bart_convergence_diagnostics(const bart_model* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
                                                   double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,

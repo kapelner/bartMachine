@@ -175,6 +175,7 @@ struct BartModel::Data {
   bool chains_follow_threads_ = true;
   bool whole_ = true;                 // false: the trees of an ExtendedModel, whose other parts are not here
   bool censored_ = false;             // the response is, so there is no held-out error, to which the texts then do not point
+  bool k_fold_cv_ = true;             // R's k_fold_cv() supports such a model, so that the text of the diagnostics names it
   // the rows of the training data whose f(x) gives the R-hat of the summary, and their numbers; null: the trees are not all of f(x), or a loaded model
   std::shared_ptr<const internal::RowsOfTable> rows_of_f_;
   std::vector<int> row_numbers_of_f_;
@@ -213,7 +214,7 @@ struct BartModel::Data {
 // A model from what the engine built of a problem (a friend of BartModel, which keeps its data private)
 struct ModelAssembly {
   static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result, int num_threads, double build_seconds = NaN,
-                        bool whole = true, bool trees_are_f = true, bool censored = false) {
+                        bool whole = true, bool trees_are_f = true, bool censored = false, bool k_fold_cv = true) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     for (const DataColumn& c : problem.table.columns) {
@@ -238,6 +239,7 @@ struct ModelAssembly {
     m.build_seconds_ = build_seconds;
     m.whole_ = whole;
     m.censored_ = censored;
+    m.k_fold_cv_ = k_fold_cv;
     if (trees_are_f) {
       problem.table.as_given([&](const Table& training) {
         m.row_numbers_of_f_ = internal::convergence_rows(ConvergenceOptions(), &training, 0);
@@ -264,10 +266,11 @@ struct ModelAssembly {
 
   // The model of one forest of a model file of version 3
   static BartModel of_stored(const StoredForest& f, const std::vector<StoredColumn>& columns, bool use_missing_data, bool missing_indicators,
-                             bool censored = false) {
+                             bool censored = false, bool k_fold_cv = true) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     m.censored_ = censored;
+    m.k_fold_cv_ = k_fold_cv;
     m.spec_.settings.classification = f.classification;
     m.spec_.settings.num_trees = f.num_trees;
     m.spec_.num_samples = f.num_samples;
@@ -1312,8 +1315,12 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
   } else {
     out += "WARNING: R-hat > " + thr + ": the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse";
     // neither summary() nor k_fold_cv() gives the held-out error of a model with a censored response
-    const bool censored = std::any_of(r.begin(), r.end(), [](const NamedArray& a) { return a.name == "censored" && a.values == std::vector<double>{1}; });
-    out += censored ? ".\n" : ":\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n";
+    const auto has = [&r](const char* name, double value) {
+      return std::any_of(r.begin(), r.end(), [&](const NamedArray& a) { return a.name == name && a.values == std::vector<double>{value}; });
+    };
+    out += has("censored", 1) ? ".\n"
+                              : std::string(":\n  compare settings by their held-out error (") + (has("k_fold_cv", 0) ? "" : "k_fold_cv() or ") +
+                                    "test data), not by R-hat.\n";
   }
   return out;
 }
@@ -1399,6 +1406,9 @@ Results BartModel::convergence_diagnostics(const Table* training, const Converge
   Results out = internal::diagnose(quantities, layout, rows, setup, o);
   if (m.censored_) {
     out.push_back({"censored", {1}, {1}});
+  }
+  if (!m.k_fold_cv_) {
+    out.push_back({"k_fold_cv", {0}, {1}});
   }
   return out;
 }
@@ -2492,7 +2502,8 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   ForestArrays variance = std::move(m.result.second_forest);
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false,
-                                             given.linear_covariates.empty() && given.random_intercepts.empty(), !a.upper.empty()));
+                                             given.linear_covariates.empty() && given.random_intercepts.empty(), !a.upper.empty(),
+                                             given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.heteroskedastic));
   d.fit = std::move(m.fit);
   d.fit.log_response = given.log_response;
   d.censored = !a.upper.empty();
@@ -2565,8 +2576,10 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   const int kind = static_cast<int>(s.kind);
   require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
   const bool censored = number_of(s, "censored", 0) == 1;
-  Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators, censored));
-  d.fit = augmented_fit_of(s, "model");
+  AugmentedFit fit = augmented_fit_of(s, "model");
+  Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators, censored,
+                                  fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.heteroskedastic));
+  d.fit = std::move(fit);
   d.ordinal = d.fit.num_levels > 0;
   d.censored = censored;
   d.prob_rule = number_of(s, "prob_rule_class", 0.5);

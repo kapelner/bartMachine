@@ -132,6 +132,8 @@
 #'   \item{rhat_threshold, dispersed_starts, pred_type, f_scale}{The threshold, whether the chains started from
 #'     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
 #'   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
+#'   \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
+#'     \code{random_intercepts}, \code{heteroskedastic = TRUE} or a censored response.}
 #' It is printed by its \code{print} method.
 #'
 #' @references
@@ -277,6 +279,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		thin = bart_machine_get_thin(bart_machine),
 		pred_type = bart_machine$pred_type,
 		censored = has_censored_response(bart_machine),
+		k_fold_cv = supports_k_fold_cv(bart_machine),
 		f_scale = if (multiclass) "class probabilities" else if (bart_machine$pred_type == "classification") "latent (probit)" else if (models_log_response(bart_machine)) "log response" else "response"
 	), class = "bartMachine_convergence")
 	if (verbose){
@@ -372,7 +375,8 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 	} else {
 		cat(sprintf("WARNING: R-hat > %s: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict worse%s\n", thr,
 			#neither summary() nor k_fold_cv() gives the held-out error of a model with a censored response
-			if (isTRUE(x$censored)) "." else ":\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat."))
+			if (isTRUE(x$censored)) "." else
+				paste0(":\n  compare settings by their held-out error (", if (!isFALSE(x$k_fold_cv)) "k_fold_cv() or ", "test data), not by R-hat.")))
 	}
 	invisible(x)
 }

@@ -279,22 +279,26 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
     else:
         check(lib.bart_fit_extended(data, array(f64, y), None, c.byref(o), c.byref(e), 2, None, None, c.byref(m)))
     reverse = array(f64, (level if y is None else y)[::-1])
-    if name == "censored":
-        refused(lib.bart_extended_held_out_errors(m, data, reverse, 1, c.byref(ptr())), "censored")
-        text = text_of(lib.bart_extended_summary, m)  # so neither its R-hat line nor another points to that error
-        assert "> 1.01, common for BART: see bart_machine_convergence_diagnostics() \n" in text and "held-out" not in text, text
+    if name in ("mixed", "mixed_class", "heteroskedastic", "censored", "of_log"):  # k_fold_cv() refuses all but the last: the text names it only there
         size = c.c_size_t()
         check(lib.bart_extended_serialize(m, None, c.byref(size)))
         file = c.create_string_buffer(size.value)
         check(lib.bart_extended_serialize(m, file, c.byref(size)))
         loaded = ptr()
         check(lib.bart_extended_deserialize(file, size, c.byref(loaded)))
-        for model in (m, loaded):  # nor the text of their diagnostics
+        ends = {"censored": "can predict worse.\n",
+                "of_log": "can predict worse:\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n"}
+        for model in (m, loaded):
             trees, d = ptr(), ptr()
             check(lib.bart_extended_trees(model, c.byref(trees)))
-            check(lib.bart_convergence_diagnostics(trees, None, 0, None, f64(1.01), f64(0.1), f64(0.5), f64(1.96), 2, c.byref(d)))
+            check(lib.bart_convergence_diagnostics(trees, None, 0, None, f64(1.0), f64(0.1), f64(0.5), f64(1.96), 2, c.byref(d)))
             said = text_of(lib.bart_convergence_text, d, 10)
-            assert said.endswith("BART chains mix slowly, and a longer burn-in can predict worse.\n") and "held-out" not in said, said
+            assert said.endswith(ends.get(name, "can predict worse:\n  compare settings by their held-out error (test data), not by R-hat.\n")), (name, said)
+            assert name != "censored" or "held-out" not in said, said
+    if name == "censored":
+        refused(lib.bart_extended_held_out_errors(m, data, reverse, 1, c.byref(ptr())), "censored")
+        text = text_of(lib.bart_extended_summary, m)  # so neither its R-hat line nor another points to that error
+        assert "> 1.01, common for BART: see bart_machine_convergence_diagnostics() \n" in text and "held-out" not in text, text
     else:
         assert same(want, f"errors_{name}", call(lib.bart_extended_held_out_errors, m, data, reverse, 2)) == set()
         text = summary_with_errors(text_of(lib.bart_extended_summary, m), lambda out: lib.bart_extended_held_out_errors(m, data, reverse, 2, out))

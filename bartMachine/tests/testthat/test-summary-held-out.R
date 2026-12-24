@@ -197,3 +197,25 @@ test_that("the diagnostics of a censored model do not point to the held-out erro
   expect_false(any(grepl("held-out", out)))
   expect_false(bart_machine_convergence_diagnostics(cov_fit(s$X, s$y), verbose = FALSE)$censored)
 })
+
+test_that("the diagnostics name k_fold_cv() only for models that it supports", {
+  skip_on_cran()
+  s <- sho_split()
+  group <- cbind(s$X, g = factor(rep(1:4, length.out = nrow(s$X))))
+  said <- function(...) {
+    m <- cov_fit(..., num_chains = 4, num_samples = 80, dispersed_starts = TRUE)
+    #a model with a linear part or random intercepts has no f(x) at the training rows here
+    out <- capture.output(d <- bart_machine_convergence_diagnostics(m, num_rows = 0, rhat_threshold = 1))
+    expect_false(d$converged)
+    list(advice = out[length(out)], k_fold_cv = d$k_fold_cv)
+  }
+  test_data_only <- list(advice = "  compare settings by their held-out error (test data), not by R-hat.", k_fold_cv = FALSE)
+  expect_identical(said(s$X, s$y, linear_covariates = names(s$X)[1]), test_data_only)
+  expect_identical(said(group, s$y, random_intercepts = "g"), test_data_only)
+  expect_identical(said(s$X, s$y, heteroskedastic = TRUE), test_data_only)
+  expect_error(k_fold_cv(s$X, s$y, heteroskedastic = TRUE), "Cross-validation does not support")
+  level <- cut(s$y, 3, labels = c("low", "mid", "high"), ordered_result = TRUE)
+  for (y in list(s$y, level)) {
+    expect_identical(said(s$X, y), list(advice = "  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.", k_fold_cv = TRUE))
+  }
+})

@@ -68,7 +68,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.226 
 avg sigsq estimate after burn-in: 1.51474 
-split R-hat for f(x), largest of 50 training rows: 1.278 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+split R-hat for f(x), largest of 50 training rows: 1.278 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
  L1 = 66.36 

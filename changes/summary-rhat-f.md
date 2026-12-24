@@ -13,8 +13,9 @@
 * `summary(model, new_data = , new_y = )` and `print()` with these arguments give the errors at test data: the RMSE and the coverage of the 95% prediction intervals for regression, both on the
   scale of the response also for `response_transform = "log"`; the misclassification error and the Brier score for classification, multiclass and ordinal models. The list has them as
   `held_out_n`, `held_out_rmse`, `held_out_coverage`, `held_out_misclassification_error` and `held_out_brier_score`. A model with a censored response gives an error, and its R-hat line
-  and `bart_machine_convergence_diagnostics()` (new element `censored`) do not point to the held-out error, as `k_fold_cv()` refuses such models too. Without test
-  data one line says how to get them.
+  and `bart_machine_convergence_diagnostics()` (new element `censored`) do not point to the held-out error, as `k_fold_cv()` refuses such models too. With `linear_covariates`,
+  `random_intercepts` or `heteroskedastic`, which `k_fold_cv()` refuses, they name test data only (new element `k_fold_cv` of the diagnostics). Without test data one line says how
+  to get them.
 
 ## FINISHED: Convergence and defaults
 - [x] **The R-hat line of `summary()` / `print()` uses f(x) instead of sigma^2, and held-out error is reported.** One computation (`diagnose_f()` in R, `internal::f_at_rows()` in C++) serves

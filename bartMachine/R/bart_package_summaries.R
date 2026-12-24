@@ -213,6 +213,12 @@ has_censored_response = function(bart_machine){
 	!is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored)
 }
 
+##private: whether k_fold_cv() supports models like this one, as stop_if_sampler_additions(ordinal_ok = TRUE) decides there
+supports_k_fold_cv = function(bart_machine){
+	a = bart_machine$additions
+	is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) && !has_censored_response(bart_machine)
+}
+
 ##private: the errors of the model at test data, as summary() returns them; NULL without test data
 held_out_errors = function(bart_machine, new_data, new_y){
 	if (is.null(new_data) && is.null(new_y)){
@@ -272,9 +278,7 @@ held_out_text = function(bart_machine, held_out){
 		if (has_censored_response(bart_machine)){
 			return("")
 		}
-		a = bart_machine$additions
-		cv = is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) #what k_fold_cv() supports
-		return(paste0("\nheld-out error: summary(model, new_data = , new_y = )", if (cv) ", or k_fold_cv()", "\n"))
+		return(paste0("\nheld-out error: summary(model, new_data = , new_y = )", if (supports_k_fold_cv(bart_machine)) ", or k_fold_cv()", "\n"))
 	}
 	value = function(name) as.character(round(held_out[[name]], 4))
 	paste0("\nheld-out statistics (n = ", held_out$held_out_n, if (models_log_response(bart_machine)) ", on the scale of y", "):\n",
