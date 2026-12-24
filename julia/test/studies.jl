@@ -117,6 +117,12 @@ end
         same_study(kind, expected, "cv", found_by_cv(given, predict(given.model, first_9)))
     end
 
+    @testset "selection" begin
+        s = var_selection_by_permute(X, y; options..., num_chains = 5, num_replicates = 2, num_permutations = 39, num_trees = 10)  # with R's chains all the same
+        same_study(kind, expected, "select", Dict("inclusion" => s.inclusion, "chosen" => s.chosen, "local_cutoffs" => s.local_cutoffs,
+                                                  "global_max_cutoff" => [s.global_max_cutoff], "global_se_cutoffs" => s.global_se_cutoffs))
+    end
+
     @testset "selection by cross-validation" begin
         s = var_selection_by_permute_cv(X, y; options..., k_folds = 3, num_replicates = 2, num_permutations = 39, num_trees = 10, num_trees_final = 10)
         rules = Dict(:local => 0, :global_max => 1, :global_se => 2)

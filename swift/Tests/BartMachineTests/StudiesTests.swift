@@ -194,6 +194,17 @@ final class StudiesTests: XCTestCase {
                 XCTAssertTrue(shares.first! >= 0 && shares.last! <= 1)
             }
 
+            let plain = try Bart.varSelectionByPermute(r.data, r.response, options: r.options, numReplicates: 2, numPermutations: 39, numTrees: 10, run: two)
+            var chosen: [Double] = []
+            for rule in [plain.local, plain.globalMax, plain.globalSe] {
+                for name in plain.featureNames { chosen.append(rule.contains(name) ? 1 : 0) }
+            }
+            expected.same("select.inclusion", plain.inclusion)
+            expected.same("select.chosen", chosen)
+            expected.same("select.local_cutoffs", plain.localCutoffs)
+            expected.same("select.global_max_cutoff", [plain.globalMaxCutoff])
+            expected.same("select.global_se_cutoffs", plain.globalSeCutoffs)
+
             let selection = try Bart.varSelectionByPermuteCv(r.data, r.response, options: r.options, kFolds: 3, numReplicates: 2, numPermutations: 39,
                                                        numTrees: 10, numTreesFinal: 10, run: two)
             expected.same("selection.error_by_method", selection.errorByMethod.values)

@@ -100,6 +100,8 @@ type SelectedVariables struct {
 
 // VarSelectionByPermute finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014).
 //
+// As in R, the models have one chain for a regression and one per thread for a classification, whatever opts.NumChains says, at most 250
+// iterations of burn-in and at least 100 samples; so the result for a classification depends on opts.NumThreads, also with a seed.
 // The models always have uniform split probabilities, so opts.Sparse is ignored: the sparse prior piles the splits of every model, null ones
 // included, onto a few features, which raises the cutoffs until hardly anything is selected.
 //

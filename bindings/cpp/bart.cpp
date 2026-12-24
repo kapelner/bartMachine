@@ -1621,6 +1621,20 @@ SelectedVariables selected_from(std::vector<std::string> names, const std::vecto
   return out;
 }
 
+// The settings of the models that select variables (R's permutation_settings()), whatever the options say of them
+ModelSpec selecting_spec(ModelSpec spec, int num_trees, int num_chains) {
+  spec.settings.num_trees = num_trees;
+  spec.num_chains = num_chains;
+  spec.settings.num_burn_in = std::min(spec.settings.num_burn_in, 250);
+  spec.settings.num_warm_start = std::min(spec.settings.num_warm_start, spec.settings.num_burn_in);
+  spec.num_samples = std::max(spec.num_samples, 100);
+  spec.settings.sparse = false;
+  return spec;
+}
+
+// Their chains: as in R one for a regression and one per thread for a classification
+int selecting_chains(const FitOptions& options, int num_threads) { return options.classification ? std::max(1, num_threads) : 1; }
+
 }  // namespace
 
 SelectedVariables select_variables(const Table& data, const double* y, const FitOptions& options, int num_replicates, int num_permutations,
@@ -1628,9 +1642,9 @@ SelectedVariables select_variables(const Table& data, const double* y, const Fit
   require(num_replicates >= 1 && num_permutations >= 2 && num_trees >= 1 && alpha > 0 && alpha < 1,
           "there must be a model to average, two permutations, a tree, and alpha between 0 and 1");
   Problem problem(data, y, options, num_threads);
-  problem.spec.settings.num_trees = num_trees;
   std::vector<std::string> names = problem.matrix.names;
-  const std::vector<double> shares = permuted_inclusion_proportions(problem.spec, problem.data, num_replicates, num_permutations, num_threads,
+  const ModelSpec spec = selecting_spec(problem.spec, num_trees, selecting_chains(options, num_threads));
+  const std::vector<double> shares = permuted_inclusion_proportions(spec, problem.data, num_replicates, num_permutations, num_threads,
                                                                     builds_done(progress, num_replicates + num_permutations));
   return selected_from(std::move(names), shares, alpha);
 }
@@ -2311,17 +2325,6 @@ std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const
 
 namespace {
 
-// The settings of the models that select and of those that predict with what was selected (R's permutation_settings() and refit_settings())
-ModelSpec selecting_spec(ModelSpec spec, int num_trees, int num_chains) {
-  spec.settings.num_trees = num_trees;
-  spec.num_chains = num_chains;
-  spec.settings.num_burn_in = std::min(spec.settings.num_burn_in, 250);
-  spec.settings.num_warm_start = std::min(spec.settings.num_warm_start, spec.settings.num_burn_in);
-  spec.num_samples = std::max(spec.num_samples, 100);
-  spec.settings.sparse = false;
-  return spec;
-}
-
 SelectionCvSettings selection_settings(const ModelSpec& spec, const SelectionCvOptions& o, int num_chains) {
   SelectionCvSettings s;
   s.final = spec;
@@ -2372,7 +2375,7 @@ Results select_variables_cv(const Table& data, const double* y, const FitOptions
   cv.folds = o.folds;
   cv.num_folds = o.num_folds;
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
-  const SelectionCvSettings s = selection_settings(problem.spec, o, options.classification ? std::max(1, num_threads) : 1);
+  const SelectionCvSettings s = selection_settings(problem.spec, o, selecting_chains(options, num_threads));
   const Progress done = builds_of_runs(progress, (static_cast<double>(o.num_replicates) + o.num_permutations) * (o.num_folds + 1) + 3.0 * o.num_folds);
   const std::vector<double> errors = cross_validate_selection(s, problem.data, folds, o.num_folds, num_threads, done);
   return chosen_by_cv(o, folds, errors, permuted_inclusion_proportions(s.permuted, problem.data, o.num_replicates, o.num_permutations, num_threads, done),

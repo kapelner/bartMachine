@@ -1298,6 +1298,9 @@ def var_selection_by_permute(
     false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
     :func:`var_selection_by_permute_cv` chooses the rule by cross-validation.
 
+    As in R, the models have one chain for a regression and one per thread for a classification, whatever ``num_chains`` says, at most 250
+    iterations of burn-in and at least 100 samples; so the result for a classification depends on ``num_threads``, also with a seed.
+
     An ordinal response (an ordered pandas categorical, or any labels with ``levels`` among the options) takes the options of :func:`bart_machine_ordinal` too. The
     selection is among the features of the trees: linear covariates and random intercepts are in every model. As in R the models have one chain per thread then, so the
     result depends on ``num_threads``.

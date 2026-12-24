@@ -252,7 +252,9 @@ BART_API bart_status bart_rmse_by_num_trees(const bart_table* data, const double
 
 /* Variable selection by permutation of the response (Bleich et al. 2014). inclusion: num_features, the average share of the splits; chosen:
  * num_features x 3, 1 for the features chosen by the local, the global max and the global SE rule. The features are those of a model
- * of this data. Nothing can be chosen if 1 / (num_permutations + 1) > alpha: alpha = 0.05 needs at least 19 permutations. */
+ * of this data. Nothing can be chosen if 1 / (num_permutations + 1) > alpha: alpha = 0.05 needs at least 19 permutations. The models have R's settings,
+ * whatever options says: at most 250 iterations of burn-in, at least 100 samples, no sparse prior, and one chain for a regression but one per thread for a
+ * classification, whose result therefore depends on num_threads even with a seed. */
 BART_API bart_status bart_select_variables(const bart_table* data, const double* y, const bart_options* options, int32_t num_replicates,
                                            int32_t num_permutations, int32_t num_trees, double alpha, int32_t num_threads,
                                            bart_progress progress, void* user, double* inclusion, int32_t* chosen);

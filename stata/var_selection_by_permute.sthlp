@@ -42,6 +42,9 @@ Chooses the features that are split on more often than if the response had nothi
 The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used. The number of trees of these models is {opt num_trees()}, not that of the fit: few trees make the features compete.
 
 {pstd}
+As in R, the models have one chain for a regression and one per thread for a classification, whatever {opt num_chains()} says, at most 250 iterations of burn-in and at least 100 samples; so the result for a classification depends on {opt threads()}, also with a seed.
+
+{pstd}
 The models always have uniform split probabilities, so {opt sparse} (of the fit or given here) is ignored: the sparse prior piles the splits of every model, null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
 
 {pstd}

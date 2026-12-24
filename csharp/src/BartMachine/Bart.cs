@@ -741,6 +741,8 @@ public static unsafe partial class Bart
     /// <summary>Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).</summary>
     /// <remarks>
     /// <para>
+    /// As in R, the models have one chain for a regression and one per thread for a classification, whatever <c>NumChains</c> says, at most 250
+    /// iterations of burn-in and at least 100 samples; so the result for a classification depends on <paramref name="numThreads"/>, also with a seed.
     /// The models always have uniform split probabilities, so <c>Sparse</c> in <paramref name="options"/> is ignored: the sparse prior piles the
     /// splits of every model, null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
     /// </para>
