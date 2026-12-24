@@ -54,6 +54,22 @@ The functions have the names of R's, with R's arguments. With `levels`, those of
 `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor,
 also with `linear_covariates` and `random_intercepts`; they compare models by the ranked probability score (`loss_function = :rps`).
 
+## MLJ
+
+`BartRegressor` and `BartClassifier` (two or more classes) are model types of [MLJ](https://juliaml.ai): its evaluation, tuning and pipelines work with them. Their hyperparameters are
+the options of `bart_machine`, and they give the same models.
+
+```julia
+using MLJ; import BartMachine                       # both export predict
+model = BartMachine.BartRegressor(num_trees = 50, num_chains = 4, seed = 1)
+mach = machine(model, X, y) |> fit!                 # columns Continuous, Count, Multiclass or OrderedFactor
+predict_mean(mach, X_new)                           # exactly BartMachine.predict; predict gives distributions
+BartMachine.calc_prediction_intervals(fitted_params(mach).model, X_new)
+evaluate(model, X, y; resampling = CV(), measure = rms)
+```
+
+The page MLJ of the manual shows cross-validation, tuning with `TunedModel`, classes and saving. `using BartMachine` alone loads only MLJModelInterface, not MLJ.
+
 ## Tuning, selection and messages, as in R
 
 | R | Here |

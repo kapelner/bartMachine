@@ -18,6 +18,9 @@ Every function that R's bartMachine has has R's name, and R's arguments: `bart_m
 
 Added since the first draft:
 
+- Model types for MLJ, `BartRegressor` and `BartClassifier` (two or more classes), with the options of `bart_machine` as hyperparameters and the same models: predictive
+  distributions, `predict_mean`, `predict_mode`, `feature_importances`, saving of machines, and the package's model in `fitted_params(mach).model`. The new dependency is
+  MLJModelInterface; the page MLJ of the manual has the examples.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(model; new_data, new_y)` and `summary_values(model; new_data, new_y)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

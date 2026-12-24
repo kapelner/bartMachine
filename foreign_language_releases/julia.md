@@ -166,8 +166,33 @@ do not overwrite each other. Not run yet.
 ### Announcing
 
 <https://discourse.julialang.org> category "Package Announcements" (the usual place; tag `ann`), the `#statistics` and `#machine-learning`
-channels of the Julia Slack/Zulip, and JuliaHub indexes the documentation by itself. An MLJ interface is what Julia's ML users will ask for first;
-it is not written (see the report).
+channels of the Julia Slack/Zulip, and JuliaHub indexes the documentation by itself. Julia's ML users ask for an MLJ interface first: the package has one
+(`BartRegressor`, `BartClassifier`), which MLJ's `@load` and `models()` find once it is in MLJ's model registry ("MLJ's model registry" below).
+
+### MLJ's model registry
+
+First release only, after `BartMachine` is in General (MLJ's registry installs it from there). Until then, and without it, the models work with MLJ after
+`import BartMachine`; what is missing is `@load BartRegressor pkg=BartMachine` and the search by `models()`. The procedure as of 2026-12-24, from the README of
+[MLJModels.jl](https://github.com/JuliaAI/MLJModels.jl), which hosts the registry, and the manual of
+[MLJModelRegistryTools.jl](https://juliaai.github.io/MLJModelRegistryTools.jl/stable/registry_management_tools/):
+
+1. Either ask: open an issue at <https://github.com/JuliaAI/MLJModels.jl/issues> with a link to `julia/src/mlj.jl` (MLJModelInterface's manual, "How to add models to the MLJ
+   model registry"); an administrator reviews the implementation and adds the models. Or prepare the pull request, steps 2 to 5.
+2. In a clone of MLJModels.jl, activate the environment `src/registry`, `Pkg.update()`, and keep the output of `Pkg.status(outdated = true)`. Then `Pkg.add("BartMachine")`,
+   update again and compare the two: a package that BartMachine holds back is a reason to refuse it, and is mended in `[compat]` of `julia/Project.toml`.
+3. In a new session with MLJModelRegistryTools installed:
+
+   ```julia
+   using MLJModelRegistryTools
+   setpath("MLJModels.jl/src/registry")
+   update("BartMachine")     # must return both BartRegressor and BartClassifier
+   update()                  # the metadata of all packages, ten minutes or so
+   ```
+4. Commit the changes of `src/registry` (`Project.toml`, `Metadata.toml`), and open the pull request to MLJModels.jl with the output of `Pkg.status(outdated = true)`.
+5. After it is merged, a pull request to [MLJ.jl](https://github.com/JuliaAI/MLJ.jl) that adds the two models to `docs/ModelDescriptors.toml`, for the model browser of its manual.
+
+The registry holds the document strings, traits and hyperparameters. After a release that changes them, `update("BartMachine")` and a pull request again. Then the note on
+`@load` in `julia/docs/src/mlj.md` can go.
 
 ### Checked / not checked
 

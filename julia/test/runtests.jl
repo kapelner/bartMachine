@@ -556,6 +556,7 @@ include("studies.jl")
 include("extended.jl")
 include("ordinal.jl")
 include("checks.jl")
+include("mlj.jl")
 
 @testset "Ctrl+C" begin
     script = """

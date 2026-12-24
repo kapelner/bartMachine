@@ -23,7 +23,7 @@ makedocs(;
     sitename = "BartMachine.jl",
     modules = [BartMachine],
     authors = "Adam Kapelner",
-    pages = ["Home" => "index.md", "Guide" => "guide.md", "Plots" => "plots.md", "Vignette" => "vignette.md", "Reference" => "reference.md"],
+    pages = ["Home" => "index.md", "Guide" => "guide.md", "Plots" => "plots.md", "MLJ" => "mlj.md", "Vignette" => "vignette.md", "Reference" => "reference.md"],
     format = Documenter.HTML(; prettyurls = get(ENV, "CI", "false") == "true", edit_link = nothing, repolink = "https://github.com/kapelner/bartMachine"),
     remotes = nothing,
     checkdocs = :exports,

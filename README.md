@@ -59,7 +59,7 @@ Languages
 | JavaScript | `bartmachine` for Node and the browser (WebAssembly) ([`javascript/`](javascript/)) | [`javascript/README.md`](javascript/README.md) |
 | Java | `io.github.kapelner:bartmachine` ([`java/`](java/)) | [`java/README.md`](java/README.md) |
 | C# | `BartMachine` ([`csharp/`](csharp/)) | [`csharp/README.md`](csharp/README.md) |
-| Julia | `BartMachine.jl` ([`julia/`](julia/)) | [`julia/README.md`](julia/README.md) |
+| Julia | `BartMachine.jl` ([`julia/`](julia/)), with model types for MLJ | [`julia/README.md`](julia/README.md) |
 | MATLAB / Octave | `bartmachine` ([`matlab/`](matlab/)) | [`matlab/README.md`](matlab/README.md) |
 | Rust | `bartmachine` ([`rust/`](rust/)) | [`rust/README.md`](rust/README.md) |
 | Go | `github.com/kapelner/bartMachine/go/v2` ([`go/`](go/)) | [`go/README.md`](go/README.md) |
