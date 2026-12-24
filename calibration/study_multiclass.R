@@ -7,19 +7,24 @@
 #   ordinal-4        4 ordered classes, a cumulative probit: a natural sequence of the classes (favours "sequential")
 #   rare-6           6 classes with independent utilities, two of them rare (about 4% each)
 #   sparse-26        26 classes with independent utilities (many classes; "probit" is not fit there)
+#   The classes of these five come from probit models. Two with a multinomial logistic truth (the model of "logit"; the same as
+#   independent utilities with Gumbel errors), their log weights those of a probit setting times 1.28, the ratio of the errors' sds:
+#   mnl-3            3 classes, the functions of mnp-indep-3
+#   mnl-rare-6       6 classes, the functions of rare-6, two of them rare (about 4% each)
 # bench-multiclass        real data, FOLDS-fold cross-validation (at most 2000 rows): iris (3 classes), waveform (3), vehicle
 #                         (mlbench, 4), glass (6), wine_red quality (6, ordered), digit_rec (10)
 # bench-multiclass-letters c_letterrecognition as one 26-class task (2000 rows; "probit" is not fit)
 #
-# Methods: bartMachine's three multiclass methods at their defaults ("sequential" in the level order, "probit_independent",
-# "probit" with the last class as reference) and a ranger probability forest (a reference that is not BART); and, compared
+# Methods: bartMachine's four multiclass methods at their defaults ("sequential" in the level order, "probit_independent",
+# "probit" with the last class as reference, "logit") and a ranger probability forest (a reference that is not BART); and, compared
 # only with each other, BART::mbart (sequential binary probit) and seq_matched, bartMachine's "sequential" with the model
 # mbart fits (MATCHED_OPTIONS of competitors.R: sparse = FALSE, as mbart splits uniformly; sample_k = FALSE, as mbart's
 # k is fixed), the same chains (NUM_CHAINS chains of ITER / NUM_CHAINS kept draws after BURN_IN, mbart's run one after
-# another with seeds seed + chain) and the same number of trees. Packages that fit a different model are not run:
-# BART::mbart2 (a multinomial logit through Poisson trees, a model none of bartMachine's methods fits) and mpbart (Kindo
-# et al.'s multinomial probit with its own priors, which returns classes rather than probabilities).
-# Metrics, by method suffix (seq, mnpi, mnp, seq_matched, mbart, ranger): brier_ (multiclass Brier score: the mean over rows of
+# another with seeds seed + chain) and the same number of trees. With BART_STUDY_MULTICLASS_MBART2=1 also BART::mbart2 at its defaults (it keeps
+# every 10th draw), with those chains and trees, on the same replicates and folds. It is not the model of "logit": it fits K separate binary
+# logit models, each class against the rest, and normalizes their odds (see its source: a call of gbart(type = "lbart") per class). It is off by default as a fit
+# takes up to 19 min. mpbart (Kindo et al.'s multinomial probit with its own priors) returns classes rather than probabilities and is not run.
+# Metrics, by method suffix (seq, mnpi, mnp, logit, seq_matched, mbart, mbart2, ranger): brier_ (multiclass Brier score: the mean over rows of
 # the summed squared differences between the probabilities and the class indicators), log_loss_, accuracy_, secs_; in the
 # simulations also mae_p_ (mean absolute error of the probabilities against the true ones), cov_ci_p_ and width_ci_p_ (95%
 # credible intervals of the true class probabilities, Bayesian methods), ess_p_ (median bulk effective sample size of the
@@ -28,6 +33,7 @@
 # and the reversed order; ref_mad_mnp, the same for "probit" between the last and the first class as the reference.
 
 MULTICLASS_N <- as.integer(Sys.getenv("BART_STUDY_MULTICLASS_N", "500"))
+MULTICLASS_MBART2 <- Sys.getenv("BART_STUDY_MULTICLASS_MBART2", "0") == "1"
 MULTICLASS_ROWS <- as.integer(Sys.getenv("BART_STUDY_MULTICLASS_ROWS", "2000"))
 
 multiclass_fit_bart <- function(X, y, method, seed, ...) {
@@ -121,8 +127,8 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
     list(value = v, secs = proc.time()[["elapsed"]] - t, cpu = cpu_now() - c0)
   }
   cpu_of <- function(tag, r) setNames(list(r$cpu), paste0("cpu_", tag))
-  methods <- c(seq = "sequential", mnpi = "probit_independent", mnp = "probit")
-  if (!full_probit) methods <- methods[1 : 2]
+  methods <- c(seq = "sequential", mnpi = "probit_independent", mnp = "probit", logit = "logit")
+  if (!full_probit) methods <- methods[names(methods) != "mnp"]
   run_mbart <- other_packages && "BART" %in% competitors && requireNamespace("BART", quietly = TRUE)
   if (run_mbart) methods <- c(methods, seq_matched = "sequential")
   fits <- list()
@@ -158,6 +164,13 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
       metrics <- c(metrics, mem_seq_matched = mm$mem, mem_mbart = mb$mem)
     }
   }
+  if (run_mbart && MULTICLASS_MBART2) {
+    r <- tryCatch(timed(multiclass_bart_package(BART::mbart2, X, y, X_test, seed)),
+      error = function(e) { message("mbart2 failed: ", conditionMessage(e)); NULL })
+    if (is.null(r)) metrics$error_mbart2 <- 1
+    else metrics <- c(metrics, multiclass_metrics("mbart2", r$value$p, y_test, r$secs, r$value$draws, p_true, NUM_CHAINS),
+      cpu_of("mbart2", r))
+  }
   if (requireNamespace("ranger", quietly = TRUE)) {
     r <- timed({
       f <- ranger::ranger(x = X, y = y, probability = TRUE, num.trees = 500, seed = seed, num.threads = cores)
@@ -184,6 +197,9 @@ independent_probabilities_true <- function(G) {
     p / sum(p)
   }))
 }
+
+GUMBEL_SD <- pi / sqrt(6)
+softmax_true <- function(L) { p <- exp(L - apply(L, 1, max)); p / rowSums(p) }
 
 multiclass_dgps <- list(
   "mnp-indep-3" = function(X) {
@@ -213,6 +229,15 @@ multiclass_dgps <- list(
   "sparse-26" = function(X) {
     G <- sapply(1 : 26, function(k) 1.2 * sin(2 * pi * (X[, 1 + (k %% 5)] + k / 26)))
     list(probs = independent_probabilities_true(G), levels = LETTERS)
+  },
+  # multinomial logistic truths; at the end, as the seeds of a setting come from its place here
+  "mnl-3" = function(X) {
+    G <- cbind(2 * sin(pi * X[, 1] * X[, 2]), 2 * (X[, 3] - 0.5)^2 * 4 - 0.5, 1.5 * X[, 4])
+    list(probs = softmax_true(GUMBEL_SD * G), levels = c("a", "b", "c"))
+  },
+  "mnl-rare-6" = function(X) {
+    G <- cbind(1.5 * X[, 1], 1.5 * X[, 2], 1.5 * X[, 3], 1.5 * X[, 4], 1.5 * X[, 5] - 1.4, 1.5 * X[, 6] - 1.4)
+    list(probs = softmax_true(GUMBEL_SD * G), levels = paste0("c", 1 : 6))
   }
 )
 
