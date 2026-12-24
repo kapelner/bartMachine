@@ -123,7 +123,7 @@ export function suite(name, bart, { threaded }) {
       const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
       assert.deepEqual(version.split(".").slice(0, 2), bart.engineVersion().split(".").slice(0, 2));
       const defaults = bart.defaultOptions();
-      assert.deepEqual([defaults.numTrees, defaults.mhProbSteps, defaults.seed, defaults.sparse, defaults.sSqY], [50, [2.5, 2.5, 4], null, true, "mse"]);
+      assert.deepEqual([defaults.numTrees, defaults.mhProbSteps, defaults.seed, defaults.sparse, defaults.sSqY], [50, [2.5, 2.5, 4], null, -1, "mse"]);
       assert.ok(Buffer.from((await bart.bartMachine(X, Y, { ...defaults, ...SMALL })).toBytes()).equals(bytes));
     });
 

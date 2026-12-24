@@ -143,6 +143,7 @@ z <- rbinom(n, 1, pnorm(X$x1 - 0.5))                     # treatment, more likel
 y_obs <- y + z * (1 + 2 * X$x2)                          # effect 1 + 2 * x2, average 2
 causal <- bart_machine_causal(X, z, y_obs, num_trees = 50, seed = 1)
 causal                                                    # ATE, ATT, ATC with credible intervals; overlap flags
+                                                          # (unlike bartMachine(), sparse = FALSE by default, so that small effects are not shrunk)
 causal$estimates                                          # the same as a data frame
 head(causal$cate)                                         # conditional effects per row, with intervals
 cate_new <- predict(causal, X[test, ])                    # effects at new rows (the propensity is predicted too)

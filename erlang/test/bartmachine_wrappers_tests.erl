@@ -234,6 +234,32 @@ refusals_test_() ->
         ?assertEqual({error, interrupted}, bartmachine:bart_machine_hurdle(X, YH, O#{stop => Flag}))
     end}.
 
+%% off by default for causal effects only
+sparse_default_test_() ->
+    {timeout, 600, fun() ->
+        {D, _} = data(),
+        {Given, _} = settings(),
+        O = maps:remove(sparse, Given),
+        X = rows(D, 1, 80),
+        Column = fun(Name) -> nums(maps:get(Name, D)) end,
+        Bytes = fun(Kind, More) ->
+                    {ok, M} = case Kind of
+                                  causal -> bartmachine:bart_machine_causal(X, Column(<<"treatment">>), Column(<<"y">>), maps:merge(O, More));
+                                  hurdle -> bartmachine:bart_machine_hurdle(X, Column(<<"y_hurdle">>), maps:merge(O, More))
+                              end,
+                    {ok, Binary} = bartmachine:to_binary(M),
+                    Binary
+                end,
+        ?assertEqual(undefined, maps:get(sparse, bartmachine:default_options())),
+        [begin
+             {ok, Reference} = file:read_file(file(["wrappers", File])),
+             ?assert(Bytes(Kind, #{sparse => true}) =:= Reference),
+             ?assert(Bytes(Kind, #{}) =:= Bytes(Kind, #{sparse => ByDefault})),
+             ?assert(Bytes(Kind, #{sparse => undefined}) =:= Bytes(Kind, #{})),
+             ?assert(Bytes(Kind, #{}) =/= Bytes(Kind, #{sparse => not ByDefault}))
+         end || {Kind, File, ByDefault} <- [{causal, "causal.bart", false}, {hurdle, "hurdle.bart", true}]]
+    end}.
+
 options_test_() ->
     {timeout, 600, fun() ->
         {D, _} = data(),

@@ -231,6 +231,8 @@ is_log <- function(fit) identical(fit$response_transform, "log")
 LOG_SCALE <- "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
 with_scale <- function(fit, answer) if (is_log(fit)) c(answer, list(scale = LOG_SCALE)) else answer
 
+ORDINAL_DEPENDENCE <- "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
+
 # Whether the call asks for a model of log(y), after checking that the response can have one.
 wants_log <- function(a, y) {
   transform <- a$response_transform %||% "none"
@@ -245,6 +247,14 @@ wants_log <- function(a, y) {
     stop("response_transform log needs a response above 0, but ", not_positive, " of the ", length(y), " values are not; for a response with zeros use fit_hurdle")
   }
   TRUE
+}
+
+# The response of an ordinal model: an ordered factor with the levels given, from the lowest to the highest.
+ordered_response <- function(y, ordered_levels) {
+  lv <- as.character(unlist(ordered_levels))
+  bad <- setdiff(unique(as.character(stats::na.omit(y))), lv)
+  if (length(bad)) stop("ordered_levels: the response has values not listed: ", paste(bad, collapse = ", "))
+  factor(as.character(y), levels = lv, ordered = TRUE)
 }
 
 # What to try when a check of the noise fails.
@@ -284,6 +294,10 @@ BART_OPTIONS <- list(
   use_missing_data = list(type = "boolean", description = "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."),
   missing_indicators = list(type = "boolean", description = "Also add indicators of missingness as predictors (with use_missing_data).")
 )
+CAUSAL_OPTIONS <- BART_OPTIONS # with the defaults of bart_machine_causal(), and of bart_machine_bcf() for method = "bcf"
+CAUSAL_OPTIONS$num_trees$description <- "Default 50; for bcf 200, and 50 more for the effect."
+CAUSAL_OPTIONS$num_burn_in$description <- "Default 250; for bcf 500."
+CAUSAL_OPTIONS$sparse$description <- "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
 bart_args <- function(a) {
   # num_chains defaults to 1, as the schema says: bartMachine's own default is a chain per thread, which would make seeded results
   # depend on BARTMACHINE_MCP_THREADS
@@ -321,7 +335,7 @@ TOOLS <- list(
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Numeric predictor columns that get a linear part as well."),
       random_intercepts = list(type = "string", description = "A text predictor column whose groups get random intercepts."),
       prob_rule_class = list(type = "number", description = "Binary classification: the probability above which predict type class gives the target level (default 0.5)."),
-      tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass; slower. With response_transform log the errors that choose are those of log(y)."),
+      tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass and ordinal models; slower. With response_transform log the errors that choose are those of log(y)."),
       k_folds = list(type = "integer", description = "With tune: the number of folds (default 5).")
     ), BART_OPTIONS),
     run = function(a) {
@@ -331,10 +345,7 @@ TOOLS <- list(
       X <- predictor_frame(df, a$predictors, c(a$response, extra))
       task <- a$task %||% "auto"
       if (!is.null(a$ordered_levels)) {
-        lv <- as.character(unlist(a$ordered_levels))
-        bad <- setdiff(unique(as.character(stats::na.omit(y))), lv)
-        if (length(bad)) stop("ordered_levels: the response has values not listed: ", paste(bad, collapse = ", "))
-        y <- factor(as.character(y), levels = lv, ordered = TRUE)
+        y <- ordered_response(y, a$ordered_levels)
       } else {
         if (task == "auto") task <- if (is.factor(y) || (is.numeric(y) && all(stats::na.omit(y) %in% c(0, 1)))) "classification" else "regression"
         if (task == "classification") {
@@ -376,7 +387,7 @@ TOOLS <- list(
       propensity = list(type = "boolean", description = "Estimate the propensity score and add it as a covariate (default true)."),
       event_level = list(type = "string", description = "Binary outcome: the value whose probability the effects are on (default: the second in sorted order, or true)."),
       exclude_flagged = list(type = "boolean", description = "Leave the units without common support out of the averages (default false).")
-    ), conf_prop, BART_OPTIONS),
+    ), conf_prop, CAUSAL_OPTIONS),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
       y <- column_of(df, a$response, "response")
@@ -749,15 +760,28 @@ TOOLS <- list(
 
   partial_dependence = list(
     description = paste("Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band.",
-                        "For classification it is on the probit scale, for a model of log(y) (response_transform log) on that of log(y)."),
+                        "For classification it is on the probit scale, for a model of log(y) (response_transform log) on that of log(y).",
+                        "For an ordinal model it is the average probability of every level, and in latent the average latent mean."),
     inputSchema = schema(c("model_id", "predictor"), model_id_prop, list(predictor = list(type = "string")), conf_prop,
                          plot_prop("the partial dependence plot")),
     run = function(a) {
       fit <- get_model(a$model_id)
-      need_kind(fit, c("regression", "classification"), "partial_dependence")
+      need_kind(fit, c("regression", "classification", "ordinal"), "partial_dependence")
       grDevices::pdf(NULL); on.exit(grDevices::dev.off())
       wanted <- wants_plot(a)
       pd <- drawing(wanted, quietly(pd_plot(fit, j = a$predictor, conf_level = a$conf_level %||% 0.95, verbose = wanted)))
+      if (is.null(pd)) stop("\"", a$predictor, "\" has the same value at all the quantiles: there is no dependence to show")
+      if (kind_of(fit) == "ordinal") {
+        num_values <- length(pd$x_j_quants)
+        return(list(
+          predictor = a$predictor,
+          partial_dependence = data.frame(level = rep(fit$y_levels, each = num_values), value = rep(unname(pd$x_j_quants), length(fit$y_levels)),
+                                          average_prediction = as.vector(pd$bart_avg_predictions_by_quantile),
+                                          lower = as.vector(pd$bart_avg_predictions_lower), upper = as.vector(pd$bart_avg_predictions_upper)),
+          latent = data.frame(value = unname(pd$x_j_quants), average_prediction = pd$bart_avg_latent_by_quantile, lower = pd$bart_avg_latent_lower,
+                              upper = pd$bart_avg_latent_upper),
+          note = ORDINAL_DEPENDENCE))
+      }
       out <- list(predictor = a$predictor, partial_dependence = data.frame(value = pd$x_j_quants, average_prediction = pd$bart_avg_predictions_by_quantile,
                   lower = pd$bart_avg_predictions_lower, upper = pd$bart_avg_predictions_upper))
       if (is_log(fit)) out$note <- "the average prediction of log(y): a difference of d between two values multiplies y by exp(d)"
@@ -765,25 +789,37 @@ TOOLS <- list(
     }),
 
   cross_validate = list(
-    description = "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression, misclassification for classification.",
+    description = "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression, misclassification for classification, and with ordered_levels the ranked probability score of an ordinal model.",
     inputSchema = schema("response", data_props, list(
       response = list(type = "string"), k_folds = list(type = "integer", description = "Default 5."),
       response_transform = list(type = "string", enum = list("none", "log"), description = paste(
         "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of",
         "none (the default).")),
+      ordered_levels = list(type = "array", items = list(type = "string"), description = "Cross-validates an ordinal model: the response's levels from lowest to highest (three or more)."),
+      ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
+      linear_covariates = list(type = "array", items = list(type = "string"), description = "Ordinal models: numeric predictor columns that get a linear part as well."),
+      random_intercepts = list(type = "string", description = "Ordinal models: a text predictor column whose groups get random intercepts."),
       num_trees = list(type = "integer", description = "Default 50."), seed = list(type = "integer", description = "Default 1."))),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
       y <- column_of(df, a$response, "response")
-      if (is.numeric(y) && all(stats::na.omit(y) %in% c(0, 1))) y <- factor(y)      # as fit_model: 0/1 is classification
-      if (is.factor(y)) {
+      if (anyNA(y)) stop("the response has missing values: drop those rows first")
+      parts <- list()                                                               # of an ordinal model
+      for (opt in c("ordinal_link", "linear_covariates", "random_intercepts")) if (!is.null(a[[opt]])) parts[[opt]] <- as.character(unlist(a[[opt]]))
+      if (!is.null(a$ordered_levels)) {
+        y <- ordered_response(y, a$ordered_levels)
+        if (nlevels(y) < 3) stop("ordered_levels must be three or more different levels; a response of two is a classification without it")
+      } else if (length(parts)) {
+        stop(paste(names(parts), collapse = ", "), ": cross_validate takes these for an ordinal model only: give ordered_levels, the levels of the response from lowest to highest")
+      } else if (is.numeric(y) && all(stats::na.omit(y) %in% c(0, 1))) y <- factor(y)      # as fit_model: 0/1 is classification
+      if (is.factor(y) && !is.ordered(y)) {
         y <- droplevels(y)
         if (nlevels(y) > 2) stop("cross_validate supports regression and two classes; for more classes, fit_model with tune true cross-validates the multiclass model")
       }
       of_log <- wants_log(a, y)
-      cv <- quietly(k_fold_cv(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L,
-                              num_trees = a$num_trees %||% 50L, seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE,
-                              response_transform = if (of_log) "log" else "none"))
+      args <- c(list(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L, num_trees = a$num_trees %||% 50L,
+                     seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"))
+      cv <- quietly(do.call(k_fold_cv, args))
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL
       if (of_log) cv <- c(cv, list(response_transform = "log", scale = "y: the errors of predictions of y, which compare with those of a model of y"))
       cv

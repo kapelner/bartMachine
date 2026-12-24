@@ -84,7 +84,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {syntab:Splits}
 {synopt:{opt num_cuts(#)}}split values from a grid of so many in the range of a predictor; 0: those of the data{p_end}
 {synopt:{opt factor_orders(#)}}split a factor of many levels by so many random orders of its levels; 0: an indicator per level{p_end}
-{synopt:{opt sparse}}learn which predictors to split on (Linero's sparse Dirichlet prior), for many predictors of which few matter; on by default since engine 2.3.0, {opt nosparse} turns it off{p_end}
+{synopt:{opt sparse}}learn which predictors to split on (Linero's sparse Dirichlet prior), for many predictors of which few matter; on by default since engine 2.3.0 ({opt nosparse} turns it off), but off for {helpb bart_machine_causal}, whose small average effects it shrinks{p_end}
 {synopt:{opth cov_prior_vec(numlist)}}a weight per predictor, in their order: how often it is proposed for a split{p_end}
 {synopt:{opt interaction_constraints(groups)}}groups of predictors that may interact, separated by commas: {cmd:interaction_constraints(x1 x2, x3 g)}{p_end}
 

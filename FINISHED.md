@@ -1785,11 +1785,15 @@ dedicated study `calibration/causal/`.
       by +0.51 and its CATE intervals covered 0.50 to 0.80.
 - [x] "Consider `tidy()` / `augment()`": done, as methods of the generics of the package generics (Suggests, registered lazily), with broom's
       argument names (`conf.int`, `conf.level`); `augment()` adds `.fitted`, `.mu_0`, `.mu_1`, `.cate`, its sd and interval, and `.flagged`.
+- [x] **`sparse = FALSE` as the default of `bart_machine_causal()`**, in R and in the 13 other languages, and `fit_causal` of the MCP servers. Study:
+      `calibration/causal/small_effects/` (36 settings of 100 data sets, 14,400 fits). The unset state is -1 in the engine's `Options::sparse`, which `model_spec()`
+      takes as on, so that every fit and refit that does not say otherwise has the sparse prior; only `WrapperModel::fit_causal()` of `bindings/cpp/`
+      turns it off before (R passes its own default). No reference model changes, as those of `bindings/reference/wrappers/` set `sparse=1`.
 
 #### Discrete-time survival
 
 - [x] "Discrete-time survival first, as a pure-R wrapper": done as an engine routine instead (the plan changed: every computation in
-      C++ for the bindings). `bart_machine_survival(X, time, event, num_time_points = NULL, conf_level, ...)`: grid of all distinct times or
+      C++ for the bindings). `bart_machine_survival(X, time, event, conf_level, ..., num_time_points = NULL)`: grid of all distinct times or
       `num_time_points` type-1 quantiles (times move up to the next grid point, censored subjects at risk at their time, as BART's
       `surv.pre.bart`), person-time expansion (`expand_survival`), probit fit. `bart_machine_hazard_ratio(object, new_data_1, new_data_0)`:
       the ratio of average hazards at every grid time and of their sums.
@@ -1799,6 +1803,15 @@ dedicated study `calibration/causal/`.
 - [x] "Calibration study ... compared with the BART package": component `sim-survival` (Weibull PH with a nonlinear risk score, 32%
       censored, 20-point grid). Local run, 6 replicates (3 for BART): RMSE of S(t | x) 0.093 (surv.bart 0.089), 95% interval coverage 0.991
       (0.992), RMST coverage 0.997 (1.00); 1.5 s against 25 s. The full run is on CI.
+- [x] **`nu` was taken for `num_time_points`**: `bart_machine_survival()`, `bart_machine_competing_risks()` and
+      `bart_machine_recurrent()` had `num_time_points` before `...`, so R's partial matching completed `nu = 10`, the prior's
+      degrees of freedom, to it: the grid became 10 quantiles of the times, `nu` stayed 3, and nothing was said. (These are probit
+      models, whose noise variance is fixed, so `nu` itself changes nothing in them: the harm was the coarser grid.)
+      `num_time_points` now comes after `...`, as the own arguments of `bartMachineCV()` and `k_fold_cv()` do, and is matched by
+      its full name only. A number given by position in its old place goes to `conf_level`, which refuses it (a grid has at least
+      2 points). No caller in the repository gave it by position. Tests in `test-survival.R`: `nu` arrives as `nu` and leaves the
+      grid and the models alone, and no exported function that passes `...` on to a fit has an argument before `...` that the name
+      of an argument of `bartMachine()` would be completed to.
 
 #### Competing risks and recurrent events
 
@@ -2567,6 +2580,8 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       Reference: `bindings/reference/extended/convergence.txt` and `convergence_messages.txt`, by R (`make_convergence_reference.R`): 16 cases. `cpp_tests/test_extended.py` compares all of
       them with `==` and the texts byte for byte, and each language's tests compare 13 of them. The three MCP servers no longer refuse these models; `mcp/test_same_answers.py`
       compares their answers, now also the R-hat of ordinal models, which it had to leave out before.
+- [x] **The section "Drawing the Trees" in the vignettes of all 13 languages** (d0f75b5), with each language's code and R's renewed outputs (`bindings/vignette/r_outputs.txt`), after
+      the section of R's vignette. `vignette_source.py check` passes.
 
 ### The vignette for 2.3.0
 
@@ -2815,6 +2830,11 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 - [x] **All of the R server's 21 tools in the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`), on the packages' own functions.
       `mcp/test_server.py` tests the same calls in the three servers, and `mcp/test_same_answers.py` compares the numbers between every pair, now
       also for models with a linear part or random intercepts and for loaded Bayesian causal forests, which R's server could not predict with before.
+- [x] **Ordinal models in the MCP servers in Python and JavaScript as in R's**, and in all three `partial_dependence` and `cross_validate` of them. Only RDS
+      files are left to R's server. `mcp/test_server.py` checks the answers and plots for the links probit and cloglog and for a model with a linear part and
+      random intercepts, and that 1 and 3 threads answer the same; `mcp/test_same_answers.py` compares every number between every pair of servers for the
+      three kinds of ordinal model, the ranked probability scores to 1e-6. `variable_selection` of an ordinal model, which fits models with
+      one chain per thread, is compared with 1 thread (all pairs) and with 3 (R and Python).
 - [x] **A hook that refreshes the graft index.** `scripts/refresh_graft_index.sh`, called by the `post-merge` and `post-rewrite` hooks (merges,
       pulls, rebases; not amends), runs `graft build` detached, as it takes 6 to 7 s with graft's cache and 70 s without. One build runs and at
       most one waits; it takes graft's own lock (`graft/.cache/.sync.lock`), so it never overlaps the refresh of graft's agent hooks either. It
@@ -2935,7 +2955,15 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 - [x] **`response_transform` in the C and C++ interfaces, the model file and the 13 languages** (c11ee5b, 6b8270b): an option of fitting, `k_fold_cv()` and `bartMachineCV()` in every package;
       such a model is saved as kind 36, which `bart_machine_save()` / `bart_machine_load()` and every language read. Evidence: R's reference models `bindings/reference/extended/of_log*`, which
       each package's tests reproduce bit for bit; no cell of `bindings/parity.csv` for it says `missing`. On GitHub (`languages.yml`, run 51304270462, 84a3c1d) none of the tests that
-      fail is one of these. The MCP servers do not offer it yet (ROADMAP.md, 2.4.0).
+      fail is one of these.
+- [x] **`response_transform` in the three MCP servers**: an argument of `fit_model` (also with `tune`) and of `cross_validate`, whose errors are on the scale of y
+      for the comparison with a model of y. In Python and JavaScript the package has a model of log(y) as an `ExtendedModel`; the servers use its trees and the
+      logarithms of the response, so that every tool that R's server has for such a model works (importance, selection, tests, partial dependence, the checks
+      of the noise, convergence, plots). A linear part, random intercepts and heteroskedastic noise are refused by the tools that refuse them for a model of
+      y. A response with values of 0 or below, classes and censoring are refused with the same message by all three. Evidence: `mcp/test_server.py` compares every
+      tool with the same tool of a model fitted to the logarithms, and the prediction intervals with the exponentials of that model's;
+      `mcp/test_same_answers.py` compares the three servers (also with additions, tuned, cross-validated and through each other's model files).
+      On GitHub `release-mcp.yml` passes on a3b86a2 (2026-12-24).
 
 ### Before the CRAN release
 
@@ -2962,6 +2990,48 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       and the other scripts that read them call `ensure_datasets()`; the four workflows cache the files. The former copies stay in the git history.
 
 ## 2.5.0: GPU backend and other languages
+
+### GPU backend (portable CUDA: NVIDIA, AMD, Intel and Apple)
+
+Done in December 2026 on the branch `gpu-backend`; the merge into v2.3.0, a run on an AMD GPU and prebuilt libraries are open in ROADMAP.md, 2.5.0.
+
+- [x] **The choice of AdaptiveCpp.** One source in portable CUDA (PCUDA, AdaptiveCpp 26.10.0) is compiled at run time for the GPU that is found, by any of the
+      four vendors. Run on an NVIDIA Quadro T2000 and an Intel UHD 630 with every kernel, and on an Apple GPU (a GitHub runner) with the first prediction kernel;
+      for AMD the first kernels were only compiled. Kokkos, oneAPI and WebGPU were not needed.
+- [x] **The kernels**, translated from the TornadoVM ones of commit 5173f8a and extended: the number type is a macro (double, or float for GPUs without double,
+      as Apple's), rows are routed by the integer ranks of their values, so float gives the same leaf as double, the normal cdf is accurate instead of approximate,
+      and there is no limit on the depth of a tree.
+- [x] **The entry into the engine**: a separate library, loaded at run time (`BARTMACHINE_GPU_LIBRARY`), so neither R nor CRAN needs a GPU compiler. All
+      14 languages have `set_bart_machine_gpu()` (off by default), `bart_machine_gpu_status()`, which says which device was used and why, and
+      `bart_machine_gpu_devices()`, in each language's case style. The CPU does the work when the library or a GPU is missing, for small data, or if the GPU
+      fails. Propensity scores and cross-validation always stay on the CPU, because a different last bit there would change seeded models.
+- [x] **Results against the CPU**: the same within the tolerance of the tests (`test_gpu "[real]"`, 516 assertions on the T2000 and the UHD 630, 2026-12-24).
+- [x] **Prediction, and what else to move to the GPU.** Posterior means, draws and credible intervals came first; the audit of the other targets is
+      `gpu/TARGETS.md`. The other features need a GPU with double precision. Times of 2026-12-24 after the CPU code was made faster, the T2000 against 6 threads
+      of an i7-9750H, 1,000 draws of 50 trees, 4 classes (three other processes of low priority ran for much of the time, so the gains may be a little lower):
+
+      | Feature | Size | CPU | GPU | Gain |
+      |---|---|---|---|---|
+      | Prediction intervals | 20,000 rows | 2.62 s | 0.21 s | 12.6x |
+      | | 100,000 rows | 12.76 s | 0.87 s | 14.7x |
+      | Multiclass probit probabilities, independent | 2,000 rows | 3.43 s | 0.65 s | 5.3x |
+      | the same, correlated | 2,000 rows | 0.62 s | 0.25 s | 2.4x |
+      | Multiclass partial dependence, independent | 2,000 rows, 4 values | 18.03 s | 2.50 s | 7.2x |
+      | the same, correlated | 2,000 rows, 4 values | 3.76 s | 0.86 s | 4.4x |
+      | Causal effects and their summaries | 20,000 rows | 1.12 s | 0.57 s | 2.0x |
+      | | 100,000 rows | 5.35 s | 2.63 s | 2.0x |
+      | Projection weights | 2,000 x 2,000 | 0.54 s | 0.30 s | 1.8x |
+      | | 4,000 x 4,000 | 2.44 s | 1.21 s | 2.0x |
+
+      Causal effects and projection weights are at the limit of 2x that was set for keeping a kernel, and were kept.
+- [x] **Not on the GPU: ordinary partial dependence.** Its kernel was written, measured and removed: 0.92 s -> 2.06 s for 50,000 rows and 11 values, 4.4 s ->
+      10.0 s for 250,000. The CPU shares one pass among all values.
+- [x] **Not on the GPU: the sampler, by offloading its work per row.** The least that one tree update needs (new residuals, sums for a split in 8 leaves, one
+      round trip; without proposals and draws) takes 690 us on the T2000 at n = 100,000, against 402 us for one chain on one core and 120 us per update with six
+      chains at once; at n = 1,000,000, 2,320 us against 5,975 and 2,490 us. The limit for going on was a gain of 3x at n = 100,000. The test is
+      `gpu/sampler_feasibility.cpp`. A sampler that runs on the GPU as a whole is not ruled out by this (ROADMAP.md).
+- [x] **The faster CPU code first** (2026-12-23, in v2.3.0): summaries on all cores, vectorized `exp`, `log` and normal cdf, a faster `mixture_intervals`, with the
+      same bits. The times and tests are in `changes/cpu-summaries.md`.
 
 ### Bindings for the major languages
 

@@ -75,7 +75,7 @@ test_that("the exact copies of the fixtures hold the numbers of their text (wher
 wrappers_data = exact_fixture(file.path(reference_kinds_dir("wrappers"), "data.csv"),
   function(file) utils::read.csv(file, stringsAsFactors = FALSE, colClasses = c(g = "character")))
 wrappers_X = data.frame(x1 = wrappers_data$x1, x2 = wrappers_data$x2, g = factor(wrappers_data$g, levels = c("a", "b", "c")))
-wrappers_settings = list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
+wrappers_settings = list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, sparse = TRUE) #options.txt
 summary_numbers = function(frame) c(frame$estimate, frame$sd, frame$lower, frame$upper)
 
 test_that("causal effects: R saves the reference file and predicts its numbers", {

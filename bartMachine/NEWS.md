@@ -160,6 +160,15 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * With more than 5000 residuals, `summary()` and `check_assumption_error_normality()` give `shapiro.test()` 5000 evenly spaced residuals
   instead of 5000 drawn at random (as `check_bart_error_assumptions()` did). Printing a model no longer moves the random number stream (`.Random.seed`), the p-value is the same every time,
   and the bindings of the other languages print the same one. Only this printed p-value changes; fits and predictions do not.
+* `bart_machine_causal()` now has `sparse = FALSE` by default, for the model of the response and that of the propensity score, so its seeded results
+  change; `sparse = TRUE` gives the former ones. The sparse prior shrank small average effects towards 0: over 1,200 simulated
+  data sets with an average effect of 0.5, the estimate was too small by 0.060, its 95% intervals covered 92.4% and the effect was found in 52% of the
+  data sets, against 0.010, 95.1% and 73% now. Where there is no effect, `sparse = TRUE` is more accurate (RMSE 0.11 against 0.18). Every other model
+  keeps `sparse = TRUE`, and `method = "bcf"` is unchanged.
+* In the other languages the option `sparse` has a third state, as `sample_k` has, which is its default: the default of the model (on, but off for causal
+  effects). It is -1 in C, C++, Python, JavaScript, MATLAB and Ruby, and null, nil, `nothing`, `None` or `undefined` in the others. In Go the
+  field is now a `*bool` (`opts.Sparse = bartmachine.Bool(false)`), in Rust an `Option<bool>` (the setter `.sparse(false)` is as before), and in Java, C#,
+  PHP and Swift the value that is read can be null.
 
 ## Corrections
 
@@ -183,6 +192,18 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   rules none, because the sparse prior piles the splits of every model, permuted ones included, onto a few predictors and so raises the
   null cutoffs. The engine now builds the selection models with uniform split probabilities (`bart_refits.cpp`), so the variable selection of every
   language's package is corrected too. Results change only for models fit with `sparse = TRUE`.
+* Reading a damaged model file no longer has undefined behaviour in one case (the difference of two positions of its trees could overflow). The file was refused before, too.
+
+## Speed
+
+* The summaries (posterior means, standard deviations and intervals) of `bart_machine_causal()`, `bart_machine_survival()`,
+  `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()`, `bart_machine_aft_survival()` and the effects of
+  `bart_machine_bcf()` use the cores of `set_bart_machine_num_cores()`, in every language. Results are the same bit for bit, for any number of cores.
+* The prediction intervals of models whose error variance differs between rows or that have additions to the sampler (`heteroskedastic`,
+  `random_intercepts`, `linear_covariates`, censoring) take a fraction of the time, with the same results bit for bit.
+* Vectorized `exp`, `log` and normal distribution functions, with the same results bit for bit. Preliminary times on one core: fits with
+  `heteroskedastic = TRUE` and ordinal responses take about half the time or less, as do the class probabilities of multiclass probit models,
+  `get_projection_weights()` and `bart_machine_aft_survival()`; default classification fits take about a quarter less.
 
 ## Other
 
@@ -208,8 +229,9 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * The MCP server (`mcp_serve()`) fits, tunes, summarizes, tests, saves and loads the models of 2.3.0, and returns plots as images with `plot: true`. It
   writes the engine's model file by default, which every language of bartMachine reads and which cannot run code; RDS files are written with
   `format: "rds"` and read only with `allow_rds: true`. The server also comes in Python and JavaScript (`mcp/python`, `mcp/javascript`), for machines
-  without R, and as extensions for Claude Desktop. These two have the same tools, give the same numbers and read each other's and R's model files. Ordinal
-  models are tuned, and their predictors ranked, selected and tested, only by R's server, which also alone reads RDS files.
+  without R, and as extensions for Claude Desktop. These two have the same tools, give the same numbers and read each other's and R's model files; only R's
+  server reads RDS files. Ordinal models are tuned, cross-validated and tested, their predictors ranked and selected, and their partial dependence shown.
+* On Windows, a program that unloads the library right after a parallel computation, as PHP does at its end, no longer crashes.
 * bartMachine for Stata (`stata/`) does not need the Python package: the engine is in a plugin, which `net install` chooses for the computer. It needs
   Stata 14.1 or later and nothing else.
 * The MATLAB toolbox comes in two files: `bartmachine-X.Y.Z-full.mltbx`, with the compiled MEX files for Windows, Linux and macOS inside, so that nothing

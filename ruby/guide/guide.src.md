@@ -86,7 +86,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 | `dispersed_starts` | start the chains from trees drawn from the prior |
 | `change_any_node` | the change step may alter any split and not only the lowest ones |
 | `sample_k` | draw the shrinkage along with the trees, `k` being the start: 1 (or true) always, 0 (or false) never, -1 (the default) for classification only |
-| `sparse` | learn which predictors to split on (Linero's sparse prior; the default), for many predictors of which few matter |
+| `sparse` | learn which predictors to split on (Linero's sparse prior), for many predictors of which few matter: 1 (or true), 0 (or false), or -1 (the default): on, but off for `bart_machine_causal`, whose small average effects it shrinks |
 | `num_warm_start` | so many burn-in iterations build every tree anew from its root, to start from good trees |
 | `factor_orders` | split a factor of many levels by so many random orders of its levels; 0: an indicator per level |
 | `use_missing_data` | let the trees send missing values left or right; without it they are an error |

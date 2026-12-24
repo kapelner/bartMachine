@@ -300,10 +300,11 @@ public final class BartOptions {
     /**
      * Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter.
      *
-     * @return yes or no
+     * @return yes or no, or null (the default) for that of the model: yes, but no for causal effects, whose small averages it shrinks
      */
-    public boolean sparse() {
-        return integer("sparse") != 0;
+    public Boolean sparse() {
+        int value = integer("sparse");
+        return value < 0 ? null : value != 0;
     }
 
     /**
@@ -584,11 +585,11 @@ public final class BartOptions {
         /**
          * Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter.
          *
-         * @param sparse yes or no
+         * @param sparse yes or no, or null for the default of the model: yes, but no for causal effects, whose small averages it shrinks
          * @return this builder
          */
-        public Builder sparse(boolean sparse) {
-            return set("sparse", sparse ? 1 : 0);
+        public Builder sparse(Boolean sparse) {
+            return set("sparse", sparse == null ? -1 : sparse ? 1 : 0);
         }
 
         /**

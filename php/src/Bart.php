@@ -499,7 +499,7 @@ final class Bart
      *
      * @param array<int|float> $treatment 0 or 1 per row
      * @param array<int|float> $y the response
-     * @param ?Options $options the settings of the fits (classification is not one of them); null: the defaults
+     * @param ?Options $options the settings of the fits (classification is not one of them; sparse is false here unless it is given); null: the defaults
      * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call
      * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
      * @param bool $verbose has no effect: as in R, these models print nothing when they are built

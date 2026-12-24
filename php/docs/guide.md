@@ -334,6 +334,13 @@ printf("RMSE %.3f with %d trees\n", $tuned->cvStats['oos_error'][0], $tuned->mod
   bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 20 
   bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 50 
   bartMachine CV win: k: 3 nu, q: 3, 0.9 m: 50 
+bartMachine initializing with 50 trees...
+bartMachine vars checked...
+bartMachine factors created...
+bartMachine before preprocess...
+bartMachine after preprocess... 10 total features...
+bartMachine sigsq estimated...
+Now building bartMachine for regression...
 RMSE 1.573 with 50 trees
 ```
 
@@ -450,10 +457,10 @@ printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f\n", $cate[0], $cate[1]);
 
 ```text
 causal, forests outcome, propensity
-ATE 1.504 [1.437, 1.577]
-ATT 1.551 [1.480, 1.622]
-ATC 1.457 [1.385, 1.534]
-CATE at w1 = 0.1 and 0.9: 1.011 1.887
+ATE 1.499 [1.428, 1.576]
+ATT 1.543 [1.465, 1.620]
+ATC 1.455 [1.377, 1.537]
+CATE at w1 = 0.1 and 0.9: 1.040 1.913
 ```
 
 A survival model on a grid of 10 times; `predictSurvival()` gives the curves, the restricted mean survival time and the median survival time
@@ -497,7 +504,7 @@ printf("CATE at w1 = 0.9 again: %.3f\n", $loaded->predictCausal($two, numThreads
 
 ```text
 Kapelner\BartMachine\WrapperModel: causal, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.887
+CATE at w1 = 0.9 again: 1.913
 ```
 
 ## Three or more classes

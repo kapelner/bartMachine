@@ -10,8 +10,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
   "Fit BART models (bartMachine) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival, fit_recurrent, fit_hurdle), then use its " +
   "model_id with predict, summarize_model, variable_importance, partial_dependence or convergence_diagnostics. save_model writes a file every language of " +
-  "bartMachine reads. Not in this server, but in R's (bartMachine::mcp_serve()): tuning, importance, selection and covariate tests of ordinal " +
-  "models, RDS files. This server works on one thread. bartMachine ";
+  "bartMachine reads. Not in this server, but in R's (bartMachine::mcp_serve()): RDS files. This server works on one thread. bartMachine ";
 
 const success = (id, result) => ({ jsonrpc: "2.0", id, result });
 const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });

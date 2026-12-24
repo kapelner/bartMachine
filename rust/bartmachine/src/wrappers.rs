@@ -428,7 +428,7 @@ fn added_columns(kind: Kind, w: &WrapperOptions) -> &'static [&'static str] {
 
 impl Options {
     /// Individual and average treatment effects (R's `bart_machine_causal()`): `treatment` is 0 or 1 per row, `y` the response (0 or 1 with
-    /// [`WrapperOptions::binary`]).
+    /// [`WrapperOptions::binary`]). [`sparse`](Options#structfield.sparse) is off here unless it is given.
     pub fn bart_machine_causal(&self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
         self.run().bart_machine_causal(covariates, treatment, y, wrapper)
     }

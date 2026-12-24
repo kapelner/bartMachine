@@ -70,7 +70,7 @@ fn options(num_threads: usize) -> (Options, usize) {
             "num_samples" => o.num_samples = value as usize,
             "num_chains" => o.num_chains = value as usize,
             "seed" => o.seed = Some(value),
-            "sparse" => o.sparse = value != 0,
+            "sparse" => o.sparse = Some(value != 0),
             "sample_k" => o.sample_k = (value >= 0).then_some(value != 0),
             "num_time_points" => time_points = value as usize,
             _ => panic!("unknown option {name}"),
@@ -299,4 +299,26 @@ fn options_reach_the_engine() {
     assert!(progress_calls.get() > 0);
     let draws = usual.predict_hurdle(&d.table(0, 5), 0.9, Some(3), true).unwrap();
     assert_eq!(draws["predictive_draws"].dims, [5, 100]);
+}
+
+#[test]
+fn sparse_is_off_by_default_for_causal_effects_only() {
+    let d = Data::read();
+    let x = d.table(0, d.n());
+    let bytes = |kind: &str, sparse: Option<bool>| {
+        let (mut o, _) = options(1);
+        o.sparse = sparse;
+        let w = WrapperOptions::new();
+        let model = match kind {
+            "causal" => o.bart_machine_causal(&x, &numbers(d.column("treatment")), &numbers(d.column("y")), &w),
+            _ => o.bart_machine_hurdle(&x, &numbers(d.column("y_hurdle")), &w),
+        };
+        model.unwrap().to_bytes().unwrap()
+    };
+    assert_eq!(Options::new().sparse, None);
+    for (kind, by_default) in [("causal", false), ("hurdle", true)] {
+        assert!(bytes(kind, Some(true)) == fs::read(folder().join(format!("{kind}.bart"))).unwrap(), "{kind}");
+        assert!(bytes(kind, None) == bytes(kind, Some(by_default)), "{kind}");
+        assert!(bytes(kind, None) != bytes(kind, Some(!by_default)), "{kind}");
+    }
 }

@@ -10,7 +10,7 @@ set_bart_machine_num_cores(1)
 write_print = function(model, name, file) {
 	writeLines(capture.output(print(model)), file.path(here, name, file), useBytes = TRUE)
 }
-s = list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
+s = list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, sparse = TRUE) #options.txt
 
 w = file.path(here, "wrappers")
 d = read.csv(file.path(w, "data.csv"), stringsAsFactors = FALSE, colClasses = c(g = "character"))

@@ -302,7 +302,7 @@ four. Points that differ only in (ν, q) share the models of their folds, whose 
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.3 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -818,7 +818,7 @@ trees and the prediction time do not change:{p_end}
     Dispersed starting trees ON
     Thinning ON: 1 of every 20 sweeps after burn-in kept
     training data size: n = 500 and p = 10 
-    built in 0.6 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.8 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 0.99215 
@@ -916,8 +916,8 @@ depend on them.{p_end}
 {bf:Variable importance.} Which variables are most important? The {it:inclusion proportion} of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's {cmd:investigate_var_importance} averages it over 20 models (here with 20
 trees each and the other settings of the cross-validated model). {helpb investigate_var_importance} builds those models,
-and {cmd:bartmachine_graph investigate_var_importance} draws the averages with 95% confidence intervals. The commands that fit models again need the estimation sample, so
-the model is fitted again on these data (the same seed gives the same model):{p_end}
+and {cmd:bartmachine_graph investigate_var_importance} draws the averages with 95% confidence intervals. The commands that fit models again need the
+estimation sample, so the model is fitted again on these data (the same seed gives the same model):{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/automobile.csv", clear}{p_end}
 {p 8 12 2}{cmd:. egen nmiss = rowmiss(_all)}{p_end}
@@ -938,7 +938,7 @@ the model is fitted again on these data (the same seed gives the same model):{p_
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.3 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -1105,8 +1105,8 @@ any relationship between xⱼ and y, build a model of the permuted data and reco
 models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is never
 zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of their
 columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of the
-null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and {cmd:bartmachine_graph cov_importance_test} shows
-the null samples and the model:{p_end}
+null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and
+{cmd:bartmachine_graph cov_importance_test} shows the null samples and the model:{p_end}
 
 {p 8 12 2}{cmd:. cov_importance_test width, nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph cov_importance_test}{p_end}
@@ -1195,6 +1195,39 @@ and 95th percentiles of the predictor, as {helpb pd_plot} does, which also draws
 Over most of the range of {cmd:horsepower}, the price is predicted to increase by about $2,180 (from $9,390 to $11,580, the exponentials of the partial
 dependence at the 5th and 95th percentiles), holding all else constant. {cmd:stroke} seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear.{p_end}
+
+{pstd}
+{bf:Drawing the trees.} The sections above summarize a model over all its trees. The trees themselves can be drawn: with {cmd:print_tree_illustrations}, a fit draws, after the
+model is built, the trees of every posterior sample side by side into a PNG file in the working directory: {cmd:BART_sample_00001.png},
+{cmd:BART_sample_00002.png}, and so on, in the place of files of these names. A default model would write 1,000 pictures of 50 trees, and a picture grows
+wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
+and four posterior samples:{p_end}
+
+{p 8 12 2}{cmd:. quietly bart_machine log_price `predictors', num_trees(3) num_samples(4) num_chains(1) seed(10) nolog print_tree_illustrations}{p_end}
+{p 8 12 2}{cmd:. local pictures : dir "." files "BART_sample_*.png"}{p_end}
+{p 8 12 2}{cmd:. local pictures : list sort pictures}{p_end}
+{p 8 12 2}{cmd:. display `"`pictures'"'}{p_end}
+{p 8 12 2}{cmd:. copy BART_sample_00001.png tree_illustrations.png, replace}{p_end}
+{p 8 12 2}{cmd:. foreach picture of local pictures {c -(}}{p_end}
+{p 8 12 2}{cmd:    erase "`picture'"}{p_end}
+{p 8 12 2}{cmd:. {c )-}}{p_end}
+
+    "BART_sample_00001.png" "BART_sample_00002.png" "BART_sample_00003.png" "BART_sample_00004.png"
+
+
+{pstd}
+A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
+a leaf (blue). A nominal predictor is split through the indicators of its levels, so {cmd:wheel_drive_fwd <= 0} sends the cars without front-wheel drive
+to the left. For regression, the value of a leaf is on the scale of the response (here the logarithm of the price), as if its tree were the whole
+model, rounded to three significant digits. The prediction of the sample is the sum of the three values that a record reaches less twice (m - 1 times)
+the middle of the range of y, around which every tree is centered. For classification the values are those of the trees on the probit scale. For a
+model that handles missing values, the picture does not show the side to which a split sends them; {cmd:extract_raw_node_data} returns it, with everything
+else about the nodes.{p_end}
+
+{pstd}
+The option works for regression, for two classes, for ordinal responses and for the extensions of the model (a linear part, random intercepts,
+censoring, heteroskedastic noise), whose picture has the trees of f only, and for the model that the cross-validated fit finally builds. Models of
+more than two classes and those built on the fits (causal effects, survival, recurrent events, hurdles) refuse it.{p_end}
 
 {title:Missing data and variable selection}
 
@@ -1308,7 +1341,8 @@ proportions, and the {it:global SE} one by a threshold from the mean and standar
 predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. {helpb var_selection_by_permute} applies them, and
-{cmd:bartmachine_graph var_selection_by_permute} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:{p_end}
+{cmd:bartmachine_graph var_selection_by_permute} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one
+chain, as in R:{p_end}
 
 {p 8 12 2}{cmd:. var_selection_by_permute, num_chains(1) nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph var_selection_by_permute}{p_end}
@@ -1534,7 +1568,7 @@ default model on 1,000 test observations:{p_end}
     
     number of specified covariate interactivity constraints = 4.
     training data size: n = 500 and p = 10
-    built in 0.2 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.0696 
@@ -1591,7 +1625,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.21417 
@@ -1900,7 +1934,7 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.2 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.3 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
@@ -1926,7 +1960,7 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.7 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.6 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
@@ -1959,7 +1993,7 @@ the error rates of the rows and of the columns. {cmd:bart_predict_for_test_data}
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.7 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.6 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
@@ -1992,7 +2026,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.3 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
@@ -2015,7 +2049,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.3 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
@@ -2152,10 +2186,10 @@ propensity score is far from those of the other group are flagged (the rule "sd"
     BART: causal                     Number of obs =      500
     Forests: outcome propensity   trees = 50   draws = 1000
                  estimate          sd       lower       upper           n
-         ATE       1.2849      0.1055      1.0856      1.4841    500.0000
-         ATT       1.3026      0.1133      1.0799      1.5218    263.0000
-         ATC       1.2654      0.1114      1.0504      1.4772    237.0000
-    n = 500 (263 treated); overlap rule sd flags 11 units
+         ATE       1.2776      0.0990      1.0906      1.4795    500.0000
+         ATT       1.2994      0.1066      1.0804      1.5169    263.0000
+         ATC       1.2533      0.1070      1.0484      1.4643    237.0000
+    n = 500 (263 treated); overlap rule sd flags 14 units
 
 
 {pstd}
@@ -2165,9 +2199,9 @@ table:{p_end}
 {p 8 12 2}{cmd:. matrix list e(estimates), format(%10.7f)}{p_end}
 
                  estimate          sd       lower       upper           n
-         ATE    1.2849449   0.1055155   1.0856283   1.4840924 500.0000000
-         ATT    1.3025706   0.1133435   1.0799005   1.5218227 263.0000000
-         ATC    1.2653856   0.1114281   1.0504476   1.4771951 237.0000000
+         ATE    1.2775709   0.0989792   1.0906260   1.4795182 500.0000000
+         ATT    1.2994313   0.1065732   1.0803694   1.5169098 263.0000000
+         ATC    1.2533123   0.1070154   1.0483885   1.4642897 237.0000000
 
 
 {pstd}
@@ -2177,6 +2211,29 @@ table:{p_end}
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause ({cmd:overlap_rule(sd)} or {cmd:overlap_rule(chisq)}), and are
 left out of the averages with {cmd:exclude_flagged}.{p_end}
+
+{pstd}
+The sparse prior (see {it:Informed prior information on covariates}), the default of the other models, is off here ({cmd:nosparse}), in the model of the
+response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect is small the prior
+can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its intervals cover at their
+stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when the effect is large, so
+set {cmd:sparse} if you expect one of the two. When treatment is more likely for units with a higher expected response, the default overestimates the
+effect more than the sparse prior does. Binary responses were not studied.{p_end}
+
+    Average effect  Sparse prior            Bias   RMSE  Coverage   Found
+    ---------------------------------------------------------------------
+    0               off (default)  0.025 (0.005)  0.176     96.4%    3.6%
+                    on             0.016 (0.003)  0.112     99.2%    0.8%
+    0.5             off (default) -0.010 (0.005)  0.185     95.1%   72.7%
+                    on            -0.060 (0.006)  0.211     92.4%   51.6%
+    1.5             off (default) -0.019 (0.006)  0.190     95.3%  100.0%
+                    on            -0.014 (0.005)  0.177     95.9%   99.8%
+
+{pstd}
+Bias (its standard error in parentheses) and RMSE are those of the average effect, the coverage is that of its 95% interval, and an effect is found if
+that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
+engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates ({cmd:calibration/causal/small_effects/} in the
+repository).{p_end}
 
 {pstd}
 {bf:Bayesian causal forests.} R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
@@ -2338,9 +2395,9 @@ cannot depend on the covariates:{p_end}
     BART: causal                     Number of obs =      500
     Forests: outcome propensity   trees = 50   draws = 1000
                  estimate          sd       lower       upper           n
-         ATE       1.4762      0.1073      1.2698      1.6796    500.0000
-         ATT       1.4762      0.1073      1.2698      1.6796    247.0000
-         ATC       1.4762      0.1073      1.2698      1.6796    253.0000
+         ATE       1.4545      0.1077      1.2471      1.6787    500.0000
+         ATT       1.4545      0.1077      1.2471      1.6787    247.0000
+         ATC       1.4545      0.1077      1.2471      1.6787    253.0000
 
 
 {pstd}
@@ -2350,7 +2407,7 @@ The individual effects are all the same:{p_end}
 {p 8 12 2}{cmd:. summarize cate}{p_end}
 
         Variable |        Obs        Mean    Std. dev.       Min        Max
-            cate |        500    1.476154 3.137037e-16   1.476154   1.476154
+            cate |        500    1.454538 2.301295e-16   1.454538   1.454538
 
 
 {title:Calibration and other packages}

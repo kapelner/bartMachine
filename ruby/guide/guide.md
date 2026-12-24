@@ -78,7 +78,7 @@ puts model # R's print(model): its summary, from the engine (also model.summary)
 bartMachine v2.3.0 for regression
 
 training data size: n = 200 and p = 10 
-built in 0.2 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 6.124 
 avg sigsq estimate after burn-in: 0.99771 
@@ -107,7 +107,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 num_trees: 50, num_burn_in: 250, num_samples: 0, alpha: 0.95
 beta: 2.0, k: 2.0, q: 0.9, nu: 3.0
 num_chains: 0, thin: 1, num_cuts: 0, dispersed_starts: false
-change_any_node: false, sample_k: -1, sparse: true, num_warm_start: 0
+change_any_node: false, sample_k: -1, sparse: -1, num_warm_start: 0
 factor_orders: 0, use_missing_data: false, missing_indicators: false, mh_prob_steps: [2.5, 2.5, 4.0]
 keep_leaf_y_avg: false, s_sq_y: "mse", response_transform: "none", sig_sq_est: nil
 seed: nil, cov_prior_vec: nil, interaction_constraints: nil
@@ -128,7 +128,7 @@ seed: nil, cov_prior_vec: nil, interaction_constraints: nil
 | `dispersed_starts` | start the chains from trees drawn from the prior |
 | `change_any_node` | the change step may alter any split and not only the lowest ones |
 | `sample_k` | draw the shrinkage along with the trees, `k` being the start: 1 (or true) always, 0 (or false) never, -1 (the default) for classification only |
-| `sparse` | learn which predictors to split on (Linero's sparse prior; the default), for many predictors of which few matter |
+| `sparse` | learn which predictors to split on (Linero's sparse prior), for many predictors of which few matter: 1 (or true), 0 (or false), or -1 (the default): on, but off for `bart_machine_causal`, whose small average effects it shrinks |
 | `num_warm_start` | so many burn-in iterations build every tree anew from its root, to start from good trees |
 | `factor_orders` | split a factor of many levels by so many random orders of its levels; 0: an indicator per level |
 | `use_missing_data` | let the trees send missing values left or right; without it they are an error |
@@ -656,10 +656,10 @@ puts "individual effects: #{effects["cate_mean"].map { |v| v.round(2) }}"
 
 ```
 #<BartMachine::CausalModel causal, forests outcome, propensity, 200 draws, 4 features>
-ATE  1.586 (1.430, 1.733), n = 200
-ATT  1.665 (1.485, 1.834), n = 106
-ATC  1.498 (1.346, 1.655), n = 94
-individual effects: [1.41, 1.92, 1.82]
+ATE  1.578 (1.423, 1.731), n = 200
+ATT  1.659 (1.484, 1.823), n = 106
+ATC  1.487 (1.337, 1.647), n = 94
+individual effects: [1.57, 1.8, 1.81]
 ```
 
 Survival on a grid of times (Sparapani et al. 2016): the curves of new rows, the median survival time (`Infinity` where a curve stays above 1/2),
@@ -830,7 +830,7 @@ end
 ```
 
 ```
-0.06 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.11 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 2 reports
 stopped: BartMachine::Interrupted
 ```
 

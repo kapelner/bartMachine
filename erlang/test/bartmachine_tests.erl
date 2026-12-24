@@ -219,7 +219,7 @@ options_test_() ->
         [?assert({Change, Bytes(Change) =/= Usual} =:= {Change, true})
          || Change <- [#{num_trees => 11}, #{num_burn_in => 51}, #{num_samples => 62}, #{alpha => 0.5}, #{beta => 1}, #{k => 3}, #{q => 0.99}, #{nu => 10},
                        #{mh_prob_steps => [0.2, 0.2, 0.6]}, #{num_chains => 3}, #{thin => 2}, #{num_cuts => 10}, #{dispersed_starts => true},
-                       #{change_any_node => true}, #{sample_k => true}, #{sparse => not maps:get(sparse, bartmachine:default_options())}, #{num_warm_start => 3}, #{factor_orders => 4},
+                       #{change_any_node => true}, #{sample_k => true}, #{sparse => false}, #{num_warm_start => 3}, #{factor_orders => 4},
                        #{s_sq_y => variance}, #{sig_sq_est => 2}, #{seed => 4}, #{use_missing_data => true}, #{cov_prior_vec => [5, 1, 1]},
                        #{interaction_constraints => Groups}]],
         {ok, Constrained} = bartmachine:bart_machine(X, Y, maps:merge(?SMALL, #{interaction_constraints => Groups})),

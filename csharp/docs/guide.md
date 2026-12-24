@@ -477,10 +477,10 @@ Console.WriteLine($"CATE at w1 = 0.1 and 0.9: {cate[0]:F3} {cate[1]:F3}");
 
 ```text
 WrapperModel[causal, forests outcome, propensity, 1000 draws, 2 features]
-ATE 1.519 [1.447, 1.590]
-ATT 1.581 [1.507, 1.648]
-ATC 1.460 [1.382, 1.536]
-CATE at w1 = 0.1 and 0.9: 1.091 1.951
+ATE 1.519 [1.445, 1.597]
+ATT 1.576 [1.492, 1.660]
+ATC 1.465 [1.387, 1.548]
+CATE at w1 = 0.1 and 0.9: 1.097 1.940
 ```
 
 A survival model on a grid of 10 times; `PredictSurvival` gives the curves, the restricted mean survival time and the median survival time
@@ -540,7 +540,7 @@ using (ISavedModel saved = Bart.BartMachineLoad(causalFile))
 
 ```text
 causal, forests outcome, propensity, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.951
+CATE at w1 = 0.9 again: 1.940
 ```
 
 ## Three or more classes

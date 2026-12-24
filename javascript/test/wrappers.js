@@ -73,6 +73,16 @@ export function wrapperSuite(name, bart, { threaded }) {
     Object.fromEntries(Object.entries(all).flatMap(([label, r]) => Object.entries(r).map(([k, v]) => [`${label}.${k}`, Array.from(v instanceof bart.Matrix ? v.data : v)])));
 
   describe(`${name}: the models built on the fits`, () => {
+    test("sparse is off by default for causal effects only", async () => {
+      const bytes = async (kind, sparse) => (await fit(kind, { sparse })).toBytes(); // undefined: not given
+      const file = (kind) => readFileSync(join(FOLDER, `${kind}.bart`));
+      assert.equal(bart.defaultOptions().sparse, -1);
+      const causal = await bytes("causal"), hurdle = await bytes("hurdle");
+      assert.ok(same(causal, await bytes("causal", false)) && same(causal, await bytes("causal", -1)));
+      assert.ok(same(await bytes("causal", true), file("causal")) && !same(causal, file("causal")));
+      assert.ok(same(hurdle, file("hurdle")) && same(hurdle, await bytes("hurdle", true)) && !same(hurdle, await bytes("hurdle", false)));
+      await assert.rejects(async () => fit("causal", { sparse: 2 }), /sparse/);
+    });
     for (const kind of KINDS) {
       const reference = readFileSync(join(FOLDER, `${kind}.bart`));
       test(`fitting ${kind} gives the bytes of the reference with 1 and ${many} threads`, async () => {

@@ -83,6 +83,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `predict` takes as many new variables as a multiclass model has classes; the labels of new variables come back in one macro.
 - `sparse` is on by default (engine 2.3.0; `nosparse` turns it off); `sample_k` and `nosample_k` set sample_k to 1 and 0 (by default the engine
   draws it for classification only).
+- `sparse` is off by default in `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0); `sparse` turns it on there.
 
 A beta from GitHub only: **run in StataNow 19.5 MP on Linux**, where its test suite passes; not yet tried in Stata 14 to 18, on Windows or on
 macOS (see `TESTED.md`). Reports of what fails and what works are welcome at https://github.com/kapelner/bartMachine/issues.

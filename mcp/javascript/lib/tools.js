@@ -12,15 +12,16 @@ export const DEFINITIONS = JSON.parse(readFileSync(new URL("./tools.json", impor
 export const engineVersion = bm.engineVersion;
 
 const R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")';
-// What only the R server has: arguments, and tools for ordinal models
+// The arguments that only the R server has
 const R_ARGUMENTS = { load_model: { allow_rds: "reading RDS files" } };
 const R_VALUES = { "save_model format rds": "the format rds" };
-const ORDINAL_IN_R = ["variable_importance", "variable_selection", "importance_test"];
 
 // What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
 const NOT_FOR_BCF = ["sparse", "use_missing_data", "missing_indicators"];
 // The names by which R's server takes a text column for true
 const TRUE_TEXTS = ["TRUE", "true", "1", "yes"];
+// The arguments that cross_validate takes for an ordinal model only
+const ORDINAL_PARTS = ["ordinal_link", "linear_covariates", "random_intercepts"];
 // The arguments of fit_model that make the sampler do more than the trees
 const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts"];
 
@@ -35,6 +36,7 @@ const MAX_DIAGNOSTICS = 20; // lines of the table in an answer, as in R's server
 const MAGIC = "BARTMOD\n";
 // Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
 const LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y";
+const ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels";
 const PLAIN = ["regression", "classification"];
 
 /** The answer of a tool with its plot, as a PNG file */
@@ -276,9 +278,8 @@ export class Session {
 
   // A model that its data and settings give again, for the tools that fit more of them
   #getPlain(a, tool, kinds) {
-    if (this.#get(a).kind === "ordinal" && ORDINAL_IN_R.includes(tool)) throw new ToolError(`${tool} of an ordinal model is not available in this server; ${R_SERVER}`);
     const f = this.#getWithData(a, tool, kinds);
-    if (hasAdditions(f)) throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise`);
+    if (hasAdditions(f) && f.kind !== "ordinal") throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise`);
     return f;
   }
 
@@ -287,8 +288,9 @@ export class Session {
     return without(f.settings, "numTrees");
   }
 
-  // How the functions of the package shall take the response
+  // How the functions of the package shall take the response, and for an ordinal model its parts
   #response(f) {
+    if (f.kind === "ordinal") return f.ordinal;
     return f.kind === "classification" ? { classification: true, positiveClass: f.labels[0] } : { classification: false };
   }
 
@@ -449,16 +451,29 @@ export class Session {
   }
 
   async #fitOrdinal(X, column, parts, settings, a) {
-    const levels = a.ordered_levels;
-    if (a.tune) throw new ToolError(`tune of an ordinal model is not available in this server; ${R_SERVER}`);
     for (const name of ["censored_column", "upper_column", "heteroskedastic"]) if (a[name]) throw new ToolError(`${name}: only for a regression`);
+    const { y, ordinal } = this.#ordered(column, a, parts);
+    let model;
+    if (a.tune) { // R's bartMachineCV: the setting with the smallest out-of-fold ranked probability score
+      const { numTrees, ...others } = settings, kFolds = a.k_folds ?? 5;
+      this.#checkFolds(kFolds, y.length);
+      const cv = await bm.bartMachineCV(X, y, { kFolds, ...defined({ numTreesCvs: numTrees && [numTrees] }), ...ordinal, ...others });
+      model = cv.model;
+      settings.numTrees = cv.cvStats.num_trees[0];
+      if (a.ordinal_link !== "cloglog") settings.k = cv.cvStats.k[0]; // which has no k
+    } else model = await bm.bartMachineOrdinal(X, y, ordinal.levels, { ...without(ordinal, "levels"), ...settings });
+    return { model, kind: "ordinal", X, y, settings, ordinal, errors: { misclassification_error: this.#firstOf(model.fitResults().misclassification_error) } };
+  }
+
+  // The response of an ordinal model as texts, and its levels, link and parts as the package takes them
+  #ordered(column, a, parts) {
+    const levels = a.ordered_levels;
     if (levels.length < 3 || new Set(levels).size < levels.length) {
       throw new ToolError("ordered_levels must be three or more different levels; a response of two is a classification without it");
     }
     const y = column.map(text), unlisted = [...new Set(y)].filter((v) => !levels.includes(v));
     if (unlisted.length) throw new ToolError(`ordered_levels: the response has values not listed: ${unlisted.join(", ")}`);
-    const model = await bm.bartMachineOrdinal(X, y, levels, { ...defined({ ordinalLink: a.ordinal_link }), ...parts, ...settings });
-    return { model, kind: "ordinal", X, y, settings, errors: { misclassification_error: this.#firstOf(model.fitResults().misclassification_error) } };
+    return { y, ordinal: { levels, ...defined({ ordinalLink: a.ordinal_link }), ...parts } };
   }
 
   #firstOf(result) {
@@ -773,7 +788,7 @@ export class Session {
       const rows = shares.features.map((name) => ({ predictor: name, inclusion_proportion: shares.mean[name] })).sort((x, y) => y.inclusion_proportion - x.inclusion_proportion);
       return withPlot(a, { importance: rows }, () => shares.figure(), widthFor(own));
     }
-    const f = this.#getPlain(a, "variable_importance", [...PLAIN, "multiclass"]);
+    const f = this.#getPlain(a, "variable_importance", [...PLAIN, "multiclass", "ordinal"]);
     const imp = await bm.investigateVarImportance(f.X, modelledOf(f), { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
     const importance = imp.features.map((name) => ({ predictor: name, inclusion_proportion: imp.mean[name], sd: imp.sd[name] }))
       .sort((x, y) => y.inclusion_proportion - x.inclusion_proportion);
@@ -781,10 +796,11 @@ export class Session {
   }
 
   async variable_selection(a) {
-    const f = this.#getPlain(a, "variable_selection", PLAIN);
+    const f = this.#getPlain(a, "variable_selection", [...PLAIN, "ordinal"]);
     const numPermutations = a.num_permutations ?? 50;
-    const model = { ...this.#withoutTrees(f), ...(f.kind === "regression" ? { numChains: 1 } : {}) }; // as in R
-    const found = await bm.varSelectionByPermute(f.X, modelledOf(f), { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
+    // as in R; the package gives those of an ordinal response, also as in R, a chain per thread, whatever numChains is
+    const model = { ...this.#withoutTrees(f), ...(f.kind === "regression" ? { numChains: 1 } : {}), ...f.ordinal };
+    const found = await bm.varSelectionByPermute(f.X, modelledOf(f), { numPermutations, numReplicates: a.num_replicates ?? 5, ...(f.ordinal ? {} : this.#response(f)), model });
     const answer = {
       selected_local: found.local, selected_global_max: found.globalMax, selected_global_se: found.globalSe,
       note: "local is the most inclusive rule, global_max the most conservative" +
@@ -794,7 +810,7 @@ export class Session {
   }
 
   async importance_test(a) {
-    const f = this.#getPlain(a, "importance_test", [...PLAIN, "multiclass"]);
+    const f = this.#getPlain(a, "importance_test", [...PLAIN, "multiclass", "ordinal"]);
     const tested = a.predictors?.length ? a.predictors : undefined, names = namesOf(f.model);
     const unknown = (tested ?? []).filter((name) => !names.includes(name));
     if (unknown.length) throw new ToolError(`predictors: the model has no predictor ${unknown.join(", ")}; it has ${names.join(", ")}`);
@@ -802,12 +818,13 @@ export class Session {
     const ofClasses = f.kind === "multiclass", response = ofClasses ? { classification: true, ...f.multiclass } : this.#response(f);
     const t = await bm.covImportanceTest(f.X, modelledOf(f), { covariates: tested, numPermutations: a.num_permutations ?? 100, ...response, ...f.settings });
     const fits = ascending(t.permutedFits);
+    const error = { multiclass: "the multiclass Brier score", ordinal: "the ranked probability score" }[f.kind] ??
+      "the pseudo-R^2 for regression and the misclassification error for classification";
     const answer = {
       pval: t.pValue, observed_error_estimate: t.fit,
       permuted_error: Object.fromEntries([0, 5, 50, 95, 100].map((percent) => [`${percent}%`, quantile(fits, percent / 100)])),
       tested: tested ?? "all predictors (omnibus)",
-      note: `the error is ${ofClasses ? "the multiclass Brier score" : "the pseudo-R^2 for regression and the misclassification error for classification"}; ` +
-        "a small pval means the predictors matter",
+      note: `the error is ${error}; a small pval means the predictors matter`,
     };
     return withPlot(a, withScale(f, answer), () => t.figure());
   }
@@ -925,10 +942,11 @@ export class Session {
   }
 
   async partial_dependence(a) {
-    const f = this.#getPlain(a, "partial_dependence", PLAIN);
+    const f = this.#getPlain(a, "partial_dependence", [...PLAIN, "ordinal"]);
     const name = a.predictor, level = confLevelOf(a);
     const numeric = f.model.columns.filter((c) => c.levels === null).map((c) => c.name);
-    const indicators = new Map(f.model.columns.flatMap((c) => (c.levels ?? []).map((v) => [`${c.name}_${v}`, [c.name, v]])));
+    const group = f.ordinal?.randomIntercepts; // not among the predictors of the trees
+    const indicators = new Map(f.model.columns.filter((c) => c.name !== group).flatMap((c) => (c.levels ?? []).map((v) => [`${c.name}_${v}`, [c.name, v]])));
     let x;
     if (numeric.includes(name)) x = f.X.get(name).filter((v) => !isMissing(v));
     else if (indicators.has(name)) {
@@ -938,13 +956,26 @@ export class Session {
     const sorted = ascending(x);
     const values = [...new Set(bm.plots.PD_QUANTILES.map((share) => quantile(sorted, share)))];
     if (values.length < 2) throw new ToolError(`"${name}" has the same value at all the quantiles: there is no dependence to show`);
-    const { averages: draws, figure } = await withTrees(f, (trees) => trees.pdPlot(f.X, name, values, { confLevel: level, plot: a.plot ?? false }));
+    const options = { confLevel: level, plot: a.plot ?? false };
+    // the averages of values x draws, with their intervals
+    const band = (draws) => values.map((value, i) => {
+      const row = ascending(draws(i));
+      return { value, average_prediction: mean(draws(i)), lower: quantile(row, (1 - level) / 2), upper: quantile(row, 1 - (1 - level) / 2) };
+    });
+    if (f.kind === "ordinal") {
+      const { averages, latent, figure } = await f.model.pdPlot(f.X, name, values, options), [n, numDraws] = averages.dims;
+      const ofLevel = (c) => (i) => Float64Array.from({ length: numDraws }, (_, d) => averages.data[i + n * (d + numDraws * c)]);
+      const answer = {
+        predictor: name,
+        partial_dependence: f.ordinal.levels.flatMap((of, c) => band(ofLevel(c)).map((row) => ({ level: of, ...row }))),
+        latent: band((i) => latent.row(i)), note: ORDINAL_DEPENDENCE,
+      };
+      return withPlot(a, answer, () => figure);
+    }
+    const { averages, figure } = await withTrees(f, (trees) => trees.pdPlot(f.X, name, values, options));
     const answer = {
       predictor: name,
-      partial_dependence: values.map((value, i) => {
-        const row = ascending(draws.row(i));
-        return { value, average_prediction: mean(draws.row(i)), lower: quantile(row, (1 - level) / 2), upper: quantile(row, 1 - (1 - level) / 2) };
-      }),
+      partial_dependence: band((i) => averages.row(i)),
       ...(f.kind === "classification" ? { note: `on the probit scale of the probability of "${f.labels[0]}"` } : {}),
       ...(f.log ? { note: "the average prediction of log(y): a difference of d between two values multiplies y by exp(d)" } : {}),
     };
@@ -959,6 +990,22 @@ export class Session {
     const numFolds = a.k_folds ?? 5;
     this.#checkFolds(numFolds, column.length);
     const settings = { numTrees: 50, ...bartSettings(a) };
+    if (a.ordered_levels !== undefined) {
+      wantsLog(a, column, false);
+      const { y, ordinal } = this.#ordered(column, a, this.#parts(a, table, X)), { levels } = ordinal;
+      const { predictions: p, errors } = await bm.kFoldCv(X, y, {}, { kFolds: numFolds, ...ordinal, ...settings });
+      const counts = levels.map(() => levels.map(() => 0));
+      y.forEach((v, i) => counts[levels.indexOf(v)][largest(levels.map((_, c) => p.data[i + y.length * c]))]++);
+      const one = (name) => [name, errors[name][0]];
+      return {
+        task: "ordinal", confusion_matrix: confusionRows(levels, counts),
+        ...Object.fromEntries(["misclassification_error", "ranked_probability_score", "brier_score", "log_loss"].map(one)),
+      };
+    }
+    const onlyOrdinal = ORDINAL_PARTS.filter((name) => a[name] !== undefined);
+    if (onlyOrdinal.length) {
+      throw new ToolError(`${onlyOrdinal.join(", ")}: cross_validate takes these for an ordinal model only: give ordered_levels, the levels of the response from lowest to highest`);
+    }
     let f = { kind: "regression", labels: [], y: column };
     const labelled = this.#labelled(column), given = wantsLog(a, column, !labelled) ? { responseTransform: "log" } : {};
     if (labelled) {

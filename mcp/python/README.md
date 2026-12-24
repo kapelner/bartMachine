@@ -30,7 +30,8 @@ claude mcp add bartmachine -- uvx bartmachine-mcp
 ```
 
 Without uv: `pip install bartmachine-mcp`, then the command is `bartmachine-mcp`. `BARTMACHINE_MCP_THREADS` sets the threads of the engine
-(default 2); a `seed` gives the same results for any number.
+(default 2); a `seed` gives the same results for any number, but for `variable_selection` of
+an ordinal model, which fits models with one chain per thread, as R does.
 
 ## Tools
 
@@ -41,5 +42,4 @@ of a CSV file. The server reads and writes the files that the assistant names, w
 The tools that have a plot return it as an image too when asked to (`plot: true`).
 
 They are the tools of bartMachine's R server, on the same engine, and model files pass between the two. Only the R server
-(`Rscript -e "bartMachine::mcp_serve()"`) tunes ordinal models, has `variable_importance`, `variable_selection` and `importance_test` for
-them, and reads and writes RDS files; asked for one of these, this server says so.
+(`Rscript -e "bartMachine::mcp_serve()"`) reads and writes RDS files; asked for one, this server says so.

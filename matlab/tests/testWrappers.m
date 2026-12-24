@@ -2,7 +2,7 @@ function tests = testWrappers()
 %TESTWRAPPERS The models built on the existing fits against bindings/reference/wrappers: fitted, the bytes of <kind>.bart; loaded, every number of
 %<kind>_predictions.txt, exactly.
 tests = {@causalFits, @survivalFits, @competingRisksFits, @recurrentFits, @hurdleFits, @causalLoads, @survivalLoads, @competingRisksLoads, ...
-         @recurrentLoads, @hurdleLoads, @whatAModelHolds, @loadDispatches, @refusals, @optionsChangeTheModel, @progressAndStopping};
+         @recurrentLoads, @hurdleLoads, @whatAModelHolds, @loadDispatches, @refusals, @optionsChangeTheModel, @sparseDefault, @progressAndStopping};
 end
 
 function causalFits(), fitted('causal'); end
@@ -15,6 +15,29 @@ function survivalLoads(), loaded('survival'); end
 function competingRisksLoads(), loaded('competing_risks'); end
 function recurrentLoads(), loaded('recurrent'); end
 function hurdleLoads(), loaded('hurdle'); end
+
+function sparseDefault()
+% off by default for causal effects only; an empty value is the default
+r = ref();
+bytes = @(kind, sparse) toBytes(fitKind(kind, 1, 'Sparse', sparse));
+defaults = bartmachine.defaultOptions();
+assert(defaults.Sparse == -1);
+unset = toBytes(fitKindWithoutSparse('causal'));
+assert(isequal(unset, bytes('causal', false)) && isequal(unset, bytes('causal', -1)));
+assert(isequal(bytes('causal', true), fileBytes(fullfile(r.folder, 'causal.bart'))) && ~isequal(unset, bytes('causal', true)));
+unset = toBytes(fitKindWithoutSparse('hurdle'));
+assert(isequal(unset, fileBytes(fullfile(r.folder, 'hurdle.bart'))) && isequal(unset, bytes('hurdle', true)) && ~isequal(unset, bytes('hurdle', false)));
+end
+
+function model = fitKindWithoutSparse(kind)
+r = ref();
+at = find(strcmp(r.common(1:2:end), 'sparse')) * 2 - 1;
+o = r.common;
+o([at, at + 1]) = [];
+o = [o, {'NumThreads', 1}];
+if strcmp(kind, 'causal'), model = bartmachine.bartMachineCausal(r.X, r.num.treatment, r.num.y, o{:});
+else, model = bartmachine.bartMachineHurdle(r.X, r.num.y_hurdle, o{:}); end
+end
 
 function r = ref()
 persistent cached

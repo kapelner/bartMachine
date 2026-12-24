@@ -13,7 +13,8 @@ Methods, each at its package defaults: `bartMachine_ps` (`bart_machine_causal()`
 conditional average effects of the sample (mean of tau(x_i) over all units, the treated, the controls) and every unit's tau(x_i).
 
 Results: `results_2026-12-18/` (`results.csv` a row per data set and method, `summary.csv`, `run_info.txt` with the commit and library;
-the engine implementation of the wrapper, 4 cores). Coverage of 95% intervals with Wilson 95% intervals; means with standard errors.
+the engine implementation of the wrapper, 4 cores). They are of 2026-12-18, before 2.3.0: the default at the commit of the library was
+`sparse = FALSE`, as it is again for `bart_machine_causal()` since `small_effects/` (2.3.0 first made it TRUE in all models). Coverage of 95% intervals with Wilson 95% intervals; means with standard errors.
 
 | setting | method | ATE cov | ATT cov | ATC cov | ATE bias | ATE RMSE | ATE width | PEHE | CATE cov | s per fit |
 |---|---|---|---|---|---|---|---|---|---|---|

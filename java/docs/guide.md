@@ -489,10 +489,10 @@ System.out.printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f%n", effects.get("cate_mea
 
 ```text
 WrapperModel[causal, forests [outcome, propensity], 1000 draws, 2 features]
-ATE 1.552 [1.474, 1.630]
-ATT 1.616 [1.527, 1.704]
-ATC 1.485 [1.409, 1.560]
-CATE at w1 = 0.1 and 0.9: 1.128 2.001
+ATE 1.550 [1.470, 1.628]
+ATT 1.613 [1.522, 1.696]
+ATC 1.483 [1.397, 1.572]
+CATE at w1 = 0.1 and 0.9: 1.225 1.989
 ```
 
 A survival model on a grid of 10 times; `predictSurvival` gives the curves, the restricted mean survival time and the median survival time
@@ -548,7 +548,7 @@ switch (Bart.bartMachineLoad(causalFile)) {
 
 ```text
 causal, forests [outcome, propensity], fit results after loading: []
-CATE at w1 = 0.9 again: 2.001
+CATE at w1 = 0.9 again: 1.989
 ```
 
 ## Three or more classes

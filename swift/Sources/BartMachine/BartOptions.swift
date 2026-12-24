@@ -61,7 +61,8 @@ public struct BartOptions: Sendable {
     /// Whether the shrinkage that ``k`` sets is sampled too; `k` is then its start. `nil` (the engine's default): for classification only.
     public var sampleK: Bool?
     /// Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter.
-    public var sparse: Bool
+    /// `nil` (the default): that of the model, which is `true`, but `false` for causal effects, whose small averages it shrinks.
+    public var sparse: Bool?
     /// How many of the first burn-in iterations grow every tree anew from its root, which helps with many predictors or strong signals.
     public var numWarmStart: Int
     /// With a number such as 30, a factor with more than two levels becomes that many numeric features, each with its levels in a random order,
@@ -114,7 +115,7 @@ public struct BartOptions: Sendable {
         dispersedStarts = o.dispersed_starts != 0
         changeAnyNode = o.change_any_node != 0
         sampleK = o.sample_k < 0 ? nil : o.sample_k != 0
-        sparse = o.sparse != 0
+        sparse = o.sparse < 0 ? nil : o.sparse != 0
         numWarmStart = Int(o.num_warm_start)
         factorOrders = Int(o.factor_orders)
         useMissingData = o.use_missing_data != 0
@@ -170,7 +171,7 @@ public struct BartOptions: Sendable {
         o.dispersed_starts = dispersedStarts ? 1 : 0
         o.change_any_node = changeAnyNode ? 1 : 0
         o.sample_k = sampleK.map { $0 ? 1 : 0 } ?? -1
-        o.sparse = sparse ? 1 : 0
+        o.sparse = sparse.map { $0 ? 1 : 0 } ?? -1
         o.num_warm_start = try Self.int32(numWarmStart, "numWarmStart")
         o.factor_orders = try Self.int32(factorOrders, "factorOrders")
         o.use_missing_data = useMissingData ? 1 : 0

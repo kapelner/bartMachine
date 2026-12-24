@@ -343,7 +343,7 @@ public static unsafe partial class Bart
     /// <param name="covariates">The covariates.</param>
     /// <param name="treatment">0 or 1 per row.</param>
     /// <param name="y">The response.</param>
-    /// <param name="options">The settings of the fits (classification is not one of them); null for the defaults.</param>
+    /// <param name="options">The settings of the fits (classification is not one of them; Sparse is false here unless it is given); null for the defaults.</param>
     /// <param name="wrapperOptions">The settings of the model; null for the defaults.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>

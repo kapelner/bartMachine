@@ -499,6 +499,29 @@ Over most of the range of {cmd:horsepower}, the price is predicted to increase b
 dependence at the 5th and 95th percentiles), holding all else constant. {cmd:stroke} seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear.{p_end}
 
+{pstd}
+{bf:Drawing the trees.} The sections above summarize a model over all its trees. The trees themselves can be drawn: with {cmd:print_tree_illustrations}, a fit draws, after the
+model is built, the trees of every posterior sample side by side into a PNG file in the working directory: {cmd:BART_sample_00001.png},
+{cmd:BART_sample_00002.png}, and so on, in the place of files of these names. A default model would write 1,000 pictures of 50 trees, and a picture grows
+wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
+and four posterior samples:{p_end}
+
+{* block 1925}
+
+{pstd}
+A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
+a leaf (blue). A nominal predictor is split through the indicators of its levels, so {cmd:wheel_drive_fwd <= 0} sends the cars without front-wheel drive
+to the left. For regression, the value of a leaf is on the scale of the response (here the logarithm of the price), as if its tree were the whole
+model, rounded to three significant digits. The prediction of the sample is the sum of the three values that a record reaches less twice (m - 1 times)
+the middle of the range of y, around which every tree is centered. For classification the values are those of the trees on the probit scale. For a
+model that handles missing values, the picture does not show the side to which a split sends them; {cmd:extract_raw_node_data} returns it, with everything
+else about the nodes.{p_end}
+
+{pstd}
+The option works for regression, for two classes, for ordinal responses and for the extensions of the model (a linear part, random intercepts,
+censoring, heteroskedastic noise), whose picture has the trees of f only, and for the model that the cross-validated fit finally builds. Models of
+more than two classes and those built on the fits (causal effects, survival, recurrent events, hurdles) refuse it.{p_end}
+
 {title:Missing data and variable selection}
 
 {pstd}
@@ -511,21 +534,21 @@ sends the rows with a missing value to the left or to the right, or splits on wh
 (without it, a missing predictor is an error). With {cmd:missing_indicators}, indicators of the missing values are added to the predictors. A model of all
 201 automobiles:{p_end}
 
-{* block 1934}
+{* block 1996}
 
 {pstd}
 The model has the 41 rows with missing values, and p rose from 41 to 50. (For the least-squares estimate of σ² in the summary, a missing value is
 replaced by the mean of its column.) The nine new predictors are a level of {cmd:engine_location}, a level of {cmd:engine_type} and two levels of
 {cmd:fuel_system}, which only the rows with missing values have, and the indicators of the five predictors with missing values:{p_end}
 
-{* block 1966}
+{* block 2028}
 
 {pstd}
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th automobile were unknown:{p_end}
 
-{* block 1999}
-{* block 2007}
+{* block 2061}
+{* block 2069}
 
 {pstd}
 To impute missing values instead, do so before fitting.{p_end}
@@ -541,7 +564,7 @@ predictors, which raises the cutoffs until hardly anything is selected. {helpb v
 {cmd:bartmachine_graph var_selection_by_permute} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one
 chain, as in R:{p_end}
 
-{* block 2037}
+{* block 2099}
 
 {pstd}
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's {cmd:var_selection_by_permute_cv} chooses the rule by
@@ -563,8 +586,8 @@ believed to matter are then proposed more often for splitting rules. We demonstr
 with 5 predictors that matter and 95 that do not, and σ = 1: 500 observations for training and 500 for testing (drawn by R with {cmd:set.seed(11)}). We
 give the five true covariates ten times the weight of the others and compare the RMSE on the test data:{p_end}
 
-{* block 2193}
-{* block 2202}
+{* block 2255}
+{* block 2264}
 
 {pstd}
 Both models turn off the sparse prior ({cmd:nosparse}), which is on by default since bartMachine 2.3.0, so that the weights are the only prior
@@ -572,7 +595,7 @@ information. A correctly informed prior improves the predictions substantially. 
 are parameters with the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given
 as above are then their prior means:{p_end}
 
-{* block 2220}
+{* block 2282}
 
 {pstd}
 In R the posterior means of the weights ({cmd:bart_machine_sparse$fit$split_probs}) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
@@ -587,7 +610,7 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
 {helpb interaction_investigator}), they show which interactions the model uses. On the Friedman function with 10 covariates
 (500 observations, drawn by R with {cmd:set.seed(12)}):{p_end}
 
-{* block 2279}
+{* block 2341}
 
 {pstd}
 The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂). Which of these
@@ -599,8 +622,8 @@ groups, a node may only split on a predictor that shares one group with all of t
 predictor makes its effect additive. In the Friedman function only x₁ and x₂ interact, so we allow that interaction alone, and compare with the
 default model on 1,000 test observations:{p_end}
 
-{* block 2342}
-{* block 2353}
+{* block 2404}
+{* block 2415}
 
 {pstd}
 The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed prior does.{p_end}
@@ -610,8 +633,8 @@ The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrai
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
 
-{* block 2379}
-{* block 2395}
+{* block 2441}
+{* block 2457}
 
 {pstd}
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
@@ -631,7 +654,7 @@ several models averages over such modes. R's {cmd:bartMachineArr} builds 9 more 
 model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 10. {cmd:bart_machine_arr 10} builds R's 9 more, bit for bit (the names of the
 10 are in {cmd:r(arr)}), and {cmd:predict, average()} averages the predictions as R does, here at the 1,000 test observations of the interaction constraints:{p_end}
 
-{* block 2747}
+{* block 2809}
 
 {pstd}
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.{p_end}
@@ -648,8 +671,8 @@ alike: R reads it with {cmd:bart_machine_load()}, and a model built here predict
 writes the classes and the roles of the variables in a JSON file beside it. R's example fits {cmd:bartMachine(X, y, seed = 1)} to the Friedman data above
 and saves it; the file written here is R's, byte for byte, so it has R's size, and the model loaded from it predicts R's numbers:{p_end}
 
-{* block 2785}
-{* block 2862}
+{* block 2847}
+{* block 2924}
 
 {pstd}
 The commands that fit models again ({cmd:k_fold_cv}, {cmd:cov_importance_test}, ...) take the data in memory, so they work with a model that was loaded, given
@@ -660,7 +683,7 @@ burn-in and the acceptance of the proposals).{p_end}
 {bf:Reproducibility.} {cmd:seed()} makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started from
 the seed, so that with {cmd:num_chains()} a seeded model is the same for any number of threads, and on every platform:{p_end}
 
-{* block 2946}
+{* block 3008}
 
 {pstd}
 The seed also decides every random step of the commands that use it: the folds of {cmd:k_fold_cv}, the permutations of {cmd:cov_importance_test} and
@@ -685,7 +708,7 @@ bartMachine 2.3.0 a model for classification draws k ({cmd:sample_k}); its draws
 default instead of 1,000, about as many effective draws as 1,000 with a fixed k. As k is sampled, R tries only k = 2, the start of every chain; the
 models of the folds have four chains here:{p_end}
 
-{* block 2998}
+{* block 3060}
 
 {pstd}
 With k drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.{p_end}
@@ -694,44 +717,44 @@ With k drawn in every model, the grid compares only the numbers of trees: 200 tr
 R's summary of a classification model gives the split R̂ of the number of leaves (there is no σ²) and the confusion matrix of the training data, with
 the error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} makes the same counts of other predictions (the out-of-fold ones below):{p_end}
 
-{* block 3009}
+{* block 3071}
 
 {pstd}
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings ({cmd:bartMachine(X, y, prob_rule_class = 0.7, seed = 1)}); the
 threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}):{p_end}
 
-{* block 3076}
+{* block 3138}
 
 {pstd}
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:{p_end}
 
-{* block 3106}
-{* block 3116}
+{* block 3168}
+{* block 3178}
 
 {pstd}
 Probabilities of "No" and class labels:{p_end}
 
-{* block 3137}
+{* block 3199}
 
 {pstd}
 In the permutation tests of {it:Does a variable matter?}, the share of misclassified rows takes the place of the pseudo-R², and the p value is the share
 of samples, again counting the model itself, with a {it:lower or equal} error. For {cmd:age}:{p_end}
 
-{* block 3166}
+{* block 3228}
 
 {pstd}
 Its effect, controlling for the other predictors, is not significant at the 5% level (p = 8/101 ≈ 0.079): 7 of the 100 null samples, built without the
 information in {cmd:age}, classify at least as well as the model. Partial dependence is on the probit scale of the probability of "No", which falls with
 glucose roughly linearly:{p_end}
 
-{* block 3188}
+{* block 3250}
 
 {pstd}
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:{p_end}
 
-{* block 3214}
+{* block 3276}
 
 {pstd}
 {bf:More than two classes.} R's vignette then shows a model of three classes, the {cmd:iris} data of R, which are not among the data of this vignette; the package has multiclass
@@ -767,13 +790,13 @@ A binary treatment z whose effect grows with x₂, and a confounder x₁ that dr
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):{p_end}
 
-{* block 3439}
+{* block 3501}
 
 {pstd}
 The effect of the treatment is 1 + x₂, whose mean is 1.5. R's {cmd:generics::tidy()} gives the estimates as a data frame with more digits; here the same
 table:{p_end}
 
-{* block 3472}
+{* block 3534}
 
 {pstd}
 {cmd:predict} with {cmd:cate} gives the individual effects.{p_end}
@@ -782,6 +805,29 @@ table:{p_end}
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause ({cmd:overlap_rule(sd)} or {cmd:overlap_rule(chisq)}), and are
 left out of the averages with {cmd:exclude_flagged}.{p_end}
+
+{pstd}
+The sparse prior (see {it:Informed prior information on covariates}), the default of the other models, is off here ({cmd:nosparse}), in the model of the
+response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect is small the prior
+can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its intervals cover at their
+stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when the effect is large, so
+set {cmd:sparse} if you expect one of the two. When treatment is more likely for units with a higher expected response, the default overestimates the
+effect more than the sparse prior does. Binary responses were not studied.{p_end}
+
+    Average effect  Sparse prior            Bias   RMSE  Coverage   Found
+    ---------------------------------------------------------------------
+    0               off (default)  0.025 (0.005)  0.176     96.4%    3.6%
+                    on             0.016 (0.003)  0.112     99.2%    0.8%
+    0.5             off (default) -0.010 (0.005)  0.185     95.1%   72.7%
+                    on            -0.060 (0.006)  0.211     92.4%   51.6%
+    1.5             off (default) -0.019 (0.006)  0.190     95.3%  100.0%
+                    on            -0.014 (0.005)  0.177     95.9%   99.8%
+
+{pstd}
+Bias (its standard error in parentheses) and RMSE are those of the average effect, the coverage is that of its 95% interval, and an effect is found if
+that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
+engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates ({cmd:calibration/causal/small_effects/} in the
+repository).{p_end}
 
 {pstd}
 {bf:Bayesian causal forests.} R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
@@ -802,17 +848,17 @@ grid ({cmd:survival(#)}), the median survival time and the restricted mean survi
 interval. The hazard ratio of two sets of rows is {helpb bart_machine_hazard_ratio}, and the standard deviation of the
 RMST and the interval of the median are given by {helpb bartmachine_curves}.{p_end}
 
-{* block 3563}
+{* block 3651}
 
 {pstd}
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time, a time of the grid:{p_end}
 
-{* block 3578}
+{* block 3666}
 
 {pstd}
 The restricted mean survival time up to 365 days, the expected days alive in the first year, with its credible interval:{p_end}
 
-{* block 3586}
+{* block 3674}
 
 {pstd}
 {bf:Competing risks and recurrent events.} Two models for events beyond a single survival time: events of several types, the first of which ends the time at risk, and events that can happen
@@ -828,7 +874,7 @@ subjects at risk who had none of the events of causes 1, …, c - 1 there (as R'
 cause follows ({cmd:predict, incidence(#)}). 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with {cmd:set.seed(2)}), on R's grid
 of 15 times:{p_end}
 
-{* block 3627}
+{* block 3715}
 
 {pstd}
 {bf:Recurrent events.} Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
@@ -846,7 +892,7 @@ zero with probability 1 - p(x) and log-normal otherwise.{p_end}
 {pstd}
 500 rows whose response is 0 with a probability that falls with x₁ (drawn by R with {cmd:set.seed(4)}), predicted at x₁ = 0.1 and 0.9 with x₂ = 0.5:{p_end}
 
-{* block 3698}
+{* block 3786}
 
 {pstd}
 {cmd:yhat} ({cmd:predict} with {cmd:mean}) is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero
@@ -865,12 +911,12 @@ weights ({cmd:cov_prior_vec()}) and interaction constraints, which may name the 
 rows with a constant effect of 1.5, of which a quarter miss x₂ (drawn by R with {cmd:set.seed(5)}); with the treatment in a group of its own, the effect
 cannot depend on the covariates:{p_end}
 
-{* block 3741}
+{* block 3829}
 
 {pstd}
 The individual effects are all the same:{p_end}
 
-{* block 3759}
+{* block 3847}
 
 {title:Calibration and other packages}
 

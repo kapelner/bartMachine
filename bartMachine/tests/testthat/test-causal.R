@@ -120,3 +120,36 @@ test_that("predict, print, summary, tidy and augment", {
 	expect_equal(augmented$.fitted, ifelse(z_causal == 1, fit$mu_1, fit$mu_0))
 	expect_equal(augmented$.mu_1 - augmented$.mu_0, augmented$.cate)
 })
+
+test_that("the sparse prior is off by default here, in both models, and on in the other wrappers", {
+	bytes = function(model) { #of the forests, without the time to build
+		file = tempfile(fileext = ".bart")
+		on.exit(unlink(file))
+		bart_machine_save(model, file)
+		readBin(file, "raw", file.size(file))
+	}
+	fit = causal_fit()
+	off = causal_fit(sparse = FALSE)
+	on = causal_fit(sparse = TRUE)
+	expect_false(fit$settings$sparse)
+	expect_false(off$settings$sparse)
+	expect_true(on$settings$sparse)
+	expect_identical(fit$cate_draws, off$cate_draws)
+	expect_identical(fit$propensity, off$propensity)
+	expect_identical(bytes(fit), bytes(off))
+	expect_false(identical(fit$ate_draws, on$ate_draws))
+	expect_false(identical(fit$propensity, on$propensity))
+	expect_error(causal_fit(sparse = NA), "sparse")
+
+	same_as_sparse = function(f, ...) {
+		args = list(..., num_trees = 5, num_burn_in = 20, num_samples = 40, num_chains = 1, seed = 5)
+		default = do.call(f, args)
+		expect_identical(bytes(default), bytes(do.call(f, c(args, sparse = TRUE))))
+		expect_false(identical(bytes(default), bytes(do.call(f, c(args, sparse = FALSE)))))
+	}
+	time = ceiling(4 * exp(-X_causal$x2) + z_causal)
+	same_as_sparse(bart_machine_survival, X_causal, time, z_causal)
+	same_as_sparse(bart_machine_competing_risks, X_causal, time, rep_len(0:2, n_causal))
+	same_as_sparse(bart_machine_hurdle, X_causal, pmax(0, y_causal))
+	same_as_sparse(bart_machine_recurrent, X_causal, lapply(time, function(t) seq_len(t - 1)), time)
+})

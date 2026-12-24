@@ -111,7 +111,7 @@
    },
    "tune": {
     "type": "boolean",
-    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass (ordinal models: only in the R server); slower. Leave out k, nu and q then. With response_transform log the errors that choose are those of log(y)."
+    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass and ordinal models; slower. Leave out k, nu and q then. With response_transform log the errors that choose are those of log(y)."
    },
    "k_folds": {
     "type": "integer",
@@ -234,11 +234,11 @@
    },
    "num_trees": {
     "type": "integer",
-    "description": "Default 50."
+    "description": "Default 50; for bcf 200, and 50 more for the effect."
    },
    "num_burn_in": {
     "type": "integer",
-    "description": "Default 250."
+    "description": "Default 250; for bcf 500."
    },
    "num_samples": {
     "type": "integer",
@@ -274,7 +274,7 @@
    },
    "sparse": {
     "type": "boolean",
-    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
    },
    "use_missing_data": {
     "type": "boolean",
@@ -954,7 +954,7 @@
 },
 {
  "name": "partial_dependence",
- "description": "Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band. For classification it is on the probit scale, for a model of log(y) (response_transform log) on that of log(y).",
+ "description": "Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band. For classification it is on the probit scale, for a model of log(y) (response_transform log) on that of log(y). For an ordinal model it is the average probability of every level, and in latent the average latent mean.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -983,7 +983,7 @@
 },
 {
  "name": "cross_validate",
- "description": "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression; misclassification, Brier score and log loss for classification (two or more classes).",
+ "description": "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression; misclassification, Brier score and log loss for classification (two or more classes), and with ordered_levels also the ranked probability score of an ordinal model.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1012,6 +1012,32 @@
      "log"
     ],
     "description": "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of none (the default)."
+   },
+   "ordered_levels": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Cross-validates an ordinal model: the response's levels from lowest to highest (three or more)."
+   },
+   "ordinal_link": {
+    "type": "string",
+    "enum": [
+     "probit",
+     "cloglog"
+    ],
+    "description": "Ordinal models: the link (default probit)."
+   },
+   "linear_covariates": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Ordinal models: numeric predictor columns that get a linear part as well."
+   },
+   "random_intercepts": {
+    "type": "string",
+    "description": "Ordinal models: a text predictor column whose groups get random intercepts."
    },
    "k_folds": {
     "type": "integer",

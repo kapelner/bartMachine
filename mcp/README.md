@@ -6,7 +6,7 @@ without writing code. There are three, with the same tools on the same engine, a
 | Server | Start | Needs | Has |
 |---|---|---|---|
 | R | `Rscript -e "bartMachine::mcp_serve()"` | R, bartMachine (>= 2.3.0), jsonlite | every tool |
-| Python (`python/`) | `uvx bartmachine-mcp` | [uv](https://docs.astral.sh/uv/) | every tool, but not all of it for ordinal models, and no RDS files (see below); several threads |
+| Python (`python/`) | `uvx bartmachine-mcp` | [uv](https://docs.astral.sh/uv/) | every tool, but no RDS files (see below); several threads |
 | JavaScript (`javascript/`) | `npx -y bartmachine-mcp` | Node 20 or later | the same as Python; one thread, nothing to compile (WebAssembly) |
 
 The packages for Python and JavaScript are not published yet (see "Publishing"): until then use the R server.
@@ -15,7 +15,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass included and, in R, ordinal |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
 | `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
@@ -23,16 +23,16 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle). Can write a CSV file |
 | `hazard_ratio` | Hazard ratio of two groups of rows under a survival or competing-risks model |
 | `summarize_model` | Kind, settings, training fit or estimates, and the printed summary as text |
-| `variable_importance` | Inclusion proportions per predictor (ordinal models: R only) |
-| `variable_selection` | Permutation-based selection, with three thresholds (ordinal models: R only) |
-| `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`; ordinal models: R only) |
+| `variable_importance` | Inclusion proportions per predictor |
+| `variable_selection` | Permutation-based selection, with three thresholds |
+| `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`) |
 | `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`) |
 | `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART |
 | `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test |
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2; f(x) with the linear part and the random intercepts, if the model has them) |
-| `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
-| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y |
+| `partial_dependence` | The average prediction across quantiles of one predictor, with a band; of an ordinal model the average probability of every level, and the latent mean |
+| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
 
 ### Models of log(y)
@@ -67,7 +67,7 @@ same numbers as without. The default is false: images cost the client many more 
 | `error_assumptions` | normal QQ plot of the residuals, and residuals against fitted values |
 | `check_assumption_homoskedasticity` | residuals against fitted values |
 | `convergence_diagnostics` | sigma^2 (regression), acceptance rates, number of nodes and depth of the trees, by iteration |
-| `partial_dependence` | the partial dependence with its band |
+| `partial_dependence` | the partial dependence with its band (ordinal models: a panel per level) |
 
 No server needs a display or another package for them: R draws with ggplot2 (which bartMachine imports) on the PNG device of R, the others with the
 engine. An R built without cairo and without another PNG device refuses `plot: true` and says so.
@@ -141,7 +141,8 @@ bartMachine in the image is under the MIT license; R, the R packages and the Lin
   everything, for R only; `load_model` reads RDS files only with `allow_rds: true`, since they can contain code: load only files
   you trust. A causal model of `method: "bcf"` is saved as its Bayesian causal forest and loads as a model of kind `bcf`.
 - `BARTMACHINE_MCP_THREADS` sets the engine's threads (default 2; the JavaScript server has one). Results for a given `seed` are the same for any
-  number and in all three servers.
+  number and in all three servers, but for `variable_selection` of an ordinal model: as in R's `var_selection_by_permute`, the models it fits have
+  one chain per thread, so its result depends on the number. For binary classification that is so in R's server only: the others take `num_chains` chains.
 - For large data, pass `data_csv_path` instead of inline rows, and use `predict` with `output_csv_path`.
 - The server's code is `bartMachine/inst/mcp/bartmachine_mcp.R` (installed with the package). `mcp/bartmachine_mcp.R` only calls
   `bartMachine::mcp_serve()`, for configurations that name that file.

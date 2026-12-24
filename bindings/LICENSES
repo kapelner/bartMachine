@@ -5,9 +5,12 @@ as source code or compiled: the packages hold copies of bindings/LICENSES of
 https://github.com/kapelner/bartMachine. The texts are those of the projects.
 
 bartMachine itself (src/, cpp/, c/ and the code of each language) is under the
-MIT license. Its engine is compiled with parts of the projects below. Packages
-with source code hold these parts in include/, unchanged; every compiled
-library contains some of their code:
+MIT license. Two of its functions follow code of others, whose notices are
+below: the logarithm in src/bart_elementary.h and src/bart_kernels_vector.h
+(fdlibm, Sun Microsystems) and incomplete_beta() in cpp/bart.cpp (Lewis Van
+Winkle, zlib License; altered). The engine is compiled with parts of the
+projects below. Packages with source code hold these parts in include/,
+unchanged; every compiled library contains some of their code:
 
   include/Eigen: Eigen, Mozilla Public License 2.0, but for
     *_BLAS.h, Assign_MKL.h, MKL_support.h, misc/lapacke.h: BSD 3-clause
@@ -76,6 +79,48 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+============================================================================
+fdlibm: the notice of Sun Microsystems
+(src/bart_elementary.h and src/bart_kernels_vector.h: parts of the logarithm)
+============================================================================
+
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+
+============================================================================
+incbeta by Lewis Van Winkle: zlib License
+(cpp/bart.cpp: incomplete_beta(), an altered version)
+============================================================================
+
+zlib License
+
+Regularized Incomplete Beta Function
+
+Copyright (c) 2016, 2017 Lewis Van Winkle
+http://CodePlea.com
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgement in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
 
 
 ============================================================================

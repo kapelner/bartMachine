@@ -373,7 +373,7 @@ def bart_machine_causal(
     :param added_weights: with ``cov_prior_vec``, the weights of the columns the model adds: ``treatment`` and, with a propensity score,
         ``propensity_score``.
     :param verbose: taken by all functions that fit, but R prints nothing when it builds this model or the others here, and neither does this.
-    :param options: those of :func:`bartmachine.bart_machine` (:class:`bartmachine.Options`), for every forest; ``factor_orders`` is not taken. The groups
+    :param options: those of :func:`bartmachine.bart_machine` (:class:`bartmachine.Options`), for every forest; ``sparse`` is off here unless it is given; ``factor_orders`` is not taken. The groups
         of ``interaction_constraints`` may name the columns the model adds (``"treatment"``, ``"propensity_score"``; ``"time"`` for survival and
         competing risks; ``"time"``, ``"num_previous"``, ``"time_since"`` for recurrent events), or number them after the covariates; an added
         column that no group names interacts with every column."""

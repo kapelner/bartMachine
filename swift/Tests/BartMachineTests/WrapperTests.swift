@@ -126,6 +126,20 @@ final class WrapperTests: XCTestCase {
         }
     }
 
+    func testSparseIsOffByDefaultForCausalEffectsOnly() throws {
+        XCTAssertNil(BartOptions().sparse)
+        for (kind, byDefault) in [("causal", false), ("hurdle", true)] {
+            func bytes(_ sparse: Bool?) throws -> Data {
+                var options = r.options
+                options.sparse = sparse
+                return try fit(kind, options, wrapperOptions(kind), RunOptions(threads: 1)).serialized()
+            }
+            XCTAssertEqual(try bytes(true), try Data(contentsOf: r.directory.appendingPathComponent("\(kind).bart")), kind)
+            XCTAssertEqual(try bytes(nil), try bytes(byDefault), kind)
+            XCTAssertNotEqual(try bytes(nil), try bytes(!byDefault), kind)
+        }
+    }
+
     func testTheFileOfTheReferenceGivesEveryNumber() throws {
         for kind in Self.kinds {
             let file = r.directory.appendingPathComponent("\(kind).bart")

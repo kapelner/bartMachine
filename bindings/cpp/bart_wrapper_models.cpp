@@ -412,6 +412,9 @@ WrapperModel WrapperModel::fit_causal(const Table& covariates, const double* tre
   const int mode = static_cast<int>(options.propensity);
   wrapper_require(mode >= 0 && mode <= 2, "the propensity score must be none, estimated or given");
   wrapper_options(options, t, mode == 0 ? 1 : 2, o);
+  if (o.sparse < 0) {
+    o.sparse = 0;  // not chosen: off for causal effects, in both models, as in R (the prior shrinks small average effects); on for all others
+  }
   o.binary = options.binary;
   o.estimate_propensity = options.propensity == Propensity::estimated;
   if (options.propensity == Propensity::given) {
@@ -1399,6 +1402,7 @@ MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, co
   const std::vector<std::size_t> order = internal::increasing(error);
   wrapper_require(!std::isnan(error[order[0]]), "The out-of-fold error is not defined for any of the hyperparameters tried.");
   MulticlassFitOptions chosen = options;
+  chosen.sparse = chosen.sparse != 0;  // resolved: -1 is on here
   chosen.num_trees = grid.num_trees[order[0]];
   chosen.k = grid.k[order[0]];
   chosen.alpha = grid.alpha[order[0]];

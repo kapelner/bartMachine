@@ -126,7 +126,7 @@ console.log(bart.defaultOptions());
   dispersedStarts: false,
   changeAnyNode: false,
   sampleK: -1,
-  sparse: true,
+  sparse: -1,
   numWarmStart: 0,
   factorOrders: 0,
   useMissingData: false,
@@ -628,10 +628,10 @@ console.log(again instanceof bart.HurdleModel, (await again.predict(head(3))).me
 ```
 
 ```
-ATE 1.601 (1.458, 1.718) n = 300
-ATT 1.675 (1.548, 1.800) n = 149
-ATC 1.527 (1.369, 1.667) n = 151
-individual effects: [ '1.81', '1.81', '1.59' ]
+ATE 1.587 (1.458, 1.715) n = 300
+ATT 1.673 (1.540, 1.794) n = 149
+ATC 1.503 (1.369, 1.639) n = 151
+individual effects: [ '1.80', '1.83', '1.65' ]
 survival of row 1: 0.914 0.823 0.735 0.635 0.530 0.433 0.341 0.258 0.169 0.057
 RMST: [ '1.021', '0.997', '1.263' ] median: [ '0.517', '0.517', '0.655' ]
 hazard ratio of dose 0.9 to 0.1 over the grid: 1.384
@@ -741,7 +741,7 @@ try {
 ```
 
 ```
-0.11 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 2 reports
+0.09 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```

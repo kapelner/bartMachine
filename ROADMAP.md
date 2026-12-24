@@ -35,7 +35,7 @@ work).
 | 2.4.0 | A default prior that does not overfit in long chains | Yes, only defaults | Not estimated | Not assessed |
 | 2.4.0 | Quantile BART and nonparametric errors, on the weights and offsets per record of 2.3.0 | Yes | Not estimated | Not assessed |
 | 2.4.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
-| 2.5.0 | GPU backend in CUDA, translated from the removed TornadoVM kernels (prediction first; training only if a feasibility test shows a gain at large n), with AdaptiveCpp tried for AMD and Intel GPUs | Yes for prediction; training may need a depth limit and binned predictors | 1-2 months for prediction; training not estimated | High |
+| 2.5.0 | GPU backend: merge the branch `gpu-backend` (written and tested: FINISHED.md, 2.5.0), a run on an AMD GPU, prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 | 2.5.0 | First releases of the packages for the 13 other languages (written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -53,32 +53,30 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - Fix what fails on 84a3c1d and ab89ff4 (2026-12-23): `release-matlab.yml` (3 of 124 tests, one of them the comparison of censored models in
-        `testExtended`), `release-js.yml` (the addon does not compile on macOS) and `language-vignettes.yml` (nine languages and the job `source`; the
-        vignettes have changed since). `languages.yml` fails on 84a3c1d too (run 51304270462): censored models give other bits than R's on macOS (Java) as in MATLAB,
-        and causal forests with estimated scores on macOS (Go) and Windows (Rust), against the rule of the same bits everywhere; and Java on Windows in the
-        messages of `StudiesTest`. Then push, and get these, `languages.yml` and `R-CMD-check` to pass on the last commit.
+      - Fix the MATLAB tests, the only failure on a3b86a2 (2026-12-24; `languages.yml` run 51528406502 and `release-matlab.yml` run 51528406628):
+        `testPlots.m` has a variable with the name of its own function `drawn`, so MATLAB does not load the file, and nothing from there on ran. Then push, and get
+        these and `R-CMD-check` (last run on 0833557, 2026-12-22; it runs on `master` and by hand only) to pass on the last commit.
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
       Then merge the branch into `master`, which has commits that this branch lacks (workflows, badges, the presentation of 1.4.5).
 - [ ] The R vignette's new text and prebuilt files are committed (ab89ff4). Open: check that it and its copy under docs/articles are rebuilt from the same outputs.
-- [ ] Merge the entries of `changes/` (more than 50 files) into NEWS.md and FINISHED.md with `scripts/dev/merge_changes.sh`, once the branches still open are in;
+- [ ] Merge the entries of `changes/` (more than 70 files) into NEWS.md and FINISHED.md with `scripts/dev/merge_changes.sh`, once the branches still open are in;
       `changes/licence-audit.md` replaces the entries of `changes/font-licence.md`, and the "Calibration to do" line of `changes/independence-tests.md` is done.
-- [ ] Send the notes to the maintainers of the seven packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
+- [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `bartMachine/cran-comments.md`.
 - [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since):
       with 1.4.5 as the old version of `scripts/revdep/check_packages.sh` (1.4.4 was used), and `R CMD check` of the patched bartMan and bartXViz.
-      tidytreatment, the eighth reverse dependency (`Enhances`), is not called by `scripts/revdep/direct_checks.R` and has no note; its `epred_draws()`,
-      `predicted_draws()` and `residual_draws()` were not run.
+      tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of `epred_draws()`,
+      `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
 - [ ] Fill in the TODOs of `bartMachine/cran-comments.md` (the date of the notes, the remote checks, the repeated reverse-dependency check) and submit to CRAN, only
       once 1.4.5 is there: users need its `bart_machine_export()` to convert their saved models, and the vignette sends them to the
       CRAN archive for it.
 
 ## 2.3.0: new models that keep the core assumption
 
-Three groups, in the order to build them: wrappers on the existing fits, additions to the sampler, and second forests. Every tree still
-splits the data into separate leaves that each hold one constant.
+The models are done: wrappers on the existing fits, additions to the sampler, and second forests (FINISHED.md, 2.3.0). Every tree still
+splits the data into separate leaves that each hold one constant. What is left is below.
 
 ### Releasing the other languages: the work done once
 
@@ -97,9 +95,6 @@ What is left for Julia is in `foreign_language_releases/julia.md`, "To do for th
 
 Nothing: every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0).
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
-
-- [ ] **The section "Drawing the Trees" in the languages' vignettes**: it is written (`changes/tree-illustrations-vignette.src.md`; its first lines say where it goes). Put it into
-      `bindings/vignette/vignette.src.md` and Julia's vignette, and renew `r_outputs.txt`, whose blocks are numbered by the lines of R's vignette, which has the section already.
 
 ### The MCP server without R or a clone of the repository
 
@@ -153,9 +148,9 @@ time, on 2 folds each. That favours this item on real data; still to decide, per
 With the default prior, long chains reach a sigma^2 well below the truth and a higher held-out error (n = 200: coverage 0.96 -> 0.92; n = 1,000:
 RMSE +13.5%; BART and dbarts alike; `calibration/sigma_drift/`). The default burn-in of 250 acts as early stopping.
 
-- [ ] Study a default prior that does not overfit at stationarity: more trees (200 holds at n = 200 but not at 1,000), the sigma^2 prior (nu = 10,
+- [ ] (Under way on the branch `stationary-prior`.) Study a default prior that does not overfit at stationarity: more trees (200 holds at n = 200 but not at 1,000), the sigma^2 prior (nu = 10,
       q = 0.75 holds coverage at n = 200), or a coarser set of split values. Needs the calibration study with long chains on every component.
-- [ ] The R-hat line of `summary()` / `print()` uses f(x) instead of sigma^2, whose large R-hat at default lengths is expected, and held-out
+- [ ] (Written on the branch `summary-rhat-f`, not merged.) The R-hat line of `summary()` / `print()` uses f(x) instead of sigma^2, whose large R-hat at default lengths is expected, and held-out
       error is reported (`bart_machine_convergence_diagnostics()` already reports the R-hat of f(x) at 50 rows).
 
 ### Quantile BART and nonparametric errors
@@ -166,10 +161,6 @@ left forest_fires under-covering (skewness, not variance), which argues for quan
 - [ ] Quantile BART: asymmetric-Laplace errors as a scale mixture of normals (a GIG draw of each record's weight), with an exact check of
       the latent-weight step.
 - [ ] DPMBART-style errors: a Dirichlet-process mixture giving each record a cluster mean and variance, with an exact check.
-
-### `response_transform` in the MCP servers
-
-- [ ] The three MCP servers offer `response_transform = "log"` in `fit_model`. R, the 13 languages, the model file and the skill have it (FINISHED.md, 2.3.0).
 
 ### Soft splits (bartisan-style), research project
 
@@ -202,117 +193,33 @@ R's included, is released with it. The patch number is each package's own, so a 
 language only, without empty releases of the others (and of R on CRAN). The version is written once, in `bartMachine/DESCRIPTION`. The four
 steps before the first release on a registry are done (FINISHED.md, 2.5.0).
 
-### GPU backend (CUDA, portable to AMD and Intel)
+### GPU backend: what is left
 
-The GPU support is removed in the port (2.0.0). After 2.4.0, bring it back as CUDA: take the TornadoVM kernels from
-commit 5173f8a, the last one that has them (`bartMachine/java/bartMachine/GpuForestPredictor.java` and
-`GpuPredictorBridge.java`; the benchmarks are in `scripts/gpu/`) and translate them. They already use TornadoVM's `KernelContext` API, which has CUDA-style
-explicit thread IDs, over flat arrays like those the C++ engine keeps, so the kernels translate almost directly. The
-backend is optional at build time and at run time, with the CPU path as the fallback when no GPU is found.
+The GPU backend is written and tested on the branch `gpu-backend`: what it does, the design and the times are in FINISHED.md, 2.5.0. It is off by default,
+serves all 14 languages, and models are still fitted on the CPU.
 
-Which GPUs: the goal is all major vendors, NVIDIA first, then AMD and Intel, then Apple. TornadoVM supports NVIDIA, AMD, Intel and Apple devices (bartMachine was tested on NVIDIA). The closest C++ counterpart is AdaptiveCpp
-(https://github.com/AdaptiveCpp/AdaptiveCpp), which also compiles the kernels at run time. Its portable CUDA mode (PCUDA;
-Alpay & Heuveline 2026) compiles CUDA code into one binary for CPUs and NVIDIA, AMD and Intel GPUs, so the kernels can be written once, in CUDA.
-Alternatives considered: Kokkos and Intel's oneAPI (SYCL; no Apple GPUs, to be confirmed) and WebGPU (covers Apple, but has
-no standard double precision and the kernels would have to be rewritten in its own shading language).
+- [ ] Merge `gpu-backend` into v2.3.0, once the engine, R, bit-identity and language tests of the joined code pass.
+- [ ] Run `test_gpu "[real]"` on an AMD GPU (`scripts/gpu/amd/`). The first kernels compile to AMD's machine code, but no AMD GPU was available to run them.
+- [ ] Run all kernels in single precision on a Mac. Only the first prediction kernel ran there (a GitHub runner; largest difference from the CPU 6.4e-07).
+      AdaptiveCpp still calls its Metal backend experimental.
+- [ ] Time the features on a GPU made for computing. The Quadro T2000 computes in double precision at 1/32 of its speed in single, so such a GPU should gain
+      more. Causal effects and projection weights, which gain only 2x on the T2000, depend most on it.
+- [ ] Prebuilt GPU libraries for Linux, Windows and macOS. CRAN can build neither CUDA nor AdaptiveCpp, so the library is built separately
+      (`gpu/build.sh`), which does not work on Windows yet.
+- [ ] The paragraph "GPUs of all major vendors" of the vignette says that there is no GPU support.
 
-- [ ] Prediction first: translate `gpuPredictMeans` and `gpuPredictPosteriorSamples` (one thread per test row
-      over the flat forest). Measure where it pays off against the multithreaded CPU path (the
-      current threshold is 1,000 rows).
-- [ ] Write the kernels in plain CUDA, with the number type as a template parameter (`double` now, `float` possible later).
-- [ ] Build the same kernels with AdaptiveCpp's PCUDA and test them on an AMD and an Intel GPU. Keep it only if the results
-      match and the speed is close to the native CUDA build on NVIDIA.
-- [ ] Macs stay on the CPU for now. AdaptiveCpp's Metal backend is experimental (tested only on macOS 26 with Apple Silicon)
-      and supports only SYCL, not PCUDA, and Apple GPUs have no double precision, so it needs `float` kernels and a
-      looser tolerance. Look again when that backend matures.
-- [ ] Then training, for large n only: see "Training on the GPU" below.
-- [ ] Results must match the CPU path within floating-point tolerance (summation order differs on the GPU), checked
-      by the comparison harness from 2.0.0. For reference, the TornadoVM path of 1.4.5 agrees with the CPU to about 1e-13
-      for regression (with and without missing data) and 1e-7 for classification, whose GPU code approximates the normal
-      cdf (Quadro T2000, 2026-12-17).
-- [ ] Report which device is used. The TornadoVM path falls back to the CPU without a message, which hid setup errors.
-- [ ] Packaging: CRAN can build neither CUDA nor AdaptiveCpp, so ship it as a separate build option or package, with
-      installation instructions. Test on Linux and on Windows, including WSL2. (The GPU does work under WSL2: TornadoVM
-      finds it when its options are read from `$TORNADO_SDK/tornado-argfile`, see the README. The earlier benchmark found no
-      GPU, probably because those options were missing.)
+#### Training on the GPU: only as a sampler of its own
 
-#### Beyond prediction: what else to move to the GPU
+Offloading the work per row was measured and ruled out (FINISHED.md, 2.5.0). What remains is running the whole chain on the GPU, as in Petrillo (2024,
+arXiv:2410.23244; full entry in `REFERENCES.md`), who reports up to 200x over one Apple M1 Pro core on an Nvidia A100, the full gain only at n of about
+1,000,000 or more. That means a second sampler to maintain and a slightly different model: a maximum tree depth (6 by default) and split values from a grid
+of at most 255 cuts. Interaction constraints, missing data and the covariate prior would each need a GPU version.
 
-The features below have GPU kernels in the branch `gpu-backend` (not merged), and their results agree with the CPU's on an NVIDIA Quadro T2000 and an
-Intel UHD 630. Times: 2026-12-23, the T2000 against 6 threads of an i7-9750H, 1,000 draws of 50 trees, on a busy machine. They need a GPU with double
-precision; elsewhere the CPU does the work. The T2000 computes in double at 1/32 of its speed in float, so GPUs made for computing should gain more.
-
-**The rule**: a feature stays on the GPU if it is at least 2x faster there than the best CPU version; otherwise its kernel is removed.
-
-Kept, to be merged:
-
-- [ ] **Prediction intervals**: 3.13 s -> 0.21 s for 20,000 rows (15x), 17.8 s -> 0.87 s for 100,000 (20x). The tree sums and the root finding are one kernel, so
-      no draws are moved.
-- [ ] **Multiclass probit probabilities**, 2,000 rows and 4 classes: 12.0 s -> 0.65 s for independent utilities (19x), 1.14 s -> 0.26 s for correlated ones (4.4x).
-      One thread per 25 samples of a row: one per row was slower than the CPU. The faster CPU versions (below) should halve these gains.
-- [ ] **Multiclass partial dependence**, 2,000 rows, 4 classes and 4 values: 45.8 s -> 2.5 s (18x), correlated 6.2 s -> 0.89 s (7x). The same kernel.
-
-Undecided, to be timed against the faster CPU versions:
-
-- [ ] **Causal effects and their summaries**: 1.03 s -> 0.65 s for 20,000 rows (1.6x; 2.7x in an earlier run), 6.45 s -> 2.66 s for 100,000 (2.4x). The summaries of
-      survival, recurrent-event and Bayesian causal forest models are still on the CPU.
-- [ ] **Projection weights**, with the same bits: 0.83 s -> 0.29 s for 2,000 x 2,000 (2.8x), 4.08 s -> 1.19 s for 4,000 x 4,000 (3.4x). The faster CPU version
-      may bring this below 2x.
-
-On the CPU first:
-
-- [ ] Review and test the patches of the profiling of the code added since 2.0.0. Preliminary, on one core and with the same results: independent multiclass
-      probabilities 2.2x faster, correlated ones 1.9x, projection weights 2.3x, heteroskedastic fits 2.2x, ordinal fits 1.6 to 2.1x. Then time the undecided
-      features against these versions.
-
-Not on the GPU:
-
-- **Ordinary partial dependence**: its kernel was written, measured and removed: 0.92 s -> 2.06 s for 50,000 rows and 11 values, 4.4 s -> 10.0 s for 250,000. The CPU
-  shares one pass among all values.
-- **The sampler**, by offloading its work per row. The least that one tree update needs (new residuals, sums for a split in 8 leaves, one round trip; without
-  proposals and draws) takes 690 us on the T2000 at n = 100,000, against 402 us for one chain on one core and 120 us per update with six chains at once; at
-  n = 1,000,000, 2,320 us against 5,975 and 2,490 us. That is far below the 3x of the rule under "Training on the GPU". A sampler that runs on the GPU as a whole,
-  as Petrillo's, is not ruled out by this. The test is `gpu/sampler_feasibility.cpp` in the branch.
-
-#### Training on the GPU
-
-Training is much harder to speed up than prediction, and for most datasets a GPU would make it slower. A chain updates one
-tree at a time, each update needs the residuals of the one before, and each update is small. Measured on one core
-(1.4.5, 50 trees, p = 10, 2026-12-17):
-
-| n | time per tree update |
-|---|---|
-| 500 | 4 us |
-| 5,000 | 33 us |
-| 50,000 | 350 us |
-
-Starting a GPU kernel and moving data typically costs tens of microseconds (not measured here), and a default fit makes
-62,500 updates. So there is nothing to gain at n in the thousands, and possibly something from n of about 50,000 up.
-
-It can be done with a sampler designed for it. Petrillo (2024, arXiv:2410.23244; full entry in `REFERENCES.md`) reports up
-to 200x over one Apple M1 Pro core on an Nvidia A100, the full gain only at n of about 1,000,000 or more. That sampler stores
-each tree as fixed-size arrays with a maximum depth (6 by default), replaces each predictor by its one-byte index in a
-grid of at most 255 cuts, avoids branches, and is written as operations on whole matrices.
-
-Two ways to do it:
-
-- **Offload the per-row work** (residuals, per-leaf sums, the latent draws for classification) and keep the proposals on the
-  CPU. The model stays the same, but every tree update still costs at least one round trip to the GPU.
-- **Run the whole chain on the GPU**, as in Petrillo (2024). No round trips, but a second sampler to maintain, and the model
-  changes slightly: a maximum tree depth and split values from a grid (as `num_cuts` does now). Interaction
-  constraints, missing data and the covariate prior would each need a GPU version.
-
-- [ ] Decide whether it is worth doing before writing a sampler. Measure the round-trip time of an empty kernel and of the
-      per-leaf sums at n = 10,000, 100,000 and 1,000,000, and compare it with the C++ engine on all cores, not with one
-      core. Stop here if the gain at n = 100,000 is below about 3x.
-- [ ] Benchmark Petrillo's implementation on the same data and GPU. If it already serves users with very large n, pointing
-      to it may be better than maintaining a second sampler.
-- [ ] If it goes ahead, start with offloading the per-row work, with the residuals and the row-to-leaf assignments kept on
-      the GPU between updates so that only the proposal and the leaf sums are exchanged.
-- [ ] Keep the CPU as the default, use the GPU only above a threshold of n, and make it an explicit choice: draws for a given
-      seed will differ between the two.
-- [ ] Validate against the CPU sampler in distribution, not draw by draw: the exact-posterior check of
-      `calibration/sbc_leafcount/`, then the calibration study (RMSE, interval coverage, R-hat).
+- [ ] Benchmark Petrillo's implementation on the same data and GPU against the C++ engine on all cores. If it already serves users with very large n,
+      pointing to it may be better than maintaining a second sampler.
+- [ ] If a sampler is written: the CPU stays the default, the GPU is an explicit choice (draws for a given seed differ between the two), and it is
+      validated in distribution, not draw by draw: the exact-posterior check of `calibration/sbc_leafcount/`, then the calibration study (RMSE, interval
+      coverage, R-hat).
 
 ### Bindings for the major languages
 

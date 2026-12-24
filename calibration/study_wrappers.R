@@ -430,7 +430,7 @@ report_wrappers <- function(d) {
   emit("## Models built on the fits (2.3.0; reported only, never gated)")
   emit("")
   emit("bartMachine's wrappers against the truth of each simulation. The first table of each model is bartMachine at its",
-    " defaults (`sparse = TRUE`, and a sampled k for the probit models), compared with no other package. The packages that fit",
+    " defaults (`sparse = TRUE`, but FALSE for causal effects, and a sampled k for the probit models), compared with no other package. The packages that fit",
     " the same kind of model are compared only with `matched`, bartMachine with their model (`sparse = FALSE, sample_k =",
     " FALSE`) on the same replicates: `_bart` for BART's surv.bart and crisk.bart (on bartMachine's time grid) and pbart on",
     " bartMachine's person-time records (recur.bart's model), all with bartMachine's probit (no offset); `_bartcause` for",
