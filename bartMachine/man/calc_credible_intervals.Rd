@@ -23,6 +23,8 @@ columns \code{ci_lower} and \code{ci_upper} (\code{ci_lower_bd} and \code{ci_upp
 Generates credible intervals for \eqn{\hat{f}(x)} for a specified set of observations.
 }
 \details{
+For a quantile model (\code{quantile} of \code{\link{bartMachine}}) these are intervals for the quantile of the response, which are not automatically calibrated.
+
 This interval is the appropriate quantiles  based on the confidence level, \code{conf_level}, of the predictions
 for each of the Gibbs samples post-burn in.
 }

@@ -3062,6 +3062,7 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   require(bytes != nullptr, "this is not a file of a bartMachine model");
   StoredModel s = deserialize_model(bytes, size);
   const int kind = static_cast<int>(s.kind);
+  require(s.kind != ModelKind::quantile, "the file holds a quantile model (R's bartMachine(quantile = ...)), which this package cannot use yet");
   require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
   const bool censored = number_of(s, "censored", 0) == 1;
   AugmentedFit fit = augmented_fit_of(s, "model");

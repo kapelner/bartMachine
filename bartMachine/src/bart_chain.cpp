@@ -58,6 +58,15 @@ Response::Response(std::vector<double> y_, const Settings& s) : y(std::move(y_))
   if (std::isnan(sample_var_y)) {
     sample_var_y = sample_variance(y_trans.data(), n);
   }
+  if (!std::isnan(s.centered_quantile)) {  // the scale takes the shift too, so whatever converts sums of trees with it is right
+    std::vector<double> values = y_trans;
+    const double shift = quantile_type7(values, s.centered_quantile), range = scale.y_max - scale.y_min;
+    for (double& v : y_trans) {
+      v -= shift;
+    }
+    scale.y_min += shift * range;
+    scale.y_max += shift * range;
+  }
   // a linear model that fits exactly gives 0, with which the prior would hold sigma^2 at 0
   sample_var_y = std::max(sample_var_y, 1e-30);
 }
@@ -2055,6 +2064,11 @@ void Chain::fix_sigsq(double sigsq) {
   fixed_sigsq_ = true;
   fixed_sigsq_value_ = sigsq;
   sigsq_ = sigsq;
+}
+
+void Chain::set_sigsq(double sigsq) {
+  fix_sigsq(sigsq);
+  sigsqs_[iteration_] = sigsq;
 }
 
 void Chain::tree_fits(std::vector<double>& out) {

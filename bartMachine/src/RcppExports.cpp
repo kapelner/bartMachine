@@ -866,6 +866,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_quantile_errors_cpp
+Rcpp::List bart_quantile_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector y_hat, double quantile);
+RcppExport SEXP _bartMachine_bart_quantile_errors_cpp(SEXP ySEXP, SEXP y_hatSEXP, SEXP quantileSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y_hat(y_hatSEXP);
+    Rcpp::traits::input_parameter< double >::type quantile(quantileSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_quantile_errors_cpp(y, y_hat, quantile));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_augmented_posterior_cpp
 Rcpp::List bart_augmented_posterior_cpp(Rcpp::List forest, Rcpp::RObject second_forest, Rcpp::List augmented, Rcpp::NumericMatrix x, Rcpp::NumericMatrix linear, Rcpp::IntegerVector group, bool class_draws, int num_cores);
 RcppExport SEXP _bartMachine_bart_augmented_posterior_cpp(SEXP forestSEXP, SEXP second_forestSEXP, SEXP augmentedSEXP, SEXP xSEXP, SEXP linearSEXP, SEXP groupSEXP, SEXP class_drawsSEXP, SEXP num_coresSEXP) {
@@ -1415,6 +1428,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_reduce_cpp", (DL_FUNC) &_bartMachine_bart_reduce_cpp, 4},
     {"_bartMachine_bart_summarize_rows_cpp", (DL_FUNC) &_bartMachine_bart_summarize_rows_cpp, 3},
     {"_bartMachine_bart_build_augmented_cpp", (DL_FUNC) &_bartMachine_bart_build_augmented_cpp, 7},
+    {"_bartMachine_bart_quantile_errors_cpp", (DL_FUNC) &_bartMachine_bart_quantile_errors_cpp, 3},
     {"_bartMachine_bart_augmented_posterior_cpp", (DL_FUNC) &_bartMachine_bart_augmented_posterior_cpp, 8},
     {"_bartMachine_bart_mixture_intervals_cpp", (DL_FUNC) &_bartMachine_bart_mixture_intervals_cpp, 4},
     {"_bartMachine_bart_log_response_cpp", (DL_FUNC) &_bartMachine_bart_log_response_cpp, 1},

@@ -21,7 +21,7 @@ bool positive(double v) { return v > 0 && !std::isinf(v); }
 
 bool Augmentation::any() const {
   return num_linear > 0 || num_groups > 0 || !upper.empty() || num_levels > 0 || variance_trees > 0 || !treatment.empty() || !weights.empty() ||
-         !std::isnan(fixed_sigsq);
+         !std::isnan(fixed_sigsq) || has_quantile();
 }
 
 void Augmentation::check(int n, const Settings& s) const {
@@ -107,6 +107,14 @@ void Augmentation::check(int n, const Settings& s) const {
   }
   if (!(std::isnan(fixed_sigsq) || positive(fixed_sigsq)) || (!std::isnan(fixed_sigsq) && (s.classification || variance_trees > 0))) {
     fail("a fixed sigma^2 must be positive, for a regression without a variance forest");
+  }
+  if (has_quantile()) {
+    if (!(quantile > 0 && quantile < 1)) {
+      fail("the quantile must be between 0 and 1");
+    }
+    if (s.classification || !upper.empty() || has_second_forest() || !weights.empty() || !std::isnan(fixed_sigsq) || s.num_warm_start > 0) {
+      fail("a quantile needs a regression without censoring, a second forest, fixed weights, a fixed sigma^2 or a warm start");
+    }
   }
   if (s.num_warm_start > 0 && (has_second_forest() || !weights.empty())) {
     fail("a warm start cannot be combined with a second forest or weights");
@@ -220,6 +228,11 @@ class Additions : public ChainExtension {
       cuts_.resize(k + 1);
       set_cuts(ln_gaps_, cuts_);
     }
+    if (a_->has_quantile()) {
+      errors_ = std::make_unique<const QuantileErrors>(a_->quantile);
+      scale_shape_ = s.nu / 2;
+      scale_rate_ = 0.5 * s.chisq_quantile * errors_->scale_of_variance(y_->sample_var_y);
+    }
     if (hetero_ || bcf_) {
       Settings t = s;
       t.classification = false;
@@ -272,6 +285,10 @@ class Additions : public ChainExtension {
       }
       second_->iterate();
     }
+    if (errors_) {
+      chain.tree_fits(fit_);
+      sample_latent_weights(chain);
+    }
     update_working(chain);
     record(chain);
   }
@@ -313,7 +330,7 @@ class Additions : public ChainExtension {
   }
 
   void after_trees(Chain& chain) override {
-    if (second_ || linear_) {
+    if (second_ || linear_ || errors_) {
       chain.tree_fits(fit_);
     }
     if (bcf_) {
@@ -351,6 +368,9 @@ class Additions : public ChainExtension {
     if (linear_) {
       sample_linear_part(chain);
     }
+    if (errors_) {  // after everything that is drawn given the old weights
+      sample_latent_weights(chain);
+    }
     update_working(chain);
     record(chain);
   }
@@ -384,6 +404,26 @@ class Additions : public ChainExtension {
   // The precision of record i, 1 / its variance
   double precision(const Chain& chain, int i) const {
     return precision_[i] * (a_->weights.empty() ? 1 : a_->weights[i]) / chain.sigsq();
+  }
+
+  // Quantile BART: the scale of the asymmetric Laplace errors, then the latent v_i given it (bart_quantile.h). y* is then the response less theta v_i, and record i
+  // has the variance psi^2 s v_i = sigma^2 / w_i, sigma^2 the variance of the errors
+  void sample_latent_weights(Chain& chain) {
+    Rng& rng = chain.rng();
+    const std::vector<double>& y = y_->y_trans;
+    double loss = 0;
+    for (int i = 0; i < n_; i++) {
+      work_[i] = y[i] - offset_[i] - fit_[i];
+      loss += errors_->check_loss(work_[i]);
+    }
+    const double s = rng.inverse_gamma(scale_shape_ + n_, 1 / (scale_rate_ + loss)), sigsq = errors_->variance(s);
+    for (int i = 0; i < n_; i++) {
+      const double v = errors_->sample_latent(rng, work_[i], s);
+      ystar_[i] = y[i] - errors_->theta() * v;
+      precision_[i] = sigsq / (errors_->psi_sq() * s * v);
+    }
+    chain.set_sigsq(sigsq);
+    chain.set_weights(precision_);
   }
 
   // beta given everything else (conjugate normal), then the random intercepts, then tau^2 (conjugate inverse gamma)
@@ -610,6 +650,8 @@ class Additions : public ChainExtension {
   std::vector<double> terms_, proposal_terms_;  // of ln_likelihood
   std::vector<int> tries_, accepted_;
   double base_ = 1, ln_base_ = 0;
+  std::unique_ptr<const QuantileErrors> errors_;  // null: not a quantile model
+  double scale_shape_ = 0, scale_rate_ = 0;       // the prior of the scale of its errors
   std::unique_ptr<Chain> second_;
 };
 
@@ -672,6 +714,7 @@ AugmentedPlan plan_augmented_model(const ModelSpec& spec_in, Augmentation a, int
   if (a.variance_trees > 0 && std::isnan(a.variance_base)) {
     a.variance_base = Response(y, spec.settings).sample_var_y;  // the prior estimate of sigma^2, as the chains compute it
   }
+  spec.settings.centered_quantile = a.quantile;
   a.check(n, spec.settings);
   fit.num_samples = spec.num_samples;
   fit.num_groups = a.num_groups;
@@ -680,6 +723,7 @@ AugmentedPlan plan_augmented_model(const ModelSpec& spec_in, Augmentation a, int
   fit.heteroskedastic = a.variance_trees > 0;
   fit.variance_base = a.variance_base;
   fit.has_effect_forest = !a.treatment.empty();
+  fit.quantile = a.quantile;
   spec.augmentation = std::make_shared<const Augmentation>(std::move(a));
   return {std::move(spec), std::move(y), std::move(fit)};
 }
@@ -1039,6 +1083,9 @@ void store_augmented_fit(const AugmentedFit& fit, StoredModel& model) {
   if (fit.ordinal_link != 0) {  // absent for the probit link, so that the files of 2.3.0 keep their bytes
     model.numbers["ordinal_link"] = {static_cast<double>(fit.ordinal_link)};
   }
+  if (!std::isnan(fit.quantile)) {  // absent from the files of other models
+    model.numbers["quantile"] = {fit.quantile};
+  }
   model.numbers["heteroskedastic"] = {fit.heteroskedastic ? 1.0 : 0.0};
   model.numbers["variance_base"] = {fit.variance_base};
   model.numbers["has_effect_forest"] = {fit.has_effect_forest ? 1.0 : 0.0};
@@ -1074,13 +1121,15 @@ AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role)
   fit.variance_base = one("variance_base");
   fit.has_effect_forest = one("has_effect_forest") == 1;
   fit.log_response = model.kind == ModelKind::log_response;
+  fit.quantile = model.numbers.count("quantile") == 0 ? NaN : one("quantile");
   fit.draws = all("draws");
   fit.kept_sigsqs = all("kept_sigsqs");
   return fit;
 }
 
 ModelKind augmented_kind(const AugmentedFit& fit) {
-  return fit.log_response ? ModelKind::log_response
+  return !std::isnan(fit.quantile) ? ModelKind::quantile
+         : fit.log_response ? ModelKind::log_response
          : fit.has_effect_forest ? ModelKind::bcf
          : fit.num_levels > 0 ? ModelKind::ordinal
          : fit.heteroskedastic ? ModelKind::heteroskedastic

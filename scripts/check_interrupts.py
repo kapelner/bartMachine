@@ -85,6 +85,7 @@ FAST = {
     "bart_log_response_cpp": "one pass over the response",
     "bart_exp_cpp": "one pass over the ends of intervals or the response",
     "bart_errors_cpp": "one pass over the responses",
+    "bart_quantile_errors_cpp": "two passes over the responses, and one quantile of them",
     "bart_heteroskedasticity_cpp": "one least-squares fit of n rows and p + 1 columns (QR), and one of 3 columns",
     "bart_multiclass_errors_cpp": "one pass over the probabilities",
     "bart_ordinal_errors_cpp": "a few passes over the probabilities",

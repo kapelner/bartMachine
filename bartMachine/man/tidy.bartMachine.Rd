@@ -25,7 +25,8 @@ it at least once, as in \code{\link{get_var_counts_over_chain}}.}
   \code{num_predictors}, \code{num_trees}, \code{num_samples}, \code{num_chains}, \code{rhat} (the largest split R-hat of \eqn{f(x)}, as in \code{\link{summary.bartMachine}}),
   and for regression \code{sigma} (the square root of the posterior mean of \eqn{\sigma^2}), \code{rmse} and \code{r.squared} (the in-sample
   pseudo-\eqn{R^2}), for classification and ordinal models \code{misclassification_error} (in-sample); in-sample values are \code{NA}
-  without \code{run_in_sample}. These names are part of the API.
+  without \code{run_in_sample}. For a quantile model (\code{quantile} of \code{\link{bartMachine}}) \code{sigma}, \code{rmse} and \code{r.squared} are \code{NA}, and there
+  are also \code{quantile}, \code{check_loss} and \code{pseudo.r1} (in-sample). These names are part of the API.
 }
 \description{
 Methods of the generics \code{tidy()} and \code{glance()} of the package \pkg{generics} (and so of \pkg{broom}) for models of

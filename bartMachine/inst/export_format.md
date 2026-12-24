@@ -1,4 +1,4 @@
-# The bartMachine export format, versions 1 and 2
+# The bartMachine export format, versions 1 to 3
 
 `bart_machine_export(bart_machine, file)` (bartMachine 1.4.5 and later) writes a fitted model to a file that
 `bart_machine_import(file)` (bartMachine >= 2.0) reads to predict and summarise without refitting. This is also how models move
@@ -20,7 +20,7 @@ an acceptable trade-off for a format meant to move models from one bartMachine v
 
 ## Versioning
 
-`format_version` is an integer, `1L`, or `2L` for the models of "Version 2" below. A reader must refuse a version it does not know. The version is bumped for any
+`format_version` is an integer, `1L`, or `2L` for the models of "Version 2" below, or `3L` for quantile models ("Version 3"). A reader must refuse a version it does not know. The version is bumped for any
 change that a version-1 reader would misread (a renamed or removed component, a changed meaning or encoding). New
 components that a reader can ignore do not need a bump, so readers must ignore components they do not know.
 
@@ -240,6 +240,18 @@ propensity) is the sum of the effect trees of sample `g` times `y_max - y_min`.
 The engine implements this as `bart::augmented_posterior` and `bart::treatment_effects`; `inst/export/reference_predictor.R` implements
 the posterior draws (`bart_export_posterior`), the class probabilities of ordinal models (`bart_export_ordinal_probs`) and the treatment
 effects of Bayesian causal forests (`bart_export_bcf_effects`).
+
+### Version 3: quantile models
+
+A model built with `quantile` is written as version 2 with `additions`, whether or not it has a linear part or random intercepts, but with `format_version` `3L`:
+a reader of version 2 that does not know quantiles would take its predictions for means and its `kept_sigsqs` for the noise of `y`. `additions$description$quantile`
+and `additions$fit$quantile` are both the probability of the quantile, strictly between 0 and 1. A posterior draw is computed as in version 2 and is a draw of
+the **quantile of `y`** given the row. `response$y_min` and `response$y_max` are only the ends of the scale of the trees here: the range of the training `y`,
+shifted by the same number so that a sum of trees of 0 is the sample quantile. `samples$sigsq` is the variance of the asymmetric Laplace errors,
+`s^2 (1 - 2p + 2p^2) / (p (1 - p))^2` for their scale `s`; there are no prediction intervals. `in_sample` has `check_loss_train`, `PseudoR1` and
+`share_below_train` instead of the statistics of squared errors.
+
+`settings$k` is the `k` the model was built with, as for every model; its default is 5 for quantile models and 2 for all others.
 
 ### Component `multiclass`: multiclass models
 

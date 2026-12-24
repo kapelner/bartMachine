@@ -34,7 +34,7 @@ defaults to what was originally specified in the \code{bart_machine} object.}
 is being predicted. Default is \code{TRUE}. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 }
 \value{
-If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
+If regression, a numeric vector of \code{y_hat}, the best guess as to the response (with \code{quantile} of \code{\link{bartMachine}}, the posterior mean of that quantile). If classification and \code{type = ``prob''},
 a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 \code{type = ''class''}, a character vector of the best guess of the response's class labels.
 For a multiclass model (a factor response with more than two levels, see \code{\link{bartMachine_multiclass}}), \code{type = ``prob''} gives an

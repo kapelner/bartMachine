@@ -5,7 +5,7 @@
 
 ##private: the additions that build_bart_machine was asked for, checked, with what they need of the data. NULL if none.
 setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees,
-		ordinal_link = "probit"){
+		ordinal_link = "probit", quantile = NULL){
 	assert_choice(ordinal_link, c("probit", "cloglog"))
 	assert_character(linear_covariates, min.len = 1, unique = TRUE, any.missing = FALSE, null.ok = TRUE)
 	assert_string(random_intercepts, null.ok = TRUE)
@@ -17,12 +17,15 @@ setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, c
 	if (ordinal_link != "probit" && !ordinal){
 		stop("ordinal_link is for ordered factors with three or more levels.", call. = FALSE)
 	}
-	if (is.null(linear_covariates) && is.null(random_intercepts) && is.null(censored) && is.null(y_upper) && !heteroskedastic && !ordinal){
+	if (is.null(linear_covariates) && is.null(random_intercepts) && is.null(censored) && is.null(y_upper) && !heteroskedastic && !ordinal && is.null(quantile)){
 		return(NULL)
 	}
 	out = list(ordinal = ordinal, heteroskedastic = heteroskedastic, num_variance_trees = as.integer(num_variance_trees))
 	if (ordinal_link != "probit"){ #only then, so that models with the probit link are the objects of 2.3.0
 		out$ordinal_link = ordinal_link
+	}
+	if (!is.null(quantile)){ #likewise only for quantile models (bart_package_quantile.R)
+		out$quantile = as.double(quantile)
 	}
 	if (!is.null(X) && !inherits(X, "data.frame")){
 		stop("The training data X must be a data frame.", call. = FALSE)
@@ -128,6 +131,9 @@ additions_for_engine = function(additions, processed_data, ordinal_levels){
 	if (isTRUE(additions$heteroskedastic)){
 		out$variance_trees = additions$num_variance_trees
 	}
+	if (!is.null(additions$quantile)){
+		out$quantile = additions$quantile
+	}
 	out
 }
 
@@ -161,6 +167,7 @@ stop_if_sampler_additions = function(bart_machine, what, ordinal_ok = FALSE){
 	if (ordinal_ok && identical(bart_machine$pred_type, "ordinal")){
 		return(invisible(bart_machine))
 	}
+	stop_if_quantile(bart_machine, what)
 	if (!is.null(bart_machine$additions)){
 		if (ordinal_ok){
 			stop(what, " does not support models with linear_covariates, random_intercepts, censoring or heteroskedastic = TRUE, unless the response is ordinal.", call. = FALSE)

@@ -407,6 +407,7 @@ void check_stored_kind(const StoredModel& m) {
     case ModelKind::heteroskedastic:
     case ModelKind::censored:
     case ModelKind::log_response:
+    case ModelKind::quantile:
     case ModelKind::bcf: {
       // the AugmentedFit (bart_augment.h, store_augmented_fit): its draws fit its dimensions and the forests
       const bool bcf = m.kind == ModelKind::bcf;
@@ -437,6 +438,17 @@ void check_stored_kind(const StoredModel& m) {
         const auto censored = m.numbers.find("censored");
         model_file_require(num_levels == 0 && !m.forest(main).classification && (censored == m.numbers.end() || censored->second == std::vector<double>{0}),
                            "a model of log(y) must be a regression without censoring");
+      }
+      const auto quantile = m.numbers.find("quantile");
+      model_file_require((quantile != m.numbers.end()) == (m.kind == ModelKind::quantile), "\"quantile\" is for quantile models, which need it");
+      if (m.kind == ModelKind::quantile) {
+        const auto censored = m.numbers.find("censored");
+        model_file_require(quantile->second.size() == 1 && quantile->second[0] > 0 && quantile->second[0] < 1, "the quantile must be between 0 and 1");
+        const auto k = m.numbers.find("k");
+        model_file_require(k == m.numbers.end() || (k->second.size() == 1 && k->second[0] > 0 && std::isfinite(k->second[0])), "the k of the quantile model must be positive");
+        model_file_require(num_levels == 0 && !m.forest(main).classification && !heteroskedastic &&
+                               (censored == m.numbers.end() || censored->second == std::vector<double>{0}),
+                           "a quantile model must be a regression without censoring or a variance forest");
       }
       if (bcf) {
         needs("effect");
@@ -541,6 +553,7 @@ bool known_kind(std::int64_t code) {
     case ModelKind::multiclass_probit:
     case ModelKind::linear_part:
     case ModelKind::log_response:
+    case ModelKind::quantile:
     case ModelKind::random_intercepts:
     case ModelKind::ordinal:
     case ModelKind::heteroskedastic:

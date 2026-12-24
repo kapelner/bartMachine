@@ -41,6 +41,7 @@ bartMachineArr = function(bart_machine, R = 10){
   assert_count(R, positive = TRUE)
 	check_model(bart_machine)
 	need_training_data(bart_machine, "bartMachineArr()")
+	stop_if_quantile(bart_machine, "bartMachineArr()")
 
 	t0 = Sys.time()
 	settings = refit_settings(bart_machine)

@@ -19,6 +19,9 @@ bart_export_read = function(file){
 	if (!identical(exported$format, "bartMachine_export")){
 		stop("not a file written by bart_machine_export()")
 	}
+	if (identical(exported$format_version, 3L) && !is.null(exported$additions$description$quantile)){ # a quantile model: version 2, whose draws are of the quantile
+		exported$format_version = 2L
+	}
 	if (!identical(exported$format_version, 1L) && !(identical(exported$format_version, 2L) && xor(is.null(exported$multiclass), is.null(exported$additions)))){
 		stop("this reference implementation reads format version 1 and version 2 with exactly one of the components \"multiclass\" and ",
 			"\"additions\", the file has version ", exported$format_version)

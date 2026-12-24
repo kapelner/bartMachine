@@ -47,6 +47,9 @@ struct Settings {
   // as the working response -log T_i (the cumulative cloglog ordinal model, bart_augment.h): each exp(leaf value) has a gamma prior with the shape and
   // rate above. sigma^2 is not used. Classification is allowed (for the 0 / 1 response the ordinal model ignores).
   bool log_rate_leaves = false;
+  // Quantile regression (bart_augment.h): the scaled response is shifted so that its sample quantile of this probability is 0, the prior mean of the sum of the trees
+  // (NaN: not shifted, 0 is the middle of its range)
+  double centered_quantile = NaN;
   // the kept trees hold their leaves' average responses (Options::keep_leaf_y_avg); it changes nothing in the sampling
   bool keep_leaf_y_avg = false;
 };
@@ -161,6 +164,7 @@ class Chain {
   const Response& response() const { return *y_; }
   double sigsq() const { return sigsq_; }
   void fix_sigsq(double sigsq);  // from now on sigma^2 is this, not sampled
+  void set_sigsq(double sigsq);  // the same, and it is the value recorded for the current iteration
   bool kept_now() const { return kept_now_; }  // whether the trees of the iteration that ended last were kept
   // The sum of the trees at every record
   void tree_fits(std::vector<double>& out);

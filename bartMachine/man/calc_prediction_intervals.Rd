@@ -36,7 +36,8 @@ Credible intervals (see \code{\link{calc_credible_intervals}}) are the appropria
 for each of the Gibbs samples post-burn in. Prediction intervals also make use of the noise estimate at each Gibbs
 sample and hence are wider. Given the \eqn{g}-th of the \eqn{G} Gibbs samples, a new response is \eqn{N(\hat{y}_g, \hat{\sigma}^2_g)}, so its posterior predictive
 distribution is the equal mixture of these \eqn{G} normal distributions, and the ends of the interval are the quantiles of this mixture. They
-are computed by inverting its distribution function, without random numbers.
+are computed by inverting its distribution function, without random numbers. Quantile models have no prediction intervals: fit two of them, for the two
+ends (see the section ``Quantile regression'' in \code{\link{bartMachine}}).
 
 Versions before 2.2.0 simulated instead, which they still do if \code{num_draws_per_row} is given: for each Gibbs sample, we record the \eqn{\hat{y}} estimate of the response and the
 \eqn{\hat{\sigma^2}} estimate of the noise variance. We then sample \code{num_draws_per_row} times, each time from the normal distribution of a Gibbs sample

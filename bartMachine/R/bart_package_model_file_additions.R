@@ -9,12 +9,12 @@ AUGMENTED_FIT_NAMES = c("num_samples", "num_linear", "linear_center", "linear_sc
 
 ##private: whether the only addition of a model is censoring, which changes the fit and not the predictions
 censoring_only = function(additions){
-	is.null(additions$linear) && is.null(additions$group) && !isTRUE(additions$ordinal) && !isTRUE(additions$heteroskedastic)
+	is.null(additions$linear) && is.null(additions$group) && !isTRUE(additions$ordinal) && !isTRUE(additions$heteroskedastic) && is.null(additions$quantile)
 }
 
 ##private: the kind code of a model with additions, the most specific addition first (as bart::augmented_kind)
 augmented_kind_name = function(augmented){
-	if (isTRUE(augmented$has_effect_forest)) "bcf" else if (augmented$num_levels > 0) "ordinal" else if (isTRUE(augmented$heteroskedastic)) "heteroskedastic" else
+	if (!is.null(augmented$quantile)) "quantile" else if (isTRUE(augmented$has_effect_forest)) "bcf" else if (augmented$num_levels > 0) "ordinal" else if (isTRUE(augmented$heteroskedastic)) "heteroskedastic" else
 		if (augmented$num_groups > 0) "random_intercepts" else if (augmented$num_linear > 0) "linear_part" else "censored"
 }
 
@@ -63,7 +63,8 @@ stored_additions = function(object){
 			prob_rule_class = if (is.null(object$prob_rule_class)) 0.5 else object$prob_rule_class,
 			censored = as.numeric(!is.null(additions$upper) || isTRUE(additions$censored))),
 			#the cloglog link of an ordinal model (2.3.0d); absent for the probit link, whose files keep their bytes
-			if (!is.null(augmented$ordinal_link)) list(ordinal_link = as.numeric(augmented$ordinal_link))),
+			if (!is.null(augmented$ordinal_link)) list(ordinal_link = as.numeric(augmented$ordinal_link)),
+			if (!is.null(augmented$quantile)) c(list(quantile = as.numeric(augmented$quantile)), if (!is.null(object$k)) list(k = as.numeric(object$k)))),
 		texts = texts)
 }
 
@@ -96,6 +97,10 @@ loaded_additions = function(model, prob_rule_class){
 	if (!is.null(numbers$ordinal_link)){
 		augmented$ordinal_link = as.integer(numbers$ordinal_link)
 		description$ordinal_link = "cloglog"
+	}
+	if (!is.null(numbers$quantile)){
+		augmented$quantile = description$quantile = as.double(numbers$quantile)
+		exported$settings$k = numbers$k #its default is not that of other models
 	}
 	if (!is.null(texts$linear_names)) description$linear = list(names = texts$linear_names)
 	if (!is.null(texts$group_name)) description$group = list(name = texts$group_name, levels = texts$group_levels)

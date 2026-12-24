@@ -102,6 +102,7 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
   assert_flag(regression_kludge)
 
 	need_training_data(bart_machine, "get_projection_weights()")
+	stop_if_quantile(bart_machine, "get_projection_weights()", "a quantile is not a weighted average of the responses.")
 	if (regression_kludge){
 		if (is.null(new_data)){
 			new_data = training_data(bart_machine)
@@ -135,7 +136,7 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 #' size), models built by versions 2.0 to 2.2, and models imported from exports of such models (\code{\link{bart_machine_export}} keeps
 #' them). Models loaded with \code{\link{bart_machine_load}} do not have them.
 #' The posterior variance of a leaf's value (\code{posterior_var}) needs only the number of training records in the leaf, so it is
-#' given whenever the training data are (not for imported and loaded models).
+#' given whenever the training data are (not for imported and loaded models, nor for quantile models, whose records have latent weights).
 #'
 #' @examples
 #' \dontrun{
@@ -171,7 +172,7 @@ extract_raw_node_data = function(bart_machine, g = 1){
 	#the posterior of a leaf value from the prior variance of a leaf value and sigma^2 when those of sample g were drawn (from the record of
 	#sigma^2): a model loaded from the engine's model file has no k, and an imported one no record, which makes them NA
 	s = bart_machine$engine_settings
-	record = bart_machine$fit$sigsqs
+	record = if (is.null(model_quantile(bart_machine))) bart_machine$fit$sigsqs else NULL #NA too for a quantile model, whose records have weights that are not kept
 	bart_nodes_cpp(bart_machine$fit$forest, as.integer(g - 1),
 		if (isTRUE(bart_machine$imported)) NULL else training_predictors(bart_machine),
 		bart_machine$pred_type == "classification", record,

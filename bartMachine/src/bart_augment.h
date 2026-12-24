@@ -7,6 +7,7 @@
 #include "bart_forest.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
+#include "bart_quantile.h"
 
 #include <functional>
 
@@ -20,7 +21,7 @@ namespace bart {
 //
 // f the trees of the chain; beta a linear part with a normal prior; b_g random intercepts, N(0, tau^2), tau^2 inverse gamma; h a second forest whose
 // leaf updates weight record i by t_i^2 (Bayesian causal forests, t the treatment); s^2(x) = sigma_0^2 exp(sum of a variance forest), sigma^2 then fixed at
-// 1 (heteroskedastic BART, Pratola et al. 2020); else s^2 = 1. y* is the response, or for censored records a draw between their bounds, or for
+// 1 (heteroskedastic BART, Pratola et al. 2020); else s^2 = 1. Quantile BART has asymmetric Laplace errors e_i instead (bart_quantile.h). y* is the response, or for censored records a draw between their bounds, or for
 // classification and ordinal responses a latent variable.
 struct Augmentation {
   // the linear part: num_linear columns of n values (column-major); the coefficients have the prior N(0, linear_prior_var)
@@ -56,11 +57,16 @@ struct Augmentation {
   std::vector<double> treatment;
   int effect_trees = 50;
   double effect_alpha = 0.25, effect_beta = 3, effect_k = 2;
+  // quantile BART (regression, with a linear part and random intercepts if wanted): the probability of the quantile that the model is of (NaN: none). The scale of
+  // the errors has the prior s ~ InvGamma(nu / 2, c s_0 / 2), c the 1 - q quantile of chi^2_nu (Settings::nu and chisq_quantile) and s_0 what the prior estimate
+  // of sigma^2 gives (QuantileErrors::scale_of_variance), so that P(s < s_0) = q as for sigma^2 and its estimate otherwise. sigma^2 is the variance of the errors.
+  double quantile = NaN;
   // for checks of the sampler: fixed weights of the records (record i has the variance sigma^2 / w_i), and a fixed sigma^2 (NaN: sampled)
   std::vector<double> weights;
   double fixed_sigsq = NaN;
 
   bool any() const;
+  bool has_quantile() const { return !std::isnan(quantile); }
   // Throws std::invalid_argument if the parts do not fit the data or each other
   void check(int n, const Settings& s) const;
   // what every kept sample records: beta, then b and tau^2 if there are groups, then c_1, ..., c_(num_levels - 1)
@@ -104,6 +110,7 @@ struct AugmentedFit {
   bool heteroskedastic = false;
   double variance_base = NaN;        // sigma_0^2 of the variance forest, on the transformed scale
   bool has_effect_forest = false;    // Bayesian causal forests
+  double quantile = NaN;             // quantile BART: the predictions are of this quantile, sigma^2 is the variance of the asymmetric Laplace errors
   bool log_response = false;         // the model is one of log(y): scale, sigma^2 and all that is here are on the logarithmic scale
   std::vector<double> draws;         // Augmentation::draws_per_sample() x num_samples, by sample
   std::vector<double> kept_sigsqs;   // sigma^2 of the kept samples, on the scale of the response
@@ -182,7 +189,7 @@ EffectPosterior treatment_effects(const ForestView& effect_forest, const Respons
 // "kept_sigsqs"), and back. The scale comes from the forest of the given role ("model", or "mu" for a Bayesian causal forest).
 void store_augmented_fit(const AugmentedFit& fit, StoredModel& model);
 AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role);
-// The kind of a model with additions: log_response, bcf, ordinal, heteroskedastic, random_intercepts, linear_part or (none of these: a censored fit)
+// The kind of a model with additions: quantile, log_response, bcf, ordinal, heteroskedastic, random_intercepts, linear_part or (none of these: a censored fit)
 // censored, the first that applies
 ModelKind augmented_kind(const AugmentedFit& fit);
 
