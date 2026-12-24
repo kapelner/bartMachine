@@ -164,11 +164,10 @@ with tempfile.TemporaryDirectory() as folder:
         compare(f"{kind}: predictions", expected)
         for i, (writer, fit) in enumerate(zip(servers, fits)):
             path = os.path.join(folder, f"{i} {kind}.bart")
-            saved = writer.tool("save_model", model_id=fit["model_id"], path=path)
-            labels = {"class_labels": saved["class_labels"]} if "class_labels" in saved else {}
+            writer.tool("save_model", model_id=fit["model_id"], path=path)
             for reader in servers:
                 if reader is not writer:
-                    read = predictions(reader, kind, reader.tool("load_model", path=path, **labels)["model_id"])
+                    read = predictions(reader, kind, reader.tool("load_model", path=path)["model_id"])
                     if kind == "bcf":  # a loaded one is of another kind, with other names
                         read = [[[q["cate"], q["lower"], q["upper"]] for q in p["predictions"]] for p in read]
                         found = differences([[[q["estimate"], q["lower"], q["upper"]] for q in p["predictions"]] for p in expected[0]], read)

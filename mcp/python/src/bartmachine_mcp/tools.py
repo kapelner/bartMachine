@@ -300,7 +300,6 @@ class Session:
     def __init__(self, num_threads: int = 2) -> None:
         self.threads: dict[str, Any] = {"num_threads": num_threads}
         self.models: dict[str, Fitted] = {}
-        self.saved_labels: dict[str, list[str]] = {}  # class labels of models saved in this session, by file
         self.count = 0
         self.tools: dict[str, Callable[[Arguments], Any]] = {d["name"]: getattr(self, d["name"]) for d in DEFINITIONS}
 
@@ -1085,7 +1084,6 @@ class Session:
             out["note"] = "a causal model of method bcf is saved as its Bayesian causal forest: it loads as a model of kind bcf"
         if f.kind == "classification" and not f.extended:  # the file of a model with additions has its labels
             out["class_labels"] = f.labels
-            self.saved_labels[os.path.realpath(path)] = f.labels
         return out
 
     def load_model(self, a: Arguments) -> Any:
@@ -1105,11 +1103,16 @@ class Session:
             if not model.classification:
                 f = Fitted(model, "regression")
             else:
-                labels = given or self.saved_labels.get(os.path.realpath(path))
-                if given is not None and (len(given) != 2 or given[0] == given[1]):
-                    raise ToolError("class_labels must be the two labels, the one whose probability the model predicts first")
-                out = self._add(Fitted(model, "classification", labels or ["1", "0"]))
-                return out if labels else {**out, "note": "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others"}
+                if given is not None:  # for a file without labels; those that contradict the file are an error
+                    if len(given) != 2 or given[0] == given[1]:
+                        raise ToolError("class_labels must be the two labels, the one whose probability the model predicts first")
+                    try:
+                        model = bm.from_bytes(data, classes=(given[1], given[0]))
+                    except ValueError as e:
+                        raise ToolError(f"the model cannot be loaded: {e}") from None
+                labels = [model.classes[1], model.classes[0]] if model.classes else ["1", "0"]
+                out = self._add(Fitted(model, "classification", labels))
+                return out if model.classes else {**out, "note": "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others"}
         elif isinstance(model, bm.ExtendedModel):
             labels = [text(c) for c in reversed(model.classes or [])] if model.classification else []
             f = Fitted(model, "ordinal" if model.ordinal else "classification" if model.classification else "regression", labels, log=model.log_response)

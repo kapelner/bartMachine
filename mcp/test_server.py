@@ -223,6 +223,9 @@ with tempfile.TemporaryDirectory() as d:
     err3, p = tool("predict", model_id=cl["model_id"], data=classification[:3], type="class")
     check(not err and s["class_labels"] == ["no", "yes"] and not err2 and cl["target_level"] == "no" and not err3
           and all(q["prediction"] in ("yes", "no") for q in p["predictions"]), "a binary model keeps its labels through the file")
+    err, again = tool("load_model", path=os.path.join(d, "c.bart"), class_labels=["no", "yes"])
+    err2, why = tool("load_model", path=os.path.join(d, "c.bart"), class_labels=["yes", "no"])
+    check(not err and again["target_level"] == "no" and err2, "class_labels that contradict the file are an error")
 # the models of 2.3.0
 causal_rows = []
 for r in rows:
