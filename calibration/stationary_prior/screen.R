@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Screening: every arm at the default burn-in (250) and at a long one, on simulated data with a known f. One unit = one data set with all its fits.
+# Screening: every arm at the default burn-in (250) and at a long one, on simulated data with a known f. 
 # Three fits per arm: "short" (burn-in 250) and "long" (burn-in LONG) keep the same number of draws of the same number of chains without thinning, so that only
 # the burn-in differs. "long_spread" keeps as many draws from the same long chains, but every 40th sweep: against "long" it shows the averaging error, that is
 # how much of the long chains' error comes from averaging 250 consecutive, correlated draws per chain rather than from the posterior itself.
@@ -16,25 +16,23 @@ reps <- if (second) 6:REPS else seq_len(min(REPS, 5L))
 cells <- expand.grid(sim = c("sim-friedman", "sim-linear", "sim-step", "sim-sparse"), n = c(1000L, 200L), stringsAsFactors = FALSE)
 cells$setting <- "regression"
 cells <- rbind(cells, expand.grid(sim = c("sim-friedman", "sim-step"), n = c(1000L, 200L), setting = "classification", stringsAsFactors = FALSE))
+# A unit is one arm on one data set (seeded per data set, so splitting changes no result), with "long_spread" as a unit of its own: short units fill the
+# threads of the slot and end within a chunk. The first data sets were run with all arms in one unit, in <data set>.csv: those files count for every arm.
 units <- list()
-# "long_spread" is a unit of its own, so that no unit takes longer than a turn with the compute slot; the first replicates that were run have it in their main file
-has_spread <- function(id) { f <- file.path(args[1], paste0(id, ".csv")); file.exists(f) && "long_spread" %in% read.csv(f)$fit }
+all_in_one <- function(id) file.exists(file.path(args[1], paste0(id, ".csv")))
 for (r in reps) for (n in c(1000L, 200L)) for (part in c("main", if (r <= 3) "spread")) for (i in which(cells$n == n)) {
-  id <- paste(cells$sim[i], cells$setting[i], n, r, sep = "_")
-  if (part == "spread") { if (has_spread(id)) next; id <- paste0(id, "_spread") }
-  units[[length(units) + 1]] <- c(as.list(cells[i, ]), rep = r, part = part, id = id)
+  data_set <- paste(cells$sim[i], cells$setting[i], cells$n[i], r, sep = "_")
+  if (all_in_one(data_set)) next
+  for (a in rev(if (cells$setting[i] == "regression") arms else intersect(arms, CLASS_ARMS)))
+    units[[length(units) + 1]] <- c(as.list(cells[i, ]), rep = r, part = part, arm = a, id = paste0(data_set, "_", a, if (part == "spread") "_spread"))
 }
-CHUNK_SECONDS <- min(CHUNK_SECONDS, 420)
 unit <- function(u) {
   seed <- 7000000L + 10000L * match(u$sim, names(dgps)) + u$n + u$rep
   d <- simulate(u$sim, u$n, seed, 1000L, u$setting)
-  reg <- u$setting == "regression"
-  rows <- list()
-  for (a in if (reg) arms else intersect(arms, CLASS_ARMS)) for (fit in if (u$part == "spread") "long_spread" else c("short", "long")) {
-    b <- if (fit == "short") 250L else LONG
-    v <- (if (reg) regression_metrics else classification_metrics)(d$X, d$y, d$Xt, d$yt, d$ft, a, b, seed, thin = if (fit == "long_spread") 40L else 1L)
-    rows[[length(rows) + 1]] <- data.frame(sim = u$sim, setting = u$setting, n = u$n, rep = u$rep, arm = a, fit = fit, metric = names(v), value = unname(v))
-  }
-  do.call(rbind, rows)
+  metrics <- if (u$setting == "regression") regression_metrics else classification_metrics
+  do.call(rbind, lapply(if (u$part == "spread") "long_spread" else c("short", "long"), function(fit) {
+    v <- metrics(d$X, d$y, d$Xt, d$yt, d$ft, u$arm, if (fit == "short") 250L else LONG, seed, thin = if (fit == "long_spread") 40L else 1L)
+    data.frame(sim = u$sim, setting = u$setting, n = u$n, rep = u$rep, arm = u$arm, fit = fit, metric = names(v), value = unname(v))
+  }))
 }
 run_units(units, unit, args[1])

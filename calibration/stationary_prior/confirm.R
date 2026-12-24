@@ -2,14 +2,14 @@
 # Confirmation: today's default and the chosen candidates at the default burn-in (250) and at a long one, on the data of the calibration study's
 # main components: the 8 simulations (regression, balanced and 7% positives; n = 250 and 1,000), the repository's real data (bench-small, -large,
 # -highdim, -missing, -letters), OpenML-CTR23 and PMLB (from fetch_data.R). The other components are run by study_driver.R.
-# One unit = one replicate or fold with all its arms, which see the same data. Real data: the study's 10 folds (set.seed(700000 / 800000)), of which the
+# One unit = one arm at one burn-in on one replicate or fold: all arms see the same data and seeds, and short units end within a chunk. Real data: the study's 10 folds (set.seed(700000 / 800000)), of which the
 # first FOLDS are run. Simulations: seeds from 8,000,000 on, used nowhere else.
 # Usage: confirm.R <out dir> <repository root> <data dir of fetch_data.R> <group> <arms> <reps or folds> <long burn-in>
 #   group: sim | small (n <= 1700 repository data) | large (r_compactiv, r_pole) | highdim | missing | letters | ctr23 | pmlb
 args <- commandArgs(trailingOnly = TRUE)
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 source(file.path(here, "common.R")); load_study_definitions(args[2])
-root <- args[2]; data_dir <- args[3]; group <- args[4]; arms <- strsplit(args[5], ",")[[1]]; REPS <- as.integer(args[6]); LONG <- as.integer(args[7])
+root <- args[2]; data_dir <- args[3]; group <- args[4]; arms <- strsplit(strsplit(args[5], "/")[[1]], ","); REPS <- as.integer(args[6]); LONG <- as.integer(args[7])
 datasets_dir <- file.path(root, "datasets")
 source(file.path(datasets_dir, "download_data.R"))
 
@@ -36,8 +36,8 @@ if (group == "small") {
   for (f in list.files(data_dir, paste0("^", group, "_.*[.]rds$"), full.names = TRUE)) { d <- readRDS(f); add(d$name, d, class = group == "pmlb") }
 }
 
-# nu and q belong to sigma^2, which a probit model does not have: for classification such an arm is the arm without them, and is run and stored as that
-arms_of <- function(class) if (class) intersect(unique(sub("^nu10$", "base", sub("_nu10$", "", arms))), CLASS_ARMS) else arms
+# "<regression arms>/<classification arms>", or one list for both. nu and q belong to sigma^2, which a probit model does not have: for classification such an arm is the arm without them, and is run and stored as that
+arms_of <- function(class) if (class) intersect(unique(sub("^nu10$", "base", sub("_nu10$", "", arms[[length(arms)]]))), CLASS_ARMS) else arms[[1]]
 units <- list()
 if (group == "sim") {
   cells <- expand.grid(sim = names(dgps), n = c(1000L, 250L), setting = c("regression", "classification", "classification-imbalanced"), stringsAsFactors = FALSE)
@@ -57,7 +57,7 @@ one_arm <- function(u) {
     seed <- 8000000L + 10000L * match(u$sim, names(dgps)) + u$n + u$rep
     d <- simulate(u$sim, u$n, seed, 1000L, u$setting)
     f <- if (u$setting == "regression") regression_metrics else classification_metrics
-    return(do.call(rbind, lapply(c(250L, LONG), function(b)
+    return(do.call(rbind, lapply(u$burn_in, function(b)
       long_format(f(d$X, d$y, d$Xt, d$yt, d$ft, u$arm, b, seed), component = u$sim, setting = u$setting, n = u$n, rep = u$rep, arm = u$arm, burn_in = b))))
   }
   d <- real[[u$name]]
@@ -67,8 +67,10 @@ one_arm <- function(u) {
   Xa <- d$X[tr, , drop = FALSE]; Xb <- d$X[!tr, , drop = FALSE]
   if (d$missing) { mm <- missing_design(d$X); im <- impute_means(mm[tr, , drop = FALSE], mm[!tr, , drop = FALSE]); Xa <- im$train; Xb <- im$new }
   f <- if (d$class) classification_metrics else regression_metrics
-  do.call(rbind, lapply(c(250L, LONG), function(b) long_format(f(Xa, d$y[tr], Xb, d$y[!tr], NULL, u$arm, b, base_seed + u$fold),
+  do.call(rbind, lapply(u$burn_in, function(b) long_format(f(Xa, d$y[tr], Xb, d$y[!tr], NULL, u$arm, b, base_seed + u$fold),
     component = paste0("bench-", group), setting = u$name, n = length(d$y), rep = u$fold, arm = u$arm, burn_in = b)))
 }
-unit <- function(u) do.call(rbind, lapply(arms_of(if (group == "sim") u$setting != "regression" else real[[u$name]]$class), function(a) one_arm(c(u, arm = a))))
-run_units(units, unit, file.path(args[1], group))
+is_class <- function(u) if (group == "sim") u$setting != "regression" else real[[u$name]]$class
+units <- do.call(c, lapply(units, function(u) do.call(c, lapply(arms_of(is_class(u)), function(a) lapply(unique(c(LONG, 250L)), function(b) {
+  v <- u; v$arm <- a; v$burn_in <- b; v$id <- paste(u$id, a, b, sep = "_"); v })))))
+run_units(units, one_arm, file.path(args[1], group))

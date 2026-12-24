@@ -26,6 +26,7 @@ cell <- aggregate(cbind(value, cmp) ~ ., d[, c(g, "value", "cmp")], mean)
 x <- aggregate(cmp ~ ., d[, c(g, "cmp")], function(v) c(sd(v) / sqrt(length(v)), length(v))); cell$se <- x$cmp[, 1]; cell$reps <- x$cmp[, 2]
 o <- cell; o$ratio_or_diff <- ifelse(o$metric %in% c("cov_pi", "cov_ci", "ece", "sigsq_chain_sd"), o$cmp, exp(o$cmp)); o$cmp <- NULL
 for (v in c("value", "se", "ratio_or_diff")) o[[v]] <- signif(o[[v]], 5)
+o$src <- NULL; o <- o[!grepl("_const$|^width|^mae|^ece|^sigsq_chain", o$metric) & !(o$arm == "base" & o$burn_in == 250 & o$metric == "secs"), ]
 write.csv(o[order(o$family, o$cell, o$metric, o$arm, o$burn_in), ], file.path(args[2], "confirm_cells.csv"), row.names = FALSE)
 
 # real classification: the paired difference in score as a share of the constant prediction's score (README, "Decision rule")
