@@ -78,7 +78,7 @@ puts model # R's print(model): its summary, from the engine (also model.summary)
 bartMachine v2.3.0 for regression
 
 training data size: n = 200 and p = 10 
-built in 0.2 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 6.124 
 avg sigsq estimate after burn-in: 0.99771 
@@ -653,10 +653,10 @@ puts "individual effects: #{effects["cate_mean"].map { |v| v.round(2) }}"
 
 ```
 #<BartMachine::CausalModel causal, forests outcome, propensity, 200 draws, 4 features>
-ATE  1.586 (1.430, 1.733), n = 200
-ATT  1.665 (1.485, 1.834), n = 106
-ATC  1.498 (1.346, 1.655), n = 94
-individual effects: [1.41, 1.92, 1.82]
+ATE  1.578 (1.423, 1.731), n = 200
+ATT  1.659 (1.484, 1.823), n = 106
+ATC  1.487 (1.337, 1.647), n = 94
+individual effects: [1.57, 1.8, 1.81]
 ```
 
 Survival on a grid of times (Sparapani et al. 2016): the curves of new rows, the median survival time (`Infinity` where a curve stays above 1/2),
@@ -827,7 +827,7 @@ end
 ```
 
 ```
-0.06 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.11 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 2 reports
 stopped: BartMachine::Interrupted
 ```
 
