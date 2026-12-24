@@ -148,3 +148,13 @@ test_that("multiclass_method = \"logit\" recovers known class probabilities", {
 		expect_error(do.call(bartMachine, c(list(X, y, multiclass_method = "logit", verbose = FALSE), bad)), "does not support|only used by")
 	}
 })
+
+test_that("bartMachineCV cross-validates k for multiclass_method = \"logit\" around the paper's prior standard deviations", {
+	set.seed(63)
+	X = data.frame(x1 = runif(90), x2 = runif(90))
+	y = factor(c("a", "b", "c")[1 + (X$x1 > 0.4) + (X$x2 > 0.6)])
+	cv = bartMachineCV(X, y, multiclass_method = "logit", num_trees_cvs = 5, k_folds = 2, num_burn_in = 20, num_samples = 20, num_chains = 1, seed = 1, verbose = FALSE)
+	expect_identical(cv$multiclass_method, "logit")
+	expect_setequal(cv$cv_stats[, "k"], c(1, 2, 3.5))
+	expect_error(bartMachineCV(X, y, multiclass_method = "logit", sample_k = TRUE, num_trees_cvs = 5, k_folds = 2, seed = 1, verbose = FALSE), "sample_k")
+})
