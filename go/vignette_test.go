@@ -917,7 +917,7 @@ func vignette() {
 	test = ReadCSV(filepath.Join(data, "friedman_informed_test.csv"))
 	x, y = train.Without("y").Table(), train.Column("y").Numbers
 	xTest, yTest = test.Without("y").Table(), test.Column("y").Numbers
-	notSparse := func(o *bartmachine.Options) { o.Sparse = false }
+	notSparse := func(o *bartmachine.Options) { o.Sparse = bartmachine.Bool(false) }
 	bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, notSparse)))
 	informed := func(o *bartmachine.Options) { o.CovPriorVec = prior }
 	bartMachineInformed := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, informed, notSparse)))
@@ -925,7 +925,7 @@ func vignette() {
 	fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 	endBlock(2193, 2202)
 
-	sparse := func(o *bartmachine.Options) { o.Sparse = true }
+	sparse := func(o *bartmachine.Options) { o.Sparse = bartmachine.Bool(true) }
 	bartMachineSparse := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
 	fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 	endBlock(2220)
