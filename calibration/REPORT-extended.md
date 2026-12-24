@@ -1,6 +1,6 @@
 # bartMachine calibration study
 
-Commit `ab89ff4d8f6ba48e8c8f34d317d05b5fc7a3d14e`, 2026-12-23 12:51 UTC. Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate. Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and the default `dispersed_starts = FALSE` (each chain starts from stumps).
+Commit `98d11ae97e00457127ca6bad45fa20d144105fa1`, 2026-12-24 10:02 UTC. Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate. Every bartMachine fit uses 200 trees, 250 burn-in and the default `dispersed_starts = FALSE` (each chain starts from stumps). It keeps 1000 draws, and 1500 at the defaults for two classes (since 2.3.0: the package's default with a sampled k).
 
 ## Simulations: point accuracy (true f known)
 
@@ -18,7 +18,7 @@ Imbalanced (about 7% positives):
 
 ## Models built on the fits (2.3.0; reported only, never gated)
 
-bartMachine's wrappers against the truth of each simulation. The first table of each model is bartMachine at its defaults (`sparse = TRUE`, and a sampled k for the probit models), compared with no other package. The packages that fit the same kind of model are compared only with `matched`, bartMachine with their model (`sparse = FALSE, sample_k = FALSE`) on the same replicates: `_bart` for BART's surv.bart and crisk.bart (on bartMachine's time grid) and pbart on bartMachine's person-time records (recur.bart's model), all with bartMachine's probit (no offset); `_bartcause` for bartCause::bartc (the S-learner with a BART propensity score, through dbarts). Near matches: BART never splits a node into a child with fewer than 5 records; bartCause estimates the propensity score with its own fit. `_grf` is a causal forest, a reference that is not BART; `_plain`: bartMachine on y itself, `_log1p`: on log(1 + y). `cov_*` is the coverage of 95% intervals; `time_*` the wall seconds and `cpu_*` the CPU seconds (all threads) of the fit and predictions; `mem_*` the peak MB of the fit in a fresh R process, first replicate only. The competitors run on the first replicates only.
+bartMachine's wrappers against the truth of each simulation. The first table of each model is bartMachine at its defaults (`sparse = TRUE`, but FALSE for causal effects, and a sampled k for the probit models), compared with no other package. The packages that fit the same kind of model are compared only with `matched`, bartMachine with their model (`sparse = FALSE, sample_k = FALSE`) on the same replicates: `_bart` for BART's surv.bart and crisk.bart (on bartMachine's time grid) and pbart on bartMachine's person-time records (recur.bart's model), all with bartMachine's probit (no offset); `_bartcause` for bartCause::bartc (the S-learner with a BART propensity score, through dbarts). Near matches: BART never splits a node into a child with fewer than 5 records; bartCause estimates the propensity score with its own fit. `_grf` is a causal forest, a reference that is not BART; `_plain`: bartMachine on y itself, `_log1p`: on log(1 + y). `cov_*` is the coverage of 95% intervals; `time_*` the wall seconds and `cpu_*` the CPU seconds (all threads) of the fit and predictions; `mem_*` the peak MB of the fit in a fresh R process, first replicate only. The competitors run on the first replicates only.
 
 ### sim-causal
 
@@ -26,33 +26,33 @@ bartMachine at its defaults:
 
 | component | setting | n | bias_ate | cov_ate | width_ate | cov_att | cov_atc | rmse_cate | cov_cate | width_cate | time_bartmachine | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-causal | binary | 500 | -0.018 ± 0.004 | 0.950 ± 0.022 | 0.173 ± 0.001 | 0.990 ± 0.010 | 0.930 ± 0.026 | 0.092 ± 0.002 | 0.956 ± 0.004 | 0.364 ± 0.003 | 0.931 ± 0.004 | 100 |
-| sim-causal | hill | 500 | -0.032 ± 0.010 | 0.970 ± 0.017 | 0.454 ± 0.003 | 1.000 ± 0.000 | 0.970 ± 0.017 | 0.347 ± 0.006 | 0.979 ± 0.002 | 1.665 ± 0.012 | 0.826 ± 0.004 | 100 |
-| sim-causal | targeted | 500 | 0.021 ± 0.014 | 0.940 ± 0.024 | 0.577 ± 0.005 | 0.950 ± 0.022 | 0.960 ± 0.020 | 0.366 ± 0.008 | 0.986 ± 0.002 | 1.937 ± 0.017 | 0.816 ± 0.004 | 100 |
+| sim-causal | binary | 500 | -0.017 ± 0.004 | 0.960 ± 0.020 | 0.172 ± 0.001 | 0.990 ± 0.010 | 0.940 ± 0.024 | 0.091 ± 0.002 | 0.962 ± 0.004 | 0.367 ± 0.002 | 0.662 ± 0.002 | 100 |
+| sim-causal | hill | 500 | -0.047 ± 0.010 | 0.980 ± 0.014 | 0.465 ± 0.003 | 0.990 ± 0.010 | 0.950 ± 0.022 | 0.346 ± 0.006 | 0.978 ± 0.002 | 1.634 ± 0.008 | 0.587 ± 0.001 | 100 |
+| sim-causal | targeted | 500 | 0.006 ± 0.014 | 0.950 ± 0.022 | 0.571 ± 0.005 | 0.940 ± 0.024 | 0.990 ± 0.010 | 0.352 ± 0.008 | 0.985 ± 0.002 | 1.830 ± 0.012 | 0.581 ± 0.002 | 100 |
 
 bartMachine with the other packages' model (matched):
 
 | component | setting | n | bias_ate_matched | cov_ate_matched | width_ate_matched | cov_att_matched | cov_atc_matched | rmse_cate_matched | cov_cate_matched | width_cate_matched | time_matched | cpu_matched | mem_matched | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-causal | binary | 500 | -0.054 ± 0.011 | 0.800 ± 0.133 | 0.175 ± 0.002 | 1.000 ± 0.000 | 0.800 ± 0.133 | 0.101 ± 0.004 | 0.962 ± 0.012 | 0.383 ± 0.004 | 0.700 ± 0.013 | 2.587 ± 0.015 | 74.191 | 10 |
-| sim-causal | hill | 500 | -0.043 ± 0.035 | 0.900 ± 0.100 | 0.470 ± 0.010 | 1.000 ± 0.000 | 0.900 ± 0.100 | 0.329 ± 0.020 | 0.976 ± 0.011 | 1.621 ± 0.028 | 0.660 ± 0.006 | 2.456 ± 0.018 | 65.770 | 10 |
-| sim-causal | targeted | 500 | 0.065 ± 0.045 | 0.900 ± 0.100 | 0.552 ± 0.007 | 0.900 ± 0.100 | 1.000 ± 0.000 | 0.395 ± 0.031 | 0.969 ± 0.010 | 1.803 ± 0.031 | 0.657 ± 0.009 | 2.429 ± 0.011 | 64.516 | 10 |
+| sim-causal | binary | 500 | -0.054 ± 0.011 | 0.800 ± 0.133 | 0.175 ± 0.002 | 1.000 ± 0.000 | 0.800 ± 0.133 | 0.101 ± 0.004 | 0.962 ± 0.012 | 0.383 ± 0.004 | 0.532 ± 0.003 | 2.006 ± 0.009 | 70.805 | 10 |
+| sim-causal | hill | 500 | -0.043 ± 0.035 | 0.900 ± 0.100 | 0.470 ± 0.010 | 1.000 ± 0.000 | 0.900 ± 0.100 | 0.329 ± 0.020 | 0.976 ± 0.011 | 1.621 ± 0.028 | 0.513 ± 0.005 | 1.920 ± 0.009 | 65.008 | 10 |
+| sim-causal | targeted | 500 | 0.065 ± 0.045 | 0.900 ± 0.100 | 0.552 ± 0.007 | 0.900 ± 0.100 | 1.000 ± 0.000 | 0.395 ± 0.031 | 0.969 ± 0.010 | 1.803 ± 0.031 | 0.503 ± 0.003 | 1.891 ± 0.007 | 74.098 | 10 |
 
 bartcause:
 
 | component | setting | n | bias_ate_bartcause | cov_ate_bartcause | width_ate_bartcause | cov_att_bartcause | cov_atc_bartcause | rmse_cate_bartcause | cov_cate_bartcause | width_cate_bartcause | time_bartcause | cpu_bartcause | mem_bartcause | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-causal | binary | 500 | -0.048 ± 0.010 | 1.000 ± 0.000 | 0.172 ± 0.002 | 1.000 ± 0.000 | 0.800 ± 0.133 | 0.099 ± 0.004 | 0.929 ± 0.015 | 0.333 ± 0.005 | 3.224 ± 0.017 | 9.592 ± 0.026 | 221.400 | 10 |
-| sim-causal | hill | 500 | -0.032 ± 0.036 | 0.900 ± 0.100 | 0.442 ± 0.010 | 0.900 ± 0.100 | 0.900 ± 0.100 | 0.342 ± 0.017 | 0.961 ± 0.015 | 1.426 ± 0.036 | 3.087 ± 0.063 | 9.085 ± 0.060 | 199.531 | 10 |
-| sim-causal | targeted | 500 | -0.023 ± 0.044 | 1.000 ± 0.000 | 0.545 ± 0.009 | 1.000 ± 0.000 | 1.000 ± 0.000 | 0.395 ± 0.028 | 0.948 ± 0.016 | 1.561 ± 0.030 | 3.010 ± 0.031 | 8.965 ± 0.032 | 199.480 | 10 |
+| sim-causal | binary | 500 | -0.048 ± 0.010 | 1.000 ± 0.000 | 0.172 ± 0.002 | 1.000 ± 0.000 | 0.800 ± 0.133 | 0.099 ± 0.004 | 0.929 ± 0.015 | 0.333 ± 0.005 | 2.422 ± 0.015 | 7.107 ± 0.036 | 248.387 | 10 |
+| sim-causal | hill | 500 | -0.032 ± 0.036 | 0.900 ± 0.100 | 0.442 ± 0.010 | 0.900 ± 0.100 | 0.900 ± 0.100 | 0.342 ± 0.017 | 0.961 ± 0.015 | 1.426 ± 0.036 | 2.340 ± 0.039 | 6.856 ± 0.039 | 249.805 | 10 |
+| sim-causal | targeted | 500 | -0.023 ± 0.044 | 1.000 ± 0.000 | 0.545 ± 0.009 | 1.000 ± 0.000 | 1.000 ± 0.000 | 0.395 ± 0.028 | 0.948 ± 0.016 | 1.561 ± 0.030 | 2.279 ± 0.022 | 6.862 ± 0.030 | 249.898 | 10 |
 
 grf:
 
 | component | setting | n | bias_ate_grf | cov_ate_grf | width_ate_grf | cov_att_grf | cov_atc_grf | rmse_cate_grf | cov_cate_grf | width_cate_grf | time_grf | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-causal | binary | 500 | -0.040 ± 0.009 | 0.900 ± 0.100 | 0.160 ± 0.002 | 1.000 ± 0.000 | 0.700 ± 0.153 | 0.106 ± 0.004 | 0.762 ± 0.022 | 0.263 ± 0.007 | 0.304 ± 0.010 | 10 |
-| sim-causal | hill | 500 | -0.011 ± 0.041 | 0.900 ± 0.100 | 0.452 ± 0.006 | 0.900 ± 0.100 | 0.900 ± 0.100 | 0.420 ± 0.015 | 0.708 ± 0.020 | 0.851 ± 0.011 | 0.306 ± 0.014 | 10 |
-| sim-causal | targeted | 500 | 0.418 ± 0.049 | 0.100 ± 0.100 | 0.505 ± 0.011 | 0.500 ± 0.167 | 0.400 ± 0.163 | 0.555 ± 0.034 | 0.609 ± 0.050 | 1.010 ± 0.022 | 0.291 ± 0.002 | 10 |
+| sim-causal | binary | 500 | -0.040 ± 0.009 | 0.900 ± 0.100 | 0.160 ± 0.002 | 1.000 ± 0.000 | 0.700 ± 0.153 | 0.106 ± 0.004 | 0.762 ± 0.022 | 0.263 ± 0.007 | 0.234 ± 0.002 | 10 |
+| sim-causal | hill | 500 | -0.011 ± 0.041 | 0.900 ± 0.100 | 0.452 ± 0.006 | 0.900 ± 0.100 | 0.900 ± 0.100 | 0.420 ± 0.015 | 0.708 ± 0.020 | 0.851 ± 0.011 | 0.247 ± 0.012 | 10 |
+| sim-causal | targeted | 500 | 0.418 ± 0.049 | 0.100 ± 0.100 | 0.505 ± 0.011 | 0.500 ± 0.167 | 0.400 ± 0.163 | 0.555 ± 0.034 | 0.609 ± 0.050 | 1.010 ± 0.022 | 0.237 ± 0.002 | 10 |
 
 ### sim-survival
 
@@ -60,19 +60,19 @@ bartMachine at its defaults:
 
 | component | setting | n | rmse_surv | cov_surv | width_surv | rmse_rmst | cov_rmst | width_rmst | time_bartmachine | reps |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sim-survival | survival | 300 | 0.085 ± 0.001 | 0.975 ± 0.001 | 0.398 ± 0.001 | 0.463 ± 0.007 | 0.993 ± 0.001 | 2.442 ± 0.009 | 1.767 ± 0.003 | 100 |
+| sim-survival | survival | 300 | 0.085 ± 0.001 | 0.975 ± 0.001 | 0.398 ± 0.001 | 0.463 ± 0.007 | 0.993 ± 0.001 | 2.442 ± 0.009 | 0.991 ± 0.004 | 100 |
 
 bartMachine with the other packages' model (matched):
 
 | component | setting | n | rmse_surv_matched | cov_surv_matched | width_surv_matched | rmse_rmst_matched | cov_rmst_matched | width_rmst_matched | time_matched | cpu_matched | mem_matched | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-survival | survival | 300 | 0.097 ± 0.003 | 0.990 ± 0.001 | 0.473 ± 0.005 | 0.530 ± 0.019 | 0.997 ± 0.002 | 2.924 ± 0.034 | 1.532 ± 0.005 | 5.639 ± 0.011 | 89.414 | 10 |
+| sim-survival | survival | 300 | 0.097 ± 0.003 | 0.990 ± 0.001 | 0.473 ± 0.005 | 0.530 ± 0.019 | 0.997 ± 0.002 | 2.924 ± 0.034 | 0.922 ± 0.015 | 3.417 ± 0.055 | 83.211 | 10 |
 
 bart:
 
 | component | setting | n | rmse_surv_bart | cov_surv_bart | width_surv_bart | rmse_rmst_bart | cov_rmst_bart | width_rmst_bart | time_bart | cpu_bart | mem_bart | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-survival | survival | 300 | 0.096 ± 0.003 | 0.985 ± 0.002 | 0.456 ± 0.005 | 0.525 ± 0.019 | 0.996 ± 0.002 | 2.828 ± 0.031 | 18.370 ± 0.066 | 18.369 ± 0.066 | 312.600 | 10 |
+| sim-survival | survival | 300 | 0.096 ± 0.003 | 0.985 ± 0.002 | 0.456 ± 0.005 | 0.525 ± 0.019 | 0.996 ± 0.002 | 2.828 ± 0.031 | 11.883 ± 0.091 | 11.903 ± 0.090 | 312.700 | 10 |
 
 ### sim-competing-risks
 
@@ -80,19 +80,19 @@ bartMachine at its defaults:
 
 | component | setting | n | rmse_cif1 | cov_cif1 | rmse_cif2 | cov_cif2 | rmse_surv | cov_surv | time_bartmachine | reps |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sim-competing-risks | competing-risks | 300 | 0.080 ± 0.001 | 0.996 ± 0.001 | 0.069 ± 0.001 | 0.994 ± 0.001 | 0.076 ± 0.001 | 0.994 ± 0.001 | 2.123 ± 0.010 | 100 |
+| sim-competing-risks | competing-risks | 300 | 0.080 ± 0.001 | 0.996 ± 0.001 | 0.069 ± 0.001 | 0.994 ± 0.001 | 0.076 ± 0.001 | 0.994 ± 0.001 | 3.455 ± 0.004 | 100 |
 
 bartMachine with the other packages' model (matched):
 
 | component | setting | n | rmse_cif1_matched | cov_cif1_matched | rmse_cif2_matched | cov_cif2_matched | rmse_surv_matched | cov_surv_matched | time_matched | cpu_matched | mem_matched | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-competing-risks | competing-risks | 300 | 0.104 ± 0.003 | 0.990 ± 0.003 | 0.084 ± 0.002 | 0.985 ± 0.005 | 0.097 ± 0.004 | 0.995 ± 0.002 | 1.882 ± 0.030 | 6.802 ± 0.112 | 122.965 | 10 |
+| sim-competing-risks | competing-risks | 300 | 0.104 ± 0.003 | 0.990 ± 0.003 | 0.084 ± 0.002 | 0.985 ± 0.005 | 0.097 ± 0.004 | 0.995 ± 0.002 | 3.019 ± 0.008 | 11.225 ± 0.022 | 124.426 | 10 |
 
 bart:
 
 | component | setting | n | rmse_cif1_bart | cov_cif1_bart | rmse_cif2_bart | cov_cif2_bart | rmse_surv_bart | cov_surv_bart | time_bart | cpu_bart | mem_bart | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-competing-risks | competing-risks | 300 | 0.102 ± 0.004 | 0.992 ± 0.003 | 0.083 ± 0.002 | 0.984 ± 0.005 | 0.096 ± 0.004 | 0.995 ± 0.002 | 23.142 ± 0.071 | 23.140 ± 0.071 | 366.000 | 10 |
+| sim-competing-risks | competing-risks | 300 | 0.102 ± 0.004 | 0.992 ± 0.003 | 0.083 ± 0.002 | 0.984 ± 0.005 | 0.096 ± 0.004 | 0.995 ± 0.002 | 36.042 ± 0.085 | 36.053 ± 0.083 | 435.700 | 10 |
 
 ### sim-recurrent
 
@@ -100,19 +100,19 @@ bartMachine at its defaults:
 
 | component | setting | n | rmse_intensity | cov_intensity | rmse_events | cov_events | time_bartmachine | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-recurrent | recurrent | 150 | 0.025 ± 0.000 | 0.996 ± 0.001 | 0.866 ± 0.019 | 0.996 ± 0.001 | 2.572 ± 0.006 | 100 |
+| sim-recurrent | recurrent | 150 | 0.025 ± 0.000 | 0.996 ± 0.001 | 0.866 ± 0.019 | 0.996 ± 0.001 | 1.791 ± 0.005 | 100 |
 
 bartMachine with the other packages' model (matched):
 
 | component | setting | n | rmse_intensity_matched | cov_intensity_matched | rmse_events_matched | cov_events_matched | time_matched | cpu_matched | mem_matched | reps |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sim-recurrent | recurrent | 150 | 0.039 ± 0.002 | 0.991 ± 0.003 | 1.271 ± 0.058 | 0.994 ± 0.006 | 2.167 ± 0.013 | 8.097 ± 0.043 | 95.789 | 10 |
+| sim-recurrent | recurrent | 150 | 0.039 ± 0.002 | 0.991 ± 0.003 | 1.271 ± 0.058 | 0.994 ± 0.006 | 1.504 ± 0.018 | 5.725 ± 0.069 | 94.695 | 10 |
 
 bart:
 
 | component | setting | n | rmse_intensity_bart | cov_intensity_bart | rmse_events_bart | cov_events_bart | time_bart | cpu_bart | mem_bart | reps |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sim-recurrent | recurrent | 150 | 0.037 ± 0.001 | 0.989 ± 0.003 | 1.211 ± 0.055 | 0.986 ± 0.007 | 27.030 ± 0.100 | 27.028 ± 0.100 | 236.600 | 10 |
+| sim-recurrent | recurrent | 150 | 0.037 ± 0.001 | 0.989 ± 0.003 | 1.211 ± 0.055 | 0.986 ± 0.007 | 17.731 ± 0.075 | 17.749 ± 0.075 | 236.500 | 10 |
 
 ### sim-hurdle
 
@@ -120,7 +120,7 @@ bartMachine at its defaults:
 
 | component | setting | n | rmse_mean | cov_mean | width_mean | cov_pi_y | width_pi_y | mae_pzero | time_bartmachine | reps |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sim-hurdle | hurdle | 500 | 0.895 ± 0.014 | 0.996 ± 0.001 | 4.725 ± 0.031 | 0.973 ± 0.001 | 13.433 ± 0.081 | 0.062 ± 0.001 | 0.509 ± 0.005 | 100 |
+| sim-hurdle | hurdle | 500 | 0.895 ± 0.014 | 0.996 ± 0.001 | 4.725 ± 0.031 | 0.973 ± 0.001 | 13.433 ± 0.081 | 0.062 ± 0.001 | 0.798 ± 0.005 | 100 |
 
 plain:
 
@@ -134,7 +134,7 @@ bartMachine at its defaults:
 
 | component | setting | n | rmse | mae | cov_pi_y | width_pi_y | time_bartmachine | reps |
 |---|---|---|---|---|---|---|---|---|
-| bench-hurdle | ctr23_forest_fires | 517 | 46.493 ± 14.600 | 19.077 ± 2.750 | 0.965 ± 0.009 | 96.326 ± 2.364 | 0.877 ± 0.012 | 10 |
+| bench-hurdle | ctr23_forest_fires | 517 | 46.493 ± 14.600 | 19.077 ± 2.750 | 0.965 ± 0.009 | 96.326 ± 2.364 | 0.646 ± 0.015 | 10 |
 
 plain:
 
@@ -177,64 +177,64 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | linear-plus-nonlinear | 500 | ci_coverage_bartmachine_plain | 0.993 | 0.000 | 100 |
 | linear-plus-nonlinear | 500 | ci_width_bartmachine | 1.171 | 0.007 | 100 |
 | linear-plus-nonlinear | 500 | ci_width_bartmachine_plain | 1.302 | 0.007 | 100 |
-| linear-plus-nonlinear | 500 | cpu_bartmachine | 0.920 | 0.002 | 100 |
-| linear-plus-nonlinear | 500 | cpu_bartmachine_plain | 0.769 | 0.001 | 100 |
+| linear-plus-nonlinear | 500 | cpu_bartmachine | 1.129 | 0.003 | 100 |
+| linear-plus-nonlinear | 500 | cpu_bartmachine_plain | 0.948 | 0.001 | 100 |
 | linear-plus-nonlinear | 500 | pi_coverage_bartmachine | 0.948 | 0.001 | 100 |
 | linear-plus-nonlinear | 500 | pi_coverage_bartmachine_plain | 0.947 | 0.001 | 100 |
 | linear-plus-nonlinear | 500 | pi_width_bartmachine | 2.111 | 0.007 | 100 |
 | linear-plus-nonlinear | 500 | pi_width_bartmachine_plain | 2.140 | 0.007 | 100 |
 | linear-plus-nonlinear | 500 | rmse_f_bartmachine | 0.204 | 0.002 | 100 |
 | linear-plus-nonlinear | 500 | rmse_f_bartmachine_plain | 0.235 | 0.002 | 100 |
-| linear-plus-nonlinear | 500 | seconds_bartmachine | 0.242 | 0.002 | 100 |
-| linear-plus-nonlinear | 500 | seconds_bartmachine_plain | 0.199 | 0.001 | 100 |
+| linear-plus-nonlinear | 500 | seconds_bartmachine | 0.297 | 0.003 | 100 |
+| linear-plus-nonlinear | 500 | seconds_bartmachine_plain | 0.249 | 0.001 | 100 |
 | linear-plus-nonlinear | 2000 | beta_bias_bartmachine | -0.008 | 0.003 | 100 |
 | linear-plus-nonlinear | 2000 | beta_coverage_bartmachine | 0.930 | 0.017 | 100 |
 | linear-plus-nonlinear | 2000 | ci_coverage_bartmachine | 0.994 | 0.000 | 100 |
 | linear-plus-nonlinear | 2000 | ci_coverage_bartmachine_plain | 0.993 | 0.000 | 100 |
 | linear-plus-nonlinear | 2000 | ci_width_bartmachine | 0.730 | 0.003 | 100 |
 | linear-plus-nonlinear | 2000 | ci_width_bartmachine_plain | 0.818 | 0.002 | 100 |
-| linear-plus-nonlinear | 2000 | cpu_bartmachine | 2.292 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | cpu_bartmachine_plain | 1.929 | 0.002 | 100 |
+| linear-plus-nonlinear | 2000 | cpu_bartmachine | 2.868 | 0.005 | 100 |
+| linear-plus-nonlinear | 2000 | cpu_bartmachine_plain | 2.375 | 0.004 | 100 |
 | linear-plus-nonlinear | 2000 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
 | linear-plus-nonlinear | 2000 | pi_coverage_bartmachine_plain | 0.949 | 0.001 | 100 |
 | linear-plus-nonlinear | 2000 | pi_width_bartmachine | 2.021 | 0.003 | 100 |
 | linear-plus-nonlinear | 2000 | pi_width_bartmachine_plain | 2.040 | 0.003 | 100 |
 | linear-plus-nonlinear | 2000 | rmse_f_bartmachine | 0.127 | 0.001 | 100 |
 | linear-plus-nonlinear | 2000 | rmse_f_bartmachine_plain | 0.147 | 0.001 | 100 |
-| linear-plus-nonlinear | 2000 | seconds_bartmachine | 0.620 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | seconds_bartmachine_plain | 0.491 | 0.001 | 100 |
+| linear-plus-nonlinear | 2000 | seconds_bartmachine | 0.768 | 0.005 | 100 |
+| linear-plus-nonlinear | 2000 | seconds_bartmachine_plain | 0.614 | 0.004 | 100 |
 | sim-linear | 500 | beta_bias_bartmachine | 0.001 | 0.004 | 100 |
 | sim-linear | 500 | beta_coverage_bartmachine | 0.958 | 0.009 | 100 |
 | sim-linear | 500 | ci_coverage_bartmachine | 0.998 | 0.000 | 100 |
 | sim-linear | 500 | ci_coverage_bartmachine_plain | 0.998 | 0.000 | 100 |
 | sim-linear | 500 | ci_width_bartmachine | 1.098 | 0.005 | 100 |
 | sim-linear | 500 | ci_width_bartmachine_plain | 1.202 | 0.005 | 100 |
-| sim-linear | 500 | cpu_bartmachine | 0.924 | 0.002 | 100 |
-| sim-linear | 500 | cpu_bartmachine_plain | 0.776 | 0.001 | 100 |
+| sim-linear | 500 | cpu_bartmachine | 1.140 | 0.002 | 100 |
+| sim-linear | 500 | cpu_bartmachine_plain | 0.956 | 0.002 | 100 |
 | sim-linear | 500 | pi_coverage_bartmachine | 0.950 | 0.001 | 100 |
 | sim-linear | 500 | pi_coverage_bartmachine_plain | 0.946 | 0.001 | 100 |
 | sim-linear | 500 | pi_width_bartmachine | 2.078 | 0.007 | 100 |
 | sim-linear | 500 | pi_width_bartmachine_plain | 2.075 | 0.006 | 100 |
 | sim-linear | 500 | rmse_f_bartmachine | 0.172 | 0.002 | 100 |
 | sim-linear | 500 | rmse_f_bartmachine_plain | 0.193 | 0.002 | 100 |
-| sim-linear | 500 | seconds_bartmachine | 0.239 | 0.001 | 100 |
-| sim-linear | 500 | seconds_bartmachine_plain | 0.200 | 0.000 | 100 |
+| sim-linear | 500 | seconds_bartmachine | 0.298 | 0.002 | 100 |
+| sim-linear | 500 | seconds_bartmachine_plain | 0.251 | 0.002 | 100 |
 | sim-linear | 2000 | beta_bias_bartmachine | -0.002 | 0.002 | 100 |
 | sim-linear | 2000 | beta_coverage_bartmachine | 0.968 | 0.008 | 100 |
 | sim-linear | 2000 | ci_coverage_bartmachine | 0.997 | 0.000 | 100 |
 | sim-linear | 2000 | ci_coverage_bartmachine_plain | 0.995 | 0.000 | 100 |
 | sim-linear | 2000 | ci_width_bartmachine | 0.714 | 0.003 | 100 |
 | sim-linear | 2000 | ci_width_bartmachine_plain | 0.761 | 0.003 | 100 |
-| sim-linear | 2000 | cpu_bartmachine | 2.348 | 0.003 | 100 |
-| sim-linear | 2000 | cpu_bartmachine_plain | 1.954 | 0.002 | 100 |
+| sim-linear | 2000 | cpu_bartmachine | 2.890 | 0.003 | 100 |
+| sim-linear | 2000 | cpu_bartmachine_plain | 2.374 | 0.003 | 100 |
 | sim-linear | 2000 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
 | sim-linear | 2000 | pi_coverage_bartmachine_plain | 0.947 | 0.001 | 100 |
 | sim-linear | 2000 | pi_width_bartmachine | 2.015 | 0.003 | 100 |
 | sim-linear | 2000 | pi_width_bartmachine_plain | 2.018 | 0.003 | 100 |
 | sim-linear | 2000 | rmse_f_bartmachine | 0.113 | 0.001 | 100 |
 | sim-linear | 2000 | rmse_f_bartmachine_plain | 0.127 | 0.001 | 100 |
-| sim-linear | 2000 | seconds_bartmachine | 0.632 | 0.002 | 100 |
-| sim-linear | 2000 | seconds_bartmachine_plain | 0.498 | 0.001 | 100 |
+| sim-linear | 2000 | seconds_bartmachine | 0.768 | 0.005 | 100 |
+| sim-linear | 2000 | seconds_bartmachine_plain | 0.611 | 0.003 | 100 |
 
 ### sim-grouped
 
@@ -249,12 +249,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | random-intercepts-20-groups | 500 | ci_width_bartmachine_plain | 2.828 | 0.010 | 100 |
 | random-intercepts-20-groups | 500 | ci_width_matched | 3.183 | 0.042 | 10 |
 | random-intercepts-20-groups | 500 | ci_width_rbart_vi | 3.084 | 0.038 | 10 |
-| random-intercepts-20-groups | 500 | cpu_bartmachine | 0.953 | 0.002 | 100 |
-| random-intercepts-20-groups | 500 | cpu_bartmachine_plain | 0.838 | 0.002 | 100 |
-| random-intercepts-20-groups | 500 | cpu_matched | 0.904 | 0.011 | 10 |
-| random-intercepts-20-groups | 500 | cpu_rbart_vi | 5.388 | 0.025 | 10 |
-| random-intercepts-20-groups | 500 | mem_matched | 35.559 | NA | 1 |
-| random-intercepts-20-groups | 500 | mem_rbart_vi | 106.598 | NA | 1 |
+| random-intercepts-20-groups | 500 | cpu_bartmachine | 0.883 | 0.002 | 100 |
+| random-intercepts-20-groups | 500 | cpu_bartmachine_plain | 0.746 | 0.002 | 100 |
+| random-intercepts-20-groups | 500 | cpu_matched | 0.860 | 0.010 | 10 |
+| random-intercepts-20-groups | 500 | cpu_rbart_vi | 4.801 | 0.020 | 10 |
+| random-intercepts-20-groups | 500 | mem_matched | 41.367 | NA | 1 |
+| random-intercepts-20-groups | 500 | mem_rbart_vi | 125.562 | NA | 1 |
 | random-intercepts-20-groups | 500 | pi_coverage_bartmachine | 0.944 | 0.001 | 100 |
 | random-intercepts-20-groups | 500 | pi_coverage_bartmachine_plain | 0.945 | 0.001 | 100 |
 | random-intercepts-20-groups | 500 | pi_coverage_matched | 0.942 | 0.005 | 10 |
@@ -267,10 +267,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | random-intercepts-20-groups | 500 | rmse_f_bartmachine_plain | 0.598 | 0.004 | 100 |
 | random-intercepts-20-groups | 500 | rmse_f_matched | 0.653 | 0.017 | 10 |
 | random-intercepts-20-groups | 500 | rmse_f_rbart_vi | 0.645 | 0.020 | 10 |
-| random-intercepts-20-groups | 500 | seconds_bartmachine | 0.256 | 0.001 | 100 |
-| random-intercepts-20-groups | 500 | seconds_bartmachine_plain | 0.223 | 0.001 | 100 |
-| random-intercepts-20-groups | 500 | seconds_matched | 0.247 | 0.011 | 10 |
-| random-intercepts-20-groups | 500 | seconds_rbart_vi | 5.376 | 0.026 | 10 |
+| random-intercepts-20-groups | 500 | seconds_bartmachine | 0.236 | 0.001 | 100 |
+| random-intercepts-20-groups | 500 | seconds_bartmachine_plain | 0.203 | 0.001 | 100 |
+| random-intercepts-20-groups | 500 | seconds_matched | 0.231 | 0.010 | 10 |
+| random-intercepts-20-groups | 500 | seconds_rbart_vi | 4.790 | 0.021 | 10 |
 | random-intercepts-20-groups | 500 | tau_sq_covered_bartmachine | 0.820 | 0.039 | 100 |
 | random-intercepts-20-groups | 500 | tau_sq_mean_bartmachine | 1.587 | 0.037 | 100 |
 | random-intercepts-20-groups | 2000 | b_cor_bartmachine | 0.994 | 0.000 | 100 |
@@ -282,12 +282,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | random-intercepts-20-groups | 2000 | ci_width_bartmachine_plain | 1.784 | 0.004 | 100 |
 | random-intercepts-20-groups | 2000 | ci_width_matched | 1.946 | 0.010 | 10 |
 | random-intercepts-20-groups | 2000 | ci_width_rbart_vi | 1.853 | 0.007 | 10 |
-| random-intercepts-20-groups | 2000 | cpu_bartmachine | 2.243 | 0.003 | 100 |
-| random-intercepts-20-groups | 2000 | cpu_bartmachine_plain | 1.957 | 0.002 | 100 |
-| random-intercepts-20-groups | 2000 | cpu_matched | 2.210 | 0.008 | 10 |
-| random-intercepts-20-groups | 2000 | cpu_rbart_vi | 7.923 | 0.026 | 10 |
-| random-intercepts-20-groups | 2000 | mem_matched | 71.234 | NA | 1 |
-| random-intercepts-20-groups | 2000 | mem_rbart_vi | 159.719 | NA | 1 |
+| random-intercepts-20-groups | 2000 | cpu_bartmachine | 2.126 | 0.003 | 100 |
+| random-intercepts-20-groups | 2000 | cpu_bartmachine_plain | 1.832 | 0.002 | 100 |
+| random-intercepts-20-groups | 2000 | cpu_matched | 2.075 | 0.008 | 10 |
+| random-intercepts-20-groups | 2000 | cpu_rbart_vi | 7.161 | 0.045 | 10 |
+| random-intercepts-20-groups | 2000 | mem_matched | 69.328 | NA | 1 |
+| random-intercepts-20-groups | 2000 | mem_rbart_vi | 186.805 | NA | 1 |
 | random-intercepts-20-groups | 2000 | pi_coverage_bartmachine | 0.950 | 0.001 | 100 |
 | random-intercepts-20-groups | 2000 | pi_coverage_bartmachine_plain | 0.952 | 0.001 | 100 |
 | random-intercepts-20-groups | 2000 | pi_coverage_matched | 0.953 | 0.002 | 10 |
@@ -300,10 +300,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | random-intercepts-20-groups | 2000 | rmse_f_bartmachine_plain | 0.349 | 0.002 | 100 |
 | random-intercepts-20-groups | 2000 | rmse_f_matched | 0.381 | 0.004 | 10 |
 | random-intercepts-20-groups | 2000 | rmse_f_rbart_vi | 0.381 | 0.005 | 10 |
-| random-intercepts-20-groups | 2000 | seconds_bartmachine | 0.622 | 0.002 | 100 |
-| random-intercepts-20-groups | 2000 | seconds_bartmachine_plain | 0.510 | 0.001 | 100 |
-| random-intercepts-20-groups | 2000 | seconds_matched | 0.609 | 0.002 | 10 |
-| random-intercepts-20-groups | 2000 | seconds_rbart_vi | 7.911 | 0.027 | 10 |
+| random-intercepts-20-groups | 2000 | seconds_bartmachine | 0.577 | 0.001 | 100 |
+| random-intercepts-20-groups | 2000 | seconds_bartmachine_plain | 0.480 | 0.001 | 100 |
+| random-intercepts-20-groups | 2000 | seconds_matched | 0.561 | 0.003 | 10 |
+| random-intercepts-20-groups | 2000 | seconds_rbart_vi | 7.150 | 0.045 | 10 |
 | random-intercepts-20-groups | 2000 | tau_sq_covered_bartmachine | 0.770 | 0.042 | 100 |
 | random-intercepts-20-groups | 2000 | tau_sq_mean_bartmachine | 1.598 | 0.036 | 100 |
 
@@ -319,12 +319,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-light-censoring | 500 | ci_width_bartmachine | 1.111 | 0.013 | 100 |
 | aft-light-censoring | 500 | ci_width_bartmachine_ignoring_censoring | 1.243 | 0.020 | 100 |
 | aft-light-censoring | 500 | ci_width_matched | 1.082 | 0.030 | 10 |
-| aft-light-censoring | 500 | cpu_abart | 11.911 | 0.064 | 10 |
-| aft-light-censoring | 500 | cpu_bartmachine | 0.716 | 0.002 | 100 |
-| aft-light-censoring | 500 | cpu_bartmachine_ignoring_censoring | 0.612 | 0.002 | 100 |
-| aft-light-censoring | 500 | cpu_matched | 0.678 | 0.010 | 10 |
-| aft-light-censoring | 500 | mem_abart | 2614.562 | NA | 1 |
-| aft-light-censoring | 500 | mem_matched | 39.598 | NA | 1 |
+| aft-light-censoring | 500 | cpu_abart | 16.481 | 0.056 | 10 |
+| aft-light-censoring | 500 | cpu_bartmachine | 1.118 | 0.003 | 100 |
+| aft-light-censoring | 500 | cpu_bartmachine_ignoring_censoring | 0.954 | 0.002 | 100 |
+| aft-light-censoring | 500 | cpu_matched | 1.093 | 0.008 | 10 |
+| aft-light-censoring | 500 | mem_abart | 2614.402 | NA | 1 |
+| aft-light-censoring | 500 | mem_matched | 36.941 | NA | 1 |
 | aft-light-censoring | 500 | pi_coverage_abart | 0.994 | 0.002 | 10 |
 | aft-light-censoring | 500 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
 | aft-light-censoring | 500 | pi_coverage_bartmachine_ignoring_censoring | 0.983 | 0.001 | 100 |
@@ -337,10 +337,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-light-censoring | 500 | rmse_f_bartmachine | 0.194 | 0.003 | 100 |
 | aft-light-censoring | 500 | rmse_f_bartmachine_ignoring_censoring | 0.267 | 0.004 | 100 |
 | aft-light-censoring | 500 | rmse_f_matched | 0.184 | 0.005 | 10 |
-| aft-light-censoring | 500 | seconds_abart | 11.928 | 0.076 | 10 |
-| aft-light-censoring | 500 | seconds_bartmachine | 0.186 | 0.001 | 100 |
-| aft-light-censoring | 500 | seconds_bartmachine_ignoring_censoring | 0.160 | 0.001 | 100 |
-| aft-light-censoring | 500 | seconds_matched | 0.174 | 0.004 | 10 |
+| aft-light-censoring | 500 | seconds_abart | 16.476 | 0.059 | 10 |
+| aft-light-censoring | 500 | seconds_bartmachine | 0.297 | 0.001 | 100 |
+| aft-light-censoring | 500 | seconds_bartmachine_ignoring_censoring | 0.257 | 0.001 | 100 |
+| aft-light-censoring | 500 | seconds_matched | 0.290 | 0.004 | 10 |
 | aft-light-censoring | 500 | share_censored | 0.138 | 0.001 | 100 |
 | aft-light-censoring | 2000 | ci_coverage_abart | 0.998 | 0.001 | 10 |
 | aft-light-censoring | 2000 | ci_coverage_bartmachine | 0.994 | 0.000 | 100 |
@@ -350,12 +350,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-light-censoring | 2000 | ci_width_bartmachine | 0.768 | 0.004 | 100 |
 | aft-light-censoring | 2000 | ci_width_bartmachine_ignoring_censoring | 0.922 | 0.007 | 100 |
 | aft-light-censoring | 2000 | ci_width_matched | 0.787 | 0.008 | 10 |
-| aft-light-censoring | 2000 | cpu_abart | 27.957 | 0.099 | 10 |
-| aft-light-censoring | 2000 | cpu_bartmachine | 1.725 | 0.005 | 100 |
-| aft-light-censoring | 2000 | cpu_bartmachine_ignoring_censoring | 1.488 | 0.004 | 100 |
-| aft-light-censoring | 2000 | cpu_matched | 1.701 | 0.014 | 10 |
-| aft-light-censoring | 2000 | mem_abart | 5096.039 | NA | 1 |
-| aft-light-censoring | 2000 | mem_matched | 67.926 | NA | 1 |
+| aft-light-censoring | 2000 | cpu_abart | 38.786 | 0.131 | 10 |
+| aft-light-censoring | 2000 | cpu_bartmachine | 2.659 | 0.007 | 100 |
+| aft-light-censoring | 2000 | cpu_bartmachine_ignoring_censoring | 2.304 | 0.005 | 100 |
+| aft-light-censoring | 2000 | cpu_matched | 2.645 | 0.014 | 10 |
+| aft-light-censoring | 2000 | mem_abart | 5095.492 | NA | 1 |
+| aft-light-censoring | 2000 | mem_matched | 65.102 | NA | 1 |
 | aft-light-censoring | 2000 | pi_coverage_abart | 0.993 | 0.001 | 10 |
 | aft-light-censoring | 2000 | pi_coverage_bartmachine | 0.950 | 0.001 | 100 |
 | aft-light-censoring | 2000 | pi_coverage_bartmachine_ignoring_censoring | 0.987 | 0.000 | 100 |
@@ -368,10 +368,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-light-censoring | 2000 | rmse_f_bartmachine | 0.136 | 0.001 | 100 |
 | aft-light-censoring | 2000 | rmse_f_bartmachine_ignoring_censoring | 0.233 | 0.002 | 100 |
 | aft-light-censoring | 2000 | rmse_f_matched | 0.140 | 0.003 | 10 |
-| aft-light-censoring | 2000 | seconds_abart | 28.010 | 0.094 | 10 |
-| aft-light-censoring | 2000 | seconds_bartmachine | 0.463 | 0.002 | 100 |
-| aft-light-censoring | 2000 | seconds_bartmachine_ignoring_censoring | 0.388 | 0.003 | 100 |
-| aft-light-censoring | 2000 | seconds_matched | 0.466 | 0.005 | 10 |
+| aft-light-censoring | 2000 | seconds_abart | 38.783 | 0.131 | 10 |
+| aft-light-censoring | 2000 | seconds_bartmachine | 0.721 | 0.002 | 100 |
+| aft-light-censoring | 2000 | seconds_bartmachine_ignoring_censoring | 0.606 | 0.002 | 100 |
+| aft-light-censoring | 2000 | seconds_matched | 0.714 | 0.005 | 10 |
 | aft-light-censoring | 2000 | share_censored | 0.141 | 0.001 | 100 |
 | aft-right-censored | 500 | ci_coverage_abart | 0.560 | 0.048 | 10 |
 | aft-right-censored | 500 | ci_coverage_bartmachine | 0.993 | 0.001 | 100 |
@@ -381,12 +381,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-right-censored | 500 | ci_width_bartmachine | 1.481 | 0.014 | 100 |
 | aft-right-censored | 500 | ci_width_bartmachine_ignoring_censoring | 1.712 | 0.020 | 100 |
 | aft-right-censored | 500 | ci_width_matched | 1.504 | 0.041 | 10 |
-| aft-right-censored | 500 | cpu_abart | 12.571 | 0.190 | 10 |
-| aft-right-censored | 500 | cpu_bartmachine | 0.709 | 0.002 | 100 |
-| aft-right-censored | 500 | cpu_bartmachine_ignoring_censoring | 0.636 | 0.002 | 100 |
-| aft-right-censored | 500 | cpu_matched | 0.699 | 0.007 | 10 |
-| aft-right-censored | 500 | mem_abart | 2614.648 | NA | 1 |
-| aft-right-censored | 500 | mem_matched | 36.215 | NA | 1 |
+| aft-right-censored | 500 | cpu_abart | 16.630 | 0.158 | 10 |
+| aft-right-censored | 500 | cpu_bartmachine | 1.093 | 0.002 | 100 |
+| aft-right-censored | 500 | cpu_bartmachine_ignoring_censoring | 0.975 | 0.002 | 100 |
+| aft-right-censored | 500 | cpu_matched | 1.056 | 0.008 | 10 |
+| aft-right-censored | 500 | mem_abart | 2614.523 | NA | 1 |
+| aft-right-censored | 500 | mem_matched | 36.867 | NA | 1 |
 | aft-right-censored | 500 | pi_coverage_abart | 1.000 | 0.000 | 10 |
 | aft-right-censored | 500 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
 | aft-right-censored | 500 | pi_coverage_bartmachine_ignoring_censoring | 0.979 | 0.001 | 100 |
@@ -399,10 +399,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-right-censored | 500 | rmse_f_bartmachine | 0.269 | 0.004 | 100 |
 | aft-right-censored | 500 | rmse_f_bartmachine_ignoring_censoring | 0.929 | 0.006 | 100 |
 | aft-right-censored | 500 | rmse_f_matched | 0.279 | 0.015 | 10 |
-| aft-right-censored | 500 | seconds_abart | 12.600 | 0.194 | 10 |
-| aft-right-censored | 500 | seconds_bartmachine | 0.186 | 0.001 | 100 |
-| aft-right-censored | 500 | seconds_bartmachine_ignoring_censoring | 0.167 | 0.001 | 100 |
-| aft-right-censored | 500 | seconds_matched | 0.186 | 0.005 | 10 |
+| aft-right-censored | 500 | seconds_abart | 16.620 | 0.161 | 10 |
+| aft-right-censored | 500 | seconds_bartmachine | 0.288 | 0.001 | 100 |
+| aft-right-censored | 500 | seconds_bartmachine_ignoring_censoring | 0.261 | 0.001 | 100 |
+| aft-right-censored | 500 | seconds_matched | 0.279 | 0.003 | 10 |
 | aft-right-censored | 500 | share_censored | 0.610 | 0.002 | 100 |
 | aft-right-censored | 2000 | ci_coverage_abart | 0.374 | 0.026 | 10 |
 | aft-right-censored | 2000 | ci_coverage_bartmachine | 0.992 | 0.000 | 100 |
@@ -412,12 +412,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-right-censored | 2000 | ci_width_bartmachine | 0.993 | 0.004 | 100 |
 | aft-right-censored | 2000 | ci_width_bartmachine_ignoring_censoring | 1.248 | 0.008 | 100 |
 | aft-right-censored | 2000 | ci_width_matched | 1.011 | 0.007 | 10 |
-| aft-right-censored | 2000 | cpu_abart | 28.258 | 0.104 | 10 |
-| aft-right-censored | 2000 | cpu_bartmachine | 1.707 | 0.005 | 100 |
-| aft-right-censored | 2000 | cpu_bartmachine_ignoring_censoring | 1.539 | 0.005 | 100 |
-| aft-right-censored | 2000 | cpu_matched | 1.693 | 0.019 | 10 |
-| aft-right-censored | 2000 | mem_abart | 5097.477 | NA | 1 |
-| aft-right-censored | 2000 | mem_matched | 66.348 | NA | 1 |
+| aft-right-censored | 2000 | cpu_abart | 39.385 | 0.058 | 10 |
+| aft-right-censored | 2000 | cpu_bartmachine | 2.653 | 0.005 | 100 |
+| aft-right-censored | 2000 | cpu_bartmachine_ignoring_censoring | 2.414 | 0.004 | 100 |
+| aft-right-censored | 2000 | cpu_matched | 2.618 | 0.014 | 10 |
+| aft-right-censored | 2000 | mem_abart | 5095.582 | NA | 1 |
+| aft-right-censored | 2000 | mem_matched | 63.254 | NA | 1 |
 | aft-right-censored | 2000 | pi_coverage_abart | 1.000 | 0.000 | 10 |
 | aft-right-censored | 2000 | pi_coverage_bartmachine | 0.951 | 0.001 | 100 |
 | aft-right-censored | 2000 | pi_coverage_bartmachine_ignoring_censoring | 0.982 | 0.001 | 100 |
@@ -430,10 +430,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | aft-right-censored | 2000 | rmse_f_bartmachine | 0.179 | 0.001 | 100 |
 | aft-right-censored | 2000 | rmse_f_bartmachine_ignoring_censoring | 0.907 | 0.003 | 100 |
 | aft-right-censored | 2000 | rmse_f_matched | 0.184 | 0.005 | 10 |
-| aft-right-censored | 2000 | seconds_abart | 28.305 | 0.112 | 10 |
-| aft-right-censored | 2000 | seconds_bartmachine | 0.453 | 0.002 | 100 |
-| aft-right-censored | 2000 | seconds_bartmachine_ignoring_censoring | 0.407 | 0.002 | 100 |
-| aft-right-censored | 2000 | seconds_matched | 0.456 | 0.007 | 10 |
+| aft-right-censored | 2000 | seconds_abart | 39.382 | 0.057 | 10 |
+| aft-right-censored | 2000 | seconds_bartmachine | 0.720 | 0.002 | 100 |
+| aft-right-censored | 2000 | seconds_bartmachine_ignoring_censoring | 0.636 | 0.002 | 100 |
+| aft-right-censored | 2000 | seconds_matched | 0.706 | 0.006 | 10 |
 | aft-right-censored | 2000 | share_censored | 0.611 | 0.001 | 100 |
 
 ### sim-ordinal
@@ -444,8 +444,8 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | cumulative-cloglog-4-levels | 500 | accuracy_bartmachine_cloglog | 0.441 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 500 | brier_bartmachine | 0.653 | 0.001 | 100 |
 | cumulative-cloglog-4-levels | 500 | brier_bartmachine_cloglog | 0.649 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | cpu_bartmachine | 1.931 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | cpu_bartmachine_cloglog | 7.397 | 0.004 | 100 |
+| cumulative-cloglog-4-levels | 500 | cpu_bartmachine | 1.748 | 0.001 | 100 |
+| cumulative-cloglog-4-levels | 500 | cpu_bartmachine_cloglog | 2.886 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 500 | log_loss_bartmachine | 1.180 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 500 | log_loss_bartmachine_cloglog | 1.167 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 500 | prob_bias_level_1_bartmachine | 0.001 | 0.002 | 100 |
@@ -476,14 +476,14 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | cumulative-cloglog-4-levels | 500 | prob_ci_width_level_4_bartmachine_cloglog | 0.290 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 500 | rmse_prob_bartmachine | 0.075 | 0.001 | 100 |
 | cumulative-cloglog-4-levels | 500 | rmse_prob_bartmachine_cloglog | 0.067 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | seconds_bartmachine | 0.611 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | seconds_bartmachine_cloglog | 2.012 | 0.001 | 100 |
+| cumulative-cloglog-4-levels | 500 | seconds_bartmachine | 0.502 | 0.001 | 100 |
+| cumulative-cloglog-4-levels | 500 | seconds_bartmachine_cloglog | 0.791 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 2000 | accuracy_bartmachine | 0.444 | 0.001 | 100 |
 | cumulative-cloglog-4-levels | 2000 | accuracy_bartmachine_cloglog | 0.450 | 0.001 | 100 |
 | cumulative-cloglog-4-levels | 2000 | brier_bartmachine | 0.643 | 0.001 | 100 |
 | cumulative-cloglog-4-levels | 2000 | brier_bartmachine_cloglog | 0.638 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | cpu_bartmachine | 5.347 | 0.004 | 100 |
-| cumulative-cloglog-4-levels | 2000 | cpu_bartmachine_cloglog | 26.697 | 0.006 | 100 |
+| cumulative-cloglog-4-levels | 2000 | cpu_bartmachine | 4.652 | 0.002 | 100 |
+| cumulative-cloglog-4-levels | 2000 | cpu_bartmachine_cloglog | 8.968 | 0.003 | 100 |
 | cumulative-cloglog-4-levels | 2000 | log_loss_bartmachine | 1.159 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 2000 | log_loss_bartmachine_cloglog | 1.144 | 0.002 | 100 |
 | cumulative-cloglog-4-levels | 2000 | prob_bias_level_1_bartmachine | -0.001 | 0.001 | 100 |
@@ -514,14 +514,14 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_4_bartmachine_cloglog | 0.202 | 0.001 | 100 |
 | cumulative-cloglog-4-levels | 2000 | rmse_prob_bartmachine | 0.054 | 0.000 | 100 |
 | cumulative-cloglog-4-levels | 2000 | rmse_prob_bartmachine_cloglog | 0.041 | 0.000 | 100 |
-| cumulative-cloglog-4-levels | 2000 | seconds_bartmachine | 1.715 | 0.006 | 100 |
-| cumulative-cloglog-4-levels | 2000 | seconds_bartmachine_cloglog | 7.248 | 0.014 | 100 |
+| cumulative-cloglog-4-levels | 2000 | seconds_bartmachine | 1.308 | 0.001 | 100 |
+| cumulative-cloglog-4-levels | 2000 | seconds_bartmachine_cloglog | 2.394 | 0.002 | 100 |
 | cumulative-probit-4-levels | 500 | accuracy_bartmachine | 0.443 | 0.002 | 100 |
 | cumulative-probit-4-levels | 500 | accuracy_bartmachine_cloglog | 0.434 | 0.002 | 100 |
 | cumulative-probit-4-levels | 500 | brier_bartmachine | 0.651 | 0.001 | 100 |
 | cumulative-probit-4-levels | 500 | brier_bartmachine_cloglog | 0.656 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | cpu_bartmachine | 1.928 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | cpu_bartmachine_cloglog | 7.354 | 0.003 | 100 |
+| cumulative-probit-4-levels | 500 | cpu_bartmachine | 1.751 | 0.002 | 100 |
+| cumulative-probit-4-levels | 500 | cpu_bartmachine_cloglog | 2.857 | 0.002 | 100 |
 | cumulative-probit-4-levels | 500 | log_loss_bartmachine | 1.172 | 0.002 | 100 |
 | cumulative-probit-4-levels | 500 | log_loss_bartmachine_cloglog | 1.184 | 0.002 | 100 |
 | cumulative-probit-4-levels | 500 | prob_bias_level_1_bartmachine | -0.004 | 0.002 | 100 |
@@ -552,14 +552,14 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | cumulative-probit-4-levels | 500 | prob_ci_width_level_4_bartmachine_cloglog | 0.356 | 0.002 | 100 |
 | cumulative-probit-4-levels | 500 | rmse_prob_bartmachine | 0.068 | 0.001 | 100 |
 | cumulative-probit-4-levels | 500 | rmse_prob_bartmachine_cloglog | 0.077 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | seconds_bartmachine | 0.610 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | seconds_bartmachine_cloglog | 2.001 | 0.001 | 100 |
+| cumulative-probit-4-levels | 500 | seconds_bartmachine | 0.503 | 0.001 | 100 |
+| cumulative-probit-4-levels | 500 | seconds_bartmachine_cloglog | 0.784 | 0.001 | 100 |
 | cumulative-probit-4-levels | 2000 | accuracy_bartmachine | 0.456 | 0.002 | 100 |
 | cumulative-probit-4-levels | 2000 | accuracy_bartmachine_cloglog | 0.448 | 0.002 | 100 |
 | cumulative-probit-4-levels | 2000 | brier_bartmachine | 0.639 | 0.001 | 100 |
 | cumulative-probit-4-levels | 2000 | brier_bartmachine_cloglog | 0.644 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | cpu_bartmachine | 5.387 | 0.003 | 100 |
-| cumulative-probit-4-levels | 2000 | cpu_bartmachine_cloglog | 26.549 | 0.006 | 100 |
+| cumulative-probit-4-levels | 2000 | cpu_bartmachine | 4.706 | 0.003 | 100 |
+| cumulative-probit-4-levels | 2000 | cpu_bartmachine_cloglog | 8.947 | 0.005 | 100 |
 | cumulative-probit-4-levels | 2000 | log_loss_bartmachine | 1.147 | 0.002 | 100 |
 | cumulative-probit-4-levels | 2000 | log_loss_bartmachine_cloglog | 1.164 | 0.002 | 100 |
 | cumulative-probit-4-levels | 2000 | prob_bias_level_1_bartmachine | 0.001 | 0.001 | 100 |
@@ -590,8 +590,8 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | cumulative-probit-4-levels | 2000 | prob_ci_width_level_4_bartmachine_cloglog | 0.254 | 0.001 | 100 |
 | cumulative-probit-4-levels | 2000 | rmse_prob_bartmachine | 0.043 | 0.000 | 100 |
 | cumulative-probit-4-levels | 2000 | rmse_prob_bartmachine_cloglog | 0.055 | 0.000 | 100 |
-| cumulative-probit-4-levels | 2000 | seconds_bartmachine | 1.728 | 0.005 | 100 |
-| cumulative-probit-4-levels | 2000 | seconds_bartmachine_cloglog | 7.218 | 0.015 | 100 |
+| cumulative-probit-4-levels | 2000 | seconds_bartmachine | 1.321 | 0.002 | 100 |
+| cumulative-probit-4-levels | 2000 | seconds_bartmachine_cloglog | 2.391 | 0.003 | 100 |
 
 ### sim-heteroskedastic-forest
 
@@ -605,12 +605,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | friedman-300-homoskedastic | 500 | ci_width_bartmachine_plain | 4.798 | 0.036 | 100 |
 | friedman-300-homoskedastic | 500 | ci_width_matched | 7.354 | 0.092 | 10 |
 | friedman-300-homoskedastic | 500 | ci_width_stochtree | 6.273 | 0.110 | 10 |
-| friedman-300-homoskedastic | 500 | cpu_bartmachine | 3.187 | 0.002 | 100 |
-| friedman-300-homoskedastic | 500 | cpu_bartmachine_plain | 1.113 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | cpu_matched | 3.099 | 0.015 | 10 |
-| friedman-300-homoskedastic | 500 | cpu_stochtree | 8.596 | 0.022 | 10 |
-| friedman-300-homoskedastic | 500 | mem_matched | 51.109 | NA | 1 |
-| friedman-300-homoskedastic | 500 | mem_stochtree | 390.738 | NA | 1 |
+| friedman-300-homoskedastic | 500 | cpu_bartmachine | 1.701 | 0.007 | 100 |
+| friedman-300-homoskedastic | 500 | cpu_bartmachine_plain | 0.842 | 0.005 | 100 |
+| friedman-300-homoskedastic | 500 | cpu_matched | 1.626 | 0.022 | 10 |
+| friedman-300-homoskedastic | 500 | cpu_stochtree | 6.793 | 0.060 | 10 |
+| friedman-300-homoskedastic | 500 | mem_matched | 50.078 | NA | 1 |
+| friedman-300-homoskedastic | 500 | mem_stochtree | 418.965 | NA | 1 |
 | friedman-300-homoskedastic | 500 | pi_coverage_bartmachine | 0.969 | 0.001 | 100 |
 | friedman-300-homoskedastic | 500 | pi_coverage_bartmachine_plain | 0.965 | 0.001 | 100 |
 | friedman-300-homoskedastic | 500 | pi_coverage_matched | 0.962 | 0.003 | 10 |
@@ -631,10 +631,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | friedman-300-homoskedastic | 500 | rmse_s_matched | 0.105 | 0.009 | 10 |
 | friedman-300-homoskedastic | 500 | rmse_s_stochtree | 0.179 | 0.014 | 10 |
 | friedman-300-homoskedastic | 500 | s_ci_coverage_bartmachine | 1.000 | 0.000 | 100 |
-| friedman-300-homoskedastic | 500 | seconds_bartmachine | 0.832 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | seconds_bartmachine_plain | 0.303 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | seconds_matched | 0.821 | 0.014 | 10 |
-| friedman-300-homoskedastic | 500 | seconds_stochtree | 8.580 | 0.022 | 10 |
+| friedman-300-homoskedastic | 500 | seconds_bartmachine | 0.455 | 0.003 | 100 |
+| friedman-300-homoskedastic | 500 | seconds_bartmachine_plain | 0.236 | 0.002 | 100 |
+| friedman-300-homoskedastic | 500 | seconds_matched | 0.432 | 0.005 | 10 |
+| friedman-300-homoskedastic | 500 | seconds_stochtree | 6.784 | 0.061 | 10 |
 | friedman-300-homoskedastic | 2000 | ci_coverage_bartmachine | 0.988 | 0.000 | 100 |
 | friedman-300-homoskedastic | 2000 | ci_coverage_bartmachine_plain | 0.989 | 0.000 | 100 |
 | friedman-300-homoskedastic | 2000 | ci_coverage_matched | 0.920 | 0.007 | 10 |
@@ -643,12 +643,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | friedman-300-homoskedastic | 2000 | ci_width_bartmachine_plain | 2.123 | 0.004 | 100 |
 | friedman-300-homoskedastic | 2000 | ci_width_matched | 3.770 | 0.030 | 10 |
 | friedman-300-homoskedastic | 2000 | ci_width_stochtree | 3.182 | 0.046 | 10 |
-| friedman-300-homoskedastic | 2000 | cpu_bartmachine | 10.359 | 0.008 | 100 |
-| friedman-300-homoskedastic | 2000 | cpu_bartmachine_plain | 2.669 | 0.003 | 100 |
-| friedman-300-homoskedastic | 2000 | cpu_matched | 10.658 | 0.043 | 10 |
-| friedman-300-homoskedastic | 2000 | cpu_stochtree | 24.760 | 0.066 | 10 |
-| friedman-300-homoskedastic | 2000 | mem_matched | 125.340 | NA | 1 |
-| friedman-300-homoskedastic | 2000 | mem_stochtree | 495.043 | NA | 1 |
+| friedman-300-homoskedastic | 2000 | cpu_bartmachine | 4.764 | 0.018 | 100 |
+| friedman-300-homoskedastic | 2000 | cpu_bartmachine_plain | 2.029 | 0.009 | 100 |
+| friedman-300-homoskedastic | 2000 | cpu_matched | 4.820 | 0.015 | 10 |
+| friedman-300-homoskedastic | 2000 | cpu_stochtree | 18.286 | 0.117 | 10 |
+| friedman-300-homoskedastic | 2000 | mem_matched | 118.836 | NA | 1 |
+| friedman-300-homoskedastic | 2000 | mem_stochtree | 496.816 | NA | 1 |
 | friedman-300-homoskedastic | 2000 | pi_coverage_bartmachine | 0.960 | 0.001 | 100 |
 | friedman-300-homoskedastic | 2000 | pi_coverage_bartmachine_plain | 0.956 | 0.001 | 100 |
 | friedman-300-homoskedastic | 2000 | pi_coverage_matched | 0.979 | 0.002 | 10 |
@@ -669,10 +669,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | friedman-300-homoskedastic | 2000 | rmse_s_matched | 0.550 | 0.026 | 10 |
 | friedman-300-homoskedastic | 2000 | rmse_s_stochtree | 0.459 | 0.035 | 10 |
 | friedman-300-homoskedastic | 2000 | s_ci_coverage_bartmachine | 1.000 | 0.000 | 100 |
-| friedman-300-homoskedastic | 2000 | seconds_bartmachine | 2.717 | 0.004 | 100 |
-| friedman-300-homoskedastic | 2000 | seconds_bartmachine_plain | 0.707 | 0.002 | 100 |
-| friedman-300-homoskedastic | 2000 | seconds_matched | 2.791 | 0.016 | 10 |
-| friedman-300-homoskedastic | 2000 | seconds_stochtree | 24.745 | 0.066 | 10 |
+| friedman-300-homoskedastic | 2000 | seconds_bartmachine | 1.265 | 0.005 | 100 |
+| friedman-300-homoskedastic | 2000 | seconds_bartmachine_plain | 0.542 | 0.003 | 100 |
+| friedman-300-homoskedastic | 2000 | seconds_matched | 1.267 | 0.004 | 10 |
+| friedman-300-homoskedastic | 2000 | seconds_stochtree | 18.275 | 0.118 | 10 |
 | heteroskedastic | 500 | ci_coverage_bartmachine | 0.985 | 0.001 | 100 |
 | heteroskedastic | 500 | ci_coverage_bartmachine_plain | 0.982 | 0.001 | 100 |
 | heteroskedastic | 500 | ci_coverage_matched | 0.983 | 0.002 | 10 |
@@ -681,12 +681,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | heteroskedastic | 500 | ci_width_bartmachine_plain | 2.764 | 0.014 | 100 |
 | heteroskedastic | 500 | ci_width_matched | 2.576 | 0.027 | 10 |
 | heteroskedastic | 500 | ci_width_stochtree | 2.221 | 0.025 | 10 |
-| heteroskedastic | 500 | cpu_bartmachine | 2.900 | 0.002 | 100 |
-| heteroskedastic | 500 | cpu_bartmachine_plain | 0.952 | 0.002 | 100 |
-| heteroskedastic | 500 | cpu_matched | 2.851 | 0.006 | 10 |
-| heteroskedastic | 500 | cpu_stochtree | 7.716 | 0.028 | 10 |
-| heteroskedastic | 500 | mem_matched | 48.586 | NA | 1 |
-| heteroskedastic | 500 | mem_stochtree | 383.152 | NA | 1 |
+| heteroskedastic | 500 | cpu_bartmachine | 1.470 | 0.006 | 100 |
+| heteroskedastic | 500 | cpu_bartmachine_plain | 0.705 | 0.003 | 100 |
+| heteroskedastic | 500 | cpu_matched | 1.424 | 0.007 | 10 |
+| heteroskedastic | 500 | cpu_stochtree | 5.931 | 0.055 | 10 |
+| heteroskedastic | 500 | mem_matched | 44.215 | NA | 1 |
+| heteroskedastic | 500 | mem_stochtree | 410.941 | NA | 1 |
 | heteroskedastic | 500 | pi_coverage_bartmachine | 0.955 | 0.001 | 100 |
 | heteroskedastic | 500 | pi_coverage_bartmachine_plain | 0.926 | 0.001 | 100 |
 | heteroskedastic | 500 | pi_coverage_matched | 0.958 | 0.003 | 10 |
@@ -707,10 +707,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | heteroskedastic | 500 | rmse_s_matched | 0.204 | 0.007 | 10 |
 | heteroskedastic | 500 | rmse_s_stochtree | 0.202 | 0.010 | 10 |
 | heteroskedastic | 500 | s_ci_coverage_bartmachine | 0.975 | 0.003 | 100 |
-| heteroskedastic | 500 | seconds_bartmachine | 0.756 | 0.002 | 100 |
-| heteroskedastic | 500 | seconds_bartmachine_plain | 0.255 | 0.001 | 100 |
-| heteroskedastic | 500 | seconds_matched | 0.738 | 0.002 | 10 |
-| heteroskedastic | 500 | seconds_stochtree | 7.703 | 0.029 | 10 |
+| heteroskedastic | 500 | seconds_bartmachine | 0.389 | 0.002 | 100 |
+| heteroskedastic | 500 | seconds_bartmachine_plain | 0.192 | 0.001 | 100 |
+| heteroskedastic | 500 | seconds_matched | 0.373 | 0.003 | 10 |
+| heteroskedastic | 500 | seconds_stochtree | 5.921 | 0.054 | 10 |
 | heteroskedastic | 2000 | ci_coverage_bartmachine | 0.984 | 0.001 | 100 |
 | heteroskedastic | 2000 | ci_coverage_bartmachine_plain | 0.980 | 0.001 | 100 |
 | heteroskedastic | 2000 | ci_coverage_matched | 0.987 | 0.002 | 10 |
@@ -719,12 +719,12 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | heteroskedastic | 2000 | ci_width_bartmachine_plain | 1.942 | 0.006 | 100 |
 | heteroskedastic | 2000 | ci_width_matched | 1.420 | 0.011 | 10 |
 | heteroskedastic | 2000 | ci_width_stochtree | 1.179 | 0.012 | 10 |
-| heteroskedastic | 2000 | cpu_bartmachine | 9.571 | 0.006 | 100 |
-| heteroskedastic | 2000 | cpu_bartmachine_plain | 2.345 | 0.003 | 100 |
-| heteroskedastic | 2000 | cpu_matched | 9.541 | 0.016 | 10 |
-| heteroskedastic | 2000 | cpu_stochtree | 23.106 | 0.077 | 10 |
-| heteroskedastic | 2000 | mem_matched | 80.902 | NA | 1 |
-| heteroskedastic | 2000 | mem_stochtree | 439.266 | NA | 1 |
+| heteroskedastic | 2000 | cpu_bartmachine | 4.263 | 0.017 | 100 |
+| heteroskedastic | 2000 | cpu_bartmachine_plain | 1.767 | 0.008 | 100 |
+| heteroskedastic | 2000 | cpu_matched | 4.153 | 0.019 | 10 |
+| heteroskedastic | 2000 | cpu_stochtree | 16.840 | 0.058 | 10 |
+| heteroskedastic | 2000 | mem_matched | 76.996 | NA | 1 |
+| heteroskedastic | 2000 | mem_stochtree | 478.938 | NA | 1 |
 | heteroskedastic | 2000 | pi_coverage_bartmachine | 0.960 | 0.001 | 100 |
 | heteroskedastic | 2000 | pi_coverage_bartmachine_plain | 0.929 | 0.001 | 100 |
 | heteroskedastic | 2000 | pi_coverage_matched | 0.961 | 0.002 | 10 |
@@ -745,10 +745,10 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | heteroskedastic | 2000 | rmse_s_matched | 0.109 | 0.005 | 10 |
 | heteroskedastic | 2000 | rmse_s_stochtree | 0.115 | 0.006 | 10 |
 | heteroskedastic | 2000 | s_ci_coverage_bartmachine | 0.996 | 0.000 | 100 |
-| heteroskedastic | 2000 | seconds_bartmachine | 2.501 | 0.003 | 100 |
-| heteroskedastic | 2000 | seconds_bartmachine_plain | 0.613 | 0.002 | 100 |
-| heteroskedastic | 2000 | seconds_matched | 2.487 | 0.005 | 10 |
-| heteroskedastic | 2000 | seconds_stochtree | 23.096 | 0.078 | 10 |
+| heteroskedastic | 2000 | seconds_bartmachine | 1.124 | 0.005 | 100 |
+| heteroskedastic | 2000 | seconds_bartmachine_plain | 0.467 | 0.002 | 100 |
+| heteroskedastic | 2000 | seconds_matched | 1.094 | 0.007 | 10 |
+| heteroskedastic | 2000 | seconds_stochtree | 16.829 | 0.058 | 10 |
 
 ### sim-bcf
 
@@ -769,14 +769,14 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | heterogeneous | 500 | cate_rmse_bartmachine_bcf | 0.616 | 0.011 | 100 |
 | heterogeneous | 500 | cate_rmse_bartmachine_slearner | 0.652 | 0.010 | 100 |
 | heterogeneous | 500 | cate_rmse_stochtree_bcf | 0.715 | 0.040 | 10 |
-| heterogeneous | 500 | cpu_bartmachine_bcf | 1.255 | 0.002 | 100 |
-| heterogeneous | 500 | cpu_bartmachine_slearner | 0.907 | 0.001 | 100 |
-| heterogeneous | 500 | cpu_stochtree_bcf | 7.872 | 0.074 | 10 |
-| heterogeneous | 500 | mem_bartmachine_bcf | 42.559 | NA | 1 |
-| heterogeneous | 500 | mem_stochtree_bcf | 368.859 | NA | 1 |
-| heterogeneous | 500 | seconds_bartmachine_bcf | 0.328 | 0.002 | 100 |
-| heterogeneous | 500 | seconds_bartmachine_slearner | 0.236 | 0.001 | 100 |
-| heterogeneous | 500 | seconds_stochtree_bcf | 7.883 | 0.076 | 10 |
+| heterogeneous | 500 | cpu_bartmachine_bcf | 0.950 | 0.002 | 100 |
+| heterogeneous | 500 | cpu_bartmachine_slearner | 0.713 | 0.002 | 100 |
+| heterogeneous | 500 | cpu_stochtree_bcf | 6.647 | 0.113 | 10 |
+| heterogeneous | 500 | mem_bartmachine_bcf | 38.035 | NA | 1 |
+| heterogeneous | 500 | mem_stochtree_bcf | 393.059 | NA | 1 |
+| heterogeneous | 500 | seconds_bartmachine_bcf | 0.252 | 0.001 | 100 |
+| heterogeneous | 500 | seconds_bartmachine_slearner | 0.189 | 0.001 | 100 |
+| heterogeneous | 500 | seconds_stochtree_bcf | 6.652 | 0.112 | 10 |
 | heterogeneous | 2000 | ate_bias_bartmachine_bcf | 0.002 | 0.006 | 100 |
 | heterogeneous | 2000 | ate_bias_bartmachine_slearner | 0.009 | 0.006 | 100 |
 | heterogeneous | 2000 | ate_bias_stochtree_bcf | 0.047 | 0.021 | 10 |
@@ -792,14 +792,14 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | heterogeneous | 2000 | cate_rmse_bartmachine_bcf | 0.308 | 0.004 | 100 |
 | heterogeneous | 2000 | cate_rmse_bartmachine_slearner | 0.347 | 0.004 | 100 |
 | heterogeneous | 2000 | cate_rmse_stochtree_bcf | 0.402 | 0.011 | 10 |
-| heterogeneous | 2000 | cpu_bartmachine_bcf | 3.384 | 0.005 | 100 |
-| heterogeneous | 2000 | cpu_bartmachine_slearner | 2.216 | 0.003 | 100 |
-| heterogeneous | 2000 | cpu_stochtree_bcf | 22.851 | 0.125 | 10 |
-| heterogeneous | 2000 | mem_bartmachine_bcf | 56.367 | NA | 1 |
-| heterogeneous | 2000 | mem_stochtree_bcf | 424.320 | NA | 1 |
-| heterogeneous | 2000 | seconds_bartmachine_bcf | 0.893 | 0.004 | 100 |
-| heterogeneous | 2000 | seconds_bartmachine_slearner | 0.575 | 0.001 | 100 |
-| heterogeneous | 2000 | seconds_stochtree_bcf | 22.852 | 0.125 | 10 |
+| heterogeneous | 2000 | cpu_bartmachine_bcf | 2.930 | 0.013 | 100 |
+| heterogeneous | 2000 | cpu_bartmachine_slearner | 1.917 | 0.008 | 100 |
+| heterogeneous | 2000 | cpu_stochtree_bcf | 18.577 | 0.076 | 10 |
+| heterogeneous | 2000 | mem_bartmachine_bcf | 57.098 | NA | 1 |
+| heterogeneous | 2000 | mem_stochtree_bcf | 449.113 | NA | 1 |
+| heterogeneous | 2000 | seconds_bartmachine_bcf | 0.799 | 0.005 | 100 |
+| heterogeneous | 2000 | seconds_bartmachine_slearner | 0.517 | 0.003 | 100 |
+| heterogeneous | 2000 | seconds_stochtree_bcf | 18.579 | 0.076 | 10 |
 | homogeneous | 500 | ate_bias_bartmachine_bcf | 0.003 | 0.015 | 100 |
 | homogeneous | 500 | ate_bias_bartmachine_slearner | 0.022 | 0.014 | 100 |
 | homogeneous | 500 | ate_bias_stochtree_bcf | -0.061 | 0.044 | 10 |
@@ -815,14 +815,14 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | homogeneous | 500 | cate_rmse_bartmachine_bcf | 0.279 | 0.009 | 100 |
 | homogeneous | 500 | cate_rmse_bartmachine_slearner | 0.412 | 0.009 | 100 |
 | homogeneous | 500 | cate_rmse_stochtree_bcf | 0.296 | 0.027 | 10 |
-| homogeneous | 500 | cpu_bartmachine_bcf | 1.246 | 0.004 | 100 |
-| homogeneous | 500 | cpu_bartmachine_slearner | 0.893 | 0.002 | 100 |
-| homogeneous | 500 | cpu_stochtree_bcf | 7.842 | 0.043 | 10 |
-| homogeneous | 500 | mem_bartmachine_bcf | 37.895 | NA | 1 |
-| homogeneous | 500 | mem_stochtree_bcf | 365.219 | NA | 1 |
-| homogeneous | 500 | seconds_bartmachine_bcf | 0.329 | 0.003 | 100 |
-| homogeneous | 500 | seconds_bartmachine_slearner | 0.234 | 0.002 | 100 |
-| homogeneous | 500 | seconds_stochtree_bcf | 7.853 | 0.045 | 10 |
+| homogeneous | 500 | cpu_bartmachine_bcf | 0.935 | 0.002 | 100 |
+| homogeneous | 500 | cpu_bartmachine_slearner | 0.698 | 0.002 | 100 |
+| homogeneous | 500 | cpu_stochtree_bcf | 6.399 | 0.060 | 10 |
+| homogeneous | 500 | mem_bartmachine_bcf | 41.172 | NA | 1 |
+| homogeneous | 500 | mem_stochtree_bcf | 389.301 | NA | 1 |
+| homogeneous | 500 | seconds_bartmachine_bcf | 0.247 | 0.002 | 100 |
+| homogeneous | 500 | seconds_bartmachine_slearner | 0.184 | 0.001 | 100 |
+| homogeneous | 500 | seconds_stochtree_bcf | 6.406 | 0.061 | 10 |
 | homogeneous | 2000 | ate_bias_bartmachine_bcf | 0.005 | 0.006 | 100 |
 | homogeneous | 2000 | ate_bias_bartmachine_slearner | 0.010 | 0.006 | 100 |
 | homogeneous | 2000 | ate_bias_stochtree_bcf | 0.006 | 0.015 | 10 |
@@ -838,14 +838,14 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | homogeneous | 2000 | cate_rmse_bartmachine_bcf | 0.110 | 0.004 | 100 |
 | homogeneous | 2000 | cate_rmse_bartmachine_slearner | 0.199 | 0.005 | 100 |
 | homogeneous | 2000 | cate_rmse_stochtree_bcf | 0.109 | 0.016 | 10 |
-| homogeneous | 2000 | cpu_bartmachine_bcf | 3.391 | 0.003 | 100 |
-| homogeneous | 2000 | cpu_bartmachine_slearner | 2.169 | 0.002 | 100 |
-| homogeneous | 2000 | cpu_stochtree_bcf | 22.685 | 0.087 | 10 |
-| homogeneous | 2000 | mem_bartmachine_bcf | 58.809 | NA | 1 |
-| homogeneous | 2000 | mem_stochtree_bcf | 420.316 | NA | 1 |
-| homogeneous | 2000 | seconds_bartmachine_bcf | 0.885 | 0.002 | 100 |
-| homogeneous | 2000 | seconds_bartmachine_slearner | 0.560 | 0.001 | 100 |
-| homogeneous | 2000 | seconds_stochtree_bcf | 22.687 | 0.088 | 10 |
+| homogeneous | 2000 | cpu_bartmachine_bcf | 2.902 | 0.010 | 100 |
+| homogeneous | 2000 | cpu_bartmachine_slearner | 1.868 | 0.007 | 100 |
+| homogeneous | 2000 | cpu_stochtree_bcf | 18.781 | 0.054 | 10 |
+| homogeneous | 2000 | mem_bartmachine_bcf | 57.676 | NA | 1 |
+| homogeneous | 2000 | mem_stochtree_bcf | 445.172 | NA | 1 |
+| homogeneous | 2000 | seconds_bartmachine_bcf | 0.779 | 0.004 | 100 |
+| homogeneous | 2000 | seconds_bartmachine_slearner | 0.497 | 0.003 | 100 |
+| homogeneous | 2000 | seconds_stochtree_bcf | 18.784 | 0.054 | 10 |
 
 ### bench-forestfires-hetero
 
@@ -860,9 +860,9 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | r_forestfires | 465 | rmse_bartmachine | 51.918 | 21.032 | 7 |
 | r_forestfires | 465 | rmse_bartmachine_plain | 73.002 | 16.171 | 7 |
 | r_forestfires | 465 | rmse_stochtree | 51.392 | 21.087 | 7 |
-| r_forestfires | 465 | seconds_bartmachine | 0.558 | 0.013 | 7 |
-| r_forestfires | 465 | seconds_bartmachine_plain | 0.216 | 0.006 | 7 |
-| r_forestfires | 465 | seconds_stochtree | 4.123 | 0.086 | 7 |
+| r_forestfires | 465 | seconds_bartmachine | 0.379 | 0.018 | 7 |
+| r_forestfires | 465 | seconds_bartmachine_plain | 0.183 | 0.005 | 7 |
+| r_forestfires | 465 | seconds_stochtree | 3.965 | 0.057 | 7 |
 | r_forestfires | 466 | pi_coverage_bartmachine | 0.895 | 0.028 | 3 |
 | r_forestfires | 466 | pi_coverage_bartmachine_plain | 0.961 | 0.011 | 3 |
 | r_forestfires | 466 | pi_coverage_stochtree | 0.915 | 0.036 | 3 |
@@ -872,9 +872,9 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 | r_forestfires | 466 | rmse_bartmachine | 36.443 | 2.180 | 3 |
 | r_forestfires | 466 | rmse_bartmachine_plain | 48.736 | 10.919 | 3 |
 | r_forestfires | 466 | rmse_stochtree | 35.686 | 2.018 | 3 |
-| r_forestfires | 466 | seconds_bartmachine | 0.552 | 0.006 | 3 |
-| r_forestfires | 466 | seconds_bartmachine_plain | 0.244 | 0.036 | 3 |
-| r_forestfires | 466 | seconds_stochtree | 3.924 | 0.048 | 3 |
+| r_forestfires | 466 | seconds_bartmachine | 0.364 | 0.006 | 3 |
+| r_forestfires | 466 | seconds_bartmachine_plain | 0.228 | 0.048 | 3 |
+| r_forestfires | 466 | seconds_stochtree | 3.991 | 0.125 | 3 |
 
 ## Multiclass classification (reported only, never gated)
 
@@ -975,35 +975,35 @@ bartMachine's methods at their defaults: `sequential` (seq), `probit_independent
 
 | component | setting | secs_seq | secs_mnpi | secs_mnp | secs_ranger | reps |
 |---|---|---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 5.251 ± 0.122 | 11.473 ± 0.499 |  | 0.249 ± 0.019 | 10 |
-| bench-multiclass | r_glass | 1.014 ± 0.020 | 1.934 ± 0.038 | 1.235 ± 0.017 | 0.026 ± 0.002 | 10 |
-| bench-multiclass | r_iris | 0.552 ± 0.019 | 0.979 ± 0.010 | 0.564 ± 0.003 | 0.013 ± 0.001 | 10 |
-| bench-multiclass | r_waveform | 1.997 ± 0.004 | 4.669 ± 0.020 | 2.479 ± 0.008 | 0.343 ± 0.004 | 10 |
-| bench-multiclass | r_wine_red | 2.861 ± 0.167 | 6.056 ± 0.473 | 3.899 ± 0.298 | 0.194 ± 0.010 | 10 |
-| bench-multiclass | vehicle | 1.371 ± 0.017 | 3.243 ± 0.056 | 1.683 ± 0.020 | 0.102 ± 0.002 | 10 |
-| bench-multiclass-letters | c_letterrecognition | 11.225 ± 0.130 | 28.619 ± 0.318 |  | 0.260 ± 0.023 | 10 |
-| sim-multiclass | mnp-corr-3 | 0.565 ± 0.002 | 2.462 ± 0.024 | 0.824 ± 0.004 | 0.102 ± 0.002 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.724 ± 0.003 | 3.149 ± 0.014 | 1.063 ± 0.005 | 0.140 ± 0.001 | 100 |
-| sim-multiclass | ordinal-4 | 0.881 ± 0.003 | 3.436 ± 0.029 | 1.193 ± 0.003 | 0.113 ± 0.002 | 100 |
-| sim-multiclass | rare-6 | 1.648 ± 0.008 | 6.810 ± 0.028 | 2.625 ± 0.021 | 0.165 ± 0.001 | 100 |
-| sim-multiclass | sparse-26 | 7.129 ± 0.080 | 28.617 ± 0.197 |  | 0.273 ± 0.003 | 100 |
+| bench-multiclass | r_digit_rec | 3.713 ± 0.202 | 8.609 ± 0.318 |  | 0.186 ± 0.009 | 10 |
+| bench-multiclass | r_glass | 1.236 ± 0.015 | 2.016 ± 0.020 | 1.455 ± 0.010 | 0.030 ± 0.001 | 10 |
+| bench-multiclass | r_iris | 0.339 ± 0.021 | 0.548 ± 0.013 | 0.333 ± 0.003 | 0.012 ± 0.001 | 10 |
+| bench-multiclass | r_waveform | 1.820 ± 0.006 | 3.772 ± 0.069 | 2.130 ± 0.016 | 0.364 ± 0.011 | 10 |
+| bench-multiclass | r_wine_red | 2.437 ± 0.217 | 5.139 ± 0.365 | 3.552 ± 0.233 | 0.191 ± 0.015 | 10 |
+| bench-multiclass | vehicle | 1.019 ± 0.014 | 1.828 ± 0.021 | 1.155 ± 0.012 | 0.074 ± 0.001 | 10 |
+| bench-multiclass-letters | c_letterrecognition | 12.263 ± 0.757 | 27.064 ± 0.796 |  | 0.286 ± 0.017 | 10 |
+| sim-multiclass | mnp-corr-3 | 0.475 ± 0.008 | 1.392 ± 0.026 | 0.597 ± 0.011 | 0.092 ± 0.002 | 100 |
+| sim-multiclass | mnp-indep-3 | 0.630 ± 0.007 | 1.807 ± 0.017 | 0.796 ± 0.009 | 0.124 ± 0.001 | 100 |
+| sim-multiclass | ordinal-4 | 1.056 ± 0.008 | 2.653 ± 0.009 | 1.316 ± 0.010 | 0.144 ± 0.002 | 100 |
+| sim-multiclass | rare-6 | 1.250 ± 0.024 | 3.384 ± 0.056 | 1.843 ± 0.030 | 0.132 ± 0.002 | 100 |
+| sim-multiclass | sparse-26 | 7.683 ± 0.025 | 20.200 ± 0.071 |  | 0.312 ± 0.002 | 100 |
 
 ### cpu
 
 | component | setting | cpu_seq | cpu_mnpi | cpu_mnp | reps |
 |---|---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 18.181 ± 0.399 | 39.787 ± 1.746 |  | 10 |
-| bench-multiclass | r_glass | 2.678 ± 0.022 | 4.920 ± 0.060 | 3.610 ± 0.030 | 10 |
-| bench-multiclass | r_iris | 1.504 ± 0.018 | 2.509 ± 0.012 | 1.581 ± 0.004 | 10 |
-| bench-multiclass | r_waveform | 7.343 ± 0.016 | 16.423 ± 0.030 | 9.077 ± 0.013 | 10 |
-| bench-multiclass | r_wine_red | 9.966 ± 0.606 | 19.837 ± 1.570 | 13.710 ± 1.054 | 10 |
-| bench-multiclass | vehicle | 4.485 ± 0.020 | 9.209 ± 0.090 | 5.538 ± 0.058 | 10 |
-| bench-multiclass-letters | c_letterrecognition | 38.938 ± 0.437 | 100.788 ± 1.042 |  | 10 |
-| sim-multiclass | mnp-corr-3 | 1.819 ± 0.007 | 8.928 ± 0.092 | 2.814 ± 0.007 | 100 |
-| sim-multiclass | mnp-indep-3 | 2.316 ± 0.004 | 11.376 ± 0.041 | 3.614 ± 0.011 | 100 |
-| sim-multiclass | ordinal-4 | 2.850 ± 0.005 | 12.515 ± 0.108 | 4.076 ± 0.007 | 100 |
-| sim-multiclass | rare-6 | 5.017 ± 0.024 | 24.625 ± 0.102 | 8.874 ± 0.073 | 100 |
-| sim-multiclass | sparse-26 | 21.933 ± 0.240 | 103.835 ± 0.647 |  | 100 |
+| bench-multiclass | r_digit_rec | 13.082 ± 0.721 | 31.041 ± 1.106 |  | 10 |
+| bench-multiclass | r_glass | 3.367 ± 0.017 | 5.616 ± 0.027 | 4.330 ± 0.012 | 10 |
+| bench-multiclass | r_iris | 0.911 ± 0.022 | 1.496 ± 0.013 | 0.962 ± 0.007 | 10 |
+| bench-multiclass | r_waveform | 6.730 ± 0.011 | 13.380 ± 0.046 | 7.885 ± 0.032 | 10 |
+| bench-multiclass | r_wine_red | 8.563 ± 0.757 | 17.286 ± 1.140 | 12.719 ± 0.825 | 10 |
+| bench-multiclass | vehicle | 3.300 ± 0.012 | 5.634 ± 0.021 | 3.822 ± 0.013 | 10 |
+| bench-multiclass-letters | c_letterrecognition | 42.355 ± 2.530 | 97.540 ± 2.717 |  | 10 |
+| sim-multiclass | mnp-corr-3 | 1.558 ± 0.026 | 4.916 ± 0.091 | 2.032 ± 0.035 | 100 |
+| sim-multiclass | mnp-indep-3 | 2.077 ± 0.024 | 6.433 ± 0.061 | 2.720 ± 0.031 | 100 |
+| sim-multiclass | ordinal-4 | 3.437 ± 0.016 | 9.312 ± 0.025 | 4.440 ± 0.028 | 100 |
+| sim-multiclass | rare-6 | 3.851 ± 0.069 | 11.856 ± 0.195 | 6.199 ± 0.101 | 100 |
+| sim-multiclass | sparse-26 | 23.986 ± 0.056 | 71.489 ± 0.249 |  | 100 |
 
 ### The same model: bartMachine and BART::mbart
 
@@ -1104,52 +1104,52 @@ The only comparison with another package here, of the same model: BART::mbart fi
 
 | component | setting | secs_seq_matched | secs_mbart | reps |
 |---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 4.947 ± 0.372 | 720.832 ± 20.973 | 2 |
-| bench-multiclass | r_glass | 1.016 ± 0.039 | 26.296 ± 0.224 | 2 |
-| bench-multiclass | r_iris | 0.563 ± 0.065 | 15.417 ± 0.073 | 2 |
-| bench-multiclass | r_waveform | 1.990 ± 0.059 | 198.531 ± 0.683 | 2 |
-| bench-multiclass | r_wine_red | 2.795 ± 0.501 | 271.055 ± 33.057 | 2 |
-| bench-multiclass | vehicle | 1.326 ± 0.032 | 118.726 ± 0.327 | 2 |
-| bench-multiclass-letters | c_letterrecognition | 10.717 ± 0.437 | 1257.510 ± 21.192 | 2 |
-| sim-multiclass | mnp-corr-3 | 0.529 ± 0.005 | 52.038 ± 0.522 | 10 |
-| sim-multiclass | mnp-indep-3 | 0.702 ± 0.014 | 65.104 ± 0.552 | 10 |
-| sim-multiclass | ordinal-4 | 0.838 ± 0.005 | 84.442 ± 0.320 | 10 |
-| sim-multiclass | rare-6 | 1.560 ± 0.025 | 114.203 ± 0.753 | 10 |
-| sim-multiclass | sparse-26 | 6.696 ± 0.268 | 529.222 ± 17.583 | 10 |
+| bench-multiclass | r_digit_rec | 3.627 ± 0.550 | 574.858 ± 44.572 | 2 |
+| bench-multiclass | r_glass | 1.210 ± 0.012 | 33.455 ± 0.334 | 2 |
+| bench-multiclass | r_iris | 0.361 ± 0.073 | 9.955 ± 0.074 | 2 |
+| bench-multiclass | r_waveform | 1.827 ± 0.056 | 195.719 ± 0.306 | 2 |
+| bench-multiclass | r_wine_red | 2.394 ± 0.641 | 253.322 ± 47.163 | 2 |
+| bench-multiclass | vehicle | 1.022 ± 0.053 | 98.021 ± 0.303 | 2 |
+| bench-multiclass-letters | c_letterrecognition | 11.848 ± 1.830 | 1429.908 ± 106.971 | 2 |
+| sim-multiclass | mnp-corr-3 | 0.463 ± 0.026 | 48.470 ± 1.608 | 10 |
+| sim-multiclass | mnp-indep-3 | 0.613 ± 0.025 | 60.800 ± 2.499 | 10 |
+| sim-multiclass | ordinal-4 | 0.982 ± 0.034 | 100.928 ± 2.446 | 10 |
+| sim-multiclass | rare-6 | 1.171 ± 0.063 | 98.861 ± 4.102 | 10 |
+| sim-multiclass | sparse-26 | 7.385 ± 0.055 | 602.050 ± 8.557 | 10 |
 
 #### cpu
 
 | component | setting | cpu_seq_matched | cpu_mbart | reps |
 |---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 17.184 ± 1.431 | 720.822 ± 20.975 | 2 |
-| bench-multiclass | r_glass | 2.484 ± 0.069 | 26.294 ± 0.224 | 2 |
-| bench-multiclass | r_iris | 1.432 ± 0.059 | 15.415 ± 0.073 | 2 |
-| bench-multiclass | r_waveform | 7.231 ± 0.069 | 198.532 ± 0.683 | 2 |
-| bench-multiclass | r_wine_red | 9.726 ± 1.780 | 271.048 ± 33.053 | 2 |
-| bench-multiclass | vehicle | 4.294 ± 0.005 | 118.723 ± 0.326 | 2 |
-| bench-multiclass-letters | c_letterrecognition | 37.200 ± 1.436 | 1257.441 ± 21.186 | 2 |
-| sim-multiclass | mnp-corr-3 | 1.702 ± 0.015 | 52.040 ± 0.523 | 10 |
-| sim-multiclass | mnp-indep-3 | 2.201 ± 0.018 | 65.111 ± 0.550 | 10 |
-| sim-multiclass | ordinal-4 | 2.696 ± 0.014 | 84.447 ± 0.319 | 10 |
-| sim-multiclass | rare-6 | 4.644 ± 0.074 | 114.207 ± 0.753 | 10 |
-| sim-multiclass | sparse-26 | 20.516 ± 0.800 | 529.193 ± 17.584 | 10 |
+| bench-multiclass | r_digit_rec | 12.639 ± 2.028 | 574.828 ± 44.562 | 2 |
+| bench-multiclass | r_glass | 3.139 ± 0.034 | 33.453 ± 0.334 | 2 |
+| bench-multiclass | r_iris | 0.888 ± 0.071 | 9.954 ± 0.074 | 2 |
+| bench-multiclass | r_waveform | 6.668 ± 0.061 | 195.736 ± 0.308 | 2 |
+| bench-multiclass | r_wine_red | 8.442 ± 2.236 | 253.322 ± 47.163 | 2 |
+| bench-multiclass | vehicle | 3.242 ± 0.042 | 98.020 ± 0.303 | 2 |
+| bench-multiclass-letters | c_letterrecognition | 41.526 ± 6.560 | 1429.760 ± 106.988 | 2 |
+| sim-multiclass | mnp-corr-3 | 1.493 ± 0.082 | 48.478 ± 1.607 | 10 |
+| sim-multiclass | mnp-indep-3 | 2.010 ± 0.077 | 60.807 ± 2.499 | 10 |
+| sim-multiclass | ordinal-4 | 3.175 ± 0.079 | 100.936 ± 2.445 | 10 |
+| sim-multiclass | rare-6 | 3.660 ± 0.198 | 98.867 ± 4.102 | 10 |
+| sim-multiclass | sparse-26 | 22.924 ± 0.152 | 602.016 ± 8.554 | 10 |
 
 #### mem
 
 | component | setting | mem_seq_matched | mem_mbart | reps |
 |---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 259.480 | 229.300 | 1 |
-| bench-multiclass | r_glass | 146.938 | 62.200 | 1 |
-| bench-multiclass | r_iris | 73.641 | 58.400 | 1 |
-| bench-multiclass | r_waveform | 88.023 | 120.300 | 1 |
-| bench-multiclass | r_wine_red | 160.535 | 135.900 | 1 |
-| bench-multiclass | vehicle | 101.637 | 87.800 | 1 |
-| bench-multiclass-letters | c_letterrecognition | 659.473 |  | 1 |
-| sim-multiclass | mnp-corr-3 | 88.770 | 113.600 | 1 |
-| sim-multiclass | mnp-indep-3 | 76.094 | 113.600 | 1 |
-| sim-multiclass | ordinal-4 | 113.070 | 129.160 | 1 |
-| sim-multiclass | rare-6 | 155.500 | 125.800 | 1 |
-| sim-multiclass | sparse-26 | 821.457 | 586.105 | 1 |
+| bench-multiclass | r_digit_rec | 248.930 | 268.900 | 1 |
+| bench-multiclass | r_glass | 159.770 | 62.000 | 1 |
+| bench-multiclass | r_iris | 73.805 | 58.100 | 1 |
+| bench-multiclass | r_waveform | 83.113 | 120.200 | 1 |
+| bench-multiclass | r_wine_red | 162.172 | 124.400 | 1 |
+| bench-multiclass | vehicle | 110.391 | 87.600 | 1 |
+| bench-multiclass-letters | c_letterrecognition | 724.332 |  | 1 |
+| sim-multiclass | mnp-corr-3 | 83.672 | 113.300 | 1 |
+| sim-multiclass | mnp-indep-3 | 85.152 | 113.300 | 1 |
+| sim-multiclass | ordinal-4 | 115.652 | 134.512 | 1 |
+| sim-multiclass | rare-6 | 172.609 | 126.000 | 1 |
+| sim-multiclass | sparse-26 | 754.422 | 544.672 | 1 |
 
 | component | setting | order_mad_seq | ref_mad_mnp | reps |
 |---|---|---|---|---|
