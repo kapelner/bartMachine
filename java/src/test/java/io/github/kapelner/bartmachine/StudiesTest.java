@@ -259,8 +259,8 @@ class StudiesTest {
                 assertArrayEquals(model.getVarCountsOverChain(CountType.TREES), loaded.getVarCountsOverChain(CountType.TREES));
             }
         }
-        try (BartModel plain = Bart.bartMachine(r.data, r.response, r.options.toBuilder().sparse(false).build(), RUN)) {
-            assertMessage("sparse", plain::splitProbabilities);
+        try (BartModel uniform = Bart.bartMachine(r.data, r.response, r.options.toBuilder().sparse(false).build(), RUN)) {
+            assertMessage("sparse", uniform::splitProbabilities);
         }
         assertEquals(Set.of(), expected.left);
     }
