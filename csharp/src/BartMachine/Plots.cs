@@ -173,7 +173,7 @@ public static unsafe class Plots
         Build(figure => Native.bart_plot_sigsq_histogram(model.Handle, confLevel, plotSigma ? 1 : 0, figure));
 
     /// <summary>The inclusion proportions of the features, with error bars over the models (R's investigate_var_importance()).</summary>
-    /// <param name="importance">The result of <see cref="Bart.InvestigateVarImportance"/>.</param>
+    /// <param name="importance">The result of <c>Bart.InvestigateVarImportance</c>.</param>
     /// <param name="numVarPlot">The most features to show, the most important ones; 0 for all.</param>
     /// <returns>The figure.</returns>
     public static Figure InvestigateVarImportance(VariableImportance importance, int numVarPlot = 0)
@@ -190,7 +190,7 @@ public static unsafe class Plots
     }
 
     /// <summary>The pairs of features that interact most, with error bars over the models (R's interaction_investigator()).</summary>
-    /// <param name="interactions">The result of <see cref="Bart.InteractionInvestigator"/>.</param>
+    /// <param name="interactions">The result of <c>Bart.InteractionInvestigator</c>.</param>
     /// <param name="numVarPlot">The most pairs to show; 0 for all.</param>
     /// <returns>The figure.</returns>
     public static Figure InteractionInvestigator(Interactions interactions, int numVarPlot = 0)
@@ -269,6 +269,19 @@ public static unsafe class Plots
             }
         }));
 
+    /// <summary>The ranked probability scores of the models of permuted data and that of the model itself (R's cov_importance_test() of an ordinal model).</summary>
+    /// <param name="test">The result of Bart.CovImportanceTest for an ordinal response.</param>
+    /// <param name="title">The title.</param>
+    /// <returns>The figure.</returns>
+    public static Figure CovImportanceTestOrdinal(PermutationTestResult test, string title = "bartMachine omnibus test for covariate importance") =>
+        WithTexts([title], text => Build(figure =>
+        {
+            fixed (double* fits = test.PermutedFits)
+            {
+                return Native.bart_plot_ordinal_permutation_test(test.Fit, fits, test.PermutedFits.Length, test.PValue, *(byte**)text, figure);
+            }
+        }));
+
     /// <summary>The error by the number of trees (R's rmse_by_num_trees()).</summary>
     /// <param name="numTrees">The numbers of trees.</param>
     /// <param name="rmses">The result of <see cref="Bart.RmseByNumTrees"/>: an element per replicate and number of trees.</param>
@@ -293,7 +306,7 @@ public static unsafe class Plots
 
     /// <summary>The fits of the models of permuted data (for the linearity test, of sign-flipped residuals) and that of the model itself (R's
     /// cov_importance_test() and linearity_test()).</summary>
-    /// <param name="test">The result of <see cref="Bart.CovImportanceTest"/> or <see cref="Bart.LinearityTest"/>.</param>
+    /// <param name="test">The result of <c>Bart.CovImportanceTest</c> or <see cref="Bart.LinearityTest"/>.</param>
     /// <param name="classification">Whether the models are for classification.</param>
     /// <param name="numRows">The number of rows of the data.</param>
     /// <param name="title">The title.</param>
@@ -310,7 +323,7 @@ public static unsafe class Plots
         }));
 
     /// <summary>The inclusion of every feature with the cutoffs of the local and the global rules, in two panels (R's var_selection_by_permute()).</summary>
-    /// <param name="selection">The result of <see cref="Bart.VarSelectionByPermute"/>.</param>
+    /// <param name="selection">The result of <c>Bart.VarSelectionByPermute</c>.</param>
     /// <param name="numVarPlot">The most features to show; 0 for all.</param>
     /// <returns>The figure.</returns>
     public static Figure VarSelectionByPermute(VariableSelection selection, int numVarPlot = 0)

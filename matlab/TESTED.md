@@ -1,6 +1,19 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-23.
+Nothing here is called tested that was not run. Last run: 2026-12-24.
+
+## Many ordinal models, 2026-12-24
+
+`scripts/dev/run test-lang matlab` (a copy of the tree of branch `integration-230`, Octave 11.1.0; not MATLAB): **ok**, 142 tests, 0 failed, and the program of `skills/bartmachine/references/recipes_matlab.md` ran to its end. `matlab/tests/testOrdinal.m` compares cross-validation, the grid and the
+three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
+additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==`. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
+models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
+
+## The trees drawn to files, 2026-12-23
+
+**The trees drawn to files** (`'PrintTreeIllustrations'`, 2026-12-23), `scripts/dev/run test-lang matlab` (Octave; all tests passed): `testPlots.m` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
+on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages. MATLAB itself was not run for it.
 
 ## R's names (2026-12-23)
 

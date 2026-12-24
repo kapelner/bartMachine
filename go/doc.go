@@ -43,6 +43,9 @@
 //   - Bayesian causal forests: [BartMachineBcf].
 //   - Three or more classes: [BartMachineMulticlass]; what the features do: [MulticlassModel.PdPlot], [MulticlassModel.InvestigateVarImportance],
 //     [CovImportanceTestMulticlass].
+//   - Tuning, tests, importance and selection for ordinal responses: [KFoldCvOrdinal], [BartMachineOrdinalCV], [CovImportanceTestOrdinal],
+//     [InvestigateVarImportanceOrdinal], [InteractionInvestigatorOrdinal], [VarSelectionByPermuteOrdinal], [VarSelectionByPermuteCvOrdinal],
+//     [ExtendedModel.PdPlot].
 //
 // # The vignette
 //

@@ -121,6 +121,8 @@ Figure multiclass_partial_dependence(const std::vector<double>& values, const st
 Figure multiclass_var_importance(const std::vector<std::string>& features, const std::vector<double>& mean, int num_plot);
 // cov_importance_test() of a multiclass model: the result of multiclass_permutation_test; title as for permutation_test
 Figure multiclass_permutation_test(const PermutationTest& test, const std::string& title);
+// and of an ordinal model: of ordinal_permutation_test
+Figure ordinal_permutation_test(const PermutationTest& test, const std::string& title);
 
 // rmse_by_num_trees(): rmses, num_replicates x tree_counts.size()
 Figure rmse_by_num_trees(const std::vector<int>& tree_counts, const std::vector<double>& rmses, int num_replicates, bool in_sample);
@@ -130,6 +132,32 @@ Figure permutation_test(const PermutationTest& test, bool classification, int nu
 
 // var_selection_by_permute(): the local and the global procedures, of the num_plot features of largest inclusion that are above 0
 Figure variable_selection(const SelectedVariables& selection, int num_plot);
+
+// ---- bartMachine(print_tree_illustrations = TRUE): the trees of a posterior sample, side by side ------------------------------------------
+// Not a Figure: boxes, lines and labels at places that follow from the trees, in a picture whose size does too.
+
+// Where R draws the nodes, and what it writes at them: a row per node, in the order of BartModel::node_table()
+struct TreeLayout {
+  std::vector<int> tree, node;     // 0, ..., num_trees - 1, and the position in the tree (0: the root)
+  std::vector<double> x;           // the leaves of a tree are at 1, 2, ... from left to right, a split node midway between its daughters
+  std::vector<int> depth;          // 0 for the root
+  std::vector<int> left;           // the position of the left daughter (the right one is the next); -1 for a leaf
+  std::vector<std::string> label;  // the rule "<feature> <= <value>", which sends a row to the left; of a leaf its value, on the scale of the response
+                                   // (probit for classification); numbers to 3 significant digits
+  int num_trees = 0, deepest = 0;
+  int width = 0, height = 0;  // of the picture in pixels, R's: 90 per leaf and one more per tree, at most 30000; 90 per level and two more
+
+  std::string to_json() const;  // bart_tree_layout_json() of bart.h
+};
+TreeLayout tree_layout(const BartModel& model, int sample);
+// The picture as a PNG file (compressed: a file per posterior sample adds up), sample from 0
+std::vector<std::uint8_t> tree_illustration(const BartModel& model, int sample);
+// R's file name of it: BART_sample_00001.png for sample 0
+std::string tree_illustration_name(int sample);
+// Writes the pictures of all kept samples into the directory (which exists; files of these names are overwritten). progress gets the share of them done.
+void print_tree_illustrations(const BartModel& model, const std::string& directory, const ShareDone& progress = nullptr);
+// The line that R prints before, with verbose = TRUE
+std::string tree_illustrations_message(const BartModel& model);
 
 }  // namespace plot
 }  // namespace bart

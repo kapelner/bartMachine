@@ -61,6 +61,11 @@ whose draws are reweighted, as in R; {help bartmachine_vignette} reproduces R's 
 Choose the model by fitting {helpb bart_machine} again with {cmd:r(best_options)}; {helpb bart_machine_cv} (R's {cmd:bartMachineCV()}) does both.
 
 
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the grid can have {opt k()}, {opt alpha()} and {opt num_trees()}, the default loss is {cmd:rps}, the ranked probability score (the sum over the cutpoints of the Brier
+scores of P(y <= level)), {cmd:r(errors)} and {cmd:r(confusion)} are of all categories, and {opt generate(stub)} makes a variable per category and point, with its out-of-fold
+probability: those of point 1 from the lowest category to the highest, then those of point 2, and so on.
+
 {title:Examples}
 
 {pstd}

@@ -31,6 +31,23 @@ The R package draws its plots with ggplot2. The other languages draw the same fi
 The convergence plots need the record of the sampler, which a model has only in the program that built it (`bart_num_iterations()` is 0 after
 `bart_load()`), as an imported model in R has none.
 
+## The trees drawn to files
+
+R's `bartMachine(print_tree_illustrations = TRUE)` draws the trees of every posterior sample side by side, a PNG file per sample. The other languages do it with
+`bart_print_tree_illustrations()` (all files, into a directory), or `bart_tree_illustration()` (the PNG file of one sample as bytes: JavaScript and MATLAB write the files
+themselves); `bart::plot::tree_layout()` is where everything stands and what is written there, `bart_tree_layout_json()` the same as JSON. This is not a figure as above: its
+size follows from the trees, as R's (90 pixels per leaf and one more per tree, at most 30000 wide; 90 per level and two more).
+
+- The names are R's, `BART_sample_00001.png`, ..., in the working directory; files of these names are replaced.
+- Every node stands where R puts it and has R's label: at a split the rule `<feature> <= <value>`, whose records go to the left; at a leaf its value, on the scale of the response
+  (for a regression a part of the sum of the trees, up to the shift that each tree has) or of the probit; numbers with `signif(x, 3)`. The pixels are not R's: the font is the
+  renderer's. Which way a missing value goes is not drawn, here or in R (`extract_raw_node_data()` has it). Letters outside ASCII are drawn as `?`.
+- There are as many files as posterior samples, so these PNG files are compressed (deflate with fixed codes, a palette) and drawn level by level: the
+  widest picture, 30000 pixels, would otherwise take 100 megabytes and more.
+- Off by default everywhere. Multiclass models and those built on the fits refuse it, as in R; JavaScript in a browser has no files and refuses it too.
+
+`cpp_tests/test_illustrations.py` compares the places, labels and sizes with R's (`bindings/reference/illustrations/`).
+
 ## The description
 
 ```json
@@ -77,7 +94,7 @@ gallery's JSON files once, so that a change of the description is noticed.
 
 The pixels come from a small rasterizer in `bart_plot.cpp` with anti-aliased lines, marks and bars, and text in DejaVu Sans
 (`bindings/cpp/bart_font.h`, made by `make_font.py`; its license is in that file). `scale` (2 for screens of high density) enlarges text, marks and
-lines. PNG files are written with stored, uncompressed deflate blocks, which every reader reads; a language that has a PNG encoder may compress the
+lines. The PNG files of figures are written with stored, uncompressed deflate blocks, which every reader reads; a language that has a PNG encoder may compress the
 pixels itself.
 
 The Shapiro-Wilk p-value in the QQ plot is that of R's `shapiro.test()` (Royston's algorithm, `bart_shapiro_wilk()`), the same to all printed digits

@@ -28,7 +28,7 @@
 %   bartmachine.bartMachineExtended          - a linear part, random intercepts, censored responses, heteroskedastic noise
 %   bartmachine.bartMachineOrdinal           - an ordinal response
 %   bartmachine.ExtendedModel                - their class: predict, predictClass, bartMachineGetSdPosterior, getLinearPart, getCutpoints, bartMachineAftSurvival,
-%                                              treeModel, summary, summaryValues, fitResults
+%                                              bartMachineConvergenceDiagnostics, treeModel, summary, summaryValues, fitResults
 %   bartmachine.bartMachineBcf               - a Bayesian causal forest (R's bart_machine_bcf)
 %   bartmachine.BcfModel                     - its class: bcfEffects, estimates, tidy, augment, summary, summaryValues, fitResults
 %

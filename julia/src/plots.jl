@@ -326,7 +326,7 @@ end
     plot_cov_importance_test(test; num_rows, classification = false, title = "bartMachine omnibus test for covariate importance")
 
 The fits of the permuted models and that of the model itself: `test` is what [`cov_importance_test`](@ref) returned for data with `num_rows` rows. As
-the plot of R's `cov_importance_test()`. The result for three or more classes needs no `num_rows`, and its title names the columns by default.
+the plot of R's `cov_importance_test()`. The results for three or more classes and for an ordinal response need no `num_rows`, and their title names the columns by default.
 """
 function plot_cov_importance_test(test; num_rows::Union{Integer, Nothing} = nothing, classification::Bool = false, title = nothing)
     fits = doubles(test.permuted_fits)
@@ -337,6 +337,14 @@ function plot_cov_importance_test(test; num_rows::Union{Integer, Nothing} = noth
         return Figure() do out
             ccall(sym(:bart_plot_multiclass_permutation_test), Int32, (Float64, Ptr{Float64}, Int32, Float64, Cstring, Ref{Ptr{Cvoid}}),
                 test.fit, fits, length(fits), test.p_value, of_classes, out)
+        end
+    end
+    if haskey(test, :ordinal)
+        of_levels = String(something(title, isempty(test.columns) ? "bartMachine omnibus test for covariate importance" :
+            "bartMachine test for importance of covariate(s): " * join(test.columns, ", ")))
+        return Figure() do out
+            ccall(sym(:bart_plot_ordinal_permutation_test), Int32, (Float64, Ptr{Float64}, Int32, Float64, Cstring, Ref{Ptr{Cvoid}}),
+                test.fit, fits, length(fits), test.p_value, of_levels, out)
         end
     end
     num_rows === nothing && throw(ArgumentError("num_rows, the number of rows of the data, is needed"))
@@ -364,3 +372,13 @@ function plot_var_selection_by_permute(selected; num_var_plot::Integer = length(
             features, length(features), inclusion, chosen, local_cutoffs, selected.global_max_cutoff, global_se_cutoffs, num_var_plot, out)
     end
 end
+
+# print_tree_illustrations = true: the trees of a model that was just built, to files in the working directory
+function illustrate(model::BartModel, stop, verbose::Bool)
+    GC.@preserve model begin
+        verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_tree_illustrations_message), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}),
+            handle(model), buffer, size)))
+        engine((_, _) -> ccall(sym(:bart_print_tree_illustrations), Int32, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}, Ptr{Cvoid}), handle(model), ".", C_NULL, C_NULL); stop)
+    end
+end
+no_illustrations() = throw(ArgumentError("print_tree_illustrations is not available for models of more than two classes"))

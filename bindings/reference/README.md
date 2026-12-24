@@ -117,6 +117,22 @@ and loaded (with 2 threads; the build time masked). `censored_response.txt` hold
 `log()` differs in the last bit between platforms and languages, and the model with it. A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
 `cpp_tests/test_extended.py` does it through the C interface and shows the arguments of every model.
 
+`extended/convergence.txt` and `extended/convergence_messages.txt`, written by `make_convergence_reference.R`, hold R's `bart_machine_convergence_diagnostics()` of these models and its
+`print()`, for `bart_extended_convergence_diagnostics()`: f(x) is that of the whole model, with the linear part and the random intercepts. The header of the script lists the cases.
+
+## The trees drawn to files (`illustrations/`)
+
+`layouts.txt`, written by `make_illustrations_reference.R` (its header has the format and the models): what R's `bartMachine(print_tree_illustrations = TRUE)` draws, a line
+per node with its place and its label, and the size of every PNG file that R writes. `cpp_tests/test_illustrations.py` compares all of it with `==`; the tests of the packages
+fit the model `small` and compare the names and sizes of their files.
+
+## What is done with many ordinal models (`ordinal/`)
+
+Written by `make_ordinal_reference.R`, whose header lists every result, in the format of `nodes/`: `k_fold_cv()`, `bartMachineCV()` with its searches, `cov_importance_test()`, `pd_plot()`,
+`investigate_var_importance()`, `interaction_investigator()`, `var_selection_by_permute()` and `var_selection_by_permute_cv()` of three models of the data of `wrappers/data.csv`: `plain.txt`,
+`mixed.txt` (a linear covariate and random intercepts) and `cloglog.txt` (the other link); `messages.txt` what R prints of the settings tried. Every number is compared with `==`.
+`cpp_tests/test_ordinal.py` does it through the C interface.
+
 ## The assumptions about the noise, the list of `summary()`, `tidy()` and `glance()` (`checks/`)
 
 Written by `make_checks_reference.R`, whose header lists every result, in the format of `nodes/`: `regression.txt` (`check_assumption_homoskedasticity()` with residuals in

@@ -8,7 +8,17 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 | PHP | 8.5.4 (cli, NTS), with ext-ffi and OPcache; `ffi.enable=preload`, PHP's default |
 | Tests | PHPUnit 12.5.50, installed by Composer 2.9.5 |
 
+## Many ordinal models, 2026-12-23
+
+`scripts/dev/run test-lang php` (a copy of the tree of branch `ordinal-parity`, PHP 8.5.4, g++ 15 with OpenMP): **ok**, 120 tests with 8127 assertions, and the program of
+`skills/bartmachine/references/recipes_php.md` ran to its end. New: `tests/OrdinalTest.php` compares cross-validation, the grid and the three searches, the covariate test,
+partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without additions, with a linear covariate
+and random intercepts, and with the cloglog link; every number with `==`. Also refusals.
+
 ## Run, and passed
+
+**The trees drawn to files (2026-12-23).** `printTreeIllustrations`, `scripts/dev/run test-lang php` (all tests passed): `PlotsTest` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
+the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
 
 **R's names (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
 (branch `lang-parity` at 34c6529 with uncommitted changes), `scripts/dev/run test-lang php`: `vendor/bin/phpunit` with PHP 8.5.4: **116 tests, 7662 assertions**.
@@ -155,6 +165,11 @@ engine built from the working tree at 02:16 that day, on one thread (the shared 
 - `--check` ran everything again with that engine (old defaults) after the last change of code: the outputs are what the code prints, and the 33 blocks equal R's.
 - **Added for the vignette:** a list of grids in `Bart::crossValidate` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `phpunit --filter 'testListOfGrids|testCrossValidation'`: 2 tests, 19 assertions, OK. The whole test suite ran again later (above).
 
+
+## Convergence diagnostics of the extended models (2026-12-23)
+
+On Linux x86-64 (WSL2), by `scripts/dev/run test-lang php`: 129 tests passed, and the recipes. New: the diagnostics of the nine models of `bindings/reference/extended`,
+of five given rows with other thresholds and of three loaded files, every number equal to R's (`convergence.txt`) and the text byte for byte (`convergence_messages.txt`).
 
 ## Not run
 

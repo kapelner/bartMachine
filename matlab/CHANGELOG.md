@@ -5,6 +5,13 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `'PrintTreeIllustrations', true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the option `'Levels'` (or an ordinal categorical) of
+  `kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and `varSelectionByPermuteCv`, with
+  `'OrdinalLink'`, `'LinearCovariates'` and `'RandomIntercepts'`; `pdPlot` of an `ExtendedModel`. The loss is
+  the ranked probability score, `'LossFunction', 'rps'`, unless another is given.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', ..., 'Groups', ..., 'Coordinates', ...)` and
   `checkAssumptionErrorNormality(model)` of a fitted regression (R's `check_assumption_*()`). The checks of the variance and of normality
   draw R's plots of the residuals (`'Plot', false`: they do not).
@@ -36,6 +43,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   training data did not have (every method that predicts at new data) and too few permutations (`varSelectionByPermute`, `varSelectionByPermuteCv`).
 - `getVarCountsOverChain` and `getVarPropsOverChain` have `'Type'`, `'splits'` or `'trees'`; `splitProbabilities` and `splitConcentrations` of the sparse prior; `getProjectionWeights` has
   `'RegressionKludge'`. `bartMachineConvergenceDiagnostics` also of a `MulticlassModel`, with the class of every quantity and R's text.
+- `bartMachineConvergenceDiagnostics` also of an `ExtendedModel`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `treeModel` alone.
 - Fixed: the summary of a classification of a categorical response names its classes and not their numbers.
 - `bartmachine.linearityTest`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the
   test keeps its level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `olsResiduals` is unchanged.

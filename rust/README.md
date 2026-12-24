@@ -39,6 +39,8 @@ let cv = options.k_fold_cv(&table, &price, &Grid::new().k([2.0, 3.0, 5.0]), &Fol
 println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() of every point: predictions, errors, the best
 ```
 
+`Options::print_tree_illustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
+
 ## Causal effects, survival, competing risks, recurrent events, hurdles
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
@@ -66,21 +68,30 @@ default, the correlated probit, or sequential models). What the features do in i
 R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
 
 ```rust
-use bartmachine::{BcfOptions, ExtendedOptions, Options};
+use bartmachine::{BcfOptions, ConvergenceOptions, CvOptions, ExtendedOptions, Options};
 
 let options = Options::new().num_chains(4).seed(1);
 let mixed = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
 let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 let slopes = &mixed.get_linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
+println!("{}", mixed.bart_machine_convergence_diagnostics(Some(&table), &ConvergenceOptions::new())?);    // R's text; f(x) has the linear part and the intercepts
 let aft = options.bart_machine_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
 let curves = aft.bart_machine_aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
 let ordinal = options.bart_machine_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;
 let grades = ordinal.predict_class(&new_rows, 0.5)?;
+let shown = ordinal.pd_plot(&table, "dose", &[0.0, 1.0, 2.0], 0.95, true)?;    // the partial dependence of every level's probability, and its figure
+let (levels, none) = (["low", "middle", "high"], ExtendedOptions::new());
+let tuned = options.bart_machine_ordinal_cv(&table, &grade, &levels, &none, &CvOptions::new())?;    // tuned.model
+let test = options.cov_importance_test_ordinal(&table, &grade, &levels, &none, &["dose"], 100, None)?;
 
 let forest = Options::for_bcf().seed(1).bart_machine_bcf(&covariates, &treatment, &y, &BcfOptions::new())?;    // propensity scores estimated by default
 let averages = &forest.summary_values()?["estimates"];       // ATE, ATT, ATC by mean, sd, lower, upper
 let effects = &forest.bcf_effects(&new_rows, None, 0.95)?["cate_mean"];
 ```
+
+What R does with many ordinal models has functions with `_ordinal` in their names, which take the labels, the levels and the additions as `bart_machine_ordinal` does:
+`k_fold_cv_ordinal`, `bart_machine_ordinal_cv`, `cov_importance_test_ordinal`, `investigate_var_importance_ordinal`, `interaction_investigator_ordinal`,
+`var_selection_by_permute_ordinal` and `var_selection_by_permute_cv_ordinal`. They compare models by the ranked probability score, which is aware of the order of the levels.
 
 The [guide](https://docs.rs/bartmachine/latest/bartmachine/guide/index.html) goes through the rest; every example in it is a test. The
 [vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is a test too.

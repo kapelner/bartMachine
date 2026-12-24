@@ -7,7 +7,7 @@ use crate::multiclass::RawMulticlass;
 use crate::options::RawOptions;
 use crate::run::{checked, names_of_features};
 use crate::wrappers::{results, RawResults};
-use crate::{Matrix, Model, MulticlassModel, Options, PermutationTest, Response, Results, Run, Table};
+use crate::{ExtendedModel, Matrix, Model, MulticlassModel, Options, PermutationTest, Response, Results, Run, Table};
 use bartmachine_sys as ffi;
 use std::sync::Arc;
 
@@ -55,7 +55,8 @@ impl ConvergenceOptions {
     }
 }
 
-/// What [`Model::bart_machine_convergence_diagnostics`] and [`MulticlassModel::bart_machine_convergence_diagnostics`] give: R's `bart_machine_convergence_diagnostics()`, whose numbers are in
+/// What [`Model::bart_machine_convergence_diagnostics`], [`MulticlassModel::bart_machine_convergence_diagnostics`] and
+/// [`ExtendedModel::bart_machine_convergence_diagnostics`] give: R's `bart_machine_convergence_diagnostics()`, whose numbers are in
 /// [`results`](ConvergenceDiagnostics::results) and whose `print()` is [`text`](ConvergenceDiagnostics::text) (and `Display`).
 pub struct ConvergenceDiagnostics {
     raw: RawResults,
@@ -78,6 +79,8 @@ impl ConvergenceDiagnostics {
     /// Of a multiclass model the quantities are the number of leaves of every forest (2) and the probability of every class at the rows (4, all rows of
     /// the first class first), and `class` is the class of each: its number in [`MulticlassModel::class_labels`], from 0 (for the leaves, that of
     /// the forest).
+    ///
+    /// Of an extended model also `log_response`: 1 where f(x) is on the scale of log(y).
     pub fn results(&self) -> &Results {
         &self.results
     }
@@ -158,6 +161,30 @@ impl MulticlassModel {
         let o = options;
         diagnose(o, self.num_threads(), Some(self.shared()), |num_rows, rows, threads, out| unsafe {
             ffi::bart_multiclass_convergence_diagnostics(
+                self.raw(),
+                pointer_of(&table),
+                num_rows,
+                rows,
+                o.rhat_threshold,
+                o.geweke_frac1,
+                o.geweke_frac2,
+                o.geweke_z_threshold,
+                threads,
+                out,
+            )
+        })
+    }
+}
+
+impl ExtendedModel {
+    /// [`Model::bart_machine_convergence_diagnostics`] of the whole model: its f(x) has the linear part and the random intercepts, unlike that of the
+    /// [`trees`](ExtendedModel::trees), so `training` needs their columns too. It is the latent mean of an ordinal model, and on the scale of log(y) for a
+    /// model of log(y).
+    pub fn bart_machine_convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
+        let table = optional_table(training)?;
+        let o = options;
+        diagnose(o, self.num_threads(), None, |num_rows, rows, threads, out| unsafe {
+            ffi::bart_extended_convergence_diagnostics(
                 self.raw(),
                 pointer_of(&table),
                 num_rows,
@@ -297,7 +324,7 @@ pub fn permutation_stop_after(stop_alpha: f64, num_permutations: usize) -> Resul
 }
 
 /// 0, never to stop, for `None`
-fn stop_after_of(stop_alpha: Option<f64>, num_permutations: usize) -> Result<usize> {
+pub(crate) fn stop_after_of(stop_alpha: Option<f64>, num_permutations: usize) -> Result<usize> {
     stop_alpha.map_or(Ok(0), |alpha| permutation_stop_after(alpha, num_permutations))
 }
 

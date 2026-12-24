@@ -964,9 +964,7 @@ class Session:
             raise ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence")
         if f.settings["num_chains"] == 1:
             raise ToolError("this model has one chain: refit with num_chains = 4 to check convergence")
-        if f.extended and (f.model.linear_covariates or f.model.random_intercepts):  # the trees are not all of f(x)
-            raise ToolError("convergence_diagnostics does not take models with linear_covariates or random_intercepts")
-        r = f.trees.bart_machine_convergence_diagnostics(f.X, **self.threads).results
+        r = f.model.bart_machine_convergence_diagnostics(f.X, **self.threads).results
         one = {name: float(np.ravel(r[name])[0]) for name in ("converged", "max_rhat", "rhat_threshold", "num_chains", "draws_per_chain")}
         table = table_rows(
             quantity=[f"f(x_{int(row) + 1})" if code == 3 else QUANTITIES[int(code)] for code, row in zip(r["quantity"], r["row"])],

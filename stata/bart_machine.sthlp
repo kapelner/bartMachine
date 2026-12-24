@@ -92,6 +92,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
 {synopt:{opt nolog}}do not show the progress of the sampler{p_end}
 {synopt:{opt verbose}}show what R's {cmd:bartMachine(verbose = TRUE)} prints before the sampler starts: the settings, and warnings about the data; also an option of {cmd:predict} and of the commands that select variables{p_end}
+{synopt:{opt print_tree_illustrations}}also draw the trees (of a model with more than trees: those of f(x)) to PNG files in the working directory, a file per posterior draw with its trees side by side: BART_sample_00001.png, BART_sample_00002.png, ... (files of these names are replaced); at a split is its rule, which sends an observation to the left, at a leaf its value; this is slow, and there are as many files as draws: use it with few trees and draws; not for three or more classes, as in R{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase: they are read by the package's plugin and cannot be abbreviated.

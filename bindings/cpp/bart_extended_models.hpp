@@ -67,10 +67,18 @@ class ExtendedModel {
   //   ordinal: class_probs (n x K), and class (n), the most probable level from 0 (the first of ties)
   // and with keep_draws: draws (n x num_samples), sd_draws (regression, the same shape), class_draws (ordinal, n x (num_samples K), level after level)
   Results predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const;
+  // R's bart_machine_convergence_diagnostics() of the model: BartModel::convergence_diagnostics() with f(x) of the whole model, the linear part and the
+  // random intercepts included (training needs their columns too): the latent mean of an ordinal model, on the logarithmic scale for a model of log(y), on
+  // the probit scale for classification. One more result: log_response (1 or 0). BartModel::convergence_text() prints it
+  Results convergence_diagnostics(const Table* training, const ConvergenceOptions& options, int num_threads) const;
   // R's get_linear_part(): beta (num_samples x linear covariates; per unit), random_intercepts (num_samples x groups), tau_sq (num_samples), those it has
   Results linear_part() const;
   // R's get_cutpoints(): num_samples x (K - 1)
   Results cutpoints() const;
+  // R's pd_plot() of an ordinal model: averages (values x (num_samples K), level after level), the class probabilities averaged over the rows of data when a
+  // feature has each of the values, and latent (values x num_samples), the same of the latent mean. feature: one of trees(), or their number + j for linear
+  // covariate j. As in R, the indicator of the feature's missing values is 0.
+  Results partial_dependence(const Table& data, int feature, const std::vector<double>& values, int num_threads) const;
   // R's bart_machine_aft_survival() of a censored model of the time, or with log_scale of its logarithm: at increasing times (T of them), with the names of
   // WrapperModel::event_curves(): survival_mean, _lower, _upper (T x n); median_estimate, _lower, _upper; rmst_mean, _sd, _lower, _upper (n); average_rmst_...;
   // rmst_horizon; average_survival_mean, _lower, _upper (T); and with keep_draws median and rmst (n x num_samples). horizon: NaN for the last time.
@@ -105,6 +113,44 @@ struct ExtendedCvModel {
 };
 ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,
                                 const ShareDone& progress = nullptr);
+
+// ---- What R's functions do with many ordinal models of the same data. data, level, options: as for ExtendedModel::fit_ordinal() (options may have a linear part and
+// random intercepts). The loss is the ranked probability score unless said otherwise: the sum over the cutpoints of the Brier scores of P(y <= level k).
+
+// R's k_fold_cv() at every point of a grid (P in all; nu and q must be empty). The results: folds (n; from 1), phat (n x (K P)), the out-of-fold class
+// probabilities, point after point, y_hat (n x P), the most probable level from 0, the hyperparameters k, alpha, num_trees (P each), and by point
+// confusion_matrix ((K + 1) x ((K + 1) P), as the levels are ordered, the shares of errors in the margins) and misclassification_error (both rounded to 3 decimals
+// as in R), ranked_probability_score, brier_score and log_loss (the multiclass ones), oos_error, the error that loss names, and best, as bart::k_fold_cv()
+Results ordinal_k_fold_cv(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold,
+                          int num_folds, CvLoss loss, int num_threads, const ShareDone& progress = nullptr);
+// R's bartMachineCV(): stats as those of fit_cv(). cv: its loss is the one minimized (set it: the default of CvOptions is not R's for ordinal models); k is
+// 0.5, 1, 2 by default, but one value with the cloglog link, whose prior has none; prob_rule and share_models have no effect
+struct OrdinalCvModel {
+  ExtendedModel model;
+  ExtendedFitOptions options;
+  Results stats;
+};
+OrdinalCvModel fit_ordinal_cv(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads,
+                              const ShareDone& progress = nullptr);
+// What R prints of it: before the settings are tried (stats null), and of the chosen one
+std::string ordinal_cv_message(const ExtendedFitOptions& options, const CvOptions& cv, const Results* stats);
+// R's cov_importance_test(): as permutation_test(), but the fits are in-sample ranked probability scores (small is good). columns: of data, also linear covariates
+// and that of the random intercepts
+PermutationTest ordinal_permutation_test(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const std::vector<int>& columns,
+                                         int num_permutations, int num_threads, const ShareDone& progress = nullptr, int stop_after = 0);
+// The names of the features of the next functions, those of the trees: linear covariates and the random intercepts are none
+std::vector<std::string> ordinal_features_of(const Table& data, const ExtendedFitOptions& options);
+// R's investigate_var_importance() and interaction_investigator(): as replicate_inclusion() and replicate_interactions()
+std::vector<double> ordinal_replicate_inclusion(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_replicates,
+                                                bool count_trees, int num_threads, const ShareDone& progress = nullptr);
+Interactions ordinal_replicate_interactions(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_replicates, int num_threads,
+                                            const ShareDone& progress = nullptr);
+// R's var_selection_by_permute(), with the settings of its models (a chain per thread, at most 250 iterations of burn-in, at least 100 samples, no sparse prior),
+// and var_selection_by_permute_cv(), whose error_by_method holds sums of ranked probability scores over the held-out rows
+SelectedVariables ordinal_select_variables(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_replicates,
+                                           int num_permutations, int num_trees, double alpha, int num_threads, const ShareDone& progress = nullptr);
+Results ordinal_select_variables_cv(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const SelectionCvOptions& selection,
+                                    int num_threads, const ShareDone& progress = nullptr);
 
 // Bayesian causal forests: y = mu(x, propensity) + b(x) treatment + noise. The defaults of FitOptions (of mu) are R's of bart_machine_bcf().
 struct BcfFitOptions : FitOptions {

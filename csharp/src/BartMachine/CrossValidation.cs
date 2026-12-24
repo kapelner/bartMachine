@@ -11,6 +11,9 @@ public enum CvLoss
 
     /// <summary>The share of rows whose class is predicted wrongly.</summary>
     Misclassification = 2,
+
+    /// <summary>Of ordinal responses only, whose default it is: the ranked probability score, the sum over the cutpoints of the Brier scores of P(y &lt;= level).</summary>
+    Rps = 3,
 }
 
 /// <summary>How <see cref="Bart.BartMachineClassesCV"/> finds the settings.</summary>
@@ -103,6 +106,58 @@ public sealed record CrossValidation
     public int Best { get; }
 }
 
+/// <summary>The result of <see cref="Bart.KFoldCv(BartData, IReadOnlyList{string}, IReadOnlyList{string}, BartOptions, ExtendedOptions?, Grid, int, int, IProgress{double}?,
+/// CancellationToken, CvLoss)"/>: the out-of-fold probabilities of the levels of an ordinal response and R's errors at every point of the grid.</summary>
+public sealed record OrdinalCrossValidation
+{
+    internal OrdinalCrossValidation(NamedArrays r, IReadOnlyList<string> labels)
+    {
+        double[] phat = r.Vector("phat");
+        OosError = r.Vector("oos_error");
+        int k = labels.Count, points = OosError.Length, rows = phat.Length / k / points;
+        Probabilities = phat.Chunk(rows * k).Select(m => Bart.Matrix(rows, k, m)).ToArray();
+        Predicted = r.Matrix("y_hat");
+        Folds = r.Shifted(-1, "folds").Integers("folds");
+        ConfusionMatrix = r.Vector("confusion_matrix").Chunk((k + 1) * (k + 1)).Select(m => new ConfusionMatrix(labels, Bart.Matrix(k + 1, k + 1, m))).ToArray();
+        MisclassificationError = r.Vector("misclassification_error");
+        RankedProbabilityScore = r.Vector("ranked_probability_score");
+        BrierScore = r.Vector("brier_score");
+        LogLoss = r.Vector("log_loss");
+        double best = r.Scalar("best");
+        Best = double.IsNaN(best) ? -1 : (int)best;
+    }
+
+    /// <summary>By point, the out-of-fold probability of every level (columns, from the lowest) for every row (R's phat).</summary>
+    public IReadOnlyList<double[,]> Probabilities { get; }
+
+    /// <summary>The most probable level, from 0, for every row (rows) at every point (columns).</summary>
+    public double[,] Predicted { get; }
+
+    /// <summary>The fold of every row, from 0.</summary>
+    public int[] Folds { get; }
+
+    /// <summary>A confusion matrix per point, with the shares of errors in its last row and column.</summary>
+    public IReadOnlyList<ConfusionMatrix> ConfusionMatrix { get; }
+
+    /// <summary>The shares of rows whose level is predicted wrongly, rounded to 3 decimals as in R.</summary>
+    public double[] MisclassificationError { get; }
+
+    /// <summary>The ranked probability scores.</summary>
+    public double[] RankedProbabilityScore { get; }
+
+    /// <summary>The multiclass Brier scores.</summary>
+    public double[] BrierScore { get; }
+
+    /// <summary>The mean negative log likelihoods.</summary>
+    public double[] LogLoss { get; }
+
+    /// <summary>The error that decides at every point, which the <see cref="CvLoss"/> names.</summary>
+    public double[] OosError { get; }
+
+    /// <summary>The point with the smallest <see cref="OosError"/>, from 0; -1 if none is defined.</summary>
+    public int Best { get; }
+}
+
 /// <summary>
 /// The settings of <see cref="Bart.BartMachineClassesCV"/>, R's arguments of bartMachineCV() besides those of the model. What is not given has the engine's default, which is
 /// R's. The engine checks them.
@@ -110,6 +165,7 @@ public sealed record CrossValidation
 public sealed unsafe record CvOptions
 {
     private Native.CvOptions o;
+    private readonly bool lossGiven;
 
     /// <summary>The engine's defaults.</summary>
     public CvOptions()
@@ -142,7 +198,7 @@ public sealed unsafe record CvOptions
     public IReadOnlyList<int>? FoldsVec { get; init; }
 
     /// <summary>The error to minimize, for classification.</summary>
-    public CvLoss LossFunction { get => (CvLoss)o.Loss; init => o.Loss = (int)value; }
+    public CvLoss LossFunction { get => (CvLoss)o.Loss; init => (o.Loss, lossGiven) = ((int)value, true); }
 
     /// <summary>The probability above which the positive class is predicted, for the misclassification error.</summary>
     public double ProbRuleClass { get => o.ProbRule; init => o.ProbRule = value; }
@@ -162,13 +218,18 @@ public sealed unsafe record CvOptions
     internal delegate void Use(Native.CvOptions* options);
 
     /// <summary>Makes the struct for a call with data of this many rows.</summary>
-    internal void ForCall(int rows, Use use)
+    // defaultLoss: of a kind of response with another default than the Brier score
+    internal void ForCall(int rows, Use use, CvLoss? defaultLoss = null)
     {
         // one more element, so that an empty list has an address too and the engine says that it has no values
         static T[]? With<T>(IEnumerable<T>? values) where T : struct => values?.Append(default).ToArray();
         int[]? numTrees = With(NumTreesCvs), numCuts = With(NumCutsCvs), folds = FoldsVec == null ? null : Bart.FoldsFromOne(FoldsVec, rows);
         double[]? k = With(KCvs), nu = With(NuQCvs?.Select(p => p.Nu)), q = With(NuQCvs?.Select(p => p.Q)), alpha = With(AlphaCvs);
         Native.CvOptions options = o;
+        if (!lossGiven && defaultLoss != null)
+        {
+            options.Loss = (int)defaultLoss;
+        }
         fixed (int* trees = numTrees, cuts = numCuts, fold = folds)
         fixed (double* ks = k, nus = nu, qs = q, alphas = alpha)
         {
@@ -212,7 +273,7 @@ public sealed record CvFit<TModel>(TModel Model, NamedArrays CvStats, int[] Fold
     public void Dispose() => Model.Dispose();
 }
 
-/// <summary>The rules of <see cref="Bart.VarSelectionByPermute"/> (Bleich et al. 2014).</summary>
+/// <summary>The rules of <c>Bart.VarSelectionByPermute</c> (Bleich et al. 2014).</summary>
 public enum SelectionRule
 {
     /// <summary>The local rule: a cutoff per feature.</summary>
@@ -225,7 +286,7 @@ public enum SelectionRule
     GlobalSe = 2,
 }
 
-/// <summary>The result of <see cref="Bart.VarSelectionByPermuteCv"/>, R's var_selection_by_permute_cv().</summary>
+/// <summary>The result of <c>Bart.VarSelectionByPermuteCv</c>, R's var_selection_by_permute_cv().</summary>
 /// <param name="BestMethod">The rule whose features predict best out of fold.</param>
 /// <param name="ImportantVars">The features that this rule selects from all rows, in the order of their names (R's important_vars_cv); may be empty.</param>
 /// <param name="ErrorByMethod">The error of every fold (first index) by rule (second index, in the order of <see cref="SelectionRule"/>): the sum of the squared

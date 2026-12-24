@@ -15,6 +15,13 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- `Options.PrintTreeIllustrations`, for `BartMachine`, `BartMachineExtended`, `BartMachineOrdinal`, `BartMachineCV` and `BartMachineExtendedCV`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: `KFoldCvOrdinal`, `BartMachineOrdinalCV`,
+  `CovImportanceTestOrdinal` (with `PermutationTest.PlotOrdinal`), `InvestigateVarImportanceOrdinal`, `InteractionInvestigatorOrdinal`, `VarSelectionByPermuteOrdinal`,
+  `VarSelectionByPermuteCvOrdinal` and `ExtendedModel.PdPlot`. The loss is the ranked probability score (`RankedProbabilityLoss`). `DefaultLoss` is new and the
+  default: R's loss of the kind of response, which for two or more classes is the Brier score as before.
 - The functions have R's names in Go's style: `BartMachine`, `KFoldCv`, `VarSelectionByPermute`, `Model.CalcCredibleIntervals`, ..., and so have the
   arguments. `Model.PdPlot` gives the values and the figure, `Model.PlotConvergenceDiagnostics` R's four figures (`ConvergencePlots`), and `CountType`
   (`CountSplits`, `CountTrees`) is R's `type`.
@@ -53,6 +60,7 @@ Added since the first draft:
   instead of its splits), `SplitProbabilities` and
   `SplitConcentrations` of the sparse prior, `GetProjectionWeights` with `y` (R's `regression_kludge`), and `MulticlassModel.BartMachineConvergenceDiagnostics` with
   R's text. **Changed:** `GetVarPropsOverChain` is the engine's, so the shares of a model without a split are NaN (were 0).
+- `ExtendedModel.BartMachineConvergenceDiagnostics`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts, not of its `Trees` alone.
 - Every index counts from 0, as Go does (README, "Indexing"): `Folds.FoldsVec` takes the folds 0, ..., k - 1 (were 1, ..., k), and
   `ConvergenceOptions.Rows` and the `row`, `rows` and `chains_f` of `ConvergenceDiagnostics.Results` count from 0 (were from 1, as R). The
   node table and `Leaves` were already from 0; their documentation now says so.

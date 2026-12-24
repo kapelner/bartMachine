@@ -140,6 +140,16 @@ export interface VerboseOptions {
   verbose?: boolean;
 }
 
+/** Of {@link bartMachine}, {@link bartMachineExtended}, {@link bartMachineOrdinal} and {@link bartMachineCV} (of the model that it builds) */
+export interface IllustrationOptions {
+  /**
+   * Also draw the trees, to PNG files in the working directory, a file per posterior sample with its trees side by side: `BART_sample_00001.png`,
+   * `BART_sample_00002.png`, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as
+   * samples: use it with few trees and samples. Not for three or more classes, as in R, and not in a browser, which has no files. The default is false.
+   */
+  printTreeIllustrations?: boolean;
+}
+
 export interface WorkOptions extends CallOptions, VerboseOptions {
   /** Whether numbers in y are classes. By default the type of y decides: strings and booleans are classes. */
   classification?: boolean;
@@ -547,7 +557,7 @@ export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitO
  * Fits a BART model. y: numbers for a regression; strings or booleans with two values for a classification. With `seed` and `numChains` the model is the same
  * on every machine and for any number of threads.
  */
-export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions): Promise<BartMachine>;
+export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions & IllustrationOptions): Promise<BartMachine>;
 /** With more than two classes in y, {@link bartMachine} makes a {@link MulticlassModel}, as {@link bartMachineMulticlass}, and takes its options. */
 export function bartMachine(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<BartMachine | MulticlassModel>;
 /** A model of any kind: what {@link bartMachineLoad} and {@link fromBytes} give; `instanceof` tells which. */
@@ -846,16 +856,17 @@ export interface Grid {
   alpha?: number[];
   numTrees?: number[];
 }
-export interface CrossValidation {
+/** P: `Matrix`, or for an ordinal response {@link Array3} */
+export interface CrossValidation<P = Matrix> {
   /** The combinations of hyperparameters */
   points: { [K in keyof Grid]?: number }[];
-  /** rows x points: the predictions of models that did not see the row */
-  predictions: Matrix;
+  /** rows x points: the predictions of models that did not see the row. Ordinal: rows x levels x points, the probabilities of the levels (R's `phat`) */
+  predictions: P;
   /** The fold of every row, from 0 */
   folds: Int32Array;
   /**
    * Per point, by R's names: `L1_err`, `L2_err`, `rmse`, `PseudoRsq` or, for classification, `misclassification_error` (rounded to 3 decimals, as in R),
-   * `brier_score`, `log_loss`
+   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`
    */
   errors: Record<string, Float64Array>;
   /** Per point, the error that `best` minimizes: the RMSE or, for classification, that of `lossFunction` */
@@ -864,14 +875,26 @@ export interface CrossValidation {
   best: number | null;
   /**
    * Classification: per point the 3 x 3 matrix that R prints: the actual classes in rows and the predicted in columns, in the order of
-   * `confusionLabels`, and the shares of errors in the margins. null for a regression.
+   * `confusionLabels`, and the shares of errors in the margins; ordinal: a row and a column more than there are levels. null for a regression.
    */
   confusionMatrices: Matrix[] | null;
-  /** The class whose probability is predicted, then the other; null for a regression */
-  confusionLabels: [Label, Label] | null;
+  /** The class whose probability is predicted, then the other; ordinal: the levels from the lowest; null for a regression */
+  confusionLabels: Label[] | null;
 }
 /** What the choice among classification models minimizes (R's loss_function); for regression it is always the RMSE */
 export type Loss = "brier" | "log" | "misclassification";
+/** The same for an ordinal response, with the ranked probability score, the sum over the cutpoints of the Brier scores of P(y <= level), which is then the default */
+export type OrdinalLoss = Loss | "rps";
+/**
+ * What makes a response ordinal in {@link kFoldCv}, {@link bartMachineCV}, {@link covImportanceTest}, {@link investigateVarImportance}, {@link interactionInvestigator},
+ * {@link varSelectionByPermute} and {@link varSelectionByPermuteCv}: its levels, with the options of {@link bartMachineOrdinal}
+ */
+export interface OrdinalResponse extends PartOptions {
+  /** The labels of y from the lowest to the highest, at least three, each of which occurs */
+  levels: Label[];
+  /** "probit" (the default) or "cloglog" */
+  ordinalLink?: "probit" | "cloglog";
+}
 /**
  * Out-of-fold predictions and their errors (R's `k_fold_cv()`) for every combination of the values in the grid (the first name varying slowest), or for
  * every point of a list of points (e.g. to pair nu and q, as R's nu_q_cvs). foldsVec: the fold, 0, ..., kFolds - 1 (kFolds: 5), of every row; by
@@ -884,6 +907,15 @@ export function kFoldCv(
   grid?: Grid | { [K in keyof Grid]?: number }[],
   options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss; probRuleClass?: number },
 ): Promise<CrossValidation>;
+/** Of an ordinal response: the grid has no nu and q, and lossFunction is "rps" by default */
+export function kFoldCv(
+  x: Data,
+  y: ArrayLike<Label>,
+  grid: Omit<Grid, "nu" | "q"> | { [K in "k" | "alpha" | "numTrees"]?: number }[] | undefined,
+  options: OrdinalModelOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: OrdinalLoss },
+): Promise<CrossValidation<Array3>>;
+/** The options of the models of an ordinal response */
+export type OrdinalModelOptions = Omit<FitOptions, "classification" | "positiveClass"> & OrdinalResponse;
 
 /** Of {@link bartMachineCV}: R's arguments of `bartMachineCV()`; what is left out has the engine's default, which is R's. */
 export interface CvOptions {
@@ -937,12 +969,22 @@ export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
  * those of {@link bartMachine}, but for numTrees, k, nu and q, which are chosen here. A y of three or more classes gives a multiclass model (whose options it then
  * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only. `responseTransform: "log"` gives an {@link ExtendedModel}; the errors are then those of log(y), as in R.
  */
-export function bartMachineCV(x: Data, y: ArrayLike<number>, options: CvFitOptions & CvOptions & { responseTransform: "log" }): Promise<CvFit<ExtendedModel>>;
-export function bartMachineCV(x: Data, y: ArrayLike<number>, options?: CvFitOptions & CvOptions): Promise<CvFit<BartMachine>>;
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & { responseTransform: "log" },
+): Promise<CvFit<ExtendedModel>>;
+/** Of an ordinal response: any search, without nuQCvs; lossFunction is "rps" by default, and with the link "cloglog" kCvs has one value, as its prior has no k */
 export function bartMachineCV(
   x: Data,
   y: ArrayLike<Label>,
-  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions,
+  options: Omit<OrdinalModelOptions, "numTrees" | "k" | "nu" | "q"> & Omit<CvOptions, "nuQCvs" | "lossFunction"> & { lossFunction?: OrdinalLoss } & IllustrationOptions,
+): Promise<CvFit<ExtendedModel>>;
+export function bartMachineCV(x: Data, y: ArrayLike<number>, options?: CvFitOptions & CvOptions & IllustrationOptions): Promise<CvFit<BartMachine>>;
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<Label>,
+  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions & IllustrationOptions,
 ): Promise<CvFit>;
 /** The options of {@link bartMachine} that {@link bartMachineCV} does not choose */
 export type CvFitOptions = Omit<FitOptions, "numTrees" | "k" | "nu" | "q">;
@@ -1009,12 +1051,13 @@ export interface VarImportance {
 }
 /**
  * How much of the splits each feature gets, in several models of the data. numReplicates: 5; numTrees: 20, as few trees make the features compete;
- * type "trees": count the trees that use a feature and not its splits.
+ * type "trees": count the trees that use a feature and not its splits. Of an ordinal response ({@link OrdinalResponse}) linear covariates and random intercepts are no
+ * features.
  */
 export function investigateVarImportance(
   x: Data,
   y: ArrayLike<Label>,
-  options?: FitOptions & { numReplicates?: number; type?: CountType },
+  options?: (FitOptions | OrdinalModelOptions) & { numReplicates?: number; type?: CountType },
 ): Promise<VarImportance>;
 
 export interface Interactions {
@@ -1027,7 +1070,7 @@ export interface Interactions {
   figure(options?: { numVarPlot?: number }): Figure;
 }
 /** How often pairs of features are split on in the same tree, one below the other, in several models (numReplicates: 5) of few trees (numTrees: 20). */
-export function interactionInvestigator(x: Data, y: ArrayLike<Label>, options?: FitOptions & { numReplicates?: number }): Promise<Interactions>;
+export function interactionInvestigator(x: Data, y: ArrayLike<Label>, options?: (FitOptions | OrdinalModelOptions) & { numReplicates?: number }): Promise<Interactions>;
 
 export interface RmseByNumTrees {
   /** The numbers of trees */
@@ -1050,7 +1093,7 @@ export function rmseByNumTrees(
 ): Promise<RmseByNumTrees>;
 
 export interface PermutationTest {
-  /** Of the model to its training data: the pseudo R^2 or, for classification, the share misclassified; for three or more classes the Brier score */
+  /** Of the model to its training data: the pseudo R^2 or, for classification, the share misclassified; for three or more classes the Brier score, for an ordinal response the ranked probability score */
   fit: number;
   /** Of the models of permuted data (fewer after an early stop, `stopAlpha`) */
   permutedFits: Float64Array;
@@ -1075,6 +1118,12 @@ export function covImportanceTest(
   x: Data,
   y: ArrayLike<Label>,
   options?: MulticlassFitOptions & { covariates?: string | number | (string | number)[]; numPermutations?: number },
+): Promise<PermutationTest>;
+/** Of an ordinal response: the fits are in-sample ranked probability scores; the covariates can also be linear ones and the column of the random intercepts. */
+export function covImportanceTest(
+  x: Data,
+  y: ArrayLike<Label>,
+  options: OrdinalModelOptions & { covariates?: string | number | (string | number)[]; numPermutations?: number; stopAlpha?: number | null },
 ): Promise<PermutationTest>;
 
 /**
@@ -1132,8 +1181,11 @@ export interface SelectionOptions extends WorkOptions {
   numTrees?: number;
   /** The level (0.05), which needs at least 1 / alpha - 1 permutations */
   alpha?: number;
-  /** The options of the models */
-  model?: ModelOptions;
+  /**
+   * The options of the models; for an ordinal response with its `levels` and the others of {@link OrdinalResponse}. The selection is then among the features of the trees
+   * (linear covariates and random intercepts are in every model), and the models have, as in R, one chain per thread, so the result depends on `numThreads`.
+   */
+  model?: ModelOptions | (ModelOptions & OrdinalResponse);
 }
 /**
  * Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
@@ -1182,7 +1234,7 @@ export interface SelectionCvOptions extends SelectionOptions {
 /**
  * R's `var_selection_by_permute_cv()`: which of the three rules of {@link varSelectionByPermute} selects the features that predict best out of fold, and what that
  * rule selects from all rows. As in R, the models that select have one chain for a regression and one per thread for a classification, whose result
- * therefore depends on `numThreads`.
+ * therefore depends on `numThreads`; for an ordinal response too, whose rules are compared by the ranked probability score.
  */
 export function varSelectionByPermuteCv(x: Data, y: ArrayLike<Label>, options?: SelectionCvOptions): Promise<SelectedVariablesCv>;
 
@@ -1197,7 +1249,7 @@ export interface PartOptions {
   randomIntercepts?: string;
 }
 /** Of {@link bartMachineExtended} */
-export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptions {
+export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptions, IllustrationOptions {
   /** Whether the response of each row is right censored: it is then at least y */
   censored?: ArrayLike<boolean | number>;
   /** Instead, the response of each row lies between y and this: equal where it is observed exactly, Infinity where it is right censored */
@@ -1210,7 +1262,7 @@ export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptio
   probRuleClass?: number;
 }
 /** Of {@link bartMachineOrdinal} */
-export interface OrdinalFitOptions extends ModelOptions, CallOptions, VerboseOptions, PartOptions {
+export interface OrdinalFitOptions extends ModelOptions, CallOptions, VerboseOptions, PartOptions, IllustrationOptions {
   onProgress?: (share: number) => boolean | void;
   /** "probit" (the default), or the cumulative complementary log-log link, which takes neither a linear part nor random intercepts */
   ordinalLink?: "probit" | "cloglog";
@@ -1263,6 +1315,12 @@ export class ExtendedModel {
    */
   trees(): BartMachine;
   /**
+   * R's `bart_machine_convergence_diagnostics()`, with the options of {@link BartMachine.bartMachineConvergenceDiagnostics}. f(x) is that of the whole model, with
+   * the linear part and the random intercepts (x needs their columns), unlike that of {@link trees}: the latent mean of an ordinal model, and on the scale of
+   * log(y) for a model of log(y), which the result `log_response` (1 or 0) says.
+   */
+  bartMachineConvergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
+  /**
    * R's `get_linear_part()`, what the model has of: `beta` (numSamples x linear covariates, per unit of each), `random_intercepts` (numSamples x groups) and
    * `tau_sq` (numSamples, their variance), on the scale of the response or, for classes, the probit scale
    */
@@ -1295,6 +1353,12 @@ export class ExtendedModel {
   bartMachineGetSdPosterior(newData: Data, options?: PredictOptions): Promise<Matrix>;
   /** The label of each row: the most probable level of an ordinal model or, for two classes, `classes[1]` where its probability is above `probRuleClass` (0.5) */
   predictClass(x: Data, options?: PredictOptions & { probRuleClass?: number }): Promise<Label[]>;
+  /**
+   * R's `pd_plot()` of an ordinal model: the average probability of every level over the rows of x if `j` had each of the values in all of them (`averages`: values x
+   * draws x levels), the same of the latent mean (`latent`: values x draws), whose larger values mean higher levels, and the plot of the probabilities, a panel per
+   * level. j: a feature of {@link trees} (its name or number), or the name of one of the {@link linearCovariates}.
+   */
+  pdPlot(x: Data, j: string | number, values: ArrayLike<number>, options?: PdPlotOptions): Promise<PartialDependence<Array3> & { latent: Matrix }>;
   /**
    * R's `bart_machine_aft_survival()`: the survival curves of a censored model of a time (an accelerated failure time model) at increasing times. logScale (true):
    * the response of the model is the logarithm of the time; rmstHorizon: the end of the restricted mean survival time (the last of the times). The names are those of

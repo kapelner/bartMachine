@@ -146,6 +146,25 @@ func TestModelsOfLogYAreRs(t *testing.T) {
 	wantError(t, err, "response_transform")
 }
 
+// sameExtendedDiagnostics compares the convergence diagnostics, whose f(x) is that of the whole model, with R's.
+func sameExtendedDiagnostics(t *testing.T, name string, d *ConvergenceDiagnostics) {
+	t.Helper()
+	all, values := referenceLines(t, "extended", "convergence.txt")
+	var names []string
+	of := map[string][]float64{}
+	for _, key := range all {
+		if what, mine := strings.CutPrefix(key, name+"."); mine {
+			names = append(names, what)
+			of[what] = values[key]
+		}
+	}
+	_, text, found := strings.Cut("\n"+string(referenceFile(t, "extended", "convergence_messages.txt")), "\n== "+name+"\n")
+	if text, _, _ = strings.Cut(text, "== "); !found {
+		t.Fatal("the reference has no text", name)
+	}
+	sameDiagnosticsAs(t, name, names, of, text, d)
+}
+
 func TestExtendedModelsAreRs(t *testing.T) {
 	_, d := readColumns(t, "wrappers", "data.csv")
 	n := len(d["y"])
@@ -308,6 +327,20 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				m.SetVerbose(false)
 			}
 			r.nothingIsLeft()
+			sameExtendedDiagnostics(t, c.name, must(model.BartMachineConvergenceDiagnostics(background, x, nil))(t))
+			none := DefaultConvergenceOptions()
+			none.NumRows = 0
+			if slices.Contains([]string{"mixed", "ordinal", "of_log"}, c.name) {
+				sameExtendedDiagnostics(t, c.name+"_loaded", must(loaded.BartMachineConvergenceDiagnostics(background, nil, none))(t))
+			}
+			if c.name == "mixed" {
+				o := &ConvergenceOptions{Rows: []int{4, 0, 59, 21, 36}, RhatThreshold: 1.05, GewekeFrac1: 0.2, GewekeFrac2: 0.4, GewekeZThreshold: 1, MaxRowsShown: 1}
+				sameExtendedDiagnostics(t, "mixed_rows", must(model.BartMachineConvergenceDiagnostics(background, x, o))(t))
+				_, err := model.BartMachineConvergenceDiagnostics(background, nil, nil)
+				wantError(t, err, "training data")
+				_, err = model.BartMachineConvergenceDiagnostics(background, NewTable().Numbers("x1", floats(t, d["x1"])), nil)
+				wantError(t, err, "x2")
+			}
 			fitted, inSample := must(model.FitResults())(t).Values("in_sample_mean"), must(model.Predict(background, x, 0.95, false))(t).Values("mean")
 			for i := range inSample {
 				if c.kind == KindLogResponse { // that of the fit is on the scale of log(y), and the mean of y is above exp() of it

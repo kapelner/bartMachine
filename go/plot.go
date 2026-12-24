@@ -301,6 +301,14 @@ func (t *PermutationTest) PlotMulticlass(title string) (*Figure, error) {
 	})
 }
 
+// PlotOrdinal is Plot for the result of CovImportanceTestOrdinal. title is, for example, "bartMachine omnibus test for covariate importance".
+func (t *PermutationTest) PlotOrdinal(title string) (*Figure, error) {
+	return newFigure(func(s *session, out **C.bart_figure) error {
+		return s.check(C.bart_plot_ordinal_permutation_test(C.double(t.Fit), s.numbers(t.PermutedFits), C.int32_t(len(t.PermutedFits)), C.double(t.PValue),
+			*s.names([]string{title}), out))
+	})
+}
+
 // Plot draws the local and the global procedures of the selection, for the numVarPlot most used features.
 func (v *SelectedVariables) Plot(numVarPlot int) (*Figure, error) {
 	if v.chosen == nil {
@@ -319,4 +327,28 @@ func ShapiroWilk(x []float64) (w, pValue float64, err error) {
 		return s.check(C.bart_shapiro_wilk(s.numbers(x), C.int32_t(len(x)), s.numbers(result[:1]), s.numbers(result[1:])))
 	})
 	return result[0], result[1], err
+}
+
+// illustrate draws the trees of a model that was just built to files in the working directory, if the options ask for it.
+func (s *session) illustrate(opts *Options, model *C.bart_model) error {
+	if !opts.PrintTreeIllustrations {
+		return nil
+	}
+	if opts.Verbose {
+		err := s.say(func(buffer *C.char, size *C.size_t) C.bart_status {
+			return C.bart_tree_illustrations_message(model, buffer, size)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return s.check(C.bart_print_tree_illustrations(model, nil, nil, nil))
+}
+
+// noIllustrations refuses to draw the models that R does not draw.
+func (o *Options) noIllustrations(models string) error {
+	if o != nil && o.PrintTreeIllustrations {
+		return invalid("PrintTreeIllustrations is not available for %s", models)
+	}
+	return nil
 }

@@ -108,6 +108,13 @@ pub struct Options {
     /// which are ignored. Off by default. A progress function reports what R prints of the iterations. The models built on the fits
     /// ([`Options::bart_machine_causal`], ...) print nothing when they are fitted, as R.
     pub verbose: bool,
+    /// Also draw the trees of the model that [`Options::bart_machine`], [`Options::bart_machine_cv`], [`Options::bart_machine_extended`], [`Options::bart_machine_extended_cv`] or
+    /// [`Options::bart_machine_ordinal`] (or `_ordinal_cv`) builds to PNG files in the working directory, a file per posterior sample with its trees side by side:
+    /// `BART_sample_00001.png`, `BART_sample_00002.png`, ... (R's `print_tree_illustrations`). At a split is its rule, which sends a row to the left, at a leaf
+    /// its value. This is slow, and there are as many files as samples: use it with few trees and samples. A progress function is then told the share of the
+    /// files too. As in R, models of three or more classes and those built on the fits (causal effects, survival, ...) refuse it; what builds no model for
+    /// the user draws nothing. Off by default.
+    pub print_tree_illustrations: bool,
 }
 
 impl Default for Options {
@@ -153,7 +160,18 @@ impl Options {
             keep_leaf_y_avg: o.keep_leaf_y_avg != 0,
             response_transform: if o.response_transform == ffi::BART_TRANSFORM_LOG { ResponseTransform::Log } else { ResponseTransform::None },
             verbose: false,
+            print_tree_illustrations: false,
         }
+    }
+}
+
+impl Options {
+    /// For the models that R does not draw
+    pub(crate) fn refuse_illustrations(&self, models: &str) -> crate::Result<()> {
+        if self.print_tree_illustrations {
+            return crate::error::invalid(format!("print_tree_illustrations is not available for {models}"));
+        }
+        Ok(())
     }
 }
 
@@ -178,7 +196,7 @@ impl Options {
         num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, k: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
         num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool,
         num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
-        keep_leaf_y_avg: bool, response_transform: ResponseTransform, verbose: bool,
+        keep_leaf_y_avg: bool, response_transform: ResponseTransform, verbose: bool, print_tree_illustrations: bool,
     );
 
     /// Sets [`sig_sq_est`](Options#structfield.sig_sq_est).

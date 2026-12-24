@@ -131,6 +131,18 @@ test_that("bartMachine runs with print_tree_illustrations", {
     )
   })
   expect_s3_class(model, "bartMachine")
+
+  # also with a response transform and of the model that cross-validation builds: once
+  drawn <- function(fit, y, ...) {
+    unlink(list.files())
+    said <- capture.output(fit(X, y, num_burn_in = 2, num_samples = 2, seed = 1, print_tree_illustrations = TRUE, verbose = TRUE, ...))
+    expect_length(grep("printing the illustrations of the trees of 2 posterior samples", said), 1)
+    expect_identical(list.files(), c("BART_sample_00001.png", "BART_sample_00002.png"))
+  }
+  grade <- cut(y, quantile(y, 0:3 / 3), c("a", "b", "c"), include.lowest = TRUE, ordered_result = TRUE)
+  drawn(bartMachine, exp(y), num_trees = 2, response_transform = "log")
+  drawn(bartMachineCV, exp(y), num_trees_cvs = 2, k_cvs = 2, k_folds = 2, response_transform = "log")
+  drawn(bartMachineCV, grade, num_trees_cvs = 2, k_cvs = 2, k_folds = 2)
 })
 
 test_that("change_any_node changes the sampler, is kept by refits and is off by default", {

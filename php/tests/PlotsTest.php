@@ -8,10 +8,14 @@ use Kapelner\BartMachine\Bart;
 use Kapelner\BartMachine\BartException;
 use Kapelner\BartMachine\ClosedModelException;
 use Kapelner\BartMachine\CountType;
+use Kapelner\BartMachine\CvOptions;
+use Kapelner\BartMachine\ExtendedOptions;
 use Kapelner\BartMachine\Figure;
 use Kapelner\BartMachine\Model;
 use Kapelner\BartMachine\Options;
 use Kapelner\BartMachine\Plots;
+use Kapelner\BartMachine\Response;
+use Kapelner\BartMachine\ResponseTransform;
 use PHPUnit\Framework\TestCase;
 
 /** Every plot of the R package, and the numbers behind them. */
@@ -206,6 +210,80 @@ final class PlotsTest extends TestCase
         self::assertEqualsWithDelta(0.96086375635328003, $test->w, 1e-12);
         self::assertEqualsWithDelta(0.79567565858813083, $test->pValue, 1e-9);
         $this->assertThrows(\InvalidArgumentException::class, static fn () => Bart::shapiroWilk([1, 2]));
+    }
+
+    /** The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations) */
+    public function testTreesAreDrawnToFiles(): void
+    {
+        $regression = new Reference('regression');
+        $sizes = [];
+        foreach (file(dirname($regression->directory) . '/illustrations/layouts.txt', FILE_IGNORE_NEW_LINES) as $line) {
+            if (str_starts_with($line, "size\tsmall\t")) {
+                $sizes[] = array_map(intval(...), array_slice(explode("\t", $line), 3));
+            }
+        }
+        self::assertCount(4, $sizes);
+        $folder = sys_get_temp_dir() . '/illustrations-' . bin2hex(random_bytes(6));
+        mkdir($folder);
+        $before = getcwd();
+        chdir($folder);
+        $names = static fn (): array => array_values(array_diff(scandir('.'), ['.', '..']));
+        $clear = static fn () => array_map(unlink(...), $names());
+        try {
+            $options = new Options(numTrees: 3, numBurnIn: 50, numSamples: 4, numChains: 1, seed: 5);
+            $plain = Bart::bartMachine($regression->data, $regression->response, $options);
+            self::assertSame([], $names());
+            ob_start();
+            $drawn = Bart::bartMachine($regression->data, $regression->response, $options, verbose: true, printTreeIllustrations: true);
+            self::assertStringEndsWith("printing the illustrations of the trees of 4 posterior samples, which is slow...\n", (string) ob_get_clean());
+            self::assertSame($plain->toBytes(), $drawn->toBytes());
+            self::assertSame(['BART_sample_00001.png', 'BART_sample_00002.png', 'BART_sample_00003.png', 'BART_sample_00004.png'], $names());
+            foreach ($names() as $g => $name) {
+                self::assertSame([...$sizes[$g], IMAGETYPE_PNG], array_slice(getimagesize($name), 0, 3));
+                $png = file_get_contents($name);
+                $pixels = gzuncompress(substr($png, 821, unpack('N', $png, 813)[1]));
+                self::assertSame($sizes[$g][1] * ($sizes[$g][0] + 1), strlen($pixels));
+            }
+            $clear();
+            $few = new Options(numTrees: 2, numBurnIn: 5, numSamples: 2, numChains: 1, seed: 1);
+            $y = Reference::numbers($regression->raw['y']);
+            $thirds = array_map(static fn (float $v): string => $v < 5 ? 'a' : ($v < 9 ? 'b' : 'c'), $y);
+            foreach ([
+                static fn () => Bart::bartMachineExtended($regression->data, $y, $few, new ExtendedOptions(heteroskedastic: true), printTreeIllustrations: true),
+                static fn () => Bart::bartMachineOrdinal($regression->data, $thirds, ['a', 'b', 'c'], $few, printTreeIllustrations: true),
+                static fn () => Bart::bartMachineCV($regression->data, $y, $few, new CvOptions(numTreesCvs: [2], kCvs: [2], kFolds: 2), printTreeIllustrations: true),
+                static fn () => Bart::bartMachineCV($regression->data, $thirds, $few, new CvOptions(numTreesCvs: [2], kCvs: [2], kFolds: 2), printTreeIllustrations: true,
+                    labels: ['a', 'b', 'c']),
+            ] as $fit) {
+                $fit();
+                self::assertSame(['BART_sample_00001.png', 'BART_sample_00002.png'], $names());
+                $clear();
+            }
+            // with a response transform, by bartMachineExtended() and by the cross-validation: once
+            $positive = array_map(static fn (float $v): float => $v - min($y) + 1, $y);
+            Bart::bartMachineExtended($regression->data, $positive, $options->with(responseTransform: ResponseTransform::Log), new ExtendedOptions(), printTreeIllustrations: true);
+            $ofLog = array_values(array_filter(file(dirname($regression->directory) . '/illustrations/layouts.txt', FILE_IGNORE_NEW_LINES),
+                static fn (string $line): bool => str_starts_with($line, "size\tsmall_log\t")));
+            self::assertCount(4, $names());
+            self::assertSame(array_map(static fn (string $line): array => array_map(intval(...), array_slice(explode("\t", $line), 3)), $ofLog),
+                array_map(static fn (string $name): array => array_slice(getimagesize($name), 0, 2), $names()));
+            $clear();
+            ob_start();
+            Bart::bartMachineExtendedCV($regression->data, $positive, $few->with(responseTransform: ResponseTransform::Log), new CvOptions(numTreesCvs: [2], kCvs: [2], kFolds: 2),
+                verbose: true, printTreeIllustrations: true);
+            self::assertSame(1, substr_count((string) ob_get_clean(), 'printing the illustrations of the trees of 2 posterior samples'));
+            self::assertSame(['BART_sample_00001.png', 'BART_sample_00002.png'], $names());
+            $clear();
+            $this->assertThrows(\InvalidArgumentException::class,
+                static fn () => Bart::bartMachine($regression->data, Response::classes($thirds), $few, printTreeIllustrations: true));
+            $this->assertThrows(\InvalidArgumentException::class,
+                static fn () => Bart::bartMachineCV($regression->data, Response::classes($thirds), $few, printTreeIllustrations: true));
+            self::assertSame([], $names());
+        } finally {
+            $clear();
+            chdir($before);
+            rmdir($folder);
+        }
     }
 
     public function testFiguresAreFilesAndClose(): void

@@ -65,6 +65,7 @@ pip install ./python
 | `summary_values`, `tidy`, `glance`, `CausalModel.tidy`, `CausalModel.augment`, `bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()`, `augment()` |
 | `leaves`, `node_prediction_training_data_indices`, `get_projection_weights`, `extract_raw_node_data`, `dummify_data`, `ols_residuals` | the nodes of the trees and the data the trees see (R's functions of these names) |
 | `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
+| `print_tree_illustrations=True` of the functions that fit | the trees of the new model as PNG files in the working directory, one per posterior sample |
 | `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |
 | `bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
 | `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` | the models built on the fits (below) |
@@ -150,9 +151,17 @@ aft.bart_machine_aft_survival(X_new, [1, 2, 5])["survival_mean"]                
 
 ordinal = bartmachine.bart_machine_ordinal(X, grade, ["low", "mid", "high"], seed=1)   # ordinal_link="cloglog" for the other link
 ordinal.predict(X_new)["class_probs"]; ordinal.predict_class(X_new); ordinal.get_cutpoints()
+ordinal.pd_plot(X, "age", [30, 50, 70]).averages                                       # values x draws x levels, with the plot
+tuned = bartmachine.bart_machine_cv(X, grade, levels=["low", "mid", "high"], seed=1).model
+bartmachine.cov_importance_test(X, grade, "age", levels=["low", "mid", "high"], seed=1).p_value
 ```
 
-`model.trees` is the forest as a `BartMachine`, for what is asked about trees (split counts, inclusion proportions, convergence of sigma^2).
+With `levels` (or an ordered pandas categorical) `k_fold_cv`, `bart_machine_cv`, `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`,
+`var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor; `ordinal_link`, `linear_covariates` and `random_intercepts` are options of the
+models. They compare models by the ranked probability score, `loss_function="rps"`, which is aware of the order of the levels.
+
+`model.bart_machine_convergence_diagnostics(X)` checks the chains as R does, f(x) with the linear part and the intercepts. `model.trees` is the forest as a `BartMachine`, for what is
+asked about trees (split counts, inclusion proportions).
 
 ### Bayesian causal forests
 

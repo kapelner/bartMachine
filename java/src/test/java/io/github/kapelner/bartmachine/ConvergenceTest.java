@@ -14,7 +14,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** R's bart_machine_convergence_diagnostics() and its print() of the reference models (make_convergence_reference.R), number for number. */
 class ConvergenceTest {
     private static void same(Reference r, String name, ConvergenceDiagnostics d) throws IOException {
-        Map<String, double[]> values = NodesTest.numbersOf(r.directory.resolve("convergence_" + name + "_values.txt"));
+        sameValues(name, NodesTest.numbersOf(r.directory.resolve("convergence_" + name + "_values.txt")), d);
+        assertEquals(Files.readString(r.directory.resolve("convergence_" + name + ".txt")), d.text(), name);
+        assertEquals(d.text(), d.toString());
+    }
+
+    static void sameValues(String name, Map<String, double[]> values, ConvergenceDiagnostics d) {
         assertEquals(values.keySet(), new java.util.HashSet<>(d.values().names()), name);
         for (Map.Entry<String, double[]> e : values.entrySet()) {
             double[] expected = e.getValue().clone();
@@ -25,8 +30,6 @@ class ConvergenceTest {
             }
             assertArrayEquals(expected, d.values().get(e.getKey()), name + ": " + e.getKey());
         }
-        assertEquals(Files.readString(r.directory.resolve("convergence_" + name + ".txt")), d.text(), name);
-        assertEquals(d.text(), d.toString());
     }
 
     @ParameterizedTest

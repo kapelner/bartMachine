@@ -79,6 +79,8 @@ public struct CvOptions: Sendable {
         case log = 1
         /// The share of rows whose class is predicted wrongly.
         case misclassification = 2
+        /// Of ordinal responses only, whose default it is: the ranked probability score, the sum over the cutpoints of the Brier scores of P(y <= label).
+        case rankedProbability = 3
     }
 
     /// How the settings are found.
@@ -107,8 +109,8 @@ public struct CvOptions: Sendable {
     public var kFolds: Int
     /// The fold of every row, from 0 to the number of folds - 1; `nil`: random folds.
     public var foldsVec: [Int]?
-    /// The error to minimize, for classification.
-    public var lossFunction: Loss
+    /// The error to minimize, for classification; `nil`: R's for the kind of response, the Brier score or, for an ordinal one, the ranked probability score.
+    public var lossFunction: Loss?
     /// The probability above which the positive class is predicted, for the misclassification error.
     public var probRuleClass: Double
     /// All combinations of the values, or a search between the smallest and the largest of them.
@@ -130,7 +132,6 @@ public struct CvOptions: Sendable {
     public init() {
         let cv = Self.defaults()
         kFolds = Int(cv.num_folds)
-        lossFunction = Loss(rawValue: cv.loss) ?? .brier
         probRuleClass = cv.prob_rule
         search = Search(rawValue: cv.search) ?? .grid
         searchBudget = Int(cv.search_budget)
@@ -139,11 +140,11 @@ public struct CvOptions: Sendable {
     }
 
     /// Makes the struct for a call with data of this many rows.
-    func withCOptions<R>(rows: Int, _ body: (UnsafePointer<bart_cv_options>) throws -> R) throws -> R {
+    func withCOptions<R>(rows: Int, defaultLoss: Loss = .brier, _ body: (UnsafePointer<bart_cv_options>) throws -> R) throws -> R {
         var cv = Self.defaults()
         let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: rows)
         cv.num_folds = numFolds
-        cv.loss = lossFunction.rawValue
+        cv.loss = (lossFunction ?? defaultLoss).rawValue
         cv.prob_rule = probRuleClass
         cv.search = search.rawValue
         cv.search_budget = Int32(clamping: searchBudget)
@@ -252,6 +253,17 @@ public struct VariableSelectionCv: Sendable {
     public let inclusion: [Double]
     /// The features that each rule selects from all rows, in the order of ``featureNames``.
     public let chosen: [SelectionRule: [String]]
+
+    init(_ r: Results, featureNames features: [String]) throws {
+        let flags = try r.matrix("chosen"), rules = SelectionRule.allCases
+        bestMethod = rules[Int(try r.scalar("best_method"))]
+        importantVars = try r.integers("important_vars_cv").map { features[$0] }
+        errorByMethod = try r.matrix("error_by_method")
+        folds = try r.integers("folds").map { $0 - 1 }
+        featureNames = features
+        inclusion = try r.vector("inclusion")
+        chosen = Dictionary(uniqueKeysWithValues: rules.enumerated().map { rule, name in (name, features.indices.filter { flags[$0, rule] != 0 }.map { features[$0] }) })
+    }
 }
 
 extension Bart {
@@ -345,11 +357,7 @@ extension Bart {
         }
         let r = Results(taking: out!)
         let features = try featureNames(data, options: options, classification: response.classLabels != nil)
-        let flags = try r.matrix("chosen"), rules = SelectionRule.allCases
-        let chosen = rules.enumerated().map { rule, name in (name, features.indices.filter { flags[$0, rule] != 0 }.map { features[$0] }) }
-        return VariableSelectionCv(bestMethod: rules[Int(try r.scalar("best_method"))], importantVars: try r.integers("important_vars_cv").map { features[$0] },
-                                   errorByMethod: try r.matrix("error_by_method"), folds: try r.integers("folds").map { $0 - 1 }, featureNames: features,
-                                   inclusion: try r.vector("inclusion"), chosen: Dictionary(uniqueKeysWithValues: chosen))
+        return try VariableSelectionCv(r, featureNames: features)
     }
 
     /// R's warning that the permutations are too few to select anything, if asked for

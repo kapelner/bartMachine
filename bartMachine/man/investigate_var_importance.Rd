@@ -49,6 +49,7 @@ Explore the variable inclusion proportions for a BART model to learn about the r
 In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates.
 
 Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
+They are about the trees: \code{linear_covariates} and the column of \code{random_intercepts} are not predictors of the trees and have no proportion.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

@@ -15,6 +15,9 @@ function model = bartMachine(X, y, varargin)
 %     'NumThreads'          by default the number of processors
 %     'Progress'            a function handle that is called now and then with the share of the work that is done; if it returns false, the fit stops
 %     'Verbose'             true prints what R's bartMachine(verbose = TRUE) prints before the sampler starts
+%     'PrintTreeIllustrations'  true also draws the trees to PNG files in the current folder, a file per posterior sample with its trees side by side:
+%                           BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value.
+%                           This is slow, and there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
 %   and the options of the model, whose defaults bartmachine.defaultOptions gives:
 %     'NumTrees'            trees in the sum
 %     'NumBurnIn'           first iterations of every chain, which are dropped
@@ -63,11 +66,12 @@ elseif bartmachine.internal.isMulticlass(y, varargin)
     model = bartmachine.bartMachineMulticlass(X, y, varargin{:});
     return
 end
-[columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, struct());
+[columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, struct('PrintTreeIllustrations', false));
 if isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')
     model = bartmachine.bartMachineExtended(X, y, varargin{:});
     return
 end
 if call.Verbose, bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y)); end
 model = bartmachine.BartModel(bartmachine.internal.bartmex('fit', columns, numbers, engine), classes);
+if call.PrintTreeIllustrations, bartmachine.internal.illustrate(model, call.Verbose); end
 end

@@ -51,6 +51,10 @@ func BartMachine(ctx context.Context, x *Table, y Response, opts *Options) (*Mod
 		if err == nil {
 			m = newModel(model, opts.NumThreads)
 			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
+			if err = s.illustrate(opts, model); err != nil {
+				m.Close()
+				m = nil
+			}
 		}
 		return err
 	})
@@ -99,6 +103,9 @@ func Replicates(ctx context.Context, x *Table, y Response, opts *Options, numMod
 func BartMachineArr(ctx context.Context, x *Table, y Response, opts *Options, numModels int) ([]*Model, error) {
 	if numModels < 1 {
 		return nil, invalid("there must be at least one model")
+	}
+	if err := opts.noIllustrations("arrays of models"); err != nil {
+		return nil, err
 	}
 	first, err := BartMachine(ctx, x, y, opts)
 	if err != nil {

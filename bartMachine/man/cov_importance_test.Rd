@@ -70,6 +70,10 @@ as the model, or until there are \code{num_permutations}. If \eqn{m} permutation
 
 The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
 \code{interaction_constraints}.
+
+For an ordinal model, \code{covariates} can also name \code{linear_covariates} and the column of the \code{random_intercepts}. The rows of the latter are permuted as
+those of a covariate, which tests whether the groups matter given the other covariates. Without \code{covariates} the response is permuted against
+everything, the groups included.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

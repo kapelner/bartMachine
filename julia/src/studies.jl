@@ -1,7 +1,7 @@
 # Functions that build many models
 
 """
-    k_fold_cv(X, y; grid = (;), k_folds = 5, folds_vec = nothing, loss_function = :brier, prob_rule_class = 0.5, target, progress, stop, options...)
+    k_fold_cv(X, y; grid = (;), k_folds = 5, folds_vec = nothing, loss_function, prob_rule_class = 0.5, target, progress, stop, options...)
 
 Cross-validation as R's `k_fold_cv()`, at every point of a grid. `grid` has values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`, for example
 `(k = [2, 3, 5], num_trees = [50, 200])`; every combination is a model. A vector of named tuples is a list of the points themselves, such as
@@ -15,15 +15,19 @@ for classification, probabilities of the target), the points as named tuples, th
 - classification: `confusion_matrix` (3 × 3 × points: the actual classes in rows, the predicted ones in columns, in the order of `classes`, the target
   first, and the shares of errors in the margins), `misclassification_error` (rounded to 3 decimals as in R), `brier_score` and `log_loss`; a row is
   predicted to be of the target class when its probability is above `prob_rule_class`;
-- `oos_error`, the one to compare: the RMSE or, for classification, what `loss_function` names (`:brier`, `:log` or `:misclassification`), and `best`, the
+- `oos_error`, the one to compare: the RMSE or, for classification, what `loss_function` names (`:brier`, the default, `:log` or `:misclassification`), and `best`, the
   position of the point with the smallest (`nothing` if no error is defined).
+
+An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
+[`bart_machine_ordinal`](@ref) can then be given too, and the grid has no `nu` and `q`. The `predictions` are then the probabilities of the levels (rows × levels × points),
+`predicted` the most probable level (rows × points), `classes` the levels and `confusion_matrix` (levels + 1) × (levels + 1) × points; the errors are also
+`ranked_probability_score`, the sum over the cutpoints of the Brier scores of P(y ≤ level), which is the default `loss_function` (`:rps`).
 
 [`bart_machine_cv`](@ref) also builds the model with the best setting.
 """
-function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, loss_function::Symbol = :brier, prob_rule_class::Real = 0.5, target = nothing,
-        progress = nothing, stop = nothing, options...)
-    o = merged(options)
-    data, response = problem(X, y, target)
+function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, loss_function::Union{Symbol, Nothing} = nothing, prob_rule_class::Real = 0.5,
+        target = nothing, progress = nothing, stop = nothing, options...)
+    ordinal, options = ordinal_part(options)
     if grid isa AbstractVector  # the points themselves
         isempty(grid) && throw(ArgumentError("the grid has no points"))
         points = collect(grid)
@@ -40,8 +44,14 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
     doubles(name) = name in names ? Float64[p[name] for p in points] : Float64[]
     k, q, nu, alpha = doubles(:k), doubles(:q), doubles(:nu), doubles(:alpha)
     trees = :num_trees in names ? Int32[int32(:num_trees, p.num_trees) for p in points] : Int32[]
+    if ordinal !== nothing
+        no_target(target)
+        return ordinal_k_fold_cv(X, y, ordinal, options; points, k, q, nu, alpha, trees, k_folds, folds_vec, loss_function, progress, stop)
+    end
+    o = merged(options)
+    data, response = problem(X, y, target)
     fold, num_folds = folds_of(folds_vec, k_folds, data.num_rows)
-    chosen_loss = code_of(:loss_function, LOSSES, loss_function)
+    chosen_loss = code_of(:loss_function, LOSSES, something(loss_function, :brier))
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve k q nu alpha trees fold begin
         # bart_grid
@@ -96,11 +106,20 @@ probability 1/2), that of the permuted models (those done), and (b + 1) / (permu
 
 With three or more classes in `y` (and no `target`) the fits are the in-sample multiclass Brier scores, as in R, and the options may also be those of
 [`default_multiclass_options`](@ref); there is no `stop_alpha` then. The result also has `multiclass = true` and the `columns`, for the plot.
+
+An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
+[`bart_machine_ordinal`](@ref) can then be given too. The fits are then the in-sample ranked probability scores, small for a good fit, `covariates` can also be linear ones and the column
+of the random intercepts, and the result has `ordinal = true` and the `columns`.
 """
 function cov_importance_test(X, y; covariates = String[], num_permutations::Integer = 100, stop_alpha = nothing, target = nothing, progress = nothing,
         stop = nothing, options...)
+    ordinal, options = ordinal_part(options)
     num_permutations >= 1 || throw(ArgumentError("there must be at least one permutation"))
     columns = covariates isa Union{AbstractString, Symbol} ? [covariates] : covariates
+    if ordinal !== nothing
+        no_target(target)
+        return ordinal_permutation_test(X, y, ordinal, columns, num_permutations, stop_alpha, progress, stop, options)
+    end
     if is_multiclass(y, target)
         stop_alpha === nothing || throw(ArgumentError("stop_alpha is not for three or more classes: every permutation is done"))
         return multiclass_permutation_test(X, y, columns, num_permutations, progress, stop, options)
@@ -146,11 +165,23 @@ power for weak effects, so the local rule is the one to use when weak effects ma
 Returns `(; features, inclusion, local_names, global_max, global_se, chosen, local_cutoffs, global_max_cutoff, global_se_cutoffs)`: the names of the
 features, their average shares, and the names of those chosen by the local rule (the least strict), the global max rule (the strictest) and the
 global SE rule; then, for plots, the choices as a matrix with a column per rule, and what a share must exceed to be chosen by each rule.
+
+An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
+[`bart_machine_ordinal`](@ref) can then be given too. The selection is among the features of the trees; the linear part and the random intercepts are in every model. As in R the
+models then have a chain per thread, so the result depends on `num_threads`.
 """
 function var_selection_by_permute(X, y; num_replicates::Integer = 10, num_permutations::Integer = 100, num_trees::Integer = 20,
         alpha::Real = 0.05, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options::NamedTuple = (;), more...)
-    o = merged((; options..., more...))
+    ordinal, more = ordinal_part((; options..., more...))
+    o = merged(more)
     verbose && warn_permutations(num_permutations, alpha)
+    if ordinal !== nothing
+        no_target(target)
+        features, r = ordinal_select_variables(X, y, ordinal, o, num_replicates, num_permutations, num_trees, alpha, progress, stop)
+        of_rule(j) = features[r.chosen[:, j] .!= 0]
+        return (; features, r.inclusion, local_names = of_rule(1), global_max = of_rule(2), global_se = of_rule(3), chosen = Int32.(r.chosen), r.local_cutoffs,
+            global_max_cutoff = r.global_max_cutoff[1], r.global_se_cutoffs)
+    end
     data, response = problem(X, y, target)
     features, inclusion, chosen = String[], Float64[], zeros(Int32, 0, 3)
     local_cutoffs, global_se_cutoffs, global_max_cutoff = Float64[], Float64[], Ref(Inf)
@@ -200,20 +231,30 @@ end
 
 The share of every feature among the splits (`type = :trees`: among the trees that use it) in `num_replicates` models of the data, as R's
 `investigate_var_importance()`: of 20 trees unless `num_trees` is given, as few trees make the features compete for the splits. Returns `(; features, shares, mean, sd)`; `shares` has a row per model and a column per feature.
+
+An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
+[`bart_machine_ordinal`](@ref) can then be given too. Linear covariates and the column of the random intercepts are no features.
 """
 function investigate_var_importance(X, y; num_replicates::Integer = 5, num_trees::Integer = 20, type::Symbol = :splits, target = nothing, progress = nothing,
         stop = nothing, options...)
+    ordinal, options = ordinal_part(options)
     count_trees = count_trees_of(type)
     o = merged((; options..., num_trees))
-    data, response = problem(X, y, target)
     num_replicates >= 1 || throw(ArgumentError("there must be at least one replicate"))
     features, shares = String[], zeros(0, 0)
-    with_problem(data, response, o) do table, y, c, threads
-        features = names_of_features(table, c)
-        shares = Matrix{Float64}(undef, num_replicates, length(features))
-        engine(; progress, stop) do progress, user
-            ccall(sym(:bart_replicate_inclusion), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}),
-                table, y, c, int32(:num_replicates, num_replicates), count_trees, threads, progress, user, shares)
+    if ordinal !== nothing
+        no_target(target)
+        features, r = ordinal_replicate_inclusion(X, y, ordinal, o, num_replicates, count_trees, progress, stop)
+        shares = r.inclusion
+    else
+        data, response = problem(X, y, target)
+        with_problem(data, response, o) do table, y, c, threads
+            features = names_of_features(table, c)
+            shares = Matrix{Float64}(undef, num_replicates, length(features))
+            engine(; progress, stop) do progress, user
+                ccall(sym(:bart_replicate_inclusion), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}),
+                    table, y, c, int32(:num_replicates, num_replicates), count_trees, threads, progress, user, shares)
+            end
         end
     end
     mean = engine_mean(shares; dims = 1)   # as R's investigate_var_importance(): the engine's column means
@@ -226,11 +267,20 @@ end
 
 How often pairs of features interact, over `num_replicates` models of the data, of 20 trees unless `num_trees` is given, as R's `interaction_investigator()`. Returns
 `(; features, num_replicates, mean, sd)`: matrices of which only elements (i, j) with i <= j are counted; the others are NaN.
+
+An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
+[`bart_machine_ordinal`](@ref) can then be given too.
 """
 function interaction_investigator(X, y; num_replicates::Integer = 5, num_trees::Integer = 20, target = nothing, progress = nothing, stop = nothing, options...)
+    ordinal, options = ordinal_part(options)
     o = merged((; options..., num_trees))
-    data, response = problem(X, y, target)
     num_replicates >= 1 || throw(ArgumentError("there must be at least one replicate"))
+    if ordinal !== nothing
+        no_target(target)
+        features, r = ordinal_replicate_interactions(X, y, ordinal, o, num_replicates, progress, stop)
+        return (; features, num_replicates = Int(num_replicates), r.mean, r.sd)
+    end
+    data, response = problem(X, y, target)
     features, mean, sd = String[], zeros(0, 0), zeros(0, 0)
     with_problem(data, response, o) do table, y, c, threads
         features = names_of_features(table, c)

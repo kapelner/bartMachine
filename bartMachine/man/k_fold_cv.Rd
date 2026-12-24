@@ -10,7 +10,7 @@ k_fold_cv(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE)
 \item{X}{Data frame of predictors. Factors are automatically converted to dummies internally.}
 
 \item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
-An ordered factor with three or more levels gives an ordinal model.}
+An ordered factor with three or more levels gives an ordinal model, which may have \code{linear_covariates} and \code{random_intercepts} (in \code{\dots}).}
 
 \item{\dots}{Additional arguments to be passed to \code{build_bart_machine}.}
 

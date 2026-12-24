@@ -100,7 +100,8 @@ num_samples(model::AugmentedModel) = count_of(model, "num_samples")
 
 """
     bart_machine_extended(X, y; linear_covariates = [], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic = false,
-                 num_variance_trees, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false, options...)
+                 num_variance_trees, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false,
+                 print_tree_illustrations = false, options...)
 
 A regression or, for `y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
 of the parts must be used, or `response_transform = :log`, and they can be combined; censoring and heteroskedastic noise need a regression, and a model of log(y)
@@ -114,10 +115,12 @@ takes no censoring.
 - `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
 `target` and `options` are those of [`bart_machine`](@ref); an ordinal response has [`bart_machine_ordinal`](@ref). `verbose = true` prints what R's
-`bartMachine(verbose = TRUE)` prints before the sampler starts. Returns a [`BartExtendedModel`](@ref).
+`bartMachine(verbose = TRUE)` prints before the sampler starts, and `print_tree_illustrations` draws the trees of f(x), without the
+other parts of the model, as there. Returns a [`BartExtendedModel`](@ref).
 """
 function bart_machine_extended(X, y; linear_covariates = String[], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic::Bool = false,
-        num_variance_trees = nothing, prob_rule_class = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
+        num_variance_trees = nothing, prob_rule_class = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false,
+        print_tree_illustrations::Bool = false, options...)
     o = merged(options)
     data, response = problem(X, y, target)
     y_given = y
@@ -143,12 +146,14 @@ function bart_machine_extended(X, y; linear_covariates = String[], random_interc
             end
         end
     end
-    return BartExtendedModel(out[], o.num_threads)
+    model = BartExtendedModel(out[], o.num_threads)
+    print_tree_illustrations && illustrate(tree_model(model), stop, verbose)
+    return model
 end
 
 """
     bart_machine_ordinal(X, y, levels; ordinal_link = :probit, linear_covariates = [], random_intercepts = nothing, progress = nothing, stop = nothing,
-                verbose = false, options...)
+                verbose = false, print_tree_illustrations = false, options...)
 
 A model of an ordinal response, as R's `bartMachine()` of an ordered factor: `levels` are the values of `y` from the lowest to the highest, at least three, each of
 which occurs. A latent variable is cut at points that are drawn with the trees. `ordinal_link`: `:probit`, or `:cloglog` (cumulative complementary log-log),
@@ -156,30 +161,20 @@ which takes neither a linear part nor random intercepts. The other arguments are
 [`class_probabilities`](@ref), [`predict_class`](@ref) and [`get_cutpoints`](@ref).
 """
 function bart_machine_ordinal(X, y::AbstractVector, levels; ordinal_link::Symbol = :probit, linear_covariates = String[], random_intercepts = nothing,
-        progress = nothing, stop = nothing, verbose::Bool = false, options...)
+        progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false, options...)
     o = merged(options)
-    data = Data(X)
-    any(ismissing, y) && throw(ArgumentError("the response has missing values"))
-    length(y) == data.num_rows || throw(ArgumentError("the response has $(length(y)) rows and the data have $(data.num_rows)"))
-    labels = String[string(l) for l in levels]
-    allunique(labels) || throw(ArgumentError("the levels must be different"))
-    code_of_level = Dict(l => Int32(i - 1) for (i, l) in enumerate(labels))
-    codes = Int32[get(() -> throw(ArgumentError("$(repr(v)) is not one of the levels")), code_of_level, string(v)) for v in y]
-    names = [pointer(label) for label in labels]
     out = Ref{Ptr{Cvoid}}(C_NULL)
-    GC.@preserve labels names with_table(data) do table
-        with_options(o, data, false) do c, threads
-            with_extended_options(; linear_covariates, random_intercepts, ordinal_link) do e
-                verbose && show_message(extended_fit_messages(table, c, e, true, "1", false))
-                engine(; progress, stop) do progress, user
-                    ccall(sym(:bart_fit_ordinal), Int32,
-                        (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                        table, codes, address(names), length(names), c, e, threads, progress, user, out)
-                end
-            end
+    with_ordinal_problem(X, y, o; levels, ordinal_link, linear_covariates, random_intercepts) do table, codes, names, num_names, c, e, threads
+        verbose && show_message(extended_fit_messages(table, c, e, true, "1", false))
+        engine(; progress, stop) do progress, user
+            ccall(sym(:bart_fit_ordinal), Int32,
+                (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
+                table, codes, names, num_names, c, e, threads, progress, user, out)
         end
     end
-    return BartExtendedModel(out[], o.num_threads)
+    model = BartExtendedModel(out[], o.num_threads)
+    print_tree_illustrations && illustrate(tree_model(model), stop, verbose)
+    return model
 end
 
 # What R prints before the sampler of these models starts

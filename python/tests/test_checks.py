@@ -327,9 +327,6 @@ def test_importance_partial_dependence_and_the_permutation_test_of_a_multiclass_
             t = bartmachine.cov_importance_test(X, y, columns, num_permutations=7, num_threads=num_threads, **options)
             assert (t.fit, t.p_value) == (want[f"{name}_{method}.fit"][0], want[f"{name}_{method}.p_value"][0]) and same(t.permuted_fits, want[f"{name}_{method}.permuted_fits"])
         assert t.multiclass and t.num_rows == len(y) and title in t.figure().description[0]["panels"][0]["title"] and t.plot() is not None
-    pd = pytest.importorskip("pandas")
-    with pytest.raises(ValueError, match="ordinal"):
-        bartmachine.cov_importance_test(X, pd.Series(pd.Categorical(y, ["lo", "mid", "hi"], ordered=True)), **options)
     with pytest.raises(ValueError, match="stop_alpha"):
         bartmachine.cov_importance_test(X, y, "g", stop_alpha=0.1, **options)
     with pytest.raises(bartmachine.Interrupted):

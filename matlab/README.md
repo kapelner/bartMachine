@@ -122,14 +122,20 @@ R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has
 `bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, or `heteroskedastic`;
 `bartmachine.bartMachineOrdinal` that with an ordered factor (`bartmachine.bartMachine` calls it for an ordinal categorical of more than two categories); both return a
 `bartmachine.ExtendedModel`. `bartmachine.bartMachineBcf` is `bart_machine_bcf()` and returns a `bartmachine.BcfModel`.
+`bartMachineConvergenceDiagnostics(model, X)` of an `ExtendedModel` checks the chains as R does, f(x) with the linear part and the intercepts.
 
 ```matlab
 grouped = bartmachine.bartMachineExtended(X, y, 'LinearCovariates', 'age', 'RandomIntercepts', 'school');
 r = predict(grouped, Xnew);                           % r.mean, intervals, r.sd_mean; getLinearPart(grouped)
 aft = bartmachine.bartMachineExtended(X, log(time), 'Censored', event == 0);  curves = bartMachineAftSurvival(aft, Xnew, [1 2 5]);
 ordered = bartmachine.bartMachineOrdinal(X, grade, 'Levels', {'low', 'mid', 'high'});     % predict gives class_probs
+tuned = bartmachine.bartMachineCV(X, grade, 'Levels', {'low', 'mid', 'high'});  pdPlot(tuned.model, X, 'age', [30 50 70]);
 forest = bartmachine.bartMachineBcf(X, treatment, y);  estimates(forest), effects = bcfEffects(forest, Xnew);
 ```
+
+With `'Levels'` (or an ordinal categorical) `kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and
+`varSelectionByPermuteCv` do what R does with an ordered factor, also with `'LinearCovariates'` and `'RandomIntercepts'`. They compare models by the ranked probability score
+(`'LossFunction', 'rps'`), which is aware of the order of the levels.
 
 ## Tuning, selection and messages, as in R
 
@@ -145,6 +151,7 @@ forest = bartmachine.bartMachineBcf(X, treatment, y);  estimates(forest), effect
 | `fit$split_probs`, `fit$split_concentrations` | `splitProbabilities(model)`, `splitConcentrations(model)` |
 | `get_projection_weights(regression_kludge = TRUE)` | `getProjectionWeights(model, X, Xnew, 'RegressionKludge', true, 'Y', y)` |
 | `verbose = TRUE` | `'Verbose', true` prints R's messages; R's warnings, such as unknown features of new data, are `warning`s. Off by default |
+| `print_tree_illustrations = TRUE` | `'PrintTreeIllustrations', true` draws the trees of a new model to PNG files in the working directory, one per posterior sample. Off by default |
 
 ## Indexing
 

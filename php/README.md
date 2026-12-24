@@ -57,8 +57,20 @@ $bcf = Bart::bartMachineBcf($x, $treatment, $y, BcfModel::defaultOptions()->with
 $effects = $bcf->summaryValues()['estimates'];                             // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
+`$mixed->bartMachineConvergenceDiagnostics($x)` checks the chains as R does, f(x) with the linear part and the intercepts.
 `Bart::bartMachineOrdinal()` takes the labels in their order, `bartMachineAftSurvival()` gives the survival curves of a censored model, and
 `bartMachineGetSdPosterior()` the draws of the standard deviation of heteroskedastic noise.
+
+What R does with many ordinal models needs the same labels: with `labels` (and, if there are any, `extendedOptions`), `kFoldCv()`, `bartMachineCV()`,
+`covImportanceTest()`, `investigateVarImportance()`, `interactionInvestigator()`, `varSelectionByPermute()` and `varSelectionByPermuteCv()` take the label of every
+row as the response. They compare models by the ranked probability score (`'rps'`), which is aware of the order of the levels.
+
+```php
+$levels = ['low', 'middle', 'high'];
+$tuned = Bart::bartMachineCV($x, $grade, $options, labels: $levels)->model;
+$test = Bart::covImportanceTest($x, $grade, $options, ['age'], 100, labels: $levels);      // Plots::covImportanceTestOrdinal($test)
+$shown = $tuned->pdPlot($x, 'age', [30, 50, 70]);                                      // $shown->averages['high'], $shown->figure
+```
 
 ## Cross-validation as in R, and R's messages
 
@@ -72,7 +84,8 @@ $mean = $tuned->model->predict($newData);
 ```
 
 `Bart::kFoldCv()` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and
-`Bart::varSelectionByPermuteCv()` is `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
+`Bart::varSelectionByPermuteCv()` is `var_selection_by_permute_cv()`. `printTreeIllustrations: true` draws the trees of a new
+model to PNG files in the working directory, one per posterior sample. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
 without it nothing is printed.
 
 ## The assumptions about the noise, and a model as numbers

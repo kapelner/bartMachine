@@ -749,6 +749,7 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates.
 #'
 #' Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
+#' They are about the trees: \code{linear_covariates} and the column of \code{random_intercepts} are not predictors of the trees and have no proportion.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param type If ``splits'', then the proportion of times each variable is chosen for a splitting rule is computed. If ``trees'', then the proportion of times each variable appears in a tree is computed.
 #' @param plot If TRUE, a plot of the variable inclusion proportions is generated.
@@ -829,7 +830,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 	if (num_replicates > is_first){
 		settings = refit_settings(bart_machine, num_trees = num_trees)
 		var_props = rbind(var_props, if (bart_machine$pred_type == "ordinal") replicate_inclusion_ordinal(bart_machine, settings,
-				refit_seeds(bart_machine$seed, num_replicates - is_first), type == "trees", FALSE, verbose) else
+				num_replicates - is_first, type == "trees", verbose) else
 			bart_replicate_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
 				settings, prior_variance_settings(bart_machine),
 				as.integer(num_replicates - is_first), type == "trees", as.integer(bart_machine_num_cores()), verbose))
@@ -1027,6 +1028,9 @@ shapiro_wilk_p_val = function(vec){
 #' @details
 #' An interaction between two variables is considered to occur whenever a path from any node of a tree to
 #' any of its terminal node contains splits using those two variables. See Kapelner and Bleich (2016), Section 4.11.
+#'
+#' Ordinal models (an ordered factor with three or more levels) work as those for regression. Their \code{linear_covariates} and \code{random_intercepts}, if they have
+#' any, are not predictors of the trees and so are in no interaction.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param plot If TRUE, a plot of the pairwise interaction counts is generated.
 #' @param num_replicates The number of replicates of BART to be used to generate pairwise interaction inclusion counts.
@@ -1095,7 +1099,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
   assert_flag(verbose)
 
 	check_model(bart_machine)
-	stop_if_sampler_additions(bart_machine, "interaction_investigator")
+	stop_if_sampler_additions(bart_machine, "interaction_investigator", ordinal_ok = TRUE)
 	if (num_replicates > 1 || num_trees != bart_machine$num_trees){ #otherwise no model is built
 		need_training_data(bart_machine, "interaction_investigator()")
 	}
@@ -1105,6 +1109,8 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 	is_first = num_trees == bart_machine$num_trees
 	interaction_counts = c(
 		if (is_first) bart_count_interactions_cpp(bart_machine$fit$forest),
+		if (num_replicates > is_first && bart_machine$pred_type == "ordinal") replicate_interactions_ordinal(bart_machine,
+				refit_settings(bart_machine, num_trees = num_trees), num_replicates - is_first, verbose) else
 		if (num_replicates > is_first) bart_replicate_interactions_cpp(training_predictors(bart_machine), engine_response(bart_machine),
 				refit_settings(bart_machine, num_trees = num_trees), prior_variance_settings(bart_machine),
 				as.integer(num_replicates - is_first), as.integer(bart_machine_num_cores()), verbose))
@@ -1203,7 +1209,8 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #' For an ordinal model (an ordered factor with three or more levels), the plot shows the probability of every level, one panel per level, as for multiclass models. The components
 #' \code{bart_avg_predictions_*} then have a column per level (and \code{bart_avg_predictions_by_quantile_by_gibbs} is an array: quantiles x draws x levels). The partial dependence of the latent
 #' mean, whose larger values mean higher levels and whose scale is that of the cutpoints (see \code{\link{get_cutpoints}}), is returned
-#' too, but not plotted.
+#' too, but not plotted. \code{j} can also be the name of one of the model's \code{linear_covariates}. The averages are over the training records with their own
+#' linear covariates and random intercepts.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param j The number or name of the column in the design matrix for which the partial dependence plot is to be created.
 #' @param levs Quantiles at which the partial dependence function should be evaluated. Linear extrapolation is performed between these points.
@@ -1298,13 +1305,14 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	}
 	if (inherits(j, "numeric") && (j < 1 || j > bart_machine$p)){
 		stop(paste("You must set j to a number between 1 and p =", bart_machine$p))
-	} else if (inherits(j, "character") && !(j %in% bart_machine$training_data_features)){
+	} else if (inherits(j, "character") && !(j %in% c(bart_machine$training_data_features, colnames(bart_machine$training_linear)))){
 		stop("j must be the name of one of the training features (see \"<bart_model>$training_data_features\")")
 	} else if (!(inherits(j, "numeric") || inherits(j, "character"))){
 		stop("j must be a column number or column name")
 	}
 	
-	x_j = bart_machine$model_matrix_training_data[, j]
+	is_linear = is.character(j) && j %in% colnames(bart_machine$training_linear) #a linear covariate of an ordinal model
+	x_j = if (is_linear) bart_machine$training_linear[, j] else bart_machine$model_matrix_training_data[, j]
 	
 	#fail with a warning if there's only one value (we don't want an error because it would fail on loops).
 	if (length(unique(na.omit(x_j))) <= 1){
@@ -1324,7 +1332,8 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	features = bart_machine$training_data_features_with_missing_features
 	column = if (is.character(j)) match(j, features) else j
 	if (bart_machine$pred_type == "ordinal"){
-		return(pd_plot_ordinal(bart_machine, column, which(features == paste0("M_", features[column])), x_j_quants, lower_ci, upper_ci, prop_data, verbose))
+		return(pd_plot_ordinal(bart_machine, column, if (is_linear) j else features[column], which(features == paste0("M_", features[column])), x_j_quants,
+			lower_ci, upper_ci, prop_data, verbose))
 	}
 	bart_avg_predictions_by_quantile_by_gibbs = bart_partial_dependence_cpp(bart_machine$fit$forest, training_predictors(bart_machine),
 			as.integer(column - 1), as.integer(which(features == paste0("M_", features[column])) - 1), as.numeric(x_j_quants), prop_data,

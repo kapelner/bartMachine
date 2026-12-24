@@ -26,6 +26,10 @@
 #'
 #' The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
 #' \code{interaction_constraints}.
+#'
+#' For an ordinal model, \code{covariates} can also name \code{linear_covariates} and the column of the \code{random_intercepts}. The rows of the latter are permuted as
+#' those of a covariate, which tests whether the groups matter given the other covariates. Without \code{covariates} the response is permuted against
+#' everything, the groups included.
 #' @param bart_machine An object of class ``bart_machine''.
 #' @param covariates A vector of names of covariates of interest to be tested for having an effect on the response. A value of NULL
 #'   indicates an omnibus test for all covariates having an effect on the response. If the name of a covariate is a factor,
@@ -150,7 +154,8 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 		errors = (0 : bart_machine$n) / bart_machine$n
 		limit = max(errors[round(errors, 3) <= observed_error_estimate])
 	}
-	columns = as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine)))
+	columns = if (is_ordinal) ordinal_test_columns(bart_machine, covariates) else
+		as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine)))
 	permutation_samples_of_error = if (is_ordinal) permuted_losses_ordinal(bart_machine, columns, num_permutations, stop_alpha, limit, verbose) else
 		bart_permuted_fit_cpp(training_predictors(bart_machine), engine_response(bart_machine),
 			settings, prior_variance_settings(bart_machine), columns - 1L,

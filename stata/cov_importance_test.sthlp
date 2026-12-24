@@ -42,6 +42,10 @@ The p-value is (b + 1) / (permutations + 1), where b of the permuted models fit 
 {cmd:bartmachine_graph cov_importance_test} draws the last result.
 
 
+{pstd}
+After {helpb bart_machine:bart_machine, ordinal} the fits are in-sample ranked probability scores, small for a good fit, and the predictors can also be linear covariates and the variable of the
+random intercepts.
+
 {title:Examples}
 
 {pstd}

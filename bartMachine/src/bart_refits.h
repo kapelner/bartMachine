@@ -121,6 +121,25 @@ struct SelectionCvSettings {
 std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const TrainingData& data, const std::vector<int>& fold,
                                              int num_folds, int num_threads, const Progress& between_slices);
 
+// Shared with the models of ordinal responses (bart_ordinal.cpp)
+namespace refits_detail {
+// The share of every predictor in the trees of a model
+std::vector<double> inclusion_of(const ModelResult& r, const ModelSpec& spec, int p, bool count_trees);
+// The matrix of permuted_inclusion_proportions from the proportions of every build
+std::vector<double> average_first_rows(const std::vector<std::vector<double>>& props, int num_for_average, int p);
+// The interaction groups of a model of some columns: the groups' columns that are left, by their new numbers
+std::vector<std::vector<int>> groups_of_columns(const std::vector<std::vector<int>>& groups, const std::vector<int>& cols);
+// The settings of the models of selection by permutation: uniform split probabilities, whatever the prior of the model asked for
+ModelSpec with_uniform_splits(ModelSpec spec);
+// A share of the chain length, but a few draws are always kept, as the mean of one or two says little
+ModelSpec with_chain_share(ModelSpec spec, double share);
+// The fits of num_permuted permutations, as permuted_fit describes them. run builds the models of some permutations and stores the fit of each; once its flag (which can
+// be null) is raised it need not start more
+using StoreFit = std::function<void(int, double)>;
+std::vector<double> fits_until(int num_permuted, int stop_after, const std::function<bool(double)>& as_good,
+                               const std::function<void(const std::vector<int>&, const StoreFit&, const std::atomic<bool>*)>& run);
+}  // namespace refits_detail
+
 }  // namespace bart
 
 #endif

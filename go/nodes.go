@@ -67,7 +67,7 @@ func (s *session) optionalTable(t *Table) (*C.bart_table, error) {
 	return s.table(t)
 }
 
-// diagnose checks the convergence of a model of either kind: call gets the rows (as C counts them), and text its results.
+// diagnose checks the convergence of a model of any kind: call gets the rows (as C counts them), and text its results.
 func (s *session) diagnose(training *Table, opts *ConvergenceOptions, numThreads int,
 	call func(table *C.bart_table, numRows C.int32_t, rows *C.int32_t, threads C.int32_t, out **C.bart_results) C.bart_status,
 	text func(r *C.bart_results, shown C.int32_t, buffer *C.char, size *C.size_t) C.bart_status) (*ConvergenceDiagnostics, error) {
@@ -132,6 +132,30 @@ func (m *Model) BartMachineConvergenceDiagnostics(ctx context.Context, training 
 		d, err = s.diagnose(training, opts, m.numThreads,
 			func(table *C.bart_table, numRows C.int32_t, rows *C.int32_t, threads C.int32_t, out **C.bart_results) C.bart_status {
 				return C.bart_convergence_diagnostics(m.model, table, numRows, rows, C.double(opts.RhatThreshold), C.double(opts.GewekeFrac1),
+					C.double(opts.GewekeFrac2), C.double(opts.GewekeZThreshold), threads, out)
+			},
+			func(r *C.bart_results, shown C.int32_t, buffer *C.char, size *C.size_t) C.bart_status {
+				return C.bart_convergence_text(r, shown, buffer, size)
+			})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// BartMachineConvergenceDiagnostics is Model.BartMachineConvergenceDiagnostics of the whole model: its f(x) has the linear part and the random intercepts, unlike
+// that of the Trees, so training needs their columns too. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for
+// which the result log_response is 1.
+func (m *ExtendedModel) BartMachineConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
+	if opts == nil {
+		opts = DefaultConvergenceOptions()
+	}
+	err = m.use(ctx, func(s *session) error {
+		d, err = s.diagnose(training, opts, m.numThreads,
+			func(table *C.bart_table, numRows C.int32_t, rows *C.int32_t, threads C.int32_t, out **C.bart_results) C.bart_status {
+				return C.bart_extended_convergence_diagnostics(m.model, table, numRows, rows, C.double(opts.RhatThreshold), C.double(opts.GewekeFrac1),
 					C.double(opts.GewekeFrac2), C.double(opts.GewekeZThreshold), threads, out)
 			},
 			func(r *C.bart_results, shown C.int32_t, buffer *C.char, size *C.size_t) C.bart_status {

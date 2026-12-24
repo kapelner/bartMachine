@@ -323,8 +323,10 @@ err, p = tool("predict", model_id=lf["model_id"], data=regression[:5], intervals
 check(not err and all(q["ci_lower"] < q["prediction"] < q["ci_upper"] for q in p["predictions"]), "predict with a linear part and random intercepts")
 err, msg = tool("predict", model_id=lf["model_id"], data=[{k: v for k, v in r.items() if k != "g"} for r in regression[:5]])
 check(err and "g" in msg, "new data without the column of the groups are an error")
-err, msg = tool("convergence_diagnostics", model_id=tool("fit_model", data=regression, response="y", linear_covariates=["x2"], num_chains=2, **SMALL)[1]["model_id"])
-check(err and "linear_covariates" in msg, "no convergence diagnostics of a model whose trees are not all of f(x)")
+for parts in (dict(linear_covariates=["x2"]), dict(random_intercepts="g"), dict(linear_covariates=["x2"], random_intercepts="g")):
+    err, d = tool("convergence_diagnostics", model_id=tool("fit_model", data=regression, response="y", num_chains=2, **parts, **SMALL)[1]["model_id"])
+    check(not err and d["num_chains"] == 2 and [q["quantity"] for q in d["diagnostics"]][:3] == ["sigsq", "num_leaves", "f(x_1)"]
+          and d["max_rhat"] >= max(q["rhat"] for q in d["diagnostics"]), f"convergence_diagnostics with {' and '.join(parts)}")
 err, p = tool("fit_model", data=[dict(r, g=i % 12) for i, r in enumerate(regression)], response="y", random_intercepts="g", **SMALL)
 err2, q = tool("predict", model_id=p["model_id"], data=[dict(regression[0], g=11), dict(regression[0], g=99)])
 check(not err and not err2 and len(q["predictions"]) == 2 and (R_SERVER or "99" in q["warnings"][0]),  # R's server writes its warnings to its log

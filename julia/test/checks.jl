@@ -224,3 +224,53 @@ end
     info = bart_machine_build_info()
     @test keys(info) == (:version, :compiler, :openmp, :kernels, :fast_math) && info.version == engine_version() && info.fast_math === false
 end
+
+@testset "print_tree_illustrations" begin
+    X, y = reference_data("regression")
+    small = (num_trees = 3, num_burn_in = 50, num_samples = 4, num_chains = 1, seed = 5)
+    names = ["BART_sample_0000$g.png" for g in 1:4]
+    # the size of a PNG file, from its header
+    function png_size(file)
+        head = read(file, 24)
+        @test head[1:8] == UInt8[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+        return Tuple(Int(ntoh(v)) for v in reinterpret(UInt32, head[17:24]))
+    end
+    rows = split.(readlines(joinpath(REFERENCE, "illustrations", "layouts.txt")), '\t')
+    sizes = [(parse(Int, r[4]), parse(Int, r[5])) for r in rows if r[1] == "size" && r[2] == "small"]
+    mktempdir() do dir
+        cd(dir) do
+            plain = bart_machine(X, y; small...)
+            @test isempty(readdir())
+            said, drawn = printed(() -> bart_machine(X, y; print_tree_illustrations = true, verbose = true, small...))
+            @test endswith(said, "printing the illustrations of the trees of 4 posterior samples, which is slow...\n")
+            @test bytes(drawn) == bytes(plain)
+            @test readdir() == names && png_size.(names) == sizes
+            foreach(rm, names)
+            tiny = (num_burn_in = 5, num_samples = 2, num_chains = 1, seed = 1)
+            thirds = [v < 5 ? "a" : v < 9 ? "b" : "c" for v in y]
+            for fit in (() -> bart_machine_extended(X, y; heteroskedastic = true, num_trees = 2, print_tree_illustrations = true, tiny...),
+                        () -> bart_machine_ordinal(X, thirds, unique(sort(thirds)); num_trees = 2, print_tree_illustrations = true, tiny...),
+                        () -> bart_machine_cv(X, y; num_trees_cvs = [2], k_cvs = [2], k_folds = 2, print_tree_illustrations = true, tiny...),
+                        () -> bart_machine_cv(X, thirds; levels = unique(sort(thirds)), num_trees_cvs = [2], k_cvs = [2], k_folds = 2, print_tree_illustrations = true, tiny...))
+                fit()
+                @test readdir() == names[1:2]
+                foreach(rm, readdir())
+            end
+            # with response_transform = :log, by bart_machine() and by the cross-validation: once
+            positive = y .- minimum(y) .+ 1
+            of_log = bart_machine(X, positive; response_transform = :log, print_tree_illustrations = true, small...)
+            @test of_log isa BartExtendedModel && readdir() == names
+            @test png_size.(names) == [(parse(Int, r[4]), parse(Int, r[5])) for r in rows if r[1] == "size" && r[2] == "small_log"]
+            foreach(rm, names)
+            said, tuned = printed(() -> bart_machine_cv(X, positive; num_trees_cvs = [2], k_cvs = [2], k_folds = 2, response_transform = :log,
+                print_tree_illustrations = true, verbose = true, tiny...))
+            @test tuned.model isa BartExtendedModel && count("printing the illustrations of the trees of 2 posterior samples", said) == 1
+            @test readdir() == names[1:2]
+            foreach(rm, readdir())
+            @test_throws "not available" bart_machine(X, thirds; print_tree_illustrations = true, tiny...)
+            @test_throws "not available" bart_machine_cv(X, thirds; print_tree_illustrations = true, tiny...)
+            @test_throws ArgumentError bart_machine_hurdle(X, abs.(y); print_tree_illustrations = true, tiny...)
+            @test isempty(readdir())
+        end
+    end
+end
