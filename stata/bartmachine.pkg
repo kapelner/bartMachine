@@ -77,8 +77,6 @@ f bart_machine_causal.sthlp
 f bart_machine_competing_risks.sthlp
 f bart_machine_convergence.sthlp
 f bart_machine_cv.sthlp
-f bart_machine_gpu_devices.sthlp
-f bart_machine_gpu_status.sthlp
 f bart_machine_hazard_ratio.sthlp
 f bart_machine_hurdle.sthlp
 f bart_machine_load.sthlp

@@ -2,6 +2,7 @@ package bartmachine
 
 // R's checks of the assumptions about the noise, the list that its summary() returns, and tidy(), glance() and augment() (bartMachine 2.3.0)
 
+// #include <stdlib.h>
 // #include "bridge.h"
 import "C"
 

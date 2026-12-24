@@ -87,6 +87,17 @@ end
             @test wrapper_predictions(d, histories, kind, four) == expected_predictions(kind)
         end
     end
+    @testset "sparse is off by default for causal effects only" begin
+        options, _ = wrapper_settings()
+        delete!(options, :sparse)
+        X = covariates(d, 1:80)
+        causal(; more...) = bytes(bart_machine_causal(X, numbers(d["treatment"]), numbers(d["y"]); num_threads = 1, options..., more...))
+        hurdle(; more...) = bytes(bart_machine_hurdle(X, numbers(d["y_hurdle"]); num_threads = 1, options..., more...))
+        @test default_options().sparse === nothing
+        @test causal() == causal(sparse = false) == causal(sparse = nothing)
+        @test causal(sparse = true) == read(joinpath(WRAPPERS, "causal.bart")) != causal()
+        @test hurdle() == hurdle(sparse = true) == read(joinpath(WRAPPERS, "hurdle.bart")) != hurdle(sparse = false)
+    end
     @testset "loaded $kind predicts every number of the reference" for kind in WRAPPER_KINDS
         path = joinpath(WRAPPERS, "$kind.bart")
         @test kind_of(path) === Symbol(kind)

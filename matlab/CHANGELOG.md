@@ -95,6 +95,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `bartmachine.bartMachineLoad` and `fromBytes` return the class of a file's kind.
 - `toBytes(model, version)` and `bartMachineSave(model, path, 'Version', v)`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2.
 - `'SampleK'` takes -1 (the engine's new default: for classification only), 0 or 1; `'Sparse'` is on by default (engine 2.3.0).
+- `'Sparse'` takes -1, 0 or 1 and is -1 by default, which means the default of the model: the sparse prior is on, but off for
+  `bartMachineCausal`, whose small average effects it shrinks (engine 2.3.0).
 
 The first version, on the engine of bartMachine 2.2.0, for MATLAB and GNU Octave.
 

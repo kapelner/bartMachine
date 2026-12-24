@@ -251,5 +251,12 @@ result = parity({MANIFEST: with_cell("linearity_test", "ruby", "missing", go="mi
 if result.returncode:
     failures += 1
     print(f"check_parity.py complains about missing cells with their item:\n{result.stdout}{result.stderr}")
+# the notices of the code that two functions of our own follow stay in the sources
+for name, sign in (("bartMachine/src/bart_elementary.h", "Developed at SunSoft, a Sun Microsystems, Inc. business."),
+                   ("bindings/cpp/bart.cpp", "This notice may not be removed or altered from any source distribution."),
+                   ("bartMachine/inst/COPYRIGHTS", "Developed at SunSoft, a Sun Microsystems, Inc. business.")):
+    if sign not in vendor.words((vendor.ROOT / name).read_text(encoding="utf-8")):
+        failures += 1
+        print(f"{name} lacks the notice \"{sign}\"")
 print("test_checks:", "FAILED" if failures else "ok")
 sys.exit(1 if failures else 0)

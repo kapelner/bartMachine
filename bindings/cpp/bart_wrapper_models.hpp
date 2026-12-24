@@ -39,6 +39,7 @@ struct WrapperFitOptions : FitOptions {
 
 enum class Propensity { none = 0, estimated = 1, given = 2 };
 
+// sparse = -1, the default, is off here, and on in every other model
 struct CausalFitOptions : WrapperFitOptions {
   bool binary = false;                            // y is 0/1 and the effects are differences of P(y = 1)
   Propensity propensity = Propensity::estimated;  // a probit model of the treatment whose posterior mean becomes a covariate

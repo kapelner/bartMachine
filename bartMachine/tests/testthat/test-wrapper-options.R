@@ -57,20 +57,21 @@ test_that("recurrent events: the three added columns join every group", {
 test_that("causal effects: the response model takes treatment and propensity_score, the propensity model the covariates only", {
 	z = rbinom(n_wo, 1, pnorm(X_wo$x1 - 0.5))
 	y = X_wo$x1 + z * (1 + X_wo$x2) + rnorm(n_wo, sd = 0.3)
+	#sparse = FALSE is the default of the causal model
 	#treatment in a group of its own and everything else in another: a response additive in the treatment, so the same effect for all
 	fit = wrap_wo(bart_machine_causal, X = X_wo, treatment = z, y = y, seed = 5, interaction_constraints = list(c("x1", "x2", "propensity_score"), "treatment"))
 	design = data.frame(X_wo, treatment = z, propensity_score = fit$propensity)
-	bm = direct_wo(design, y, seed = 5, interaction_constraints = list(c("x1", "x2", "propensity_score"), "treatment"))
+	bm = direct_wo(design, y, seed = 5, sparse = FALSE, interaction_constraints = list(c("x1", "x2", "propensity_score"), "treatment"))
 	expect_same_model(fit$outcome_model, bm)
 	expect_equal(apply(fit$cate_draws, 2, sd), rep(0, ncol(fit$cate_draws)), tolerance = 1e-10)
 	#by default the treatment joins every group, so the effects can vary
 	free = wrap_wo(bart_machine_causal, X = X_wo, treatment = z, y = y, seed = 5, interaction_constraints = list("x1", "x2"), cov_prior_vec = c(1, 3))
-	expect_same_model(free$outcome_model, direct_wo(data.frame(X_wo, treatment = z, propensity_score = free$propensity), y, seed = 5,
+	expect_same_model(free$outcome_model, direct_wo(data.frame(X_wo, treatment = z, propensity_score = free$propensity), y, seed = 5, sparse = FALSE,
 		interaction_constraints = list(c("x1", "treatment", "propensity_score"), c("x2", "treatment", "propensity_score")), cov_prior_vec = c(1, 3, 1, 1)))
 	expect_gt(max(apply(free$cate_draws, 2, sd)), 0)
 	#without the propensity score there is one added column
 	none = wrap_wo(bart_machine_causal, X = X_wo, treatment = z, y = y, propensity = FALSE, seed = 5, cov_prior_vec = c(1, 3, 0.5))
-	expect_same_model(none$outcome_model, direct_wo(data.frame(X_wo, treatment = z), y, seed = 5, cov_prior_vec = c(1, 3, 0.5)))
+	expect_same_model(none$outcome_model, direct_wo(data.frame(X_wo, treatment = z), y, seed = 5, sparse = FALSE, cov_prior_vec = c(1, 3, 0.5)))
 	expect_error(wrap_wo(bart_machine_causal, X = X_wo, treatment = z, y = y, propensity = FALSE, interaction_constraints = list(c("x1", "propensity_score"))),
 		"propensity_score")
 })
@@ -80,7 +81,7 @@ test_that("missing covariate values: the models, the propensity model and the re
 	y = X_wo$x2 + z + rnorm(n_wo, sd = 0.3)
 	expect_error(bart_machine_causal(X_wo_na, z, y), "use_missing_data")
 	fit = wrap_wo(bart_machine_causal, X = X_wo_na, treatment = z, y = y, propensity = FALSE, seed = 5, use_missing_data = TRUE)
-	bm = direct_wo(data.frame(X_wo_na, treatment = z), y, seed = 5, use_missing_data = TRUE)
+	bm = direct_wo(data.frame(X_wo_na, treatment = z), y, seed = 5, sparse = FALSE, use_missing_data = TRUE)
 	expect_same_model(fit$outcome_model, bm)
 	with_score = wrap_wo(bart_machine_causal, X = X_wo_na, treatment = z, y = y, seed = 5, use_missing_data = TRUE, missing_indicators = TRUE)
 	expect_identical(with_score$features, c("x1", "x2", "M_x1"))

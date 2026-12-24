@@ -46,7 +46,7 @@ In the order of R's vignette, with its section titles:
 3. The parameters that matter for speed and threads in this language (R's "Speed Improvements and Parallelization" and "Computing Parameters").
 4. The features for regression, on `automobile` and the simulated data: model building (and its out-of-sample error by cross-validation), assumption
    checking (the three checks; `data/independence_groups.csv`, `data/independence_order.csv` and `data/independence_coordinates.csv` for independence), multiple chains and convergence diagnostics, credible and prediction intervals, variable importance, variable effects (the
-   permutation tests), partial dependence, missing data, variable selection, informed priors on covariates (with the sparse prior), interaction
+   permutation tests), partial dependence, drawing the trees, missing data, variable selection, informed priors on covariates (with the sparse prior), interaction
    detection, interaction constraints, split values from a grid, averaging several models, reproducibility (seeds; and saving a model, read by
    every other language: the counterpart of R's "Backwards Compatibility").
 5. The features for classification, on `Pima.te`.

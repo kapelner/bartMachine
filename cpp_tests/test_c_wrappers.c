@@ -301,6 +301,131 @@ static int stop_now(double share_done, void* user) {
   return 1;
 }
 
+/* ---- The unset sparse prior (sparse = -1): on in every fit and refit that does not say otherwise, off for causal effects only */
+
+enum { PLAIN, EXTENDED, ORDINAL, MULTICLASS, BCF, CAUSAL, CAUSAL_GIVEN, SURVIVAL, RECURRENT, HURDLE, K_FOLD, FIT_CV, NUM_FITS };
+
+/* a hash of what the fit gives: the bytes of the model's file, or the numbers of a cross-validation; 0 after a failure */
+static uint64_t hash_of(const void* data, size_t size) {
+  const unsigned char* bytes = data;
+  uint64_t h = 1469598103934665603u;
+  for (size_t i = 0; i < size; i++) {
+    h = (h ^ bytes[i]) * 1099511628211u;
+  }
+  return h;
+}
+#define HASH_MODEL(kind, model)                                  \
+  do {                                                           \
+    size_t size = 0;                                             \
+    CHECK(bart_##kind##serialize(model, NULL, &size) == BART_OK); \
+    unsigned char* bytes = malloc(size);                         \
+    CHECK(bart_##kind##serialize(model, bytes, &size) == BART_OK); \
+    hash = hash_of(bytes, size);                                 \
+    free(bytes);                                                 \
+    bart_##kind##free(model);                                    \
+  } while (0)
+
+static uint64_t fit_hash(int what, const bart_table* t, bart_options o, int32_t sparse) {
+  static const char* const LABELS[] = {"0", "1", "2"};
+  int32_t level[ROWS], fold[ROWS];
+  double scores[ROWS];
+  for (int i = 0; i < ROWS; i++) {
+    level[i] = i % 3;
+    fold[i] = 1 + i % 2;
+    scores[i] = 0.5;
+  }
+  uint64_t hash = 0;
+  bart_wrapper* w = NULL;
+  o.sparse = sparse;
+  if (what == PLAIN) {
+    bart_model* m = NULL;
+    CHECK(bart_fit(t, y_causal, &o, 1, NULL, NULL, &m) == BART_OK);
+    HASH_MODEL(, m);
+  } else if (what == EXTENDED || what == ORDINAL) {
+    bart_extended_options e;
+    bart_extended_options_default(&e, sizeof e);
+    bart_extended* m = NULL;
+    if (what == EXTENDED) {
+      e.heteroskedastic = 1;
+      CHECK(bart_fit_extended(t, y_causal, NULL, &o, &e, 1, NULL, NULL, &m) == BART_OK);
+    } else {
+      CHECK(bart_fit_ordinal(t, level, LABELS, 3, &o, &e, 1, NULL, NULL, &m) == BART_OK);
+    }
+    HASH_MODEL(extended_, m);
+  } else if (what == MULTICLASS) {
+    bart_multiclass* m = NULL;
+    CHECK(bart_fit_multiclass(t, level, LABELS, 3, &o, NULL, 1, NULL, NULL, &m) == BART_OK);
+    HASH_MODEL(multiclass_, m);
+  } else if (what == BCF) {
+    bart_bcf* m = NULL;
+    bart_bcf_options b;
+    bart_bcf_options_default(NULL, 0, &b, sizeof b);
+    b.propensity_scores = scores;
+    CHECK(bart_fit_bcf(t, treatment, y_causal, &o, &b, 1, NULL, NULL, &m) == BART_OK);
+    HASH_MODEL(bcf_, m);
+  } else if (what == CAUSAL || what == CAUSAL_GIVEN) {
+    bart_wrapper_options wo;
+    bart_wrapper_options_default(&wo, sizeof wo);
+    if (what == CAUSAL_GIVEN) {
+      wo.propensity = BART_PROPENSITY_GIVEN;
+      wo.propensity_scores = scores;
+    }
+    CHECK(bart_fit_causal(t, treatment, y_causal, &o, &wo, 1, NULL, NULL, &w) == BART_OK);
+    HASH_MODEL(wrapper_, w);
+  } else if (what == SURVIVAL) {
+    CHECK(bart_fit_events(t, time_, event_, &o, NULL, 1, NULL, NULL, &w) == BART_OK);
+    HASH_MODEL(wrapper_, w);
+  } else if (what == RECURRENT) {
+    CHECK(bart_fit_recurrent(t, all_offsets, all_event_times, end_time, &o, NULL, 1, NULL, NULL, &w) == BART_OK);
+    HASH_MODEL(wrapper_, w);
+  } else if (what == HURDLE) {
+    CHECK(bart_fit_hurdle(t, y_hurdle, &o, NULL, 1, NULL, NULL, &w) == BART_OK);
+    HASH_MODEL(wrapper_, w);
+  } else if (what == K_FOLD) {
+    const bart_grid grid = {1, NULL, NULL, NULL, NULL, NULL};
+    bart_results* r = NULL;
+    CHECK(bart_k_fold_cv(t, y_causal, &o, &grid, fold, 2, 0, 0.5, 1, NULL, NULL, &r) == BART_OK);
+    for (int32_t i = 0; r != NULL && i < bart_results_count(r); i++) {
+      hash = hash * 31 + hash_of(bart_results_values(r, i), (size_t)bart_results_length(r, i) * sizeof(double));
+    }
+    bart_results_free(r);
+  } else {
+    const int32_t trees[] = {5, 10};
+    bart_cv_options cv;
+    bart_cv_options_default(&cv, sizeof cv);
+    cv.num_trees_cvs = trees;
+    cv.num_num_trees_cvs = 2;
+    cv.folds = fold;
+    cv.num_folds = 2;
+    bart_results* stats = NULL;
+    bart_model* m = NULL;
+    CHECK(bart_fit_cv(t, y_causal, &o, &cv, 1, NULL, NULL, &m, &stats) == BART_OK);
+    const int32_t at = bart_results_index(stats, "oos_error");
+    const uint64_t errors = hash_of(bart_results_values(stats, at), (size_t)bart_results_length(stats, at) * sizeof(double));
+    bart_results_free(stats);
+    HASH_MODEL(, m);
+    hash = hash * 31 + errors;
+  }
+  return hash;
+}
+
+static void unset_sparse(const bart_table* t, bart_options o) {
+  CHECK(o.sparse == -1);
+  for (int what = 0; what < NUM_FITS; what++) {
+    const int causal = what == CAUSAL || what == CAUSAL_GIVEN;
+    const uint64_t unset = fit_hash(what, t, o, -1), on = fit_hash(what, t, o, 1), off = fit_hash(what, t, o, 0);
+    if (on == off || unset != (causal ? off : on)) {
+      fprintf(stderr, "sparse = -1 is wrong in fit %d\n", what);
+      failures++;
+    }
+  }
+  bart_model* model = NULL;
+  o.sparse = 2;
+  CHECK(bart_fit(t, y_causal, &o, 1, NULL, NULL, &model) == BART_INVALID && model == NULL && strstr(bart_last_error(), "sparse") != NULL);
+  o.sparse = -2;
+  CHECK(bart_fit(t, y_causal, &o, 1, NULL, NULL, &model) == BART_INVALID && model == NULL);
+}
+
 int main(int argc, char** argv) {
   if (argc != 2) {
     fprintf(stderr, "usage: test_c_wrappers <bindings/reference/wrappers>\n");
@@ -328,6 +453,8 @@ int main(int argc, char** argv) {
   CHECK(w.conf_level == 0.95 && w.propensity == BART_PROPENSITY_ESTIMATED && isnan(w.overlap_cut) && w.log_transform == 1);
   bart_table* all = table_of(0, ROWS);
   const char* names[] = {"causal.bart", "hurdle.bart"};
+  unset_sparse(all, o);
+  o.sparse = 1; /* options.txt; off is the default of causal effects */
   for (int k = 0; k < 2; k++) {
     size_t size, own = 0;
     unsigned char* bytes = read_file(names[k], &size);

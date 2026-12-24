@@ -88,6 +88,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   x_new = nil)` (R's `get_projection_weights()`) and `#extract_raw_node_data(g = 0, x_train = nil)` (R's `extract_raw_node_data()`, `g` from 0), with
   the option `keep_leaf_y_avg:` (the posterior means of the leaves; it changes no draw).
 - `sample_k:` takes -1 (the engine's new default: for classification only), 0 or 1 as well as true and false; `sparse` is on by default (engine 2.3.0).
+- `sparse:` takes -1, 0 or 1 as well as true and false and is -1 by default, which means the default of the model: the sparse prior is on, but off for
+  `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0).
 
 - The models built on the fits of bartMachine 2.3.0: `BartMachine.bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent` and
   `bart_machine_hurdle`, with every option of `bart_machine` and of the engine's wrapper options, progress and interrupts; `CausalModel`, `SurvivalModel` (also

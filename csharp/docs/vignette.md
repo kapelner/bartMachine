@@ -1122,6 +1122,40 @@ yet nonlinear.
 
 The averages of every draw are in `pd` (a row per value and a column per draw), for plots of your own.
 
+## Drawing the trees
+
+The sections above summarize a model over all its trees. The trees themselves can be drawn: with `printTreeIllustrations`, a fit draws, after the
+model is built, the trees of every posterior sample side by side into a PNG file in the working directory: `BART_sample_00001.png`,
+`BART_sample_00002.png`, and so on, in the place of files of these names. A default model would write 1,000 pictures of 50 trees, and a picture grows
+wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
+and four posterior samples:
+
+```csharp
+Bart.BartMachine(x, y, new BartOptions { NumTrees = 3, NumSamples = 4, NumChains = 1, Seed = 10 }, threads, printTreeIllustrations: true).Dispose();
+string[] pictures = Directory.GetFiles(".", "BART_sample_*.png").Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal).ToArray();
+Console.WriteLine(string.Join(" ", pictures));
+File.Move(pictures[0], Path.Combine(figures, "tree_illustrations.png"), true);
+Array.ForEach(pictures[1..], File.Delete);
+```
+
+```text
+BART_sample_00001.png BART_sample_00002.png BART_sample_00003.png BART_sample_00004.png
+```
+
+![The trees of the first posterior sample](vignette-figures/tree_illustrations.png)
+
+A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
+a leaf (blue). A nominal predictor is split through the indicators of its levels, so `wheel_drive_fwd <= 0` sends the cars without front-wheel drive
+to the left. For regression, the value of a leaf is on the scale of the response (here the logarithm of the price), as if its tree were the whole
+model, rounded to three significant digits. The prediction of the sample is the sum of the three values that a record reaches less twice ($m - 1$
+times) the middle of the range of $y$, around which every tree is centered. For classification the values are those of the trees on the probit scale.
+For a model that handles missing values, the picture does not show the side to which a split sends them; `ExtractRawNodeData` returns it, with
+everything else about the nodes.
+
+The option works for regression, for two classes, for ordinal responses and for the extensions of the model (a linear part, random intercepts,
+censoring, heteroskedastic noise), whose picture has the trees of $f$ only, and for the model that the cross-validated fit finally builds. Models of
+more than two classes and those built on the fits (causal effects, survival, recurrent events, hurdles) refuse it.
+
 # Missing data and variable selection
 
 This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
@@ -1142,7 +1176,7 @@ BartModel bartMachineMissing = Bart.BartMachine(xAll, yAll, new BartOptions { Se
     threads);
 ```
 
-<!-- R: 1934 -->
+<!-- R: 1996 -->
 ```csharp
 Console.Write(bartMachineMissing.Summary());
 ```
@@ -1183,7 +1217,7 @@ engine_location_rear, engine_type_rotor, fuel_system_4bbl, fuel_system_spfi, M_n
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
-<!-- R: 1999 -->
+<!-- R: 2061 -->
 ```csharp
 BartModel bartMachineMissing2 = Bart.BartMachine(xAll, yAll, new BartOptions { NumChains = 4, Seed = 1, UseMissingData = true }, threads);
 Frame xStar = xAllFrame.SelectRows(19);
@@ -1196,7 +1230,7 @@ ci_lower ci_upper
 8.62 8.9
 ```
 
-<!-- R: 2007 -->
+<!-- R: 2069 -->
 ```csharp
 Intervals after = bartMachineMissing2.CalcCredibleIntervals(xStar.WithMissing("curb_weight", "symboling").Table(), 0.95);
 Console.WriteLine($"ci_lower ci_upper\n{Report.Round(after.Lower[0], 2)} {Report.Round(after.Upper[0], 2)}");
@@ -1268,7 +1302,7 @@ $$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \q
 with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
-<!-- R: 2193 -->
+<!-- R: 2255 -->
 ```csharp
 Frame informedTrain = Frame.Read(Path.Combine(data, "friedman_informed_train.csv"));
 Frame informedTest = Frame.Read(Path.Combine(data, "friedman_informed_test.csv"));
@@ -1284,7 +1318,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineDefault.Predi
 1.570589
 ```
 
-<!-- R: 2202 -->
+<!-- R: 2264 -->
 ```csharp
 Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineInformed.Predict(xInfTest))[2], 7));
 ```
@@ -1298,7 +1332,7 @@ informed prior improves the predictions substantially. Which predictors matter i
 sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given as above are then their
 prior means:
 
-<!-- R: 2220 -->
+<!-- R: 2282 -->
 ```csharp
 BartModel bartMachineSparse = Bart.BartMachine(xInf, yInf, new BartOptions { NumChains = 4, Seed = 1, Sparse = true }, threads);
 Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineSparse.Predict(xInfTest))[2], 7));
@@ -1358,7 +1392,7 @@ splits on predictors of the groups, a node may only split on a predictor that sh
 unconstrained. A group of one predictor makes its effect additive. In the Friedman function only $x_1$ and $x_2$ interact, so we allow that
 interaction alone, and compare with the default model on 1,000 test observations:
 
-<!-- R: 2342 -->
+<!-- R: 2404 -->
 ```csharp
 Frame interTest = Frame.Read(Path.Combine(data, "friedman_interactions_test.csv"));
 BartData xItTest = interTest.Without("y").Table();
@@ -1371,7 +1405,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yItTest, bartMachineIt.Predict(xIt
 1.218388
 ```
 
-<!-- R: 2353 -->
+<!-- R: 2415 -->
 ```csharp
 Console.WriteLine(Report.Signif(Report.Errors(yItTest, bartMachineConstrained.Predict(xItTest))[2], 7));
 ```
@@ -1389,7 +1423,7 @@ By default the value of a splitting rule is drawn from the distinct values of th
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with `set.seed(2)`):
 
-<!-- R: 2379 -->
+<!-- R: 2441 -->
 ```csharp
 Frame heavyTrain = Frame.Read(Path.Combine(data, "heavy_tailed_train.csv")), heavyTest = Frame.Read(Path.Combine(data, "heavy_tailed_test.csv"));
 BartData xHeavy = heavyTrain.Without("y").Table(), xHeavyTest = heavyTest.Without("y").Table();
@@ -1403,7 +1437,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yHeavyTest, bartMachineHeavy.Predi
 42.26121
 ```
 
-<!-- R: 2395 -->
+<!-- R: 2457 -->
 ```csharp
 Console.WriteLine(Report.Signif(Report.Errors(yHeavyTest, bartMachineGrid.Predict(xHeavyTest))[2], 7));
 ```
@@ -1429,7 +1463,7 @@ several models averages over such modes. R's `bartMachineArr` builds 9 more mode
 model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Bart.Replicates` builds R's 9 models with the options of the model,
 and `Bart.PredictBartMachineArr` averages the predictions as R does:
 
-<!-- R: 2747 -->
+<!-- R: 2809 -->
 ```csharp
 List<BartModel> bartMachineArr = [bartMachineIt, .. Bart.Replicates(xIt, yIt, itOptions, 9, threads)];
 double[] yHatArr = Bart.PredictBartMachineArr(bartMachineArr, xItTest, threads);
@@ -1455,7 +1489,7 @@ classes of a classification model (give them with `(BartModel)Bart.BartMachineLo
 As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first four
 rows:
 
-<!-- R: 2785 -->
+<!-- R: 2847 -->
 ```csharp
 string saved = Path.GetTempFileName();
 bartMachineIt.BartMachineSave(saved);
@@ -1474,7 +1508,7 @@ File.Delete(saved);
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
 
-<!-- R: 2862 -->
+<!-- R: 2924 -->
 ```csharp
 string demo = Path.GetTempFileName();
 bartMachineIt.BartMachineSave(demo);
@@ -1560,7 +1594,7 @@ R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (
 so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled,
 R tries only $k = 2$, the start of every chain; the models of the folds have four chains here:
 
-<!-- R: 2998 -->
+<!-- R: 3060 -->
 ```csharp
 Response diabetesResponse = Response.Classes(diabetes.Select(v => v!), positive: "No");
 var classificationGrid = new Grid { K = [2], NumTrees = [50, 200] };
@@ -1585,7 +1619,7 @@ R's summary of a classification model gives the split $\hat{R}$ of the number of
 training data, with the error rates of the rows and of the columns. `Report.Confusion` makes the same table of other predictions (the out-of-fold ones
 below):
 
-<!-- R: 3009 -->
+<!-- R: 3071 -->
 ```csharp
 Console.Write(bartMachinePima.Summary());
 ```
@@ -1595,7 +1629,7 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.5 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
@@ -1610,7 +1644,7 @@ use errors        0.154         0.165        0.157
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
-<!-- R: 3036 -->
+<!-- R: 3098 -->
 ```csharp
 Console.WriteLine("  k num_trees oos_error");
 foreach (int g in Enumerable.Range(0, brier.Length).OrderBy(g => brier[g]))
@@ -1633,7 +1667,7 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRuleClass` of `PredictClass` (and of
 `Summary`), not a setting of the model:
 
-<!-- R: 3076 -->
+<!-- R: 3138 -->
 ```csharp
 BartModel bartMachinePimaDefault = Bart.BartMachine(xPima, diabetesResponse, new BartOptions { Seed = 1 }, threads);
 Console.Write(bartMachinePimaDefault.Summary(probRuleClass: 0.7));
@@ -1644,7 +1678,7 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
@@ -1660,7 +1694,7 @@ use errors        0.064         0.326        0.178
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
-<!-- R: 3106 -->
+<!-- R: 3168 -->
 ```csharp
 CrossValidation pimaTenFold = Bart.KFoldCv(xPima, diabetesResponse, new BartOptions { NumChains = 4, Seed = 1 }, new Grid { K = [2] }, 10, threads);
 double[] oosProbabilities = Report.Column(pimaTenFold.Predictions, 0);
@@ -1674,7 +1708,7 @@ actual Yes       49.000        60.000        0.450
 use errors        0.199         0.302        0.226
 ```
 
-<!-- R: 3116 -->
+<!-- R: 3178 -->
 ```csharp
 ClassificationErrors oosErrors = Bart.ClassificationErrors(isNo, oosProbabilities);
 Console.WriteLine($"brier_score {Report.Signif(oosErrors.Brier, 7)}\nlog_loss {Report.Signif(oosErrors.LogLoss, 7)}");
@@ -1687,7 +1721,7 @@ log_loss 0.4595751
 
 Probabilities of "No" and class labels:
 
-<!-- R: 3137 -->
+<!-- R: 3199 -->
 ```csharp
 BartData firstTwo = pima.Without("type").SelectRows(0, 1).Table();
 Console.WriteLine(string.Join(" ", bartMachinePima.Predict(firstTwo).Select(v => Report.Round(v, 3))));
@@ -1708,7 +1742,7 @@ Yes No
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
-<!-- R: 3166 -->
+<!-- R: 3228 -->
 ```csharp
 PermutationTestResult ageTest = Bart.CovImportanceTest(xPima, diabetesResponse, pimaOptions, ["age"], 100, threads);
 Console.WriteLine($"p = {Report.Signif(ageTest.PValue, 7)}");
@@ -1734,7 +1768,7 @@ bartMachinePima.PdPlot(xPima, "glu", gluAt).Figure!.SavePng(Path.Combine(figures
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
-<!-- R: 3214 -->
+<!-- R: 3276 -->
 ```csharp
 Intervals pimaIntervals = bartMachinePima.CalcCredibleIntervals(firstTwo, 0.95);
 Console.WriteLine("ci_lower ci_upper");
@@ -1783,7 +1817,7 @@ A binary treatment $z$ whose effect grows with $x_2$, and a confounder $x_1$ tha
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):
 
-<!-- R: 3439 -->
+<!-- R: 3501 -->
 ```csharp
 Frame causalData = Frame.Read(Path.Combine(data, "causal.csv"));
 var wrapperFits = new BartOptions { NumChains = 4, Seed = 1 };
@@ -1797,10 +1831,10 @@ string[] estimands = ["ATE", "ATT", "ATC"];
 Console.WriteLine("causal effects of a binary treatment (continuous response)");
 Console.WriteLine($"n = {units} ({treated} treated), propensity score as covariate: estimated");
 Console.WriteLine($"overlap rule \"sd\" flags {(int)causalSummary.Scalar("num_flagged")} units\n");
-Console.WriteLine(" estimand estimate     sd lower_95 upper_95   n");
+Console.WriteLine(" estimand estimate      sd lower_95 upper_95   n");
 for (int i = 0; i < 3; i++)
 {
-    Console.WriteLine($"{estimands[i],9} {Report.Round(estimates[i, 0], 3),8} {Report.Signif(estimates[i, 1], 4),6} {Report.Round(estimates[i, 2], 3),8} "
+    Console.WriteLine($"{estimands[i],9} {Report.Round(estimates[i, 0], 3),8} {Report.Round(estimates[i, 1], 5),7} {Report.Round(estimates[i, 2], 3),8} "
         + $"{Report.Round(estimates[i, 3], 3),8} {unitCounts[i],3}");
 }
 ```
@@ -1808,32 +1842,32 @@ for (int i = 0; i < 3; i++)
 ```text
 causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 14 units
 
- estimand estimate     sd lower_95 upper_95   n
-      ATE    1.285 0.1055    1.086    1.484 500
-      ATT    1.303 0.1133     1.08    1.522 263
-      ATC    1.265 0.1114     1.05    1.477 237
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.278 0.09898    1.091     1.48 500
+      ATT    1.299 0.10657     1.08    1.517 263
+      ATC    1.253 0.10702    1.048    1.464 237
 ```
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
 
-<!-- R: 3472 -->
+<!-- R: 3534 -->
 ```csharp
-Console.WriteLine("term  estimate std.error  conf.low conf.high   n");
+Console.WriteLine("term  estimate  std.error  conf.low conf.high   n");
 for (int i = 0; i < 3; i++)
 {
-    Console.WriteLine($"{estimands[i],-4} {Report.Signif(estimates[i, 0], 7),9} {Report.Signif(estimates[i, 1], 7),9} {Report.Signif(estimates[i, 2], 7),9} "
+    Console.WriteLine($"{estimands[i],-4} {Report.Signif(estimates[i, 0], 7),9} {Report.Round(estimates[i, 1], 8),10} {Report.Signif(estimates[i, 2], 7),9} "
         + $"{Report.Signif(estimates[i, 3], 7),9} {unitCounts[i],3}");
 }
 ```
 
 ```text
-term  estimate std.error  conf.low conf.high   n
-ATE   1.284945 0.1055155  1.085628  1.484092 500
-ATT   1.302571 0.1133435  1.079901  1.521823 263
-ATC   1.265386 0.1114281  1.050448  1.477195 237
+term  estimate  std.error  conf.low conf.high   n
+ATE   1.277571 0.09897919  1.090626  1.479518 500
+ATT   1.299431  0.1065732  1.080369   1.51691 263
+ATC   1.253312 0.10701538  1.048388   1.46429 237
 ```
 
 `PredictCausal` gives the individual effects at new rows, and `FitResults()` those at the training rows (`cate_mean`, `cate_lower`, ...).
@@ -1841,6 +1875,27 @@ ATC   1.265386 0.1114281  1.050448  1.477195 237
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`WrapperOptions.OverlapRule`: `Sd` or `Chisq`), and are
 left out of the averages with `ExcludeFlagged = true`.
+
+The sparse prior (see *Informed prior information on covariates*), the default of the other models, is off here (`Sparse = false`), in the model of
+the response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect is small the
+prior can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its intervals cover at
+their stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when the effect is
+large, so set `Sparse = true` if you expect one of the two. When treatment is more likely for units with a higher expected response, the default
+overestimates the effect more than the sparse prior does. Binary responses were not studied.
+
+| Average effect | Sparse prior | Bias | RMSE | Coverage | Found |
+|---|---|---|---|---|---|
+| 0 | off (default) | 0.025 (0.005) | 0.176 | 96.4% | 3.6% |
+| | on | 0.016 (0.003) | 0.112 | 99.2% | 0.8% |
+| 0.5 | off (default) | -0.010 (0.005) | 0.185 | 95.1% | 72.7% |
+| | on | -0.060 (0.006) | 0.211 | 92.4% | 51.6% |
+| 1.5 | off (default) | -0.019 (0.006) | 0.190 | 95.3% | 100.0% |
+| | on | -0.014 (0.005) | 0.177 | 95.9% | 99.8% |
+
+Bias (its standard error in parentheses) and RMSE are those of the average effect, the coverage is that of its 95% interval, and an effect is found if
+that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
+engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
+repository).
 
 ## Bayesian causal forests
 
@@ -1881,7 +1936,7 @@ string[] lungColumns = ["time", "status", "age", "sex", "ph.ecog"];
 Frame lung = new Frame(lungColumns.ToList(), lungColumns.Select(lungAll.Texts).ToList()).CompleteRows(); // R's na.omit() of these columns
 ```
 
-<!-- R: 3563 -->
+<!-- R: 3651 -->
 ```csharp
 BartData lungX = lung.Without("time", "status").Table();
 int[] died = lung.Numbers("status").Select(s => s == 2 ? 1 : 0).ToArray();
@@ -1906,7 +1961,7 @@ for (int i = 0; i < 2; i++)
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
 
-<!-- R: 3578 -->
+<!-- R: 3666 -->
 ```csharp
 Console.WriteLine("estimate lower upper");
 for (int i = 0; i < 2; i++)
@@ -1924,7 +1979,7 @@ estimate lower upper
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
-<!-- R: 3586 -->
+<!-- R: 3674 -->
 ```csharp
 Console.WriteLine("estimate   sd lower upper");
 for (int i = 0; i < 2; i++)
@@ -1943,7 +1998,7 @@ estimate   sd lower upper
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
 
-<!-- R: 3605 -->
+<!-- R: 3693 -->
 ```csharp
 Frame women = lung.WithMissing("sex"), men = lung.WithMissing("sex");
 Array.Fill(women.Texts("sex"), "2");
@@ -1975,7 +2030,7 @@ With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$
 subjects at risk who had none of the events of causes $1, \ldots, c - 1$ there (as R's `bart_machine_competing_risks`); the cumulative incidence of
 each cause follows. 400 subjects with two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with `set.seed(2)`):
 
-<!-- R: 3627 -->
+<!-- R: 3715 -->
 ```csharp
 Frame risksData = Frame.Read(Path.Combine(data, "competing_risks.csv"));
 WrapperModel risks = Bart.BartMachineCompetingRisks(risksData.Without("time", "cause").Table(), risksData.Numbers("time"),
@@ -2022,7 +2077,7 @@ can depend on the history. Its running sum over the records of a subject is the 
 in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
 time since the last as covariates; the expected numbers of events per subject follow:
 
-<!-- R: 3664 -->
+<!-- R: 3752 -->
 ```csharp
 Frame subjects = Frame.Read(Path.Combine(data, "recurrent.csv")), events = Frame.Read(Path.Combine(data, "recurrent_events.csv"));
 double[] endTime = subjects.Numbers("end_time");
@@ -2063,7 +2118,7 @@ $1 - p(\mathbf{x})$ and log-normal otherwise.
 
 500 rows whose response is 0 with a probability that falls with $x_1$ (drawn by R with `set.seed(4)`):
 
-<!-- R: 3698 -->
+<!-- R: 3786 -->
 ```csharp
 Frame hurdleData = Frame.Read(Path.Combine(data, "hurdle.csv"));
 WrapperModel hurdle = Bart.BartMachineHurdle(hurdleData.Without("y").Table(), hurdleData.Numbers("y"), wrapperFits, numThreads: threads);
@@ -2098,7 +2153,7 @@ The options of the forests apply to every forest of a model: missing values in t
 name the columns that the model adds (here `propensity_score` and `treatment`, by name). 500 rows with a constant effect of 1.5, of which a quarter
 miss $x_2$ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
 
-<!-- R: 3741 -->
+<!-- R: 3829 -->
 ```csharp
 Frame optionsData = Frame.Read(Path.Combine(data, "wrapper_options.csv"));
 WrapperModel constrained = Bart.BartMachineCausal(optionsData.Without("z", "y").Table(), optionsData.Numbers("z"), optionsData.Numbers("y"),
@@ -2117,21 +2172,21 @@ for (int i = 0; i < 3; i++)
 
 ```text
   estimand estimate        sd    lower    upper   n
-1      ATE 1.476154 0.1073488 1.269804 1.679612 500
-2      ATT 1.476154 0.1073488 1.269804 1.679612 247
-3      ATC 1.476154 0.1073488 1.269804 1.679612 253
+1      ATE 1.454538 0.1076921 1.247077 1.678727 500
+2      ATT 1.454538 0.1076921 1.247077 1.678727 247
+3      ATC 1.454538 0.1076921 1.247077 1.678727 253
 ```
 
 The individual effects are all the same:
 
-<!-- R: 3759 -->
+<!-- R: 3847 -->
 ```csharp
 double[] cate = constrained.FitResults().Vector("cate_mean");
 Console.WriteLine($"{Report.Signif(cate.Min(), 7)} {Report.Signif(cate.Max(), 7)}");
 ```
 
 ```text
-1.476154 1.476154
+1.454538 1.454538
 ```
 
 # Calibration and other packages

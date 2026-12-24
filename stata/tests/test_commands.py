@@ -64,8 +64,8 @@ def test_every_option_of_the_engine_has_a_stata_option():
     # a flag that is on by default would need its no<name> form in the help file
     for name, (python, kind) in host.ENGINE_OPTIONS.items():
         if kind == "flag":
-            # on by default (sparse since engine 2.3.0): the help file must name its no<name> form; sample_k is -1 by default (for
-            # classification only), and sample_k and nosample_k set it to 1 and 0
+            # on by default: the help file must name its no<name> form; sample_k and sparse are -1 by default (it
+            # depends on the kind of model), and sparse and nosparse set it to 1 and 0
             default = bartmachine.default_options()[python]
             if default is not False and default != -1:
                 assert default is True and f"{{opt no{name}}}" in (STATA / "bart_machine.sthlp").read_text(encoding="utf-8"), name

@@ -267,3 +267,21 @@ def test_version_one_and_two_of_the_plain_model_file(tmp_path):
         assert (tmp_path / "v1.bart").read_bytes() == (folder / "model_v1.bart").read_bytes()
         with pytest.raises(ValueError):
             v2.to_bytes(version=3)
+
+
+def test_sparse_is_off_by_default_for_causal_effects_only():
+    """R's default: the unset sparse is off for bart_machine_causal(), in both of its models, and on for the others"""
+    unset = {name: value for name, value in COMMON.items() if name != "sparse"}
+    assert bartmachine.default_options()["sparse"] == -1
+
+    def causal(**more):
+        return bartmachine.bart_machine_causal(X, numbers("treatment"), numbers("y"), num_threads=THREADS, **unset, **more).to_bytes()
+
+    def hurdle(**more):
+        return bartmachine.bart_machine_hurdle(X, numbers("y_hurdle"), num_threads=THREADS, **unset, **more).to_bytes()
+
+    assert causal() == causal(sparse=False) == causal(sparse=None) == causal(sparse=np.False_)
+    assert causal(sparse=True) == causal(sparse=1) == (FOLDER / "causal.bart").read_bytes() != causal()
+    assert hurdle() == hurdle(sparse=True) == (FOLDER / "hurdle.bart").read_bytes() != hurdle(sparse=False)
+    with pytest.raises(ValueError, match="sparse"):
+        causal(sparse=2)

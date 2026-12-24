@@ -28,6 +28,8 @@ LICENSES = ROOT / "bindings" / "LICENSES"
 LICENSES_WHEELS = ROOT / "bindings" / "LICENSES_WHEELS"
 # the start of each section's title in LICENSES, and license_hash() of its text: a text changes only on purpose, here too
 LICENSE_HASHES = {
+    "fdlibm: the notice of Sun Microsystems": "d5c97f9ac39cdb9f",
+    "incbeta by Lewis Van Winkle: zlib License": "00ea798ba0fae0e1",
     "Eigen: Mozilla Public License 2.0": "ddbad8f9ca559096",
     "Eigen, interfaces to Intel MKL": "e4db6649c4a4d6f8",
     "Eigen, interface to LAPACK": "194c00c78f601250",
@@ -54,6 +56,7 @@ LICENSE_HASHES_WHEELS = {
 # what a file of others says of its license, when it names one whose text is in LICENSES, or CC0 (the last), which asks for nothing
 KNOWN_LICENSES = (
     "Mozilla Public License v. 2.0", "Boost Software License, Version 1.0", "Apache License, Version 2.0",
+    "This notice may not be removed or altered from any source distribution",  # zlib License: incbeta
     "dedicated all copyright and related and neighboring rights to this software to the public domain",
 )
 
@@ -116,7 +119,7 @@ def check_licenses(dest):
             sys.exit(f"{name} names the GPL: its license does not fit")
         known = any(sign in says for sign in KNOWN_LICENSES)
         # a license written out in the file (BSD, MIT and the like) must be in LICENSES word for word, with the lines that name its owners
-        for notice in re.findall(r"(?:Redistribution and use in|Permission is hereby|Permission to use).*?(?:SUCH DAMAGE|DEALINGS IN THE SOFTWARE|$)", says):
+        for notice in re.findall(r"(?:Redistribution and use in|Permission is hereby|Permission to use).*?(?:SUCH DAMAGE|DEALINGS IN THE SOFTWARE|this notice is preserved|$)", says):
             known = True
             if notice not in text:
                 sys.exit(f"{name} has a license that is not in bindings/LICENSES: {notice[:80]}...")

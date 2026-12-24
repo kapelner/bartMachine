@@ -366,7 +366,7 @@ public final class Bart {
      * @param covariates the covariates
      * @param treatment 0 or 1 per row
      * @param y the response
-     * @param options the settings of the fits; classification is not one of them
+     * @param options the settings of the fits; classification is not one of them, and sparse is false here unless it is given
      * @param wrapperOptions the settings of the model
      * @param run the number of threads and the progress function
      * @return the model

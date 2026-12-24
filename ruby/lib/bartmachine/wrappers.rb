@@ -278,7 +278,7 @@ module BartMachine
     # @param conf_level [Float, nil] of the intervals at fitting time (R's conf_level; 0.95 by default)
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weights of the columns the model adds: treatment and, with a propensity score,
     #   propensity_score
-    # @param options those of {bart_machine} ({default_options}), for every forest; factor_orders is not taken, and `verbose:` prints nothing, as R does not for
+    # @param options those of {bart_machine} ({default_options}), for every forest; sparse is off here unless it is given, factor_orders is not taken, and `verbose:` prints nothing, as R does not for
     #   these models. The groups of interaction_constraints may
     #   name the columns the model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the
     #   covariates; an added column that no group names interacts with every column.

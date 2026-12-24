@@ -57,7 +57,17 @@ inline double portable_exp(double x) {
   return exp_in_range(x);
 }
 
-// log(x) = k ln 2 + log(m) with m in [sqrt(1/2), sqrt(2)), and log(m) = 2 atanh(s) with s = (m - 1) / (m + 1), by the series of atanh
+// log(x) = k ln 2 + log(m) with m in [sqrt(1/2), sqrt(2)), and log(m) = 2 atanh(s) with s = (m - 1) / (m + 1), by the series of atanh.
+// The two parts of ln 2 (LN2_HI, LN2_LO), the reduction to s and the order in which the parts are added at the end are those of __ieee754_log in
+// fdlibm (e_log.c), and the correction in portable_log1p that of its s_log1p.c; the polynomial is another. The same holds for Log in
+// bart_kernels_vector.h. The notice of fdlibm:
+//
+// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//
+// Developed at SunSoft, a Sun Microsystems, Inc. business.
+// Permission to use, copy, modify, and distribute this
+// software is freely granted, provided that this notice
+// is preserved.
 inline double portable_log(double x) {
   if (!(x > 0) || x == INF) {
     return x == 0 ? -INF : x == INF ? INF : NaN;

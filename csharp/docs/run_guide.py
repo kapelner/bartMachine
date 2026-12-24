@@ -20,8 +20,12 @@ def main():
     usings = "using System.Globalization;\nusing BartMachine;\n\nCultureInfo.CurrentCulture = CultureInfo.InvariantCulture;\n"
     body = "".join(f"{b.group(1)}\nConsole.WriteLine(\"@@{i}@@\");\n" for i, b in enumerate(blocks))
     (HERE / "GuideRunner" / "Program.cs").write_text(usings + body)
-    run = subprocess.run(["dotnet", "run", "--project", str(HERE / "GuideRunner"), "-c", "Release", "-v", "q", "--nologo", "-maxcpucount:1"],
-                         capture_output=True, text=True)
+    # built by a command of its own, so that no message of the build (a NuGet warning, with its local paths) gets into the outputs
+    project = str(HERE / "GuideRunner")
+    build = subprocess.run(["dotnet", "build", project, "-c", "Release", "-v", "q", "--nologo", "-maxcpucount:1"], capture_output=True, text=True)
+    if build.returncode != 0:
+        sys.exit(build.stdout + build.stderr)
+    run = subprocess.run(["dotnet", "run", "--no-build", "--project", project, "-c", "Release"], capture_output=True, text=True)
     if run.returncode != 0:
         sys.exit(run.stdout + run.stderr)
     outputs = re.split(r"@@\d+@@\n", run.stdout)[:-1]

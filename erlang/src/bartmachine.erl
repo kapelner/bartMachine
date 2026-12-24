@@ -92,7 +92,8 @@ Models are freed by the garbage collector.
 The options of a model with their defaults, which are the engine's. Every function that builds models takes them in its map of options.
 
 `num_trees`, `num_burn_in`, `num_samples` (0 (the default): 1500 for binary classification with a sampled k, else 1000), `alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
-thread), `thin`, `num_cuts`, `dispersed_starts`, `change_any_node`, `sample_k` (`undefined`: the engine's default, which samples `k` for classification only), `sparse`, `num_warm_start`, `factor_orders`, `use_missing_data`,
+thread), `thin`, `num_cuts`, `dispersed_starts`, `change_any_node`, `sample_k` (`undefined`: the engine's default, which samples `k` for classification only), `sparse` (`undefined`: the default of the model, on, but off
+for `bart_machine_causal/4`, whose small average effects the sparse prior shrinks), `num_warm_start`, `factor_orders`, `use_missing_data`,
 `missing_indicators`, `keep_leaf_y_avg` (the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and
 the model file never holds them), `response_transform` (`none`, or `log`: a regression of the logarithm of a response above 0, whose predictions and
 intervals are on the scale of the response, for `bart_machine/3`, `bart_machine_extended/3`, `bart_machine_cv/3` and `k_fold_cv/3`; the other functions refuse
@@ -1982,7 +1983,7 @@ default_wrapper_options() -> (maps:remove(propensity_scores, bartmachine_nif:def
 
 -doc """
 Individual and average treatment effects (R's `bart_machine_causal()`): `Treatment` is 0 or 1 per row, `Y` the response (0 or 1 with
-`binary => true`). Options: those of `default_options/0` and `default_wrapper_options/0`, and `progress` and `stop` as for `bart_machine/3`. Like every
+`binary => true`). Options: those of `default_options/0` (`sparse` is off here unless it is given) and `default_wrapper_options/0`, and `progress` and `stop` as for `bart_machine/3`. Like every
 fit it runs on a dirty CPU scheduler and ends when the caller dies.
 """.
 -spec bart_machine_causal(table(), [number()], [number()], options()) -> result(wrapper()).

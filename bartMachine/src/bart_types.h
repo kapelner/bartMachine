@@ -48,7 +48,9 @@ struct Options {
   // sample_k: 1 draws the variance of the leaf values (and so k) in every iteration, 0 keeps k fixed, -1 (the default since 2.3.0) draws
   // it for binary classification only (see multiclass_options for multiclass models, which keep k fixed unless it is 1)
   int sample_k = -1;
-  bool sparse = true;  // Linero's (2018) sparse Dirichlet prior of the split probabilities, the default since 2.3.0
+  // sparse: Linero's (2018) sparse Dirichlet prior of the split probabilities. 1: on, 0: off, -1 (the default): not chosen, which model_spec takes as
+  // on (the default since 2.3.0); who fits a model with another default (the bindings' causal effects) replaces it before
+  int sparse = -1;
   int factor_orders = 0;  // see model_matrix in bart_preprocess.h
   int num_warm_start = 0;
   bool cache_splits = true;  // mem_cache_for_speed

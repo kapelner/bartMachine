@@ -72,6 +72,20 @@ class TestWrappers < Minitest::Test
     predictions(model, kind, num_threads: num_threads).flat_map { |label, r| flat(r).map { |name, v| ["#{label}.#{name}", v] } }.to_h
   end
 
+  def test_sparse_is_off_by_default_for_causal_effects_only
+    unset = COMMON.reject { |name, _| name == :sparse }.merge(num_threads: 1)
+    causal = ->(**more) { BartMachine.bart_machine_causal(X, numbers("treatment"), numbers("y"), **unset, **more).to_bytes }
+    hurdle = ->(**more) { BartMachine.bart_machine_hurdle(X, numbers("y_hurdle"), **unset, **more).to_bytes }
+    assert_equal(-1, BartMachine.default_options[:sparse])
+    [false, nil, -1].each { |v| assert_equal causal.call, causal.call(sparse: v) }
+    assert_equal File.binread(File.join(FOLDER, "causal.bart")), causal.call(sparse: true)
+    refute_equal causal.call, causal.call(sparse: true)
+    assert_equal File.binread(File.join(FOLDER, "hurdle.bart")), hurdle.call
+    assert_equal hurdle.call, hurdle.call(sparse: true)
+    refute_equal hurdle.call, hurdle.call(sparse: false)
+    assert_raises(ArgumentError) { causal.call(sparse: 2) }
+  end
+
   KINDS.each do |kind|
     define_method("test_fitting_#{kind}_gives_the_bytes_of_the_reference_with_1_and_4_threads") do
       reference = File.binread(File.join(FOLDER, "#{kind}.bart"))

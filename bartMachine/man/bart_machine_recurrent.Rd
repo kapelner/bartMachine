@@ -8,9 +8,9 @@ bart_machine_recurrent(
   X,
   event_times,
   end_time,
-  num_time_points = NULL,
   conf_level = 0.95,
-  ...
+  ...,
+  num_time_points = NULL
 )
 }
 \arguments{
@@ -21,13 +21,14 @@ subject in each interval of the grid.}
 
 \item{end_time}{The end of each subject's follow-up; no event may be after it.}
 
-\item{num_time_points}{If given, the grid is this many quantiles of the times, and every time moves up to the next grid point.}
-
 \item{conf_level}{The posterior probability of the credible intervals.}
 
 \item{...}{Arguments of \code{\link{bartMachine}} for the model, as listed in \code{\link{bart_machine_causal}}; for
 \code{cov_prior_vec} and \code{interaction_constraints}, the columns \code{time}, \code{num_previous} and \code{time_since} come
 after the covariates (see the Details there).}
+
+\item{num_time_points}{If given, the grid is this many quantiles of the times, and every time moves up to the next grid point. It
+must be given by its full name.}
 }
 \value{
 An object of class \code{bartMachineRecurrent} (and \code{bartMachineSurvival}). Use \code{\link{predict.bartMachineRecurrent}}.

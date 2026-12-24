@@ -190,7 +190,7 @@ func TestEveryOptionReachesTheEngine(t *testing.T) {
 		"DispersedStarts":        func(o *Options) { o.DispersedStarts = true },
 		"ChangeAnyNode":          func(o *Options) { o.ChangeAnyNode = true },
 		"SampleK":                func(o *Options) { o.SampleK = Bool(true) },
-		"Sparse":                 func(o *Options) { o.Sparse = !DefaultOptions().Sparse },
+		"Sparse":                 func(o *Options) { o.Sparse = Bool(false) },
 		"NumWarmStart":           func(o *Options) { o.NumWarmStart = 3 },
 		"FactorOrders":           func(o *Options) { o.FactorOrders = 4 },
 		"SSqY":                   func(o *Options) { o.SSqY = Variance },

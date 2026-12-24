@@ -89,6 +89,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `toBytes({ version })` and `bartMachineSave(path, { version })`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2. Files of both
   versions load.
 - `sampleK` takes -1 (the engine's new default: for classification only), 0 or 1 as well as booleans; `sparse` is on by default (engine 2.3.0).
+- `sparse` takes -1, 0 or 1 as well as booleans and is -1 by default, which means the default of the model: the sparse prior is on, but off for
+  `bartMachineCausal`, whose small average effects it shrinks (engine 2.3.0).
 
 The first version, on the engine of bartMachine 2.2.0.
 

@@ -342,6 +342,13 @@ print("RMSE \(text(try tuned.cvStats.vector("oos_error")[0])) with \(tuned.model
   bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 20 
   bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 50 
   bartMachine CV win: k: 3 nu, q: 3, 0.9 m: 50 
+bartMachine initializing with 50 trees...
+bartMachine vars checked...
+bartMachine factors created...
+bartMachine before preprocess...
+bartMachine after preprocess... 10 total features...
+bartMachine sigsq estimated...
+Now building bartMachine for regression...
 RMSE 1.704 with 50 trees
 ```
 
@@ -465,10 +472,10 @@ print(String(format: "CATE at w1 = 0.1 and 0.9: %.3f %.3f", cate[0], cate[1]))
 
 ```text
 WrapperModel(causal, forests outcome, propensity, 1000 draws, 2 features)
-ATE 1.487 [1.416, 1.556]
-ATT 1.550 [1.466, 1.625]
-ATC 1.430 [1.352, 1.504]
-CATE at w1 = 0.1 and 0.9: 1.105 1.842
+ATE 1.475 [1.395, 1.546]
+ATT 1.529 [1.440, 1.610]
+ATC 1.425 [1.340, 1.507]
+CATE at w1 = 0.1 and 0.9: 1.067 1.879
 ```
 
 A survival model on a grid of 10 times; `predictSurvival` gives the curves, the restricted mean survival time and the median survival time
@@ -522,7 +529,7 @@ default:
 
 ```text
 causal, forests outcome, propensity, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.842
+CATE at w1 = 0.9 again: 1.879
 ```
 
 ## Three or more classes
