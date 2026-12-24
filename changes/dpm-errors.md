@@ -34,6 +34,8 @@
         width; on simulated skewed and heavy-tailed errors the RMSE of f is 10-16% (n = 250) and 17-39% (n = 1000) lower than the default's; on normal errors nothing is lost. A fit takes
         about as long as a heteroskedastic one. With an x-dependent spread the heteroskedastic model is much better.
       - A finding on the way: without the split-merge step the chains stayed at one cluster on 1,000 records with two well-separated modes.
+      - Runs: `checks`, `test-cpp`, `sanitize address`, `test` (4458 expectations, one skipped) and `bit-identity 98d11ae tree` pass; `test-lang` for Python and Julia. Not run, as the machine was
+        short of space: `test-lang` for the other 11 languages, `check`, `sanitize thread`, fuzzing.
       Decided by the user (2026-12-24): the paper's prior stays the default. With two narrow modes the paper's base measure widens the clusters; `error_prior = list(nu = 3, q = 0.9)` was better there (interval score 3.62 against 3.93), but had a
       higher RMSE for heavy tails at n = 250 (0.625 against 0.583); `?bartMachine` says when to change it.
 
