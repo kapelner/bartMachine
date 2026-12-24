@@ -18,7 +18,11 @@
       what older readers do); a classification without labels stays version 2 and a regression too, without a changed byte. All 13 packages give the engine the labels of the response after every
       fit and take those of a file when loading; labels that contradict the file, also in the other order, are the engine's error everywhere.
       Evidence:
-      - EVIDENCE
+      - Engine: labels of any text and length read back to the same bytes; one, three or two equal labels, invalid UTF-8, null characters, a text longer than the file and a file cut short anywhere are
+        refused (`cpp_tests/test_model_file.cpp`, `test_c_interface.c`; 10 seeds in the fuzzing corpus).
+      - `bindings/reference/classification/model.bart` is now with the labels "1" and "0" (26,236 bytes, 87 more); the former file stays as `model_v2.bart`, as `make_reference.py` still writes it
+        without labels, and every package loads it, takes labels for it and writes it again. R's fit gives both files byte for byte, and so does every language's. The regression file did not change.
+      - `bit-identity v2.3.0 tree` identical. The tests of every package cover the round trip, labels that contradict the file, files of versions 1 and 2, and damaged labels.
 
 ## ROADMAP
 - Remove "Class labels in the model file of a binary classification model (multiclass files hold them since 2.3.0); until then every package lets the user set them after loading."

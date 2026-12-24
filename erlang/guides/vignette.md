@@ -1304,8 +1304,7 @@ This section saves a model and reads it back, also in another language, and gets
 
 A model is written to a file (`bartmachine:bart_machine_save/2`), or turned into a binary (`bartmachine:to_binary/1`), in the engine's own format,
 which the packages for every language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or
-Julia. The training data are not in the file, nor the names of the two classes of a classification model (give them with `bartmachine:set_classes/3`
-after loading).
+Julia. The file has the names of the two classes of a classification model, but not the training data.
 
 ```erlang
 Demo = filename:join(case os:getenv("TMPDIR") of false -> "/tmp"; TempDir -> TempDir end, "bart_demo.bart"),
@@ -1958,8 +1957,7 @@ file and the plots of `check_assumption_independence`.
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
-project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple. The labels of a model of two classes will also be
-stored in the model file.
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple.
 
 <!-- theory.md: appendix (copied by guides/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
 # Sampling to Modify Tree Structure

@@ -732,6 +732,30 @@ ERL_NIF_TERM nif_deserialize(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
+// set_labels(Model, [Label1, Label0]) -> ok: the names of the classes, that of the class coded 1 first, before other processes use the model
+ERL_NIF_TERM nif_set_labels(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    void* object;
+    std::vector<std::string> labels;
+    ERL_NIF_TERM list = argv[1], head;
+    if (!enif_get_resource(env, argv[0], MODEL, &object)) {
+      return enif_make_badarg(env);
+    }
+    while (enif_get_list_cell(env, list, &head, &list)) {
+      labels.emplace_back();
+      if (!get_text(env, head, &labels.back())) {
+        return enif_make_badarg(env);
+      }
+    }
+    if (labels.size() != 2) {
+      return enif_make_badarg(env);
+    }
+    const char* const pointers[] = {labels[0].c_str(), labels[1].c_str()};
+    const bart_status status = bart_set_labels(static_cast<Model*>(object)->model, pointers);
+    return status == BART_OK ? atom(env, "ok") : error_of(env, status, bart_last_error());
+  });
+}
+
 // What a model is: a map
 ERL_NIF_TERM nif_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -743,6 +767,11 @@ ERL_NIF_TERM nif_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     const auto put = [&](const char* name, ERL_NIF_TERM value) { enif_make_map_put(env, map, atom(env, name), value, &map); };
     const auto text = [&](const char* s) { return binary_of(env, std::string(s == nullptr ? "" : s)); };
     put("classification", atom(env, bart_is_classification(m) != 0 ? "true" : "false"));
+    std::vector<ERL_NIF_TERM> labels;  // of the classes, that of the class coded 1 first; none if they are not known
+    for (int32_t i = 0; i < bart_num_labels(m); i++) {
+      labels.push_back(text(bart_label(m, i)));
+    }
+    put("labels", enif_make_list_from_array(env, labels.data(), static_cast<unsigned>(labels.size())));
     put("num_trees", enif_make_int(env, bart_num_trees(m)));
     put("num_samples", enif_make_int(env, bart_num_samples(m)));
     put("num_iterations", enif_make_int(env, bart_num_iterations(m)));
@@ -2984,6 +3013,7 @@ ErlNifFunc functions[] = {
     {"fit", 7, nif_fit, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"serialize", 1, nif_serialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"deserialize", 1, nif_deserialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"set_labels", 2, nif_set_labels, 0},
     {"info", 1, nif_info, 0},
     {"data", 2, nif_data, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"predict", 7, nif_predict, ERL_NIF_DIRTY_JOB_CPU_BOUND},

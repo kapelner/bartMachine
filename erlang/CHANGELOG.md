@@ -94,3 +94,6 @@ Added since the first draft:
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf/4` with `default_bcf_options/0`, `bcf_info/1`, `summary_values/1`, `bcf_fit_results/1`,
   `bcf_effects/3`. `bart_machine_load/1`, `kind/1`, `summary/1`, `print/1`, `bart_machine_save/2` and `to_binary/1` take both (kinds 30 to 35 of the model file).
 - `bart_machine_cv/3` with `verbose => true` also prints what R prints of the model that it builds with the chosen setting.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `set_classes/3` takes names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.
