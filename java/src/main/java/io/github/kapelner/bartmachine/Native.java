@@ -115,6 +115,9 @@ final class Native {
     static final MethodHandle SERIALIZE = returnsInt("bart_serialize", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SERIALIZE_VERSION = returnsInt("bart_serialize_version", ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
     static final MethodHandle DESERIALIZE = returnsInt("bart_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
+    static final MethodHandle NUM_LABELS = returnsInt("bart_num_labels", ADDRESS);
+    static final MethodHandle LABEL = function("bart_label", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle SET_LABELS = returnsInt("bart_set_labels", ADDRESS, ADDRESS);
     static final MethodHandle IS_CLASSIFICATION = returnsInt("bart_is_classification", ADDRESS);
     static final MethodHandle NUM_SAMPLES = returnsInt("bart_num_samples", ADDRESS);
     static final MethodHandle NUM_TREES = returnsInt("bart_num_trees", ADDRESS);

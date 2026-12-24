@@ -54,10 +54,11 @@ public class ReferenceTests
             Assert.Equal(expected, File.ReadAllBytes(file));
             byte[] version1 = File.ReadAllBytes(Path.Combine(r.Folder, "model_v1.bart"));
             Assert.Equal(version1, model.ToBytes(1));
-            Assert.Equal(expected, model.ToBytes(2));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(r.Folder, model.IsClassification ? "model_v2.bart" : "model.bart")), model.ToBytes(2));
+            Assert.Equal(expected, model.ToBytes(0));
             model.BartMachineSave(file, 1);
             Assert.Equal(version1, File.ReadAllBytes(file));
-            Assert.Throws<ArgumentException>(() => model.ToBytes(3));
+            Assert.Throws<ArgumentException>(() => model.ToBytes(model.IsClassification ? 4 : 3));
         }
         finally
         {
@@ -124,6 +125,19 @@ public class ReferenceTests
         Assert.Equal(name == "regression" ? ModelKind.Regression : ModelKind.Classification, model.Kind);
         Check(r, model, 1);
         Check(r, model, 4);
-        Assert.Equal(File.ReadAllBytes(Path.Combine(r.Folder, "model.bart")), model.ToBytes());
+        byte[] expected = File.ReadAllBytes(Path.Combine(r.Folder, "model.bart"));
+        if (model.IsClassification) // without names, as model_v2.bart; with those the user gives it is model.bart
+        {
+            Assert.Null(model.Labels);
+            byte[] without = File.ReadAllBytes(Path.Combine(r.Folder, "model_v2.bart"));
+            Assert.Equal(without, model.ToBytes());
+            using BartModel named = BartModel.FromBytes(without, new ClassLabels("0", "1"));
+            Check(r, named, 1);
+            Assert.Equal(expected, named.ToBytes());
+        }
+        else
+        {
+            Assert.Equal(expected, model.ToBytes());
+        }
     }
 }

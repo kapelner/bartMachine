@@ -193,7 +193,7 @@ public enum Bart {
         try build(data, response, options, run) { table, y, o, progress, user in
             try check(bart_replicates(table, y, o, count, try run.threadCount(), progress, user, &out))
         }
-        return out.map { BartModel($0!, classLabels: response.classLabels) }
+        return try out.map { try BartModel($0!, classLabels: response.classLabels) }
     }
 
     /// R's `bartMachineArr`: the model of these data and settings and `numModels - 1` more with other trees, to the last bit R's

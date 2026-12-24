@@ -410,10 +410,10 @@ plots of the sampler (`PlotConvergenceDiagnostics`: `Sigsqs`, `MhAcceptance`, `N
 ## Saving a model, and sharing it with other languages
 
 `BartMachineSave` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, Java, PHP, Swift,
-...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the names
-of the classes of a classification model either: keep `Labels`, and give them to `Bart.BartMachineLoad`. The record of the sampler, of which
+...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It has the names
+of the classes of a classification model (`Labels`). The record of the sampler, of which
 `Plots.PlotConvergenceDiagnostics` draws sigma^2 and the acceptance, is not in the file. `BartMachineSave(file, 1)` and `ToBytes(1)` write version 1 of the file, the layout of bartMachine 2.2,
-for programs that read only that; every version of the engine reads both.
+for programs that read only that; it has no names of classes: give them to `Bart.BartMachineLoad`.
 
 ```csharp
 string file = Path.Combine(folder, "model.bart");
@@ -424,15 +424,14 @@ using (BartModel loaded = (BartModel)Bart.BartMachineLoad(file))
 }
 byte[] bytes = classifier.ToBytes();
 using (BartModel loaded = BartModel.FromBytes(bytes))
-using (BartModel named = BartModel.FromBytes(bytes, new ClassLabels("low", "high")))
 {
-    Console.WriteLine($"{(loaded.Labels == null ? "no labels" : "labels")} -> {named.PredictClass(xNew)[0]}");
+    Console.WriteLine($"{loaded.Labels} -> {loaded.PredictClass(xNew)[0]}");
 }
 ```
 
 ```text
 1327861 bytes; the same predictions: True
-no labels -> low
+ClassLabels { Negative = low, Positive = high } -> low
 ```
 
 ## The models built on the fits: causal effects, survival, recurrent events, hurdle

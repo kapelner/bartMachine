@@ -271,7 +271,7 @@ public final class ExtendedModel: @unchecked Sendable {
     public func trees() throws -> BartModel {
         var trees: OpaquePointer?
         try check(bart_extended_trees(model, &trees))
-        return BartModel(trees!, classLabels: isClassification ? ClassLabels(negative: labels[1], positive: labels[0]) : nil)
+        return try BartModel(trees!, classLabels: isClassification ? ClassLabels(negative: labels[1], positive: labels[0]) : nil)
     }
 
     /// The text R's `summary()` and `print()` show for the model, line for line, ending in a newline. ``description`` stays one line.

@@ -160,6 +160,21 @@ final class ReferenceTests: XCTestCase {
             XCTAssertEqual(model.trainingColumns[2].levels, ["blue", "green", "red"])
             XCTAssertFalse(model.trainingColumns[0].isFactor)
             XCTAssertTrue(model.trainingColumns[2].isFactor)
+            XCTAssertEqual(model.classLabels, model.isClassification ? ClassLabels(negative: "0", positive: "1") : nil)
+        }
+    }
+
+    func testFilesWithoutNamesGiveTheSame() throws {
+        let r = try Reference("classification")
+        let names = ClassLabels(negative: "0", positive: "1")
+        let without = try Data(contentsOf: r.directory.appendingPathComponent("model_v2.bart"))
+        for file in ["model_v1.bart", "model_v2.bart"] {
+            let url = r.directory.appendingPathComponent(file)
+            let model = try BartModel(contentsOf: url)
+            try check(r, model, threads: 1)
+            XCTAssertNil(model.classLabels)
+            XCTAssertEqual(without, try model.serialized())
+            XCTAssertEqual(try Data(contentsOf: r.directory.appendingPathComponent("model.bart")), try BartModel(contentsOf: url, classLabels: names).serialized())
         }
     }
 }
@@ -372,19 +387,45 @@ final class BartModelTests: XCTestCase {
         XCTAssertEqual(try Response.classes(text, positive: "no").classLabels, ClassLabels(negative: "yes", positive: "no"))
         // the same model whatever the classes are called, and the other one with the classes turned round
         let o = classification.options
-        let bytes = try classifier.serialized()
-        XCTAssertEqual(bytes, try Bart.bartMachine(classification.data, try Response.classes(text), options: o, run: Self.one).serialized())
-        XCTAssertNotEqual(bytes, try Bart.bartMachine(classification.data, try Response.classes(text, positive: "no"), options: o, run: Self.one).serialized())
+        let bytes = try classifier.serialized(version: 2)
+        XCTAssertEqual(bytes, try Bart.bartMachine(classification.data, try Response.classes(text), options: o, run: Self.one).serialized(version: 2))
+        let reversed = try Bart.bartMachine(classification.data, try Response.classes(text, positive: "no"), options: o, run: Self.one)
+        XCTAssertNotEqual(bytes, try reversed.serialized(version: 2))
         assertInvalid("two classes, not 1") { _ = try Response.classes([1, 1]) }
         assertInvalid("not a class") { _ = try Response.classes(text, positive: "maybe") }
         assertInvalid("no classes") { _ = try model.predictClass(regression.data) }
 
-        // a file does not hold the names, and says so
+        // the file has the names; others, or these in the other order, are an error
+        let saved = try classifier.serialized()
+        let own = try BartModel(serialized: saved)
+        XCTAssertEqual(own.classLabels, classifier.classLabels)
+        XCTAssertEqual(classes, try own.predictClass(classification.data))
+        XCTAssertEqual(saved, try own.serialized())
+        XCTAssertEqual(try BartModel(serialized: reversed.serialized()).classLabels, ClassLabels(negative: "yes", positive: "no"))
+        _ = try BartModel(serialized: saved, classLabels: ClassLabels(negative: "0", positive: "1"))
+        assertInvalid("in the other order") { _ = try BartModel(serialized: saved, classLabels: ClassLabels(negative: "1", positive: "0")) }
+        assertInvalid("the classes of the model are \"1\"") { _ = try BartModel(serialized: saved, classLabels: ClassLabels(negative: "no", positive: "yes")) }
+        let odd = try Bart.bartMachine(classification.data, try Response.classes(y.map { $0 == 1 ? "是 🌳" : "" }), options: o, run: Self.one)
+        XCTAssertEqual(try BartModel(serialized: odd.serialized()).classLabels, ClassLabels(negative: "", positive: "是 🌳"))
+        // damaged names: "1" and "0" end the file
+        func integer(_ n: Int) -> Data { withUnsafeBytes(of: Int64(n).littleEndian) { Data($0) } }
+        func damaged(_ names: [[UInt8]]) throws -> BartModel {
+            try BartModel(serialized: names.reduce(saved.dropLast(26) + integer(names.count)) { $0 + integer($1.count) + Data($1) })
+        }
+        XCTAssertEqual(try damaged([[98], [97]]).classLabels, ClassLabels(negative: "a", positive: "b"))
+        for names: [[UInt8]] in [[], [[97]], [[97], [98], [99]], [[97], [97]], [[97], [255]], [[97, 0, 98], [97]]] {
+            assertInvalid("label") { _ = try damaged(names) }
+        }
+
+        // a file of version 1 or 2 does not hold the names, and says so
         let loaded = try BartModel(serialized: bytes)
+        XCTAssertEqual(bytes, try loaded.serialized())
         XCTAssertNil(loaded.classLabels)
         assertInvalid("names of its classes") { _ = try loaded.predictClass(classification.data) }
         XCTAssertEqual(p, try loaded.predict(classification.data))
-        XCTAssertEqual(classes, try BartModel(serialized: bytes, classLabels: classifier.classLabels).predictClass(classification.data))
+        let named = try BartModel(serialized: bytes, classLabels: classifier.classLabels)
+        XCTAssertEqual(classes, try named.predictClass(classification.data))
+        XCTAssertEqual(saved, try named.serialized())
         assertInvalid("no classes") { _ = try BartModel(serialized: try model.serialized(), classLabels: classifier.classLabels) }
     }
 

@@ -104,3 +104,6 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - Calls stop when their thread is interrupted or their progress function asks for it.
 - `Grid.concat` (grids whose points are not all combinations, such as R's pairs of nu and q, in one cross-validation) and `Matrix.of`.
 - The vignette (`docs/vignette.md`): the counterpart of R's, with R's numbers.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `BartModel.withClassLabels` takes names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

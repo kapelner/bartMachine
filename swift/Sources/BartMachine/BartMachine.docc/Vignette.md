@@ -1402,8 +1402,8 @@ This section saves a model and reads it back, also in another language, and gets
 ### Model persistence across sessions and languages
 
 A model is written to a file (`bartMachineSave(to:)`) in the engine's own format, which the packages for every language read alike: R reads it with
-`bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not in the file, nor the names of the two
-classes of a classification model (give them to `BartModel(contentsOf:classLabels:)`).
+`bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The file has the names of the two
+classes of a classification model, but not the training data.
 
 As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first four
 rows:
@@ -2149,8 +2149,7 @@ It needs nothing but Swift 5.9 or later.
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
-project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple. The labels of a model of two classes will also be
-stored in the model file.
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple.
 
 
 ## Sampling to Modify Tree Structure
