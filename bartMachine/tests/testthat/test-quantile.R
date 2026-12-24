@@ -147,7 +147,8 @@ test_that("a quantile model survives saveRDS, the model file and the export", {
 		expect_identical(get_sigsqs(m), get_sigsqs(small), info = name)
 		expect_identical(m$additions$quantile, 0.8, info = name)
 		expect_error(calc_prediction_intervals(m, x_new), "does not support quantile models", info = name)
-		expect_output(print(m), "0.8 quantile of y", info = name)
+		expect_output(print(m), "0.8 quantile of y with k = 5", info = name)
+		expect_identical(m$k, 5, info = name)
 	}
 	#the copies can be written again
 	bart_machine_save(copies$imported, file)
@@ -162,6 +163,49 @@ test_that("a quantile model survives saveRDS, the model file and the export", {
 		damaged$additions$description["quantile"] = list(bad)
 		expect_error(bart_machine_import(damaged), "not the quantile")
 	}
+})
+
+test_that("k is 5 by default for a quantile model and 2 for any other, and a k that is given is kept", {
+	X = d$X[1 : 150, ]
+	y = d$y[1 : 150]
+	short = list(num_trees = 10, num_burn_in = 30, num_samples = 40, seed = 3, num_chains = 1, verbose = FALSE)
+	expect_identical(formals(bartMachine)$k, formals(build_bart_machine)$k)
+	for (build in list(bartMachine, build_bart_machine)){
+		fit = function(...) do.call(build, c(list(X, y, ...), short))
+		by_default = fit(quantile = 0.9)
+		expect_identical(by_default$k, 5)
+		expect_equal(by_default$engine_settings$k, 5)
+		expect_identical(predict(by_default, x_new), predict(fit(quantile = 0.9, k = 5), x_new))
+		two = fit(quantile = 0.9, k = 2)
+		expect_identical(two$k, 2)
+		expect_false(identical(predict(two, x_new), predict(by_default, x_new)))
+		expect_output(s <- summary(two), "0.9 quantile of y with k = 2")
+		expect_identical(s$prior_k, 2)
+		plain = fit()
+		expect_identical(plain$k, 2)
+		expect_identical(fit(quantile = NULL)$k, 2)
+		expect_identical(predict(plain, x_new), predict(fit(k = 2), x_new))
+		#the files keep the k that was used
+		file = tempfile()
+		bart_machine_save(two, file)
+		expect_identical(bart_machine_load(file)$k, 2)
+		bart_machine_export(two, file)
+		expect_identical(readRDS(file)$settings$k, 2)
+		expect_identical(bart_machine_import(file)$k, 2)
+	}
+	#cross-validation follows the same rule
+	folds = rep(1 : 2, 75)
+	cv = function(...) do.call(k_fold_cv, c(list(X, y, folds_vec = folds, ...), short[names(short) != "verbose"]))$y_hat
+	held_out = folds == 1
+	for (given in list(list(), list(k = 2))){
+		by_hand = do.call(bartMachine, c(list(X[!held_out, ], y[!held_out], quantile = 0.9), given, short))
+		expect_equal(do.call(cv, c(list(quantile = 0.9), given))[held_out], predict(by_hand, X[held_out, ]))
+	}
+	expect_identical(cv(quantile = 0.9), cv(quantile = 0.9, k = 5))
+	expect_identical(cv(), cv(k = 2))
+	#the models of the wrappers and multiclass models, which take no quantile, keep 2
+	expect_identical(bartMachine:::wrapper_settings(list(), X)$arguments$k, 2)
+	expect_identical(do.call(bartMachine, c(list(X, factor(rep(1 : 3, 50))), short))$k, 2)
 })
 
 test_that("k_fold_cv gives the check loss", {

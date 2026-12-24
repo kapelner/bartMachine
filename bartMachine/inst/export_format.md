@@ -251,6 +251,8 @@ shifted by the same number so that a sum of trees of 0 is the sample quantile. `
 `s^2 (1 - 2p + 2p^2) / (p (1 - p))^2` for their scale `s`; there are no prediction intervals. `in_sample` has `check_loss_train`, `PseudoR1` and
 `share_below_train` instead of the statistics of squared errors.
 
+`settings$k` is the `k` the model was built with, as for every model; its default is 5 for quantile models and 2 for all others.
+
 ### Component `multiclass`: multiclass models
 
 A model of an unordered factor response with more than two levels (`?bartMachine_multiclass`, engine `src/bart_multiclass.h`) has

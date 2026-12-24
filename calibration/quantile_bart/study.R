@@ -30,9 +30,11 @@ forestfires <- function() {
           m <- fit(X[tr, ], to(y[tr]), seed, heteroskedastic = het)
           for (conf in c(0.9, 0.95)) ends[[paste(if (het) "heteroskedastic" else "default", conf)]] <- from(calc_prediction_intervals(m, X[te, ], conf))
         }
-        q <- sapply(c("0.025" = 0.025, "0.05" = 0.05, "0.95" = 0.95, "0.975" = 0.975), function(p) from(predict(fit(X[tr, ], to(y[tr]), seed, quantile = p), X[te, ])))
-        ends[["quantile pair 0.9"]] <- q[, c("0.05", "0.95")]
-        ends[["quantile pair 0.95"]] <- q[, c("0.025", "0.975")]
+        for (prior_k in c(2, 5)) {  # 5 is the default of quantile models
+          q <- sapply(c("0.025" = 0.025, "0.05" = 0.05, "0.95" = 0.95, "0.975" = 0.975), function(p) from(predict(fit(X[tr, ], to(y[tr]), seed, quantile = p, k = prior_k), X[te, ])))
+          ends[[paste0("quantile pair, k = ", prior_k, " 0.9")]] <- q[, c("0.05", "0.95")]
+          ends[[paste0("quantile pair, k = ", prior_k, " 0.95")]] <- q[, c("0.025", "0.975")]
+        }
         for (name in names(ends)) {
           conf <- as.numeric(sub(".* ", "", name))
           lower <- pmin(ends[[name]][, 1], ends[[name]][, 2]); upper <- pmax(ends[[name]][, 1], ends[[name]][, 2])

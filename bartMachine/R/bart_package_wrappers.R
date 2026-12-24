@@ -18,7 +18,7 @@ wrapper_settings = function(dots, X, added = character(), own_defaults = list())
 		stop("Unknown argument", if (length(unknown) > 1) "s", ": ", paste(unknown, collapse = ", "), ". The models take these arguments of bartMachine(): ",
 			paste(WRAPPER_FIT_ARGUMENTS, collapse = ", "), ".", call. = FALSE)
 	}
-	defaults = lapply(as.list(formals(build_bart_machine))[WRAPPER_FIT_ARGUMENTS], eval)
+	defaults = lapply(as.list(formals(build_bart_machine))[WRAPPER_FIT_ARGUMENTS], eval, envir = list(quantile = NULL)) #the default of k depends on quantile, which these models do not take
 	defaults[names(own_defaults)] = own_defaults #where a model's differ from those of bartMachine()
 	a = defaults
 	for (name in names(dots)){

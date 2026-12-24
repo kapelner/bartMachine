@@ -14,7 +14,7 @@ bartMachine(
   num_samples = NULL,
   alpha = 0.95,
   beta = 2,
-  k = 2,
+  k = if (is.null(quantile)) 2 else 5,
   q = 0.9,
   nu = 3,
   prob_rule_class = 0.5,
@@ -70,7 +70,7 @@ build_bart_machine(
   num_samples = NULL,
   alpha = 0.95,
   beta = 2,
-  k = 2,
+  k = if (is.null(quantile)) 2 else 5,
   q = 0.9,
   nu = 3,
   prob_rule_class = 0.5,
@@ -141,7 +141,8 @@ classification with a sampled \code{k} (\code{sample_k}, the default there), who
 
 \item{beta}{Power hyperparameter in tree prior for whether a node is nonterminal or not.}
 
-\item{k}{For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.}
+\item{k}{For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.
+The default is 2, and 5 when \code{quantile} is given (see the section ``Quantile regression''). A \code{k} that you give is always used as it is.}
 
 \item{q}{Quantile of the prior on the error variance at which the data-based estimate is placed. Note that the larger the value of \code{q}, the more aggressive the fit as you are placing more prior weight on values lower than the data-based estimate. Not used for classification.}
 
@@ -466,7 +467,10 @@ mixture of normals (Kozumi and Kobayashi 2011), so every iteration draws a weigh
 contains a new \code{y} with probability 0.9, fit two models, \code{quantile = 0.05} and \code{quantile = 0.95}, and take the predictions of both.
 
 The prior: the sum of the trees has the prior mean \code{quantile(y, p)}, the sample quantile, instead of the middle of the range of \code{y}, and otherwise the
-prior that \code{k} sets. The scale \eqn{s} of the errors, \eqn{E[check loss] = s}, is inverse gamma with the shape \eqn{\nu / 2}{nu / 2}; \code{q} is the prior
+prior that \code{k} sets, which is \bold{5 by default for quantile models} instead of 2: the asymmetric Laplace likelihood is more certain than the data are where
+there are few responses, as near an extreme quantile, so with \code{k = 2} the trees fit noise. In the simulation below \code{k = 5} lowered the error of every
+quantile, that of the 0.95 quantile from 1.03 to 0.77 with 500 records. Give \code{k} to use another value, and compare values by the \code{check_loss} of
+\code{\link{k_fold_cv}}. The scale \eqn{s} of the errors, \eqn{E[check loss] = s}, is inverse gamma with the shape \eqn{\nu / 2}{nu / 2}; \code{q} is the prior
 probability that \eqn{s} is below its estimate \eqn{\hat{\sigma} \phi(\Phi^{-1}(p))}, the expected check loss of normal errors with the variance
 \code{sig_sq_est}. So \code{nu}, \code{q}, \code{s_sq_y} and \code{sig_sq_est} mean what they do for \eqn{\sigma^2}{sigma^2} otherwise. What the model
 reports as \eqn{\sigma^2}{sigma^2} (\code{\link{get_sigsqs}}, the checks of convergence) is the variance of these errors,
@@ -474,9 +478,8 @@ reports as \eqn{\sigma^2}{sigma^2} (\code{\link{get_sigsqs}}, the checks of conv
 
 Two cautions. The asymmetric Laplace likelihood is a device to get the quantile, not a model of the noise, so the \bold{credible intervals are not
 automatically calibrated}: they can cover too little or too much, more so for extreme quantiles (Yang, Wang and He 2016). In the
-package's simulation with right-skewed noise (\code{calibration/quantile_bart} in the repository) 95\% intervals covered 0.92 to 0.97 for the quantiles 0.05 to 0.75 but
-only 0.68 to 0.76 for 0.95, the side with few responses. A larger \code{k} than the default lowered the error there (\code{k = 5}: by about a quarter with 500
-records), so compare a few values by the \code{check_loss} of \code{\link{k_fold_cv}}. And models of different quantiles are
+package's simulation with right-skewed noise (\code{calibration/quantile_bart} in the repository) 95\% intervals covered 0.93 to 0.97 for the quantiles 0.05 to 0.75 but
+only 0.72 to 0.76 for 0.95, the side with few responses (with \code{k = 5}, the default). And models of different quantiles are
 fitted separately, so \bold{their predictions can cross}; where the lower one is above the other, sort them.
 
 Instead of the squared-error statistics the model has \code{check_loss_train}, the mean check loss in the training data; \code{PseudoR1}, 1 minus its ratio to

@@ -9,7 +9,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		num_samples = NULL, 
 		alpha = 0.95,
 		beta = 2,
-		k = 2,
+		k = if (is.null(quantile)) 2 else 5, #as in bartMachine()
 		q = 0.9,
 		nu = 3.0,
 		prob_rule_class = 0.5,

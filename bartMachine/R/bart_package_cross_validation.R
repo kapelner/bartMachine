@@ -13,7 +13,8 @@
 #'   Write its name, as that of every argument after \code{y}: \code{k} is the prior's.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
 #' @param verbose Prints information about progress of the algorithm to the screen.
-#' @param \dots Additional arguments to be passed to \code{build_bart_machine}.
+#' @param \dots Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
+#'   given; a \code{k} that you give is always used as it is.
 #'
 #' @return
 #' For regression models, a list with the following components is returned:

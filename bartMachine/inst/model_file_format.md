@@ -120,7 +120,7 @@ Nothing may follow. The entries a kind needs are checked when it is written and 
 | 34 | Bayesian causal forest | 3 | `mu` (regression; its last feature `propensity`), `effect` (the effect forest, as `variance` above; effect = sum x (y_max - y_min) of `mu`), `propensity` (the probit model of the treatment on the covariates, if the propensities were estimated) | the `AugmentedFit` (`has_effect_forest` 1), `num_units`, `num_treated`, `ate_draws`, `num_effect_trees` | `features` (of `mu`) |
 | 35 | censored regression (AFT or interval censoring) without the other parts | 3 | `model` | as 30, `censored` 1 | as 30 |
 | 36 | regression of log(y) that predicts on the scale of y (`response_transform = "log"`), with any of the parts of 30, 31 and 33 or none | 3 | `model`, and `variance` if heteroskedastic | as 30, `censored` 0 | as 30 |
-| 37 | regression of a quantile (`quantile` in R), with any of the parts of 30 and 31 or none | 3 | `model` | as 30, `censored` 0, and `quantile`, strictly between 0 and 1 (no other kind has it) | as 30 |
+| 37 | regression of a quantile (`quantile` in R), with any of the parts of 30 and 31 or none | 3 | `model` | as 30, `censored` 0, and `quantile`, strictly between 0 and 1 (no other kind has it), and `k`, the `k` of its prior (for display; optional) | as 30 |
 | 38-39 | reserved: additions to the sampler | | | | |
 
 The code of a model with additions names its most specific part, in the order 37, 36, 34, 32, 33, 31, 30, 35 (`bart::augmented_kind`); kinds

@@ -12,7 +12,8 @@ k_fold_cv(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE)
 \item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 An ordered factor with three or more levels gives an ordinal model, which may have \code{linear_covariates} and \code{random_intercepts} (in \code{\dots}).}
 
-\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}.}
+\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
+given; a \code{k} that you give is always used as it is.}
 
 \item{k_folds}{Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
 Write its name, as that of every argument after \code{y}: \code{k} is the prior's.}

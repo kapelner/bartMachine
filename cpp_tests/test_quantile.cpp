@@ -326,6 +326,8 @@ TEST_CASE("the model file of a quantile model") {
   refused([](bart::StoredModel& o) { o.numbers["quantile"] = {bart::NaN}; });
   refused([](bart::StoredModel& o) { o.numbers["quantile"] = {0.1, 0.9}; });
   refused([](bart::StoredModel& o) { o.numbers["censored"] = {1.0}; });
+  refused([](bart::StoredModel& o) { o.numbers["k"] = {0.0}; });
+  refused([](bart::StoredModel& o) { o.numbers["k"] = {bart::NaN}; });
   refused([](bart::StoredModel& o) { o.numbers["kept_sigsqs"].pop_back(); });
   refused([](bart::StoredModel& o) { o.kind = bart::ModelKind::linear_part; });  // another kind must not carry a quantile, which it would ignore
 }

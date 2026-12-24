@@ -30,7 +30,7 @@
 #' interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
 #' is of). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
 #' and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
-#' \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
+#' \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{prior_k} (the \code{k} it was built with), \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
 #' variance of its working errors; see \code{\link{bartMachine}}); for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
 #' \code{version}, \code{pred_type}, \code{classes}, \code{multiclass_method}, \code{n}, \code{num_trees}, \code{num_burn_in},
 #' \code{num_samples}, \code{time_to_build} and \code{confusion_matrix}. These names are part of the API. \code{print} returns the model.
@@ -87,6 +87,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		result$sigsq_mean = sigsq_est(object)
 		if (!is.null(model_quantile(object))){
 			result$quantile = model_quantile(object)
+			result$prior_k = object$k
 			result$check_loss = object$check_loss_train
 			result$PseudoR1 = object$PseudoR1
 			result$share_below = object$share_below_train
@@ -112,7 +113,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 			cat("Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n")
 		}
 		if (!is.null(model_quantile(object))){
-			cat("Model of the", model_quantile(object), "quantile of y; sigsq is the variance of its asymmetric Laplace errors\n")
+			cat("Model of the", model_quantile(object), "quantile of y", if (!is.null(object$k)) paste0("with k = ", object$k), "\nsigsq is the variance of its asymmetric Laplace errors\n")
 		}
 		if (object$use_missing_data){
 			cat("Missing data feature ON\n")

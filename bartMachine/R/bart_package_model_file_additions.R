@@ -64,7 +64,7 @@ stored_additions = function(object){
 			censored = as.numeric(!is.null(additions$upper) || isTRUE(additions$censored))),
 			#the cloglog link of an ordinal model (2.3.0d); absent for the probit link, whose files keep their bytes
 			if (!is.null(augmented$ordinal_link)) list(ordinal_link = as.numeric(augmented$ordinal_link)),
-			if (!is.null(augmented$quantile)) list(quantile = as.numeric(augmented$quantile))),
+			if (!is.null(augmented$quantile)) c(list(quantile = as.numeric(augmented$quantile)), if (!is.null(object$k)) list(k = as.numeric(object$k)))),
 		texts = texts)
 }
 
@@ -100,6 +100,7 @@ loaded_additions = function(model, prob_rule_class){
 	}
 	if (!is.null(numbers$quantile)){
 		augmented$quantile = description$quantile = as.double(numbers$quantile)
+		exported$settings$k = numbers$k #its default is not that of other models
 	}
 	if (!is.null(texts$linear_names)) description$linear = list(names = texts$linear_names)
 	if (!is.null(texts$group_name)) description$group = list(name = texts$group_name, levels = texts$group_levels)

@@ -436,6 +436,8 @@ void check_stored_kind(const StoredModel& m) {
       if (m.kind == ModelKind::quantile) {
         const auto censored = m.numbers.find("censored");
         model_file_require(quantile->second.size() == 1 && quantile->second[0] > 0 && quantile->second[0] < 1, "the quantile must be between 0 and 1");
+        const auto k = m.numbers.find("k");
+        model_file_require(k == m.numbers.end() || (k->second.size() == 1 && k->second[0] > 0 && std::isfinite(k->second[0])), "the k of the quantile model must be positive");
         model_file_require(num_levels == 0 && !m.forest(main).classification && !heteroskedastic &&
                                (censored == m.numbers.end() || censored->second == std::vector<double>{0}),
                            "a quantile model must be a regression without censoring or a variance forest");
