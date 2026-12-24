@@ -215,7 +215,7 @@ class ChecksTest {
             SummaryValues summary = model.summaryValues();
             sameSummary(want, "summary", summary);
             assertEquals(name, summary.predType());
-            assertEquals(regression ? "sigsq" : "num leaves", summary.rhatOf());
+            assertEquals("f(x)", summary.rhatOf());
             assertTrue(summary.values().scalar("time_to_build") >= 0);
             sameSummary(want, "summary_loaded", loaded.summaryValues());
             Glance g = model.glance();
@@ -405,6 +405,79 @@ class ChecksTest {
             sameSummary(numbers("multiclass"), "summary_" + method, summary);
             assertEquals(List.of("multiclass", method), List.of(summary.predType(), summary.multiclassMethod()));
             assertEquals(model.classLabels(), summary.classes());
+            HeldOutData test = HeldOutData.of(MulticlassTest.table(0, MulticlassTest.rows()), reversed(MulticlassTest.y()));
+            sameErrors(numbers("multiclass"), "errors_" + method, summary, model.summaryValues(test), model.summary(), model.summary(test));
+        }
+    }
+
+    private static String[] reversed(String[] y) {
+        return IntStream.range(0, y.length).mapToObj(i -> y[y.length - 1 - i]).toArray(String[]::new);
+    }
+
+    private static double[] reversed(double[] y) {
+        return IntStream.range(0, y.length).mapToDouble(i -> y[y.length - 1 - i]).toArray();
+    }
+
+    /** The held-out errors of data given as test data, in the list and in the text. */
+    private static void sameErrors(Map<String, double[]> want, String name, SummaryValues without, SummaryValues with, String textWithout, String textWith) {
+        List<String> more = new ArrayList<>(with.values().names());
+        more.removeAll(without.values().names());
+        List<String> expected = want.keySet().stream().filter(key -> key.startsWith(name + ".")).map(key -> key.substring(name.length() + 1)).toList();
+        assertEquals(3, expected.size());
+        assertEquals(expected.stream().sorted().toList(), more.stream().sorted().toList());
+        for (String what : more) {
+            assertArrayEquals(want.get(name + "." + what), with.values().get(what), what);
+        }
+        assertTrue(textWith.contains("held-out statistics (n = " + (int) with.values().scalar("held_out_n")) && !textWith.contains("held-out error:"), textWith);
+        assertTrue(textWithout.contains("held-out error:"), textWithout);
+    }
+
+    private static List<String> lines(String text) {
+        return Arrays.stream(text.split("\n")).filter(line -> !line.startsWith("built in")).toList();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"regression", "classification"})
+    void theHeldOutErrorsAreRs(String name) throws IOException {
+        Reference r = new Reference(name);
+        try (BartModel model = r.fit(2)) {
+            HeldOutData test = name.equals("regression") ? HeldOutData.of(r.data, reversed(r.response.values()))
+                    : HeldOutData.of(r.data, reversed(Arrays.stream(r.response.values()).mapToObj(v -> v == 1 ? model.classLabels().positive()
+                            : model.classLabels().negative()).toArray(String[]::new)));
+            sameErrors(numbers(name), "errors", model.summaryValues(), model.summaryValues(test), model.summary(), model.summary(test));
+            assertEquals(lines(java.nio.file.Files.readString(Reference.DIRECTORY.resolve(name + "/summary_held_out.txt"))),
+                    lines(model.summary(new ClassLabels("0", "1"), 0.5, relabeled(name, r, test), TWO)));
+            assertThrows(IllegalArgumentException.class, () -> HeldOutData.of(r.data, new double[1]));
+        }
+    }
+
+    private static HeldOutData relabeled(String name, Reference r, HeldOutData test) {
+        return name.equals("regression") ? test
+                : HeldOutData.of(r.data, reversed(Arrays.stream(r.response.values()).mapToObj(v -> v == 1 ? "1" : "0").toArray(String[]::new)));
+    }
+
+    @Test
+    void theHeldOutErrorsOfTheExtendedModelsAreRs() throws IOException {
+        Map<String, double[]> want = numbers("extended");
+        ExtendedTest.read();
+        Map<String, List<String>> columns = WrapperTest.csvOf(Reference.DIRECTORY.resolve("wrappers/data.csv"));
+        double[] y = columns.get("y").stream().mapToDouble(Double::parseDouble).toArray();
+        double[] time = columns.get("time").stream().mapToDouble(Double::parseDouble).toArray();
+        for (String name : List.of("mixed", "mixed_class", "ordinal", "heteroskedastic", "of_log")) {
+            HeldOutData test = switch (name) {
+                case "mixed_class" -> HeldOutData.of(ExtendedTest.all(), reversed(columns.get("event").toArray(String[]::new)));
+                case "ordinal" -> HeldOutData.of(ExtendedTest.all(),
+                        reversed(Arrays.stream(y).mapToObj(v -> v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high").toArray(String[]::new)));
+                default -> HeldOutData.of(ExtendedTest.all(), reversed(name.equals("of_log") ? time : y));
+            };
+            try (ExtendedModel m = ExtendedTest.fit(name, TWO)) {
+                sameErrors(want, "errors_" + name, m.summaryValues(), m.summaryValues(test), m.summary(), m.summary(test));
+                assertEquals(name.equals("of_log"), m.summary(test).contains("on the scale of y"));
+            }
+        }
+        try (ExtendedModel m = ExtendedTest.fit("censored", TWO)) {
+            assertTrue(!m.summary().contains("held-out error:"));
+            assertMessage("censored", () -> m.summary(HeldOutData.of(ExtendedTest.all(), y)));
         }
     }
 
@@ -413,6 +486,20 @@ class ChecksTest {
         Map<String, String> info = Bart.bartMachineBuildInfo();
         assertEquals(List.of("version", "compiler", "openmp", "kernels", "fast_math"), List.copyOf(info.keySet()));
         assertEquals(Bart.engineVersion(), info.get("version"));
+    }
+
+    @Test
+    void theChoiceOfAGpu() {
+        try {
+            Bart.setBartMachineGpu("off");
+            assertEquals("CPU (no GPU was asked for)", Bart.bartMachineGpuStatus());
+            Bart.setBartMachineGpu();
+            assertTrue(!Bart.bartMachineGpuStatus().isEmpty());
+            Bart.bartMachineGpuDevices().forEach(gpu -> assertTrue(gpu.memory() > 0));
+            assertMessage("gpu must be auto, off", () -> Bart.setBartMachineGpu("cuda"));
+        } finally {
+            Bart.setBartMachineGpu("off");
+        }
     }
 
     private static void assertMessage(String part, Runnable action) {

@@ -94,10 +94,7 @@ print(fit.split_probabilities())
 
 ```python
 fit_chains = bartmachine.bart_machine(X.iloc[train], y[train], seed=1, num_chains=4)
-c = fit_chains.convergence()          # R-hat and effective sample sizes (R's bart_machine_convergence_diagnostics gives more)
-print(c)
-if c.rhat > 1.05:
-    print("not converged: raise num_burn_in and num_samples")
+print(fit_chains.summary(new_data=X.iloc[test], new_y=y[test]))          # R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 print(fit_chains.bart_machine_convergence_diagnostics(X.iloc[train]))     # R's text; a model of three or more classes has it too
 ```
 

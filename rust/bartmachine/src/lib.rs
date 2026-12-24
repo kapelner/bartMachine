@@ -65,6 +65,7 @@ mod engine;
 mod error;
 mod errors;
 mod extended;
+mod held_out;
 mod matrix;
 mod model;
 mod multiclass;
@@ -77,7 +78,7 @@ mod tuning;
 mod wrappers;
 
 pub use checks::{
-    bart_machine_build_info, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, Residuals, SummaryValues,
+    bart_machine_build_info, bart_machine_gpu_devices, bart_machine_gpu_status, set_bart_machine_gpu, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, GpuDevice, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, Residuals, SummaryValues,
     UnitEffect,
 };
 pub use diagnostics::{dummify_data, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};
@@ -85,6 +86,7 @@ pub use engine::{engine_version, Stop};
 pub use error::{Error, Result};
 pub use errors::{classification_errors, regression_errors, ClassificationErrors, RegressionErrors};
 pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, OrdinalLink};
+pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};

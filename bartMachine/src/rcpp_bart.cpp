@@ -2,6 +2,7 @@
 
 #include "bart_augment.h"
 #include "bart_diagnostics.h"
+#include "bart_gpu.h"
 #include "bart_heteroskedasticity.h"
 #include "bart_independence.h"
 #include "bart_kernels.h"
@@ -436,12 +437,12 @@ Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::RObject draws, Rcpp::List 
   check_columns(f, x);
   const int n = x.nrow(), num_draws = f.view().num_samples;
   Rcpp::NumericMatrix intervals(n, 2), d(0, 0);
-  if (!draws.isNULL()) {
-    d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  if (draws.isNULL()) {
+    bart::forest_credible_intervals(f.view(), response_scale(forest), x.begin(), n, coverage, num_cores, intervals.begin());
+    return intervals;
   }
-  bart::credible_intervals(draws.isNULL() ? bart::draws_of_forest(f.view(), response_scale(forest), x.begin(), n)
-                                          : bart::draws_in_matrix(d.begin(), n, num_draws),
-                           n, num_draws, coverage, num_cores, intervals.begin());
+  d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  bart::credible_intervals(bart::draws_in_matrix(d.begin(), n, num_draws), n, num_draws, coverage, num_cores, intervals.begin());
   return intervals;
 }
 
@@ -456,12 +457,12 @@ Rcpp::NumericMatrix bart_prediction_intervals_cpp(Rcpp::RObject draws, Rcpp::Lis
     Rcpp::stop("there must be one sigma^2 draw per posterior draw");
   }
   Rcpp::NumericMatrix intervals(n, 2), d(0, 0);
-  if (!draws.isNULL()) {
-    d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  if (draws.isNULL()) {
+    bart::forest_prediction_intervals(f.view(), response_scale(forest), x.begin(), n, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores, intervals.begin());
+    return intervals;
   }
-  bart::prediction_intervals(draws.isNULL() ? bart::draws_of_forest(f.view(), response_scale(forest), x.begin(), n)
-                                            : bart::draws_in_matrix(d.begin(), n, num_draws),
-                             n, num_draws, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores,
+  d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  bart::prediction_intervals(bart::draws_in_matrix(d.begin(), n, num_draws), n, num_draws, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores,
                              intervals.begin());
   return intervals;
 }
@@ -2029,6 +2030,33 @@ Rcpp::NumericVector bart_multiclass_partial_dependence_cpp(Rcpp::List model, Rcp
   Rcpp::NumericVector out(pd.begin(), pd.end());
   out.attr("dim") = Rcpp::IntegerVector::create(static_cast<int>(values.size()), v.forests.empty() ? 0 : v.forests[0].num_samples, m.num_classes);
   return out;
+}
+
+// Prediction on a GPU (bart_gpu.h)
+// [[Rcpp::export]]
+void bart_set_gpu_cpp(std::string choice) { bart::use_gpu(choice); }
+
+// [[Rcpp::export]]
+std::string bart_gpu_status_cpp() { return bart::gpu_status(); }
+
+// [[Rcpp::export]]
+Rcpp::List bart_gpu_devices_cpp() {
+  const std::vector<bart::GpuDevice> devices = bart::gpu_devices();
+  const R_xlen_t n = static_cast<R_xlen_t>(devices.size());
+  Rcpp::CharacterVector name(n), vendor(n), backend(n), precision(n);
+  Rcpp::LogicalVector integrated(n);
+  Rcpp::NumericVector memory(n);
+  for (R_xlen_t i = 0; i < n; i++) {
+    const bart::GpuDevice& d = devices[i];
+    name[i] = d.name;
+    vendor[i] = d.vendor;
+    backend[i] = d.backend;
+    precision[i] = d.has_double ? "double" : "single";
+    integrated[i] = d.integrated;
+    memory[i] = d.memory;
+  }
+  return Rcpp::List::create(Rcpp::Named("name") = name, Rcpp::Named("vendor") = vendor, Rcpp::Named("backend") = backend, Rcpp::Named("precision") = precision,
+                            Rcpp::Named("integrated") = integrated, Rcpp::Named("memory") = memory);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

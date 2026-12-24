@@ -34,6 +34,7 @@ if(NOT BART_CORE_TARGET)
   if(OpenMP_CXX_FOUND)
     target_link_libraries(core PUBLIC OpenMP::OpenMP_CXX)
   endif()
+  target_link_libraries(core PUBLIC ${CMAKE_DL_LIBS})  # dlopen: bart_gpu.cpp
   set(BART_CORE_TARGET core)
 endif()
 

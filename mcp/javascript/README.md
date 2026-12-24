@@ -36,5 +36,4 @@ of a CSV file. The server reads and writes the files that the assistant names, w
 The tools that have a plot return it as an image too when asked to (`plot: true`).
 
 They are the tools of bartMachine's R server, on the same engine, and model files pass between the two. Only the R server
-(`Rscript -e "bartMachine::mcp_serve()"`) tunes ordinal models, has `variable_importance`, `variable_selection` and `importance_test` for
-them, and reads and writes RDS files; asked for one of these, this server says so.
+(`Rscript -e "bartMachine::mcp_serve()"`) reads and writes RDS files; asked for one, this server says so.

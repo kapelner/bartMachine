@@ -13,7 +13,7 @@
       (Distributions.jl, in an extension, as MLJBase loads it), whose quantiles are `calc_prediction_intervals()`; `predict_mean` is
       `predict()`, with `==`. The new dependency is MLJModelInterface (1.10 or later). `using BartMachine` in a script takes about 0.7 s instead
       of 0.05 s, half of it Julia's REPL library, which MLJModelInterface loads and an interactive session has anyway.
-      `julia/test/mlj.jl` (200 tests, with MLJTestInterface's) passes on Julia 1.13.5, and on 1.10.10 with MLJModelInterface 1.10.0; the
+      `julia/test/mlj.jl` (206 tests, with MLJTestInterface's) passes on Julia 1.13.5, and on 1.10.10 with MLJModelInterface 1.10.0; the
       manual has a page whose examples run. MLJModelRegistryTools finds both types and accepts their traits.
       Not covered: survival, causal, ordinal and the other kinds, and `response_transform`.
 

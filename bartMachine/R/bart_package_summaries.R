@@ -13,14 +13,26 @@
 #' If the model is for regression, it prints the estimate of \eqn{\sigma^2} before the model was constructed as well as after so
 #' the user can inspect how much variance was explained.
 #'
-#' It also prints the rank-normalised split \eqn{\hat{R}}{R-hat} over the MCMC chains of \eqn{\sigma^2} (regression) or of the
-#' number of leaves of the sum of trees (classification), which is quick to compute, with a note if it is above 1.01. See
-#' \code{\link{bart_machine_convergence_diagnostics}} for the full diagnostics, including the posterior draws of \eqn{f(x)}.
+#' It also prints the largest rank-normalised split \eqn{\hat{R}}{R-hat} over the MCMC chains of \eqn{f(x)} at 50 evenly spaced training rows
+#' (regression and classification), those that \code{\link{bart_machine_convergence_diagnostics}} checks by default, with a note if it is above 1.01.
+#' That is common for BART at the default chain lengths and no reason by itself for a longer burn-in, which can predict better or worse (see there). Up to version
+#' 2.2.0 it was the \eqn{\hat{R}}{R-hat} of \eqn{\sigma^2} or of the number of leaves. With \code{linear_covariates} or \code{random_intercepts},
+#' \eqn{f(x)} includes them. It is \code{NA}, with the reason in the printed line, for a model loaded from a file, which has no training data, and
+#' with fewer than 4 draws per chain.
+#'
+#' A fitted model has no held-out data. Given \code{new_data} and \code{new_y}, rows that the model was not fitted to (this is not checked),
+#' \code{summary} and \code{print} also give the errors of \code{\link{bart_predict_for_test_data}} there: for regression the RMSE and the share of
+#' \code{new_y} within its 95\% interval of \code{\link{calc_prediction_intervals}}, both on the scale of \code{y} (also with
+#' \code{response_transform = "log"}); for classification the share misclassified and the Brier score (more than two classes: the multiclass Brier
+#' score, the sum over the classes). Without test data, \code{\link{k_fold_cv}} estimates such errors. They are not available for models
+#' with a censored response.
 #' 
 #' If the model was built using the \code{run_in_sample = TRUE} parameter in \code{\link{build_bart_machine}} and is for regression, the summary L1,
 #' L2, rmse, Pseudo-\eqn{R^2} are printed as well as the p-value for the tests of normality and zero-mean noise. If the model is for classification, a confusion matrix is printed.
 #' @param object An object of class ``bartMachine''.
 #' @param verbose If TRUE, prints summary output.
+#' @param new_data Optional: a data frame of rows that the model was not fitted to, with the columns of the training data, for the held-out errors.
+#' @param new_y The responses of the rows of \code{new_data}, as in \code{\link{bart_predict_for_test_data}}: a factor for classification.
 #' @param ... Parameters that are ignored.
 #'
 #' @return
@@ -28,11 +40,13 @@
 #' \code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
 #' \code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
 #' interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
-#' is of). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+#' is of, \code{"f(x)"}). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
 #' and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
 #' \code{zero_mean_p_val}; for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
 #' \code{version}, \code{pred_type}, \code{classes}, \code{multiclass_method}, \code{n}, \code{num_trees}, \code{num_burn_in},
-#' \code{num_samples}, \code{time_to_build} and \code{confusion_matrix}. These names are part of the API. \code{print} returns the model.
+#' \code{num_samples}, \code{time_to_build} and \code{confusion_matrix}. With \code{new_data} and \code{new_y} there are also \code{held_out_n} (their
+#' rows) and, for regression, \code{held_out_rmse} and \code{held_out_coverage}, else \code{held_out_misclassification_error} and
+#' \code{held_out_brier_score}. These names are part of the API. \code{print} returns the model.
 #'
 #' @author
 #' Adam Kapelner
@@ -56,14 +70,19 @@
 #' 
 #' ##Also, the default print works too
 #' bart_machine
+#'
+#' ##with the errors at rows the model was not fitted to
+#' bart_machine = bartMachine(X[1 : 150, ], y[1 : 150])
+#' summary(bart_machine, new_data = X[151 : 200, ], new_y = y[151 : 200])
 #' }
 #' @export
-summary.bartMachine = function(object, verbose = TRUE, ...){	
+summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = NULL, ...){	
   assert_class(object, "bartMachine")
   assert_flag(verbose)
 	check_model(object, multiclass_ok = TRUE)
+	held_out = held_out_errors(object, new_data, new_y)
 	if (identical(object$pred_type, "multiclass")){
-		return(summary_multiclass(object, verbose))
+		return(summary_multiclass(object, verbose, held_out))
 	}
 
 	#the numbers summary() prints, computed once: printed if verbose, and returned
@@ -99,6 +118,8 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 	} else if (object$pred_type == "ordinal" && isTRUE(object$run_in_sample)){
 		result$misclassification_error = object$misclassification_error
 	}
+
+	result = c(result, held_out)
 
 	if (verbose){
 		cat(paste("bartMachine v", packageVersion("bartMachine"), paste0(" for ", object$pred_type), "\n\n", sep = ""))
@@ -154,10 +175,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 				cat(paste("\nsigsq est for y beforehand:", round(object$sig_sq_est, 3), "\n"))
 			}
 			cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
-			convergence_line = convergence_summary_line(object, stats = convergence)
-			if (!is.null(convergence_line)){
-				cat(convergence_line, "\n")
-			}
+			cat(convergence_summary_line(convergence, held_out = !has_censored_response(object)), "\n")
 			
 			if (isTRUE(object$run_in_sample)){
 				cat("\nin-sample statistics:\n")
@@ -175,10 +193,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 				cat(no_in_sample_text)
 			}		
 		} else if (object$pred_type == "classification"){
-			convergence_line = convergence_summary_line(object, stats = convergence)
-			if (!is.null(convergence_line)){
-				cat("\n", convergence_line, "\n", sep = "")
-			}
+			cat("\n", convergence_summary_line(convergence), "\n", sep = "")
 			if (isTRUE(object$run_in_sample)){
 				cat("\nconfusion matrix:\n\n")
 				print(object$confusion_matrix)
@@ -188,9 +203,87 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		} else if (object$pred_type == "ordinal" && isTRUE(object$run_in_sample)){
 			cat("\nin-sample misclassification error (most probable level):", round(object$misclassification_error, 4), "\n")
 		}
-		cat("\n")
+		cat(held_out_text(object, held_out), "\n", sep = "")
 	}
 	invisible(result)
+}
+
+##private: whether responses of the training data are censored; a loaded model has only the flag
+has_censored_response = function(bart_machine){
+	!is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored)
+}
+
+##private: whether k_fold_cv() supports models like this one, as stop_if_sampler_additions(ordinal_ok = TRUE) decides there
+supports_k_fold_cv = function(bart_machine){
+	a = bart_machine$additions
+	identical(bart_machine$pred_type, "ordinal") || is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) && !has_censored_response(bart_machine)
+}
+
+##private: the errors of the model at test data, as summary() returns them; NULL without test data
+held_out_errors = function(bart_machine, new_data, new_y){
+	if (is.null(new_data) && is.null(new_y)){
+		return(NULL)
+	}
+	if (is.null(new_data) || is.null(new_y)){
+		stop("The held-out error needs both new_data and new_y.", call. = FALSE)
+	}
+	assert_data_frame(new_data)
+	assert_atomic_vector(new_y)
+	if (has_censored_response(bart_machine)){
+		stop("The held-out error is not available for a model with a censored response: the error at a censored value is not that of the prediction.", call. = FALSE)
+	}
+	n = nrow(new_data)
+	if (length(new_y) != n || n == 0){
+		stop("new_y needs one value for every row of new_data, and at least one row.", call. = FALSE)
+	}
+	if (anyNA(new_y)){
+		stop("new_y has missing values: drop those rows of new_data and new_y.", call. = FALSE)
+	}
+	if (anyNA(new_data) && !bart_machine$use_missing_data && is.null(bart_machine$x_j_bar)){
+		stop("new_data has missing values, which this model does not take (see use_missing_data): drop those rows of new_data and new_y.", call. = FALSE)
+	}
+	if (bart_machine$pred_type == "regression"){
+		if (!is.numeric(new_y)){
+			stop("new_y must be numeric.", call. = FALSE)
+		}
+		rmse = bart_predict_for_test_data(bart_machine, new_data, new_y, verbose = FALSE)$rmse
+		ends = calc_prediction_intervals(bart_machine, new_data, conf_level = 0.95)
+		covered = sum(new_y >= ends[, 1] & new_y <= ends[, 2]) #same bits: a count, exact
+		return(list(held_out_n = n, held_out_rmse = rmse, held_out_coverage = covered / n))
+	}
+	if (!is.factor(new_y)){
+		stop("new_y must be a factor.", call. = FALSE)
+	}
+	new_y = droplevels(new_y)
+	unknown = setdiff(levels(new_y), bart_machine$y_levels)
+	if (length(unknown) > 0){
+		stop("new_y has levels the model was not trained on: ", paste(unknown, collapse = ", "), ". Drop those rows.", call. = FALSE)
+	}
+	if (bart_machine$pred_type == "ordinal"){
+		errors = ordinal_errors(new_y, bart_machine$y_levels, predict(bart_machine, new_data, type = "prob", verbose = FALSE))
+		wrong = errors[["misclassification"]]
+		brier = errors[["Brier"]]
+	} else {
+		test = bart_predict_for_test_data(bart_machine, new_data, new_y, verbose = FALSE)
+		wrong = sum(as.character(test$y_hat) != as.character(new_y)) / n #same bits: a count, exact
+		brier = if (bart_machine$pred_type == "multiclass") test$brier_score else
+			bart_errors_cpp(as.numeric(as.character(new_y) == bart_machine$y_levels[1]), test$p_hat, TRUE, bart_machine$prob_rule_class)$brier_score
+	}
+	list(held_out_n = n, held_out_misclassification_error = wrong, held_out_brier_score = brier)
+}
+
+##private: the last part of summary(): these errors or, without them, a line that says how to get them
+held_out_text = function(bart_machine, held_out){
+	if (is.null(held_out)){
+		if (has_censored_response(bart_machine)){
+			return("")
+		}
+		return(paste0("\nheld-out error: summary(model, new_data = , new_y = )", if (supports_k_fold_cv(bart_machine)) ", or k_fold_cv()", "\n"))
+	}
+	value = function(name) as.character(round(held_out[[name]], 4))
+	paste0("\nheld-out statistics (n = ", held_out$held_out_n, if (models_log_response(bart_machine)) ", on the scale of y", "):\n",
+		if (bart_machine$pred_type == "regression") paste0(" rmse = ", value("held_out_rmse"), "\n coverage of 95% prediction intervals = ", value("held_out_coverage"), "\n") else
+			paste0(" misclassification error = ", value("held_out_misclassification_error"), "\n Brier score = ", value("held_out_brier_score"), "\n"))
 }
 
 #alias for summary
@@ -200,6 +293,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 #' This is an alias for the \code{\link{summary.bartMachine}} function. See description in that section.
 #' @param x An object of class ``bartMachine''.
 #' @param verbose If TRUE, prints summary output.
+#' @param new_data,new_y Optional: test data, for the held-out errors (see \code{\link{summary.bartMachine}}).
 #' @param ... Parameters that are ignored.
 #'
 #' @return
@@ -229,10 +323,10 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 #' bart_machine
 #' }
 #' @export
-print.bartMachine = function(x, verbose = TRUE, ...){
+print.bartMachine = function(x, verbose = TRUE, new_data = NULL, new_y = NULL, ...){
   assert_class(x, "bartMachine")
   assert_flag(verbose)
 
-	summary(x, verbose = verbose, ...)
+	summary(x, verbose = verbose, new_data = new_data, new_y = new_y, ...)
 	invisible(x)
 }

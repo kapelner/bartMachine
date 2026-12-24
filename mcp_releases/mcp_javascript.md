@@ -9,11 +9,6 @@ Python server**, on one tag, `mcp-vX.Y.Z`. Built and tested on GitHub; not tried
 The tag also starts the upload to PyPI, which is not to happen before `bartmachine` is there. To publish the JavaScript server earlier, do only step 3 of
 "The first release" with the tarball of a rehearsal run, and leave the tag, and with it the extensions, for later.
 
-## Still missing in this server
-
-Ordinal models: `tune` in `fit_model`, `variable_importance`, `variable_selection` and `importance_test` take them in R's server only; this one refuses them and
-says so. It needs the functions of ROADMAP.md's item "Ordinal models in the other languages" in `javascript/` first. This does not stop a release.
-
 ## The first release
 
 npm has no pending trusted publishers, so the first version is published by hand.

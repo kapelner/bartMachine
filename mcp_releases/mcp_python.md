@@ -13,11 +13,6 @@ The package is `bartmachine-mcp` on PyPI (`mcp/python/`, started by `uvx bartmac
 - On PyPI, add a pending trusted publisher: project `bartmachine-mcp`, owner `kapelner`, repository `bartMachine`, workflow `release-mcp.yml`, environment `pypi`.
 - Do the setup of [mcp_javascript.md](mcp_javascript.md) too, since the tag is shared.
 
-## Still missing in this server
-
-Ordinal models: `tune` in `fit_model`, `variable_importance`, `variable_selection` and `importance_test` take them in R's server only; this one refuses them and
-says so. It needs the functions of ROADMAP.md's item "Ordinal models in the other languages" in the package `bartmachine` first. This does not stop a release.
-
 ## Step by step
 
 1. For a later version, raise it together in `mcp/python/src/bartmachine_mcp/__init__.py`, `mcp/javascript/package.json` and both `manifest.json`

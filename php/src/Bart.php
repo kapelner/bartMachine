@@ -37,6 +37,43 @@ final class Bart
     }
 
     /**
+     * Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's set_bart_machine_gpu()).
+     * It needs the GPU library, whose path is the environment variable BARTMACHINE_GPU_LIBRARY. The CPU does the work whenever a GPU cannot:
+     * bartMachineGpuStatus() says why.
+     *
+     * @param string $gpu "auto" for the best one there is, "nvidia", "amd", "intel", "apple", or "off", with which a process starts
+     */
+    public static function setBartMachineGpu(string $gpu = 'auto'): void
+    {
+        Native::check(Library::ffi()->bart_set_gpu($gpu));
+    }
+
+    /** The GPU that predicted last, or CPU and why; before the first prediction, what would be used (R's bart_machine_gpu_status()). */
+    public static function bartMachineGpuStatus(): string
+    {
+        return Native::textOf(static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_gpu_status($buffer, $size));
+    }
+
+    /**
+     * The GPUs of this computer, best first (R's bart_machine_gpu_devices()); none without the GPU library. precision is double or single, integrated
+     * whether it is part of the processor, which "auto" leaves out, and memory in bytes.
+     *
+     * @return list<array{name: string, vendor: string, backend: string, precision: string, integrated: bool, memory: int}>
+     */
+    public static function bartMachineGpuDevices(): array
+    {
+        $devices = [];
+        foreach (explode("\n", Native::textOf(static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_gpu_devices($buffer, $size))) as $line) {
+            if ($line !== '') {
+                [$name, $vendor, $backend, $precision, $integrated, $memory] = explode("\t", $line);
+                $devices[] = ['name' => $name, 'vendor' => $vendor, 'backend' => $backend, 'precision' => $precision, 'integrated' => $integrated === 'true',
+                    'memory' => (int) $memory];
+            }
+        }
+        return $devices;
+    }
+
+    /**
      * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (Model::getSigsqs()): a plain sum in order,
      * divided once by the count (the engine's reduction, the same bits as R on every platform).
      *
@@ -945,6 +982,8 @@ final class Bart
     /**
      * Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
      *
+     * As in R, the models have one chain for a regression and one per thread for a classification, whatever $numChains says, at most 250
+     * iterations of burn-in and at least 100 samples; so the result for a classification depends on $numThreads, also with a seed.
      * The models always have uniform split probabilities, so $sparse in $options is ignored: the sparse prior piles the splits of every model, null
      * ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
      *

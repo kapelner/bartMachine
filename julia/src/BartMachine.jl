@@ -28,6 +28,7 @@ export calc_credible_intervals, calc_prediction_intervals, pd_plot, plot_converg
 export get_var_props_over_chain, get_linear_part, get_cutpoints, bart_machine_aft_survival, bart_machine_hazard_ratio, bcf_effects, extract_raw_node_data
 export node_prediction_training_data_indices, get_projection_weights, bart_machine_convergence_diagnostics, check_assumption_homoskedasticity
 export check_assumption_independence, check_assumption_error_normality, summary_values, tidy, glance, augment, bart_machine_build_info, bart_machine_save, bart_machine_load
+export set_bart_machine_gpu, bart_machine_gpu_status, bart_machine_gpu_devices
 # The models, their options and what they are
 export BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, BartBcfModel, StopFlag, request!, reset!, fit
 export default_options, default_multiclass_options, default_wrapper_options, default_bcf_options, engine_version

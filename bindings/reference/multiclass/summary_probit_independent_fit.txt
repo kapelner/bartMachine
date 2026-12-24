@@ -1,7 +1,7 @@
 bartMachine v2.3.0 for multiclass classification (3 classes, method "probit_independent")
 
 training data size: n = 90 
-built in 0.39 secs with 10 trees per forest, 50 burn-in and 100 post. samples
+built in 0.26 secs with 10 trees per forest, 50 burn-in and 100 post. samples
 
 confusion matrix:
 
@@ -10,3 +10,5 @@ actual hi        21.000        2.000         2.000        0.160
 actual lo         3.000       22.000         7.000        0.312
 actual mid        3.000        2.000        28.000        0.152
 use errors        0.222        0.154         0.243        0.211
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()

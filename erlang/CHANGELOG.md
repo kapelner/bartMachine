@@ -14,6 +14,9 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary/2` and `summary_values/2` with the options `new_data` and `new_y`: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - `print_tree_illustrations => true` of `bart_machine/3`, `bart_machine_extended/3`, `bart_machine_ordinal/4` and `bart_machine_cv/3`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -28,6 +31,8 @@ Added since the first draft:
   `check_assumption_error_normality/1,2`. The first and the last give R's plot as `figure` unless the option `plot` is `false`.
 - `summary_values/1,2`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance/1` and `tidy/1,2` of R's generics, `tidy/1,2`
   and `augment/2` of a causal model; `bart_machine_build_info/0` (`bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - With `verbose => true`, `bart_machine_extended/3`, `bart_machine_ordinal/4` and `bart_machine_bcf/4` print R's messages too.
 - Every index is from 1, as Erlang counts (README, "Indexing"): `extract_raw_node_data/3` and `leaves/2` now number trees, nodes, daughters and split
   features from 1 (the root is node 1; depth stays 0 at the root), and the `record_subject` of `fit_results/1` and `predict/5` is from

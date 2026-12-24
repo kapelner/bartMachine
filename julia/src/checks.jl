@@ -141,7 +141,7 @@ check_assumption_error_normality(model::BartExtendedModel; plot::Bool = true) = 
 
 # ---- the list of R's summary(), and the generics of broom
 
-const SUMMARY_COUNTS = (:n, :p, :num_trees, :num_burn_in, :num_samples, :num_chains, :num_cores, :thin)
+const SUMMARY_COUNTS = (:n, :p, :num_trees, :num_burn_in, :num_samples, :num_chains, :num_cores, :thin, :held_out_n)
 
 # The results of the engine as single values: counts as integers, NaN (R's NA) stays
 function summary_of(r::NamedTuple, first::NamedTuple)
@@ -149,30 +149,92 @@ function summary_of(r::NamedTuple, first::NamedTuple)
     return merge((; version = engine_version()), first, NamedTuple{keys(r)}(map(single, keys(r), values(r))))
 end
 
+# The held-out errors of R's summary() with new_data and new_y, as the engine's results (a pointer), or nothing without test data.
+# `f(m, table, codes, num_threads, out)` makes them; `codes_of(new_y)` are the responses as the engine takes them
+function held_out(f, codes_of, model, new_data, new_y)
+    new_data === nothing && new_y === nothing && return nothing
+    (new_data === nothing || new_y === nothing) && throw(ArgumentError("The held-out error needs both new_data and new_y."))
+    any(ismissing, new_y) && throw(ArgumentError("new_y has missing values: drop those rows of new_data and new_y."))
+    data, codes, out = Data(new_data), codes_of(new_y), Ref{Ptr{Cvoid}}(C_NULL)
+    length(codes) == data.num_rows || throw(ArgumentError("new_y needs one value for every row of new_data."))
+    GC.@preserve model codes with_table(data) do table
+        m = handle(model)
+        engine((_, _) -> f(m, table, codes, int32(:num_threads, model.num_threads), out))
+    end
+    return out[]
+end
+# 1 for the target, the second of (other, target)
+function target_codes(new_y, classes)
+    classes === nothing && throw(ArgumentError("the classes of a model from a file have no names: give them with set_classes!()"))
+    known_classes(new_y, classes)
+    return Float64[string(v) == string(classes[2]) for v in new_y]
+end
+function known_classes(new_y, classes)
+    unknown = setdiff(string.(unique(new_y)), string.(classes))
+    isempty(unknown) || throw(ArgumentError("new_y has levels the model was not trained on: $(join(unknown, ", "))"))
+end
+class_numbers(new_y, classes, T) = (known_classes(new_y, classes); T[findfirst(==(string(v)), string.(classes)) - 1 for v in new_y])
+
+held_out(model::BartModel, new_data, new_y, prob_rule_class) =
+    held_out(y -> is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y), model, new_data, new_y) do m, table, y, threads, out
+        ccall(sym(:bart_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}), m, table, y, prob_rule_class, threads, out)
+    end
+held_out(model::BartExtendedModel, new_data, new_y) =
+    held_out(y -> kind(model) === :ordinal ? class_numbers(y, class_names(model), Float64) : is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y),
+        model, new_data, new_y) do m, table, y, threads, out
+        ccall(sym(:bart_extended_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Int32, Ref{Ptr{Cvoid}}), m, table, y, threads, out)
+    end
+held_out(model::BartMulticlassModel, new_data, new_y) =
+    held_out(y -> class_numbers(y, class_names(model), Int32), model, new_data, new_y) do m, table, y, threads, out
+        ccall(sym(:bart_multiclass_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Int32}, Int32, Ref{Ptr{Cvoid}}), m, table, y, threads, out)
+    end
+
+# The text of a summary with these errors, and the list of it with them; both free them
+function with_held_out(text::String, errors)
+    errors === nothing && return text
+    try
+        size = Ref{Csize_t}(0)
+        call(buffer) = engine((_, _) -> ccall(sym(:bart_summary_with_held_out), Int32, (Cstring, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), text, errors, buffer, size))
+        call(C_NULL)
+        out = Vector{UInt8}(undef, size[])
+        call(out)
+        return String(out[1:end-1])
+    finally
+        ccall(sym(:bart_results_free), Cvoid, (Ptr{Cvoid},), errors)
+    end
+end
+with_held_out(list::NamedTuple, errors) = errors === nothing ? list : merge(list, take_results(errors))
+
 """
-    summary_values(model; prob_rule_class = 0.5)
+    summary_values(model; prob_rule_class = 0.5, new_data = nothing, new_y = nothing)
 
 The numbers of [`summary`](@ref), unrounded, as a `NamedTuple`, for every kind of model. For the plain one they have the names of the list that R's `summary()` returns: `version`, `pred_type`, `rhat_of` (what
-`rhat` is of: `:sigsq` or `:num_leaves`), `n`, `p` (the features), `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `num_cores`, `thin`, `time_to_build`
+`rhat` is of: `Symbol("f(x)")`, the largest split R-hat of f(x) at 50 training rows; `NaN` for a model read from a file), `n`, `p` (the features), `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `num_cores`, `thin`, `time_to_build`
 (seconds), `use_missing_data`, `rhat` and, if it was sampled, `k` (mean and 95% interval); for a regression `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`,
 `PseudoRsq`, `normality_p_val`, `zero_mean_p_val`; for a classification `confusion_matrix` (3 × 3: the actual classes in rows, the target first, the shares of
 errors in the margins; `prob_rule_class` is its cut-off) and `misclassification_error`. What a model read from a file does not know is `NaN` or not there, as in R.
 
 A [`BartExtendedModel`](@ref) has the same; an ordinal one has no `rhat`. A `BartMulticlassModel` has `multiclass_method`, `classes`, `n`, `num_trees`, `num_burn_in`,
 `num_samples`, `time_to_build` and `confusion_matrix`.
+
+With `new_data`, rows that the model was not fitted to (this is not checked), and `new_y`, their responses, there are also `held_out_n` and, for a regression, `held_out_rmse` and
+`held_out_coverage` (of the 95% prediction intervals; both on the scale of y also for a model of log(y)), else `held_out_misclassification_error` and `held_out_brier_score`.
 """
-function summary_values(model::BartModel; prob_rule_class::Real = 0.5)
+function summary_values(model::BartModel; prob_rule_class::Real = 0.5, new_data = nothing, new_y = nothing)
+    errors = held_out(model, new_data, new_y, prob_rule_class)
     r = results((m, _, out) -> ccall(sym(:bart_summary_values), Int32, (Ptr{Cvoid}, Cdouble, Ref{Ptr{Cvoid}}), m, prob_rule_class, out), model)
-    return summary_of(r, is_classification(model) ? (pred_type = :classification, rhat_of = :num_leaves) : (pred_type = :regression, rhat_of = :sigsq))
+    return summary_of(with_held_out(r, errors), (pred_type = is_classification(model) ? :classification : :regression, rhat_of = Symbol("f(x)")))
 end
-function summary_values(model::BartExtendedModel)
+function summary_values(model::BartExtendedModel; new_data = nothing, new_y = nothing)
+    errors = held_out(model, new_data, new_y)
     r = results((m, _, out) -> ccall(sym(:bart_extended_summary_values), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model)
-    return summary_of(r, kind(model) === :ordinal ? (; pred_type = :ordinal) :
-        is_classification(model) ? (pred_type = :classification, rhat_of = :num_leaves) : (pred_type = :regression, rhat_of = :sigsq))
+    return summary_of(with_held_out(r, errors), kind(model) === :ordinal ? (; pred_type = :ordinal) :
+        (pred_type = is_classification(model) ? :classification : :regression, rhat_of = Symbol("f(x)")))
 end
-function summary_values(model::BartMulticlassModel)
+function summary_values(model::BartMulticlassModel; new_data = nothing, new_y = nothing)
+    errors = held_out(model, new_data, new_y)
     r = results((m, _, out) -> ccall(sym(:bart_multiclass_summary_values), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model)
-    return summary_of(r, (pred_type = :multiclass, multiclass_method = multiclass_method(model), classes = class_names(model)))
+    return summary_of(with_held_out(r, errors), (pred_type = :multiclass, multiclass_method = multiclass_method(model), classes = class_names(model)))
 end
 
 """
@@ -260,4 +322,37 @@ function bart_machine_build_info()
     pairs = split.(split(rstrip(engine_text((buffer, size) -> ccall(sym(:bart_build_info), Int32, (Ptr{UInt8}, Ref{Csize_t}), buffer, size)), '\n'), '\n'), '='; limit = 2)
     value(v) = v == "true" ? true : v == "false" ? false : String(v)
     return NamedTuple{Tuple(Symbol(name) for (name, _) in pairs)}(Tuple(value(v) for (_, v) in pairs))
+end
+
+"""
+    set_bart_machine_gpu(gpu = "auto")
+
+Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's `set_bart_machine_gpu()`): `"auto"` for the
+best one there is, `"nvidia"`, `"amd"`, `"intel"`, `"apple"`, or `"off"`, with which a process starts. It needs the GPU library, whose path is the environment variable
+`BARTMACHINE_GPU_LIBRARY`. The CPU does the work whenever a GPU cannot: [`bart_machine_gpu_status`](@ref) says why.
+"""
+function set_bart_machine_gpu(gpu::AbstractString = "auto")
+    engine((_, _) -> ccall(sym(:bart_set_gpu), Int32, (Cstring,), gpu))
+    return nothing
+end
+
+"""
+    bart_machine_gpu_status()
+
+The GPU that predicted last, or `CPU` and why; before the first prediction, what would be used (R's `bart_machine_gpu_status()`).
+"""
+bart_machine_gpu_status() = engine_text((buffer, size) -> ccall(sym(:bart_gpu_status), Int32, (Ptr{UInt8}, Ref{Csize_t}), buffer, size))
+
+"""
+    bart_machine_gpu_devices()
+
+The GPUs that are found, best first (R's `bart_machine_gpu_devices()`), a `NamedTuple` each: `name`, `vendor`, `backend`, `precision` (`"double"` or `"single"`), `integrated`
+(part of the processor, which `"auto"` leaves out) and `memory` in bytes. Empty without the GPU library.
+"""
+function bart_machine_gpu_devices()
+    text = engine_text((buffer, size) -> ccall(sym(:bart_gpu_devices), Int32, (Ptr{UInt8}, Ref{Csize_t}), buffer, size))
+    return map(split(text, '\n'; keepempty = false)) do line
+        name, vendor, backend, precision, integrated, memory = String.(split(line, '\t'))
+        (; name, vendor, backend, precision, integrated = integrated == "true", memory = parse(Int, memory))
+    end
 end

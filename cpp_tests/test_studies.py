@@ -111,6 +111,20 @@ def study(kind):
         refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(nu_cvs=[3.0], q_cvs=[0.9])), 1, None, None, c.byref(model), None), "regression only")
     assert lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(**grid)), 1, Progress(lambda share, user: 1), None, c.byref(model), None) == 3
 
+    p = i32(0)
+    check(lib.bart_count_features(data, c.byref(o), c.byref(p)))
+    p = p.value
+    # with these settings of the options, which the models that select do not have: R's have 1 chain (regression) or one per thread, and at least 100 samples
+    for changed in ({}, {"num_chains": 5}, {"num_samples": 20, "num_burn_in": 50}):
+        if kind == "classification" and "num_samples" in changed:
+            continue  # the chains would share other numbers of samples
+        other = options_of(kind)
+        for key, value in changed.items():
+            setattr(other, key, value)
+        inclusion, chosen, local, se, most = (f64 * p)(), (i32 * (3 * p))(), (f64 * p)(), (f64 * p)(), f64()
+        check(lib.bart_select_variables_with_cutoffs(data, y, c.byref(other), 2, 39, 10, f64(0.05), 2, None, None, inclusion, chosen, local, c.byref(most), se))
+        for key, value in (("inclusion", inclusion), ("chosen", chosen), ("local_cutoffs", local), ("global_max_cutoff", [most.value]), ("global_se_cutoffs", se)):
+            same(kind, "select." + key, list(value))
     r = ptr()
     check(lib.bart_select_variables_cv(data, y, c.byref(o), None, 3, 2, 39, 10, f64(0.05), 10, f64(0.5), 2, None, None, c.byref(r)))
     got = results(r)

@@ -137,6 +137,18 @@ export function studiesSuite(name, bart, { threaded }) {
         await assert.rejects(call({ ...grid, onProgress: () => { throw new RangeError("of the user"); } }), RangeError);
       });
 
+      test("varSelectionByPermute", async () => {
+        const model = { ...rest, numTrees, numChains: 5 }; // the models have R's chains all the same
+        delete model.classification;
+        const s = await bart.varSelectionByPermute(ref.x, ref.y, { classification: !regression, model, numReplicates: 2, numPermutations: 39, numTrees: 10, numThreads: 2 });
+        const features = Object.keys(s.inclusionProportions);
+        expected.check("select.inclusion", Object.values(s.inclusionProportions));
+        expected.check("select.chosen", [s.local, s.globalMax, s.globalSe].flatMap((rule) => features.map((f) => (rule.includes(f) ? 1 : 0))));
+        expected.check("select.local_cutoffs", Object.values(s.localCutoffs));
+        expected.check("select.global_max_cutoff", [s.globalMaxCutoff]);
+        expected.check("select.global_se_cutoffs", Object.values(s.globalSeCutoffs));
+      });
+
       test("varSelectionByPermuteCv", async () => {
         const model = { ...rest, numTrees };
         delete model.classification;

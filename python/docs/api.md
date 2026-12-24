@@ -12,6 +12,9 @@
 .. autofunction:: bartmachine.from_bytes
 .. autofunction:: bartmachine.engine_version
 .. autofunction:: bartmachine.bart_machine_build_info
+.. autofunction:: bartmachine.set_bart_machine_gpu
+.. autofunction:: bartmachine.bart_machine_gpu_status
+.. autofunction:: bartmachine.bart_machine_gpu_devices
 ```
 
 ## Models

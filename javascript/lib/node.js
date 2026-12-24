@@ -18,7 +18,7 @@ const api = createApi(core, {
 });
 
 export const {
-  BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, bartMachineBuildInfo, bartMachine, bartMachineLoad, fromBytes, kFoldCv, bartMachineCV, covImportanceTest, varSelectionByPermute,
+  BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, bartMachineBuildInfo, setBartMachineGpu, bartMachineGpuStatus, bartMachineGpuDevices, bartMachine, bartMachineLoad, fromBytes, kFoldCv, bartMachineCV, covImportanceTest, varSelectionByPermute,
   varSelectionByPermuteCv,
   investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, bartMachineCausal, bartMachineSurvival,
   bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, MulticlassModel, bartMachineMulticlass,

@@ -285,6 +285,15 @@ bart::Results results_of(const py::list& given) {
   return r;
 }
 
+// the responses of the rows of new data
+template <class Array>
+auto response_of(const Array& y, int num_rows) {
+  if (y.size() != num_rows) {
+    throw py::value_error("new_y needs one value for every row of new_data");
+  }
+  return y.data();
+}
+
 bart::ConvergenceOptions convergence_options(int num_rows, const std::vector<int>& rows, double rhat_threshold, double geweke_frac1, double geweke_frac2,
                                              double geweke_z_threshold) {
   bart::ConvergenceOptions o;
@@ -524,6 +533,13 @@ PYBIND11_MODULE(_core, m) {
            })
       // the numbers of the list that R's summary() returns
       .def("summary_values", [](const bart::BartModel& model, double prob_rule) { return results(model.summary_values(prob_rule)); })
+      // the held-out errors of summary() with new_data and new_y
+      .def("held_out_errors",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, const Numbers& y, double prob_rule, int num_threads) {
+             const Data data(columns, num_rows);
+             const double* response = response_of(y, num_rows);
+             return results(run([&] { return model.held_out_errors(data.table, response, prob_rule, num_threads); }));
+           })
       // R's check_assumption_homoskedasticity(), check_assumption_independence() and check_assumption_error_normality()
       .def("check_homoskedasticity",
            [](const bart::BartModel& model, const py::list& columns, int num_rows, const std::vector<int>& tests, int num_folds, int num_permutations, int num_trees,
@@ -761,6 +777,8 @@ PYBIND11_MODULE(_core, m) {
         return out;
       });
 
+  // the text of a summary with the results of held_out_errors
+  m.def("summary_with_held_out", [](const std::string& summary, const py::list& held_out) { return bart::summary_with_held_out(summary, results_of(held_out)); });
   // R's print() of convergence diagnostics, of the results of convergence_diagnostics
   m.def("convergence_text", [](const py::list& given, int max_rows_shown) { return bart::BartModel::convergence_text(results_of(given), max_rows_shown); });
   // the residuals of the least-squares regression of y on the model matrix of the data (R's linearity_test), NaN where a value is missing
@@ -802,6 +820,9 @@ PYBIND11_MODULE(_core, m) {
     return of_rows;
   });
   m.def("build_info", &bart::build_info);
+  m.def("set_gpu", &bart::set_gpu);
+  m.def("gpu_status", &bart::gpu_status);
+  m.def("gpu_devices", &bart::gpu_devices_text);
   m.def("fit_messages", [](const py::list& columns, int num_rows, bool classification, const py::dict& given, const std::string& target_level,
                            bool integer_response) {
     const Data data(columns, num_rows);
@@ -1154,6 +1175,12 @@ PYBIND11_MODULE(_core, m) {
            [](const bart::Multiclass& model, const py::list& given, int max_rows_shown) { return model.convergence_text(results_of(given), max_rows_shown); })
       .def("summary", [](const bart::Multiclass& model) { return model.summary(BART_VERSION); })
       .def("summary_values", [](const bart::Multiclass& model) { return results(model.summary_values()); })
+      .def("held_out_errors",
+           [](const bart::Multiclass& model, const py::list& columns, int num_rows, const Codes& y, int num_threads) {
+             const Data data(columns, num_rows);
+             const std::int32_t* classes = response_of(y, num_rows);
+             return results(run([&] { return model.held_out_errors(data.table, classes, num_threads); }));
+           })
       .def("fit_results", [](const bart::Multiclass& model) { return results(model.fit_results()); })
       .def("covariances",
            [](const bart::Multiclass& model) {
@@ -1267,6 +1294,12 @@ PYBIND11_MODULE(_core, m) {
       .def("fit_results", [](const bart::ExtendedModel& model) { return results(model.fit_results()); })
       .def("summary", [](const bart::ExtendedModel& model) { return model.summary(BART_VERSION); })
       .def("summary_values", [](const bart::ExtendedModel& model) { return results(model.summary_values()); })
+      .def("held_out_errors",
+           [](const bart::ExtendedModel& model, const py::list& columns, int num_rows, const Numbers& y, int num_threads) {
+             const Data data(columns, num_rows);
+             const double* response = response_of(y, num_rows);
+             return results(run([&] { return model.held_out_errors(data.table, response, num_threads); }));
+           })
       // what R prints before the sampler starts
       .def_static("fit_messages",
                   [](const py::list& columns, int num_rows, bool classification, const py::dict& given, const py::dict& extended, bool ordinal,

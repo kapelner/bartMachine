@@ -62,6 +62,13 @@ BartMachine.calc_prediction_intervals(bart, X_new; conf_level = 0.9)     # of a 
 report(mach).sigma, feature_importances(mach)
 ```
 
+`report(mach).summary` has the numbers of R's `summary()`, such as `rhat` and the in-sample errors. Those at rows that were not used for training come from the model:
+
+```@example mlj
+s = BartMachine.summary_values(bart; new_data = selectrows(X, 151:200), new_y = y[151:200])
+report(mach).summary.rhat, s.held_out_rmse, s.held_out_coverage     # the share within the 95% prediction intervals
+```
+
 ## Cross-validation
 
 ```@example mlj

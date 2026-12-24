@@ -3,7 +3,9 @@ bartMachine v2.3.0 for regression
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 0.62723 
-split R-hat for sigsq: 1.387 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x): NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 

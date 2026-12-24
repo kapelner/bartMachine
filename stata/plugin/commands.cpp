@@ -4793,11 +4793,103 @@ void check_assumption() {
   draw_parts(parts, options.word("name", "bartmachine"), 1);
 }
 
-// bartmachine_summary [, prob_rule_class(#) type(splits|trees) level(#)]: the numbers of the list that R's summary() returns, with those of glance() and the table of tidy()
+// The text of R's summary() of a model, but for a causal forest
+std::string text_of_summary(const Fitted& fitted, double rule) {
+  Texts labels = fitted.labels;
+  if (labels.empty() && !fitted.classes.empty()) {
+    labels = {shortest(fitted.classes[1]), shortest(fitted.classes[0])};
+  }
+  return text_of([&](char* buffer, std::size_t* bytes) {
+    return fitted.multiclass != nullptr ? bart_multiclass_summary(fitted.multiclass.get(), buffer, bytes)
+           : fitted.wrapper != nullptr  ? bart_wrapper_summary_text(fitted.wrapper.get(), buffer, bytes)
+           : fitted.extended != nullptr ? bart_extended_summary(fitted.extended.get(), buffer, bytes)
+           : fitted.bcf != nullptr      ? bart_bcf_summary_text(fitted.bcf.get(), buffer, bytes)
+                                        : bart_summary(fitted.model.get(), labels.empty() ? nullptr : labels[0].c_str(), labels.empty() ? nullptr : labels[1].c_str(),
+                                                       rule, buffer, bytes);
+  });
+}
+
+// The macros of the held-out errors, whose names Stata limits, and the names of the results
+constexpr std::pair<const char*, const char*> HELD_OUT[] = {{"held_out_n", "held_out_n"}, {"held_out_rmse", "held_out_rmse"}, {"held_out_coverage", "held_out_coverage"},
+                                                            {"held_out_error", "held_out_misclassification_error"}, {"held_out_brier", "held_out_brier_score"}};
+
+// The held-out errors of R's summary(new_data = , new_y = ): of the predictions of the observations chosen for depvar. Shows R's lines of them
+void held_out(const Fitted& fitted, const std::string& depvar, double rule, int threads) {
+  Session& s = session();
+  Numbers values;  // of depvar, in the order of the engine's codes; empty: a regression
+  if (fitted.multiclass != nullptr) {
+    values = values_of_classes(fitted, class_labels(fitted.multiclass.get()));
+  } else if (fitted.ordinal()) {
+    Texts labels;
+    for (int32_t i = 0; i < bart_extended_num_labels(fitted.extended.get()); i++) {
+      labels.emplace_back(bart_extended_label(fitted.extended.get(), i));
+    }
+    values = values_of_classes(fitted, labels);
+  } else if (fitted.classification()) {
+    values = fitted.classes;  // the second is the one whose probability is predicted
+    if (values.empty()) {
+      throw Fail(198, "the model was loaded without its classes: give bart_machine_load the option classes()");
+    }
+  }
+  if (std::any_of(values.begin(), values.end(), [](double v) { return std::isnan(v); })) {
+    throw Fail(198, "the file of the model does not say which values of the response its classes are");
+  }
+  need_all(fitted.indepvars, {depvar}, fitted.factorvars);
+  NewData data = new_data(fitted);
+  const Numbers all = numeric(depvar, data.rows);
+  std::vector<int> known;  // of the observations that can be predicted, those whose response is not missing
+  Numbers y;
+  std::vector<int32_t> codes;
+  Texts unknown;
+  for (std::size_t i = 0; i < data.keep.size(); i++) {
+    const double v = all[size(data.keep[i])];
+    if (std::isnan(v)) {
+      continue;
+    }
+    known.push_back(static_cast<int>(i));
+    if (values.empty()) {
+      y.push_back(v);
+      continue;
+    }
+    const auto found = std::find(values.begin(), values.end(), v);
+    if (found == values.end() && !contains(unknown, shortest(v))) {
+      unknown.push_back(shortest(v));
+    }
+    codes.push_back(static_cast<int32_t>(found - values.begin()));
+    y.push_back(static_cast<double>(codes.back()));
+  }
+  if (!unknown.empty()) {  // R's text
+    throw Fail(198, depvar + " has levels the model was not trained on: " + join(unknown, ", ") + ". Leave those observations out with if");
+  }
+  if (y.empty()) {
+    throw Fail(2000, "no observations");
+  }
+  if (known.size() < data.keep.size()) {
+    data.x = data.x.at(known);
+  }
+  const Table at(data.x, true);
+  bart_results* out = nullptr;
+  check(fitted.multiclass != nullptr ? bart_multiclass_held_out_errors(fitted.multiclass.get(), at.get(), codes.data(), threads, &out)
+        : fitted.extended != nullptr ? bart_extended_held_out_errors(fitted.extended.get(), at.get(), y.data(), threads, &out)
+                                     : bart_held_out_errors(fitted.model.get(), at.get(), y.data(), rule, threads, &out));
+  const Results errors(out);
+  for (const auto& [name, result] : HELD_OUT) {
+    if (bart_results_index(errors.get(), result) >= 0) {
+      s.set(name, errors[result].at(0));
+    }
+  }
+  const std::string without = text_of_summary(fitted, rule);
+  const std::string with = text_of([&](char* buffer, std::size_t* bytes) { return bart_summary_with_held_out(without.c_str(), errors.get(), buffer, bytes); });
+  say_lines(with.substr(with.rfind("held-out statistics")));
+}
+
+// bartmachine_summary [depvar] [if] [in] [, prob_rule_class(#) type(splits|trees) level(#) threads(#)]: the numbers of the list that R's summary() returns, with those of
+// glance() and the table of tidy(); with depvar also the held-out errors at these observations
 void summary_values() {
   Session& s = session();
   const Fitted& fitted = current(true);
-  const Options options = read_options({{"prob_rule_class", "real"}, {"type", "word"}, {"level", "real"}}, false);
+  const Options options = read_options({{"prob_rule_class", "real"}, {"type", "word"}, {"level", "real"}, {"threads", "int"}}, false);
+  const std::string test_response = s.get("depvar");
   const bool causal = fitted.kind() == "causal" || fitted.bcf != nullptr;
   const bart_model* const trees = fitted.trees();
   if (trees == nullptr && fitted.multiclass == nullptr && !causal) {
@@ -4822,6 +4914,15 @@ void summary_values() {
   const auto value = [&](const char* name) { return !causal && bart_results_index(r.get(), name) >= 0 ? r[name].at(0) : NONE; };
   for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error"}) {
     s.set(name, value(name));
+  }
+  for (const auto& [name, result] : HELD_OUT) {
+    s.set(name, NONE);
+  }
+  if (!test_response.empty()) {
+    if (causal) {
+      throw Fail(198, "the held-out errors are for the models of bart_machine: give no response");
+    }
+    held_out(fitted, test_response, options.number("prob_rule_class", 0.5), options.threads());
   }
   s.set("sigma", std::sqrt(value("sigsq_mean")));
   s.set("pred_type", causal ? "causal" : fitted.multiclass != nullptr ? "multiclass" : fitted.ordinal() ? "ordinal" : fitted.classification() ? "classification" : "regression");
@@ -5185,20 +5286,8 @@ void summary() {
   if (!(rule >= 0 && rule <= 1)) {
     throw Fail(198, "prob_rule_class() must be between 0 and 1");
   }
-  Texts labels = fitted.labels;
-  if (labels.empty() && !fitted.classes.empty()) {
-    labels = {shortest(fitted.classes[1]), shortest(fitted.classes[0])};
-  }
-  const std::string text = text_of([&](char* buffer, std::size_t* bytes) {
-    return fitted.multiclass != nullptr ? bart_multiclass_summary(fitted.multiclass.get(), buffer, bytes)
-           : fitted.wrapper != nullptr  ? bart_wrapper_summary_text(fitted.wrapper.get(), buffer, bytes)
-           : fitted.extended != nullptr ? bart_extended_summary(fitted.extended.get(), buffer, bytes)
-           : fitted.bcf != nullptr      ? bart_bcf_summary_text(fitted.bcf.get(), buffer, bytes)
-                                        : bart_summary(fitted.model.get(), labels.empty() ? nullptr : labels[0].c_str(), labels.empty() ? nullptr : labels[1].c_str(),
-                                                       rule, buffer, bytes);
-  });
   say();
-  say_lines(text);
+  say_lines(text_of_summary(fitted, rule));
 }
 
 // bart_machine_build_info: R's function of this name, and that the engine of the plugin works, by a tiny fit
@@ -5236,6 +5325,43 @@ void setup() {
   check(bart_fit(table.get(), y.data(), engine.get(), 1, nullptr, nullptr, &out));
   const ModelPointer model(out);
   check(bart_predict(model.get(), table.get(), 1, y.data()));
+}
+
+// set_bart_machine_gpu [choice], bart_machine_gpu_status, bart_machine_gpu_devices: prediction on a GPU, for all models of the session
+void gpu_status() {
+  Session& s = session();
+  s.set("gpu_status", text_of([](char* buffer, std::size_t* bytes) { return bart_gpu_status(buffer, bytes); }));
+}
+
+void set_gpu() {
+  const Texts choice = session().words("names");
+  if (choice.size() > 1) {
+    throw Fail(198, "one of auto, off, nvidia, amd, intel and apple is expected");
+  }
+  check(bart_set_gpu(choice.empty() ? "auto" : choice[0].c_str()));
+  gpu_status();
+}
+
+void gpu_devices() {
+  Session& s = session();
+  std::istringstream lines(text_of([](char* buffer, std::size_t* bytes) { return bart_gpu_devices(buffer, bytes); }));
+  std::vector<std::string> columns(6);
+  int num = 0;
+  for (std::string line; std::getline(lines, line); num++) {
+    std::istringstream values(line);
+    for (std::size_t j = 0; j < columns.size(); j++) {
+      std::string value;
+      std::getline(values, value, '\t');
+      columns[j] += (num > 0 ? " " : "") + (j == 0 ? "\"" + value + "\"" : value);  // names have blanks
+    }
+  }
+  s.set("num_gpus", static_cast<double>(num));
+  s.set("gpu_names", columns[0]);
+  s.set("gpu_vendors", columns[1]);
+  s.set("gpu_backends", columns[2]);
+  s.set("gpu_precisions", columns[3]);
+  s.set("gpu_integrated", columns[4]);
+  s.set("gpu_memory", columns[5]);
 }
 
 // For the tests, which drive the plugin without Stata (tests/host.py): the names of what there is, and the drawing of a figure that is given in options() as JSON
@@ -5276,7 +5402,7 @@ const std::map<std::string, std::function<void()>> COMMANDS = {
     {"fit_cv", fit_cv}, {"recurrent", recurrent}, {"records", records}, {"bcf", bcf}, {"curves", curves}, {"hazard_ratio", hazard_ratio}, {"check", check_assumption}, {"summary_values", summary_values}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"arr", arr}, {"var_props", var_props}, {"var_counts", var_counts}, {"sigsqs", sigsqs},
     {"linear_part", linear_part}, {"cutpoints", cutpoints}, {"aft_survival", aft_survival}, {"plot_convergence", plot_convergence}, {"plot_y_vs_yhat", plot_y_vs_yhat}, {"graph_data", graph_data},
     {"causal", [] { wrapper_fit("causal"); }}, {"survival", [] { wrapper_fit("survival"); }}, {"competing_risks", [] { wrapper_fit("competing_risks"); }},
-    {"hurdle", [] { wrapper_fit("hurdle"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"linearity", linearity}, {"convergence", convergence},
+    {"hurdle", [] { wrapper_fit("hurdle"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"set_gpu", set_gpu}, {"gpu_status", gpu_status}, {"gpu_devices", gpu_devices}, {"linearity", linearity}, {"convergence", convergence},
     {"nodes", nodes}, {"weights", weights}, {"describe", describe}, {"draw", draw_figure}};
 
 }  // namespace

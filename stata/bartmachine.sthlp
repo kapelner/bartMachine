@@ -96,6 +96,7 @@ commands say so if it is not of their version.
 {synopt:{helpb bart_machine_save}}save the model in a file that every language of bartMachine reads{p_end}
 {synopt:{helpb bart_machine_load}}load a model from such a file{p_end}
 {synopt:{helpb bartmachine_drop}}free models{p_end}
+{synopt:{helpb set_bart_machine_gpu}}whether predictions use a GPU; also {cmd:bart_machine_gpu_status} (what is used, and why) and {cmd:bart_machine_gpu_devices}{p_end}
 {synoptline}
 
 {pstd}

@@ -151,6 +151,8 @@ few trees make the features compete. The other options of the models are keyword
 of the prior of the trees, go into the named tuple `options`. Nothing can be chosen if `1 / (num_permutations + 1) > alpha`;
 with `verbose` a warning says so, as in R.
 
+As in R, the models have one chain for a regression and one per thread for a classification, whatever `num_chains` says, at most 250
+iterations of burn-in and at least 100 samples; so the result for a classification depends on `num_threads`, also with a seed.
 The models always have uniform split probabilities, so a `sparse` among the options is ignored: the sparse prior piles the splits of every model, null
 ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
 

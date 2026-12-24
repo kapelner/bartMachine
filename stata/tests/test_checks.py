@@ -135,6 +135,45 @@ def test_the_summary_is_rs(stata, kind):
     assert stata.call("errors", varlist="y predicted", model="bartmachine", options="generate(again)").rc == 198
 
 
+def held_out(stata, want, name, response):
+    """The errors of bartmachine_summary at observations given as test data are R's"""
+    result = stata.ok("summary_values", model="bartmachine", options="threads(2)", depvar=response)
+    expected = {key[len(name) + 1 :]: values for key, values in want.items() if key.startswith(name + ".")}
+    assert len(expected) == 3
+    macros = {"held_out_misclassification_error": "held_out_error", "held_out_brier_score": "held_out_brier"}
+    for key in ("held_out_n", "held_out_rmse", "held_out_coverage", *macros):
+        got = result.macros[macros.get(key, key)]
+        assert same([math.nan if got == "." else float(got)], expected.get(key, [math.nan])), (name, key)
+    assert result.shown.startswith("held-out statistics (n = ")
+    return result.shown
+
+
+@pytest.mark.parametrize("kind", ["regression", "classification"])
+def test_the_held_out_errors_are_rs(stata, kind):
+    ref = reference(kind)
+    fit(stata, ref)
+    stata.state.variables["reversed"] = stata.state.variables["y"][::-1]
+    shown = held_out(stata, values_file(FOLDER / f"{kind}.txt"), "errors", "reversed")
+    text = (REFERENCE / kind / "summary_held_out.txt").read_text()
+    assert shown.rstrip("\n") == text[text.index("held-out statistics") :].rstrip("\n")
+
+
+@pytest.mark.parametrize("name", ["mixed", "mixed_class", "ordinal", "heteroskedastic", "of_log"])
+def test_the_held_out_errors_of_the_extended_models_are_rs(stata, name):
+    depvar, options = MODELS[name]
+    stata.set_data(DATA, LABELS)
+    stata.ok("fit", depvar=depvar, indepvars="x1 x2 g", factorvars="g", options=f"{options} {OPTIONS} threads(2)")
+    stata.state.variables["reversed"] = stata.state.variables[depvar][::-1]
+    assert ("on the scale of y" in held_out(stata, values_file(FOLDER / "extended.txt"), f"errors_{name}", "reversed")) == (name == "of_log")
+
+
+def test_a_censored_model_has_no_held_out_error(stata):
+    depvar, options = MODELS["censored"]
+    stata.set_data(DATA, LABELS)
+    stata.ok("fit", depvar=depvar, indepvars="x1 x2 g", factorvars="g", options=f"{options} {OPTIONS} threads(2)")
+    assert "censored" in stata.call("summary_values", model="bartmachine", options="", depvar=depvar).error
+
+
 @pytest.mark.parametrize("name", ["mixed", "mixed_class", "censored", "ordinal", "heteroskedastic"])
 def test_the_extended_models_are_rs(stata, name):
     lines = (FOLDER / "messages.txt").read_text(encoding="utf-8").split("== ")

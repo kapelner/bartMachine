@@ -91,6 +91,10 @@ rows_of(X, rows) = map(column -> column[rows], X)
     @test calc_credible_intervals(model, X_test) == calc_credible_intervals(direct, X_test)
     r = report(mach)
     @test r.sigma == glance(direct).sigma && r.summary.rmse == summary_values(direct).rmse && r.var_props == get_var_props_over_chain(direct)
+    @test r.summary.rhat_of === Symbol("f(x)") && isequal(r.summary.rhat, summary_values(direct).rhat) && r.summary.rhat isa Float64
+    # the errors at other rows, from the model of the machine
+    held_out = summary_values(model; new_data = X_test, new_y = Y[test])
+    @test held_out.held_out_n == length(test) && held_out.held_out_rmse ≈ regression_errors(Y[test], expected).rmse && 0 <= held_out.held_out_coverage <= 1
 
     importances = feature_importances(mach)
     @test first.(importances) == collect(keys(X_MLJ)) && sum(last.(importances)) ≈ 1
@@ -146,6 +150,7 @@ multiclass_columns(model, X, labels) = predict(model, X)[:, indexin(labels, clas
         @test string.(predict_mode(mach, X_MLJ)) == predict_class(direct, X_MLJ)
         @test target === swapped || all(iszero, pdf.(d, "unseen"))
         @test report(mach).summary.confusion_matrix == summary_values(direct).confusion_matrix && sum(last.(feature_importances(mach))) ≈ 1
+        @test summary_values(model; new_data = X_MLJ, new_y = target).held_out_brier_score ≈ MLJBase.mean(abs2, (target .== last_level) .- predict(direct, X_MLJ))
         again = saved_and_read(mach)
         @test pdf.(MLJBase.predict(again, X_MLJ), last_level) == pdf.(d, last_level)
         @test levels(first(MLJBase.predict(again, X_MLJ))) == levels(target) && class_names(fitted_params(again).model) == class_names(model)
@@ -168,6 +173,7 @@ end
         d = MLJBase.predict(mach, X_MLJ)
         @test pdf(d, names) == multiclass_columns(direct, X_MLJ, names) && all(iszero, pdf.(d, "unseen"))
         @test levels(first(d)) == [names; "unseen"] && string.(predict_mode(mach, X_MLJ)) == predict_class(direct, X_MLJ)
+        @test summary_values(model; new_data = X_MLJ, new_y = y).held_out_misclassification_error ≈ MLJBase.mean(string.(predict_mode(mach, X_MLJ)) .!= string.(y))
         @test string.(fitted_params(mach).classes) == names && sum(last.(feature_importances(mach))) ≈ 1
         again = saved_and_read(mach)
         @test pdf(MLJBase.predict(again, X_MLJ), names) == pdf(d, names) && levels(first(MLJBase.predict(again, X_MLJ))) == levels(y)

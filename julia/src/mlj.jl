@@ -276,6 +276,7 @@ $MLJ_IMPORTANCES
 The fields of `fitted_params(mach)` are:
 
 - `model`: the [`BartModel`](@ref), for all functions of the package, such as `calc_credible_intervals(fitted_params(mach).model, Xnew)` and `calc_prediction_intervals`.
+  `summary_values(fitted_params(mach).model; new_data = Xtest, new_y = ytest)` has the errors at rows that were not used for training.
 
 # Report
 
@@ -283,7 +284,7 @@ The fields of `report(mach)` are:
 
 - `sigma`: the square root of the posterior mean of the variance of the errors
 
-- `summary`: the numbers of [`summary_values`](@ref): in-sample errors (`rmse`, `L1_err`, `L2_err`, `PseudoRsq`), `rhat`, ...
+- `summary`: the numbers of [`summary_values`](@ref): in-sample errors (`rmse`, `L1_err`, `L2_err`, `PseudoRsq`), `rhat` (the largest split R-hat of f(x) at 50 training rows), ...
 
 - `var_props`: the share of the splits on every feature of the trees (one per level of a factor), as pairs of a name and a share
 
@@ -358,7 +359,8 @@ $MLJ_IMPORTANCES
 The fields of `fitted_params(mach)` are:
 
 - `model`: the [`BartModel`](@ref) or, for three or more classes, the [`BartMulticlassModel`](@ref), for all functions of the package, such as
-  `calc_credible_intervals(fitted_params(mach).model, Xnew)`. It knows the classes by their texts. Of two classes it predicts the probability of the last in the order of the pool.
+  `calc_credible_intervals(fitted_params(mach).model, Xnew)`. It knows the classes by their texts. `summary_values(fitted_params(mach).model; new_data = Xtest, new_y = ytest)` has the errors at
+  rows that were not used for training. Of two classes it predicts the probability of the last in the order of the pool.
 
 - `classes`: the classes of the training rows, in the order of the pool
 
@@ -366,7 +368,7 @@ The fields of `fitted_params(mach)` are:
 
 The fields of `report(mach)` are:
 
-- `summary`: the numbers of [`summary_values`](@ref), such as the in-sample `confusion_matrix`
+- `summary`: the numbers of [`summary_values`](@ref), such as the in-sample `confusion_matrix` and, for two classes, `rhat` (the largest split R-hat of f(x) at 50 training rows)
 
 - `var_props`: the share of the splits on every feature of the trees (one per level of a factor), as pairs of a name and a share
 

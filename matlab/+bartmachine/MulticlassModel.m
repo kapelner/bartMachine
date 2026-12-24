@@ -168,20 +168,27 @@ classdef MulticlassModel < handle
             d = bartmachine.ConvergenceDiagnostics(results, obj);
         end
 
-        function text = summary(obj)
+        function text = summary(obj, varargin)
             %SUMMARY R's summary() (and print()) of the model, line for line: a char array.
             %   SUMMARY(model) gives the method, the order of the classes or the reference class and the mean covariance of the utilities, the size of
             %   the training data, the time it took and the in-sample confusion matrix. A loaded model has no in-sample information, as in R.
             %   disp(model), and typing the model's name, show it.
-            text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('msummary', obj.Id));
+            %   SUMMARY(..., 'NewData', X, 'NewY', y), with rows that the model was not fitted to and their classes, also gives the held-out share misclassified and
+            %   multiclass Brier score, as R.
+            call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
+            errors = bartmachine.internal.heldOut(obj, call, 'mheld_out', obj.Id, obj.Info);
+            text = bartmachine.internal.withHeldOut(bartmachine.internal.utf8text(bartmachine.internal.bartmex('msummary', obj.Id)), errors);
         end
 
-        function s = summaryValues(obj)
+        function s = summaryValues(obj, varargin)
             %SUMMARYVALUES The numbers of summary as a struct with the names of the list that R's summary() returns: version, pred_type, multiclass_method,
             %   classes, n, num_trees, num_burn_in, num_samples, time_to_build (seconds) and, of a model that was not loaded, confusion_matrix (actual by
             %   predicted, the shares of errors in the margins). NaN: a loaded model does not know it.
+            call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
+            errors = bartmachine.internal.heldOut(obj, call, 'mheld_out', obj.Id, obj.Info);
             s = bartmachine.internal.summaryList(bartmachine.internal.bartmex('msummary_values', obj.Id), 'pred_type', 'multiclass', ...
                                                  'multiclass_method', obj.Method, 'classes', {obj.Classes});
+            s = bartmachine.internal.withHeldOut(s, errors);
         end
 
         function r = fitResults(obj)

@@ -1046,6 +1046,29 @@ extern "C" {
     pub fn bart_summary_values(model: *const bart_model, prob_rule: c_double, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_extended_summary_values(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_multiclass_summary_values(model: *const bart_multiclass, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_held_out_errors(
+        model: *const bart_model,
+        data: *const bart_table,
+        y: *const c_double,
+        prob_rule: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_extended_held_out_errors(
+        model: *const bart_extended,
+        data: *const bart_table,
+        y: *const c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_multiclass_held_out_errors(
+        model: *const bart_multiclass,
+        data: *const bart_table,
+        y: *const i32,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_summary_with_held_out(summary: *const c_char, held_out: *const bart_results, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_summarize_draws(draws: *const c_double, n: i32, num_draws: i32, conf_level: c_double, out: *mut c_double) -> bart_status;
     pub fn bart_extended_fit_messages(
         data: *const bart_table,
@@ -1059,6 +1082,9 @@ extern "C" {
     ) -> bart_status;
     pub fn bart_bcf_fit_messages(bcf_options: *const bart_bcf_options, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_build_info(buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_set_gpu(choice: *const c_char) -> bart_status;
+    pub fn bart_gpu_status(buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_gpu_devices(buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_assumption_test_name(test: i32) -> *const c_char;
     pub fn bart_assumption_test_structure(test: i32) -> *const c_char;
     pub fn bart_check_homoskedasticity(

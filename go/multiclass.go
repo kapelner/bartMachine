@@ -471,13 +471,18 @@ func mostProbable(p *Matrix[float64], labels []string) []string {
 // Summary returns R's summary() (and print()) of the model, line for line: the method, the order of the classes or the reference class and the mean
 // covariance of the utilities, the size of the training data, the build and the in-sample confusion matrix. A loaded model, as in R, has no
 // in-sample information.
-func (m *MulticlassModel) Summary() (text string, err error) {
+// With test data, one HeldOutData, it also has the held-out errors.
+func (m *MulticlassModel) Summary(test ...HeldOutData) (text string, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
 			return C.bart_multiclass_summary(m.model, buffer, size)
 		})
 		return err
 	})
+	if err != nil {
+		return "", err
+	}
+	_, text, err = m.heldOut(test, text)
 	return text, err
 }
 

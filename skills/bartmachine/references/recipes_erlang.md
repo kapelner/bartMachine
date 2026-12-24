@@ -101,8 +101,8 @@ io:format("~p~n~p~n", [ByTrees, SplitProbabilities]).
 
 ```erlang
 {ok, Chains} = bartmachine:bart_machine(Xtr, Ytr, #{seed => 1, num_chains => 4}),
-{ok, #{rhat := Rhat}} = bartmachine:convergence(Chains),                            % also ess_bulk and ess_tail
-Rhat > 1.05 andalso io:format("not converged: raise num_burn_in and num_samples~n"),
+{ok, Summary} = bartmachine:summary(Chains, #{new_data => Xte, new_y => Yte}),        % R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
+io:put_chars(Summary),
 {ok, Diagnostics} = bartmachine:bart_machine_convergence_diagnostics(Chains, Xtr),               % of a model of three or more classes too
 bartmachine:print_convergence_diagnostics(Diagnostics),                             % R's text
 {ok, Glance} = bartmachine:glance(Chains),                                             % size, fit and convergence; summary_values/1: R's summary() list

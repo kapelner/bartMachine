@@ -267,14 +267,16 @@ function Base.show(io::IO, model::BartModel)
 end
 
 """
-    summary(model; classes = class_names(model), prob_rule_class = 0.5)
+    summary(model; classes = class_names(model), prob_rule_class = 0.5, new_data = nothing, new_y = nothing)
 
 R's `summary()` (and `print()`) of the model, for every kind of model: the text of R's `summary.bartMachine`, line for line. The REPL shows it for a model (`show` with
 `MIME"text/plain"`), as R prints a model; `print(model)` and `show(io, model)` give one line. A classification model names its classes in the
 confusion matrix: `classes` are `(other, target)` as [`class_names`](@ref) gives them (the target is R's level coded 1), or `nothing` for "1" and
-"0". `prob_rule_class` is the cut-off of the confusion matrix. A model that was read, as in R, has no in-sample statistics.
+"0". `prob_rule_class` is the cut-off of the confusion matrix. A model that was read, as in R, has no in-sample statistics. (`classes` and `prob_rule_class` are only for a
+`BartModel`.) With `new_data`, rows that the model was not fitted to, and `new_y`, their responses, it also has the held-out errors, as [`summary_values`](@ref).
 """
-function Base.summary(model::BartModel; classes = class_names(model), prob_rule_class::Real = 0.5)
+function Base.summary(model::BartModel; classes = class_names(model), prob_rule_class::Real = 0.5, new_data = nothing, new_y = nothing)
+    errors = held_out(model, new_data, new_y, prob_rule_class)
     label_1, label_0 = classes === nothing ? (nothing, nothing) : (string(classes[2]), string(classes[1]))
     size = Ref{Csize_t}(0)
     function call(buffer)
@@ -289,7 +291,7 @@ function Base.summary(model::BartModel; classes = class_names(model), prob_rule_
     text = Vector{UInt8}(undef, size[])
     call(text)
     last = findlast(!=(0x00), text)
-    return last === nothing ? "" : String(text[1:last])
+    return with_held_out(last === nothing ? "" : String(text[1:last]), errors)
 end
 
 """
@@ -575,7 +577,7 @@ interaction_counts(model::BartModel) = filled(model, :bart_interaction_counts, M
     convergence(model)
 
 `(; rhat, ess_bulk, ess_tail)` of the draws of sigma^2 or, for classification, of the number of leaves: the split R-hat, which is near 1 when the
-chains agree (more than about 1.05 asks for a longer burn-in), and the numbers of independent draws that would tell as much about the center and the
+chains agree (that of sigma^2 is often large and is no reason by itself for a longer burn-in, which can predict better or worse; [`summary`](@ref) has that of f(x)), and the numbers of independent draws that would tell as much about the center and the
 tails of the distribution.
 """
 function convergence(model::BartModel)
