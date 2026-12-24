@@ -301,7 +301,11 @@ forest_num_samples = function(forest){
 	if (!is.null(forest$num_samples)) forest$num_samples else (length(forest$tree_start) - 1L) %/% forest$num_trees
 }
 
-check_model = function(bart_machine, multiclass_ok = FALSE){
+check_model = function(bart_machine, multiclass_ok = FALSE, soft_ok = FALSE){
+	if (!soft_ok && is_soft(bart_machine)){
+		stop("This function does not support models with soft_splits = TRUE, a prototype: predict(), bart_machine_get_posterior(), calc_credible_intervals(), ",
+			"calc_prediction_intervals(), bart_predict_for_test_data(), get_sigsqs() and summary() do.", call. = FALSE)
+	}
 	if (!multiclass_ok && identical(bart_machine$pred_type, "multiclass")){
 		stop_multiclass(sys.call(-1))
 	}

@@ -51,6 +51,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		reference_class = NULL,
 		keep_leaf_y_avg = FALSE,
 		response_transform = "none",
+		soft_splits = FALSE,
 		...){
   accept_old_names(list(...))
 
@@ -93,6 +94,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(sparse)
   assert_flag(keep_leaf_y_avg)
   assert_choice(response_transform, RESPONSE_TRANSFORMS)
+  assert_flag(soft_splits)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
   assert_choice(multiclass_method, MULTICLASS_METHODS)
@@ -126,6 +128,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	#make sure it's a data frame
 	if (!inherits(X, "data.frame")){
 		stop(paste("The training data X must be a data frame."), call. = FALSE)	
+	}
+	if (soft_splits){ #a prototype (bart_package_soft_splits.R)
+		stop_if_not_for_soft_splits(y, as.list(environment()))
 	}
 	y = transform_response(y, response_transform, censored, y_upper) #from here on, the response as it is modelled
 	#an unordered factor with more than two levels: several forests (bart_package_multiclass.R); an ordered one is an ordinal model
@@ -379,7 +384,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	run_in_sample = run_in_sample && gibbs_sample
 	fit = NULL
 	if (gibbs_sample){
-		if (is.null(additions)){
+		if (soft_splits){
+			fit = bart_soft_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, list(bandwidth_mean = 0.1),
+				as.integer(num_cores), run_in_sample, verbose)
+		} else if (is.null(additions)){
 			fit = bart_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, as.integer(num_cores), run_in_sample, verbose)
 		} else {
 			training_matrix = model_matrix_training_data[, seq_len(p), drop = FALSE]
@@ -466,6 +474,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	if (response_transform != "none"){ #absent when off, as in the models made before the option
 		bart_machine$response_transform = response_transform
+	}
+	if (soft_splits){ #absent when off
+		bart_machine$soft_splits = TRUE
 	}
 	if (pred_type == "ordinal"){ #for the functions that refit the model: what the trees do not see and X therefore does not have. Absent without them
 		bart_machine$training_linear = linear_values

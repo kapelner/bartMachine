@@ -196,6 +196,12 @@
 #'   assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
 #'   multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
 #'   be combined with censoring.
+#' @param soft_splits Experimental, a prototype for regression only. If \code{TRUE}, a split sends every record partly to the left and partly to the
+#'   right (Linero and Yang 2018): the share that goes left falls smoothly, as a logistic function, from 1 to 0 around the split value, over a distance (the
+#'   bandwidth) that every tree learns. The fitted function is then smooth. Only \code{\link{predict.bartMachine}},
+#'   \code{\link{bart_machine_get_posterior}}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}},
+#'   \code{\link{bart_predict_for_test_data}}, \code{\link{get_sigsqs}}, \code{print} and \code{summary} work with such a model; other functions, and settings
+#'   that soft splits do not support, stop with an error. Default is \code{FALSE}.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -259,6 +265,9 @@
 #'
 #' AR Linero. Bayesian Regression Trees for High-Dimensional Prediction and Variable Selection. Journal of the American Statistical
 #' Association, 113(522): 626--636, 2018. \doi{10.1080/01621459.2016.1264957}
+#'
+#' AR Linero and Y Yang. Bayesian Regression Tree Ensembles that Adapt to Smoothness and Sparsity. Journal of the Royal Statistical
+#' Society: Series B, 80(5): 1087--1110, 2018. \doi{10.1111/rssb.12293}
 #'
 #' YS Tan, O Ronen, T Saarinen, and B Yu. On the Computational Efficiency of Bayesian Additive Regression
 #' Trees: An Asymptotic Analysis. arXiv:2406.19958, 2024. \doi{10.48550/arXiv.2406.19958} (version 1 was titled
@@ -431,6 +440,7 @@ bartMachine = function(
 	reference_class = NULL,
 	keep_leaf_y_avg = FALSE,
 	response_transform = "none",
+	soft_splits = FALSE,
 		...,
 		num_iterations_after_burn_in){ #the old name of num_samples: bartXViz looks for it in the list of arguments
   accept_old_names(c(list(...), if (!missing(num_iterations_after_burn_in)) list(num_iterations_after_burn_in = num_iterations_after_burn_in)))
@@ -524,7 +534,8 @@ bartMachine = function(
 			class_order = class_order,
 			reference_class = reference_class,
 			keep_leaf_y_avg = keep_leaf_y_avg,
-			response_transform = response_transform
+			response_transform = response_transform,
+			soft_splits = soft_splits
 	   )
 }
 

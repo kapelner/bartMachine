@@ -17,6 +17,7 @@
 #include "bart_preprocess.h"
 #include "bart_refits.h"
 #include "bart_rng.h"
+#include "bart_soft.h"
 #include "bart_summaries.h"
 #include "bart_wrappers.h"
 
@@ -2174,4 +2175,91 @@ Rcpp::List bart_ordinal_partial_dependence_cpp(Rcpp::List forest, Rcpp::List aug
   Rcpp::NumericVector probabilities(pd.probabilities.begin(), pd.probabilities.end());
   probabilities.attr("dim") = Rcpp::IntegerVector::create(num_values, fit.num_samples, fit.num_levels);
   return Rcpp::List::create(Rcpp::Named("probabilities") = probabilities, Rcpp::Named("latent") = matrix(pd.latent, num_values, fit.num_samples));
+}
+
+// Soft trees (bart_soft.h), a prototype for regression. soft: bandwidth_mean, and what only the checks of the sampler set
+// [[Rcpp::export]]
+Rcpp::List bart_soft_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List soft, int num_cores, bool in_sample, bool verbose) {
+  const bart::ModelSpec spec = model_spec(settings);
+  bart::soft::SoftSettings s;
+  s.bandwidth_mean = Rcpp::as<double>(soft["bandwidth_mean"]);
+  const auto flag = [&](const char* name, bool otherwise) {
+    const Rcpp::RObject given = optional_setting(soft, name);
+    return given.isNULL() ? otherwise : Rcpp::as<bool>(given);
+  };
+  s.sample_bandwidth = flag("sample_bandwidth", true);
+  s.quantile_scale = flag("quantile_scale", true);
+  s.prior_only = flag("prior_only", false);
+  const Rcpp::RObject sigsq = optional_setting(soft, "fixed_sigsq");
+  s.fixed_sigsq = sigsq.isNULL() ? bart::NaN : Rcpp::as<double>(sigsq);
+  int reported = 0;
+  const auto between_slices = [&](const std::vector<int>& progress) {
+    Rcpp::checkUserInterrupt();
+    for (; verbose && progress[0] >= reported + 100; reported += 100) {
+      Rcpp::Rcout << "Iteration " << reported + 100 << "/" << spec.num_iterations() << (spec.num_chains > 1 ? "  (chain 1)" : "") << "\n";
+    }
+  };
+  const bart::soft::SoftModelResult r = bart::soft::build_soft_model(spec, s, x.begin(), x.nrow(), x.ncol(), to_vector(y), in_sample, num_cores, between_slices);
+  const int rows = spec.num_iterations() + 1;
+  Rcpp::RawVector mh_record(r.mh_record.begin(), r.mh_record.end());
+  mh_record.attr("dim") = Rcpp::IntegerVector::create(rows, spec.settings.num_trees, spec.num_chains);
+  Rcpp::List out = Rcpp::List::create(
+      Rcpp::Named("forest") = Rcpp::List::create(
+          Rcpp::Named("soft") = true, Rcpp::Named("num_trees") = spec.settings.num_trees, Rcpp::Named("p") = x.ncol(),
+          Rcpp::Named("classification") = false, Rcpp::Named("y_min") = r.scale.y_min, Rcpp::Named("y_max") = r.scale.y_max,
+          Rcpp::Named("num_samples") = spec.num_samples, Rcpp::Named("soft_tree_start") = r.forest.tree_start,
+          Rcpp::Named("soft_split_attribute") = r.forest.split_attribute, Rcpp::Named("soft_value") = r.forest.value,
+          Rcpp::Named("soft_left_child") = r.forest.left_child, Rcpp::Named("bandwidth") = r.forest.bandwidth,
+          Rcpp::Named("knots") = Rcpp::wrap(r.forest.unit.knots), Rcpp::Named("levels") = Rcpp::wrap(r.forest.unit.levels)),
+      Rcpp::Named("sigsqs") = Rcpp::NumericMatrix(rows, spec.num_chains, r.sigsqs.begin()), Rcpp::Named("kept_sigsqs") = r.kept_sigsqs,
+      Rcpp::Named("num_leaves") = Rcpp::IntegerMatrix(rows, spec.num_chains, r.num_leaves.begin()), Rcpp::Named("mh_record") = mh_record,
+      Rcpp::Named("in_sample_mean") = r.in_sample_mean, Rcpp::Named("bandwidth_acceptance") = r.bandwidth_acceptance);
+  if (!r.ks.empty()) {
+    out["ks"] = Rcpp::NumericMatrix(rows, spec.num_chains, r.ks.begin());
+  }
+  if (!r.split_probs.empty()) {
+    out["split_probs"] = r.split_probs;
+    out["split_concentrations"] = Rcpp::NumericMatrix(rows, spec.num_chains, r.concentrations.begin());
+  }
+  return out;
+}
+
+// n x num_samples draws of f(x), or with mean_only their means (n x 1)
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_soft_posterior_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, bool mean_only, int num_cores) {
+  bart::soft::SoftForest f;
+  f.num_trees = Rcpp::as<int>(forest["num_trees"]);
+  f.tree_start = Rcpp::as<std::vector<int>>(forest["soft_tree_start"]);
+  f.split_attribute = Rcpp::as<std::vector<int>>(forest["soft_split_attribute"]);
+  f.value = Rcpp::as<std::vector<double>>(forest["soft_value"]);
+  f.left_child = Rcpp::as<std::vector<int>>(forest["soft_left_child"]);
+  f.bandwidth = Rcpp::as<std::vector<double>>(forest["bandwidth"]);
+  f.unit.knots = Rcpp::as<std::vector<std::vector<double>>>(forest["knots"]);
+  f.unit.levels = Rcpp::as<std::vector<std::vector<double>>>(forest["levels"]);
+  if (x.ncol() != f.unit.p()) {
+    Rcpp::stop("the data have %d columns but the model was built on %d", x.ncol(), f.unit.p());
+  }
+  f.validate();
+  Rcpp::NumericMatrix out(Rcpp::no_init(x.nrow(), mean_only ? 1 : f.num_samples()));
+  bart::soft::predict_soft(f, response_scale(forest), x.begin(), x.nrow(), num_cores, mean_only ? nullptr : out.begin(), mean_only ? out.begin() : nullptr);
+  return out;
+}
+
+// n x 2 intervals from a matrix of draws of f(x), without a forest: credible ones, or with the draws of sigma^2 those of a new response
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_intervals_of_draws_cpp(Rcpp::NumericMatrix draws, Rcpp::RObject sigsqs, double coverage, int num_samples, Rcpp::RObject seed,
+                                                int num_cores) {
+  const int n = draws.nrow(), num_draws = draws.ncol();
+  Rcpp::NumericMatrix intervals(n, 2);
+  const bart::DrawsOfRows rows = bart::draws_in_matrix(draws.begin(), n, num_draws);
+  if (sigsqs.isNULL()) {
+    bart::credible_intervals(rows, n, num_draws, coverage, num_cores, intervals.begin());
+    return intervals;
+  }
+  const Rcpp::NumericVector s = Rcpp::as<Rcpp::NumericVector>(sigsqs);
+  if (s.size() != num_draws) {
+    Rcpp::stop("there must be one sigma^2 draw per posterior draw");
+  }
+  bart::prediction_intervals(rows, n, num_draws, s.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores, intervals.begin());
+  return intervals;
 }
