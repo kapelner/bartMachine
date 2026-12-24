@@ -304,16 +304,37 @@ final class ModelTest extends TestCase
         $this->assertThrows(\InvalidArgumentException::class, 'a class must be', static fn () => Response::classes(['a', null, 'b']));
         $this->assertThrows(\LogicException::class, 'no classes', static fn () => self::$model->predictClass(self::$regression->data));
 
-        // a file does not hold the names, and says so; PHP's own serialization keeps them
-        $bytes = self::$classifier->toBytes();
+        // the file has the names; others, or these in the other order, are an error
+        $saved = self::$classifier->toBytes();
+        $own = Model::fromBytes($saved);
+        self::assertSame(['0', '1'], $own->classLabels);
+        self::assertSame($classes, $own->predictClass($data));
+        self::assertTrue($saved === $own->toBytes());
+        self::assertSame(['0', '1'], Model::fromBytes($saved, ['0', '1'])->classLabels);
+        $this->assertThrows(\InvalidArgumentException::class, 'in the other order', static fn () => Model::fromBytes($saved, ['1', '0']));
+        $this->assertThrows(\InvalidArgumentException::class, 'the classes of the model are "1"', static fn () => Model::fromBytes($saved, ['no', 'yes']));
+        $odd = Response::classes(array_map(static fn (string $c): string => $c === 'yes' ? "\u{662f} \u{1F333}" : '', $text), '');
+        self::assertSame(["\u{662f} \u{1F333}", ''], Model::fromBytes(Bart::bartMachine($data, $odd, self::$classification->options, 1)->toBytes())->classLabels);
+        // damaged names: "1" and "0" end the file
+        $damaged = static fn (array $names): Model => Model::fromBytes(substr($saved, 0, -26) . pack('P', count($names))
+            . implode('', array_map(static fn (string $n): string => pack('P', strlen($n)) . $n, $names)));
+        self::assertSame(['a', 'b'], $damaged(['b', 'a'])->classLabels);
+        foreach ([[], ['a'], ['a', 'b', 'c'], ['a', 'a'], ['a', "\xff"], ["a\0b", 'a']] as $names) {
+            $this->assertThrows(\InvalidArgumentException::class, 'label', static fn () => $damaged($names));
+        }
+
+        // a file of version 1 or 2 does not hold the names, and says so; PHP's own serialization keeps them
+        $bytes = self::$classifier->toBytes(2);
         $loaded = Model::fromBytes($bytes);
+        self::assertTrue($bytes === $loaded->toBytes());
+        self::assertTrue($saved === Model::fromBytes($bytes, ['0', '1'])->toBytes());
         self::assertNull($loaded->classLabels);
         $this->assertThrows(\LogicException::class, 'bartMachineLoad()', static fn () => $loaded->predictClass($data));
         self::assertSame($p, $loaded->predict($data));
         self::assertSame($classes, Model::fromBytes($bytes, ['0', '1'])->predictClass($data));
         $copy = unserialize(serialize(self::$classifier));
         self::assertSame($classes, $copy->predictClass($data));
-        self::assertTrue($bytes === $copy->toBytes());
+        self::assertTrue($saved === $copy->toBytes());
         $this->assertThrows(\InvalidArgumentException::class, 'no classes', static fn () => Model::fromBytes(self::$model->toBytes(), ['a', 'b']));
         $this->assertThrows(\LogicException::class, 'cloned', static fn () => clone self::$model);
     }

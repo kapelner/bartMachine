@@ -397,24 +397,24 @@ fit.png, x3.png
 ## Saving a model, and sharing it with other languages
 
 `bartMachineSave()` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_load()`, Java, C#, Swift,
-...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the names
-of the classes of a classification model either: keep `$model->classLabels`, and give them to `Bart::bartMachineLoad()`. PHP's own `serialize()` keeps them,
+...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It has the names
+of the classes of a classification model (`$model->classLabels`). PHP's own `serialize()` works too,
 so a model can go into a cache or a session as it is. Neither holds the record of the sampler, which
 `Plots::plotConvergenceDiagnostics()` draws. `bartMachineSave($file, 1)` and `toBytes(1)` write version 1 of the file, the layout of bartMachine 2.2, for programs that
-read only that; every version of the engine reads both.
+read only that; it has no names of classes: give them to `Bart::bartMachineLoad()`.
 
 ```php
 $file = "$folder/model.bart";
 $model->bartMachineSave($file);
 printf("%d bytes; the same predictions: %s\n", filesize($file), var_export(Bart::bartMachineLoad($file)->predict($xNew) === $predicted, true));
 $bytes = $classifier->toBytes();
-var_dump(Model::fromBytes($bytes)->classLabels);
-echo Model::fromBytes($bytes, ['low', 'high'])->predictClass($xNew)[0], ' and ', unserialize(serialize($classifier))->predictClass($xNew)[0], "\n";
+echo implode(', ', Model::fromBytes($bytes)->classLabels), "\n";
+echo Model::fromBytes($bytes)->predictClass($xNew)[0], ' and ', unserialize(serialize($classifier))->predictClass($xNew)[0], "\n";
 ```
 
 ```text
 1354623 bytes; the same predictions: true
-NULL
+low, high
 high and high
 ```
 
