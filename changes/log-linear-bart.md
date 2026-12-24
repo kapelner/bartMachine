@@ -22,7 +22,7 @@
   - Benchmark: `"logit"` is in `calibration/study_multiclass.R`, with two new settings whose truth is multinomial logistic (mnl-3, mnl-rare-6). A small local run (README) gives no verdict: a little worse than
     `"probit_independent"` in the 7 simulations (log loss +0.004 to +0.009), better on the 6 real datasets (-0.005 to -0.045). The full run is still to do.
   - Recovery of known rates: `calibration/log_linear/README.md`.
-  - `RESULT bit-identity ok v2.3.0 tree`; `test ok` (4531 passed); `test-cpp ok`; `sanitize ok address`; `checks ok`; `skill-recipes ok`; `mcp-test ok`. `check` ends with 1 WARNING (`-march=native`
+  - `RESULT bit-identity ok v2.3.0 tree`; `test ok` (4531 passed); `test-cpp ok`; `sanitize ok address`; `checks ok`; `skill-recipes ok`; `mcp-test ok`; `test-lang ok` in all 13 languages. `check` ends with 1 WARNING (`-march=native`
     of this machine's R) and 1 NOTE (URLs behind the sandbox's proxy).
 
 ## ROADMAP
